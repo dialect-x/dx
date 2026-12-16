@@ -512,6 +512,10 @@ If any branch supplies an unknown callback, the checker leaves the invocation ro
 For example, `(variant _ Err (lambda [] (f)))` returns a callback that requires the permissions of `f` when invoked.
 Discarding the result leaves `f` uncalled.
 The error row includes callbacks supplied by `try/option` through `:error` as well as those returned directly.
+In `(try/option v :error (do (tick) (lambda [] (f))))`, absence calls `tick` before returning the error.
+The factory needs permission for `tick` even if the caller discards the result.
+The caller needs permission for `f` when invoking the fallback.
+A present value skips both calls.
 When `try/result` forwards an error unchanged, matching the returned error can recover the original callback from any propagation site.
 Only the error escapes early.
 An intermediate success carries no obligation for the caller unless the function returns it.

@@ -2501,6 +2501,7 @@ async function checkAnnotations() {
     for (const exit of [
       '(try/result (if flag (variant _ Err f) (variant (result/T i32/T (-> i32/T)) Ok 1)))',
       '(try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error f)',
+      '(try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error (lambda [] (f)))',
     ]) {
       writeFileSync(file, `(import std/result) (import std/option)
 (fn both [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (result/T i32/T (-> i32/T))

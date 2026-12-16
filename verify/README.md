@@ -311,6 +311,11 @@ Read the converted error code both directly and through an enum stored in the re
 Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model optionFallbacks --mutate` for 36 programs returning an error callback on absence.
+Check both option cases with an inline closure, a locally bound closure and a closure that computes a result after invoking its target.
+Count setup on the discarded result as well as the one used by the caller.
+Dropping the fallback target must let a forbidden import execute.
+
 Run `node verify/effect.mjs --model payloadResults --mutate` for 288 programs returning callbacks through `result/T`.
 Compare closure and native reference rows across early returns, discarded results and matches in the caller or a helper.
 Place the callback in either case and count setup in the opposite case separately from invocation.

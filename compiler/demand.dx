@@ -396,18 +396,21 @@
       (_ false))))
 
 (fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
-  (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))] unit/T
+  (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
+  (fallback (option/T (-> body/Expr body/Expr)))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
       (inspect-steps live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
-        visit nested defer-fields delay))
+        visit nested defer-fields delay fallback))
     ((Link (Visit expr _) rest)
       (do
         (apply visit expr)
         (inspect-steps live
           (match (get expr op)
             ((Lambda _ _) :when (or (! nested) (deferred live expr)) rest)
+            ((TryOption _ operand (Some reason)) :when defer-fields
+              (need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest)))
             ; Effect analysis schedules an inline mapper with the actual error argument.
             ((TryResult _ operand (Some {op (Lambda _ _)})) :when defer-fields (need operand rest))
             ; A local case constructor stores its checked arguments without invoking them.
@@ -428,7 +431,7 @@
             ((New items) :when defer-fields (field-steps items rest))
             ((With base items) :when defer-fields (need base (field-steps items rest)))
             (_ (children live expr true (lambda [_] false) rest true)))
-          visit nested defer-fields delay)))))
+          visit nested defer-fields delay fallback)))))
 
 ; Keeps local helper proofs and captured bodies in the same lexical context.
 (struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T bool/T))
@@ -441,7 +444,8 @@
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
-  (helpers (option/T Helpers) :default (variant _ None))] unit/T
+  (helpers (option/T Helpers) :default (variant _ None))
+  (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
     (uses (new T (map/create) forwarders))
     (steps (need expr (list/empty)))
@@ -451,7 +455,7 @@
         ((Some info) :when (and defer-fields nested)
           (helper-uses (get info context) uses steps (get info capture) defer (ignored-inputs expr (get info unread))))
         (_ ()))
-      (inspect-steps uses steps visit nested defer-fields defer))))
+      (inspect-steps uses steps visit nested defer-fields defer fallback))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

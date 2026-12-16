@@ -1641,6 +1641,8 @@ For a generic factory, apply the rule after substituting the call’s type argum
 Keep the declaration conservative when that payload is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
 Only the failure case flows to the caller through this early exit.
+For `try/option`, inspect the option operand and any setup in `:error` during construction.
+When the factory can track the returned error callback, use the same forwarding targets for the fallback and the caller’s error case.
 For a named `:map-error` function or a direct mapper lambda, use the original error as its input and the mapper’s return value as the propagated payload.
 Invoking the original callback in the mapper still contributes to construction even if the caller discards the result.
 A named helper with a single analyzable exit can supply the actual callback to an inline unary mapper if it calls that mapper directly on every use.
@@ -1888,12 +1890,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Defer forwarding lambdas supplied directly as the error fallback in `try/option`.
-For `(try/option v :error (lambda [] (f)))` the checker includes `f` in both construction and invocation.
-Keep the invocation row on the error callback and charge construction only for work performed before the lambda runs.
-Check an absent option, a present option, a discarded result and an eager setup call.
+Follow an immutable local callback into the error fallback of `try/option`.
+Binding `h` to `(lambda [] (f))` before `(try/option v :error h)` still charges the factory for invoking `f`.
+Check a direct binding, an alias and a shadowed name.
+Require permission during construction if the surrounding function also invokes the local.
 
 ### Recent progress
+
+An inline forwarding lambda in `try/option :error` now contributes its invocation row to the returned error callback.
+Calls that construct the fallback still contribute to the enclosing function.
+The [effect model](verify/README.md#host-access-through-callbacks) checks both option cases and counts setup separately from invocation.
 
 A factory returning a callback inside `Err` can defer the callback’s host permissions until invocation.
 The inferred error row includes failures propagated through `try/result`, saved error mappers and the fallback in `try/option :error`.

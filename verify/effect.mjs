@@ -3184,6 +3184,41 @@ function* capturedCases(wrapper) {
   }
 }
 
+// Absence constructs the error while the caller decides whether to invoke it.
+function* optionFallbacks() {
+  const marked = '(-> i32/T :effects [(row 1)])'
+  for (const callback of ['(lambda [] (f))', '(let h (lambda [] (f)) h)', '(lambda [] (+ (f) 1))']) {
+    for (const setup of [false, true]) for (const target of ['local', 'read']) {
+      const reason = setup ? `(do (tick) ${callback})` : callback
+      const bonus = Number(callback.includes('+'))
+      for (const mode of ['discard', 'match', 'invoke']) {
+        const match = '(match value ((Ok n) n) ((Err h) (h)))'
+        const use = mode === 'discard' ? '0' : mode === 'invoke' ? '(invoke value)' : match
+        const text = `(import std/result) (import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T))
+  (variant _ Ok (try/option v :error ${reason})))
+(fn invoke [(value (result/T i32/T (-> i32/T)))] i32/T ${match})
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (let/* [
+    (v (if flag (variant (option/T i32/T) Some 5) (variant _ None)))
+    (_ (make v read))
+    (value (make v ${target}))]
+    ${use}))`
+        const runs = [0, 1].map(input => {
+          const calls = Number(!input && mode !== 'discard' && target === 'read')
+          const result = mode === 'discard' ? 0 : input ? 5 : (calls ? 7 : 3) + bonus
+          return {input, calls, result, ticks: !input && setup ? 2 : 0}
+        })
+        const queries = [['5 5', `(-> (option/T i32/T) ${marked} (result/T i32/T ${marked}) :effects [${setup ? 'tick' : ''}])`]]
+        yield {text, replay: text.replace(' :effects [tick]', ''), runs, queries, slot: mode, input: 0, expected: !!runs[0].calls}
+      }
+    }
+  }
+}
+
 // One case carries the callback and only the opposite case runs setup.
 function* payloadResults() {
   yield* resultFactories('Err', 'Ok')
@@ -3490,6 +3525,7 @@ const models = [
   [enumParameters, 256, '(same-callbacks (get entry args) actual)', 'true'],
   [capturedEnums, 256, '(forwarding-body closure params body)', '(with closure {op (variant _ Trap)})'],
   [capturedResults, 288, '(forwarding-body closure params body)', '(with closure {op (variant _ Trap)})'],
+  [optionFallbacks, 36, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
   [payloadResults, 288, '(project scope child (with-unknown (get slot value) partial))',
     '(project scope child (variant _ Direct (list/empty)))'],
   [optionalResults, 480, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -3803,7 +3839,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
-        } else if (source === resultSequences || source === optionalResults || source === payloadResults || source === propagatedResults) {
+        } else if (source === resultSequences || source === optionalResults || source === optionFallbacks || source === payloadResults || source === propagatedResults) {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === resultChoices || source === enumResults || source === capturedResults || source === capturedEnums || source === enumParameters) {
@@ -3860,7 +3896,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, optionFallbacks, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

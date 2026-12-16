@@ -28,7 +28,7 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
-(enum/private Exit (Propagate body/Expr (option/T body/Expr)) (Fallback body/Expr))
+(enum/private Exit (Propagate body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (enum/private InputUse (Unread) (DirectCalls) (OtherUse))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -821,7 +821,7 @@
           (factory-argument (get call view) args arg value) rest)))
     ((Link (Exits type errors) rest)
       (match errors
-        ((Link (Fallback reason) more)
+        ((Link (Fallback _ reason) more)
           (match value
             ((Some normal)
               (let tag (match (variant/cases (get scope context) type (get type source) (get type token))
@@ -1529,13 +1529,14 @@
 
 ; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)] unit/T
+  (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
+  (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
   (let/* [
     (fresh (and nested (! (reentered (get work origin) (get (get work origin) target)))))
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
-      :nested nested :defer-fields true :forwarders (and helpers fresh) :delay (variant _ Some delay)
+      :nested nested :defer-fields true :fallback fallback :forwarders (and helpers fresh) :delay (variant _ Some delay)
       :helpers (if helpers
         (variant _ Some (new demand/Helpers (get scope context)
           (lambda [target slot] (unread-input bindings scope target slot))
@@ -1544,13 +1545,14 @@
         (variant _ None)))))
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
-  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (helpers bool/T :default false)] unit/T
+  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (helpers bool/T :default false)
+  (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
     (factory (get search factory))
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)}) factory))
     (scope (environment ctx active parameters (get work callbacks)))]
-    (inspect-local index search work bindings scope expr helpers (! producer))))
+    (inspect-local index search work bindings scope expr helpers (! producer) :fallback fallback)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
@@ -2237,7 +2239,10 @@
             ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
             ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
               (match collect
-                ((Some view) (set view errors (list/prepend (variant _ Fallback reason) (get view errors))))
+                ((Some view)
+                  (let target (if (callable (get view output))
+                    (forwarding-result (demand/result-uses reason) reason (list/empty)) reason)
+                    (set view errors (list/prepend (variant _ Fallback reason target) (get view errors)))))
                 (_ (array/set early 0 true))))
             ((TryResult _ operand mapper)
               (match collect
@@ -2260,6 +2265,18 @@
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))
+
+; Only replace fallbacks whose targets the same factory summary can deliver to a caller.
+; A nested lambda has a different return destination even when its signature matches.
+(fn/private fallback-view [(view View)] (option/T (-> body/Expr body/Expr))
+  (if (and (propagation/error-callback (get (get (get view checked) signature) result))
+    (callable (get view output)) (match (factory-body view) ((Some _) true) (_ false)))
+    (variant _ Some (lambda [reason]
+      (match (list/find (get view errors) (lambda [exit]
+        (match exit ((Fallback original _) (ref/same original reason)) (_ false))))
+        ((Some (Fallback _ target)) target)
+        (_ reason))))
+    (variant _ None)))
 
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
   (new Factories (lambda [item types]
@@ -2302,7 +2319,7 @@
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
-                :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
+                :fallback (fallback-view view) :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
@@ -2387,7 +2404,7 @@
           ((Return value) (vector/push values value))
           ((TryOption _ _ (Some reason))
             (match errors
-              ((Some out) (vector/push out (variant _ Fallback reason)))
+              ((Some out) (vector/push out (variant _ Fallback reason reason)))
               (_ ())))
           ((TryResult _ operand mapper)
             (match errors

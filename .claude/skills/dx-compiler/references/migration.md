@@ -248,6 +248,8 @@ Test a dependency edit that adds an unused callback-bearing case and then remove
 For callback results inside `result/T`, recognize the standard declaration through `propagation/parts` and project the callback case from the enum summary.
 Keep the success projection for the value unwrapped by `try/result`.
 Merge early failures from `try/result` and `try/option :error` into the returned error before reporting a row.
+When deferring a fallback, use the same checked expression for the construction walk and the returned target.
+Match the original expression by identity so a nested lambda keeps its own return destination.
 Distinguish an absent callback case from an unknown slot and check a user enum with the same case names.
 When a program test traps before checking source, verify that its in-memory loader supplies every imported namespace.
 For optional callback results, keep the wrapper in the checked effect view and attach the displayed row to the payload.
