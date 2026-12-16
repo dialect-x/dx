@@ -48,11 +48,15 @@ printf invalid >| broken/dx-tools/lib/dx.wasm
 (
   cd broken
   tar -czf dx-tools.tar.gz dx-tools
-  sha256sum dx-tools.tar.gz > dx-tools.tar.gz.sha256
+  if [[ $(uname -s) == Darwin ]]; then
+    shasum -a 256 dx-tools.tar.gz > dx-tools.tar.gz.sha256
+  else
+    sha256sum dx-tools.tar.gz > dx-tools.tar.gz.sha256
+  fi
 )
 if RELEASE="$work/broken" dx upgrade 2> broken.log; then exit 1; fi
 [[ -s broken.log && $(readlink "$bin") == "$current" ]]
-[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) == 1 ]]
+[[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
 # Make the installed checksum stale while keeping a running process on the old tree.
 echo old >| "${current%/*}/archive.sha256"
 dx upgrade

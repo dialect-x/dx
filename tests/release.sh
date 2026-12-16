@@ -7,7 +7,11 @@ fi
 release=$(cd -- "$1" && pwd)
 (
   cd -- "$release"
-  sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
+  if [[ $(uname -s) == Darwin ]]; then
+    shasum -a 256 -c dx.wasm.sha256 dx-tools.tar.gz.sha256
+  else
+    sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
+  fi
 )
 node "$(dirname -- "$0")/release.mjs" "$release"
 bash "$(dirname -- "$0")/install.sh" "$release"
