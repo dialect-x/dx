@@ -2060,8 +2060,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Exercise [module boundary checks](verify/README.md#wasmgc-module-boundaries) with optimized standalone providers.
-Keep the ordinary checks independent of Binaryen and compare matching and incompatible nominal types before and after optimization.
+Compare the [bootstrap branch](#self-hosting) with the current reference implementation and identify the source and test inputs needed to reproduce the final reference checks.
+Verify those checks in an isolated checkout before moving reference-only tooling off the main development path.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

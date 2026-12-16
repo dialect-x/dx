@@ -566,6 +566,9 @@ Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI group
 The standalone runner executes the emitted bytes and the bootstrap also compares its encoders.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --cross` for a focused check of module boundaries in both directions.
+Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links without MoonBit.
+Enable only the Wasm features the test host accepts in `verify/fixture.mjs`.
+With Binaryen 132, `--all-features` can produce compact imports that Node.js 26 rejects.
 Before adding a group to `tests/commands.sh --compiler`, run it with MoonBit absent from `PATH` and `DX_COMPILER` set.
 An unqualified launcher call in a comparison can silently select the same compiler twice.
 Run comparisons that need the bootstrap separately with `DX_COMPILER` unset.

@@ -5,6 +5,9 @@
 Run `tests/run-wasm.sh --abi` for the bootstrap checks, including optimized providers.
 Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Node.js, Wasmtime and wasm-tools.
 Append `--cross` to test both directions between compilers in addition to standalone pairs.
+Alternatively, run `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132's `wasm-opt` on the search path.
+This checks raw and optimized modules together in both directions and repeats the checks with both sides optimized.
+The ordinary standalone run needs neither Binaryen nor MoonBit.
 Each verifier accepts the same options for a focused run.
 
 The mixed pairs cover record factories, recursive enum values, generic type arguments, native callbacks and scalar arrays.
@@ -824,7 +827,7 @@ It then symbolically executes the pair field reads, arithmetic and carry or borr
 Unsupported instructions or changes to the expected wrapper fail the check.
 
 With Binaryen's `wasm-opt` on the search path, add `--optimized` to the `verify/wide.py` invocation above to repeat the proof after `-O3` inlining.
-The optional run was checked with Binaryen 125.
+The optional run was checked with Binaryen 125 and 132.
 
 Z3 checks whether the two returned words, concatenated high then low, can differ from addition or subtraction modulo 2¹²⁸.
 Both queries return `unsat`.
