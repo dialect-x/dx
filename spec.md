@@ -1895,9 +1895,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [derived display and JSON checks](tests/signatures.mjs) to the standalone compiler.
-Check recursive formatting, round trips and exact errors for malformed values.
-Then migrate the remaining inference checks for lambdas, local projections and sibling arguments.
+Audit the [local projection tests](src/local-projection_test.mbt) and [lambda input tests](src/lambda-inputs_test.mbt) against standalone coverage.
+Check both abstract binder types and specialized call sites, including edits that change which type can be inferred.
+Preserve observable diagnostics, identity and evaluation order in the dX or host suites.
+Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1906,12 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+Run `node tests/signatures.mjs --compiler FILE.wasm --emit` to exercise all emission cases without MoonBit in a single process.
+Use `--items` for the subset covering declarations, inference, patterns and derived implementations.
+The [focused groups](tests/emission-group.mjs) also cover the full set in parallel.
+Derived JSON checks verify the exact path of malformed nested values and record field order.
+Floating-point checks compare the generated functions with direct Wasm instructions and explicit rounding boundaries.
 
 The standalone compiler checks trait views, default and static methods, parent requirements, overlapping implementations and associated types.
 The [trait view suite](tests/trait-views.test.dx) packs two receiver types together and distinguishes methods with identical signatures even when an implementation reverses their declaration order.

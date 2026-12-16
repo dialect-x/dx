@@ -630,6 +630,16 @@ Render the resolved definition through `symbol/display-name` so a local alias na
 Run `node tests/check-session.mjs --compiler FILE.wasm --cross --names` to check fresh and resident answers after changing only imports.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
+Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for the full emission suite with one precompiled command.
+Use `--items` for declaration checks and `--exports` for export boundaries.
+When adding a case, run the focused group and check that the full suite includes it.
+Standalone checks can compile additional peer modules that the reference suite obtains from MoonBit, so their request counts can differ.
+
+Use `derive-emission` for display, JSON, hashing, equality and enum values.
+Use `inference-emission` for applied lambdas, local projections and receiver patterns and `siblings-emission` for inference across expressions.
+Use `patterns-emission` for casts, nullable values, named blocks and packed or wide patterns.
+Use `float-emission` for floating-point operations and formatting and `core-emission` for integer expressions, matching, control flow and specialization.
+
 For standalone scalar emission, run `tests/commands.sh --compiler FILE.wasm scalar-emission`.
 Use [the scalar fixtures](../../../../tests/scalar.mjs) to check returned words and traps independently of compiler output.
 Keep integers in BigInt until rounding to the target precision because an intermediate binary64 conversion can round onto a binary32 midpoint.

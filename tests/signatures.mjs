@@ -31,7 +31,28 @@ const focused = new Map([
     checkStaticMethods()
   }],
   ['--views', checkViews],
+  ['--derive', () => {
+    checkDerivations(textAdapter().pack)
+    checkDerivedDisplay()
+    checkJsonDerivation()
+    checkEnumValues()
+  }],
+  ['--inference', () => {
+    checkAppliedLambdas()
+    checkLocalProjections()
+    checkReceiverPatterns()
+  }],
+  ['--patterns', () => {
+    checkReferenceCasts()
+    checkNullableValues()
+    checkNamedBlocks()
+    checkBytePatterns()
+    checkWidePatterns()
+    checkPackedFields()
+  }],
   ['--siblings', checkSiblingInference],
+  ['--float', checkFloatingPoint],
+  ['--core', checkCore],
   ['--scalar', checkScalarEmission],
   ['--simd', checkVectors],
   ['--memory', checkMemory],
@@ -96,7 +117,7 @@ const focused = new Map([
 ])
 const standalone = process.argv[2] === '--compiler'
 const group = standalone ? process.argv[4] ?? '--types' : process.argv[2]
-const standaloneGroups = ['--types', '--numeric', '--reader', '--exports', ...emissionGroups.map(name => '--' + name)]
+const standaloneGroups = ['--types', '--numeric', '--reader', '--exports', '--items', '--emit', ...emissionGroups.map(name => '--' + name)]
 for (const name of emissionGroups) assert.ok(focused.has('--' + name), name)
 if (standalone && (!process.argv[3] || process.argv.length > 5 || !standaloneGroups.includes(group))) {
   throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [' + standaloneGroups.join('|') + ']')
@@ -204,29 +225,29 @@ function compareEmission(input, cases, {
 function checkScalarMatches(min, max) {
   // Exported booleans accept any nonzero i32, even when returned directly.
   const flags = [[0], [1], [-1], [2], [min], [max]]
-  compareEmission('(fn f [(b bool/T)] bool/T b)', flags)
-  compareEmission('(fn f [(b bool/T)] bool/T (match b (true false) (false true)))', flags)
-  compareEmission('(fn f [(b bool/T)] i32/T (match b ((:or true false) 42)))', flags)
+  compareEmission('(fn f [(b bool/T)] bool/T b)', flags, {results: [0, 1, 1, 1, 1, 1]})
+  compareEmission('(fn f [(b bool/T)] bool/T (match b (true false) (false true)))', flags, {results: [1, 0, 0, 0, 0, 0]})
+  compareEmission('(fn f [(b bool/T)] i32/T (match b ((:or true false) 42)))', flags, {results: flags.map(() => 42)})
   const boundaries = [[min], [min + 1], [-2], [-1], [0], [1], [2], [3], [4], [max - 1], [max]]
   compareEmission('(fn f [(x i32/T)] bool/T (match x ((:range -2147483648 2147483647) true)))',
-    boundaries)
+    boundaries, {results: boundaries.map(() => 1)})
   compareEmission('(fn f [(x i32/T)] i32/T (match x ' +
     '(-2147483648 1) ((:range -2147483647 1) 2) ((:range 1 3) 3) (2147483647 4) (_ 5)))',
-    boundaries)
+    boundaries, {results: [1, 2, 2, 2, 2, 2, 3, 3, 5, 5, 4]})
   // Bind the same name through either alternative.
   // A failing guard falls through to the next arm, and a nonmatching pattern must skip the division entirely.
   compareEmission('(fn f [(x i32/T)] i32/T (match x ' +
     '((:or (:as (:range -2 -1) n) (:as (:range 1 3) n)) :when (!= (i32// 20 n) 6) (+ n 100)) ' +
-    '((:as _ n) :when (< n 0) (- n 1)) (_ 0)))', boundaries)
+    '((:as _ n) :when (< n 0) (- n 1)) (_ 0)))', boundaries, {results: [max, min, 98, 99, 0, 101, 102, 0, 0, 0, 0]})
   compareEmission('(fn f [(x i32/T)] i32/T (match (i32// 1 x) (_ 42)))',
-    [[1], [-1]], {traps: [[0]]})
+    [[1], [-1]], {results: [42, 42], traps: [[0]]})
   // Even a pure subject must run only once across multiple tests and arms.
   const subject = compareEmission('(fn/private step [(x i32/T)] i32/T (+ x 1)) ' +
-    '(fn f [(x i32/T)] i32/T (match (step x) ((:or 1 3) 7) ((:range 4 8) 9) (_ 0)))', boundaries)
+    '(fn f [(x i32/T)] i32/T (match (step x) ((:or 1 3) 7) ((:range 4 8) 9) (_ 0)))', boundaries, {results: [0, 0, 0, 0, 7, 0, 7, 9, 9, 0, 0]})
   const wat = execFileSync('wasm-tools', ['print', '-'], {input: subject, encoding: 'utf8'})
   assert.equal(wat.match(/\bcall \d+/g)?.length, 1)
   assert.doesNotMatch(wat, /\(array /)
-  compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]])
+  compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]], {results: [7, 7, 7]})
 }
 
 function compileInspector(input, name) {
@@ -706,40 +727,52 @@ function checkSymbolIndex(pack, read, files, sources) {
 }
 
 function checkDerivations(pack) {
-  const library = {standard: true}
+  const library = results => ({standard: true, results})
   compareEmission(`(fn f [(n i32/T)] i32/T
     (let bytes (byte-array/literal 0 n 128 255)
       (do (byte-array/copy bytes 0 bytes 1 3)
         (byte-array/fill bytes 2 n 2)
         (+ (byte-array/get bytes 0) (+ (byte-array/get-signed bytes 1) (byte-array/get-signed bytes 3))))))`,
-    [[0], [127], [128], [-1], [256]])
+    [[0], [127], [128], [-1], [256]], {results: [-128, 126, -128, 126, -128]})
   compareEmission(`(fn f [(n i64/T)] i64/T (i64/shift-right-unsigned n (i64/from-i32 32)))`,
-    [[0n], [-1n], [1n << 55n]])
+    [[0n], [-1n], [1n << 55n]], {results: [0n, 4294967295n, 8388608n]})
   const traits = '(import std/equal :as e) (import std/hash :as h) '
   const keys = traits + `(enum Kind (Function) (Type) (Trait) (Global) :derive [e/Eq h/Hash])
     (struct Key [(kind Kind) (name text/T)] :derive [e/Eq h/Hash])
     (fn/private key [(tag i32/T) (s text/T)] Key
       (new Key (match tag (0 (variant _ Function)) (1 (variant _ Type))
         (2 (variant _ Trait)) (_ (variant _ Global))) s)) `
+  const tags = [0, 1, 2, 3]
+  const names = ['', 'name', '🙂', 'long'.repeat(64)]
+  const mix = (acc, value) => (Math.imul(31, acc) + value) | 0
+  const hashes = names.map(name => name.split('').reduce((acc, unit) => mix(acc, unit.charCodeAt(0)), 0))
   compareEmission(keys + '(fn f [(tag i32/T) (s text/T)] i32/T (h/of (key tag s)))',
-    [0, 1, 2, 3].flatMap(i => ['', 'name', '🙂', 'long'.repeat(64)].map(s => [i, pack(s)])), library)
+    tags.flatMap(i => names.map(s => [i, pack(s)])),
+    library(tags.flatMap(tag => hashes.map(hash => mix(tag, hash)))))
   compareEmission(keys + '(fn f [(i i32/T) (j i32/T)] bool/T (e/same (key i "X") (key j "X")))',
-    [[0, 0], [0, 1], [1, 2], [3, 3]], library)
+    [[0, 0], [0, 1], [1, 2], [3, 3]], library([1, 0, 0, 1]))
   const tree = traits + `(enum (Tree A) (Empty) (Leaf A) (Branch (Tree A) (Tree A)) :derive [e/Eq h/Hash])
     (fn/private make [(x i32/T)] (Tree i32/T)
       (if (< x 0) (variant _ Empty)
         (variant _ Branch (variant _ Leaf x) (variant _ Leaf 2)))) `
-  compareEmission(tree + '(fn f [(x i32/T)] i32/T (h/of (make x)))', [[-1], [0], [2147483647]], library)
+  const branch = x => mix(mix(2, mix(1, x)), mix(1, 2))
+  compareEmission(tree + '(fn f [(x i32/T)] i32/T (h/of (make x)))', [[-1], [0], [2147483647]],
+    library([0, branch(0), branch(2147483647)]))
   compareEmission(tree + '(fn f [(x i32/T) (y i32/T)] bool/T (e/same (make x) (make y)))',
-    [[-1, -1], [-1, 1], [1, 1], [1, 2]], library)
+    [[-1, -1], [-1, 1], [1, 1], [1, 2]], library([1, 0, 1, 0]))
+  const wide = [1n, -1n, 1n << 42n]
+  const wideHashes = wide.map(n => {
+    const high = Number(BigInt.asUintN(64, n * 0x9e3779b97f4a7c15n) >> 32n)
+    return high ^ (high >>> 16)
+  })
   compareEmission(traits + `(struct Wide [(x i64/T)] :derive [e/Eq h/Hash])
-    (fn f [(x i64/T)] i32/T (h/of (new Wide x)))`, [[1n], [-1n], [1n << 42n]], library)
+    (fn f [(x i64/T)] i32/T (h/of (new Wide x)))`, wide.map(n => [n]), library(wideHashes))
   compareEmission(traits + `(struct Stop [])
     (fn fail [(x Stop) (y Stop)] bool/T (trap))
     (impl e/Eq Stop (equal fail))
     (struct Pair [(first i32/T) (last Stop)] :derive [e/Eq])
     (fn f [(x i32/T)] bool/T (e/same (new Pair x (new Stop)) (new Pair 0 (new Stop))))`,
-    [[1]], {...library, traps: [[0]]})
+    [[1]], {...library([0]), traps: [[0]]})
 }
 
 function checkNominalTypes() {
@@ -2041,6 +2074,9 @@ function checkNativeReferences() {
 }
 
 function checkExports() {
+  compareEmission('(+ 40 2)', [[]], {name: 'main', results: [42]})
+  compareEmission('(import std/array) (array/length (array/literal i32/T 1 2))', [[]],
+    {name: 'main', standard: true, results: [2]})
   const source = `
 (fn/private step [(x i32/T)] i32/T (+ x 1))
 (fn second [(x i32/T)] i32/T (step (step x)))
@@ -2135,17 +2171,17 @@ function checkWidePatterns() {
   (match x
     ((:or (i64/literal "${min}") (i64/literal "${pivot}")) :when (i64/> x (i64/from-i32 0)) 1)
     ((:range (i64/literal "${min}") (i64/literal "-1")) 2)
-    ((:range (i64/literal "0") (i64/literal "${max}")) 3)))`, inputs)
+    ((:range (i64/literal "0") (i64/literal "${max}")) 3)))`, inputs, {results: [2, 2, 2, 3, 3, 1, 3, 3]})
   compareEmission(`(fn f [(x i64/T)] bool/T
   (match x
     ((:range (i64/literal "${min + 1n}") (i64/literal "${max}")) true)
-    (_ false)))`, inputs)
+    (_ false)))`, inputs, {results: [0, 1, 1, 1, 1, 1, 1, 1]})
   for (const [pattern, diagnostic] of [
     ['(i64/literal "9223372036854775808")', /signed decimal/],
     ['(:range (i64/literal "1") (i64/literal "-1"))', /lower bound exceeds/],
   ]) {
     const input = `(fn f [(x i64/T)] i32/T (match x (${pattern} 1) (_ 2)))`
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2157,7 +2193,7 @@ function checkPackedFields() {
   (let p (new Packet 0 y)
     (do (set p tag x)
       (+ (get p tag) (i32/sign-extend-16 (get p size))))))`,
-    [[-1, 65535], [256, 32768], [42, -65536]])
+    [[-1, 65535], [256, 32768], [42, -65536]], {results: [254, -32768, 42]})
   const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.match(wat, /\(mut i8\)/)
   assert.match(wat, /\(field i16\)/)
@@ -2172,7 +2208,7 @@ function checkPackedFields() {
   ]) {
     const input = `(struct Row [(x ${type})])
 (fn f [(row Row)] i32/T (match row ({x ${pattern}} 1) (_ 0)))`
-    assert.throws(() => compiler.compile(input, '{}'), diagnostic)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), diagnostic)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2508,19 +2544,22 @@ function checkDerivedDisplay() {
 (struct/private Summary [(tree (Tree i32/T)) (label text/T)] :derive [t/Display])
 (fn f [(n i32/T)] text/T
   (t/of (new Summary (variant _ Branch (variant _ Leaf n) (variant _ Empty)) "λ")))`,
-    [[0], [-2147483648], [42]], {standard: true, read})
+    [[0], [-2147483648], [42]], {
+      standard: true, read,
+      results: [0, -2147483648, 42].map(n => `(Summary {tree (Branch (Leaf ${n}) Empty) label λ})`),
+    })
   compareEmission(`
 (import std/text :as t)
 (fn f [] bool/T
   (let word (t/from-code-units (array/literal _ 65 66) 0 2)
     (and (t/= (t/slice word 1 2) "B")
       (= (t/code-unit-length word) 2)
-      (= (t/code-unit-at word 0) 65))))`, [[]], {standard: true})
+      (= (t/code-unit-at word 0) 65))))`, [[]], {standard: true, results: [1]})
   const missing = `(import std/text :as t)
 (struct Hidden [])
 (struct Wrap [(data Hidden)] :derive [t/Display])
 (fn f [] text/T (t/of (new Wrap (new Hidden))))`
-  assert.throws(() => compiler.compile(missing, '{}'), /Display/)
+  if (compiler) assert.throws(() => compiler.compile(missing, '{}'), /Display/)
   writeFileSync(entry, missing)
   assert.match(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}),
     /data requires .*implement .*Display/)
@@ -2528,7 +2567,7 @@ function checkDerivedDisplay() {
 
 function checkJsonDerivation() {
   const {pack, read} = textAdapter()
-  function roundTrip(schema, type, inputs) {
+  function roundTrip(schema, type, cases) {
     compareEmission(`
 (import std/json :as j)
 (import std/result)
@@ -2537,24 +2576,48 @@ ${schema}
 (fn f [(s text/T)] text/T
   (match ((j/read-as ${type}) s)
     ((Ok value) (result/value-or (j/write value) "encode error"))
-    ((Err error) (text/of error))))`, inputs.map(s => [pack(s)]), {standard: true, read})
+    ((Err error) (text/of error))))`, cases.map(([input]) => [pack(input)]), {
+      standard: true, read, results: cases.map(([, expected]) => expected),
+    })
   }
   roundTrip('(enum Color (Red) (Blue) :derive [j/Encode j/Decode])', 'Color',
-    ['"Red"', '"Blue"', '"blue"', '["Red"]', 'null'])
+    [
+      ['"Red"', '"Red"'],
+      ['"Blue"', '"Blue"'],
+      ['"blue"', '$: unknown constructor "blue"'],
+      ['["Red"]', '$: expected string, got array'],
+      ['null', '$: expected string, got null'],
+    ])
+  const tree = '["Branch",["Leaf",1],["Branch","Empty",["Leaf",2]]]'
   roundTrip(`
 (enum (Binary A) (Empty) (Leaf A) (Branch (Binary A) (Binary A)) :derive [j/Decode j/Encode])`,
     '(Binary i32/T)', [
-      '"Empty"', '["Empty"]', '["Leaf",42]', '["Branch",["Leaf",1],["Branch","Empty",["Leaf",2]]]',
-      '"Leaf"', '["Unknown",0]', '["Leaf",1,2]', '["Branch","Empty",["Leaf",false]]', '[]', '[0]', '{}',
+      ['"Empty"', '"Empty"'],
+      ['["Empty"]', '$: expected string, got array'],
+      ['["Leaf",42]', '["Leaf",42]'],
+      [tree, tree],
+      ['"Leaf"', '$: expected array, got string'],
+      ['["Unknown",0]', '$: unknown constructor "Unknown"'],
+      ['["Leaf",1,2]', '$: validation failed: "expected 2 array elements, got 3"'],
+      ['["Branch","Empty",["Leaf",false]]', '$[2][1]: expected number, got boolean'],
+      ['[]', '$[0]: validation failed: "missing array element"'],
+      ['[0]', '$[0]: expected string, got number'],
+      ['{}', '$: validation failed: "expected a constructor name or tagged array"'],
     ])
   roundTrip(`
 (namespace model
   (import std/json :as wire)
   (struct/opaque (T A) [(mut id i32/T) (name A)] :derive [wire/Encode wire/Decode]))
 (enum Item (Missing) (Found (model/T text/T)) :derive [j/Decode j/Encode])`, 'Item', [
-    '["Found",{"name":"yes","id":1}]', '["Found",{"id":2}]', '["Found",{"id":false,"name":"no"}]',
+    ['["Found",{"name":"yes","id":1}]', '["Found",{"id":1,"name":"yes"}]'],
+    ['["Found",{"id":2}]', '$[1]["name"]: missing field'],
+    ['["Found",{"id":false,"name":"no"}]', '$[1]["id"]: expected number, got boolean'],
   ])
-  roundTrip('(struct Empty [] :derive [j/Encode j/Decode])', 'Empty', ['{}', '{"extra":1}', 'null'])
+  roundTrip('(struct Empty [] :derive [j/Encode j/Decode])', 'Empty', [
+    ['{}', '{}'],
+    ['{"extra":1}', '{}'],
+    ['null', '$: expected object, got null'],
+  ])
 }
 
 function checkEnumValues() {
@@ -2581,7 +2644,7 @@ function checkEnumValues() {
         (= (array/length others) 2)
         (equal/same (array/get others 0) (variant Color Red))
         (equal/same (array/get others 1) (variant Color Green))
-        (model/busy (array/get flags 1))))))`, [[]], {standard: true})
+        (model/busy (array/get flags 1))))))`, [[]], {standard: true, results: [1]})
   for (const [definition, diagnostic] of [
     ['(struct Mode [] :derive [e/Values])', "2:26: cannot derive 'e/Values' on a record"],
     ['(enum Mode (Off) (On i32/T) :derive [e/Values])', "2:19: cannot derive 'e/Values' because case 'On' takes a payload"],
@@ -2589,7 +2652,7 @@ function checkEnumValues() {
     const input = `(import std/enum :as e)
 ${definition}
 (fn f [] i32/T (array/length ((e/values Mode))))`
-    assert.throws(() => compiler.compile(input, '{}'))
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     writeFileSync(entry, input)
     assert.equal(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}), 'main.dx:' + diagnostic)
   }
@@ -2604,23 +2667,23 @@ function checkAppliedLambdas() {
     (step add)
     (add true)
     (offset 2)]
-    (if add (apply step offset) 0)))`, [[40], [-2], [2147483647]])
+    (if add (apply step offset) 0)))`, [[40], [-2], [2147483647]], {results: [42, 0, -2147483647]})
   compareEmission(`
 (fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
 (fn f [(n i32/T)] i32/T
   (let step (lambda [x] (+ n x))
-    (invoke step 2)))`, [[40], [0]])
+    (invoke step 2)))`, [[40], [0]], {results: [42, 2]})
   compareEmission(`
 (fn f [(n i32/T)] i32/T
   (let/* [
     (step (lambda [x] (+ n x)))
     (run (lambda [(n i32/T)] (step n)))]
-    (run 2)))`, [[40], [0]])
+    (run 2)))`, [[40], [0]], {results: [42, 2]})
   compareEmission(`
 (struct (Box A) [(item A)])
 (fn f [(n i32/T)] i32/T
   (apply (lambda [({:item} (Box _)) (_ _) (y _)] (+ item y)) (new Box n) true 2))`,
-    [[40], [0]])
+    [[40], [0]], {results: [42, 2]})
   for (const [expression, diagnostic] of [
     ['(apply (lambda [x] x))', /expects 1 argument/],
     ['(apply (lambda [x x] x) 1 2)', /duplicate binding/],
@@ -2636,7 +2699,7 @@ function checkAppliedLambdas() {
     ['(apply (as (-> bool/T i32/T) (lambda [x] 42)) 1)', /expects bool/],
   ]) {
     const input = '(fn f0 [] i32/T ' + expression + ')'
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit', name: 'f0'}), diagnostic)
   }
 }
@@ -2653,7 +2716,7 @@ function checkLocalProjections() {
     (first pick)]
     (if (first true (array/set state 0 (+ n 1)))
       (project (first (array/get state 0) (array/set state 0 0)))
-      0)))`, [[41], [0], [-2]])
+      0)))`, [[41], [0], [-2]], {results: [42, 1, -1]})
   const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.doesNotMatch(listing, /call_ref|ref\.func/)
 
@@ -2668,7 +2731,7 @@ function checkLocalProjections() {
     (if (and (invoke keep true)
       (ref/same (receive keep) (receive alias))
       (! (ref/same (receive keep) (receive other))))
-      (invoke :x n :f alias) 0)))`, [[42], [-1]])
+      (invoke :x n :f alias) 0)))`, [[42], [-1]], {results: [42, -1]})
 
   for (const [expression, diagnostic] of [
     ['(let keep (lambda [x] x) (do (array/literal (-> bool/T bool/T) keep) (keep 1)))', /one signature/],
@@ -2676,7 +2739,7 @@ function checkLocalProjections() {
     ['(let read (lambda [x] n) (do (read true) (read 1)))', /expects bool/],
   ]) {
     const input = '(fn f [(n i32/T)] i32/T ' + expression + ')'
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2716,7 +2779,7 @@ function checkReceiverPatterns() {
 (impl Pick (Box A A) :params [A] (pick take))
 (fn f [(flag bool/T)] i32/T
   (let box (new Box 1 2)
-    (if (method Pick pick box flag) (method Pick pick box 42) 0)))`, [[true], [false]])
+    (if (method Pick pick box flag) (method Pick pick box 42) 0)))`, [[true], [false]], {results: [42, 0]})
   for (const [input, diagnostic] of [
     [`(struct (Box A B) [(x A) (y B)])
 (trait First (first [Self] i32/T))
@@ -2757,7 +2820,7 @@ function checkReceiverPatterns() {
 (fn f [] i32/T (method Pick pick (new Box true 42)))`,
       /receiver parameters must first appear in :params order/],
   ]) {
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2771,19 +2834,19 @@ function checkReferenceCasts() {
   (if flag (eq/of-ref (new model/Row 42)) (eq/of-ref (new model/Other 41))))`
   compareEmission(model + `
 (fn f [(flag bool/T)] i32/T
-  (get (ref/cast model/Row (choose flag)) value))`, [[true]], {traps: [[false]]})
+  (get (ref/cast model/Row (choose flag)) value))`, [[true]], {results: [42], traps: [[false]]})
   compareEmission(model + `
 (fn f [(flag bool/T)] i32/T
   (match (choose flag)
     ((:is model/Row {value n}) n)
     ((:is model/Other {value n}) (- 0 n))
-    (_ 0)))`, [[true], [false]])
+    (_ 0)))`, [[true], [false]], {results: [42, -41]})
   compareEmission(`
 (fn/private next [(x i32/T)] i32/T (+ x 1))
 (fn/private read [(f funcref)] i32/T
   (match f ((:is (FnRef i32/T i32/T) step) (apply step 41)) (null 0) (_ -1)))
 (fn f [(flag bool/T)] i32/T
-  (if flag (read (ref/func next)) (read (ref/null-func))))`, [[true], [false]])
+  (if flag (read (ref/func next)) (read (ref/null-func))))`, [[true], [false]], {results: [42, 0]})
   for (const [input, diagnostic] of [
     ['(struct Row []) (fn f [(v eq/T)] bool/T (ref/test Row v))', /invalid cast target/],
     ['(fn f [(v eq/T)] bool/T (ref/test (FnRef i32/T) v))', /expected a function reference/],
@@ -2795,7 +2858,7 @@ function checkReferenceCasts() {
     ['(fn f [(a (array/T text/T)) (b (array/T (Nullable text/T)))] unit/T (array/copy a 0 b 0 1))', /argument 3/],
     ['(fn f [(a (array/T arrayref)) (b (array/T structref))] unit/T (array/copy a 0 b 0 1))', /argument 3/],
   ]) {
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2805,11 +2868,11 @@ function checkNullableValues() {
 (struct/private Row [(value i32/T)])
 (fn f [(flag bool/T)] i32/T
   (let row (if flag (ref/nullable (new Row 42)) (ref/null Row))
-    (get (ref/require-non-null row) value)))`, [[true]], {traps: [[false]]})
+    (get (ref/require-non-null row) value)))`, [[true]], {results: [42], traps: [[false]]})
   compareEmission(`
 (fn f [(flag bool/T)] i32/T
   (let value (if flag (ref/nullable "hello") (ref/null text/T))
-    (match value (null 0) ((non-null "hello") 1) ((non-null _) 2))))`, [[true], [false]])
+    (match value (null 0) ((non-null "hello") 1) ((non-null _) 2))))`, [[true], [false]], {results: [1, 0]})
   for (const [expression, diagnostic] of [
     ['(ref/null i32/T)', /expected a GC reference/],
     ['(ref/nullable (ref/null text/T))', /expected a GC reference/],
@@ -2819,20 +2882,20 @@ function checkNullableValues() {
     ['(match (ref/null text/T) (null 1) (null 2) (_ 3))', /unreachable match pattern/],
   ]) {
     const input = `(fn f [] i32/T ${expression})`
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
 
 function checkNamedBlocks() {
-  for (const expr of [
-    '(block :out (+ 1 (block :inner (if flag (leave :out 42) 5))))',
-    '(block :out i32/T (+ 1 (block :out (if flag (leave :out 7) 4))))',
-    '(block :out (if (and flag (leave :out 8)) 1 2))',
-    '(block :out (do (while flag (leave :out 9)) 3))',
-    '(array/length (block :out (array/T i32/T) (if flag (leave :out (array/literal _ 1)) (array/literal _))))',
+  for (const [expr, results] of [
+    ['(block :out (+ 1 (block :inner (if flag (leave :out 42) 5))))', [6, 42]],
+    ['(block :out i32/T (+ 1 (block :out (if flag (leave :out 7) 4))))', [5, 8]],
+    ['(block :out (if (and flag (leave :out 8)) 1 2))', [2, 8]],
+    ['(block :out (do (while flag (leave :out 9)) 3))', [3, 9]],
+    ['(array/length (block :out (array/T i32/T) (if flag (leave :out (array/literal _ 1)) (array/literal _))))', [0, 1]],
   ]) {
-    compareEmission(`(fn f [(flag bool/T)] i32/T ${expr})`, [[false], [true]])
+    compareEmission(`(fn f [(flag bool/T)] i32/T ${expr})`, [[false], [true]], {results})
   }
   for (const [expr, diagnostic] of [
     ['(block :out i32/T (apply (lambda [] i32/T (leave :out 7))))', /unknown block label :out/],
@@ -2841,7 +2904,7 @@ function checkNamedBlocks() {
     ['(block :done (leave :done))', /expects 2 arguments/],
   ]) {
     const input = `(fn f [] i32/T ${expr})`
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2856,33 +2919,33 @@ function checkSiblingInference() {
       compareEmission(`
 (fn f [(flag bool/T)] i32/T
   (let make (${tag} flag ${arms[a]} ${arms[b]})
-    (array/length (make 42))))`, [[true], [false]])
+    (array/length (make 42))))`, [[true], [false]], {results: a === 'empty' ? [0, 1] : [1, 0]})
     }
   }
   compareEmission(`
 (fn/private (choose A) [(step (-> A A)) (seed A) (skip i32/T)] A (step seed))
 (fn f [(flag bool/T)] bool/T
   (let step (lambda [n] (+ n 1))
-    (choose step 41 (return flag))))`, [[true], [false]])
+    (choose step 41 (return flag))))`, [[true], [false]], {results: [1, 0]})
   compareEmission(`
 (import std/result :as r)
 (fn/private (choose A E) [(left (-> i32/T (r/T A E))) (right (-> i32/T (r/T A E))) (b bool/T)] (r/T A E)
   (if b (left 42) (right 0)))
 (fn f [(flag bool/T)] i32/T
   (r/value-or (choose (lambda [n] (variant r/T Ok n)) (lambda [_] (raise false)) flag) 1))`,
-  [[true], [false]], {standard: true})
+  [[true], [false]], {standard: true, results: [42, 1]})
   compareEmission(`
 (fn/private (values A) [(flag bool/T) (x A)] (array/T _)
   (if flag (return (array/literal _)) (array/literal _ x)))
 (fn f [(b bool/T)] i32/T
-  (+ (array/length (values b 1)) (array/length (values b false))))`, [[true], [false]])
+  (+ (array/length (values b 1)) (array/length (values b false))))`, [[true], [false]], {results: [0, 2]})
   compareEmission(`
 (fn f [(flag bool/T)] i32/T
   (let make (if flag
     (lambda [(n i32/T)] (array/literal _))
     (do (lambda [(unused bool/T)] unused)
       (let offset 1 (lambda [(n i32/T)] (array/literal _ (+ n offset))))))
-    (array/length (make 42))))`, [[true], [false]])
+    (array/length (make 42))))`, [[true], [false]], {results: [0, 1]})
   const prior = '(lambda [(n i32/T)] (return (array/literal _)))'
   const conflict = '(lambda [(n bool/T)] (array/literal _ n))'
   for (const choice of [
@@ -2895,7 +2958,7 @@ function checkSiblingInference() {
     `(array/literal _ ${prior} (do (lambda [(v i32/T)] v) (let/* [(a 1) (b a)]\n  ${conflict})))`,
   ]) {
     const input = `(fn f [] i32/T (let make ${choice} 0))`
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), /:2:15: expected i32\/T for lambda parameter 1, got bool\/T/)
   }
   for (const [input, diagnostic] of [
@@ -2911,45 +2974,45 @@ function checkSiblingInference() {
     ['(fn/private a [(b bool/T)] _ (if b (return 1) true)) (fn f [] i32/T (a true))',
       /function result expects i32/],
   ]) {
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
-  for (const expr of [
-    '(if (if b (+ 1 (return 9)) true) 42 0)',
-    '(if (and b (return 9)) 1 42)',
-    '(if (or b (return 9)) 42 1)',
-    '(select (return 9) (trap) b)',
-    '(select 42 (return 9) b)',
-    '(array/get (select (array/literal _ 42) (array/literal _ 1) b) 0)',
-    '(array/length (if b (do (return 9) (array/literal _ false)) (array/literal _ 1)))',
-    '(array/length (if b (do (return 9) (array/literal _)) (array/literal _ 1)))',
+  for (const [expr, results] of [
+    ['(if (if b (+ 1 (return 9)) true) 42 0)', [9, 42]],
+    ['(if (and b (return 9)) 1 42)', [9, 42]],
+    ['(if (or b (return 9)) 42 1)', [42, 9]],
+    ['(select (return 9) (trap) b)', [9, 9]],
+    ['(select 42 (return 9) b)', [9, 9]],
+    ['(array/get (select (array/literal _ 42) (array/literal _ 1) b) 0)', [42, 1]],
+    ['(array/length (if b (do (return 9) (array/literal _ false)) (array/literal _ 1)))', [9, 1]],
+    ['(array/length (if b (do (return 9) (array/literal _)) (array/literal _ 1)))', [9, 1]],
   ]) {
-    compareEmission('(fn f [(b bool/T)] i32/T ' + expr + ')', [[true], [false]])
+    compareEmission('(fn f [(b bool/T)] i32/T ' + expr + ')', [[true], [false]], {results})
   }
   for (const [expr, diagnostic] of [
     ['(do (return 9) (+ false 1))', /expects i32/],
     ['(select 1 2)', /expects 3 arguments/],
   ]) {
     const input = '(fn f [] i32/T ' + expr + ')'
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
   const identity = '(fn f [(x i32/T)] i32/T x)'
-  const erased = compareEmission('(fn f [(x i32/T)] i32/T (as i32/T (as _ x)))', [[42]])
+  const erased = compareEmission('(fn f [(x i32/T)] i32/T (as i32/T (as _ x)))', [[42]], {results: [42]})
   assert.deepEqual(erased, query(identity, 0, {kind: 'emit'}))
   compareEmission(`
 (fn f [(x i32/T)] i32/T
   (let step (as (-> i32/T _) (lambda [y] (+ x y)))
-    (step 1)))`, [[0], [41]])
+    (step 1)))`, [[0], [41]], {results: [1, 42]})
   const choice = '(enum (Choice A B) (Left A) (Right B)) '
   const read = '(match value ((Left x) x) ((Right flag) (if flag 1 0)))'
-  for (const expr of [
-    '(if b (variant Choice Left 42) (variant Choice Right true))',
-    '(match b (true (variant Choice Right true)) (false (variant Choice Left 42)))',
-    '(array/get (array/literal _ (variant Choice Right true) (variant Choice Left 42)) (if b 0 1))',
+  for (const [expr, results] of [
+    ['(if b (variant Choice Left 42) (variant Choice Right true))', [42, 1]],
+    ['(match b (true (variant Choice Right true)) (false (variant Choice Left 42)))', [1, 42]],
+    ['(array/get (array/literal _ (variant Choice Right true) (variant Choice Left 42)) (if b 0 1))', [1, 42]],
   ]) {
     compareEmission(choice + '(fn f [(b bool/T)] i32/T (let value ' + expr + ' ' + read + '))',
-      [[true], [false]])
+      [[true], [false]], {results})
   }
   compareEmission(`
 (struct (Entry A B) [(a A) (b B)])
@@ -2958,7 +3021,7 @@ function checkSiblingInference() {
   (let/* [
     ((entry (Reverse bool/T _)) (new {a x b true}))
     ((step (-> i32/T _)) (lambda [n] (+ n 1)))]
-    (step (get entry a))))`, [[0], [41], [2147483647]])
+    (step (get entry a))))`, [[0], [41], [2147483647]], {results: [1, 42, -2147483648]})
   for (const [input, diagnostic] of [
     ['(fn f [] i32/T (as bool/T 1))', /ascription expects bool/],
     ['(fn f [] i32/T (as i32/T))', /expects 2 arguments/],
@@ -2972,7 +3035,7 @@ function checkSiblingInference() {
     ['(type/alias (Lost A B) (array/T A)) (fn f [] i32/T ' +
       '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /1:69: cannot infer '_' in the type of local 'xs'/],
   ]) {
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2985,7 +3048,7 @@ function checkBytePatterns() {
     ((:bytes _ n :rest) n)
     (_ -1)))
 (fn f [(x i32/T)] i32/T
-  (read (byte-array/repeat 255 x)))`, [[0], [1], [2], [5]])
+  (read (byte-array/repeat 255 x)))`, [[0], [1], [2], [5]], {results: [-1, -1, 255, 255]})
   const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.equal(listing.match(/array\.get_u/g)?.length, 1)
   const prefix = '(fn f [(xs byte-array/T)] i32/T (match xs '
@@ -3002,7 +3065,7 @@ function checkBytePatterns() {
       '((:bytes (:or 0 (:range 2 255)) :rest) 1)', /missing case/],
   ]) {
     const input = prefix + arms + '))'
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3068,6 +3131,18 @@ function checkFloatingPoint() {
     const literals = type === 'f32'
       ? ['"-0"', '"1.00000005960464477539062500001"', '"1e-45"', '"-1e40"']
       : ['-0.0', '0.1', '5e-324', '1.7976931348623157e308']
+    // The long decimal lies just above the midpoint and would round twice through a JS number.
+    const constants = type === 'f32'
+      ? [-0, 1 + 2 ** -23, 2 ** -149, -Infinity]
+      : [-0, 0.1, Number.MIN_VALUE, Number.MAX_VALUE]
+    const unary = ['abs', 'neg', 'ceil', 'floor', 'trunc', 'nearest', 'sqrt']
+    const binary = ['add', 'sub', 'mul', 'div', 'min', 'max', 'copysign']
+    const tests = ['eq', 'ne', 'lt', 'gt', 'le', 'ge']
+    const reference = assemble(`(module
+      ${[...unary, ...binary, ...tests].map(op => `
+        (func (export "${op}") (param ${type} ${type}) (result ${tests.includes(op) ? 'i32' : type})
+          local.get 0 ${unary.includes(op) ? '' : 'local.get 1'} ${type}.${op})`).join('')}
+    )`)
     const numeric = [
       ...literals.map(value => `(${type}/literal ${value})`),
       ...['abs', 'neg', 'ceil', 'floor', 'truncate', 'nearest', 'sqrt'].map(op => `(${type}/${op} x)`),
@@ -3076,13 +3151,18 @@ function checkFloatingPoint() {
     const comparisons = ['=', '!=', '<', '>', '<=', '>='].map(op => `(${type}/${op} x y)`)
     for (const [result, expressions] of [[type, numeric], ['bool', comparisons]]) {
       const arms = expressions.map((expr, i) => `(${i} ${expr})`).join(' ')
+      const operations = result === 'bool' ? tests : [...unary, ...binary]
+      const results = result === 'bool' ? [] : constants.flatMap(value => pairs.map(() => value))
+      for (const op of operations) {
+        for (const [x, y] of pairs) results.push(reference[op](x, y))
+      }
       compareEmission(`(fn f [(n i32/T) (x ${type}/T) (y ${type}/T)] ${result}/T
-  (match n ${arms} (_ (trap))))`, expressions.flatMap((_, i) => pairs.map(pair => [i, ...pair])))
+  (match n ${arms} (_ (trap))))`, expressions.flatMap((_, i) => pairs.map(pair => [i, ...pair])), {results})
     }
   }
   for (const [type, arg] of [['f32', '1'], ['f32', '" 1"'], ['f32', '"01"'], ['f64', '"1"']]) {
     const input = `(fn f [] ${type}/T (${type}/literal ${arg}))`
-    assert.throws(() => compiler.compile(input, '{}'))
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), /expected .*literal/)
   }
   const {read} = textAdapter()
@@ -3094,7 +3174,11 @@ function checkFloatingPoint() {
 (fn (render (A t/Display)) [(item A)] text/T (t/format "<" item ">"))
 (fn f [(x f32/T) (y f64/T)] text/T
   (t/format (new Marker 42) x "/" y (render (new Marker 17))))`,
-    pairs, {standard: true, read})
+    pairs, {
+      standard: true, read,
+      results: ['-1.5/3', '4/-2.5', '-0/0', 'NaN/1', 'Infinity/Infinity', '2.5/-Infinity']
+        .map(value => '[42]' + value + '<[17]>'),
+    })
 }
 
 function checkTraitError(input, expected) {
@@ -3189,15 +3273,15 @@ function checkFactoryBranches() {
 (type/alias (R B A) (E A B))
 (fn (bad A B) [(b B)] (R B A) (variant _ Bad b))
 (fn (good A B) [(a A)] (E A B) (variant _ Good a))`
-  for (const arms of [
-    '(if flag (bad false) (good 42))',
-    '(match flag (true (good 42)) (_ (bad false)))',
-    '(select (bad false) (good 42) flag)',
+  for (const [arms, results] of [
+    ['(if flag (bad false) (good 42))', [42, 0]],
+    ['(match flag (true (good 42)) (_ (bad false)))', [0, 42]],
+    ['(select (bad false) (good 42) flag)', [42, 0]],
   ]) {
     compareEmission(`${factory}
 (fn f [(flag bool/T)] i32/T
   (let x ${arms}
-    (match x ((Good n) n) ((Bad _) 0))))`, [[0], [1]])
+    (match x ((Good n) n) ((Bad _) 0))))`, [[0], [1]], {results})
   }
 }
 
@@ -3551,9 +3635,6 @@ function checkContinuations() {
 
 function checkEmission() {
   checkContinuations()
-  compareEmission('(+ 40 2)', [[]], {name: 'main', results: [42]})
-  compareEmission('(import std/array) (array/length (array/literal i32/T 1 2))', [[]],
-    {name: 'main', standard: true, results: [2]})
   const min = -2147483648
   const max = 2147483647
   const {pack, read} = textAdapter()
@@ -3569,25 +3650,35 @@ function checkEmission() {
   checkWasi()
   checkReader(min, max, pack, read)
   if (group === '--exports') return
-  checkFactoryBranches()
   checkNumericConversions()
-  checkScalarMatches(min, max)
   checkTextEmission(min, max, pack, read)
+  checkCore()
+}
+
+function checkCore() {
+  const min = -2147483648, max = 2147483647
+  checkFactoryBranches()
+  checkScalarMatches(min, max)
   for (const n of [min, -65, -64, -1, 0, 63, 64, max]) {
-    compareEmission(`(fn f [] i32/T ${n})`, [[]])
+    compareEmission(`(fn f [] i32/T ${n})`, [[]], {results: [n]})
   }
   const pairs = [[0, 0], [1, -1], [-7, 3], [min, 1], [max, 1], [min, max], [max, max]]
   const comparisons = ['=', '!=', '<', '>', '<=', '>=']
-  for (const expr of [
-    '(+ x y)', '(- x y)', '(* x y)', '(- (* x 3) (+ y 2))',
+  const binary = op => (x, y) => scalarResult('i32', op, x, y)
+  for (const [expr, evaluate] of [
+    ...['+', '-', '*'].map(op => [`(${op} x y)`, binary(op)]),
+    ['(- (* x 3) (+ y 2))', (x, y) => (3 * x - y - 2) | 0],
     ...['+', '-', '*', '&', '|', '^', '<<', '>>', '>>>', 'rotate-left', 'rotate-right']
-      .map(op => `(i32/${op} x y)`),
-    '(let/* [(a (+ x y)) (b (- a y))] (- (let x (* a b) x) x))',
-    '(if true x y)', '(if false x y)',
-    ...comparisons.flatMap(op => [`(if (${op} x y) 1 2)`, `(if (i32/${op} x y) 1 2)`]),
-    '(if (< x y) (let z (- x y) z) (let z (* y x) (+ z 3)))',
+      .map(op => [`(i32/${op} x y)`, binary(op)]),
+    ['(let/* [(a (+ x y)) (b (- a y))] (- (let x (* a b) x) x))', (x, y) => (Math.imul(x + y, x) - x) | 0],
+    ['(if true x y)', x => x], ['(if false x y)', (_, y) => y],
+    ...comparisons.flatMap(op => [op, 'i32/' + op].map(name => [
+      `(if (${name} x y) 1 2)`, (x, y) => scalarResult('i32', op, x, y) ? 1 : 2,
+    ])),
+    ['(if (< x y) (let z (- x y) z) (let z (* y x) (+ z 3)))', (x, y) => (x < y ? x - y : Math.imul(y, x) + 3) | 0],
   ]) {
-    compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T ${expr})`, pairs)
+    compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T ${expr})`, pairs,
+      {results: pairs.map(([x, y]) => evaluate(x, y))})
   }
   for (const op of ['/', '%', 'div-unsigned', 'rem-unsigned']) {
     const cases = pairs.slice(1)
@@ -3596,39 +3687,41 @@ function checkEmission() {
     // Signed remainder returns zero.
     if (op === '/') traps.push([min, -1])
     else cases.push([min, -1])
-    compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T (i32/${op} x y))`, cases, {traps})
+    compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T (i32/${op} x y))`, cases, {
+      traps, results: cases.map(([x, y]) => scalarResult('i32', op, x, y)),
+    })
   }
   compareEmission('(fn other [] i32/T 4)\n(fn twice [(x i32/T)] i32/T (+ x x))',
-    [[0], [-2], [max]], {name: 'twice', fromFile: true})
+    [[0], [-2], [max]], {name: 'twice', fromFile: true, results: [0, -4, -2]})
   compareEmission('(fn f [(x i32/T)] i32/T (let _ (if (= x 0) (trap) x) 7))',
-    [[1], [-1]], {traps: [[0]]})
-  compareEmission('(fn f [(x i32/T)] i32/T (if (= x 0) 1 (* x (f (- x 1)))))', [[0], [5], [13]])
+    [[1], [-1]], {results: [7, 7], traps: [[0]]})
+  compareEmission('(fn f [(x i32/T)] i32/T (if (= x 0) 1 (* x (f (- x 1)))))', [[0], [5], [13]], {results: [1, 120, 1932053504]})
   compareEmission([
     '(fn f [(n i32/T)] i32/T (if (= n 0) 3 (odd (- n 1))))',
     '(fn/private odd [(n i32/T)] i32/T (if (! (= n 0)) (let x (- n 1) (f x)) 7))',
-  ].join('\n'), [[0], [1], [100000], [100001]])
+  ].join('\n'), [[0], [1], [100000], [100001]], {results: [3, 7, 3, 7]})
   compareEmission([
     '(fn/private sub [(a i32/T) (b i32/T :default -3)] i32/T (- a b))',
     '(fn f [(x i32/T)] i32/T (sub :b (sub x) :a (let y (+ x 1) (* y 2))))',
-  ].join('\n'), [[-5], [1], [max]])
+  ].join('\n'), [[-5], [1], [max]], {results: [-6, 0, 2147483646]})
   compareEmission('(fn f [(x i32/T)] i32/T (if (and (!= x 0) (or (< x 0) (> (i32// 42 x) 1))) 7 9))',
-    [[0], [-1], [1], [42]])
-  compareEmission('(fn f [(x i32/T)] i32/T (do () (i32// 1 x) (+ x 1)))', [[1], [3]], {traps: [[0]]})
+    [[0], [-1], [1], [42]], {results: [9, 7, 7, 9]})
+  compareEmission('(fn f [(x i32/T)] i32/T (do () (i32// 1 x) (+ x 1)))', [[1], [3]], {results: [2, 4], traps: [[0]]})
   const diamond = [
     '(fn/private left [(x i32/T)] i32/T (sub x 1))',
     '(fn f [(x i32/T)] i32/T (- (left x) (right x)))',
     '(fn/private right [(x i32/T)] i32/T (sub 2 x))',
     '(fn/private sub [(a i32/T) (b i32/T)] i32/T (- a b))',
   ].join('\n')
-  const reachable = compareEmission(diamond, [[min], [-1], [4], [max]])
+  const reachable = compareEmission(diamond, [[min], [-1], [4], [max]], {results: [-3, -5, 5, -5]})
   const withDead = '(fn/private dead [] text/T "unused")\n' + diamond
-  assert.deepEqual(compareEmission(withDead, [[4]]), reachable)
+  assert.deepEqual(compareEmission(withDead, [[4]], {results: [5]}), reachable)
 
   // Cross the single-byte boundary in section sizes, counts and local indices.
   const params = Array.from({length: 129}, (_, i) => `(x${i} i32/T)`).join(' ')
-  compareEmission(`(fn f [${params}] i32/T (- x128 x127))`, [Array.from({length: 129}, (_, i) => i * i)])
+  compareEmission(`(fn f [${params}] i32/T (- x128 x127))`, [Array.from({length: 129}, (_, i) => i * i)], {results: [255]})
   const locals = Array.from({length: 128}, (_, i) => `(x${i} (+ x ${i}))`).join(' ')
-  compareEmission(`(fn f [(x i32/T)] i32/T (let/* [${locals}] (+ x127 x0)))`, [[-42], [max]])
+  compareEmission(`(fn f [(x i32/T)] i32/T (let/* [${locals}] (+ x127 x0)))`, [[-42], [max]], {results: [43, 125]})
   // Resolve the same spelling in two namespaces and lower the imported body.
   writeFileSync(join(dir, 'math.dx'), '(fn step [(x i32/T)] i32/T (- x 7))', {flag: 'wx'})
   writeFileSync(entry, '(import math) (fn step [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (apply (ref/func math/step) (step 48)))')
@@ -3638,20 +3731,20 @@ function checkEmission() {
   const generic = compareEmission('(fn/private (id A) [(x A)] A x) ' +
     '(fn/private (relay A) [(v A)] A (id v)) ' +
     '(fn f [(x i32/T)] i32/T (if (relay (< x 0)) (relay x) ((id i32/T) (+ x 1))))',
-    [[-1], [0], [max]])
+    [[-1], [0], [max]], {results: [-1, 1, min]})
   const listing = execFileSync('wasm-tools', ['print', '-'], {input: generic, encoding: 'utf8'})
   assert.equal(listing.match(/^  \(func /gm)?.length, 5)
   compareEmission('(fn/private (loop A) [(n i32/T) (v A)] A (if (= n 0) v (loop (- n 1) v))) ' +
-    '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]])
+    '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]], {results: [0, 1, 1]})
   // A failure after writing the first operand must leave stdout empty.
   assert.match(query('(fn (g A) [(x A)] i32/T (+ 1 (g (array/literal A x))))\n(fn f [] i32/T (g true))', 1, {kind: 'emit'}),
     /^<stdin>:1:30: .*expanding generic call/)
   assert.match(query('(fn (g A) [(x A)] i32/T (h (array/literal A x))) ' +
     '(fn (h A) [(y A)] i32/T (g y)) (fn f [] i32/T (g true))', 1, {kind: 'emit'}), /expanding generic call/)
   compareEmission('(fn (id A) [(x A)] A x) ' +
-    '(fn f [] bool/T (array/get (array/get (id (array/literal (array/T bool/T) (array/literal bool/T true))) 0) 0))', [[]])
+    '(fn f [] bool/T (array/get (array/get (id (array/literal (array/T bool/T) (array/literal bool/T true))) 0) 0))', [[]], {results: [1]})
   assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
-  compareEmission('(fn f [(x i31/T)] i32/T 0)', [[0], [42], [-1]])
+  compareEmission('(fn f [(x i31/T)] i32/T 0)', [[0], [42], [-1]], {results: [0, 0, 0]})
 }
 
 // The editor adds inferred effect rows to unannotated callback types.

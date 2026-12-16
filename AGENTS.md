@@ -83,6 +83,7 @@ Use `arrays-emission` for array operations, `text-emission` for text and formatt
 Use `forms-emission` for reader forms and type parameters, `callbacks-emission` for closure exchange and `source-emission` for compiler source loading and symbol lookup.
 Use `native-emission` for native callbacks and multi-value results, `host-emission` for host interfaces, `bindings-emission` for destructuring and `continuations-emission` for stack switching.
 Use `views-emission` for trait views, `implementations-emission` for method declarations and `associated-emission` for associated types.
+Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for all standalone emission checks in one process.
 Register focused standalone emission checks in [the emission group list](tests/emission-group.mjs) and run `tests/commands.sh --compiler FILE.wasm command-runner` alongside the new group.
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
 Run `tests/commands.sh signatures` at integration to include the self-built compiler comparison.
