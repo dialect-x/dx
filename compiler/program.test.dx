@@ -358,6 +358,107 @@
         "      (wrap (array/literal bool/T true) (array/literal i32/T 1)))))")
         "5:41: argument 2 of 'Chunk' expects (array/T bool/T), got (array/T i32/T)"))))
 
+(test "a local getter checks both the record owner and fixed receiver arguments at the call"
+  (let reject (lambda [(name text/T) (expected text/T)]
+    (program-error (text/format
+      "(struct (Box A B) [(value A) (tag B)])\n"
+      "(struct (Other A B) [(value A) (tag B)])\n"
+      "(fn run [(bad (Box i32/T i32/T)) (other (Other i32/T bool/T))] i32/T\n"
+      "  (let read (lambda [(item (Box _ bool/T))] (get item value))\n"
+      "    (do (read (new (Box bool/T bool/T) true false)) (read " name "))))")
+      (text/format "5:59: argument 1 of 'read' expects " expected)))
+    (and
+      (reject "bad" "(Box i32/T bool/T), got (Box i32/T i32/T)")
+      (reject "other" "(Box _ bool/T), got (Other i32/T bool/T)"))))
+
+(test "a setter follows the supplied value through aliases without moving field errors"
+  (let/* [
+    (code (lambda [(mode text/T) (call text/T)] (text/format
+      "(struct (Cell A) [(" mode "value A)])\n"
+      "(fn run [(n (Cell i32/T)) (b (Cell bool/T))] unit/T\n"
+      "  (let put (lambda [value (item (Cell _))] (set item value value))\n"
+      "    (do (put true b) " call ")))")))
+    (reject (lambda [(call text/T) (column text/T)]
+      (program-error (code "mut " call) (text/format "4:" column ": field 'value' expects i32/T, got bool/T"))))]
+    (and
+      (reject "(put false n)" "27")
+      (reject "(apply put false n)" "33")
+      (reject "(let another put (another false n))" "48")
+      (reject "(let flip (lambda [a b] (put b a)) (flip n false))" "65")
+      (program-error (code "" "(put 42 n)") "3:54: field 'value' of record '(Cell bool/T)' is immutable"))))
+
+(test "zero length array copies still check the source in unused generic functions"
+  (and
+    (program-error (text/format
+      "(fn (bad T) [(xs (array/T T)) (dst (array/T bool/T)) (src (array/T i32/T))] unit/T\n"
+      "  (let copy (lambda [a b] (array/copy a 0 b 0 0))\n"
+      "    (do (copy xs xs) (copy dst src))))")
+      "3:32: argument 3 of 'array/copy' expects (array/T bool/T), got (array/T i32/T)")
+    (program-error (text/format
+      "(fn (bad T) [(xs (array/T T)) (d (array/T i31/T)) (s (array/T eq/T))] unit/T\n"
+      "  (let/* [\n"
+      "    (copy (lambda [(dst (array/T _)) i src j n] (array/copy dst i src j n)))\n"
+      "    (reverse (lambda [x a y b n] (copy y b x a n)))]\n"
+      "    (do (copy xs 0 xs 0 0) (reverse xs 0 xs 0 0) (reverse s 0 d 0 0))))")
+      "5:59: argument 3 of 'array/copy' expects (array/T i31/T), got (array/T eq/T)")))
+
+(test "array helpers distinguish elements from indices and counts after specialization"
+  (let put (lambda [(args text/T)] (text/format
+    "(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T\n"
+    "  (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))\n"
+    "    (do (put " args ") (apply put true b 0))))"))
+    (and
+      (program-error (put "42 n false") "3:19: argument 3 of 'put' expects i32/T, got bool/T")
+      (program-error (put "true n 0") "3:19: argument 2 of 'put' expects (array/T bool/T), got (array/T i32/T)")
+      (program-error (text/format
+        "(fn (bad T) [(x T)] unit/T\n"
+        "  (let both (lambda [a b] (array/literal _ b a b))\n"
+        "    (do (both x x) (both 42 true) ())))")
+        "3:29: argument 2 of 'both' expects i32/T, got bool/T")
+      (program-error (text/format
+        "(fn (bad T) [(x T)] unit/T\n"
+        "  (let copies (lambda [x n] (array/repeat x n))\n"
+        "    (do (copies x 1) (apply copies 42 true) ())))")
+        "3:39: argument 2 of 'copies' expects i32/T, got bool/T"))))
+
+(test "an unused generic callback checks inputs supplied directly and by its receiver"
+  (and
+    (program-error (text/format
+      "(fn (bad T) [(f (-> T bool/T)) (x T)] bool/T\n"
+      "  (let invoke (lambda [f x] (apply f x))\n"
+      "    (do (invoke f x) (invoke f true))))")
+      "3:32: argument 2 of 'invoke' expects T, got bool/T")
+    (program-error (text/format
+      "(fn accept [(f (-> (-> i32/T bool/T) bool/T bool/T))] bool/T\n"
+      "  (f (lambda [n] (> n 0)) true))\n"
+      "(fn (bad T) [(f (-> T bool/T)) (x T)] bool/T\n"
+      "  (let relay (lambda [f x] (apply f x))\n"
+      "    (do (relay f x) (accept relay))))")
+      "4:37: argument 1 of 'apply' expects i32/T, got bool/T")
+    (program-error (text/format
+      "(fn (bad T) [(x T) (f (-> T bool/T)) (g (-> i32/T bool/T))] bool/T\n"
+      "  (let pipe (lambda [x f g] (g (f x)))\n"
+      "    (pipe x f g)))")
+      "3:15: argument 3 of 'pipe' expects (-> bool/T bool/T), got (-> i32/T bool/T)")))
+
+(test "a repeated callback cannot change arity or accept incompatible or recursive inputs"
+  (and
+    (program-error (text/format
+      "(fn (bad T) [(f (-> T i32/T)) (join (-> i32/T i32/T i32/T)) (x T)] i32/T\n"
+      "  (let both (lambda [f g a b] (g (f a) (f b)))\n"
+      "    (both f join x false)))")
+      "3:20: argument 4 of 'both' expects T, got bool/T")
+    (program-error (text/format
+      "(fn run [(f (-> i32/T i32/T))] i32/T\n"
+      "  (let twice (lambda [f x] (f (f x) x))\n"
+      "    (twice f 42)))")
+      "2:29: 'f' expects 1 argument, got 2")
+    (program-error (text/format
+      "(fn run [(f (-> i32/T i32/T))] i32/T\n"
+      "  (let recur (lambda [f] (f f))\n"
+      "    (recur f)))")
+      "2:29: argument 1 of 'f' expects i32/T, got (-> i32/T i32/T)")))
+
 (test "call snapshots resolve captured aliases by binder and keep unknown choices indirect"
   (let/* [
     (dep "(fn next [(n i32/T)] i32/T (+ n 1))")

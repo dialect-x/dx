@@ -1992,7 +1992,7 @@
 ; Arguments are checked in the caller before the lambda parameters enter scope.
 ; A written parameter can guide an argument that would have no type on its own.
 (fn/private applied-input [(scope Scope) (name text/T) (i i32/T) (param reader/Form) (arg reader/Form)
-  (context inference/T) (hint (option/T signature/Type))] (result/T Expr signature/Error)
+  (context inference/T) (hint (option/T signature/Type)) (field bool/T)] (result/T Expr signature/Error)
   (match (get param value)
     ((Group 40 (:array _ written))
       (let/* [
@@ -2007,9 +2007,13 @@
             :when (and (ref/same arg site) (array/any (get plan variables) (lambda [hole] (ref/same hole token))))
             (raise (with (lambda-type/missing-type (get scope context) token false) {demand (get problem demand)})))
           ((Ok value)
-            ; A fully written parameter constrains the argument at the call site.
-            (do (if (= (array/length (get plan variables)) 0)
-              (try/result (check-argument scope name i pattern value)) ())
+            ; A field receiver determines its own holes independently of the value being stored.
+            (do (match (get plan variables)
+              ((:array) (try/result (check-argument scope name i pattern value)))
+              (_ :when (and field (! (signature/exits (get value type))))
+                (do (inference/collect state pattern (get value type))
+                  (try/result (check-argument scope name i (inference/substitute state pattern) value))))
+              (_ ()))
               (variant _ Ok value)))
           ((Err problem) (raise problem)))))
     (_ (match hint
@@ -2038,15 +2042,18 @@
         (unresolved scope (get problem demand) hole (missing-annotation binder)))
       (_ problem))))
 
-; A positional constructor can permute or repeat the parameters of its wrapper.
-; Redirect only a failing operand, leaving errors on the constructor and its fields in place.
-(fn/private constructor-problem [(scope Scope) (problem signature/Error) (input lambda-type/T)
+; Follow a failing operand through a wrapper even when it permutes or repeats parameters.
+; A field label can have the same spelling as an input but never supplies a value.
+(fn/private forwarded-problem [(scope Scope) (problem signature/Error) (input lambda-type/T)
   (args (array/T Expr))] signature/Error
   (let/* [
     (site (get problem token))
     (operands (match (get (get input body) value)
-      ((Group 40 (:array {value (Symbol "new")} _ :rest values)) values)
+      ((Group 40 (:array {value (Symbol "set")} _ _ value)) (array/literal _ value))
+      ((Group 40 (:array {value (Symbol "get")} :rest)) (return problem))
+      ((Group 40 (:array {value (Symbol (:or "new" "apply"))} _ :rest values)) values)
       ((Group 40 (:array {value (Symbol "variant")} _ _ :rest values)) values)
+      ((Group 40 (:array _ :rest values)) values)
       (_ (return problem))))
     (_ (if (array/any operands (lambda [value] (ref/same value site))) () (return problem)))
     (arg (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
@@ -2088,6 +2095,7 @@
     (_ (match (apply slot count)
       ((Some output) (inference/collect-result state output expected guide))
       (_ ())))
+    (field (match family ((Some {shape (Field)}) true) (_ false)))
     (args (match forward
       ((Some template)
         (try/result (infer-inputs scope state (get template result) expected count
@@ -2097,7 +2105,7 @@
         (lambda [(i i32/T)] (result/T Expr signature/Error)
           (let/* [
             (hint (apply slot i))
-            (arg (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
+            (arg (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint field)))]
             (do (match hint
               ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
               (_ ()))
@@ -2127,11 +2135,12 @@
     (result-guide (match (apply slot count) ((Some output) (inference/partial state output)) (_ guide)))
     (target (try/result (callback definition input hints result-guide)
       :map-error (lambda [problem]
-        ; Keep valid widening and immutable copy sources intact.
-        ; Only explain a failed array operation in terms of its supplied arguments.
         (match family
-          ((Some {shape (Constructor)}) (constructor-problem scope problem input args))
-          ((Some {shape (ArrayOp op) forward (Some template)}) :when (! (text/= op "array/copy"))
+          ; A copy may widen elements or read from an immutable source.
+          ; Preserve the checked operation's diagnostic instead of requiring identical arrays.
+          ((Some {shape (:or (Constructor) (Field) (ArrayOp "array/copy") (Forward _))})
+            (forwarded-problem scope problem input args))
+          ((Some {shape (ArrayOp _) forward (Some template)})
             (let callee (match (get (array/get items (- start 1)) value) ((Symbol id) id) (_ name))
               (match (validate-template scope callee state template args)
                 ((Err mismatch) mismatch)

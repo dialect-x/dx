@@ -902,6 +902,8 @@ Run `node tests/editor.mjs ADAPTER.wasm COMMAND.wasm` for the copy matrix and co
 For interrupted named calls check the declared result used for inference separately from the prefix evaluated at runtime.
 Run `./dx test --compiler FILE.wasm tests/lambda-results.test.dx tests/partial-locals.test.dx tests/partial-arrays.test.dx` for these cases.
 For field access, check the receiver binder and the value binder of a setter before permitting specialization.
+Use the same spelling for the field and the value parameter in a diagnostic test.
+Match the exact operand token before following its binder through a wrapper so an immutable field error stays on the label.
 Test both setter argument orders and read a changed field through an earlier callback.
 Resolve the forwarding target in the defining scope before allowing independent signatures.
 Trace `specialize-local` for signature matching and `specialized-body` for the bindings emitted around all uses.

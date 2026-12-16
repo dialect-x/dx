@@ -168,6 +168,44 @@ async function checkProjectionEdits() {
   compareRename({[entry]: code}, [3, 10], 'f', false)
 }
 
+async function checkSetterEdits() {
+  for (const [kind, field, call, problem] of [
+    ['struct', 'mut ', '(save n 42)'],
+    ['struct', 'mut ', '(apply save n false)', "6:36: field 'value' expects i32/T, got bool/T"],
+    ['struct', 'mut ', '(save bad 42)', "6:28: argument 1 of 'save' expects (dep/T i32/T bool/T), got (dep/T i32/T i32/T)"],
+    ['struct', 'mut ', '(save n 42)'],
+    ['struct', '', '(save n 42)', "4:58: field 'value' of record '(dep/T bool/T bool/T)' is immutable"],
+    ['struct/opaque', 'mut ', '(save n 42)', "4:58: opaque record '(dep/T bool/T bool/T)'"],
+    ['struct', 'mut ', '(save n 42)'],
+  ]) {
+    const library = `(${kind} (T A B) [(${field}value A) (tag B)])
+(type/alias (Box X Y) (T X Y))`
+    const code = `(import dep)
+(fn run [(n (dep/T i32/T bool/T)) (b (dep/T bool/T bool/T)) (bad (dep/T i32/T i32/T))] unit/T
+  (let/* [
+    (put (lambda [(item (dep/Box _ bool/T)) x] (set item value x)))
+    (save put)]
+    (do (put b true) ${call})))`
+    writeFileSync(file, code)
+    writeFileSync(dep, library)
+    if (problem) {
+      for (const query of ['check', 'type 4 6', 'definition 4 58']) {
+        assert.deepEqual(await request(query), {ok: false, diagnostic: 'app.dx:' + problem})
+      }
+      continue
+    }
+    const baseline = compiler.snapshot({[entry]: code, 'dep.dx': library}).compile(entry, 'run')
+    assert.ifError(baseline.error)
+    await compare(true)
+    assert.deepEqual(await request('type 4 6'), {ok: true, type: '(-> (dep/T T0 bool/T) T0 unit/T)'})
+    assert.deepEqual(await request('type 6 23'), {ok: true, type: '(-> (dep/T i32/T bool/T) i32/T unit/T)'})
+    assert.deepEqual(await request('definition 4 58'), {ok: true, definition: 'dep.dx:1:23'})
+    const result = project.compile(entry, 'run')
+    assert.ifError(result.error)
+    assert.deepEqual(result.bytes, baseline.bytes)
+  }
+}
+
 // A copy may widen elements without making mutable arrays covariant.
 // Exercise unused generic bodies because no emitted call can catch an unchecked specialization.
 async function checkArrayCopies() {
@@ -192,9 +230,13 @@ async function checkArrayCopies() {
       const result = await request()
       if (valid) assert.deepEqual(result, {ok: true}, source)
       else {
-        const column = source.split('\n')[4].indexOf('s 0 0') + 1
+        // A higher-order use supplies only a signature to the callback.
+        const lines = source.split('\n')
+        const indirect = call.startsWith('(invoke')
+        const row = indirect ? 5 : lines.length
+        const column = lines[row - 1].indexOf(indirect ? 's 0 0' : 'src') + 1
         assert.deepEqual(result, {ok: false, diagnostic:
-          `app.dx:5:${column}: argument 3 of 'array/copy' expects (array/T ${dst}), got (array/T ${src})`}, source)
+          `app.dx:${row}:${column}: argument 3 of 'array/copy' expects (array/T ${dst}), got (array/T ${src})`}, source)
       }
     }
   }
@@ -722,6 +764,7 @@ ${use}
   await checkProjectionEdits()
   await checkShadowedCallback()
   await checkArrayCopies()
+  await checkSetterEdits()
   await checkMethodNames()
   await checkFactoryDispatch()
   await checkCallableResults()

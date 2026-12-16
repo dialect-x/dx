@@ -616,6 +616,40 @@
       (array/all (array/literal _ 21 34 36 39 41)
         (lambda [column] (at code 3 column "T0" false))))))
 
+(test "nested invocations specialize independently while pointing to the same inputs"
+  (let code (text/format
+    "(fn positive [(n i32/T)] bool/T (> n 0))\n"
+    "(fn count [(b bool/T)] i32/T (if b 42 0))\n"
+    "(fn run [] i32/T\n"
+    "  (let invoke (lambda [f x] (apply f x))\n"
+    "    (invoke count (apply invoke positive 1))))")
+    (and
+      (at code 4 8 "(-> (-> T0 T1) T0 T1)" false)
+      (at code 4 36 "(-> T0 T1)" false)
+      (at code 4 38 "T0" false)
+      (at code 4 36 "sample.dx:4:24")
+      (at code 4 38 "sample.dx:4:26")
+      (at code 5 6 "(-> (-> bool/T i32/T) bool/T i32/T)" false)
+      (at code 5 26 "(-> (-> i32/T bool/T) i32/T bool/T)" false))))
+
+(test "a callback applied twice shares one input and output type"
+  (let code (text/format
+    "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn flip [(b bool/T)] bool/T (! b))\n"
+    "(fn run [] bool/T\n"
+    "  (let twice (lambda [f x] (f (apply f x)))\n"
+    "    (and (= (twice inc 40) 42)\n"
+    "      (twice flip true))))")
+    (and
+      (at code 4 8 "(-> (-> T0 T0) T0 T0)" false)
+      (at code 4 29 "(-> T0 T0)" false)
+      (at code 4 38 "(-> T0 T0)" false)
+      (at code 4 40 "T0" false)
+      (at code 4 29 "sample.dx:4:23")
+      (at code 4 38 "sample.dx:4:23")
+      (at code 5 14 "(-> (-> i32/T i32/T) i32/T i32/T)" false)
+      (at code 6 8 "(-> (-> bool/T bool/T) bool/T bool/T)" false))))
+
 (test "a composition links the intermediate type and keeps the original callback definitions"
   (let code (text/format
     "(fn positive [(n i32/T)] bool/T (> n 0))\n"

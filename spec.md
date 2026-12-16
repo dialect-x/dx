@@ -10,6 +10,12 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+Local getters and setters check the record owner and fixed type arguments at the call.
+An unrelated record leaves unfilled receiver slots visible as `_` in the expected type.
+Setter value errors follow the supplied argument through aliases and reordered wrappers.
+An immutable or opaque field still reports the access inside the wrapper.
+An array copy checks the source element type even for a fixed count of zero in an unused generic function.
+
 Each written `_` in a constructor starts as an independent type variable.
 If a nested alias discards a hole, the diagnostic points to that occurrence and names the enclosing constructor parameter.
 If a local wrapper forwards one parameter to two fields, type queries show the shared type at both holes.
@@ -1965,11 +1971,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [local specialization audit](src/local-projection_test.mbt) with field accessors and array operations.
-Follow the constructor checks for [declaration and use types](compiler/position.test.dx), [invalid calls](compiler/program.test.dx) and [edits followed by emission](tests/editor.mjs).
-Check that local aliases respect field visibility, mutability and fixed type arguments across edits.
-Point setter value mismatches at the offending call argument while keeping immutable field errors on the field name.
-Check array copies in unused generic bodies and with a fixed zero length.
+Audit [partial lambda inputs](src/lambda-inputs_test.mbt) against [position queries](compiler/position.test.dx), [invalid calls](compiler/program.test.dx) and [edits followed by emission](tests/editor.mjs).
+Start with destructured parameters, empty arrays and absent enum payloads.
+Check that a conflict points to the argument or fixed annotation that introduced it and that a missing input points to the unresolved hole.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1978,6 +1982,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Local accessor checks](tests/editor.mjs) change a record's visibility and mutability behind an alias and compare emitted bytes after recovery.
+[Callback tests](compiler/position.test.dx) cover nested invocations and repeated callbacks alongside composition and returned closures.
 
 [Call checks](compiler/program.test.dx) identify the missing bound even when the callback precedes the receiver or the receiver is a generic parameter.
 [Resident checks](tests/check-session.mjs) compare fold and JSON diagnostics with fresh CLI checks, including the source location and nested requirements.
