@@ -186,3 +186,23 @@
   (accepted (text/format
     "(namespace a (struct T [])) (type/alias Alias a/T) "
     "(trait Read (type Item))\n(impl Read a/T (type Item i32/T))\n(impl Read Alias (type Item bool/T))") true))
+
+; Each level references the previous variable twice, alternating the side that binds it.
+; The final equation either compares equal trees or requires an infinite type.
+(test "shared receiver subterms remain finite at depth forty"
+  (let/* [
+    (depth 40)
+    (names (lambda [(prefix text/T) (n i32/T)]
+      (text/join (array/init n (lambda [i] (text/format prefix i))) " ")))
+    (extra (text/format "(struct (Chain " (names "P" (+ (* 2 depth) 2)) ") [])"))
+    (rule (lambda [(prefix text/T) (reverse bool/T) (last i32/T)]
+      (let levels (array/init depth (lambda [i]
+        (let/* [
+          (pair (text/format "(Box " prefix i " " prefix i ")"))
+          (next (text/format prefix (+ i 1)))]
+          (if reverse (text/format pair " " next) (text/format next " " pair)))))
+        (text/format "(impl Read (Chain " prefix "0 " (text/join levels " ") " " prefix last
+          ") :params [" (names prefix (+ depth 1)) "] (type Item bool/T))"))))
+    (left (rule "A" false depth))]
+    (and (both left (rule "B" true depth) true extra)
+      (both left (rule "B" true 0) false extra))))

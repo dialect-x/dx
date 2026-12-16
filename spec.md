@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+When comparing two implementation receivers, the checker reuses successful comparisons of shared subterms within that pair.
+A repeated constraint still has to admit a finite type.
+
 Receiver parameters in `impl` and `trait/view` must be distinct unqualified names.
 They cannot shadow `Self`, `_` or built-in types.
 Omit `:params` when there are no parameters to name.
@@ -1945,9 +1948,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Bound repeated work when checking overlapping receiver patterns with shared subterms.
-Reproduce the [depth 40 case](src/receiver-patterns_wbtest.mbt) with both finite and cyclic constraints in both declaration orders.
-Check results against independent concrete substitutions for small receiver shapes.
+Report the missing trait obligation at a call when a receiver cannot supply the associated type of an earlier callback.
+For example, `(fold/count-if (pair/make 1 true) (lambda [_] true))` needs `(pair/T i32/T bool/T)` to implement `fold/Foldable`.
+Preserve the difference between a missing implementation and competing candidates.
+Check inferred and annotated callback inputs, imported aliases and nested JSON map constraints through the [resident checker](tests/check-session.mjs).
+Compare [receiver item](src/receiver-items_test.mbt) and [fold](src/fold_test.mbt) queries with the standalone tests.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1956,6 +1961,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Concrete substitutions](compiler/overlap-witness.test.dx) check overlap and one-way inference for records, arrays, closures, function references and continuations.
+[Shared receiver tests](compiler/overlap.test.dx) compare nested constraints at depth 40 and reject cyclic substitutions in either declaration order.
 
 [Receiver checks](compiler/program.test.dx) distinguish fixed, repeated, nested and independent parameters when checking inherited bounds.
 [Editor checks](tests/editor.mjs) resolve each occurrence to its receiver binder and retain the imported namespace in specialized signatures.

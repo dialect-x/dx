@@ -1,0 +1,122 @@
+(import function)
+(import inference)
+(import overlap)
+(import signature)
+(import source)
+(import symbol)
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; The two functions share nominal declarations but bind X and Y independently.
+(fn/private declaration [(index symbol/T) (name text/T)] function/T
+  (let item (match (symbol/lookup index "" (variant _ Function) name) ((Ok value) value) (_ (trap)))
+    (match (function/check index item) ((Ok value) value) (_ (trap)))))
+
+(fn/private parameters [(sig function/T)] (array/T signature/Type)
+  (array/map (get sig parameters) (lambda [param] (get param type))))
+
+; Check one-way matching separately and reconstruct the written type from the inferred arguments.
+(fn/private matches [(sig function/T) (shape text/T) (pattern signature/Type) (closed text/T)
+  (actual signature/Type) (expected bool/T)] bool/T
+  (let/* [
+    (selected (array/filter (get sig variables) (lambda [token]
+      (match (get token value) ((Symbol name) (text/contains shape name)) (_ false)))))
+    (state (inference/of-binders selected))
+    (_ (inference/collect state pattern actual))]
+    (match (inference/finish state)
+      ((Err _) (! expected))
+      ((Ok args)
+        (if (! (signature/same (inference/substitute state pattern) actual)) (! expected)
+          (and expected
+            (text/= closed (iter/fold (iter/range 0 (array/length args)) shape (lambda [out i]
+              (match (get (array/get selected i) value)
+                ((Symbol name) (text/replace out name (signature/render-type (array/get args i))))
+                (_ (trap))))))))))))
+
+; Enumerate ground types by textual substitution without consulting inference or unification.
+(fn/private witnesses [(pattern text/T) (values (array/T text/T))] (set/T text/T)
+  (let out ((set/create text/T))
+    (do
+      (array/for-each values (lambda [x]
+        (let first (text/replace pattern "X" x)
+          (array/for-each values (lambda [y]
+            (do (set/insert out (text/replace first "Y" y)) ()))))))
+      out)))
+
+(fn/private agrees [(patterns (array/T text/T)) (values (array/T text/T))] bool/T
+  (let/* [
+    (n (array/length patterns))
+    (args (text/join (array/init n (lambda [i] (text/format "(v" i " " (array/get patterns i) ")"))) " "))
+    (code (text/format "(struct (Row A B C D) []) (struct (Left A B) []) (struct (Right A B) []) "
+      "(enum (Maybe A) (Some A) (None)) "
+      "(fn (left X Y) [" args "] unit/T ()) (fn (right X Y) [" args "] unit/T ())"))
+    (input (match (source/single (new source/Source "case.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (sig (declaration index "left"))
+    (left (parameters sig))
+    (right (parameters (declaration index "right")))
+    (closed (array/map patterns (lambda [shape] (! (or (text/contains shape "X") (text/contains shape "Y"))))))
+    (sets (array/map patterns (lambda [pattern] (witnesses pattern values))))
+    (choices (array/map sets (lambda [group] (set/values-unsorted group))))]
+    (iter/all (iter/range 0 n) (lambda [i]
+      (iter/all (iter/range 0 n) (lambda [j]
+        (let common (array/any (array/get choices i) (lambda [key] (set/contains (array/get sets j) key)))
+          (and (bool/= common (overlap/matches (array/get left i) (array/get right j)))
+            (or (! (array/get closed j))
+              (matches sig (array/get patterns i) (array/get left i) (array/get patterns j) (array/get right j) common))))))))))
+
+(fn/private slots [(code i32/T) (length i32/T)] (array/T text/T)
+  (array/init length (lambda [i]
+    (match (i32/& (i32/>>> code (* 2 i)) 3)
+      (0 "i32/T") (1 "bool/T") (2 "X") (_ "Y")))))
+
+(test "all four-slot patterns agree with concrete assignments of two independent variables"
+  (agrees (array/init 256 (lambda [code] (text/format "(Row " (text/join (slots code 4) " ") ")")))
+    (array/literal _ "i32/T" "bool/T")))
+
+(fn/private pairs [(names (array/T text/T)) (fields (array/T text/T))] (array/T text/T)
+  (let out ((vector/create text/T))
+    (do
+      (array/for-each names (lambda [name]
+        (array/for-each fields (lambda [a]
+          (array/for-each fields (lambda [b] (vector/push out (text/format "(" name " " a " " b ")"))))))))
+      (array/of-vector out))))
+
+(test "nominal witnesses keep identical field shapes in different records separate"
+  (agrees (pairs (array/literal _ "Left" "Right")
+    (array/literal _ "i32/T" "bool/T" "(Maybe i32/T)" "(array/T bool/T)" "X" "Y"))
+    (array/literal _ "i32/T" "bool/T" "(Maybe i32/T)" "(array/T bool/T)")))
+
+; Each of the two slots can require one additional array layer.
+(test "nested array patterns agree with concrete witnesses up to two layers deep"
+  (agrees (pairs (array/literal _ "Left")
+    (array/literal _ "i32/T" "bool/T" "X" "Y" "(array/T i32/T)" "(array/T bool/T)" "(array/T X)" "(array/T Y)"))
+    (array/literal _ "i32/T" "bool/T" "(array/T i32/T)" "(array/T bool/T)"
+      "(array/T (array/T i32/T))" "(array/T (array/T bool/T))")))
+
+(fn/private callbacks [(kind text/T)] (array/T text/T)
+  (let out ((vector/create text/T))
+    (do
+      (iter/for-each (iter/range 0 4) (lambda [length]
+        (iter/for-each (iter/range 0 (i32/<< 1 (* 2 length))) (lambda [code]
+          (let args (slots code length)
+            (do
+              (if (> length 0) (vector/push out (text/format "(-> " (text/join args " ") ")")) ())
+              (iter/for-each (iter/range 0 (+ length 1)) (lambda [split]
+                (let/* [
+                  (inputs (array/init split (lambda [i] (text/format (array/get args i) " "))))
+                  (results (array/init (- length split) (lambda [i] (array/get args (+ split i)))))
+                  (output (match results ((:array one) one) (_ (text/format "[" (text/join results " ") "]"))))]
+                  (vector/push out (text/format "(" kind " " (text/join inputs "") output ")")))))))))))
+      (array/of-vector out))))
+
+(test "closure and native receiver overlap respects every input and result split through three slots"
+  (agrees (callbacks "FnRef") (array/literal _ "i32/T" "bool/T")))
+
+(test "continuation receiver overlap respects every input and result split through three slots"
+  (agrees (callbacks "cont/T") (array/literal _ "i32/T" "bool/T")))

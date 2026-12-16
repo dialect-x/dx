@@ -8,7 +8,8 @@
 
 ; Each side keeps its own declaration tokens, even when both use the same parameter name.
 (struct/private Binding [(token reader/Form) (type signature/Type) (mut visited i32/T)])
-(struct/private State [(mut links (list/T Binding)) (mut generation i32/T)])
+(struct/private Equation [(left signature/Type) (right signature/Type)])
+(struct/private State [(mut links (list/T Binding)) (mut generation i32/T) (mut solved (list/T Equation))])
 
 (fn/private lookup [(state State) (token reader/Form)] (option/T Binding)
   (list/find (get state links) (lambda [link] (ref/same token (get link token)))))
@@ -42,22 +43,35 @@
     (if (or (text/= (get type name) "[values]") (occurs state token type)) false
       (do (set state links (list/prepend (new Binding token type 0) (get state links))) true))))
 
+; Substitutions only grow during one match, so a solved equation stays true.
+; Compare resolved nodes by identity to avoid expanding shared children repeatedly.
+(fn/private unify-children [(state State) (a signature/Type) (b signature/Type)] bool/T
+  (let/* [
+    (xs (get a args))
+    (ys (get b args))
+    (_ (if (!= (array/length xs) (array/length ys)) (return false) ()))
+    (_ (if (= (array/length xs) 0) (return true) ()))]
+    (or
+      (list/any (get state solved) (lambda [pair]
+        (or (and (ref/same a (get pair left)) (ref/same b (get pair right)))
+          (and (ref/same b (get pair left)) (ref/same a (get pair right))))))
+      (and
+        (iter/all (iter/range 0 (array/length xs))
+          (lambda [i] (unify state (array/get xs i) (array/get ys i))))
+        (do (set state solved (list/prepend (new Equation a b) (get state solved))) true)))))
+
 (fn/private unify [(state State) (left signature/Type) (right signature/Type)] bool/T
   (let/* [
     (a (resolve state left))
     (b (resolve state right))]
-    (match (get a head)
-      ((Variable token _) (or (signature/same-head a b) (bind state token b)))
-      (_ (match (get b head)
-        ((Variable token _) (bind state token a))
-        (_ (let/* [
-          (xs (get a args))
-          (ys (get b args))]
-          (and (signature/same-head a b) (= (array/length xs) (array/length ys))
-            (iter/all (iter/range 0 (array/length xs))
-              (lambda [i] (unify state (array/get xs i) (array/get ys i))))))))))))
+    (or (ref/same a b)
+      (match (get a head)
+        ((Variable token _) (or (signature/same-head a b) (bind state token b)))
+        (_ (match (get b head)
+          ((Variable token _) (bind state token a))
+          (_ (and (signature/same-head a b) (unify-children state a b)))))))))
 
 ; Checks whether two implementation receivers admit a common finite type.
 (fn matches [(left signature/Type) (right signature/Type)] bool/T
   (and (signature/same-head (signature/underlying left) (signature/underlying right))
-    (unify (new State (list/empty) 0) left right)))
+    (unify (new State (list/empty) 0 (list/empty)) left right)))

@@ -685,6 +685,10 @@ Map only target bounds in receiver slots back to the receiver binders.
 A method variable with the same name cannot supply evidence for the whole receiver.
 Exercise declaration diagnostics without a call and verify dispatch through a closed alias with `node tests/signatures.mjs --implementations`.
 Use declaration tokens to distinguish variables and reject a binding when the proposed type contains the same variable through earlier bindings.
+A visited mark for the occurs check lasts for one proposed binding.
+A successfully unified pair of resolved nodes remains equal for the rest of that match because substitutions only grow.
+Keep these two caches separate and local to the match.
+Run `./dx test compiler/overlap-witness.test.dx compiler/overlap.test.dx` to compare against concrete substitutions and exercise repeated subterms at depth 40.
 Keep the internal `[values]` result vector distinct from a single type parameter, including when it has zero slots.
 Run `./dx test compiler/overlap.test.dx compiler/pipeline.test.dx tests/callback-impl.test.dx tests/native-impl.test.dx` for receiver overlap, queries and dispatch.
 When comparing Wasm before and after a query, export the function containing the call so tree shaking keeps it in both command and module output.
