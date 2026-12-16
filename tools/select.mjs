@@ -63,19 +63,20 @@ function parse(session, query) {
     if (!clauses.length || clauses.some(item => item.head !== 'replace')) {
       throw new Error('Expected (patch (replace SELECTOR FORM) ...)')
     }
-    const rules = clauses.map(item => parseClause(session, query, item))
+    const rules = clauses.map(item => parseClause(query, item))
     const file = rules[0].file
-    if (rules.some(rule => !rule.plan || rule.file !== file)) {
+    if (rules.some(rule => !rule.expression || rule.file !== file)) {
       throw new Error('A patch requires source selectors with the same file scope')
     }
     return {file, ...session.compilePatch(rules)}
   }
-  const rule = parseClause(session, query, root)
-  if (!rule.plan || rule.replacement === undefined) return rule
-  return {file: rule.file, required: rule.required, ...session.compilePatch([rule])}
+  const rule = parseClause(query, root)
+  if (!rule.expression) return rule
+  const compiled = rule.replacement === undefined ? session.compileSelector(rule.expression) : session.compilePatch([rule])
+  return {file: rule.file, ...compiled}
 }
 
-function parseClause(session, query, selector) {
+function parseClause(query, selector) {
   let replacement
   if (selector.head === 'replace') {
     if (selector.children.length !== 3) throw new Error('Expected (replace SELECTOR FORM)')
@@ -97,7 +98,7 @@ function parseClause(session, query, selector) {
   const table = parseTable(selector, query)
   if (table) return {table, replacement, file}
   const expression = scoped ?? query.slice(selector.start, selector.end)
-  return {replacement, file, ...session.compileSelector(expression)}
+  return {replacement, file, expression}
 }
 
 function fileName(expr) {

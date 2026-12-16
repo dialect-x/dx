@@ -9,7 +9,7 @@ export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
     'ranges', 'length', 'copy-text', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
-    'new-patch', 'add-rule', 'apply-patch', 'patch-error', 'patch-source',
+    'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'patch-error', 'patch-source',
   ])
   let ranges, hits, text
   const api = new WebAssembly.Instance(module, {
@@ -55,12 +55,12 @@ export function standaloneReader(compiler) {
       return {plan, required: decode(api['required-token'](plan))}
     },
     compilePatch(rules) {
-      const plan = api['new-patch']()
-      for (const rule of rules) {
-        load(rule.replacement)
-        api['add-rule'](plan, rule.plan, rule.replacement.length)
-      }
-      return {plan, replacement: rules.map(rule => rule.replacement)}
+      const clauses = rules.map(({expression, replacement}) => '(replace ' + expression + ' ' + replacement + ')')
+      const source = '(patch ' + clauses.join(' ') + ')'
+      load(source)
+      const plan = api['compile-patch'](source.length)
+      check(api['plan-error'](plan))
+      return {plan, required: decode(api['patch-token'](plan)), replacement: rules.map(rule => rule.replacement)}
     },
     document(label, source) {
       load(source, label)

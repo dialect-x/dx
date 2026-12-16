@@ -2231,6 +2231,34 @@ It returns `{spans, replacement}` with half-open UTF-16 spans in ascending order
 Apply those spans in reverse order to the same buffer version.
 The service checks syntax without running the supplied code or writing to disk.
 
+Call `dx/patch` with `[expression, source]` to preview a simultaneous patch.
+The result contains `replacements` in rule order and `edits` in source order.
+Each edit is `[start, end, rule]` with an exclusive end and a zero-based replacement index.
+Rules without matches keep their position in the replacement array.
+Apply edits right to left and discard a response if the document version changed.
+The service accepts up to 32 rules, 1,024 UTF-16 units per selector, 4,096 units for the entire expression and 65,536 total matches.
+Both the original and edited documents must fit in 65,536 units.
+A malformed patch, overlap or exceeded limit returns `-32602` without partial edits.
+
+Use `selector/try-parse-patch` for the same syntax in a script.
+File scopes and table queries belong to the CLI host and cannot select parts of an unsaved buffer.
+
+```dx
+(import std/selector)
+(import std/result)
+
+(fn/private preview [(expression text/T) (source text/T)] (result/T selector/Batch text/T) :effects []
+  (let/* [
+    (rules (try/result (selector/try-parse-patch expression)))
+    (doc (try/result (selector/try-read "buffer" source)))]
+    (selector/try-replace-many rules doc)))
+
+(test "compile an unsaved buffer patch"
+  (match (preview "(patch (replace (atom y) x) (replace (atom x) y))" "(f x y)")
+    ((Ok {source "(f y x)" edits (:array {rule 1} {rule 0})}) true)
+    (_ false)))
+```
+
 ### Repairing missing closers
 
 `./dx fix FILE` prints the proposed source.

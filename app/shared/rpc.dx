@@ -56,6 +56,26 @@
               (variant _ Ok (spans matches)))))))))]
       (variant _ Ok (variant json/T Array answers)))))
 
+(fn/private edit-offsets [(edit selector/Edit)] json/T
+  (let form (get edit form)
+    (variant json/T Array (array/literal json/T
+      (variant json/T Number (text/of (get form start)))
+      (variant json/T Number (text/of (get form end)))
+      (variant json/T Number (text/of (get edit rule)))))))
+
+; Keep the replacement strings in rule order even when a rule has no matches.
+(fn/private patch-preview [(expression text/T) (source text/T)] (result/T json/T rpc/Error)
+  (if (> (text/code-unit-length expression) 4096) (raise (invalid "Patch too long"))
+    (let/* [
+      (rules (try/result (selector/try-parse-patch expression :max-rules 32 :max-selector 1024) :map-error invalid))
+      (doc (try/result (document source)))
+      (patch (try/result (selector/try-replace-many rules doc :limit 65536 :max-matches 65536) :map-error invalid))
+      (values (array/map rules (lambda [rule] (variant json/T String (get rule replacement)))))
+      (edits (array/map (get patch edits) edit-offsets))]
+      (variant _ Ok (variant json/T Object (array/literal json/Member
+        (new json/Member "replacements" (variant json/T Array values))
+        (new json/Member "edits" (variant json/T Array edits))))))))
+
 (fn/private structural [(query text/T) (source text/T) (replacement (option/T text/T) :optional)]
   (result/T json/T rpc/Error)
   (let/* [
@@ -75,6 +95,10 @@
         ((Some (Positional (:array (String query) (String source)))) (structural query source))
         ((Some (Positional (:array (Array queries) (String source)))) (select-many queries source))
         (_ (raise (invalid "Expected a selector or selector array followed by source")))))
+    ("dx/patch"
+      (match (get request params)
+        ((Some (Positional (:array (String expression) (String source)))) (patch-preview expression source))
+        (_ (raise (invalid "Expected [patch, source] strings")))))
     ("dx/replace"
       (match (get request params)
         ((Some (Positional (:array (String query) (String source) (String value))))

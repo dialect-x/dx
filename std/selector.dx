@@ -74,24 +74,27 @@
     ((Ok doc) (variant _ Ok doc))
     ((Err error) (raise (reader/format-error label source error)))))
 
-; Compiles a structural query over written forms.
-(fn try-parse [(source text/T)] (result/T T text/T)
-  (let/* [
-    (doc (try/result (parse "<selector>" source)))
-    (steps ((vector/create Step)))]
-    (match (get doc roots)
-      ((:array {value (Group 40 (:array {value (Symbol "enclosing")}
-        (:as {value (Group 40 (:array {value (Symbol "form")} :rest))} scope) target))})
+(fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
+  (let steps ((vector/create Step))
+    (match (get expr value)
+      ((Group 40 (:array {value (Symbol "enclosing")}
+        (:as {value (Group 40 (:array {value (Symbol "form")} :rest))} scope) target))
         (let owner (try/result (pattern source scope))
           (do
             (try/result (visit source target false steps))
             (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner))))))
-      ((:array {value (Group 40 (:array {value (Symbol "enclosing")} :rest))})
+      ((Group 40 (:array {value (Symbol "enclosing")} :rest))
         (raise "Expected (enclosing (form ...) SELECTOR)"))
-      ((:array expr)
+      (_
         (do
           (try/result (visit source expr false steps))
-          (variant _ Ok (new T (array/of-vector steps) (variant _ None)))))
+          (variant _ Ok (new T (array/of-vector steps) (variant _ None))))))))
+
+; Compiles a structural query over written forms.
+(fn try-parse [(source text/T)] (result/T T text/T)
+  (let doc (try/result (parse "<selector>" source))
+    (match (get doc roots)
+      ((:array expr) (compile-query source expr))
       (_ (raise "Expected one selector")))))
 
 ; Checks whether a query returns individual tokens instead of enclosing forms.
@@ -290,6 +293,28 @@
 ; Pairs a compiled selector with one replacement form.
 (struct Rule [(query T) (replacement text/T)])
 
+(fn/private compile-rule [(source text/T) (clause reader/Form) (max-selector i32/T)] (result/T Rule text/T)
+  (match (get clause value)
+    ((Group 40 (:array {value (Symbol "replace")} query value))
+      (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
+        (let plan (try/result (compile-query source query))
+          (variant _ Ok (new Rule plan (text/slice source (get value start) (get value end)))))))
+    (_ (raise "Expected (replace SELECTOR FORM)"))))
+
+; Compiles a nonempty `(patch (replace SELECTOR FORM) ...)` for use with `try-replace-many`.
+; Requires structural selectors over one document and preserves each replacement’s internal spelling.
+; @param max-rules Maximum number of replacement clauses.
+; @param max-selector Maximum UTF-16 length of each selector, excluding surrounding trivia.
+(fn try-parse-patch [(source text/T) (max-rules i32/T :default 2147483647)
+  (max-selector i32/T :default 2147483647)] (result/T (array/T Rule) text/T)
+  (let doc (try/result (parse "<patch>" source))
+    (match (get doc roots)
+      ((:array {value (Group 40 (:as (:array {value (Symbol "patch")} _ :rest) items))})
+        (let count (- (array/length items) 1)
+          (if (> count max-rules) (raise "Too many selectors")
+            (array/try-init count (lambda [i] (compile-rule source (array/get items (+ i 1)) max-selector))))))
+      (_ (raise "Expected (patch (replace SELECTOR FORM) ...)")))))
+
 ; Records a match in the original document and the zero-based rule that selected it.
 (struct Edit [(form reader/Form) (replacement text/T) (rule i32/T)])
 
@@ -352,17 +377,21 @@
 ; Applies all rules simultaneously and rejects overlapping matches, including duplicate targets.
 ; Each rule sees only the original document and must supply one form even when it matches nothing.
 ; @param limit Maximum UTF-16 length of the final document.
+; @param max-matches Maximum number of original occurrences across all rules.
 ; @returns The edited source and original matches in source order or a diagnostic.
-(fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)]
+(fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
+  (max-matches i32/T :default 2147483647)]
   (result/T Batch text/T)
   (let/* [
     (out ((vector/create Edit)))
     (_ (try/result (array/try-fold rules 0 (lambda [index rule]
-      (let value (try/result (replacement-form (get rule replacement)))
-        (do
-          (array/for-each (select-forms (get rule query) doc)
-            (lambda [form] (vector/push out (new Edit form value index))))
-          (variant _ Ok (+ index 1))))))))
+      (let/* [
+        (value (try/result (replacement-form (get rule replacement))))
+        (forms (select-forms (get rule query) doc))]
+        (if (> (array/length forms) (- max-matches (vector/length out))) (raise "Too many matches")
+          (do
+            (array/for-each forms (lambda [form] (vector/push out (new Edit form value index))))
+            (variant _ Ok (+ index 1)))))))))
     (edits (array/of-vector out))]
     (do
       (if (> (array/length rules) 1)

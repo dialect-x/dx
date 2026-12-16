@@ -2180,12 +2180,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make simultaneous edits available to editors with unsaved buffers.
-Share the patch syntax between dX scripts and the JSON-RPC example.
-Bound total query size, matches and edited length before returning any spans.
-Check that replaying edits in reverse offset order reproduces the file written by `dx select --write`.
+Distinguish construction effects from invocation effects when a factory returns a callback in both cases of `result/T`.
+Start with two directly constructed closures that call different host imports.
+Discarding that result currently requires permissions for calls the program never makes.
+Keep eager setup effects on the factory and require only the selected payload’s permissions when its callback runs.
+Check type queries, rejected calls and runtime behavior before extending inference to forwarded callbacks.
 
 ### Recent progress
+
+The CLI and JSON-RPC handler now compile structural patches with `selector/try-parse-patch`.
+Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
 
 [Structural patches](.claude/skills/dx/references/commands.md#applying-a-patch) apply several replacements to one original document.
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
@@ -3135,6 +3139,9 @@ It bounds query count, total selector length and total matches before returning 
 
 The [patch preview](app/shared/rpc.dx) accepts `dx/replace` with a selector, source and replacement form.
 It returns original UTF-16 spans and one replacement string after checking the edited syntax and output length.
+For simultaneous changes, `dx/patch` accepts a patch expression and the original document.
+It returns an array of replacement strings in rule order and a source-ordered array of `[start, end, rule]` triples.
+The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
 [CLI comparisons](tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
 
 The [JSON-RPC handler](app/shared/rpc.dx) now answers `dx/select` queries on supplied source over standard streams, loopback TCP and HTTP.

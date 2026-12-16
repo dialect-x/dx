@@ -669,6 +669,16 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"dx/replace","params":["(atom x)","(add
 Apply the returned spans from right to left to obtain `(add value value)`.
 Discard the preview if the source has changed since the request.
 
+Use `dx/patch` to preview simultaneous replacements on an unsaved buffer.
+Each edit contains the original start, exclusive end and zero-based index into `replacements`.
+Apply the edits from right to left to swap the two tokens without an intermediate name.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (replace (atom y) x) (replace (atom x) y))","(f x y)"],"id":4}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":4,"result":{"replacements":["x","y"],"edits":[[3,4,1],[5,6,0]]}}
+```
+
+The patch expression can contain up to 32 structural replacements and 4,096 UTF-16 units including trivia.
 The example limits selectors to 1,024 UTF-16 units.
 An array can contain up to 32 selectors totaling at most 4,096 units and returning at most 65,536 matches.
 The source, replacement and resulting document may each contain up to 65,536 UTF-16 units.

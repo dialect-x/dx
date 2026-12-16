@@ -167,7 +167,10 @@ try {
   await script.finish()
   await check('./dx', ['run', server, port], 1, '', denied(port))
 
-  const native = start(service, [port, '--count', '3'])
+  const patch = JSON.stringify({jsonrpc: '2.0', id: 9, method: 'dx/patch',
+    params: ['(patch (replace (atom y) x) (replace (atom x) y))', '(f x y)']})
+  const patched = {jsonrpc: '2.0', id: 9, result: {replacements: ['x', 'y'], edits: [[3, 4, 1], [5, 6, 0]]}}
+  const native = start(service, [port, '--count', '4'])
   await native.ready(ready)
   await check(request, [port, 'again'], 0, 'again\n')
   const invalid = JSON.parse(await exchange(port, '{'))
@@ -178,6 +181,7 @@ try {
   const repliesById = JSON.parse(await exchange(port, JSON.stringify(batch)))
   for (const {id} of batch.slice(0, -1)) assert.equal(repliesById.find(r => r.id === id).error.code, -32602)
   assert.deepEqual(repliesById.find(r => r.id === 7).result, [])
+  assert.deepEqual(JSON.parse(await exchange(port, patch)), patched)
   await native.finish()
 
   // Replay identical bytes without a socket grant before starting the listener's accept timer.
@@ -188,8 +192,14 @@ try {
   }
   const invalidUtf8 = rpcPost([255])
   const selection = rpcPost(query)
+  const simultaneous = rpcPost(patch)
   const edit = rpcPost(JSON.stringify({jsonrpc: '2.0', method: 'dx/replace', id: 8,
     params: ['(atom x)', '(add x x)', ' value ; skip']}))
+  const expectedRpc = new Map([
+    [selection, spans],
+    [edit, {jsonrpc: '2.0', id: 8, result: {spans: [[5, 6], [7, 8]], replacement: 'value'}}],
+    [simultaneous, patched],
+  ])
   const missingType = 'POST /rpc HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}'
   const samples = [
     'GET /query?tag=x%20y&tag=z HTTP/1.1\r\nHost: localhost\r\n\r\n',
@@ -200,6 +210,7 @@ try {
     rpcPost(note),
     selection,
     edit,
+    simultaneous,
     rpcPost('{'),
     invalidUtf8,
     missingType,
@@ -208,11 +219,10 @@ try {
     const replay = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', replayCommand, '--mode', 'replay'], {input, timeout: 30000})
     assert.equal(replay.status, 0, replay.stderr.toString())
     assert.equal(replay.stderr.length, 0)
-    if (input === selection || input === edit) {
+    if (expectedRpc.has(input)) {
       const [headers, body] = replay.stdout.toString().split('\r\n\r\n')
       assert.match(headers, /^HTTP\/1\.1 200 OK/)
-      assert.deepEqual(JSON.parse(body), input === selection ? spans :
-        {jsonrpc: '2.0', id: 8, result: {spans: [[5, 6], [7, 8]], replacement: 'value'}})
+      assert.deepEqual(JSON.parse(body), expectedRpc.get(input))
     }
     if (input === invalidUtf8) {
       assert.equal(replay.stdout.toString(), 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')

@@ -260,3 +260,32 @@
         ((Ok {source "(a) (b)" edits (:array)}) true) (_ false))
       (match (selector/try-replace-many (array/literal selector/Rule (rule "(atom absent)" "a b")) doc)
         ((Err reason) (text/contains reason "one replacement")) (_ false)))))
+
+(test "patch syntax compiles enclosing and token selectors against original spans"
+  (let expr "(patch (replace (enclosing (form g) (atom x)) ; before\n [x  y]) (replace (atom z) x))"
+    (match (selector/try-parse-patch expr)
+      ((Ok rules)
+        (match (selector/try-replace-many rules (read "z (g x x) ; keep") :max-matches 2)
+          ((Ok {source "x [x  y] ; keep" edits (:array {rule 1} {rule 0 replacement "[x  y]"})}) true)
+          (_ false)))
+      (_ false))))
+
+(test "patch syntax rejects empty plans and invalid later clauses"
+  (iter/all (iter/of-array (array/literal text/T
+    "(patch)" "(patch (atom x))" "(replace (atom x) y)" "(patch (replace (atom x) y z))"
+    "(patch (replace (atom x) y) (replace (unknown) z))" "(patch (replace (file) a))"
+    "(patch (replace (atom x) y)) ()"))
+    (lambda [expr] (match (selector/try-parse-patch expr) ((Err _) true) (_ false)))))
+
+(test "patch limits count selectors and matches across rules"
+  (let expr "(patch (replace (atom x) y) (replace (atom y) z))"
+    (and
+      (match (selector/try-parse-patch expr :max-rules 1)
+        ((Err "Too many selectors") true) (_ false))
+      (match (selector/try-parse-patch expr :max-selector 7)
+        ((Err "Selector too long") true) (_ false))
+      (match (selector/try-parse-patch expr :max-selector 8 :max-rules 2)
+        ((Ok rules)
+          (match (selector/try-replace-many rules (read "x y y") :max-matches 2)
+            ((Err "Too many matches") true) (_ false)))
+        (_ false)))))

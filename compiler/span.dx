@@ -2,7 +2,6 @@
 (import std/array)
 (import std/result)
 (import std/selector)
-(import std/vector)
 
 ; Receives one written form in closing order.
 (import/fn report "reader" "range" [i32/T i32/T] unit/T)
@@ -80,22 +79,26 @@
         (_ (trap))))
     (_ (trap))))
 
-; Creates a reusable list of simultaneous edits for the host.
-(fn new-patch [] (vector/T selector/Rule)
-  (vector/create))
+; Compiles a simultaneous patch for reuse across documents.
+(fn compile-patch [(size i32/T)] (result/T (array/T selector/Rule) text/T)
+  (selector/try-parse-patch (input 0 size)))
 
-; Appends a checked query and the replacement held in the scratch buffer.
-(fn add-rule [(rules (vector/T selector/Rule)) (q (result/T selector/T text/T)) (size i32/T)] unit/T
-  (match q
-    ((Ok plan) (vector/push rules (new selector/Rule plan (input 0 size))))
-    (_ (trap))))
+; Returns a patch syntax diagnostic or an empty string on success.
+(fn plan-error [(plan (result/T (array/T selector/Rule) text/T))] text/T
+  (match plan ((Err error) error) (_ "")))
+
+; Preserves the literal prefilter for single replacements.
+(fn patch-token [(plan (result/T (array/T selector/Rule) text/T))] text/T
+  (match plan
+    ((Ok (:array rule)) (selector/required-token (get rule query)))
+    (_ "")))
 
 ; Reports original matches only after the entire edit passes validation.
-(fn apply-patch [(rules (vector/T selector/Rule)) (d (result/T selector/Document text/T))]
+(fn apply-patch [(rules (result/T (array/T selector/Rule) text/T)) (d (result/T selector/Document text/T))]
   (result/T text/T text/T)
   (let/* [
     (doc (try/result d))
-    (patch (try/result (selector/try-replace-many (array/of-vector rules) doc)))]
+    (patch (try/result (selector/try-replace-many (try/result rules) doc)))]
     (do
       (array/for-each (get patch edits) (lambda [edit] (describe (get edit form) (get edit rule))))
       (variant _ Ok (get patch source)))))

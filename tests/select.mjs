@@ -73,6 +73,7 @@ function compareRpc() {
   assert.equal(build.status, 0, build.stderr)
   compareRpcQueries(rpc)
   compareRpcPatches(rpc)
+  compareRpcBatches(rpc)
 }
 
 function messages(rpc, method, requests) {
@@ -151,6 +152,49 @@ function compareRpcPatches(rpc) {
   }
   for (const reply of replies.slice(cases.length, -1)) assert.equal(reply.error.code, -32602)
   assert.deepEqual(replies.at(-1).result, {spans: [[0, 1]], replacement: 'z'})
+}
+
+function compareRpcBatches(rpc) {
+  const swap = '(patch (replace (atom y) x) (replace (atom x) y))'
+  const cases = [
+    [swap, '🙂 x y x ; untouched\r\n'],
+    [swap, 'no matches'],
+    ['(patch (replace (atom absent) never) (replace (enclosing (form g) (atom x)) ; skip\n [x  y]))', '(g x x) (g x)'],
+    ['(patch (replace (atom x) y) (replace (atom y) "🙂"))', 'x y x'],
+  ]
+  const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
+  const sized = n => '(patch (replace (atom ' + 'x'.repeat(n - 7) + ') y))'
+  const excessMatches = [repeated(3), 'x '.repeat(32768)]
+  const invalid = [
+    [], [swap], [swap, 1], ['(patch)', ''], [swap, '('], [swap, ' '.repeat(65537)],
+    [swap.padEnd(4097), 'x'], [repeated(33), ''], [sized(1025), ''],
+    excessMatches,
+    ['(patch (replace (atom x) long))', 'x'.padEnd(65536)],
+    ['(patch (replace (atom x) a) (replace (at 0) b))', 'x'],
+    ['(patch (replace (form f) a) (replace (atom x) b))', '(f x)'],
+    ['(patch (replace (form f) a) (replace (form g) b))', '(f)(g)'],
+    ['(patch (replace (atom x) a) (replace (atom missing) a b))', 'x'],
+  ]
+  const replies = messages(rpc, 'dx/patch', [...cases, ...invalid,
+    [swap.padEnd(4096), 'x'.padEnd(65536)], [repeated(32), ''], [sized(1024), '']])
+  for (const [i, [patch, source]] of cases.entries()) {
+    writeFileSync(path, source)
+    const {edits, replacements} = replies[i].result
+    const preview = query(patch)
+    assert.deepEqual(edits.map(([start, end, rule]) => [start, end, replacements[rule]]),
+      preview.map(hit => [hit.start, hit.end, hit.replacement]))
+    const replay = edits.reduceRight((s, [start, end, rule]) =>
+      s.slice(0, start) + replacements[rule] + s.slice(end), source)
+    const result = command('select', '--write', patch, 'code.dx')
+    assert.equal(result.status, edits.length ? 0 : 1, result.stderr)
+    assert.equal(read(), replay)
+  }
+  assert.deepEqual(replies[2].result.replacements, ['never', '[x  y]'])
+  for (const reply of replies.slice(cases.length, -3)) assert.equal(reply.error.code, -32602)
+  assert.equal(replies[cases.length + invalid.indexOf(excessMatches)].error.message, 'Too many matches')
+  assert.deepEqual(replies.at(-3).result.edits, [[0, 1, 1]])
+  assert.equal(replies.at(-2).result.replacements.length, 32)
+  assert.deepEqual(replies.at(-1).result.edits, [])
 }
 
 async function checkSession() {
