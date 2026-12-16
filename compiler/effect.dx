@@ -1998,8 +1998,8 @@
             :when (and (signature/row-value (get node type))
               (array/all args (lambda [arg] (signature/row-value (get (get arg value) type)))))
             (vector/push calls target))
-          ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Text _)
-            (Function _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
+          ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Text _) (Vector128 _)
+            (Simd _ _ _) (Function _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
           (_ (array/set complete 0 false)))) :nested false)
       (and (array/get complete 0) (row-targets aliases (list/of-array (array/of-vector calls)) targets)))))
 

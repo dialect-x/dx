@@ -140,7 +140,7 @@
     (let/* [
       (_ (if (and direct (row-helper type true)) ()
         (raise (signature/error ctx (array/get rows 0)
-          "a callback row requires a helper parameter with a closure input and scalar, text, packed array or generic value types"))))
+          "a callback row requires a helper parameter with a closure input and numeric, boolean, unit, text, packed array or generic value types"))))
       (args (get type args))
       (seen ((set/create i32/T)))
       (slots (try/result (array/try-map rows (lambda [(entry reader/Form)] (result/T i32/T signature/Error)

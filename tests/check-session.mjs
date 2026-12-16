@@ -2864,6 +2864,21 @@ async function checkAnnotations() {
       ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "consume" "read")))',
     })
 
+    // Vector constants and lane operations run when the closure is called.
+    writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn delta [(x v128/T)] v128/T (i32x4/+ x (i32x4/splat (read))))
+(fn make [(f (-> v128/T v128/T))] (-> i32/T)
+  (lambda [] (i32x4/extract-lane (f (v128/literal [0 0 0 0 0 0 0 0 3 0 0 0 0 0 0 0])) 2)))
+(fn discard [] unit/T :effects [] (do (make delta) ()))
+(fn run [] i32/T :effects [read] (let g (make delta) (g)))`)
+    assert.deepEqual(await request('type 3 5'), {
+      ok: true, type: '(-> (-> v128/T v128/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])',
+    })
+    assert.deepEqual(await request('effects discard'), {ok: true, effects: '(effects)'})
+    assert.deepEqual(await request('effects run'), {
+      ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "delta" "read")))',
+    })
+
     // Only the error declaration changes. A hidden callback invalidates the success-only summary.
     writeFileSync(file, `(import dep :as api)
 (import std/result :as r)

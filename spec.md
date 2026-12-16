@@ -1627,7 +1627,7 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
-For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a scalar, text, a packed array or an enum whose arguments and payloads all use these types.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or an enum whose arguments and payloads all use these types.
 All cases must be visible and satisfy this rule, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the error.
 Keep the declaration conservative when its error is still unknown.
@@ -1652,7 +1652,7 @@ The ordinary effect walk still checks setup expressions and the match bodies.
 Fallbacks remain conservative when a nested summary would depend on another lambda’s symbolic inputs.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
-A returned lambda over scalars, text and packed arrays can combine calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on those values and primitive operations.
+A returned lambda over [supported built-in values](.claude/skills/dx/references/language.md#values-in-callback-rows) can combine calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on those values and primitive operations.
 Calls in initializers, match subjects and guards contribute to invocation.
 Only invoked aliases contribute their targets, including every alternative in an `if`, `select` or scalar `match`.
 Calls that take higher-order arguments can also form a sequence when every step returns a scalar and forwards every parameter unchanged in order.
@@ -1875,12 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support `v128/T` and `i31/T` in host effect rows for numeric helpers.
-Exercise a vector transform and a tagged integer callback through an imported generic helper.
-Compare inferred permissions with real host calls and expose scalar results for hosts that cannot pass vectors directly.
-Keep broader reference types outside the proof.
+Support typed arrays in callback rows when their elements cannot carry a callback.
+Check mutable and immutable arrays of supported values through imported generic helpers and aliases.
+Keep arrays of functions, erased references and unresolved element types outside the proof.
+Exercise element mutation separately from host access.
 
 ### Recent progress
+
+The checker accepts `v128/T` and `i31/T` in [callback rows](.claude/skills/dx/references/language.md#values-in-callback-rows).
+The [numericRows model](verify/README.md#host-access-through-callbacks) checks imported transforms at signed wraparound boundaries with scalar Wasm entry points.
 
 Host effect rows now accept text and mutable or immutable packed arrays at both element widths.
 The [packedRows model](verify/README.md#host-access-through-callbacks) checks imported generic helpers, type queries and host calls with and without a forwarding contract.
@@ -2858,7 +2861,7 @@ Substitution is simultaneous, so swapping two arguments swaps their dependencies
 A checked `(call f)` permission covers only the corresponding binder.
 Any fixed imports remain separate obligations even if the caller also grants a callback permission.
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
-The other supported built-in values are `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
+The other supported built-in values are `v128/T`, `i31/T`, `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 Packed array writes can change the contents of a buffer without invoking a host function.
 Ordinary reference arrays and general references such as `any/T` remain outside this proof.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.

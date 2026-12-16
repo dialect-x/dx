@@ -127,6 +127,12 @@ The receiver must account for its declared row even when the supplied lambda ign
 When both calls can read, the report and diagnostic must choose the direct path in either order.
 Replacing the captured helper with an empty target must allow an executable forbidden read.
 
+Run `node verify/effect.mjs --model numericRows --mutate` for 64 programs using vectors and tagged integers.
+Each program sends two signed inputs through an imported generic helper, directly or through a checked receiver.
+The host sees only scalar inputs and results.
+Check lane two of a four-lane vector and the signed 31-bit payload after adding a host value, including wraparound at each width.
+Skipping the callback must preserve the input and still charge any host read during argument setup.
+
 Run `node verify/effect.mjs --model packedRows --mutate` for 160 programs using text and packed arrays.
 A separate generic library either invokes a transform or returns its input unchanged.
 Query the specialized arrow at each call, including calls through a helper with an explicit row.
