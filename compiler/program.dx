@@ -80,12 +80,16 @@
 (struct Checked [(entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
-  (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
+  (name text/T) (starts (vector/T symbol/Definition)) (command-main (option/T symbol/Definition))] (result/T unit/T signature/Error)
   (let/* [
     (file (get unit source))
     (_ (if (= (vector/length starts) 0) () (raise (signature/problem file form "duplicate start"))))
     (target (try/result (symbol/lookup index (get (get unit body) owner) (variant _ Function) name)
       :map-error (lambda [_] (signature/problem file token (text/format "unknown start function " name)))))
+    (_ (match command-main
+      ((Some main) :when (ref/same main target)
+        (raise (signature/problem file token "command entry 'main' cannot also be the start function")))
+      (_ ())))
     (sig (try/result (body/resolve index target)))]
     (do
       (symbol/refer index file token (get target source) (get target token))
@@ -182,7 +186,9 @@
 
 ; Validates functions across a local graph.
 ; Checks local definitions and retains host signatures without executable bodies.
-(fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
+; @param command-main Identifies the function the command wrapper will invoke after initialization.
+(fn check [(input source/Program) (index symbol/T)
+  (command-main (option/T symbol/Definition) :default (variant _ None))] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
     (layouts (growth/create))
@@ -219,7 +225,7 @@
                   "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private") tag))} head :rest))
                   (check-type layouts index owner (get unit source) tag head))
                 ((Group 40 (:array {value (Symbol "start")} (:as {value (Symbol name)} token)))
-                  (initializer index unit form token name starts))
+                  (initializer index unit form token name starts command-main))
                 ((Group 40 (:array {value (Symbol "start")} :rest))
                   (raise (signature/problem (get unit source) form "expected (start function)")))
                 ((Group 40 (:array {value (Symbol "import/tag")} token {value (Text module)} {value (Text field)} _ :rest))

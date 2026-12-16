@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+A command rejects `(start main)` when it names the command entry itself.
+A plain module can use that function for startup.
+A public trait implementation on a public receiver cannot require a private trait through a method helper.
+The diagnostic points to the helper’s bound.
+
 An opaque enum can be matched as a whole outside its declaring namespace.
 A guarded wildcard alone leaves `_` uncovered, while a constructor pattern still reports the inaccessible enum.
 
@@ -2170,14 +2175,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with the command entry point, byte streams, environment and file handling.
-Then cover generic iterators, private declarations and native result forwarding.
+Continue with source locations after sequential binding expansion, imported calls and nested trait failures.
+Then cover branch likelihood, conditional diagnostics and branch result types.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) check command entry validation, shared native unit exports and tail calls that forward two results.
+The [program tests](compiler/program.test.dx) preserve private implementation bounds when either the trait or receiver is private.
+The [lookahead tests](tests/lookahead.test.dx) exercise unsigned byte reads, optional elements, signed ranges and typed folds.
+The [command checks](tests/command-reachability.mjs) verify that a file reader omits rename and unlink imports.
 
 The [diagnostic suite](compiler/diagnostic.test.dx) checks opaque enum access, deep call chains, nested constructors and projections.
 The [queue tests](tests/queue.test.dx) combine persistent updates with iterator selection, scanning and collection.

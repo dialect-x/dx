@@ -3972,6 +3972,16 @@ async function checkDiagnosticNames() {
   if (standalone && !reference) {
     // Reuse one session as the standard imports and their inferred types change.
     for (const [source, diagnostic] of [
+      ["(import std/cli) (fn bad [(w cli/Writer)] unit/T (do (cli/read-file w) ()))",
+        ":1:69: argument 1 of 'cli/read-file' expects cli/File, got cli/Writer"],
+      ["(import std/iter :as it) (fn span [] (it/T i32/T) (it/range (i64/from-i32 0) 3))",
+        ":1:61: argument 1 of 'it/range' expects i32/T, got i64/T"],
+      ["(import std/iter :as it) (fn span [] (it/T i32/T) (it/range 0 (i64/from-i32 3)))",
+        ":1:63: argument 2 of 'it/range' expects i32/T, got i64/T"],
+      ["(import std/iter :as it) (struct Item [(value i64/T)]) (fn value [(x Item)] i64/T (get x value)) (fn check [(xs (it/T Item))] bool/T (it/any xs value))",
+        ":1:145: argument 2 of 'it/any' expects (-> Item bool/T), got (-> Item i64/T)"],
+      ["(import std/iter :as it) (struct Item [(value i64/T)]) (fn value [(x Item)] i64/T (get x value)) (fn check [(xs (it/T Item))] bool/T (it/all xs value))",
+        ":1:145: argument 2 of 'it/all' expects (-> Item bool/T), got (-> Item i64/T)"],
       ["(import std/result) (result/value-or (variant (result/T i32/T text/T) Err false) 0)",
         ":1:75: argument 1 of 'Err' expects text/T, got bool/T"],
       ["(import std/order) (struct Key [(n i32/T)]) (fn cmp [(a Key) (b Key)] order/T (order/compare a b))",

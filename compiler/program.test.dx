@@ -35,6 +35,17 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "private traits and private receivers can use private implementation prerequisites"
+  (let accepts (lambda [(bound text/T) (trait text/T) (receiver text/T)]
+    (result/is-ok (check (text/format
+      "(" bound " Read (read [Self] i32/T)) (" trait " Score (score [Self] i32/T)) "
+      "(" receiver " (Box A) [(v A)]) "
+      "(fn/private (score (A Read)) [(x (Box A))] i32/T 1) (impl Score Box (score score))") "")))
+    (and
+      (accepts "trait/private" "trait/private" "struct")
+      (accepts "trait/private" "trait" "struct/private")
+      (accepts "trait" "trait" "struct"))))
+
 (fn/private item-error [(expression text/T) (expected text/T)] bool/T
   (let/* [
     (lib (text/format

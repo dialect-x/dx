@@ -455,13 +455,18 @@
     (do
       (try/result (compare-method index owner sig args method failure))
       ; Only bounds on receiver parameters constrain the implementation as a whole.
-      (variant _ Ok (array/for-each (get sig bounds) (lambda [bound]
-        (let slot (get bound slot)
-          (if (< slot (array/length prefix))
-            (match (get (signature/underlying (array/get prefix slot)) head)
-              ((Variable token _) (vector/push bounds (with bound {binder token})))
-              (_ (trap)))
-            ()))))))))
+      (array/try-for-each (get sig bounds) (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
+        (let/* [
+          (slot (get bound slot))
+          (required (get bound trait))]
+          (match slot
+            (_ :when (>= slot (array/length prefix)) (variant _ Ok ()))
+            (_ :when (and (get required private) (public-implementation impl (get members receiver)))
+              (raise (signature/problem (get definition source) (get bound token)
+                (text/format "private trait in public signature: " (symbol/spelling index owner required)))))
+            (_ (match (get (signature/underlying (array/get prefix slot)) head)
+              ((Variable token _) (variant _ Ok (vector/push bounds (with bound {binder token}))))
+              (_ (trap)))))))))))
 
 (fn/private check-labels [(impl symbol/Implementation) (parts (array/T reader/Form))]
   (result/T unit/T signature/Error)
@@ -912,6 +917,9 @@
       ((Named item) :when (get item private) true)
       (_ (array/any (get type args) private-receiver)))))
 
+(fn/private public-implementation [(impl symbol/Implementation) (receiver signature/Type)] bool/T
+  (and (! (get (get impl trait) private)) (! (private-receiver receiver))))
+
 ; Resolves an implementation even when no call in the program selects it.
 (fn implementation-members [(index symbol/T) (impl symbol/Implementation)] (result/T Members signature/Error)
   (let/* [
@@ -931,7 +939,7 @@
     (implicit (and (= (array/length tokens) 0) (match (get site value) ((Symbol _) true) (_ false))))
     (receiver (if implicit (try/result (receiver-pattern index impl)) (try/result (signature/annotation ctx written))))
     (prefix (if implicit (get receiver args) args))
-    (public-interface (and (! (get (get impl trait) private)) (! (private-receiver receiver))))
+    (public-interface (public-implementation impl receiver))
     (direct (try/result (definitions index impl args public-interface)))
     (parents (try/result (signature/parents index (get impl trait))))
     (out (vector/of-iter (iter/of-array direct)))]

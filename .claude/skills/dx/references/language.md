@@ -126,7 +126,9 @@ The compiler checks each dependency’s explicit exports in its own namespace.
 A dependency’s function label neither reserves the same name in the entry file nor keeps an unused function alive.
 Linked memories can still expose labels required by the host.
 The entry file selects the policy for the build.
-Command builds also provide their WASI entry point.
+Command builds export a WASI `_start` that calls a local public `(fn main [] unit/T ...)` after module initialization.
+Use a separate function for `start` in a command so the host does not run `main` twice.
+A plain module can use `(start main)`.
 
 Defining a function never runs its body.
 A [global initializer](wasm-interop.md#module-globals) must be a constant expression even if the global is unused.

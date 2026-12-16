@@ -38,6 +38,29 @@
         (reports (text/format start after) (reader/diagnostic "main.dx" start (text/code-unit-length start) message))))
     (_ (trap))))
 
+(test "private traits and aliases stay hidden across namespace boundaries"
+  (let dep (text/format "(namespace dep :as d (trait/private Read (read [Self] i32/T)) "
+    "(type/alias/private Count i32/T)) ")
+    (and
+      (marked dep "(fn/private (f (A |d/Read)) [(x A)] i32/T 0)" "unknown trait 'd/Read'")
+      (marked dep "(trait Child :extends |d/Read)" "unknown trait 'd/Read'")
+      (marked dep "(impl |d/Read i32/T)" "unknown trait 'd/Read'")
+      (marked dep "(fn f [] i32/T (method |d/Read read 1))" "unknown trait 'd/Read'")
+      (marked dep "(fn expose [(x |d/Count)] i32/T x)" "unknown type 'd/Count'"))))
+
+(test "public interfaces cannot require a private trait through a private method helper"
+  (let/* [
+    (hidden "(trait/private Read (read [Self] i32/T)) ")
+    (alias "(type/alias/private Count i32/T) ")
+    (message "private trait in public signature: Read")]
+    (and
+      (marked hidden "(fn (f (A |Read)) [(x A)] i32/T 0)" message)
+      (marked hidden "(trait Public :extends |Read)" message)
+      (marked hidden (text/format "(trait Public (score [Self] i32/T)) (struct (Box A) [(v A)]) "
+        "(fn/private (score (A |Read)) [(x (Box A))] i32/T 1) (impl Public Box (score score))") message)
+      (marked alias "(fn expose [] |Count 0)" "private type in public signature: Count")
+      (marked alias "(type/alias Public |Count)" "private type in public signature: Count"))))
+
 (fn/private nested [(code text/T) (column i32/T) (message text/T)] bool/T
   (let prefix (text/format
     "(enum (Outcome T) (Ok T) (Err i32/T)) (enum (Maybe T) (None) (Some T)) "

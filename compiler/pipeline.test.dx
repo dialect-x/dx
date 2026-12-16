@@ -226,6 +226,33 @@
     (compiled (if command (pipeline/command input index) (pipeline/plain-module input index)))]
     (match compiled ((Ok bytes) bytes) (_ (trap)))))
 
+(test "commands require a local public monomorphic main with no arguments and a unit result"
+  (let/* [
+    (rejects (lambda [(code text/T) (expected text/T)]
+      (let p (editor code)
+        (match (pipeline/command (get p graph) (get p index))
+          ((Err message) (text/= message expected))
+          (_ false)))))
+    (shape "a command requires (fn main [] unit/T ...) as its entry point")]
+    (and
+      (rejects "(fn other [] unit/T ())" "unknown function main")
+      (rejects "(fn/private main [] unit/T ())" "private function main")
+      (rejects "(import/fn main \"p\" \"f\" [] unit/T)" "expected a local (fn main [] unit/T ...)")
+      (rejects "(fn (main A) [] unit/T ())" (text/format "sample.dx:1:6: " shape))
+      (rejects "(fn main [(n i32/T)] unit/T ())" (text/format "sample.dx:1:5: " shape))
+      (rejects "(fn main [] i32/T 0)" (text/format "sample.dx:1:5: " shape)))))
+
+(test "only a command forbids using its own entry as the module initializer"
+  (let/* [
+    (p (editor "(fn main [] unit/T ()) (start main)"))
+    (graph (get p graph))
+    (index (get p index))]
+    (and
+      (match (pipeline/plain-module graph index) ((Ok _) true) (_ false))
+      (match (pipeline/command graph index)
+        ((Err "sample.dx:1:31: command entry 'main' cannot also be the start function") true)
+        (_ false)))))
+
 (fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
@@ -406,6 +433,32 @@
     (match (wasm/exported-function view label)
       ((Ok sig) sig)
       (_ (trap)))))
+
+(test "native unit aliases share one wrapper and re-export the import directly"
+  (let bytes (output (editor (text/format
+    "(import/fn sink \"host\" \"sink\" [i32/T] unit/T) "
+    "(fn/private send [(n i32/T)] unit/T (sink n)) "
+    "(export/values \"send\" send) (export/values \"again\" send) (export/values \"sink\" sink)")) false)
+    (and
+      (match (exported bytes "send") ({results (Empty)} true) (_ false))
+      (match (wasm/exports bytes)
+        ((Ok entries)
+          (match (array/of-list entries)
+            ((:array {name "send" index 1} {name "again" index 1} {name "sink" index 0}) true)
+            (_ false)))
+        (_ false)))))
+
+(test "an explicit pair return forwards both native slots by tail call"
+  (let bytes (pair-module (text/format
+    "(import/values split \"host\" \"split\" [i32/T] (pair/T i32/T i32/T)) "
+    "(fn/private pass [(n i32/T)] (pair/T i32/T i32/T) (return (split n))) "
+    "(export/values \"entry\" pass)"))
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array pass))
+        (match (instructions bytes pass)
+          ((:array (LocalGet 0) (ReturnCall _ 0) :rest) true)
+          (_ false)))
+      (_ false))))
 
 (test "an opaque enum and its nullable result share the same native heap type"
   (let bytes (pair-module (text/format

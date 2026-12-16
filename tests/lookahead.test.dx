@@ -1,0 +1,45 @@
+(import std/array)
+(import std/byte-array)
+(import std/iter :as cursor)
+(import std/lookahead :as la)
+(import std/option)
+(import std/result)
+
+(test "a failed byte predicate leaves an unsigned byte available"
+  (let input (la/of-iter (cursor/of-byte-array (byte-array/literal 0 255)))
+    (and
+      (match (la/next input) ((Some 0) true) (_ false))
+      (match (la/next-if input (lambda [n] (< n 128))) ((None) true) (_ false))
+      (match (la/peek input) ((Some 255) true) (_ false))
+      (match (la/next input) ((Some 255) true) (_ false))
+      (match (la/peek input) ((None) true) (_ false)))))
+
+(test "lookahead distinguishes an absent item from exhaustion"
+  (let input (la/of-iter (cursor/of-array (array/literal (option/T i32/T) (variant _ None) (variant _ Some 7))))
+    (and
+      (match (la/peek input) ((Some (None)) true) (_ false))
+      (match (la/next-if input (lambda [item] (match item ((None) true) (_ false)))) ((Some (None)) true) (_ false))
+      (match (la/next input) ((Some (Some 7)) true) (_ false))
+      (match (la/next input) ((None) true) (_ false)))))
+
+(struct/private Item [(value i32/T)])
+
+(fn/private positive [(item Item)] bool/T
+  (> (get item value) 0))
+
+(test "record predicates leave the iterator after the deciding item"
+  (let items (cursor/map (cursor/range -1 3) (lambda [value] (new Item value)))
+    (and (cursor/any items positive)
+      (match (cursor/next items) ((Some {value 2}) true) (_ false))
+      (cursor/all (cursor/map (cursor/range 1 4) (lambda [n] (new Item n))) positive))))
+
+(fn/private step [(sum i64/T) (n i32/T)] (result/T i64/T text/T)
+  (if (< n 0) (variant _ Err "negative") (variant _ Ok (i64/+ sum (i64/from-i32 n)))))
+
+(test "a named fold step infers a wider accumulator and a text error"
+  (let items (cursor/range -1 4)
+    (and
+      (match (cursor/try-fold items (i64/from-i32 0) step) ((Err "negative") true) (_ false))
+      (match (cursor/try-fold items (i64/from-i32 0) step)
+        ((Ok n) (i64/= n (i64/from-i32 6)))
+        (_ false)))))

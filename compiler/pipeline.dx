@@ -294,7 +294,7 @@
       (_ (raise "expected a local (fn main [] unit/T ...)"))))
     (declared (try/result (explicit-exports input index true)))
     (exports (get declared functions))
-    (items (try/result (graph/check input index) :map-error signature/format-error))]
+    (items (try/result (graph/check input index (variant _ Some main)) :map-error signature/format-error))]
     (do
       (vector/push exports (new emit/Export "_start" main false))
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)

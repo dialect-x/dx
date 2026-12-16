@@ -306,6 +306,15 @@ try {
       return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
     }
     const empty = '(fn main [] unit/T ())'
+    const reader = build(`(import std/cli)
+(fn main [] unit/T
+  (match (cli/read-file-text "input" :follow false)
+    ((Ok value) (cli/print value))
+    (_ (cli/exit 1))))`)
+    const imports = WebAssembly.Module.imports(new WebAssembly.Module(reader))
+      .filter(item => item.module === 'wasi_snapshot_preview1').map(item => item.name)
+    for (const name of ['path_open', 'fd_read', 'fd_close']) assert.ok(imports.includes(name), name)
+    for (const name of ['path_rename', 'path_unlink_file']) assert.ok(!imports.includes(name), name)
     const baseline = build(empty)
     for (const name of ['tcp', 'http', 'hex', 'uuid', 'url', 'adler32', 'crc32', 'deflate', 'gzip', 'zlib', 'date', 'timestamp', 'tz-rule', 'tzif', 'datetime', 'zoned', 'rb-tree', 'bag', 'parser', 'sexp', 'reader', 'selector', 'shrink', 'diff', 'range-set', 'range-map', 'sorted-array', 'validation', 'diagnostic', 'channel', 'broadcast', 'serial', 'task-group', 'retry', 'token-bucket', 'random', 'gen', 'iter', 'radix-trie', 'comment',
       'u16-array', 'utf16', 'i8x16', 'i16x8', 'i32x4', 'i64x2', 'f32x4', 'f64x2']) {
