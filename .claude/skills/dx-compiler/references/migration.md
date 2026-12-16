@@ -176,6 +176,9 @@ Use the `resultRows` model to compare named and individual result dependencies t
 Keep a row parameter unrestricted so an unknown callback never gains a proof of host independence.
 Resolve the name to all matching callback slots within the declaration and substitute the actual arguments separately at each call.
 Run `node verify/effect.mjs --adapter ADAPTER.wasm --model namedRows --mutate` to check permissions, inferred types and byte identity with and without row substitution.
+For a focused mutation check with a command you already built, pass `--compiler COMMAND.wasm` and let the verifier build the adapter once.
+Keep bootstrap builds on the checkout’s compiler entry points so temporary paths do not bypass the compiler heap settings.
+Compare the resulting command bytes and the executable counterexample when changing this build path.
 
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
 For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.

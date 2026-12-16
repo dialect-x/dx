@@ -2193,12 +2193,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Measure and shorten the repeated edit and verification cycle for compiler changes.
-Compare focused effect checks with a command seed and a reusable in-memory adapter on the same model.
-Keep generated programs, checker replies, Wasm execution and mutation witnesses equivalent.
-Use those measurements to choose a default for repeated edits and document the full integration gate.
+Support one named callback row shared by both payloads of a required `result/T` input.
+Start with a helper that invokes the callback in whichever case it receives.
+The checker currently rejects the second `:effects [(row E)]` annotation.
+Check both cases with local and imported functions, verify the rendered signature and reject undeclared host calls.
+Keep distinct case-specific input rows separate until each can be tracked through a match.
 
 ### Recent progress
+
+The [effect verifier](verify/README.md#host-access-through-callbacks) now reuses an in-memory compiler for mutations when starting from a command.
+A focused Linux x86-64 run built two modified commands in 9.2 seconds including adapter construction, down from 55.7 seconds for separate CLI builds in temporary directories.
+Both commands matched byte for byte.
+The measurement covers the two builds on an i9-9980HK with Node.js 26.15.0 and Wasmtime 48.0.11.
+Keep the standalone replay and self-hosting checks as integration gates.
 
 Nested propagation can return an error callback independently of the enclosing operand’s success and failure callbacks.
 The [nested propagation checks](verify/README.md) cover all three paths in 256 programs with and without an outer error mapper.

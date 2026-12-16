@@ -17,6 +17,8 @@ Tests use Wasm imports to reject incompatible providers at link time and erased 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
+With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
+The verifier uses that in-memory compiler to build all modified commands from the same source snapshot.
 The verifier still checks and replays programs through standalone commands.
 Choose one of `--adapter` and `--compiler` per run.
 

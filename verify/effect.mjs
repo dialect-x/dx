@@ -1,7 +1,7 @@
 // Checks host access through callbacks, static trait methods and structural derivations.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -4091,6 +4091,14 @@ function snapshotBuilder(path) {
   }
 }
 
+// Bootstrap once from the selected command and reuse the compiler for every mutation.
+// A copied lookup.dx would lose the bootstrap heap settings tied to the checkout.
+function mutationBuilder(selected) {
+  const path = join(work, 'adapter.wasm')
+  execFileSync('./dx', ['build', ...selected, '--module', 'compiler/adapter.dx', '-o', path])
+  return snapshotBuilder(path)
+}
+
 try {
   if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows) || inputs.has(unusedData)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
 (struct (Point A) [(x A)])
@@ -4131,12 +4139,7 @@ try {
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Effect checks failed')
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
-    const dir = join(work, 'compiler')
-    if (!build) cpSync('compiler', dir, {recursive: true})
-    const compile = build || ((source, output) => {
-      writeFileSync(join(dir, 'effect.dx'), source)
-      execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
-    })
+    const compile = build || mutationBuilder(selected)
     if (!model || model === 'callbacks') {
       // A report can lose an import even if the checker still enforces the bound.
       const missing = original.replace(reporting, '()')
