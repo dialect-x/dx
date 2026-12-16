@@ -6475,6 +6475,30 @@
         (_ false))
       (result/is-ok (check (text/replace both "[setup]" "[setup read tick]") "")))))
 
+(test "split result callbacks keep setup on early exits and the continuation"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T)) "
+      "  (do (if flag (do (setup) (return (variant _ Err (lambda [] (tick))))) ()) "
+      "    (variant _ Ok (lambda [] (read))))) "
+      "(fn run [(flag bool/T)] i32/T :effects [setup read] "
+      "  (match (make flag) ((Ok f) (f)) ((Err f) 0)))"))
+    (later (text/replace (text/replace code "(setup) (return" "(return") "(variant _ Ok" "(setup) (variant _ Ok"))
+    (missing (lambda [(source text/T)] bool/T
+      (match (check (text/replace source "[setup read]" "[read]") "")
+        ((Err {message message}) (text/contains message "run -> make -> setup -> env.setup"))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check later ""))
+      (missing code)
+      (missing later)
+      (match (check (text/replace code "((Err f) 0)" "((Err f) (f))") "")
+        ((Err {message message}) (text/contains message "run -> tick -> env.tick"))
+        (_ false)))))
+
 (test "split result callbacks keep a nonforwarding sibling conservative"
   (let code (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

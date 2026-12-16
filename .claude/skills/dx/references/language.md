@@ -507,8 +507,12 @@ A factory can also return `(result/T (-> i32/T) (-> i32/T))` with a different in
 For example, `(do (setup) (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] (tick)))))` requires only `setup` when the caller discards the result.
 Calling only the `Ok` callback adds `read` and calling only the `Err` callback adds `tick`.
 A lambda that forwards its arguments to a callback parameter carries that parameter’s row.
-This inference requires two unbounded closure types and direct result constructors with forwarding lambdas on every final path.
-Early returns and more complex lambda bodies keep the conservative construction check.
+This inference requires two unbounded closure types and direct result constructors with identifiable targets on every final path.
+The payload can name a function or callback parameter directly or wrap it in a forwarding lambda.
+A guarded early return can supply one case while the continuation supplies the other.
+For example, `(do (if flag (do (setup) (return (variant _ Err tick))) ()) (variant _ Ok read))` requires permission for `setup` even when the caller discards the result.
+Only the returning branch executes `setup`.
+A propagated failure or an unresolved callback can keep the conservative construction check.
 
 For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.

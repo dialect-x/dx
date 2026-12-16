@@ -296,9 +296,11 @@ Check both outcomes when a mapper invokes or ignores its argument and returns th
 Compare invocation with discarding the mapped error.
 Treating every mapper as the identity must expose a forbidden host call.
 
-Run `node verify/effect.mjs --model splitResults --mutate` for 64 factories with callbacks in both result cases.
+Run `node verify/effect.mjs --model splitResults --mutate` for 320 programs with callbacks in both result cases.
 Compare the construction row and both callback rows with the inferred type.
-Execute both outcomes while invoking either callback, both alternatives or neither.
+Check named callbacks, forwarding lambdas and early returns in sequences, bindings and matches.
+Execute both outcomes and count setup calls separately from callback invocations.
+Setup inside a returning branch must run only on that branch.
 Dropping the error target must allow a forbidden host call through `Err`.
 
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.

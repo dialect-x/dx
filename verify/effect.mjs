@@ -2981,28 +2981,40 @@ function* splitResults() {
       for (const use of ['Ok', 'Err', 'both', 'discard']) {
         const params = forward ? ' (x (-> i32/T)) (y (-> i32/T))' : ''
         const args = forward ? ` ${ok} ${err}` : ''
-        const body = `(if flag (variant _ Ok (lambda [] (${forward ? 'x' : ok}))) (variant _ Err (lambda [] (${forward ? 'y' : err}))))`
+        const success = `(variant _ Ok (lambda [] (${forward ? 'x' : ok})))`
+        const failure = `(variant _ Err (lambda [] (${forward ? 'y' : err})))`
+        const eager = expr => setup ? `(do (tick) ${expr})` : expr
+        const early = tag => eager(`(return ${tag})`)
+        const choices = [
+          [eager(`(if flag ${success} ${failure})`), null],
+          [`(do (if flag () ${early(failure)}) ${success})`, 0],
+          [`(let _ (if flag ${early(success)} ()) ${failure})`, 1],
+          [`(do (match flag (true ()) (false ${early(failure)})) ${success})`, 0],
+          [eager(`(if flag (variant _ Ok ${forward ? 'x' : ok}) (variant _ Err ${forward ? 'y' : err}))`), null]
+        ]
         const called = tag => tag === use || use === 'both'
         const action = tag => called(tag) ? '(f)' : '0'
-        const text = `(import std/result)
+        for (const [body, branch] of choices) {
+          const text = `(import std/result)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 3)
 (fn make [(flag bool/T)${params}] (result/T (-> i32/T) (-> i32/T))
-  ${setup ? `(do (tick) ${body})` : body})
+  ${body})
 (fn root [(flag bool/T)] i32/T :effects [tick]
   (match (make flag${args}) ((Ok f) ${action('Ok')}) ((Err f) ${action('Err')})))`
-        const runs = [err, ok].map((target, input) => {
-          const used = called(input ? 'Ok' : 'Err')
-          const calls = Number(used && target === 'read')
-          return {input, calls, ticks: Number(setup), result: used ? (calls ? 7 : 3) : 0}
-        })
-        const row = (target, slot) => `(-> i32/T :effects [${forward ? `(row ${slot})` : target === 'read' ? 'read' : ''}])`
-        const results = `${row(ok, 1)} ${row(err, 2)}`
-        const type = `(-> bool/T${forward ? ' ' + results : ''} (result/T ${results}) :effects [${setup ? 'tick' : ''}])`
-        const witness = runs.find(run => run.calls)
-        yield {text, runs, expected: !!witness, input: witness?.input,
-          queries: [['5 5', type]], replay: text.replace(' :effects [tick]', '')}
+          const runs = [err, ok].map((target, input) => {
+            const used = called(input ? 'Ok' : 'Err')
+            const calls = Number(used && target === 'read')
+            return {input, calls, ticks: Number(setup && (branch === null || input === branch)), result: used ? (calls ? 7 : 3) : 0}
+          })
+          const row = (target, slot) => `(-> i32/T :effects [${forward ? `(row ${slot})` : target === 'read' ? 'read' : ''}])`
+          const results = `${row(ok, 1)} ${row(err, 2)}`
+          const type = `(-> bool/T${forward ? ' ' + results : ''} (result/T ${results}) :effects [${setup ? 'tick' : ''}])`
+          const witness = runs.find(run => run.calls)
+          yield {text, runs, expected: !!witness, input: witness?.input,
+            queries: [['5 5', type]], replay: text.replace(' :effects [tick]', '')}
+        }
       }
     }
   }
@@ -3603,7 +3615,7 @@ const models = [
   [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args)', '()'],
   [mappedResults, 48, '(list/prepend (variant _ Propagate operand target mapper) (get view errors))',
     '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view errors))'],
-  [splitResults, 64, '((Some entry) (project-slots scope expected parts (get entry slots) partial))',
+  [splitResults, 320, '((Some entry) (project-slots scope expected parts (get entry slots) partial))',
     '((Some entry) (if (text/= (get expected name) "Err") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) (project-slots scope expected parts (get entry slots) partial)))'],
   [failureResults, 24, '(set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
@@ -3621,7 +3633,8 @@ const models = [
     '(project scope child (variant _ Direct (list/empty)))'],
   [optionalResults, 480, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
-  [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
+  [resultComposition, 120, '(row-targets aliases (list/prepend yes (list/prepend no rest)) out)',
+    '(row-targets aliases (list/prepend yes rest) out)'],
   [resultSequences, 128, '(with expr {op (variant _ Match subject arms)})',
     '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
   [resultChoices, 336, '(array/of-vector continuing)',

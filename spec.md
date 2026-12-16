@@ -1923,7 +1923,9 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
-For `result/T` with two unbounded closure types, infer a row per case when each final path constructs a variant with a forwarding lambda and there are no early exits.
+
+For `result/T` with two unbounded closure types, infer a row per case when each final path constructs a variant with a named callback or forwarding lambda.
+Include guarded returns in sequences and bindings when the checker can follow both the return and the continuation.
 Keep setup in the call row and charge the caller for each callback it may invoke.
 
 For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
@@ -2183,14 +2185,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer separate callback rows when a factory returns early with `(return (variant _ Err (lambda [] (tick))))` and ends with an `Ok` callback.
-The checker currently charges `tick` to construction even when the caller invokes only the success callback.
-Track setup on every reachable path and verify both outcomes before extending the rule to propagation.
+Extend separate callback rows to factories that use `try/result` to propagate a forwarding lambda through `Err` and return another callback through `Ok`.
+The checker currently charges a propagated lambda’s host call to construction.
+Keep intermediate successes out of the returned rows and preserve effects from evaluating each operand.
 
 ### Recent progress
 
-A factory that directly wraps forwarding lambdas in both cases of `result/T` now exposes separate construction, success and failure rows.
-The [effect checks](verify/README.md) compare type queries and host calls for both outcomes of 64 programs.
+A factory returning callbacks in both cases of `result/T` can now expose separate construction, success and failure rows across guarded early returns.
+The [effect checks](verify/README.md) compare type queries and host calls for both outcomes of 320 programs.
 
 The CLI and JSON-RPC handler now compile structural patches with `selector/try-parse-patch`.
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.

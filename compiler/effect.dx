@@ -1840,6 +1840,11 @@
   (Second body/Expr body/Expr)
   (CaseBody body/Expr i32/T (array/T body/Arm)))
 
+; Removing a return gives its enclosing sequence or choice a value again.
+; Preserve declared types on paths that already produced a value.
+(fn/private restored [(parent body/Expr) (value body/Expr) (op body/Op)] body/Expr
+  (with parent {op op type (if (signature/exits (get parent type)) (get value type) (get parent type))}))
+
 ; Only rebuild changed result paths, keeping conditions, guards and setup intact.
 (fn/private restore-result [(uses demand/T) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match parents
@@ -1851,11 +1856,11 @@
           ((TryResult target _ mapper) (with parent {op (variant _ TryResult target value mapper)}))
           ((Present _) (with parent {op (variant _ Present value)}))
           ((Variant token item _) (with parent {op (variant _ Variant token item (array/literal body/Expr value))}))
-          ((Let entries _) (with parent {op (variant _ Let entries value)}))
+          ((Let entries _) (restored parent value (variant _ Let entries value)))
           ((Do steps)
             (let copy (array/clone steps)
               (do (array/set copy (- (array/length copy) 1) value)
-                (with parent {op (variant _ Do copy)}))))
+                (restored parent value (variant _ Do copy)))))
           (_ (trap)))) rest))
     ((Link (First parent no) rest)
       (forwarding-result uses no (list/prepend (variant _ Second parent value) rest)))
@@ -1863,7 +1868,7 @@
       (restore-result uses (match (get parent op)
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           :when (and (ref/same first yes) (ref/same value no)) parent)
-        ((If condition _ _) (with parent {op (variant _ If condition first value)}))
+        ((If condition _ _) (restored parent first (variant _ If condition first value)))
         ((Primitive "select" (:array _ _ condition))
           (with parent {op (variant _ Primitive "select" (array/literal body/Expr first value condition))}))
         (_ (trap))) rest))
@@ -1878,7 +1883,7 @@
           (forwarding-result uses (get (array/get arms next) body)
             (list/prepend (variant _ CaseBody parent next updated) rest))
           (restore-result uses (if (ref/same updated original) parent
-            (with parent {op (variant _ Match subject updated)})) rest))))
+            (restored parent value (variant _ Match subject updated))) rest))))
     (_ (trap))))
 
 ; A conditional return ends one arm while the other continues through the remaining steps.
@@ -2159,29 +2164,32 @@
     ((Lambda params value) (restore-result uses (forwarding-lambda expr params value) parents))
     (_ (restore-result uses expr parents))))
 
-; Both payloads must expose their own targets before either closure can be deferred.
-; Keep the ordinary eager walk for an unsupported branch or an early exit.
-(fn/private direct-result [(expr body/Expr)] bool/T
-  (match (get expr op)
-    ((Variant _ {name (:or "Ok" "Err")} (:array {op (Lambda params value)}))
-      (match (forwarding-target params value) ((Some _) true) (_ false)))
-    ((If _ yes no) (and (direct-result yes) (direct-result no)))
-    ((Let _ body) (direct-result body))
-    ((Do steps) :when (> (array/length steps) 0)
-      (direct-result (array/get steps (- (array/length steps) 1))))
-    (_ false)))
+; Check the normalized exits so a guard and its continuation each expose their own target.
+; Keep the eager walk if any branch still hides its callback or can bypass these exits.
+(fn/private direct-result [(pending (list/T body/Expr))] bool/T
+  (match pending
+    ((Empty) true)
+    ((Link expr rest)
+      (match (get expr op)
+        ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Local _))}))
+          (direct-result rest))
+        ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+          (direct-result (list/prepend yes (list/prepend no rest))))
+        ((Match _ arms) :when (> (array/length arms) 0)
+          (direct-result (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work)))))
+        ((Let _ body) (direct-result (list/prepend body rest)))
+        ((Do steps) :when (> (array/length steps) 0)
+          (direct-result (list/prepend (array/get steps (- (array/length steps) 1)) rest)))
+        (_ false)))))
 
-(fn/private split-result [(checked body/Function)] bool/T
+(fn/private split-candidate [(checked body/Function)] bool/T
   (match (propagation/parts (get (get checked signature) result))
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
         (match (signature/underlying type)
           ({head (Builtin) name "->" permissions (None)} true)
           (_ false)))
-        (and (plain success) (plain failure)
-          (match (get checked body)
-            ((Some expr) (and (direct-result expr) (single-exit expr)))
-            (_ false)))))
+        (and (plain success) (plain failure))))
     (_ false)))
 
 ; Only the effect pass sees this view.
@@ -2231,8 +2239,12 @@
       (_
         (let/* [
           (output (output-type sig types))
-          (split (split-result original))
-          (checked (effect-body original output split))
+          (candidate (split-candidate original))
+          (normalized (effect-body original output candidate))
+          (split (and candidate (match (get normalized body)
+            ((Some expr) (and (single-exit expr) (direct-result (list/prepend expr (list/empty)))))
+            (_ false))))
+          (checked (if (and candidate (! split)) original normalized))
           (view (new View types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
