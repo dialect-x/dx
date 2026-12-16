@@ -653,6 +653,9 @@ Run `tests/commands.sh --compiler FILE.wasm callbacks-emission` for closure capt
 If you change a closure layout, check both directions against the independent Wasm fixture in `checkCallbacks`.
 Verify that the host still rejects a function with a different result type that shares the same Wasm storage.
 
+Use `nominal-emission` for records, enums and generic type identity across modules.
+In `compareEmission`, put invalid host arguments under `rejected` for a JavaScript `TypeError` and valid arguments that trap inside Wasm under `traps`.
+
 Add each standalone group to [the emission group list](../../../../tests/emission-group.mjs) and its matching `--NAME` entry to `focused` in [the comparison suite](../../../../tests/signatures.mjs).
 Run the new group with `command-runner` to check registration and the isolated driver fixture.
 When the driver imports a new local file, include that dependency in the fixture.

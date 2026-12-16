@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [record and enum emission checks](tests/signatures.mjs) to the standalone compiler.
-Exercise nominal type identity across separately emitted modules, including types with identical storage.
-Pin mutation order and recursive layout diagnostics independently of the reference compiler.
+Move the [native reference and result checks](tests/signatures.mjs) to the standalone compiler.
+Exercise typed function references and multi-value results across module boundaries.
+Check slot order, evaluation order and rejection of specializations that change the number of results.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The `nominal-emission` group checks record and enum identity across modules with different reachable declarations.
+It also checks inherited fields before mutation, recursive layouts and the distinction between rejected host arguments and runtime traps.
 
 The `forms-emission` group checks [reader spans and values](tests/reader-emission.mjs) and exchanges forms with a [typed fixture](tests/fixtures/reader-form.dx).
 The `source-emission` group passes loaders and symbol indexes across modules and checks the generated checker against the command on every compiler entry point.

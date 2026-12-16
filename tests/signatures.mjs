@@ -36,6 +36,12 @@ const focused = new Map([
     checkMemory()
   }],
   ['--continuations', checkContinuations],
+  ['--nominal', () => {
+    const {read} = textAdapter()
+    checkNominalTypes()
+    checkEnums(read)
+    checkRecords(read)
+  }],
   ['--forms', () => {
     const {pack, read} = textAdapter()
     checkReader(-2147483648, 2147483647, pack, read)
@@ -145,7 +151,7 @@ function assemble(wat) {
 }
 
 function compareEmission(input, cases, {
-  name = 'f', standard = false, fromFile = standard, traps = [], read = x => x, results,
+  name = 'f', standard = false, fromFile = standard, traps = [], rejected = [], read = x => x, results,
 } = {}) {
   const expected = compiler && assemble(compiler.compile(input, '{}'))[name]
   if (!expected || results) assert.equal(results?.length, cases.length, input)
@@ -157,7 +163,7 @@ function compareEmission(input, cases, {
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   assert.deepEqual(WebAssembly.Module.exports(module), [{name, kind: 'function'}])
   const actual = new WebAssembly.Instance(module).exports[name]
-  assert.equal(actual.length, expected?.length ?? (cases[0] ?? traps[0]).length)
+  assert.equal(actual.length, expected?.length ?? (cases[0] ?? traps[0] ?? rejected[0]).length)
   for (const [i, args] of cases.entries()) {
     // WasmGC references have no implicit string conversion.
     const value = read(actual(...args))
@@ -167,6 +173,10 @@ function compareEmission(input, cases, {
   for (const args of traps) {
     if (expected) assert.throws(() => expected(...args), WebAssembly.RuntimeError)
     assert.throws(() => actual(...args), WebAssembly.RuntimeError)
+  }
+  for (const args of rejected) {
+    if (expected) assert.throws(() => expected(...args), TypeError)
+    assert.throws(() => actual(...args), TypeError)
   }
   return bytes
 }
@@ -719,14 +729,16 @@ function checkNominalTypes() {
     (enum (Event A) (Empty) (Item A))) `
   const input = model + `(fn f [(b (m/Box i32/T))] (m/Event (m/Box i32/T))
     (variant _ Item b))`
-  const host = assemble(compiler.compile(model + `
+  const fixture = model + `
     (fn box [] (m/Box i32/T) (new (m/Box i32/T) 42))
     (fn optional [] (m/Box (Nullable text/T)) (new (m/Box (Nullable text/T)) 42))
     (fn external [] (m/Box (Nullable extern/T)) (new (m/Box (Nullable extern/T)) 43))
     (fn plain [] (m/Box text/T) (new (m/Box text/T) 44))
     (fn other [] (m/Box bool/T) (new (m/Box bool/T) 42))
     (fn read [(e (m/Event (m/Box i32/T)))] i32/T (match e ((Item b) (get b n)) (_ 0)))
-    (fn status [] m/Status (variant _ D))`, '{}'))
+    (fn status [] m/Status (variant _ D))`
+  const host = compiler ? assemble(compiler.compile(fixture, '{}')) :
+    compileInspector(fixture, ['box', 'optional', 'external', 'plain', 'other', 'read', 'status'])
   const compile = source => new WebAssembly.Instance(new WebAssembly.Module(query(source, 0, {kind: 'emit'}))).exports.f
   const make = compile(input)
   assert.equal(host.read(make(host.box())), 42)
@@ -740,7 +752,8 @@ function checkNominalTypes() {
   const flag = compile(model + '(fn f [(s m/Status)] bool/T (match s ((D) true) (_ false)))')
   assert.equal(flag(host.status()), 1)
   const long = '(namespace example/really-long-namespace-for-chunking :as m (struct T [(n i32/T)])) '
-  const value = assemble(compiler.compile(long + '(fn make [] m/T (new m/T 42))', '{}')).make()
+  const producer = long + '(fn make [] m/T (new m/T 42))'
+  const value = (compiler ? assemble(compiler.compile(producer, '{}')) : compileInspector(producer, ['make'])).make()
   assert.equal(compile(long + '(fn f [(x m/T)] i32/T (get x n))')(value), 42)
 }
 
@@ -757,90 +770,90 @@ function checkEnums(read) {
         ((Left n) (+ n 10))
         ((Right n) (+ n 20))
         ((Name s) (text/code-unit-length s))
-        ((Empty) -1)))`, [[0], [1], [2], [3]])
+        ((Empty) -1)))`, [[0], [1], [2], [3]], {results: [-1, 15, 25, 2]})
   compareEmission(`(enum Flag (Off) (On))
     (fn f [(b bool/T)] i32/T
-      (match (if b (variant Flag On) (variant Flag Off)) ((On) 1) ((Off) 0)))`, [[0], [1]])
+      (match (if b (variant Flag On) (variant Flag Off)) ((On) 1) ((Off) 0)))`, [[0], [1]], {results: [0, 1]})
   compareEmission(`(enum (Either A) (Left A) (Right A))
     (fn/private (wrap A) [(v A)] (Either A) (variant (Either A) Left v))
     (fn f [(b bool/T)] text/T
       (match (if b (wrap "left") (variant (Either text/T) Right "right"))
-        ((:or (Left s) (Right s)) s)))`, [[0], [1]], {read})
+        ((:or (Left s) (Right s)) s)))`, [[0], [1]], {read, results: ['right', 'left']})
   compareEmission(`(struct Label [(name text/T)])
     (enum Inner (Some Label) (None))
     (enum Outer (Item Inner) (Empty))
     (fn f [(b bool/T)] text/T
       (match (variant Outer Item (if b (variant Inner Some (new Label "value")) (variant Inner None)))
         ((Item (Some {name s})) :when (! (text/= s "")) s)
-        (_ "missing")))`, [[0], [1]], {read})
+        (_ "missing")))`, [[0], [1]], {read, results: ['missing', 'value']})
   // Cross the signed heap-index boundary for both the cast and a reference field.
   const cases = Array.from({length: 70}, (_, i) => '(C' + i + ' i32/T)').join(' ')
   compareEmission(`(enum Wide ${cases}) (struct Holder [(value Wide)])
     (fn f [(n i32/T)] i32/T
       (match (get (new Holder (variant Wide C69 n)) value)
         ((C69 x) x)
-        (_ 0)))`, [[42]])
+        (_ 0)))`, [[42]], {results: [42]})
   compareEmission(`(enum Loop (End) (Next Loop))
     (fn f [(n i32/T)] i32/T
-      (match (variant Loop Next (variant Loop End)) ((Next (End)) n) (_ 0)))`, [[42]])
-  compareEmission(choice + '(fn f [] bool/T (ref/same (variant Choice Empty) (variant Choice Empty)))', [[]])
+      (match (variant Loop Next (variant Loop End)) ((Next (End)) n) (_ 0)))`, [[42]], {results: [42]})
+  compareEmission(choice + '(fn f [] bool/T (ref/same (variant Choice Empty) (variant Choice Empty)))', [[]], {results: [0]})
 }
 
 function checkRecords(read) {
   const point = '(struct Point [(mut x i32/T) (y i32/T :default 7)]) '
-  compareEmission(point + '(fn f [(x i32/T)] i32/T (get (new Point {x x}) y))', [[5]])
+  compareEmission(point + '(fn f [(x i32/T)] i32/T (get (new Point {x x}) y))', [[5]], {results: [7]})
   compareEmission(point + `(fn f [(n i32/T)] i32/T
     (let p (new Point n 9)
       (let q (new Point {y (do (set p x (+ n 1)) n) x (get p x)})
-        (- (get q x) (get q y)))))`, [[0], [20], [2147483647]])
+        (- (get q x) (get q y)))))`, [[0], [20], [2147483647]], {results: [1, 1, 1]})
   compareEmission(point + `(fn f [(n i32/T)] i32/T
     (let p (new Point n 9)
       (let q (with p {y (do (set p x 99) (get p x))})
-        (if (ref/same p q) 0 (+ (get q x) (get q y))))))`, [[0], [-2], [10]])
+        (if (ref/same p q) 0 (+ (get q x) (get q y))))))`, [[0], [-2], [10]], {results: [99, 97, 109]})
   compareEmission(point + `(struct (Box A) [(item A)])
     (fn/private (wrap A) [(x A)] (Box A) (new (Box A) x))
     (fn f [(n i32/T)] bool/T
       (let p (new Point n 9)
         (let q (new (Box Point) p)
           (do (set (get q item) x (get (wrap (+ n 1)) item))
-            (and (ref/same p (get q item)) (= (get p x) (+ n 1)))))))`, [[-1], [42]])
-  compareEmission('(struct Empty []) (fn f [] bool/T (ref/same (new Empty) (new Empty)))', [[]])
+            (and (ref/same p (get q item)) (= (get p x) (+ n 1)))))))`, [[-1], [42]], {results: [1, 1]})
+  compareEmission('(struct Empty []) (fn f [] bool/T (ref/same (new Empty) (new Empty)))', [[]], {results: [0]})
   compareEmission(`(struct (Box A) [(v A)])
     (fn f [(n i32/T)] i32/T
-      (get (get (new (Box (Box i32/T)) (new (Box i32/T) n)) v) v))`, [[42]])
+      (get (get (new (Box (Box i32/T)) (new (Box i32/T) n)) v) v))`, [[42]], {results: [42]})
   const layout = compareEmission(point + `(fn/private pick [(a Point) (b Point)] Point
     (match (get a x) (0 b) (_ a)))
     (fn f [(n i32/T)] i32/T
       (let p (if (< n 0) (new Point 1 2) (new Point n 3))
-        (get (pick :b (new Point 4 5) :a p) y)))`, [[-1], [0], [1]])
+        (get (pick :b (new Point 4 5) :a p) y)))`, [[-1], [0], [1]], {results: [2, 5, 3]})
   const listing = execFileSync('wasm-tools', ['print', '-'], {input: layout, encoding: 'utf8'})
   assert.match(listing, /\(struct \(field \(mut i32\)\) \(field i32\)\)/)
   assert.doesNotMatch(listing, /\(array /)
   compareEmission(point + `(fn f [] text/T
-    (let p (new Point 1 2) (if (= (get p x) 1) "ok" "no")))`, [[]], {read})
+    (let p (new Point 1 2) (if (= (get p x) 1) "ok" "no")))`, [[]], {read, results: ['ok']})
   // A guard may mutate the subject after the pattern has bound its fields.
   compareEmission(point + `(fn f [(n i32/T)] i32/T
     (let p (new Point n 3)
       (match p
         ({x old} :when (do (set p x 77) (> old 0)) old)
-        ({x current} current))))`, [[-5], [0], [8]])
+        ({x current} current))))`, [[-5], [0], [8]], {results: [77, 77, 8]})
   compareEmission(`(struct Pair [(left text/T) (right text/T)])
     (fn f [(n i32/T)] i32/T
       (match (new Pair (if (= n 0) "a" "long") "b")
-        ((:or {left "a" right s} {left s}) (text/code-unit-length s))))`, [[0], [1]])
+        ((:or {left "a" right s} {left s}) (text/code-unit-length s))))`, [[0], [1]], {results: [1, 4]})
   compareEmission(`(struct Row [(a (array/T i32/T)) (b (array/T i32/T))])
     (fn f [(n i32/T)] i32/T
       (match (new Row (array/literal i32/T n) (array/literal i32/T 10))
-        ((:or {a (:array 0) b xs} {a xs}) (array/get xs 0))))`, [[0], [5]])
-  compareEmission('(struct Cycle [(next Cycle)]) (fn f [(x Cycle)] Cycle x)', [])
+        ((:or {a (:array 0) b xs} {a xs}) (array/get xs 0))))`, [[0], [5]], {results: [10, 5]})
+  compareEmission('(struct Cycle [(next Cycle)]) (fn f [(x Cycle)] Cycle x)', [], {results: [], rejected: [[null]]})
   compareEmission(`(struct Item [(names (array/T text/T))])
     (fn f [] i32/T
       (let xs (array/literal Item (new Item (array/literal text/T "ok")))
-        (array/length (get (array/get xs 0) names))))`, [[]])
+        (array/length (get (array/get xs 0) names))))`, [[]], {results: [1]})
   compareEmission(`(enum (Chain A) (End A) (Next (Chain i32/T)))
     (fn f [] i32/T
       (match (variant (Chain bool/T) Next (variant (Chain i32/T) End 42))
-        ((Next (End x)) x) (_ 0)))`, [[]])
+        ((Next (End x)) x) (_ 0)))`, [[]], {results: [42]})
   assert.match(query('(struct (Grow A) [(next (Grow (array/T A)))]) (fn f [(x (Grow i32/T))] unit/T ())',
     1, {kind: 'emit'}), /expanding generic layout/)
 }
