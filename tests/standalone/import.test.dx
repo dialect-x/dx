@@ -1,10 +1,36 @@
 (import std/array :as a)
+(import std/bool :as b)
 (import std/byte-array :as bytes)
+(import std/i64 :as n)
+(import std/iter :as cursor)
 (import std/list)
 (import std/list)
 (import std/option)
 (import std/result)
 (import std/text :as s)
+(import std/unit :as u)
+
+(fn/private square [(xs (a/T n/T)) (active b/T)] u/T
+  (let x (a/get xs 0)
+    (a/set xs 0 (if active (n/* x x) x))))
+
+(test "qualified boolean operators skip effects on the unused branch"
+  (let xs (a/literal n/T (n/literal "7"))
+    (and
+      (b/|| true (do (square xs true) false))
+      (b/! (b/&& false (do (square xs true) true)))
+      (n/= (a/get xs 0) (n/literal "7"))
+      (b/&& true (do (square xs true) true))
+      (n/= (a/get xs 0) (n/literal "49")))))
+
+(test "destination conversions preserve the item type through aliased iterators"
+  (let/* [
+    (items (a/literal s/T "first" "second"))
+    (copied (list/of-iter (cursor/of-array items)))
+    (indexed (a/of-iter (cursor/enumerate (cursor/of-list copied))))]
+    (match indexed
+      ((:array {first 0 second "first"} {first 1 second "second"}) true)
+      (_ false))))
 
 (test "duplicate imports and shared dependencies use the same option type"
   (and (= (option/value-or (list/head ((list/empty i32/T))) 19) 19)

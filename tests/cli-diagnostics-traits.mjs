@@ -104,3 +104,56 @@ rejected(['--file', entry, '--root', root],
   boundFile + ":4:5: 's/values' requires Key to implement order/Ord")
 rejected(['(import std/list :as items)\n(fn f [] i32/T (let unused (items/empty) 0))'],
   "<input>:2:29: cannot infer type argument 'Item' for 'items/empty'")
+
+for (const type of ['(r/T i32/T Token)', '(r/T Token bool/T)']) {
+  rejected(['(import std/cli :as io) (import std/result :as r) (struct Token [])\n' +
+    `(fn show [(x ${type})] unit/T\n  (io/eprintln x))`],
+    "<input>:3:4: 'io/eprintln' requires Token to implement text/Display\n  required by text/Display for " + type)
+}
+
+if (selected) {
+  const header = '(import std/equal :as e) (import std/hash :as h) (import std/order :as o)\n' +
+    '(struct OnlyEq [] :derive [e/Eq])\n(struct Token [])\n'
+  function fails(source, diagnostic) {
+    rejected([header + source], '<input>:' + diagnostic)
+  }
+  for (const [trait, type, call, result, column] of [
+    ['e/Eq', 'Token', 'e/same', 'bool/T', 41],
+    ['h/Hash', 'OnlyEq', 'h/of', 'i32/T', 41],
+    ['o/Ord', 'OnlyEq', 'o/compare', 'o/T', 39],
+  ]) {
+    const rules = trait === 'e/Eq' ? '[e/Eq]' : `[e/Eq ${trait}]`
+    const bound = `requires ${type} to implement ${trait}`
+    for (const [shape, field, position] of [
+      [item => `(struct (Key A B) [(id ${item})]`, 'id', 24],
+      [item => `(enum (Key A B) (Pair A ${item})`, 'Pair[2]', 25],
+    ]) {
+      const declaration = item => `${shape(item)} :derive ${rules})`
+      // A concrete field is checked even if no one uses the generic declaration.
+      fails(declaration(type),
+        `4:${position}: cannot derive implementation for Key: field ${field} ${bound}`)
+      const receiver = `(Key i32/T ${type})`
+      const args = call === 'h/of' ? 'x' : 'x x'
+      fails(`${declaration('B')}\n(fn bad [(x ${receiver})] ${result} (${call} ${args}))`,
+        `5:${column}: '${call}' ${bound}\n  required by ${trait} for ${receiver} (field ${field})`)
+    }
+  }
+  for (const [trait, operation] of [['h/Hash', 'hashing'], ['o/Ord', 'ordering']]) {
+    fails(`(struct Key [(mut id i32/T)] :derive [e/Eq ${trait}])`,
+      `4:22: cannot derive ${operation} for Key: mutable field id`)
+  }
+  fails('(struct Key [] :derive [e/Eq h/Hash h/Hash])', '4:37: duplicate derived trait h/Hash')
+  fails('(enum Empty :derive [e/Eq])', '4:7: expected enum cases')
+  fails(`(struct (Key A) [(value A)])
+(fn/private (same (A o/Ord)) [(x (Key A)) (y (Key A))] bool/T (e/same (get x value) (get y value)))
+(impl e/Eq Key (equal same))
+(struct (Row A) [(key (Key A))] :derive [e/Eq])
+(fn bad [(r (Row OnlyEq))] bool/T (e/same r r))`,
+  "8:36: 'e/same' requires OnlyEq to implement o/Ord\n" +
+    '  required by e/Eq for (Key OnlyEq)\n  required by e/Eq for (Row OnlyEq) (field key)')
+  fails('(import std/text :as t) (fn show [(xs (array/T (array/T Token)))] text/T\n  (t/of xs))',
+    "5:4: 't/of' requires Token to implement t/Display\n" +
+    '  required by t/Display for (array/T Token)\n  required by t/Display for (array/T (array/T Token))')
+  fails('(import std/array) (fn sort [(xs (array/T (array/T OnlyEq)))] unit/T\n  (array/sort xs))',
+    "5:4: 'array/sort' requires OnlyEq to implement o/Ord\n  required by o/Ord for (array/T OnlyEq)")
+}

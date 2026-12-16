@@ -25,3 +25,41 @@
 
 (test "later operands specialize both levels of an aliased native reference"
   (= (through (ref/func identity) (ref/func identity) 42) 42))
+
+(import std/equal :as e)
+(import std/hash :as h)
+(import std/order :as o)
+
+(struct/private Marker [])
+(struct/private (Row A B) [(child (Nest A B))] :derive [h/Hash o/Ord e/Eq])
+(type/alias/private (Nest X Y) (Inner Y X))
+(enum/private (Inner Tag Value) (Empty) (Item Value) :derive [o/Ord e/Eq h/Hash])
+
+(fn/private row [(value i32/T)] (Row i32/T Marker)
+  (new (Row i32/T Marker) (variant _ Item value)))
+
+(test "derived operations follow reordered alias arguments and ignore phantom markers"
+  (let/* [
+    (first (row 7))
+    (copy (row 7))
+    (last (row 42))]
+    (and (e/same first copy) (! (e/same first last))
+      (= (h/of first) (h/of copy))
+      (match (o/compare first last) ((Less) true) (_ false)))))
+
+(namespace key
+  (import std/equal :as eq)
+  (import std/hash :as hash)
+  (struct/opaque T [(state State)] :derive [hash/Hash])
+  (enum/opaque State (Hidden Secret) :derive [eq/Eq hash/Hash])
+  (struct/private Secret [(id i32/T)] :derive [eq/Eq hash/Hash])
+  (fn/private same [(x T) (y T)] bool/T (eq/same (get x state) (get y state)))
+  (impl eq/Eq T (equal same))
+
+  ; Wraps an identifier in a key.
+  (fn make [(id i32/T)] T (new T (variant _ Hidden (new Secret id)))))
+
+(test "opaque keys derive hashing through private fields and handwritten equality"
+  (let x (key/make 9)
+    (and (e/same x (key/make 9)) (! (e/same x (key/make 8)))
+      (= (h/of x) (h/of (key/make 9))))))

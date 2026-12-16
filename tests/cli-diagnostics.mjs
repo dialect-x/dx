@@ -1,14 +1,44 @@
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {root, file, run, rejected, project} from './cli-fixture.mjs'
+import {root, file, run, rejected, project, selected} from './cli-fixture.mjs'
 
 const {entry} = project()
-const visitor = '(import std/iter)\n(fn visit [] unit/T (iter/for-each (iter/range 0 1) (lambda [n]\n  n)))'
-const visitorDiagnostic = ':3:3: lambda result expects unit/T, got i32/T'
-const visitorPath = file('visitor.dx', visitor)
-rejected(['--file', visitorPath], visitorPath + visitorDiagnostic)
-rejected(['--check-file', file('use-visitor.dx', '(import visitor) (fn run [] unit/T (visitor/visit))')],
-  visitorPath + visitorDiagnostic)
+for (const [parameters, body, column] of [
+  ['[n]', 'n', 5],
+  ['[(n i32/T)] unit/T', '(+ n 1)', 5],
+  ['[n]', '(return n)', 13],
+]) {
+  const visitor = file('visitor.dx', [
+    '(import std/iter)', '(fn visit [] unit/T',
+    '  (iter/for-each (iter/range 0 0) (lambda ' + parameters + ' ; result follows\r',
+    '    ' + body + ')))',
+  ].join('\n'))
+  const diagnostic = visitor + ':4:' + column + ': lambda result expects unit/T, got i32/T'
+  rejected(['--file', visitor], diagnostic)
+  rejected(['--check-file', file('use-visitor.dx', '(import visitor) (fn run [] unit/T (visitor/visit))')], diagnostic)
+}
+for (const name of ['iter/to-list', 'iter/to-array']) {
+  rejected(['(import std/iter)\n(' + name + ' (iter/range 0 3))'], "<input>:2:2: unbound name '" + name + "'")
+}
+if (selected) {
+  for (const name of ['i64', 'bool', 'unit', 'Bytes', 'Array']) {
+    const array = name === 'Array'
+    rejected(['(fn f [(x ' + (array ? '(Array i32/T)' : name) + ')] unit/T ())'],
+      "<input>:1:" + (array ? 12 : 11) + ": unknown type '" + name + "'")
+  }
+  for (const [expr, column, operand, op] of [
+    ['(b/&& false 1)', 26, 2, '&&'], ['(b/|| true 1)', 25, 2, '||'], ['(b/! 0)', 19, 1, '!'],
+  ]) {
+    rejected(['(import std/bool :as b)\n(fn f [] b/T ' + expr + ')'],
+      "<input>:2:" + column + ": argument " + operand + " of 'b/" + op + "' expects bool/T, got i32/T")
+  }
+  rejected(['(import std/iter) (import std/result)\n' +
+    '(fn bad [] (result/T unit/T bool/T) (iter/try-for-each (iter/range 0 0) (lambda [i] (variant result/T Ok i))))'],
+    "<input>:2:106: argument 1 of 'Ok' expects unit/T, got i32/T")
+  rejected(['(import std/iter) (import std/pair) (struct Item [])\n' +
+    '(fn run [(xs (iter/T Item))] (iter/T (pair/T Item i32/T)) (iter/enumerate xs))'],
+    '<input>:2:59: function result expects (iter/T (pair/T Item i32/T)), got (iter/T (pair/T i32/T Item))')
+}
 const callbacks = file('callback.dx', `(import std/result :as r)
 (fn run [] unit/T
   (let actions (array/literal (-> i32/T (r/T _ _))

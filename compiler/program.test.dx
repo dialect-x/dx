@@ -2462,6 +2462,9 @@
 (test "scalar memory options and operands are checked even in unused functions"
   (array/all (array/literal text/T
     "(memory/load-i64 m :align 3 0)"
+    "(memory/load-i64 m :align 16 0)"
+    "(memory/load-f32 m :align 8 0)"
+    "(memory/load-u8-as-i64 m :align 2 0)"
     "(memory/store-i64-as-i8 m :align 2 0 v)"
     "(memory/load-u32-as-i64 m :align 8 0)"
     "(memory/load-i32 m :align 0 0)"

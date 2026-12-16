@@ -2188,14 +2188,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with intrinsic aliases, destination conversions, iterator visitors and qualified boolean operators.
-Then cover derived equality, hashing, ordering and the source positions of nested requirements.
+Continue with native continuation signatures, import visibility and partial binding.
+Then cover suspension handlers, reply annotations and the distinction between suspension and exception tags.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [import tests](tests/standalone/import.test.dx) exercise qualified short-circuit operators and indexed conversions through aliased iterators.
+The [alias tests](tests/standalone/alias.test.dx) exercise derived operations on opaque keys and reordered generic arguments.
+The [CLI diagnostics](tests/cli-diagnostics.mjs) locate visitor errors in local and imported code.
+The [trait diagnostics](tests/cli-diagnostics-traits.mjs) trace nested requirements through fields, payloads and handwritten implementations.
+The [emission checks](tests/signatures.mjs) verify that byte and floating-point loads retain the maximum Memory64 offset and trap on address overflow.
 
 The [pipeline tests](compiler/pipeline.test.dx) compare pair parameters with explicit bindings and check packed masks on fresh nested records.
 The [aggregate tests](tests/aggregate.mjs) verify initializer order, traps and delayed reads through shared references.
