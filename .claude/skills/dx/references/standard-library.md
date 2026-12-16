@@ -2306,7 +2306,7 @@ Values sharing the same set see its updates.
 
 Import `std/equal` to compare values with `(equal/same left right)`.
 Implement `equal/Eq` for a custom type by supplying an `equal` method of type `[Self Self] -> bool/T`.
-Built-in implementations cover i31, i32, i64, bool and text.
+Built-in implementations cover i31, i32, i64, bool, text and mutable byte arrays.
 An i31 key compares by its 31 payload bits.
 Its hash, ordering and decimal display use the signed value, so keys in a map sort from −1073741824 through 1073741823.
 Pairs, options and results implement structural equality when every payload type implements `equal/Eq`.
@@ -2642,6 +2642,10 @@ Each expression runs once, left to right.
 `(byte-array/copy dest to src from count)` permits overlapping ranges.
 Invalid primitive accesses trap.
 Ordinary `(array/T i32/T)` and `byte-array/T` have separate source and heap types.
+
+Import `std/equal` to compare two mutable byte arrays by their current contents.
+`(equal/same left right)` checks the lengths and stops at the first different byte.
+Use `(ref/same left right)` to check whether two names refer to the same buffer.
 
 ```lisp
 (import std/byte-array)

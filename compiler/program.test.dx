@@ -909,6 +909,34 @@
     "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
     (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
 
+(test "a callable receiver needs a result and a single native result has no brackets"
+  (let rejects (lambda [(shape text/T) (message text/T)] bool/T
+    (let code (text/format "(trait Read (type Item))(impl Read (array/T " shape ") :params [A] (type Item A))")
+      (match (check code "")
+        ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:1:" message)))
+        (_ false))))
+    (and
+      (rejects "(->)" "46: expected a result type after ->")
+      (rejects "(FnRef)" "46: expected a result type or [] after FnRef")
+      (rejects "(cont/T)" "46: expected a result type or [] after cont/T")
+      (rejects "(FnRef A [A])" "54: write a single native result without brackets")
+      (rejects "(cont/T A [A])" "55: write a single native result without brackets"))))
+
+(test "an endomorphism implementation requires one matching closure input and result"
+  (array/all (array/literal _ false true) (lambda [nested]
+    (let/* [
+      (wrap (lambda [(ty text/T)] (if nested (text/format "(array/T " ty ")") ty)))
+      (prefix (text/format "(trait Endo (type Item)) (impl Endo " (wrap "(-> A A)") " :params [A] (type Item A)) "))
+      (code (lambda [(ty text/T)] (text/format prefix "(fn use [(f " ty ")] (type/of Endo Item " ty ") true)")))]
+      (and
+        (result/is-ok (check (code (wrap "(-> bool/T bool/T)")) ""))
+        (array/all (array/literal _ "(-> bool/T i32/T)" "(-> bool/T)" "(-> bool/T bool/T bool/T)"
+          "(FnRef bool/T bool/T)" "(cont/T bool/T bool/T)") (lambda [shape]
+            (let ty (wrap shape)
+              (match (check (code ty) "")
+                ((Err problem) (text/= (get problem message) (text/format "'Item' requires " ty " to implement Endo")))
+                (_ false))))))))))
+
 (fn/private factory-error [(call text/T) (expected text/T) (header text/T :default "call [] m/Box")] bool/T
   (let/* [
     (lib (text/format

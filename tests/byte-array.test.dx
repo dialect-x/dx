@@ -1,4 +1,24 @@
 (import std/byte-array)
+(import std/equal)
+
+(test "byte equality compares current contents and lengths"
+  (let/* [
+    (left (byte-array/literal 0 128 255))
+    (right (byte-array/clone left))]
+    (and
+      (equal/same (byte-array/literal) (byte-array/literal))
+      (equal/same left right)
+      (! (equal/same left (byte-array/literal 0 128)))
+      (! (equal/same (byte-array/literal 0 128) right))
+      (do (byte-array/set right 2 0) (! (equal/same left right)))
+      (do (byte-array/set left 2 256) (equal/same left right)))))
+
+(test "byte equality reaches the last slot of a large buffer"
+  (let/* [
+    (left (byte-array/repeat 255 131072))
+    (right (byte-array/clone left))]
+    (and (equal/same left right)
+      (do (byte-array/set right 131071 0) (! (equal/same left right))))))
 
 (test "bytes of array snapshots the low byte of each value"
   (let/* [

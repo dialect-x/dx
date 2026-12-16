@@ -10,6 +10,13 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+A closure signature needs a result type, including `unit/T` when it returns unit.
+Use `[]` for a native function reference or continuation with no result values.
+A missing result diagnostic names the written constructor, including a local alias for `cont/T`.
+
+`equal/same` compares mutable byte arrays by their current lengths and contents.
+`ref/same` checks buffer identity.
+
 The checker diagnoses a wrong choice of `method`, `method/bind` or `method/static` before looking for an implementation on the inferred receiver.
 An explicit receiver type in `method/static` does not count as a value argument.
 
@@ -1933,9 +1940,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the remaining [callback](src/callback-impl_test.mbt) and [native receiver](src/native-impl_test.mbt) guarantees into standalone checks.
-Extend [overlap tests](compiler/overlap.test.dx) to cover aliases, repeated variables, nullability and finite substitutions in both declaration orders.
-Query generic and concrete method signatures for `->`, `FnRef` and `cont/T` and verify that unused marker implementations add no Wasm layouts.
+Apply the same receiver parameter naming rules to `impl` and `trait/view`.
+A written `:params [Self]` or `:params [i32/T]` can currently capture a reserved name in an implementation.
+Keep the written name in diagnostics for invalid patterns such as `(Nullable K)` instead of reporting `_`.
+Check bare families and structured receivers, including aliases that discard parameters, inherited obligations and repeated slots.
+Compare the remaining [fixed](src/fixed-impl_test.mbt), [nested](src/nested-impl_test.mbt), [nominal](src/nominal-impl_test.mbt) and [repeated](src/repeated-impl_test.mbt) receiver checks with the standalone suites.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1944,6 +1953,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Overlap checks](compiler/overlap.test.dx) test both declaration orders and locate conflicts on the second receiver.
+[Pipeline tests](compiler/pipeline.test.dx) compare command and module bytes before and after querying reachable callable methods and after adding unused marker implementations.
+[Byte-array tests](tests/byte-array.test.dx) cover content equality after mutation and differences at the end of large buffers.
 
 [Static call tests](compiler/program.test.dx) distinguish a wrong call form from an unsatisfied trait bound and locate the first value after the explicit type.
 [Editor checks](tests/editor.mjs) change an imported factory into an instance method and back without editing the caller.

@@ -52,3 +52,15 @@
     (same-array-items left right 0)))
 
 (impl Eq array/T (equal same-array))
+
+(fn/private same-octets [(left byte-array/T) (right byte-array/T) (index i32/T)] bool/T
+  (if (= index (byte-array/length left)) true
+    (if (= (byte-array/get left index) (byte-array/get right index))
+      (same-octets left right (+ index 1)) false)))
+
+(fn/private same-bytes [(left byte-array/T) (right byte-array/T)] bool/T
+  (or (ref/same left right)
+    (and (= (byte-array/length left) (byte-array/length right))
+      (same-octets left right 0))))
+
+(impl Eq byte-array/T (equal same-bytes))

@@ -1,6 +1,8 @@
 (import program)
+(import signature)
 (import source)
 (import symbol)
+(import std/array)
 (import std/result)
 (import std/text)
 
@@ -11,40 +13,169 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (match (program/check graph index)
       ((Ok _) (! conflict))
-      ((Err {message "overlapping implementations of Read"}) conflict)
-      (_ false))))
+      ((Err problem) (and conflict
+        (text/= (signature/format-error problem) "app.dx:3:12: overlapping implementations of Read"))))))
 
-(fn/private both [(left text/T) (right text/T) (conflict bool/T)] bool/T
-  (let prefix (text/format "(struct (Box K V) [(key K) (value V)]) (trait Read (type Item)) "
+(fn/private both [(left text/T) (right text/T) (conflict bool/T) (extra text/T :default "")] bool/T
+  (let prefix (text/format extra "(struct (Box K V) [(key K) (value V)]) (trait Read (type Item)) "
     "(type/alias (Split A B) (FnRef A [A B])) (type/alias Row (array/T i32/T)) ")
-    (and (accepted (text/format prefix left right) conflict)
-      (accepted (text/format prefix right left) conflict))))
+    (and (accepted (text/format prefix "\n" left "\n" right) conflict)
+      (accepted (text/format prefix "\n" right "\n" left) conflict))))
 
 (test "fixed positions constrain a common receiver in either declaration order"
   (let left "(impl Read (Box text/T V) :params [V] (type Item V))"
-    (and (both left "(impl Read (Box K bool/T) :params [K] (type Item K))" true)
+    (and
+      (both left "(impl Read (Box text/T A) :params [A] (type Item A))" true)
+      (both left "(impl Read (Box text/T bool/T) (type Item bool/T))" true)
+      (both left "(impl Read (Box K bool/T) :params [K] (type Item K))" true)
       (both left "(impl Read Box :params [K V] (type Item V))" true)
       (both left "(impl Read (Box i32/T V) :params [V] (type Item V))" false))))
 
 (test "a repeated receiver variable requires a finite substitution"
   (let left "(impl Read (Box A A) :params [A] (type Item A))"
-    (and (both left "(impl Read (Box B (array/T B)) :params [B] (type Item B))" false)
+    (and
+      (both left "(impl Read (Box text/T X) :params [X] (type Item X))" true)
+      (both left "(impl Read (Box text/T text/T) (type Item text/T))" true)
+      (both left "(impl Read (Box text/T i32/T) (type Item i32/T))" false)
+      (both left "(impl Read (Box B (array/T B)) :params [B] (type Item B))" false)
       (both left "(impl Read (Box (array/T A) B) :params [A B] (type Item B))" true))))
 
 (test "aliases preserve nested receiver constraints and array families"
   (let left "(impl Read (array/T (array/T A)) :params [A] (type Item A))"
     (and (both left "(impl Read array/T :params [X] (type Item X))" true)
+      (both left "(impl Read (array/T (array/T (array/T X))) :params [X] (type Item X))" true)
       (both left "(impl Read (array/T Row) (type Item i32/T))" true)
       (both left "(impl Read Row (type Item i32/T))" false))))
 
+(test "a chain of equalities connects otherwise disjoint fixed positions"
+  (let/* [
+    (extra "(struct (Chain A B C D E) []) (struct Left []) (struct Right [])")
+    (left "(impl Read (Chain Left A A B B) :params [A B] (type Item A))")]
+    (and
+      (both left "(impl Read (Chain X X Y Y Left) :params [X Y] (type Item X))" true extra)
+      (both left "(impl Read (Chain X X Y Y Right) :params [X Y] (type Item X))" false extra))))
+
+(test "indirect receiver substitutions cannot introduce an infinite array type"
+  (let/* [
+    (left "(impl Read (Triple A (array/T A) B) :params [A B] (type Item B))")
+    (compare (lambda [(shape text/T) (conflict bool/T)]
+      (both left (text/format "(impl Read " shape " (type Item X))") conflict "(struct (Triple A B C) [])")))]
+    (and
+      (compare "(Triple X X Y) :params [X Y]" false)
+      (compare "(Triple (array/T X) X Y) :params [X Y]" false)
+      (compare "(Triple X (array/T X) X) :params [X]" true)
+      (compare "(Triple X Row X) :params [X]" true)
+      (compare "(Triple Row Row X) :params [X]" false)
+      (compare "(Triple (array/T X) (array/T (array/T X)) X) :params [X]" true))))
+
+(test "nullable array aliases retain their outer reference and inner constructor"
+  (let/* [
+    (left "(impl Read (Optional A) :params [A] (type Item A))")
+    (compare (lambda [(shape text/T) (conflict bool/T)]
+      (both left (text/format "(impl Read " shape " (type Item bool/T))") conflict
+        "(type/alias (Optional A) (Nullable (array/T A)))")))]
+    (and
+      (compare "(Nullable (array/T bool/T))" true)
+      (compare "(Optional i32/T)" true)
+      (compare "(Nullable (array/T (array/T X))) :params [X]" true)
+      (compare "(array/T X) :params [X]" false)
+      (compare "(Nullable (-> X X)) :params [X]" false)
+      (compare "(array/T i32/T)" false)
+      (compare "(Nullable text/T)" false))))
+
+(test "repeated nominal slots distinguish constructors and aliases inside arrays"
+  (let/* [
+    (extra (text/format "(enum (Maybe A) (Some A) (None)) (enum (Other A) (Some A) (None)) "
+      "(type/alias (Duo X) (Box X X)) (type/alias Cell (Maybe i32/T)) (type/alias Slot (Nullable Cell))"))
+    (left "(impl Read (array/T (Duo A)) :params [A] (type Item A))")
+    (compare (lambda [(shape text/T) (params text/T) (conflict bool/T)]
+      (both left (text/format "(impl Read (array/T " shape ") :params [" params "] (type Item X))") conflict extra)))]
+    (and
+      (compare "(Box X Y)" "X Y" true)
+      (compare "(Box (Maybe X) Cell)" "X" true)
+      (compare "(Box (Other X) Cell)" "X" false)
+      (compare "(Box (Nullable (Maybe X)) Slot)" "X" true)
+      (compare "(Box (Maybe X) Slot)" "X" false)
+      (compare "(Box (Nullable (Maybe X)) Cell)" "X" false)
+      (compare "(Box X (Maybe X))" "X" false)
+      (compare "(Box (array/T X) (array/T (Maybe X)))" "X" false)
+      (compare "(Box (Maybe X) (Maybe (array/T Y)))" "X Y" true)
+      (compare "(Box (Box X Y) (Box (array/T Y) (Maybe X)))" "X Y" false)
+      (compare "(Box (Box X Y) (Box (array/T Y) (Maybe i32/T)))" "X Y" true))))
+
+(fn/private nested [(left text/T) (right text/T) (conflict bool/T)] bool/T
+  (both (text/format "(impl Read (array/T " left ") :params [A B] (type Item A))")
+    (text/format "(impl Read (array/T " right ") :params [X] (type Item X))") conflict))
+
+(test "native receiver aliases preserve nullability and callable kind"
+  (and
+    (nested "(Nullable (Split A B))" "(Nullable (FnRef X [X X]))" true)
+    (nested "(Nullable (Split A B))" "(FnRef X [X X])" false)
+    (nested "(Nullable (Split A B))" "(Nullable (cont/T X [X X]))" false)
+    (nested "(Split A B)" "(cont/T X [X X])" false)
+    (nested "(Split A B)" "(-> X X X)" false)
+    (nested "(FnRef A B)" "(-> X X)" false)
+    (nested "(cont/T A B [])" "(FnRef X X [])" false)))
+
 (test "native callback inputs and result vectors have separate arities"
-  (let left "(impl Read (array/T (Split A B)) :params [A B] (type Item A))"
-    (and (both left "(impl Read (array/T (FnRef X [X X])) :params [X] (type Item X))" true)
-      (both left "(impl Read (array/T (FnRef X Y)) :params [X Y] (type Item X))" false)
-      (both "(impl Read (FnRef A B) :params [A B] (type Item B))"
-        "(impl Read (FnRef X []) :params [X] (type Item X))" false)
-      (both left "(impl Read (array/T (FnRef X X X)) :params [X] (type Item X))" false)
-      (both left "(impl Read (array/T (FnRef X [(array/T X) X])) :params [X] (type Item X))" false))))
+  (and
+    (nested "(Split A B)" "(FnRef X [X X])" true)
+    (nested "(Split A B)" "(FnRef X [(array/T X) X])" false)
+    (nested "(Split A B)" "(FnRef [X X X])" false)
+    (nested "(Split A B)" "(FnRef X X [X X])" false)
+    (both "(impl Read (FnRef A B) :params [A B] (type Item B))"
+      "(impl Read (FnRef X []) :params [X] (type Item X))" false)
+    (array/all (array/literal _ "FnRef" "cont/T") (lambda [kind]
+      (let/* [
+        (shape (lambda [(slots text/T)] (text/format "(" kind " " slots ")")))
+        (split (shape "A [A B]"))
+        (sink (shape "A B []"))]
+        (and
+          (nested split (shape "X [X X]") true)
+          (nested split (shape "X X") false)
+          (nested split (shape "X X X") false)
+          (nested sink (shape "X X") false)
+          (nested sink (shape "X X []") true)))))))
+
+(test "direct callable aliases require finite substitutions of the same arity"
+  (array/all (array/literal _ "->" "FnRef" "cont/T") (lambda [kind]
+    (let/* [
+      (prefix (text/format "(type/alias (Endo A) (" kind " A A)) "))
+      (left "(impl Read (Endo A) :params [A] (type Item A))")
+      (compare (lambda [(shape text/T) (conflict bool/T)]
+        (both left (text/format "(impl Read " shape " (type Item bool/T))") conflict prefix)))]
+      (and
+        (compare "(Endo bool/T)" true)
+        (compare (text/format "(" kind " X Y) :params [X Y]") true)
+        (compare (text/format "(" kind " X) :params [X]") false)
+        (compare (text/format "(" kind " X X X) :params [X]") false)
+        (compare (text/format "(" kind " X (array/T X)) :params [X]") false)
+        (compare (text/format "(" kind " i32/T bool/T)") false)
+        (compare (text/format "(" kind " i32/T)") false))))))
+
+(test "nested callback equalities propagate through aliases and reject cyclic substitutions"
+  (let/* [
+    (prefix (text/format "(type/alias (Endo A) (-> A A)) "
+      "(type/alias Same (-> bool/T bool/T)) (type/alias Other (-> bool/T i32/T)) "))
+    (left "(impl Read (array/T (Endo A)) :params [A] (type Item A))")
+    (compare (lambda [(shape text/T) (params text/T) (conflict bool/T)]
+      (both left (text/format "(impl Read (array/T " shape ") " params " (type Item bool/T))") conflict prefix)))]
+    (and
+      (compare "(-> X)" ":params [X]" false)
+      (compare "(-> X X X)" ":params [X]" false)
+      (compare "(-> X Y)" ":params [X Y]" true)
+      (compare "(-> X Same)" ":params [X]" true)
+      (compare "(-> X (-> X))" ":params [X]" false)
+      (compare "(-> (-> X Y) (-> Y (array/T X)))" ":params [X Y]" false)
+      (compare "(-> (-> X Y) (-> Y (array/T Z)))" ":params [X Y Z]" true)
+      (compare "(-> (-> X X) Same)" ":params [X]" true)
+      (compare "(-> (-> X X) Other)" ":params [X]" false)
+      (compare "Same" "" true)
+      (compare "(-> bool/T bool/T)" "" true)
+      (compare "(-> i32/T bool/T)" "" false)
+      (compare "(-> i32/T)" "" false)
+      (compare "(-> i32/T i32/T i32/T)" "" false)
+      (compare "(FnRef i32/T i32/T)" "" false))))
 
 (test "identical spellings in different namespaces keep distinct nominal identities"
   (accepted (text/format
@@ -54,4 +185,4 @@
 (test "two names for the same nominal receiver still conflict"
   (accepted (text/format
     "(namespace a (struct T [])) (type/alias Alias a/T) "
-    "(trait Read (type Item)) (impl Read a/T (type Item i32/T)) (impl Read Alias (type Item bool/T))") true))
+    "(trait Read (type Item))\n(impl Read a/T (type Item i32/T))\n(impl Read Alias (type Item bool/T))") true))

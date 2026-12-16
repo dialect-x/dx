@@ -1,6 +1,7 @@
 (import pipeline)
 (import position)
 (import source)
+(import std/equal)
 (import std/option)
 (import std/text)
 
@@ -122,3 +123,72 @@
       (match (pipeline/query prepared 2 47 false) ((Ok "(-> Self (T E))") true) (_ false))
       (match (pipeline/query prepared 1 28 false) ((Ok "(-> Self (type/of Source Item Self))") true) (_ false))
       (match (pipeline/query prepared 2 32 true) ((Ok "sample.dx:1:21") true) (_ false)))))
+
+(fn/private output [(prepared pipeline/Prepared) (command bool/T)] byte-array/T
+  (let/* [
+    (input (get prepared graph))
+    (index (get prepared index))
+    (compiled (if command (pipeline/command input index) (pipeline/plain-module input index)))]
+    (match compiled ((Ok bytes) bytes) (_ (trap)))))
+
+(fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
+  (and (equal/same (output baseline false) (output candidate false))
+    (equal/same (output baseline true) (output candidate true))))
+
+(test "unused callable implementations and inherited bounds add no module or command layouts"
+  (let/* [
+    (main "(fn main [] unit/T ())")
+    (markers (text/format
+      "(trait Source (type Item)) (trait Child :extends Source) "
+      "(impl Source (array/T (-> I O)) :params [I O] (type Item O)) "
+      "(impl Child (array/T (-> I I)) :params [I]) "
+      "(impl Source (array/T (cont/T I [I O])) :params [I O] (type Item O)) "
+      "(impl Child (array/T (cont/T I [I I])) :params [I]) "
+      "(impl Source (-> I O) :params [I O] (type Item O)) (impl Child (-> I I) :params [I]) "
+      "(impl Source (FnRef I O) :params [I O] (type Item O)) (impl Child (FnRef I I) :params [I]) "
+      "(impl Source (cont/T I O) :params [I O] (type Item O)) (impl Child (cont/T I I) :params [I]) "))]
+    (same-output (editor main) (editor (text/format markers main)))))
+
+(test "unused nominal and nested array implementations add no module or command layouts"
+  (let/* [
+    (main "(fn main [] unit/T ())")
+    (markers (text/format
+      "(struct (Pair K V) [(key K) (value V)]) (enum (Maybe A) (None) (Some A)) "
+      "(trait Entries (type Value)) (trait Child :extends Entries) "
+      "(impl Entries (array/T (Pair K (Maybe V))) :params [K V] (type Value V)) "
+      "(impl Child (array/T (Pair K (Maybe V))) :params [K V]) "
+      "(impl Entries (array/T (array/T A)) :params [A] (type Value A)) "
+      "(impl Child (array/T (array/T A)) :params [A]) "))]
+    (same-output (editor main) (editor (text/format markers main)))))
+
+(fn/private callable-query [(shape text/T)] bool/T
+  (let/* [
+    (expand (lambda [(a text/T) (b text/T)] (text/replace (text/replace shape "$A" a) "$B" b)))
+    (code (text/format
+      "(type/alias (Handler A B) " (expand "A" "B") ")\n"
+      "(trait Invoke (type Input) (type Output) (run [Self Input] Output))\n"
+      "(fn (perform A B) [(f (Handler A B)) (x A)] B (trap))\n"
+      "(impl Invoke (Handler I O) :params [I O] (type Input I) (type Output O) (run perform))\n"
+      "(fn use [(f (Handler i32/T bool/T))] bool/T (method Invoke run f 42))\n"
+      ; Keep the queried method reachable in both output modes.
+      "(fn main [] unit/T ())\n(export \"invoke\" use)"))
+    (prepared (editor code))
+    (signature (lambda [(a text/T) (b text/T)] (text/format "(-> " (expand a b) " " a " " b ")")))
+    (query (lambda [(line i32/T) (column i32/T) (expected text/T) (definition text/T)]
+      (and
+        (match (pipeline/query prepared line column false) ((Ok ty) (text/= ty expected)) (_ false))
+        (match (pipeline/query prepared line column true) ((Ok at) (text/= at definition)) (_ false)))))]
+    (and
+      (query 4 48 "I" "sample.dx:2:21")
+      (query 4 63 "O" "sample.dx:2:34")
+      (query 4 74 (signature "I" "O") "sample.dx:2:43")
+      (query 5 60 (signature "i32/T" "bool/T") "sample.dx:2:43")
+      (same-output (editor code) prepared))))
+
+(test "direct callback receiver queries preserve projections and emitted code"
+  (and (callable-query "(-> $A $B)") (callable-query "(FnRef $A $B)") (callable-query "(cont/T $A $B)")))
+
+(test "nested callback receiver queries preserve repeated result slots and emitted code"
+  (and (callable-query "(array/T (-> $A $B))")
+    (callable-query "(array/T (FnRef $A [$A $B]))")
+    (callable-query "(array/T (cont/T $A [$A $B]))")))

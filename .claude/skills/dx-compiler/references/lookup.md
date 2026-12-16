@@ -686,7 +686,9 @@ A method variable with the same name cannot supply evidence for the whole receiv
 Exercise declaration diagnostics without a call and verify dispatch through a closed alias with `node tests/signatures.mjs --implementations`.
 Use declaration tokens to distinguish variables and reject a binding when the proposed type contains the same variable through earlier bindings.
 Keep the internal `[values]` result vector distinct from a single type parameter, including when it has zero slots.
-Run `./dx test compiler/overlap.test.dx tests/native-impl.test.dx` to cover both declaration orders and the diagnostic at the second receiver.
+Run `./dx test compiler/overlap.test.dx compiler/pipeline.test.dx tests/callback-impl.test.dx tests/native-impl.test.dx` for receiver overlap, queries and dispatch.
+When comparing Wasm before and after a query, export the function containing the call so tree shaking keeps it in both command and module output.
+Use a separate minimal entry point for unused implementation checks.
 Keep a symbol token on synthetic definitions because `symbol/spelling` expects a symbol even when the receiver is a group.
 Use the receiver form separately for type annotations and diagnostics.
 Check `trait/method-bounds` when a method adds its own parameters after the receiver variables.

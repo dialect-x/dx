@@ -200,6 +200,20 @@ async function checkImportedViews() {
   }
 }
 
+// Preserve the written continuation alias in errors and recover when the result is supplied.
+async function checkCallableResults() {
+  for (const kind of ['->', 'FnRef', 'cont/T', 'k/T']) {
+    const source = result => `(import std/cont :as k)
+(fn use [(x (${kind}${result}))] unit/T ())`
+    writeFileSync(file, source(''))
+    const expected = kind === '->' ? 'a result type' : 'a result type or []'
+    const diagnostic = `app.dx:2:14: expected ${expected} after ${kind}`
+    for (const query of ['check', 'type 2 5']) assert.deepEqual(await request(query), {ok: false, diagnostic})
+    writeFileSync(file, source(kind === '->' ? ' unit/T' : ' []'))
+    await compare(true)
+  }
+}
+
 // The dispatch rule can change without touching the calling file.
 async function checkFactoryDispatch() {
   writeFileSync(file, `(import dep :as m)
@@ -594,6 +608,7 @@ ${use}
   await checkArrayCopies()
   await checkMethodNames()
   await checkFactoryDispatch()
+  await checkCallableResults()
   await checkImportedViews()
   await checkItemHints()
   await checkProjectedOperands()
