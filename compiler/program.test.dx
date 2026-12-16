@@ -1324,6 +1324,89 @@
         "3:3: unknown case 'Raedy' for (d/T i32/T). Did you mean 'Ready'?" type)
       (program-error make "2:48: opaque enum '(d/T i32/T)'" "(enum/opaque (T A) (Item A))"))))
 
+(test "local lambda annotations locate missing inputs even behind phantom aliases"
+  (and
+    (program-error (text/format
+      "(type/alias (Fn A B) (-> A A))\n(fn run [] i32/T\n"
+      "  (let (pass (Fn _ _)) (lambda [x] x) (pass 42)))")
+      "3:20: cannot infer '_' in the type of local 'pass'")
+    (program-error (text/format
+      "(type/alias (Phantom A B) (-> A A))\n(fn answer [] i32/T\n"
+      "  (let/* [\n    (f (lambda [x] x))\n    ((run (Phantom _ _)) f)]\n    (run 42)))")
+      "5:22: cannot infer '_' in the type of local 'run'")
+    (program-error "(fn run [] unit/T (apply (lambda [(_ (array/T _))] ()) (array/literal _)))"
+      "1:47: cannot infer '_' in lambda parameter type. Replace it with an explicit type")))
+
+(test "an intervening alias preserves the argument location at a repeated call"
+  (let prefix "(fn answer [] i32/T\n  (let/* [\n    (step (lambda [x] (do x)))\n    (next step)]\n"
+    (and
+      (program-error (text/format prefix "    (do (step 1)\n      (next false))))")
+        "6:13: argument 1 of 'next' expects i32/T, got bool/T")
+      (program-error (text/format prefix "    (do (next 1)\n      (apply step false))))")
+        "6:19: argument 1 of 'apply' expects i32/T, got bool/T"))))
+
+(test "a later receiver reports incompatible inputs at the labeled callback alias"
+  (program-error (text/format
+    "(fn count [(step (-> i32/T i32/T))] i32/T (step 42))\n"
+    "(fn flag [(step (-> bool/T i32/T))] i32/T (step true))\n"
+    "(fn answer [] i32/T\n  (let/* [\n    (f (lambda [x] 21))\n    (g f)]\n"
+    "    (+ (count f) (flag :step g))))")
+    "7:30: argument :step of 'flag' expects (-> bool/T i32/T), got (-> i32/T i32/T)"))
+
+(fn/private sibling-error [(input text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
+    "(fn answer [(flag bool/T)] i32/T\n  (let step (lambda [n] (+ n 1))\n"
+    "    (through " input " step)))") message))
+
+(test "a malformed sibling reports its own error before a missing callback input"
+  (and
+    (sibling-error "(if 0 41 false)" "4:18: argument 1 of 'if' expects bool/T, got i32/T")
+    (sibling-error "(select 41 false flag)" "4:25: argument 2 of 'select' expects i32/T, got bool/T")
+    (sibling-error "(match flag (true 41))" "4:15: match on bool/T is missing case false")
+    (sibling-error "(match flag (true :when 0 41) (_ 0))" "4:38: :when guard expects bool/T, got i32/T")
+    (sibling-error "(match flag (true 41) (false false))" "4:43: match arm 2 expects i32/T, got bool/T")))
+
+(test "unreachable values cannot supply evidence for a sibling callback"
+  (let missing "3:22: cannot infer the type of lambda parameter 'n'. Add an annotation such as '(n i32/T)'"
+    (and
+      (sibling-error "(do (return 7) 41)" missing)
+      (sibling-error "(let x (let y (do (trap) 41) y) 41)" missing)
+      (sibling-error "(if flag (trap) (return 42))" missing)
+      (sibling-error "(match flag (true (return 42)) (false (trap)))" missing))))
+
+(test "partial lambda results distinguish an unresolved hole from a fixed payload conflict"
+  (let prefix "(import std/result)\n(fn run [] unit/T (let f (lambda [] "
+    (and
+      (program-error (text/format prefix "(result/T _ _) (variant _ Ok 42)) ()))")
+        "2:49: cannot infer the lambda result type. Write the result type between the parameter list and the body")
+      (program-error (text/format prefix "(result/T bool/T _) (variant _ Ok 42)) ()))")
+        "2:47: expected bool/T in type argument, got i32/T"))))
+
+(test "empty array exits keep the location of the first hole or conflicting element"
+  (let code (lambda [(early text/T) (tail text/T)]
+    (text/format "(fn run [] unit/T\n  (let f (lambda [(flag bool/T)]\n"
+      "    (if flag (return (array/literal _" early ")) " tail "))\n    ()))"))
+    (and
+      (program-error (code "" "(let inner (lambda [] (array/literal _ 42)) (array/literal _))")
+        "3:37: cannot infer array element type, replace '_' with an element type")
+      (program-error (code " true" "(array/literal _ 42)")
+        "3:63: in array element 1, expected bool/T, got i32/T"))))
+
+(test "generic callbacks check their array result against the fallback in written order"
+  (let code (lambda [(item text/T) (fallback text/T)]
+    (text/format
+      "(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))\n"
+      "(fn count [] unit/T\n  (let xs (run\n    (lambda [flag]\n"
+      "      (if flag (return (array/literal _)) (array/literal _" item ")))\n"
+      "    " fallback ")\n    ()))"))
+    (and
+      (program-error (code "" "(array/literal _)")
+        "5:39: cannot infer array element type, replace '_' with an element type")
+      (program-error (code " 42" "(array/literal _ true)")
+        "6:22: in array element 1, expected i32/T, got bool/T")
+      (program-error (code "" "42") "5:25: expected i32/T, got an array literal"))))
+
 (fn/private lambda-error [(expression text/T) (message text/T)] bool/T
   (program-error (text/format
     "(import std/result :as r)\n"

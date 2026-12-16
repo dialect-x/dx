@@ -149,6 +149,63 @@
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
 
+(test "partial lambda inputs preserve independent generic slots in both outputs"
+  (let/* [
+    (program (lambda [(slots text/T)]
+      (editor (text/format
+        "(struct (Pair A B) [(first A) (second B)])\n"
+        "(fn (pick A) [(a A)] A\n"
+        "  (apply (lambda [" slots "] (if ok x y))\n"
+        "    (new Pair true a) a))\n"
+        "(fn answer [] i32/T (pick 42))\n"
+        "(fn main [] unit/T (do (answer) (pick false) ()))"))))
+    (holes "((:as {first ok second x} p) (Pair _ _)) (y _)")
+    (prepared (program holes))]
+    (and
+      (match (pipeline/query prepared 3 54 false) ((Ok "bool/T") true) (_ false))
+      (match (pipeline/query prepared 3 56 false) ((Ok "A") true) (_ false))
+      (match (pipeline/query prepared 3 63 false) ((Ok "A") true) (_ false))
+      (same-output (program holes) prepared)
+      (same-output (program "((:as {first ok second x} p) (Pair bool/T A)) (y A)") prepared))))
+
+(test "local callback queries distinguish captures from later arguments with the same name"
+  (let/* [
+    (code (text/format
+      "(fn answer [] i32/T\n"
+      "  (let/* [\n"
+      "    (base 42)\n"
+      "    (pick (lambda [x] (if x base 0)))\n"
+      "    (base true)]\n"
+      "    (pick base)))\n"
+      "(fn main [] unit/T (do (answer) ()))"))
+    (prepared (editor code))]
+    (and
+      (match (pipeline/query prepared 4 6 false) ((Ok "(-> bool/T i32/T)") true) (_ false))
+      (match (pipeline/query prepared 4 29 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/query prepared 4 29 true) ((Ok "sample.dx:3:6") true) (_ false))
+      (match (pipeline/query prepared 6 11 false) ((Ok "bool/T") true) (_ false))
+      (match (pipeline/query prepared 6 11 true) ((Ok "sample.dx:5:6") true) (_ false))
+      (same-output (editor code) prepared))))
+
+(test "a fallback specializes both empty array exits without changing their generic type"
+  (let/* [
+    (program (lambda [(element text/T)]
+      (editor (text/format
+        "(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))\n"
+        "(fn (count A) [(x A)] i32/T\n"
+        "  (let xs (run\n"
+        "    (lambda [flag]\n"
+        "      (if flag (return (array/literal " element ")) (array/literal " element ")))\n"
+        "    (array/literal _ x))\n"
+        "    (array/length xs)))\n"
+        "(fn main [] unit/T (do (count true) (count 42) ()))"))))
+    (prepared (program "_"))]
+    (and
+      (match (pipeline/query prepared 5 39 false) ((Ok "A") true) (_ false))
+      (match (pipeline/query prepared 5 58 false) ((Ok "A") true) (_ false))
+      (same-output (program "_") prepared)
+      (same-output (program "A") prepared))))
+
 (fn/private enumeration [(cases text/T)] pipeline/Prepared
   (let/* [
     (code (text/format

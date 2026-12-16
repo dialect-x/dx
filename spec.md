@@ -21,6 +21,11 @@ Case suggestions for `variant/fn` show the specialized enum when the callback re
 For example, a callback returning `(option/T i32/T)` reports that full type while a standalone constructor with unresolved arguments reports `option/T`.
 Opaque types keep their cases and fields hidden.
 
+Local lambda input and result holes retain the enclosing generic parameters in editor queries.
+The [pipeline tests](compiler/pipeline.test.dx) compare inferred and annotated Wasm for destructured parameters and empty array exits.
+A closure captures names at its definition while its arguments resolve at the call site.
+The [checker tests](compiler/program.test.dx) locate unresolved phantom parameters and reject evidence from unreachable expressions.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2014,9 +2019,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare [local lambda inference](src/lambda-inputs_test.mbt) with the standalone checker and [executable examples](tests/lambda-inputs.test.dx).
-Start with partially annotated inputs, phantom alias parameters and calls across intervening bindings.
-Check that querying a partially inferred signature preserves emitted code and that conflicts point to the supplied argument.
+Check [local generic aliases](src/generic-alias_test.mbt) against the standalone compiler.
+Compare the generic binding with its concrete uses in editor queries.
+Verify that a forwarding lambda preserves bounds and reports reordered arguments at the original call site.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
