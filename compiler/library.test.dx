@@ -1,9 +1,41 @@
 (import library)
 (import source)
 (import std/array)
+(import std/reader)
 (import std/result)
 (import std/text)
 (import std/vector)
+
+(fn/private report-at [(base text/T) (first text/T) (second text/T)] (result/T text/T text/T)
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        (_ :when (text/= file (text/format base "/app/dx.lib"))
+          (variant _ Ok (text/format "(library \"client\" " first " " second ")")))
+        (_ :when (text/= file (text/format base "/a/dx.lib"))
+          (variant _ Ok "(library \"a\\\"b\" (source \"src dir/\"))"))
+        (_ :when (text/= file (text/format base "/z/dx.lib")) (variant _ Ok "(library \"z\")"))
+        (_ (raise file)))))
+    (graph (try/result (library/resolve (text/format base "/app") load)))]
+    (variant _ Ok (library/report graph false))))
+
+(test "dependency reports round trip as dX data across workspace moves and reordered imports"
+  (let/* [
+    (a "(depend a (path \"../a\"))")
+    (z "(depend z (path \"../z\"))")]
+    (match (report-at "one checkout" a z)
+      ((Ok report)
+        (and (match (report-at "other/location" z a)
+          ((Ok moved) (text/= report moved))
+          (_ false))
+          (text/contains report "(source \"../a/src dir\")")
+          (match (reader/read report)
+            ((Ok {roots (:array {value (Group 40 (:array
+              {value (Symbol "dependencies")} {value (Text "client")}
+              {value (Group 40 (:array {value (Symbol "library")} {value (Text "a\"b")} :rest))}
+              _ _))})}) true)
+            (_ false))))
+      (_ false))))
 
 (test "a diamond reads each manifest once in declaration order and reports sorted paths"
   (let/* [

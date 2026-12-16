@@ -2056,9 +2056,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare the [driver tests](src/internal/driver) with the standalone dependency, Git and resident checker suites.
-Check local library rebinding, visibility after loading a namespace and rejection of unlisted files in pinned snapshots.
-Keep the tests that exercise filesystem access at the CLI boundary.
+Audit the [scanner and reader fixtures](src/scanner_wbtest.mbt) against the standalone reader tests.
+Check decoded values, UTF-16 offsets and malformed input diagnostics through the public reader.
+Distinguish parsing a fixture as JSON from exercising the cases it describes.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2066,6 +2066,13 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [resident project checks](tests/check-session.mjs) switch a dependency between two loaded providers by editing only a manifest.
+They compare the resulting direct and inferred type errors with a fresh check and verify recovery after restoring the original binding.
+The [dependency checks](tests/deps.mjs) share an opaque type across a diamond even when its defining library contains a namespace cycle.
+
+[Library reports](compiler/library.test.dx) remain readable as dX data when the workspace moves and dependency declarations change order.
+[Manifest](compiler/manifest.test.dx) and [lockfile](compiler/lock.test.dx) tests check relative HTTPS paths and prevent pinned providers from granting repository access or adding editable dependencies.
 
 [Local accessor checks](tests/editor.mjs) change a record's visibility and mutability behind an alias and compare emitted bytes after recovery.
 [Callback tests](compiler/position.test.dx) cover nested invocations and repeated callbacks alongside composition and returned closures.

@@ -75,7 +75,9 @@ try {
   function write(file, source) {
     writeFileSync(join(workspace, file), source, {flag: 'wx'})
   }
-  write('shared/src/item.dx', '(struct/opaque T [(s text/T)]) (fn make [(s text/T)] T (new T s)) (fn read [(x T)] text/T (get x s))')
+  // A namespace cycle within the shared library must preserve one opaque identity on both arms.
+  write('shared/src/item.dx', '(import helper) (struct/opaque T [(s text/T)]) (fn make [(s text/T)] T (new T (helper/id s))) (fn read [(x T)] text/T (get x s))')
+  write('shared/src/helper.dx', '(import item) (fn id [(s text/T)] text/T s)')
   write('left/detail.dx', '(fn label [] text/T "shared")')
   write('left/api.dx', '(import data/item) (import detail) (fn make [] item/T (item/make (detail/label)))')
   write('right/detail.dx', '(fn suffix [] text/T "!")')

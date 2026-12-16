@@ -3,7 +3,7 @@ import {checkCallbackEdits, checkImportEdits, standaloneEditGroups} from './sess
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -3942,6 +3942,33 @@ async function checkDiagnosticNames() {
   }
 }
 
+async function checkLibraryRebinding(manifest) {
+  const providers = ['left', 'right', 'bridge']
+  for (const name of providers) mkdirSync(join(dir, name))
+  const write = (path, text) => writeFileSync(join(dir, path), text, {flag: 'wx'})
+  writeFileSync(manifest, '(library "app" (depend a (path "left")) (depend b (path "right")) (depend c (path "bridge")))')
+  writeFileSync(file, '(import a/api :as a) (import b/api :as b) (import c/api :as c) (fn main [] i32/T (c/read))')
+  write('left/dx.lib', '(library "left" (expose api))')
+  write('right/dx.lib', '(library "right" (expose api))')
+  write('left/api.dx', '(fn value [] i32/T 1)')
+  write('right/api.dx', '(fn value [] bool/T true)')
+  // Both providers stay loaded while only the bridge manifest changes.
+  for (const body of [
+    '(fn/private inferred [] _ (api/value)) (fn read [] i32/T (inferred))',
+    '(fn read [] i32/T (api/value))',
+  ]) {
+    write('bridge/api.dx', '(import chosen/api) ' + body)
+    for (const name of ['left', 'right', 'left']) {
+      write('bridge/dx.lib', `(library "bridge" (expose api) (depend chosen (path "../${name}")))`)
+      await compare(name === 'left')
+      if (name === 'right') assert.match((await request()).diagnostic, /expects i32\/T, got bool\/T/)
+      rmSync(join(dir, 'bridge/dx.lib'))
+    }
+    rmSync(join(dir, 'bridge/api.dx'))
+  }
+  for (const name of providers) rmSync(join(dir, name), {recursive: true})
+}
+
 async function checkProjectEdits() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -3954,6 +3981,7 @@ async function checkProjectEdits() {
     assert.match((await request()).diagnostic, /stale dx.lock/)
     rmSync(lock)
     await compare(true)
+    await checkLibraryRebinding(manifest)
     rmSync(manifest)
     writeFileSync(file, source)
     writeFileSync(dep, '(fn value [] i32/T false)')

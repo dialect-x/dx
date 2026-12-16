@@ -49,6 +49,20 @@
     (invalid (array/literal text/T "dx.lib" "dx.lib") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "dx.lib") "content differs from dx.lock")))
 
+; Each digest covers a single dx.lib with no trailing newline.
+(fn/private rejects-grant [(input text/T) (digest text/T)] bool/T
+  (let entry (new lock/Entry "../provider" "" (map/create) digest (array/literal text/T "dx.lib"))
+    (match (lock/verify "cache" entry (lambda [file] (variant _ Ok input)))
+      ((Err why) (text/contains why "pinned libraries cannot declare editable paths or grant repository access"))
+      (_ false))))
+
+(test "a verified snapshot cannot grant access to other repositories or editable paths"
+  (and
+    (rejects-grant "(library \"provider\" (allow-git \"../extra\"))"
+      "2ee25d37f6d2d3419015334ed95bfb0c3d087269efd29b583768860b975293f4")
+    (rejects-grant "(library \"provider\" (depend x (path \"../extra\")))"
+      "6fa83b2ac7da7d49940c37bf747801a40286b8067671325201b0a368b2ff1ce9")))
+
 (test "an escaping inventory path is rejected before opening it"
   (let/* [
     (reads ((vector/create text/T)))
