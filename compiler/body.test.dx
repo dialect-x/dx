@@ -965,3 +965,22 @@
         "input.dx:7:16: argument 1 of 'apply' expects i32/T, got (-> i32/T i32/T)" true)
       (reports (source (text/format "apply " receiver))
         "input.dx:7:60: argument 1 of 'apply' expects i32/T, got (-> i32/T i32/T)" true))))
+
+(test "discarded branches read only locals needed to select or perform an effect"
+  (let/* [
+    (check (lambda [arms needed]
+      (let index (index-of (text/format
+        "(fn f [(flag bool/T) (n i32/T)] i32/T\n"
+        "  (let/* [\n    (condition flag)\n    (dead 9)\n    (divisor n)]\n"
+        "    (do (if condition " arms ") 42)))"))
+        (match (body/check index (signature index "f"))
+          ((Ok (:as {op (Let (:array {token condition} {token dead} {token divisor}) _)} expr))
+            (let live (demand/analyze expr (lambda [_] false))
+              (and (! (demand/reads live dead))
+                (if needed
+                  (and (demand/reads live condition) (demand/reads live divisor))
+                  (and (! (demand/reads live condition)) (! (demand/reads live divisor)))))))
+          (_ false)))))]
+    (and (check "(do dead divisor) dead" false)
+      (check "(i32/div 1 divisor) dead" true)
+      (check "dead (return divisor)" true))))

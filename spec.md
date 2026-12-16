@@ -1895,11 +1895,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
-Start with nested effects before traps, early returns and discarded arithmetic.
-The [standalone export suite](tests/command-exports.mjs) already shares the known branch, literal and discard helpers.
+Make checking nested conditional arms stack safe in [the body checker](compiler/body.dx).
+Exercise 2,048 levels on either side of a discarded conditional with a dynamic boolean and a host call in the deepest arm.
+Check both flag values and preserve the original diagnostic for a malformed inner condition.
+Preserve sibling inference, branch likelihood annotations and the eager evaluation of `select`.
+
+Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
+Start with lazy `try/option` errors and capturing `try/result` mappers.
 Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
-Keep command builds fast enough for repeated local runs.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1907,6 +1910,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Discarded conditionals](tests/discard.mjs) omit the branch when neither arm can affect execution.
+The compiler still evaluates effects and possible traps in the condition.
+When a branch must remain, it keeps its hint and evaluates only the selected arm without producing an unused result.
+The [local demand analysis](compiler/demand.dx) and [Wasm emitter](compiler/emit.dx) share the same test for skippable expressions.
 
 [Local receivers](tests/standalone/callback.test.dx) can infer an earlier callback reference from a later typed parameter in a direct call or `apply`.
 Aliases keep the same closure and [definition queries](compiler/position.test.dx) follow the receiver visible at each use.

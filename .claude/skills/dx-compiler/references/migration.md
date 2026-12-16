@@ -766,6 +766,8 @@ Add `--keep-adapter ADAPTER.wasm` with a fresh destination to reuse the verified
 Add `--save-command COMMAND.wasm` to package the verified command directly with `tools/release.sh`.
 Use distinct new paths when saving both outputs.
 The clean test compares the adapter against the launcher build and checks that it reproduces itself and the command before saving it.
+After changing emission, rebuild the first adapter with itself before comparing it to the saved adapter.
+The first build still uses the previous compiler’s emission rules.
 Compare the printed bootstrap times on a command candidate from the same revision to measure the two seed paths.
 The `--commands-only` shortcut skips the rebuild and cannot save either output.
 Pass `--candidate` only for an artifact emitted by this exact source revision.

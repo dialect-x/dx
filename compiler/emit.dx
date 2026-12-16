@@ -444,19 +444,6 @@
       ((Some code) (! (can-trap code)))
       (_ false)))))
 
-; Only discard a call when its checked body cannot trap, diverge or have effects.
-; Stop at calls and at the depth limit so recursive functions remain observable.
-(fn/private harmless [(expr body/Expr) (depth i32/T)] bool/T
-  (and (> depth 0)
-    (match (get expr op)
-      ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
-        (Vector128 _) (Local _) (GlobalGet _)) true)
-      ((Primitive name args)
-        (and (total name) (array/all args (lambda [arg] (harmless arg (- depth 1))))))
-      ((If test yes no)
-        (and (harmless test (- depth 1)) (harmless yes (- depth 1)) (harmless no (- depth 1))))
-      (_ false))))
-
 (enum/private LocalStep
   (Evaluate body/Expr bool/T)
   (Bind (array/T body/Binding) i32/T body/Expr bool/T)
@@ -480,12 +467,17 @@
     ((Link (Evaluate {op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
       (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))} _) (Link (Drop) rest))
       (local-steps state results rest))
+    ((Link (Evaluate (:as {op (If _ _ _)} expr) _) (Link (Drop) rest))
+      (if (try/result (branch-steps (get state out) false (array/literal _) true
+        (list/prepend (variant _ Arm state expr) (list/empty))))
+        (variant _ Ok true)
+        (local-steps state results rest)))
     ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
       (local-steps state results (list/prepend (variant _ Discard args 0) rest)))
     ((Link (Evaluate (:as {op (Call {op (Function target (:array))} args)} expr) _) (Link (Drop) rest))
       :when (get (get state plan) command)
       (match (get (try/result (checked (get state plan) target 0)) body)
-        ((Some body) :when (harmless body 16)
+        ((Some body) :when (demand/harmless body total)
           (local-steps state results (list/prepend (variant _ Discard (array/map args (lambda [arg] (get arg value))) 0) rest)))
         (_ (if (try/result (strict state expr false)) (variant _ Ok true)
           (local-steps state results (list/prepend (variant _ Drop) rest))))))
@@ -866,7 +858,7 @@
         ((Match subject arms) :when (> count 1)
           (branches state (get expr type) subject arms tail :results results))
         ((If _ _ _) :when (> count 1)
-          (do (try/result (branch-steps out tail results (list/prepend (variant _ Arm state expr) (list/empty))))
+          (do (try/result (branch-steps out tail results false (list/prepend (variant _ Arm state expr) (list/empty))))
             (variant _ Ok ())))
         ((Call {op (Function target (:array)) type sig} args)
           :when (and (> count 1) (= count (result-arity state expr)))
@@ -1946,24 +1938,27 @@
 
 ; Keep both arms on the work list so either side can contain a deep conditional.
 ; A local exit skips the rest of its arm while the other arm still needs code.
-(fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (results (array/T binary/Value)) (steps (list/T BranchStep))]
+(fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (results (array/T binary/Value))
+  (discard bool/T) (steps (list/T BranchStep))]
   (result/T bool/T signature/Error)
   (match steps
     ((Empty) (variant _ Ok false))
     ((Link (Else state expr) rest)
       (do (vector/push out 5)
-        (branch-steps out tail results (list/prepend (variant _ Arm state expr) rest))))
+        (branch-steps out tail results discard (list/prepend (variant _ Arm state expr) rest))))
     ((Link (End exits) rest)
       (do (vector/push out 11)
         (match rest ((Empty) ()) (_ (if exits (vector/push out 0) ())))
-        (branch-steps out tail results rest)))
+        (branch-steps out tail results discard rest)))
     ((Link (Arm state expr) rest)
       (match (get expr op)
         ((If {op (Bool flag)} yes no)
-          (branch-steps out tail results (list/prepend (variant _ Arm state (if flag yes no)) rest)))
+          (branch-steps out tail results discard (list/prepend (variant _ Arm state (if flag yes no)) rest)))
+        ((If test yes no) :when (and discard (demand/harmless yes total) (demand/harmless no total))
+          (branch-steps out tail results discard (list/prepend (variant _ Arm state test) rest)))
         ((If test yes no)
           (if (try/result (strict state (condition-input test) false))
-            (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results rest)))
+            (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results discard rest)))
             (let inner (nested state)
               (do (match (get (get expr form) value)
                 ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
@@ -1971,18 +1966,25 @@
                 (_ ()))
                 (instruction-hints state (get expr form))
                 (vector/push out 4)
-                (if (> (array/length results) 1)
-                  (binary/block-results (get (get state plan) heap) out results)
-                  (binary/value out (try/result (layout state (get expr type)))))
-                (branch-steps out tail results (list/prepend (variant _ Arm inner yes)
+                (if discard (vector/push out 64)
+                  (if (> (array/length results) 1)
+                    (binary/block-results (get (get state plan) heap) out results)
+                    (binary/value out (try/result (layout state (get expr type))))))
+                (branch-steps out tail results discard (list/prepend (variant _ Arm inner yes)
                   (list/prepend (variant _ Else inner no)
                     (list/prepend (variant _ End (signature/exits (get expr type))) rest))))))))
+        (_ :when discard
+          (let stopped (try/result (local-steps state results
+            (list/prepend (variant _ Evaluate expr false) (list/prepend (variant _ Drop) (list/empty)))))
+            (match rest
+              ((Empty) (variant _ Ok stopped))
+              (_ (branch-steps out tail results discard rest)))))
         (_ :when (> (array/length results) 1)
           (do (try/result (emit-results state expr results :tail tail))
-            (branch-steps out tail results rest)))
+            (branch-steps out tail results discard rest)))
         (_ (match rest
           ((Empty) (strict state expr tail))
-          (_ (do (try/result (expression state expr tail)) (branch-steps out tail results rest)))))))))
+          (_ (do (try/result (expression state expr tail)) (branch-steps out tail results discard rest)))))))))
 
 ; A fresh success cannot invoke the fallback.
 ; The input runs first and its payload stays on the stack through callback construction.
@@ -2386,7 +2388,7 @@
             ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
-      ((If _ _ _) (return (branch-steps out tail (array/literal _) (list/prepend (variant _ Arm state expr) (list/empty)))))
+      ((If _ _ _) (return (branch-steps out tail (array/literal _) false (list/prepend (variant _ Arm state expr) (list/empty)))))
       ((Trap) (variant _ Ok ())))
       (do (try/result emitted) (variant _ Ok false)))))
 

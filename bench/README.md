@@ -522,6 +522,16 @@ The default greeting must remain byte-identical in both variants.
 One adds unused numeric and text globals and a callback to an unavailable host function.
 The other imports JSON and WebSocket modules without calling them.
 
+The self-hosted compiler produced a 49-byte empty command and a 2,051-byte greeting with or without unused globals and imports.
+The external dead code removal pass produced 2,071 bytes and size optimization produced 1,705 bytes for each greeting.
+These are uncompressed Wasm sizes before adding a runtime.
+
+The [discard checks](../tests/discard.mjs) compare discarded branches with equivalent commands that omit the unused work.
+Removing a branch with a host call in the condition reduced the fixture from 150 to 85 bytes.
+A nested conditional with no observable effects shrank from 94 bytes to the same 49 bytes as an empty command.
+
+### Reference compiler measurements
+
 | Program | Default Wasm | Binaryen dead code removal | Binaryen size optimization |
 | --- | ---: | ---: | ---: |
 | Empty | 55 B | | |

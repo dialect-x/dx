@@ -117,4 +117,121 @@ export async function checkDiscard(build) {
 (export "read" read)
 (fn main [] unit/T ())`)
   assert.equal((await WebAssembly.instantiate(shadow)).instance.exports.read(41), 42)
+
+  await checkDiscardedBranches(build)
+}
+
+async function checkDiscardedBranches(build) {
+  const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
+  const mixed = await build(observe + `(global dead i32/T 10)
+(fn main [] unit/T
+  (do (+ (observe 1) (* 2 (global/get dead))) ()))`)
+  assert.deepEqual(mixed, await build(observe + '(fn main [] unit/T (do (observe 1) ()))'))
+
+  for (const expr of [
+    '(do (observe 1) (+ 2 (global/get dead)))',
+    '(let/* [\n    (x (global/get dead))\n    (y (observe 1))]\n    (* x y))',
+    '(+ (do (observe 1) (global/get dead)) 2)',
+  ]) {
+    assert.deepEqual(await build(observe + `(global dead i32/T 10)
+(fn main [] unit/T (do ${expr} ()))`), mixed)
+  }
+
+  const deadBranch = await build(observe + `(global dead i32/T 10)
+(fn main [] unit/T
+  (let v (global/get dead)
+    (do (if/likely (> (observe 1) v) (+ v 2) (do v (* v 3))) ())))`)
+  assert.deepEqual(deadBranch, mixed)
+
+  const pureNested = await build(`(global dead i32/T 10)
+(fn main [] unit/T
+  (let v (global/get dead)
+    (do (if (> v 2) (if (< v 9) (* v 2) 1) (+ 1 v)) ())))`)
+  assert.deepEqual(pureNested, await build('(fn main [] unit/T ())'))
+
+  // The inner arms disappear.
+  // Their condition still belongs to the outer arm.
+  const gated = expr => build(observe + `(global dead i32/T 10)
+(fn gated [(n i32/T)] i32/T
+  (do
+    (if (> n 0) 0 ${expr})
+    (observe 7)))
+(export "gated" gated)
+(fn main [] unit/T ())`)
+  const gatedBytes = await gated(`(if/likely (> (i32/div (observe 42) n) 0)
+      (global/get dead) (* n 2))`)
+  assert.deepEqual(gatedBytes, await gated('(i32/div (observe 42) n)'))
+  const gatedTrace = []
+  const gatedApi = (await WebAssembly.instantiate(gatedBytes, {
+    host: {observe: n => { gatedTrace.push(n); return n }}
+  })).instance.exports
+  assert.equal(gatedApi.gated(1), 7)
+  assert.equal(gatedApi.gated(-1), 7)
+  assert.throws(() => gatedApi.gated(0), WebAssembly.RuntimeError)
+  assert.deepEqual(gatedTrace, [7, 42, 7, 42])
+
+  const selection = await build(observe + `(global dead i32/T 10)
+(fn decide [(n i32/T)] i32/T
+  (do
+    (if/likely (> (observe n) 0)
+      (+ (global/get dead) (observe 11))
+      (* (observe 22) (i32/div 42 n)))
+    (if/unlikely (= n 1) (return (observe 33)) (global/get dead))
+    (observe 44)))
+(export "select" decide)
+(fn main [] unit/T ())`)
+  const selectionModule = new WebAssembly.Module(selection)
+  const hints = WebAssembly.Module.customSections(selectionModule, 'metadata.code.branch_hint')
+  assert.equal(hints.length, 1)
+  // Two hints on the surviving if instructions, one likely and one unlikely.
+  const hintBytes = new Uint8Array(hints[0])
+  assert.equal(hintBytes[2], 2)
+  assert.equal(hintBytes[5], 1)
+  assert.equal(hintBytes[8], 0)
+  const traceSelection = []
+  const {select} = new WebAssembly.Instance(selectionModule, {
+    host: {observe: n => { traceSelection.push(n); return n }}
+  }).exports
+  assert.equal(select(1), 33)
+  assert.equal(select(2), 44)
+  assert.equal(select(-1), 44)
+  assert.throws(() => select(0), WebAssembly.RuntimeError)
+  assert.deepEqual(traceSelection, [1, 11, 33, 2, 11, 44, -1, 22, 44, 0, 22])
+
+  const nestedEffects = await build(observe + `(global (mut total) i32/T 0)
+(fn run [(n i32/T)] i32/T
+  (do
+    (let v (observe 1)
+      (do
+        (global/set total (+ v 40))
+        (+ (observe 2) (i32/div (global/get total) n))))
+    (do (observe 3) (return (global/get total)))
+    (observe 4)))
+(export "run" run)
+(fn main [] unit/T ())`)
+  const nestedEvents = []
+  const {run} = (await WebAssembly.instantiate(nestedEffects, {
+    host: {observe: n => { nestedEvents.push(n); return n }}
+  })).instance.exports
+  assert.throws(() => run(0), WebAssembly.RuntimeError)
+  assert.deepEqual(nestedEvents, [1, 2])
+  nestedEvents.length = 0
+  assert.equal(run(1), 41)
+  assert.deepEqual(nestedEvents, [1, 2, 3])
+
+  const ordered = await build(observe + `(global dead i32/T 99)
+(fn execute [] i32/T
+  (let/* [
+    (x (global/get dead))
+    (ignored (+ (* x (observe 1)) (- (observe 2) x)))
+    (_ (i32/count-ones (+ x (observe 3))))]
+    (+ (+ (observe 4) x) (+ (return (observe 5)) (observe 6)))))
+(export "execute" execute)
+(fn main [] unit/T ())`)
+  const visits = []
+  const orderedApi = (await WebAssembly.instantiate(ordered, {
+    host: {observe: n => { visits.push(n); return n }}
+  })).instance.exports
+  assert.equal(orderedApi.execute(), 5)
+  assert.deepEqual(visits, [1, 2, 3, 4, 5])
 }

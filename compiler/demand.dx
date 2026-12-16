@@ -66,6 +66,20 @@
     (sequence steps (+ i 1) needed
       (list/prepend (variant _ Visit (array/get steps i) (and needed (= (+ i 1) (array/length steps)))) rest))))
 
+; Checks whether skipping this expression preserves effects, traps and control flow.
+; Stop at calls and at the depth limit so recursive functions remain observable.
+(fn harmless [(expr body/Expr) (total (-> text/T bool/T)) (depth i32/T :default 16)] bool/T
+  (and (> depth 0)
+    (match (get expr op)
+      ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
+        (Vector128 _) (Local _) (GlobalGet _)) true)
+      ((Primitive name args)
+        (and (apply total name) (array/all args (lambda [arg] (harmless arg total (- depth 1))))))
+      ((Do steps) (array/all steps (lambda [step] (harmless step total (- depth 1)))))
+      ((If test yes no)
+        (and (harmless test total (- depth 1)) (harmless yes total (- depth 1)) (harmless no total (- depth 1))))
+      (_ false))))
+
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
 (fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step)) (all bool/T)]
@@ -81,7 +95,12 @@
     ((Do values) (sequence values 0 needed rest))
     ((Primitive name args) :when (and (! needed) (apply total name))
       (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit arg false) stack))))
-    ((If {op (Bool flag)} yes no) :when (! all) (need (if flag yes no) rest))
+    ((If {op (Bool flag)} yes no) :when (! all)
+      (list/prepend (variant _ Visit (if flag yes no) needed) rest))
+    ((If test yes no) :when (and (! all) (! needed))
+      (if (and (harmless yes total) (harmless no total))
+        (list/prepend (variant _ Visit test false) rest)
+        (need test (list/prepend (variant _ Visit yes false) (list/prepend (variant _ Visit no false) rest)))))
     ((If test yes no) (need test (need yes (need no rest))))
     ((Call target args)
       (let site (match (get target op)

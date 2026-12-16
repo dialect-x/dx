@@ -357,10 +357,9 @@ On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/refere
 The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe.
 Use the source runner above for Preview 1 scripts such as Hello World.
 
-For small integer programs, `./dx build` can [emit Wasm directly](bench/README.md#direct-command-builds).
-An empty `(fn main [] unit/T ())` compiles to 55 bytes.
-The MoonBit bootstrap uses a Wasm assembler for host imports such as those in the hello script.
-The standalone compiler emits these commands directly.
+The self-hosted compiler emits Wasm directly.
+In the [command size benchmark](bench/README.md#command-size), an empty `(fn main [] unit/T ())` takes 49 bytes and a fixed greeting takes 2,051 bytes.
+Adding unused imports of the JSON and WebSocket libraries leaves the greeting byte for byte unchanged.
 
 For repeated edits, keep `./dx build --stdio app/hello.dx -o hello.wasm` running.
 For a library or plugin, keep `./dx build --module --stdio FILE.dx` running instead.
