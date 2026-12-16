@@ -3641,18 +3641,14 @@
   (let native (try/result (table-needs-values-entry bindings index))
     (variant result/T Ok (text/join (array/literal text/T (if native "(ref/values " (if element "" "(ref/func ")) (source-function bindings index) (if (and element (! native)) "" ")")) ""))))
 
+; Tables, segments and globals need visible names even for records nested inside signatures.
 (fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (let types (get (get bindings interface) types)
-    (match (get ref heap)
-      ((TypeIndex i)
-        (match (indexed-heap-kind types i)
-          ; Table, segment and global signatures require visible type names even without exports.
-          ((Some (:as (:or (Struct) (Array)) kind))
-            (result/map-error (signature-aggregate (variant _ Exposed bindings false) i kind (get ref nullable))
-              (lambda [_] fail)))
-          (_ (entry-slot types ref fail))))
-      (_ (entry-slot types ref fail)))))
+  (result/map-error (signature-slot (variant _ Reference ref) (direct-scope bindings false))
+    (lambda [error]
+      (match error
+        ((:or (CallbackDepthLimit _) (CallbackSizeLimit _)) error)
+        (_ fail)))))
 
 (fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)

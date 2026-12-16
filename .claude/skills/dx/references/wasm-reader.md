@@ -200,7 +200,9 @@ The bottom heap type `nocont` also fits.
 Reads of uninitialized non-null locals report `UninitializedLocal`.
 
 Global declarations preserve continuation type, nullability and mutability.
-Recovery of a continuation global whose signature refers to a record is still unsupported.
+A continuation held in a global or table can take a record or return a mutable array declared in an earlier singleton group.
+For example, selecting a global of type `(Nullable (cont/T Point i32/T))` retains the declaration of `Point` even when no function is selected.
+The [linking tests](../../../../tests/continuation-recovery.mjs) exchange a mutable global between original and rebuilt modules and resume its continuation with a record.
 A local initializer may read an earlier immutable global of a compatible type or supply a matching typed null for a nullable global.
 A selected export pulls in its initializer dependencies.
 A read of a mutable global captures the reference before any later store.

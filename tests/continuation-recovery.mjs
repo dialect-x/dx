@@ -826,6 +826,61 @@ export function checkContinuations(path, reverse, compile, standalone) {
       ref.func $id cont.new $k global.set $slot
       i32.const 42 global.get $slot resume $k))`)
 
+  // The selected slot depends on an immutable global and reaches the record only through its signature.
+  const pointTypes = `
+    (type $point (struct (field i32)))
+    (type $step (func (param (ref $point)) (result i32)))
+    (type $k (cont $step))`
+  crossLink(`(module ${pointTypes}
+    (global $absent (ref null $k) (ref.null $k))
+    (global (export "slot") (mut (ref null $k)) (global.get $absent)))`, 'slot',
+    `(module ${pointTypes}
+    (import "host" "slot" (global $slot (mut (ref null $k))))
+    (func $read (type $step) local.get 0 struct.get $point 0)
+    (elem declare func $read)
+    (func (export "run") (result i32)
+      global.get $slot ref.is_null
+      ref.func $read cont.new $k global.set $slot
+      i32.const 41 struct.new $point global.get $slot resume $k i32.add))`)
+
+  // Both compilers handle array results in globals and the standalone compiler also supports typed continuation tables.
+  for (const table of standalone ? [false, true] : [false]) {
+    const load = table ? 'i32.const 0 global.get $slot table.set $pending i32.const 0 table.get $pending' : 'global.get $slot'
+    assemble(`(module
+      (type $rows (array (mut i32)))
+      (type $step (func (result (ref $rows))))
+      (type $k (cont $step))
+      (global $slot (export "slot") (mut (ref null $k)) (ref.null $k))
+      ${table ? '(table $pending 1 (ref null $k) (ref.null $k))' : ''}
+      (func $make (type $step) i32.const 42 array.new_fixed $rows 1)
+      (elem declare func $make)
+      (func (export "run") (result i32)
+        ref.func $make cont.new $k global.set $slot
+        ${load} resume $k i32.const 0 array.get $rows))`)
+    checkWithGC('run', '42')
+    const arrayResult = reverse()
+    assert.equal(arrayResult.status, 0, arrayResult.stderr)
+    assemble(compile(arrayResult.stdout))
+    checkWithGC('run', '42')
+  }
+
+  // Equal arity does not make a different record layout compatible.
+  const otherPoint = `
+    (type $other (struct (field i64)))
+    (type $otherStep (func (param (ref $other)) (result i32)))
+    (type $otherK (cont $otherStep))`
+  for (const [declaration, index] of [
+    ['(global (export "bad") (ref $k) (ref.null $k))', 0],
+    ['(global (export "bad") (ref null $k) (ref.null $otherK))', 0],
+    ['(global (ref null $otherK) (ref.null $otherK)) (global (export "bad") (ref null $k) (global.get 0))', 1],
+  ]) {
+    assemble(`(module ${pointTypes} ${otherPoint} ${declaration})`)
+    for (const names of [[], ['bad']]) {
+      assert.deepEqual(reverse(...names), {status: 1, stdout: '',
+        stderr: 'unsupported global type at index ' + index + '\n'}, declaration)
+    }
+  }
+
   const callbackTypes = `${signature}
     (type $cb (func (param (ref null $k)) (result (ref null $k))))`
   const invoke = '(param (ref $cb) (ref null $k)) (result (ref null $k))'

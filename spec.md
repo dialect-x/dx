@@ -334,6 +334,8 @@ Keeping a pair suffix as one value still uses the ordinary pair representation.
 The [recovery check](tests/cli-recovery.mjs) rebuilds a callback returning an integer, a nullable array and a wide integer twice.
 Typed locals, block results, typed selections and direct function calls preserve continuation identity.
 Wasm imports and exports can exchange nullable and non-null continuations through functions and globals.
+The reader resolves concrete record and array types inside continuation globals and tables against the module’s declarations.
+Selecting a global retains the types used by its signature and any earlier globals used by its initializer.
 [Nested callback recovery](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) follows up to 16 function signatures along a chain of typed callbacks and continuations.
 Each nested reference must point to an earlier type.
 The reader allows 4,096 expanded callback nodes and slots per enclosing signature, counting each use of a shared type.
@@ -1882,12 +1884,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a global holding a nullable continuation whose signature refers to an earlier standalone record.
-Start with a typed null of type `(Nullable (cont/T Point i32/T))`, which currently reports an unsupported global type.
-Check that selecting the global retains the record declaration and that a mutable global can round-trip a live continuation.
-Keep incompatible signatures and invalid initializers rejected.
+Recover a typed function global whose signature takes a record from an earlier singleton group.
+Start with a typed null of type `(Nullable (FnRef Point i32/T))` and an immutable seed for a mutable global.
+Check selected exports, stores of named functions and indirect calls with an independently built client.
+Reject mismatched layouts and preserve existing diagnostics for invalid initializers.
 
 ### Recent progress
+
+[Continuation globals](tests/continuation-recovery.mjs) retain record parameters across imports, exports and typed null initializers.
+The linking tests pair each original and rebuilt provider with both clients.
+The standalone reader also preserves an array result when a continuation moves from a mutable global into a table before resumption.
 
 [Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can receive and return a typed continuation.
 The [continuation tests](tests/continuation-recovery.mjs) resume values through required and nullable signatures across two rebuilds.
