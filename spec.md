@@ -3394,25 +3394,22 @@ Exercise optional WebAssembly proposals with a runtime or validator that support
 
 ## Organization and website
 
-Move development to the `dialect-x` GitHub organization in stages.
+[dialect-x/dx](https://github.com/dialect-x/dx) is the authoritative repository for compiler development and releases.
 Keep a single authoritative branch for each project and publish releases only at milestones.
+The [pinned seed](tools/seed.mjs) and latest toolchain downloads come from this repository.
+The bootstrap package identifier is independent of the repository URL.
 
-1. Move the toolchain to `dialect-x/dx` with its reviewed history, CC0 terms and attribution intact.
-   Recheck destination refs before the first push and preserve any work already there.
-   Run the [compiler milestone workflow](.github/workflows/compiler-release.yml) manually on the destination branch.
-   This checks the packaged toolchain and rebuilds it without MoonBit while leaving publication to a tagged push.
-   Verify a fresh checkout can rebuild and run the suite with the downloaded workflow artifact as its seed.
-   Update [seed downloads](tools/seed.mjs), [release tests](tests/release.mjs), source links and installation instructions together.
-   Keep the bootstrap package identifier separate from repository URLs.
-   Keep the local seed instructions available until the first milestone release and then verify the latest download against its checksum.
-   Switch the development remote after verification and leave a pointer at the previous location.
-2. Extract `pkg/` and `app/` into `dialect-x/pkg` and `dialect-x/app` once core CI runs independently.
+Run the [compiler milestone workflow](.github/workflows/compiler-release.yml) manually to verify packaging and clean bootstrap before tagging.
+When changing download locations, verify the original tag object and all release files, including both checksums.
+Exercise [release tests](tests/release.mjs) and rebuild a fresh checkout from the public download before retiring the old location.
+
+1. Extract `pkg/` and `app/` into `dialect-x/pkg` and `dialect-x/app` once core CI runs independently.
    Keep minimal compiler fixtures in the toolchain repository.
    Use sibling checkouts named `dx`, `pkg` and `app` for development and pin revisions for integration CI.
    Run the package tests, replay and outline commands, both benchmarks and all three component builds from a fresh workspace.
    Keep WIT in `dx/wit` and grant the shared workspace explicitly.
    Update cross-repository links, manifest paths, license files and release checks before removing the original trees.
-3. Build a static site for `dialect-x.com` with the [dX documentation renderer](pkg/README.md#generating-an-api-page).
+2. Build a static site for `dialect-x.com` with the [dX documentation renderer](pkg/README.md#generating-an-api-page).
    Start with a language overview, installation, runnable examples and a searchable standard library index.
    Check links and examples in a preview and test the Pages deployment at its default URL before the DNS switch.
    [Verify the domain for the organization](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) and [configure it on the Pages site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) before pointing web traffic there.

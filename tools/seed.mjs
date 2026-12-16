@@ -3,7 +3,7 @@ import {linkSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const releases = 'https://github.com/mirek/dx/releases'
+const releases = 'https://github.com/dialect-x/dx/releases'
 const version = 'v0.1.0'
 const sha256 = '411fcfff22031266a80a5b786a72470cb91fba2db86c7383b72e80ca4b529995'
 

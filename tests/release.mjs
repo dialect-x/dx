@@ -9,7 +9,7 @@ import {latestSeed, pinnedSeed} from '../tools/seed.mjs'
 const dir = process.argv[2]
 const seed = readFileSync(join(dir, 'dx.wasm'))
 const hash = readFileSync(join(dir, 'dx.wasm.sha256'), 'utf8')
-const url = 'https://github.com/mirek/dx/releases/latest/download/dx.wasm'
+const url = 'https://github.com/dialect-x/dx/releases/latest/download/dx.wasm'
 function assets(binary, checksum) {
   return async path => {
     assert.ok(path === url || path === url + '.sha256')
@@ -25,7 +25,7 @@ await assert.rejects(latestSeed(assets(seed, hash.replace('dx.wasm', 'other.wasm
 
 // A pinned build trusts the checkout's digest even if a server also offers a checksum.
 const pinned = async path => {
-  assert.match(path, /^https:\/\/github\.com\/mirek\/dx\/releases\/download\/v\d+\.\d+\.\d+\/dx\.wasm$/)
+  assert.match(path, /^https:\/\/github\.com\/dialect-x\/dx\/releases\/download\/v\d+\.\d+\.\d+\/dx\.wasm$/)
   return new Response('wrong command')
 }
 await assert.rejects(pinnedSeed(pinned), /checksum mismatch/)

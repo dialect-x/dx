@@ -1,6 +1,6 @@
 # dX
 
-[Public domain · CC0 1.0](#license)
+[Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases)
 
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
@@ -68,7 +68,7 @@ node tools/seed.mjs
 ./dx test README.md
 ```
 
-The first command downloads the [compiler seed](https://github.com/mirek/dx/releases/tag/v0.1.0) and checks its SHA-256 digest against the value recorded in this checkout.
+The first command downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.1.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 See [standalone setup](#bootstrap-the-standalone-compiler) for offline builds.
@@ -1053,7 +1053,7 @@ Pass a Markdown path explicitly to run its named examples, as in `./dx test --co
 
 ### Use dX outside the checkout
 
-Download `dx-tools.tar.gz` and `dx-tools.tar.gz.sha256` from the same [toolchain release](https://github.com/mirek/dx/releases/latest).
+Download `dx-tools.tar.gz` and `dx-tools.tar.gz.sha256` from the same [toolchain release](https://github.com/dialect-x/dx/releases/latest).
 In a fresh directory on Linux, check the archive and try a short script.
 
 ```sh
