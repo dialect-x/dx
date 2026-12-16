@@ -64,6 +64,7 @@ jobs:
           (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
           ./dx test README.md
           ./dx test
+          tests/run-wasm.sh cli-imports cli-diagnostics
           tests/commands.sh launcher
 
   verify:
