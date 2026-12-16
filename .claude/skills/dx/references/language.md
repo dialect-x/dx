@@ -2331,7 +2331,7 @@ An annotation, the surrounding expression or another payload can determine a mis
 For example, in `(variant Node Wrap (variant Leaf Empty) 42)` the integer can determine the type argument of `Leaf` if `Wrap` takes `(Leaf A)` and `A`.
 The WasmGC suite constructs 160 nested records and enum values, including cases where every generic argument is inferred.
 The self-hosted compiler also handles 4,096 consecutive enum constructors with a mix of explicit types, inferred heads and immediate applications of `variant/fn`.
-The [same depth test](../../../../tests/self-host.mjs) builds 4,096 pairs of alternating enum and record constructors.
+The [same depth test](../../../../tests/script.mjs) builds 4,096 pairs of alternating enum and record constructors.
 Named record fields evaluate in written order even when the record stores them in a different order.
 An early return in a payload skips all later payloads.
 

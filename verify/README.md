@@ -561,7 +561,7 @@ Skipping the indirect check lets a constrained helper call a host import.
 Run `node verify/effect.mjs --model eager --mutate` for 144 programs that invoke or discard an ordinary callback or native function reference.
 Compare `select` with `if` for both flag values.
 Count reads in each evaluated operand, the flag expression and the invoked callback separately when computing the expected total.
-The [host trace](../tests/self-host.mjs) also records the order of these evaluations.
+The [host trace](../tests/script.mjs) also records the order of these evaluations.
 
 Run `node verify/effect.mjs --model selection --mutate` for 144 programs that choose a helper with a conditional, a pattern or an eager selection.
 Repeat choices inside sequences and local bindings to test how the receiving requirement reaches the result.

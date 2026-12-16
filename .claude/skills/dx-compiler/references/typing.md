@@ -177,7 +177,7 @@ When combining hints, check the inferred signature against each original annotat
 Include a reordered alias and an unused alias parameter so expansion cannot silently discard a constraint.
 For a returned local, keep the original annotation for checking the completed initializer and reporting its holes.
 Test both the unresolved position and the resolved types with distinct input and output types.
-Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the `partial.dx` case in `tests/self-host.mjs`.
+Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the `partial.dx` case in `tests/script.mjs`.
 
 ## Callback inference
 
@@ -185,7 +185,7 @@ When a sibling supplies a missing input, use the retried branch for any remainin
 Keep an exiting body's control flow separate from the inferred result in its callback signature.
 Run `node tests/check-session.mjs --compare-acceptance FILE.wasm --exits` to compare edits and validate accepted callback choices together in one module.
 Keep both arms reachable through an exported function parameter.
-Exercise the normal path and the mapped trap in `tests/self-host.mjs` when changing exit handling.
+Exercise the normal path and the mapped trap in `tests/script.mjs` when changing exit handling.
 
 The MoonBit checker uses an explicit work stack for nested named function calls and type ascriptions.
 Each call checks operands in source order and uses evidence from earlier operands to infer later ones.

@@ -1409,7 +1409,7 @@ A source map associates the loop instruction’s callback with the outermost app
 The final call has its own source location.
 The same instructions run with and without a source map.
 
-The [standalone compiler](tests/self-host.mjs) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
+The [standalone compiler](tests/script.mjs) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
 The receiver runs once and an early return skips all pending reads.
 
 Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
@@ -1420,12 +1420,12 @@ An early return skips pending stores and calls.
 
 Both compilers run [512 nested conditionals](tests/runtime.mjs) with the deep expression in either arm.
 The standalone emitter uses an explicit work list for the two arms and the end of each block.
-The [standalone command](tests/self-host.mjs) also executes 1,024 nested conditionals and resolves the innermost local by type and definition.
+The [standalone command](tests/script.mjs) also executes 1,024 nested conditionals and resolves the innermost local by type and definition.
 
 Both compilers handle [1,024 nested initializers](tests/depth.mjs) with `let`, `let/*` and `do` on the default Wasm stack.
 The initializer sees the surrounding bindings and a new local becomes visible only after its value is computed.
 The standalone compiler also handles deeply nested binding bodies and later initializers in a binding list.
-The [editor checks](tests/self-host.mjs) query the innermost shadowed local by type and definition.
+The [editor checks](tests/script.mjs) query the innermost shadowed local by type and definition.
 
 Both compilers infer a [common native function reference type](tests/function-reference.mjs) across `if`, `select`, `match` and `try`.
 A nullable reference and a non-null reference with the same signature keep the signature and allow null.
@@ -1671,7 +1671,7 @@ The checker also excludes these types from globals, tables, tags and concrete ca
 A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
 These checks prevent the requirement from being erased where callers cannot be checked.
-The [self-host tests](tests/self-host.mjs) compare the emitted bytes with an equivalent program without annotations.
+The [self-host tests](tests/script.mjs) compare the emitted bytes with an equivalent program without annotations.
 
 A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
 The parameter can be a function, a native function reference or a standard option containing either.
@@ -1984,9 +1984,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Run [standalone script checks](tests/self-host.mjs) in a checkout without MoonBit.
-Keep exact positions for imported names, shadowed locals and the standard library when replacing reference queries.
-Cover deep projections, effect bounds and mapped traps through the ordinary launcher.
+Compare the application checks in [self-hosting](tests/self-host.mjs) with the standalone command groups.
+Exercise the clock and process imports with deterministic hosts and the extension’s memory boundary without host imports.
+Reuse built examples from the clean bootstrap where possible and keep independent comparisons in the reference job.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2939,7 +2939,7 @@ The [session test](tests/check-session.mjs) edits just the field in a pattern an
 Dynamically selected argument specifications still lack a known constructor.
 
 The self-hosted compiler checks and emits 4,096 nested generic enum constructors on the default stack.
-The [self-host test](tests/self-host.mjs) supplies `(Chain i32/T)` once and mixes inferred `_` heads with immediate `variant/fn` applications under `:effects []`.
+The [self-host test](tests/script.mjs) supplies `(Chain i32/T)` once and mixes inferred `_` heads with immediate `variant/fn` applications under `:effects []`.
 It checks the innermost case’s type and definition, executes a length calculation and observes payload order before and after an early return.
 
 The same test checks 4,096 alternating pairs of enum and record constructors with inferred generic types.
@@ -2986,7 +2986,7 @@ The [selection model](verify/README.md#host-access-through-callbacks) compares b
 The editor invalidates a choice when an imported arm changes the slot it restricts.
 
 Eager `select` now tracks both callback targets through helpers, factories and immutable fields.
-The [eager model](verify/README.md#host-access-through-callbacks) counts host calls and the [runtime trace](tests/self-host.mjs) checks operand order with both flag values.
+The [eager model](verify/README.md#host-access-through-callbacks) counts host calls and the [runtime trace](tests/script.mjs) checks operand order with both flag values.
 
 A checked helper can now pass through the final expression of `do`, `let` or `let/*`.
 The editor follows a 4,000-link argument alias chain and rechecks a change to the imported helper’s body.
@@ -2997,13 +2997,13 @@ Editor queries qualify permission names in the caller’s namespace and invalida
 
 Required native callbacks now accept empty and named effect bounds, including multi-result references.
 The [native model](verify/README.md#host-access-through-callbacks) checks both outcomes and runs a counterexample after treating native targets as host-independent.
-The [self-host suite](tests/self-host.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
+The [self-host suite](tests/script.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
 
 Required and optional parameters now accept a bounded callback in one standard option.
 The [optionalBounds model](verify/README.md#host-access-through-callbacks) checks both representations and counts host calls after replay.
 
 A bounded callback in a standard option can default to `(variant _ None)`.
-The [self-host suite](tests/self-host.mjs) compares its Wasm bytes with an explicit absent argument for both closures and native references.
+The [self-host suite](tests/script.mjs) compares its Wasm bytes with an explicit absent argument for both closures and native references.
 
 Named functions can now declare a closure result with empty or named host permissions.
 The [producers model](verify/README.md#host-access-through-callbacks) checks early returns, captured calls and discarded results.
@@ -3011,7 +3011,7 @@ The [editor tests](tests/check-session.mjs) recheck the producer and its consume
 
 Native callback results now use the same permission checks as closures.
 The [nativeProducers model](verify/README.md#host-access-through-callbacks) checks both outcomes of direct and aliased reference choices.
-The [self-host suite](tests/self-host.mjs) checks the order of host calls and byte equality for a multi-result reference.
+The [self-host suite](tests/script.mjs) checks the order of host calls and byte equality for a multi-result reference.
 
 Named functions can now return a standard option containing a bounded closure or native callback.
 The [optionalProducers model](verify/README.md#host-access-through-callbacks) checks early returns, forwarding, invocation and discarded results.
@@ -3733,6 +3733,10 @@ It builds the WASI command by default or the import-free adapter with `--module`
 An in-memory seed needs only Node.js for either output.
 A command seed runs under Wasmtime with a temporary copy of the dX sources.
 The launcher uses the command format at `lib/dx.wasm`.
+
+Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command and no MoonBit installation.
+The [script checks](tests/script.mjs) exercise host access, effect bounds, deep expressions, mapped traps and position queries.
+The reference job compares the same position queries with MoonBit.
 
 Run `tests/commands.sh --timings self-host` from the repository root to see each phase’s duration.
 With multiple workers and `flock`, this group runs runtime checks alongside command checks when selected alone.

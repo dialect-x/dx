@@ -424,7 +424,7 @@ Use `effect/known-value` for both local bindings and call arguments.
 Preserve the field map on a forwarded local even when its declared type is generic.
 Use `effect/select-field` for both intermediate projections and the final callback read.
 Keep each pending read on an explicit stack during type checking, effect analysis and emission.
-Run the deep projection in `tests/self-host.mjs` to exercise definition lookup in the bound and body as well as the complete effect report.
+Run the deep projection in `tests/script.mjs` to exercise definition lookup in the bound and body as well as the complete effect report.
 Compare record summaries at visit and cache lookups using the concrete type, field identity and child value.
 Reuse successful pairs within one comparison to avoid expanding every path through shared children.
 Check the `fields` benchmark before moving this work into record construction because many intermediate records never reach a call.
@@ -445,7 +445,7 @@ Run `helperResults` to exercise both an effectful factory returning a local func
 Follow final callbacks, field reads, constructors and named factory calls through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
 Evaluate factory arguments on the `Parent` stack before marking the declaration active so nested calls to the same helper remain valid.
 Cache each checked call by expression identity inside its own scope to avoid revisiting the rest of a deep argument chain.
-Use `node verify/effect.mjs --model returns --mutate` for direct callback results and the 4,000 nested calls in `tests/self-host.mjs` for stack safety.
+Use `node verify/effect.mjs --model returns --mutate` for direct callback results and the 4,000 nested calls in `tests/script.mjs` for stack safety.
 Keep direct and optional callback resolution in `targets`.
 For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
 Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to check sharing and invalidation after an edit.
@@ -976,7 +976,7 @@ Run `./dx test --compiler FILE.wasm compiler/position.test.dx` before a full reb
 That test compiles the current query implementation even when the seed predates the edit.
 Pass the chain directly to a helper under `:effects []` to exercise `effect/descend` as well.
 An unannotated entry can pass every other depth check without reaching that walk.
-Check both chains in `tests/self-host.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --cross --constructors` for dependency edits and delayed generic payloads.
+Check both chains in `tests/script.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --cross --constructors` for dependency edits and delayed generic payloads.
 Group cursor assertions on the same deep input with `checkPositions` so they share one checker session.
 
 For conditionals, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` on a self-built compiler.

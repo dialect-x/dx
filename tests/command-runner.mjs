@@ -45,6 +45,7 @@ esac
   assert.equal(run(...selected, 'self-host').status, 2)
   const available = run(...selected, '--list').stdout.trim().split('\n')
   assert.ok(available.includes('command-runner'))
+  assert.ok(available.includes('script'))
   assert.ok(available.includes('environment'))
   assert.ok(available.includes('run-map'))
   for (const name of Object.keys(standaloneEditGroups)) assert.ok(available.includes(name), name)

@@ -46,7 +46,7 @@ if (comparison) {
     groups.set(name, [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER,
       ...checks.map(check => '--' + check)])
   }
-  for (const name of ['type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
+  for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }
 } else {
