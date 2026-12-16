@@ -23,6 +23,7 @@ export async function checkAggregates(build, {compareInlining = false} = {}) {
   await checkConstruction(build, compareInlining)
   await checkExits(build)
   await checkSlots(build)
+  await checkFieldReads(build, compareInlining)
 }
 
 async function checkConstruction(build, compareInlining) {
@@ -174,4 +175,82 @@ async function checkSlots(build) {
   assert.equal(localApi.capture(40), 42)
   assert.equal(localApi.recover(40), 42)
   assert.deepEqual(localApi.split(41), [41, 42])
+}
+
+async function checkFieldReads(build, compareInlining) {
+  const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
+  const point = '(struct Point [(mut x i32/T) (y i32/T)])\n'
+  const simple = expr => `(fn read [] i32/T ${expr})
+(export "read" read)
+(fn main [] unit/T ())`
+  const direct = compareInlining ? await build(simple('42')) : null
+  for (const args of ['42 1', '{y 1 x 42}']) {
+    const bytes = await build(point + simple(`(get (new Point ${args}) x)`))
+    if (compareInlining) assert.deepEqual(bytes, direct)
+    assert.equal((await WebAssembly.instantiate(bytes)).instance.exports.read(), 42)
+  }
+  const unused = await build(`(import std/iter)
+(import std/vector)
+(fn main [] unit/T
+  (do (iter/of-vector ((vector/create i32/T))) ()))`)
+  if (compareInlining) assert.deepEqual(unused, await build('(fn main [] unit/T ())'))
+  const {instance} = await WebAssembly.instantiate(unused)
+  instance.exports._start()
+  const effects = await build(observe + point + `(fn read [(p Point)] i32/T (get p x))
+(fn probe [(p (Nullable Point))] unit/T
+  (do (read (do (observe 1) (ref/require-non-null p)))
+    (get (do (observe 2) (ref/require-non-null p)) y)
+    ()))
+(fn run [] unit/T (probe (ref/nullable (new Point 1 2))))
+(export "probe" probe)
+(export "run" run)
+(fn main [] unit/T ())`)
+  const seen = []
+  const checks = (await WebAssembly.instantiate(effects, {
+    host: {observe: n => { seen.push(n); return n }}
+  })).instance.exports
+  checks.run()
+  assert.deepEqual(seen, [1, 2])
+  assert.throws(() => checks.probe(null), WebAssembly.RuntimeError)
+  assert.deepEqual(seen, [1, 2, 1])
+  const program = await build(observe + point + `(global (mut current) i32/T 42)
+(struct Bits [(lo i32/T :packed 8) (hi i32/T :packed 16)])
+(struct Pair [(first Point) (second Point)])
+(fn changed [(n i32/T)] i32/T (do (global/set current n) (observe n)))
+(fn positional [] i32/T
+  (get (new Point (global/get current) (changed 1)) x))
+(fn ordered [] i32/T
+  (get (new Point {y (observe 2) x (observe 3)}) y))
+(fn copied [] i32/T
+  (let base (new Point 41 2)
+    (get (with base {y (do (set base x 99) (observe 4))}) x)))
+(fn trapped [(n i32/T)] i32/T
+  (get (new Point (observe 5) (i32/div (observe 6) n)) x))
+(fn early [] i32/T
+  (get (new Point {y (return 42) x (observe 7)}) x))
+(fn packed [] i32/T
+  (+ (get (new Bits -1 0) lo) (get (new Bits {hi 65538 lo 0}) hi)))
+(fn same [] bool/T
+  (let p (new Point 1 2)
+    (ref/same p (get (new Pair p (new Point 1 2)) first))))
+(export "positional" positional)
+(export "ordered" ordered)
+(export "copied" copied)
+(export "trapped" trapped)
+(export "early" early)
+(export "packed" packed)
+(export "same" same)
+(fn main [] unit/T ())`)
+  const trace = []
+  const api = (await WebAssembly.instantiate(program, {
+    host: {observe: n => { trace.push(n); return n }}
+  })).instance.exports
+  assert.equal(api.positional(), 42)
+  assert.equal(api.ordered(), 2)
+  assert.equal(api.copied(), 41)
+  assert.throws(() => api.trapped(0), WebAssembly.RuntimeError)
+  assert.equal(api.early(), 42)
+  assert.equal(api.packed(), 257)
+  assert.equal(api.same(), 1)
+  assert.deepEqual(trace, [1, 2, 3, 4, 5, 6])
 }

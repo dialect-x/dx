@@ -449,7 +449,7 @@
   (Bind (array/T body/Binding) i32/T body/Expr bool/T)
   (Save body/Binding)
   (Sequence (array/T body/Expr) i32/T bool/T)
-  (Discard (array/T body/Expr) i32/T)
+  (Operands (array/T body/Expr) i32/T i32/T)
   (Drop))
 
 (fn/private locals [(state State) (expr body/Expr) (tail bool/T) (results (array/T binary/Value))]
@@ -473,18 +473,20 @@
         (variant _ Ok true)
         (local-steps state results rest)))
     ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
-      (local-steps state results (list/prepend (variant _ Discard args 0) rest)))
+      (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
     ((Link (Evaluate (:as {op (Call {op (Function target (:array))} args)} expr) _) (Link (Drop) rest))
       :when (get (get state plan) command)
       (match (get (try/result (checked (get state plan) target 0)) body)
         ((Some body) :when (demand/harmless body total)
-          (local-steps state results (list/prepend (variant _ Discard (array/map args (lambda [arg] (get arg value))) 0) rest)))
+          (local-steps state results (list/prepend (variant _ Operands (array/map args (lambda [arg] (get arg value))) 0 -1) rest)))
         (_ (if (try/result (strict state expr false)) (variant _ Ok true)
           (local-steps state results (list/prepend (variant _ Drop) rest))))))
-    ((Link (Discard args i) rest)
+    ; Keep one operand on the stack across later initializers or discard all of them.
+    ((Link (Operands args i keep) rest)
       (if (= i (array/length args)) (local-steps state results rest)
-        (local-steps state results (list/prepend (variant _ Evaluate (array/get args i) false)
-          (list/prepend (variant _ Drop) (list/prepend (variant _ Discard args (+ i 1)) rest))))))
+        (let next (list/prepend (variant LocalStep Operands args (+ i 1) keep) rest)
+          (local-steps state results (list/prepend (variant _ Evaluate (array/get args i) false)
+            (if (= i keep) next (list/prepend (variant _ Drop) next)))))))
     ((Link (Evaluate expr tail) rest)
       (match (get expr op)
         ((Let bindings body)
@@ -1027,6 +1029,29 @@
       (binary/unsigned out first)
       (if (>= second 0) (binary/unsigned out second) ())
       (restore state))))
+
+; A negative selection requests the length of the fresh literal.
+; Packed reads truncate before extending the selected value to i32.
+(fn/private literal-read [(state State) (items (array/T body/Expr)) (selected i32/T)
+  (mask i32/T) (signed bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (known (if (< selected 0) (variant (option/T i32/T) Some (array/length items))
+      (match (get (array/get items selected) op)
+        ((Int n) :when (!= mask 0)
+          (variant _ Some (if signed
+            (if (= mask 255) (i32/sign-extend-8 n) (i32/sign-extend-16 n))
+            (i32/& n mask))))
+        (_ (variant _ None)))))
+    (keep (match known ((Some _) -1) (_ selected)))
+    (steps (list/prepend (variant LocalStep Operands items 0 keep) (list/empty)))]
+    (do
+      (try/result (local-steps state (array/literal _) steps))
+      (variant _ Ok (match known
+        ((Some n) (constant out n))
+        (_ :when (= mask 0) ())
+        (_ :when signed (vector/push out (if (= mask 255) 192 193)))
+        (_ (do (constant out mask) (vector/push out 113))))))))
 
 (fn/private array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
   (result/T unit/T signature/Error)
@@ -2287,6 +2312,15 @@
       ((Primitive "or" args) (logical state args 0 false tail))
       ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
         (text-operation state expr name args tail))
+      ((Primitive (:or "array/length" "packed-array/length")
+        (:array {op (Primitive (:or "array/literal" "packed-array/literal") items)}))
+        :when (get (get state plan) command)
+        (literal-read state items -1 0 false))
+      ((Primitive (:as (:or "array/get" "packed-array/get" "packed-array/get-signed") name)
+        (:array {op (Primitive (:or "array/literal" "packed-array/literal") items) type type} {op (Int i)}))
+        :when (and (get (get state plan) command) (i32/less-unsigned i (array/length items)))
+        (literal-read state items i (array-type/packed-limit (get (signature/underlying type) name))
+          (text/= name "packed-array/get-signed")))
       ((Primitive (:as (:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
         "array/set" "array/fill" "array/copy" "packed-array/literal" "packed-array/repeat" "packed-array/length"
         "packed-array/get" "packed-array/get-signed" "packed-array/set" "packed-array/fill" "packed-array/copy") name) args)

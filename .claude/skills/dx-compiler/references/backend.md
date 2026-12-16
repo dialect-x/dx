@@ -61,7 +61,7 @@ Run `tests/commands.sh command-reachability proposals source-map` and `node benc
 ## Aggregates and multiple results
 
 When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes.
-In [command tests](../../../../tests/command-reachability.mjs), let a later ignored initializer mutate a record returned by the first.
+In [command tests](../../../../tests/aggregate.mjs), let a later ignored initializer mutate a record returned by the first.
 Check that a nested pattern observes the new value and that a retained reference keeps its identity.
 
 Exercise native result annotations inside a namespace as well as at the root.
@@ -101,7 +101,10 @@ Check an unread field with a trapping initializer in a command build.
 
 When lowering array literals, compare 10,000 and 10,001 elements in Node as well as Wasmtime.
 V8 rejects longer `array.new_fixed` instructions even when wasm-tools validates them.
-Run `tests/commands.sh command-reachability` to check chunk boundaries, early exits and removal of unused storage.
+Run `node tests/command-exports.mjs --compiler FILE.wasm literal-arrays derivations aggregates binding-depth` for chunk boundaries, large enum tags, field access and nested binding effects.
+Use `tests/commands.sh command-reachability` for the reference path.
+When optimizing an immediate literal read, compare against the constant command before requesting an array layout.
+Test a later operand that mutates the selected input and another that traps.
 
 For byte literal changes, run `node bench/byte-size.mjs`.
 Compare constant reads with the expected integer command for both signed and unsigned access.

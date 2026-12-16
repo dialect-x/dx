@@ -404,7 +404,7 @@ Recovery preserves Wasm operand order by capturing arguments before evaluating t
 It can recover nullable array references in indirect call signatures when their types keep the same identity across modules.
 [Recovery tests](tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules.
 [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order.
-[Command tests](tests/command-reachability.mjs) check that a host failure propagates even when every result is ignored.
+[Command tests](tests/command-result.mjs) check that a host failure propagates even when every result is ignored.
 
 The self-hosted compiler checks [conditional pattern bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) as a two-arm match.
 In `(if/let pattern value then else)`, the subject runs once and only the successful branch sees the new bindings.
@@ -431,7 +431,7 @@ Each tag payload retains one Wasm slot and the handler projects fields before ex
 
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
-The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
+The [command tests](tests/aggregate.mjs) compare binaries and exercise effects, traps and identity.
 
 [Named record patterns](.claude/skills/dx/references/types.md#records) can bind fields directly from fresh constructors and copies.
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.
@@ -757,7 +757,7 @@ Guarded matches and dense integer dispatch can return multiple values while pres
 [Recovery tests](tests/cli-recovery.mjs) verify that compiling a recovered two-result conditional twice produces identical bytes.
 Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
-[Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
+[Command checks](tests/aggregate.mjs) cover reference identity, traps, effects and early returns.
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its inputs from other arguments or the expected call result.
 Inside `try/result`, propagation supplies only the error type.
@@ -820,7 +820,7 @@ The 50 ms startup target remains open.
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`.
 Callback inference shares the unconditional exit scan across nested initializers.
 A lambda whose body only traps needs a result annotation or a contextual result type.
-The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
+The [command tests](tests/depth.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
 [Parameter](.claude/skills/dx/references/language.md#parameter-defaults) and [named field defaults](.claude/skills/dx/references/types.md#field-defaults) accept `(variant _ Case)` for cases without payloads.
 Omission uses the declaring namespace’s constructor access.
@@ -1895,10 +1895,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
-Exercise large byte literals across startup and explicit data drops.
-Verify fresh allocation, reference identity, evaluation order and early returns across the 10,000-element chunk boundary.
-Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
+Audit the launcher cache checks before archiving the reference driver.
+The [standalone launcher tests](tests/launcher.mjs) already exercise transitive edits with restored timestamps, stale compiler content, invalid unused generics and failed builds that preserve the prior output.
+Check two processes rebuilding the same repaired entry concurrently against a fresh compilation and verify that the resulting cache record serves both `build` and `run`.
+Keep tests for speculative MoonBit selection and its intermediate WAT cache with the reference driver.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1906,6 +1906,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The behavior exercised by [command reachability](tests/command-reachability.mjs) now runs under the standalone `command-references` and `command-exports` groups.
+The latter covers [large literals](tests/literal-array.mjs), [enum derivations](tests/derivation.mjs), [fresh field reads](tests/aggregate.mjs) and [deep bindings](tests/depth.mjs).
+The reference compiler still performs additional optimizations on unused length calls, field reads and discarded iterator construction.
 
 [Trait and discard checks](tests/discard.mjs) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.
 Both compilers check argument effects, traps, captured array writes and constructor identity.
@@ -4162,6 +4166,10 @@ Mutable WasmGC arrays support integer, boolean, unit, double and reference eleme
 Both arrays retain their original element types.
 Boolean and unit arrays have different group markers from integer arrays even though all three use 32-bit storage.
 The backend handles literals, repetition, length, indexed reads and writes, fill and overlapping copy.
+Command builds skip allocation for an immediate literal length or an in-bounds constant index.
+The selected value remains on the operand stack while later initializers run, including mutations, traps and early exits.
+Packed reads truncate to the slot width before signed or unsigned extension.
+Dynamic and out-of-bounds indices retain the Wasm array access and its bounds check.
 Large literals seed a fresh array with the first element and evaluate the remaining elements once in source order with bounded operand stack use.
 The writer assigns heap type indices on demand.
 Integer arrays alone require no packed text type.

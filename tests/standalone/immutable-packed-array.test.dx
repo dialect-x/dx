@@ -80,3 +80,15 @@
   (match (immutable-u16-array/literal 65535 32768 1)
     ((:u16 65535 next :rest) (= next 32768))
     (_ false)))
+
+(fn/private packed-read [(n i32/T)] bool/T
+  (and (= (byte-array/get (byte-array/literal n) 0) 128)
+    (= (immutable-byte-array/get-signed (immutable-byte-array/literal n) 0) -128)
+    (= (immutable-u16-array/get (immutable-u16-array/literal n) 0) 32896)
+    (= (u16-array/get-signed (u16-array/literal n) 0) -32640)))
+
+(test "packed literal reads truncate both constants and computed operands before sign extension"
+  (and (packed-read 98432)
+    (= (byte-array/get-signed (byte-array/literal 384) 0) -128)
+    (= (u16-array/get-signed (u16-array/literal 98304) 0) -32768)
+    (= (u16-array/get (u16-array/literal -1) 0) 65535)))
