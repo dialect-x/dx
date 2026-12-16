@@ -41,6 +41,24 @@ export async function checkCallbackEdits(file, dep, compare, request) {
     await compare(type !== null)
     if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
   }
+  // Reusing the same specialization still records two separate source calls.
+  for (const [body, type] of [
+    ['(put 42 n 0)', '(-> i32/T (array/T i32/T) i32/T unit/T)'],
+    ['(do (put 42 n 0) (apply put true b 0))', '(-> T0 (array/T T0) i32/T unit/T)'],
+    ['(put true n 0)', null],
+    ['(do (put true b 0) (put 1 n 0))', '(-> T0 (array/T T0) i32/T unit/T)'],
+    ['(do (put 1 n 0) (put 2 n 0))', '(-> T0 (array/T T0) i32/T unit/T)'],
+    ['(put true b 0)', '(-> bool/T (array/T bool/T) i32/T unit/T)'],
+  ]) {
+    writeFileSync(file, `(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T
+  (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))
+    ${body}))`)
+    await compare(type !== null, false, type ? undefined : {
+      bootstrap: 'TypeMismatch("i32/T", "bool/T")',
+      standalone: `${file}:2:59: argument 3 of 'array/set' expects i32/T, got bool/T`,
+    })
+    if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
+  }
   // A position on the selected parameter shares its variable with the result.
   writeFileSync(file, `(fn answer [] i32/T
   (let pick (lambda [x y] y)

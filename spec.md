@@ -1897,10 +1897,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [local projection audit](src/local-projection_test.mbt) with array helpers, then field accessors and partially annotated constructors.
-A local setter used with both integers and booleans currently reports the last specialization at its binding.
-Check the abstract element type at the binder, annotation hole and body while preserving the concrete calls and lexical definitions.
-Continue comparing [lambda input checks](src/lambda-inputs_test.mbt) for missing diagnostic and editor cases.
+Continue the [lambda input audit](src/lambda-inputs_test.mbt) with generated cases for branch results, shorthand fields and deferred callback arguments.
+Check the same revisions with the editor adapter and the command, including imported siblings that shadow local declarations.
+Cover diagnostics from [local array helpers](src/local-projection_test.mbt) in unused generic bodies and compare distinct source and destination types in forwarded copies.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1909,6 +1908,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Local helper queries](compiler/position.test.dx) preserve shared types at array operations, field accessors and partially annotated constructors.
+A repeated constructor argument links its payload slots while each call retains its own concrete signature.
+[Session tests](tests/session-edits.mjs) cover repeated and reordered array stores, an invalid store and recovery to a single concrete call.
 
 The [composition planner](compiler/composition.dx) uses an explicit stack for nested arguments and merges repeated callback types after checking their children.
 The [depth suite](tests/depth.mjs) executes 4,000 nested applications and compares inferred and explicit lambda inputs across long chains of aliases and nested initializers.

@@ -199,6 +199,9 @@ Record inferred annotations with `signature/report` at each written slot before 
 For local projections, report the specialized callee before replacing its call and report the binding after all uses have been checked.
 Count distinct source calls separately from emitted specializations.
 Test a single call, two calls at different types and two calls at the same type before returning to one call in the same session.
+Derive an array helper’s parameter roles from its written operands because an integer element and an index can have the same concrete type.
+Check fixed values and parameters reused as indices before introducing a display variable.
+When replaying a position fixture, include imported sources and check the response status before treating an absent type as a lookup failure.
 For compositions, assign display names after merging repeated callback slots and check the use inside the lambda as well as its binder.
 Run `tests/run-wasm.sh --compiler FILE.wasm depth` and `./dx test --compiler FILE.wasm compiler/position.test.dx` to cover deep calls and cursor queries.
 Run `node tests/check-session.mjs --callbacks` and `tests/commands.sh --compiler dx.wasm launcher` to exercise the same body and import edits.

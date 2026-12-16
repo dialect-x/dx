@@ -874,49 +874,157 @@
     ((Group 40 (:array {value (Symbol "variant/fn")} _ _)) true)
     (_ false)))
 
-; Recover the declared type before any particular call supplied its arguments.
-; Explicit holes get fresh names in source order, independent of alias expansion.
+; Names written holes before expanding aliases so their order follows the source.
+(fn/private display-variable [(scope Scope) (token reader/Form) (i i32/T)] signature/Type
+  (signature/make (get scope source) token (text/format "T" i)
+    (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))
+
+(fn/private display-plan [(scope Scope) (written reader/Form)]
+  (result/T signature/Constructor signature/Error)
+  (let/* [
+    (ctx (get scope context))
+    (plan (try/result (signature/open-type ctx written)))
+    (slots (get plan variables))
+    (vars (array/init (array/length slots) (lambda [i]
+      (let/* [
+        (site (array/get slots i))
+        (type (display-variable scope site i))]
+        (do (signature/report ctx site type) type)))))]
+    (variant _ Ok (new signature/Constructor (inference/substitute (inference/of-arguments slots vars) (get plan type)) slots))))
+
+; Match operands to binders by spelling even when a setter takes the value first.
+(fn/private operand-is [(param reader/Form) (arg reader/Form)] bool/T
+  (match (get arg value)
+    ((Symbol name) (match (lambda-type/binder param)
+      ((Some label) (text/= label name))
+      (_ false)))
+    (_ false)))
+
+; A number in a value position or a parameter shared with an index constrains the element.
+; Keep the checked signature when the value cannot vary independently.
+(fn/private independent-value [(tokens (array/T reader/Form)) (items (array/T reader/Form))
+  (op text/T) (value reader/Form)] bool/T
+  (match (array/find tokens (lambda [token] (operand-is token value)))
+    ((Some token) :when (! (lambda-type/complete-input token))
+      (match op
+        ("array/literal" true)
+        ("array/repeat" (! (operand-is token (array/get items 2))))
+        (_ (and (! (operand-is token (array/get items 2)))
+          (or (! (text/= op "array/fill")) (! (operand-is token (array/get items 4))))))))
+    (_ false)))
+
+(fn/private accessor-parts [(scope Scope) (input lambda-type/T) (checked (array/T signature/Type))]
+  (result/T (array/T signature/Type) signature/Error)
+  (let/* [
+    (ctx (get scope context))
+    (tokens (get input tokens))
+    (arity (- (array/length tokens) 1))
+    (site (get input body))
+    (items (match (get site value) ((Group _ items) items) (_ (trap))))
+    (op (match (get (array/get items 0) value) ((Symbol name) name) (_ (trap))))
+    (first (array/get items 1))
+    (literal (text/= op "array/literal"))
+    (seed (or literal (text/= op "array/repeat")))
+    (field (or (text/= op "get") (text/= op "set")))
+    (operands (array/filter-indexed items (lambda [i _]
+      (and (> i 0) (! (and field (= i 2))) (! (and literal (= i 1)))))))
+    (independent (match op
+      ("array/literal" (array/all operands (lambda [arg] (independent-value tokens items op arg))))
+      ("array/repeat" (independent-value tokens items op first))
+      ((:or "array/set" "array/fill") (independent-value tokens items op (array/get items 3)))
+      (_ true)))
+    (_ (if independent () (return (variant _ Ok checked))))
+    (param (array/find tokens (lambda [token] (operand-is token first))))
+    (pattern (match param
+      (_ :when literal (get (try/result (display-plan scope first)) type))
+      ((Some {value (Group _ (:array _ written))}) (get (try/result (display-plan scope written)) type))
+      (_ (let variable (display-variable scope first 0)
+        (if seed variable (array-type/of-element (get scope source) first variable))))))
+    (receiver (if seed (array-type/of-element (get scope source) site pattern) pattern))
+    (element (if field
+      (let/* [
+        (label (array/get items 2))
+        (name (match (get label value) ((Symbol name) name) (_ (trap))))
+        (member (try/result (record/lookup ctx (get scope owner) receiver (get scope source) label name (text/= op "set"))))]
+        (do (signature/report ctx label (get member type)) (get member type)))
+      (try/result (array-type/require-element receiver (get scope source) first :read true))))
+    (int (builtin scope site "i32/T"))
+    (output (match op
+      ((:or "array/repeat" "array/literal") receiver)
+      ((:or "get" "array/get") element)
+      ("array/length" int)
+      (_ (builtin scope site "unit/T"))))]
+    (variant _ Ok (array/init (+ arity 1) (lambda [i]
+      (if (= i arity) output
+        (let/* [
+          (token (array/get tokens (+ i 1)))
+          (type (match op
+            ("array/literal" element)
+            (_ :when (operand-is token first) pattern)
+            (_ :when (and (> (array/length items) 3) (operand-is token (array/get items 3)))
+              (if (text/= op "array/copy") receiver element))
+            (_ int)))
+          (binder (match (get token value)
+            ((Group _ (:array name _)) name)
+            (_ token)))]
+          (do
+            (signature/report ctx binder type)
+            (array/for-each operands (lambda [arg]
+              (if (operand-is token arg) (signature/report ctx arg type) ())))
+            type))))))))
+
+; Repeated arguments identify payload slots even when the declaration names them separately.
+(struct/private DisplayInput [(token reader/Form) (label (option/T reader/Form)) (type signature/Type)])
+
 (fn/private constructor-parts [(scope Scope) (input lambda-type/T)] (result/T (array/T signature/Type) signature/Error)
   (let/* [
     (ctx (get scope context))
     (items (match (get (get input body) value) ((Group _ items) items) (_ (trap))))
     (head (array/get items 1))
-    (output (match (get head value)
-      ((Symbol _) (get (try/result (signature/constructor ctx head)) type))
-      (_ (let/* [
-        (plan (try/result (signature/open-type ctx head)))
-        (slots (get plan variables))
-        (vars (array/init (array/length slots) (lambda [i]
-          (let site (array/get slots i)
-            (signature/make (get scope source) site (text/format "T" i)
-              (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type))))))]
-        (inference/substitute (inference/of-arguments slots vars) (get plan type))))))
-    (pattern (signature/underlying output))
+    (plan (match (get head value)
+      ((Symbol _) (try/result (signature/constructor ctx head)))
+      (_ (try/result (display-plan scope head)))))
+    (pattern (signature/underlying (get plan type)))
     (label (get pattern name))
-    (inputs (match (get (array/get items 0) value)
-      ((Symbol "new")
-        (let plan (try/result (construction-plan scope pattern head label items))
-          (array/map (get plan supplied) (lambda [item]
-            (let type (input-type (get (get item field) type) (wraps item false))
-              (do (match (get item label) ((Some token) (signature/report ctx token type)) (_ ()))
-                (pair/make (get item value) type)))))))
-      (_ (let/* [
+    (record (match (get (array/get items 0) value) ((Symbol "new") true) (_ false)))
+    (inputs (if record
+      (let fields (try/result (construction-plan scope pattern head label items))
+        (array/map (get fields supplied) (lambda [item]
+          (new DisplayInput (get item value) (get item label)
+            (input-type (get (get item field) type) (wraps item false))))))
+      (let/* [
         (token (array/get items 2))
         (name (match (get token value) ((Symbol name) name) (_ (trap))))
         (payload (get (try/result (case-at scope head token name pattern label)) payload))]
-        (do (signature/report ctx token (signature/make (get scope source) token "->" (variant _ Builtin)
-          (array/init (+ 1 (array/length payload)) (lambda [i]
-            (if (= i (array/length payload)) output (array/get payload i))))))
-          (array/init (array/length payload) (lambda [i]
-            (pair/make (array/get items (+ 3 i)) (array/get payload i)))))))))
+        (array/init (array/length payload) (lambda [i]
+          (new DisplayInput (array/get items (+ 3 i)) (variant _ None) (array/get payload i)))))))
+    (state (inference/of-binders (get plan variables)))
     (args (array/init (array/length inputs) (lambda [i]
-      (let item (array/get inputs i)
-        (do (if (case-reference input) ()
-          (signature/report ctx (get item first) (get item second)))
-          (new call/Input i (variant _ None) (get item first)))))))
-    (params (ordered-inputs input args (lambda [i] (get (array/get inputs i) second))))
+      (let/* [
+        (item (array/get inputs i))
+        (token (get item token))
+        (prior (array/find inputs (lambda [other] (operand-is token (get other token)))))]
+        (do
+          (match prior
+            ((Some other) :when (! (ref/same item other))
+              (inference/collect state (get item type) (inference/substitute state (get other type))))
+            (_ ()))
+          (new call/Input i (get item label) token))))))
+    (output (inference/substitute state (get plan type)))
+    (types (array/map inputs (lambda [item]
+      (let type (inference/substitute state (get item type))
+        (do
+          (if (case-reference input) () (signature/report ctx (get item token) type))
+          (match (get item label) ((Some token) (signature/report ctx token type)) (_ ()))
+          type)))))
+    (params (ordered-inputs input args (lambda [i] (array/get types i))))
     (arity (array/length params))]
-    (variant _ Ok (array/init (+ arity 1) (lambda [i] (if (= i arity) output (array/get params i)))))))
+    (do
+      (if record ()
+        (signature/report ctx (array/get items 2) (signature/make (get scope source) (array/get items 2) "->" (variant _ Builtin)
+          (array/init (+ 1 (array/length types)) (lambda [i]
+            (if (= i (array/length types)) output (array/get types i)))))))
+      (variant _ Ok (array/init (+ arity 1) (lambda [i] (if (= i arity) output (array/get params i))))))))
 
 ; A retry at one call site contributes evidence only once.
 ; Separate calls can share emitted code and still need a generic type at the binder.
@@ -943,15 +1051,17 @@
       (match (get group uses) ((Several) false) (_ true)))))
     (parts (if single (get first args)
       (match (get group shape)
+        ((:or (ArrayOp _) (Field))
+          (match (accessor-parts scope input (get first args))
+            ((Ok parts) parts)
+            (_ (return ()))))
         ((Constructor)
           (match (constructor-parts scope input)
             ((Ok parts) parts)
             (_ (return ()))))
         ((Projection slot)
           (let params (array/init arity (lambda [i]
-            (let binder (array/get tokens (+ i 1))
-              (signature/make (get scope source) binder (text/format "T" (text/of-i32 i))
-                (variant _ Variable binder (array/literal signature/Bound)) (array/literal signature/Type)))))
+            (display-variable scope (array/get tokens (+ i 1)) i)))
             (array/init (+ arity 1) (lambda [i] (array/get params (if (= i arity) slot i))))))
         ((:or (Forward _) (Ordinary))
           (match (match (get group shape)
@@ -959,12 +1069,13 @@
             (_ (get group forward)))
             ((Some plan) (array/init (+ arity 1) (lambda [i]
               (if (= i arity) (get plan result) (array/get (get plan params) i)))))
-            (_ (return ()))))
-        (_ (return ())))))
+            (_ (return ())))))))
     (ctx (get scope context))]
     (do
       (signature/report ctx token (with first {args parts}))
       (match (get init value)
+        ((Group 40 (:array (:as {value (Symbol (:or "lambda" "variant/fn"))} head) :rest))
+          (signature/report ctx head (with first {args parts})))
         ((Symbol _) (signature/report ctx init (with first {args parts})))
         (_ ()))
       (match (get group shape)

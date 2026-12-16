@@ -184,6 +184,165 @@
       (at code 2 22 "T0" false)
       (at code 3 25 "(-> i32/T i32/T)" false))))
 
+(test "array setters distinguish the index from a generic element"
+  (let code (text/format
+    "(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T\n"
+    "  (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))\n"
+    "    (do (put 42 n 0) (apply put true b 0))))")
+    (and
+      (at code 2 8 "(-> T0 (array/T T0) i32/T unit/T)" false)
+      (at code 2 21 "T0" false)
+      (at code 2 24 "(array/T T0)" false)
+      (at code 2 36 "T0" false)
+      (at code 2 40 "i32/T" false)
+      (at code 2 54 "(array/T T0)" false)
+      (at code 2 57 "i32/T" false)
+      (at code 2 59 "T0" false)
+      (at code 3 10 "(-> i32/T (array/T i32/T) i32/T unit/T)" false)
+      (at code 3 29 "(-> bool/T (array/T bool/T) i32/T unit/T)" false)
+      (at code 2 54 "sample.dx:2:24")
+      (at code 2 59 "sample.dx:2:21")
+      (at code 3 29 "sample.dx:2:8"))))
+
+(test "a constant store or an index used as a value keeps the concrete element type"
+  (let check (lambda [(value text/T)] bool/T
+    (let code (text/format
+      "(fn run [(n (array/T i32/T))] unit/T\n"
+      "  (let put (lambda [xs i] (array/set xs i " value "))\n"
+      "    (do (put n 0) (put n 1))))")
+      (at code 2 8 "(-> (array/T i32/T) i32/T unit/T)" false)))
+    (and (check "42") (check "i"))))
+
+(test "fill, copy and length keep fixed counts separate from array elements"
+  (let code (text/format
+    "(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T\n"
+    "  (let/* [\n"
+    "    (fill (lambda [x xs n] (array/fill xs 0 x n)))\n"
+    "    (copy (lambda [src dst] (array/copy dst 0 src 0 0)))\n"
+    "    (size (lambda [(xs (array/T _))] (array/length xs)))]\n"
+    "    (do (fill 42 n (size n)) (fill true b (size b)) (copy n n) (copy b b))))")
+    (and
+      (at code 3 6 "(-> T0 (array/T T0) i32/T unit/T)" false)
+      (at code 4 6 "(-> (array/T T0) (array/T T0) unit/T)" false)
+      (at code 5 6 "(-> (array/T T0) i32/T)" false))))
+
+(test "array literals report their inferred element at the written hole"
+  (let code (text/format
+    "(fn run [] bool/T\n"
+    "  (let wrap (lambda [x] (array/literal _ x))\n"
+    "    (do (wrap 42) (array/get (apply wrap true) 0))))")
+    (and
+      (at code 2 8 "(-> T0 (array/T T0))" false)
+      (at code 2 22 "T0" false)
+      (at code 2 40 "T0" false)
+      (at code 2 42 "T0" false)
+      (at code 3 10 "(-> i32/T (array/T i32/T))" false)
+      (at code 3 37 "(-> bool/T (array/T bool/T))" false))))
+
+(test "array repetition gives the count a fixed type before the generic seed"
+  (let code (text/format
+    "(fn run [] bool/T\n"
+    "  (let copies (lambda [n x] (array/repeat x n))\n"
+    "    (do (copies 2 42) (array/get (apply copies 1 true) 0))))")
+    (and
+      (at code 2 8 "(-> i32/T T0 (array/T T0))" false)
+      (at code 2 24 "i32/T" false)
+      (at code 2 26 "T0" false)
+      (at code 2 43 "T0" false)
+      (at code 2 45 "i32/T" false)
+      (at code 3 10 "(-> i32/T i32/T (array/T i32/T))" false)
+      (at code 3 41 "(-> i32/T bool/T (array/T bool/T))" false))))
+
+(test "a fixed array index contributes no parameter to a local reader"
+  (let code (text/format
+    "(fn run [] bool/T\n"
+    "  (let head (lambda [xs] (array/get xs 0))\n"
+    "    (do (head (array/literal _ 42)) (head (array/literal _ true)))))")
+    (and
+      (at code 2 8 "(-> (array/T T0) T0)" false)
+      (at code 2 22 "(array/T T0)" false)
+      (at code 2 37 "(array/T T0)" false)
+      (at code 3 10 "(-> (array/T i32/T) i32/T)" false))))
+
+(test "a local field reader shares the type of its receiver hole with the selected field"
+  (let code (text/format
+    "(struct (Box A) [(value A)])\n"
+    "(fn run [] bool/T\n"
+    "  (let read (lambda [(item (Box _))] (get item value))\n"
+    "    (and (= (read (new (Box i32/T) 42)) 42)\n"
+    "      (apply read (new (Box bool/T) true)))))")
+    (and
+      (at code 3 8 "(-> (Box T0) T0)" false)
+      (at code 3 14 "(-> (Box T0) T0)" false)
+      (at code 3 23 "(Box T0)" false)
+      (at code 3 33 "T0" false)
+      (at code 3 43 "(Box T0)" false)
+      (at code 3 48 "T0" false)
+      (at code 4 14 "(-> (Box i32/T) i32/T)" false)
+      (at code 5 14 "(-> (Box bool/T) bool/T)" false)
+      (at code 3 43 "sample.dx:3:23")
+      (at code 3 48 "sample.dx:1:19"))))
+
+(test "a field setter reports the receiver and value independently of argument order"
+  (let code (text/format
+    "(struct (Cell A) [(mut value A)])\n"
+    "(fn run [(n (Cell i32/T)) (b (Cell bool/T))] unit/T\n"
+    "  (let put (lambda [x (item (Cell _))] (set item value x))\n"
+    "    (do (put 42 n) (apply put true b))))")
+    (and
+      (at code 3 8 "(-> T0 (Cell T0) unit/T)" false)
+      (at code 3 21 "T0" false)
+      (at code 3 24 "(Cell T0)" false)
+      (at code 3 35 "T0" false)
+      (at code 3 45 "(Cell T0)" false)
+      (at code 3 50 "T0" false)
+      (at code 3 56 "T0" false)
+      (at code 4 10 "(-> i32/T (Cell i32/T) unit/T)" false)
+      (at code 4 27 "(-> bool/T (Cell bool/T) unit/T)" false)
+      (at code 3 56 "sample.dx:3:21"))))
+
+(test "a case reference reports its signature at the variant/fn head"
+  (let code (text/format
+    "(enum (Box A) (Put A))\n"
+    "(fn run [] (Box i32/T)\n"
+    "  (let wrap (variant/fn Box Put)\n"
+    "    (let _ (wrap true) (wrap 42))))")
+    (and
+      (at code 3 8 "(-> A (Box A))" false)
+      (at code 3 14 "(-> A (Box A))" false)
+      (at code 3 29 "(-> A (Box A))" false)
+      (at code 4 13 "(-> bool/T (Box bool/T))" false)
+      (at code 4 25 "(-> i32/T (Box i32/T))" false))))
+
+(test "a partially annotated case reference preserves its enclosing type parameter"
+  (let code (text/format
+    "(enum (Res A E) (Ok A) (Err E))\n"
+    "(fn (run E) [(error E)] (Res bool/T E)\n"
+    "  (let ok (variant/fn (Res _ E) Ok)\n"
+    "    (let _ (ok 42) (ok true))))")
+    (and
+      (at code 3 8 "(-> T0 (Res T0 E))" false)
+      (at code 3 28 "T0" false)
+      (at code 3 33 "(-> T0 (Res T0 E))" false)
+      (at code 4 13 "(-> i32/T (Res i32/T E))" false)
+      (at code 4 21 "(-> bool/T (Res bool/T E))" false))))
+
+(test "a repeated argument links two constructor slots at every occurrence"
+  (let code (text/format
+    "(enum (Box A B) (Put A B))\n"
+    "(fn run [] (Box i32/T i32/T)\n"
+    "  (let wrap (lambda [x] (variant Box Put x x))\n"
+    "    (let _ (wrap true) (wrap 42))))")
+    (and
+      (at code 3 8 "(-> A (Box A A))" false)
+      (at code 3 22 "A" false)
+      (at code 3 38 "(-> A A (Box A A))" false)
+      (at code 3 42 "A" false)
+      (at code 3 44 "A" false)
+      (at code 4 13 "(-> bool/T (Box bool/T bool/T))" false)
+      (at code 4 25 "(-> i32/T (Box i32/T i32/T))" false)
+      (at code 3 44 "sample.dx:3:22"))))
+
 (test "a composition links the intermediate type and keeps the original callback definitions"
   (let code (text/format
     "(fn positive [(n i32/T)] bool/T (> n 0))\n"
