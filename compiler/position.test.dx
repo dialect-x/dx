@@ -1122,6 +1122,22 @@
     (slots "(-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])")]
     (text/= (query 3 5) (text/format "(-> bool/T " slots " (result/T " slots ") :effects [setup (row 1)])"))))
 
+(test "split result callbacks exclude propagation that exits a nested lambda"
+  (let query (wrapper-query (text/format
+    "(import std/result)\n"
+    "(import/fn inside \"env\" \"inside\" [] i32/T)\n"
+    "(import/fn outside \"env\" \"outside\" [] i32/T)\n"
+    "(fn local [] i32/T 1)\n"
+    "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T))\n"
+    "  (let f (try/result (do\n"
+    "    (let helper (lambda [] (result/T i32/T (-> i32/T))\n"
+    "      (do (try/result (variant (result/T i32/T (-> i32/T)) Err inside)) (variant _ Ok 1)))\n"
+    "      (let _ (helper) ()))\n"
+    "    (if flag (variant _ Err (lambda [] (outside)))\n"
+    "      (variant (result/T (-> i32/T) (-> i32/T)) Ok local))))\n"
+    "    (variant _ Ok f)))"))
+    (text/= (query 5 5) "(-> bool/T (result/T (-> i32/T :effects []) (-> i32/T :effects [outside])) :effects [])")))
+
 (test "optional labels show storage while named constructor inputs take the payload"
   (let/* [
     (prefix (text/format

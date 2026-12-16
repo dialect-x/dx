@@ -1928,7 +1928,10 @@ For `result/T` with two unbounded closure types, infer a row per case when each 
 Include guarded returns in sequences and bindings when the checker can follow both the return and the continuation.
 Keep setup in the call row and charge the caller for each callback it may invoke.
 Include propagated failures and option fallbacks in the error row.
-A forwarding lambda in a propagated error can defer its effects when the operand has a data-only success type or two unbounded callback types with identifiable targets and no nested early exits.
+A forwarding lambda in a propagated error can defer its effects when the operand has a data-only success type or two unbounded callback types with identifiable targets.
+Collect nested propagation sites independently within the enclosing function.
+An inner failure skips later setup and the outer mapper.
+Check explicit returns separately and stop collecting at a lambda boundary.
 Use the same targets when resolving the unwrapped success in local bindings and inline constructors.
 Charge the success callback to construction if invoked there and include its row in each case that returns it.
 Evaluating the operand and invoking an error mapper still count toward construction.
@@ -2190,12 +2193,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow callbacks through a nested `try/result` in the setup of another propagation operand.
-The checker currently charges the outer error callback to construction even when the factory discards the unwrapped success and the caller discards the result.
-Verify that the inner failure bypasses later setup and that the error row includes both failures.
-Keep explicit returns and nested lambdas separate from propagation.
+Measure and shorten the repeated edit and verification cycle for compiler changes.
+Compare focused effect checks with a command seed and a reusable in-memory adapter on the same model.
+Keep generated programs, checker replies, Wasm execution and mutation witnesses equivalent.
+Use those measurements to choose a default for repeated edits and document the full integration gate.
 
 ### Recent progress
+
+Nested propagation can return an error callback independently of the enclosing operand’s success and failure callbacks.
+The [nested propagation checks](verify/README.md) cover all three paths in 256 programs with and without an outer error mapper.
 
 An intermediate `try/result` can now propagate one callback while its success callback is discarded, invoked or returned.
 The [effect checks](verify/README.md) compare permissions, type queries and actual calls for both outcomes of 384 programs.

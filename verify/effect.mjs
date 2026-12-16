@@ -3081,6 +3081,45 @@ function* splitCases(propagate) {
   }
 }
 
+// A failure inside the operand bypasses its remaining setup and the outer mapper.
+function* nestedPropagation() {
+  const data = '(result/T i32/T (-> i32/T))'
+  const pair = '(result/T (-> i32/T) (-> i32/T))'
+  const arrow = reads => `(-> i32/T :effects [${reads ? 'read' : ''}])`
+  for (const first of targets) for (const second of targets) for (const ok of targets) {
+    for (const option of [false, true]) for (const callback of [false, true]) for (const mapped of [false, true]) {
+      const inner = option
+        ? `(try/option (if (= n 0) (variant _ None) (variant (option/T i32/T) Some 1)) :error (lambda [] (${first})))`
+        : `(try/result (if (= n 0) (variant _ Err (lambda [] (${first}))) (variant ${data} Ok 1)))`
+      const success = `(lambda [] (${ok}))`
+      const outer = `(if (= n 1) (variant _ Err (lambda [] (${second}))) (variant ${callback ? pair : data} Ok ${callback ? success : '1'}))`
+      const mapper = mapped ? ' :map-error (lambda [_] local)' : ''
+      const failure = mapped ? 'local' : second
+      const row = `(result/T ${arrow(ok === 'read')} ${arrow(first === 'read' || failure === 'read')})`
+      for (const use of ['Ok', 'Err', 'both', 'discard']) {
+        const called = tag => tag === use || use === 'both'
+        const text = `(import std/result) (import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(n i32/T)] ${pair}
+  (let f (try/result (do ${inner} (tick) ${outer})${mapper})
+    (variant _ Ok ${callback ? 'f' : success})))
+(fn root [(n i32/T)] i32/T :effects [tick]
+  (match (make n) ((Ok f) ${called('Ok') ? '(f)' : '0'}) ((Err f) ${called('Err') ? '(f)' : '0'})))`
+        const runs = [first, failure, ok].map((target, input) => {
+          const used = called(input === 2 ? 'Ok' : 'Err')
+          const calls = Number(used && target === 'read')
+          return {input, calls, ticks: Number(input !== 0), result: used ? (calls ? 7 : 3) : 0}
+        })
+        const hit = runs.find(run => run.calls)
+        yield {text, runs, expected: !!hit, input: hit?.input, replay: text.replace(' :effects [tick]', ''),
+          queries: [['5 5', `(-> i32/T ${row} :effects [tick])`]]}
+      }
+    }
+  }
+}
+
 // Each early failure can independently produce the callback invoked by the caller.
 // An intermediate success carrying read never escapes through the final Ok.
 function* failureResults() {
@@ -3680,6 +3719,7 @@ const models = [
   [splitPropagation, 192, '(list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next)', 'next'],
   [splitResults, 320, '((Some entry) (project-slots scope expected parts (get entry slots) partial))',
     '((Some entry) (if (text/= (get expected name) "Err") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) (project-slots scope expected parts (get entry slots) partial)))'],
+  [nestedPropagation, 256, '(get (get call view) errors)) next)', '(list/take (get (get call view) errors) 1)) next)'],
   [failureResults, 24, '(set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
   [enumResults, 256, '(variant _ Direct (success-targets value))',
@@ -4008,7 +4048,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === resultSequences || source === optionalResults || source === optionFallbacks || source === raisedErrors || source === payloadResults || source === propagatedResults) {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source === splitPropagation || source === splitResults || source === resultChoices || source === enumResults || source === capturedResults || source === capturedEnums || source === enumParameters) {
+        } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === resultChoices || source === enumResults || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
           const fixed = source === rowChoices ? ' tick' : ''
@@ -4062,7 +4102,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

@@ -2280,19 +2280,20 @@
 
 ; Only the error leaves through this exit.
 ; A successful callback could be invoked immediately by the enclosing body.
+; The factory collects nested propagation sites separately and still checks for explicit returns.
 (fn/private forwarded-error [(view View) (operand body/Expr)] body/Expr
   (let/* [
     (sig (get (get view checked) signature))
     (types (get view types))]
     (match (propagation/parts (get operand type))
-      ((Some _) :when (and (split-candidate (get operand type)) (single-exit operand))
+      ((Some _) :when (and (split-candidate (get operand type)) (single-exit operand :allow-error true))
         (let target (forwarding-result (demand/result-uses operand) operand (list/empty))
           (if (direct-result (list/prepend target (list/empty))) target operand)))
       ((Some {success success})
         :when (and (propagation/error-callback (get operand type))
           (function/row-data (get sig body-context)
             (if (= (array/length types) 0) success (specialize (substitutions sig types) success)))
-          (single-exit operand))
+          (single-exit operand :allow-error true))
         (forwarding-result (demand/result-uses operand) operand (list/empty)))
       (_ operand))))
 

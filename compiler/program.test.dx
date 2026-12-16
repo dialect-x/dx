@@ -6543,6 +6543,32 @@
       (reject (text/replace code "(let _ (make flag) 0)" "(match (make flag) ((Ok _) 0) ((Err h) (h)))")
         "run -> tick -> env.tick"))))
 
+(test "split result callbacks preserve each nested failure and later setup"
+  (let/* [
+    (inner "(try/result (if (= n 0) (variant _ Err (lambda [] (first))) (variant (result/T i32/T (-> i32/T)) Ok 1)))")
+    (code (text/format
+      "(import std/result) (import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn first \"env\" \"first\" [] i32/T) (import/fn second \"env\" \"second\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(n i32/T)] (result/T (-> i32/T) (-> i32/T)) "
+      "  (let f (try/result (do " inner " (setup) (if (= n 1) "
+      "    (variant _ Err (lambda [] (second))) "
+      "    (variant (result/T (-> i32/T) (-> i32/T)) Ok (lambda [] (read)))))) (variant _ Ok f))) "
+      "(fn run [(n i32/T)] i32/T :effects [setup] (let _ (make n) 0))"))
+    (call (text/replace code "(let _ (make n) 0)" "(match (make n) ((Ok _) 0) ((Err h) (h)))"))
+    (early (text/replace code inner "(if (= n 0) (return (variant _ Err (lambda [] (first)))) ())"))
+    (reject (lambda [(source text/T) (bound text/T) (path text/T)] bool/T
+      (match (check (text/replace source "[setup]" bound) "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check (text/replace call "[setup]" "[setup first second]") ""))
+      (reject code "[]" "run -> make -> setup -> env.setup")
+      (reject call "[setup second]" "run -> first -> env.first")
+      (reject call "[setup first]" "run -> second -> env.second")
+      (reject early "[setup read second]" "run -> make -> first -> env.first"))))
+
 (test "split result callbacks keep a nonforwarding sibling conservative"
   (let code (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

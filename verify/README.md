@@ -314,6 +314,11 @@ Execute both paths and count both calls when the factory and its caller invoke t
 Compare effect reports and inferred rows for local bindings and inline constructors.
 Dropping the intermediate success target must permit a forbidden call.
 
+Run `node verify/effect.mjs --model nestedPropagation --mutate` for 256 programs that propagate a callback during another operand’s setup.
+Execute the inner failure, outer failure and success paths.
+Check that only the latter two perform the later setup and only the outer failure uses its mapper.
+Keeping just one error exit must allow a forbidden call.
+
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
 Execute all three paths while invoking only the success callback, only the error callback or neither.
 The first operand also carries a host callback in its intermediate success case that must never reach the caller.

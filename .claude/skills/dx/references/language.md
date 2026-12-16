@@ -518,7 +518,11 @@ An intermediate success contributes to the final `Ok` row only if the factory re
 For example, `(do (try/result (variant (result/T i32/T (-> i32/T)) Err (lambda [] (tick)))) (variant _ Ok read))` passes the call to `tick` to the caller that invokes the error callback.
 If a mapper calls that callback before returning it, the factory itself also needs permission for `tick`.
 The checker can defer a forwarding lambda in a `try/result` error when the operand has a [data-only success type](#values-in-callback-rows) or two unbounded callback types with identifiable targets.
-Nested early exits and unresolved targets can retain a conservative construction check.
+A nested `try/result` or `try/option` in the operand can propagate its own error callback.
+If it fails, it skips the remaining operand setup and bypasses the outer `:map-error` function.
+The error row includes each callback that can reach the caller, including the outer mapper’s replacement.
+A failure inside a nested lambda returns from that lambda.
+Explicit returns inside the operand and unresolved targets can retain a conservative construction check.
 
 For example, suppose `choice` succeeds with `read` or fails with `tick`.
 In `(let f (try/result choice) (do (f) (variant _ Ok f)))`, success calls `read` immediately and returns it for another call.
