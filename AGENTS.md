@@ -137,6 +137,10 @@ After a test migration, check the discovered names as well as the pass count.
 
 When adding a construct, give it a focused test in the implementation language and exercise its ordinary entry point.
 
+Before pushing, fetch the destination branch and review any incoming changes.
+Integrate concurrent work and repeat the affected checks before a normal fast-forward push.
+If the remote advances again, repeat the check.
+
 ## Periodic retrospective
 
 Run a brief retrospective automatically at each milestone, before handing off substantive work and after two unsuccessful attempts at the same problem.

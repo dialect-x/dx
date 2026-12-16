@@ -2523,14 +2523,14 @@
             (binary/value out (try/result (layout state (get expr type))))
             (try/result (expression inner value tail))
             (variant _ Ok (vector/push out 11)))))
-      ((Leave label value)
+      ((Leave label operand)
         ; The destination determines tail position even when the leave interrupts an operand.
         ; A protected call must retain its exception handler until it returns.
         (let/* [
           (depth (label-depth (get state labels) label 0))
           (target (label-at (get state labels) depth))
           (forward (and (get target tail) (! (get state protected))))]
-          (do (try/result (emit-results state value (get target results) :tail forward))
+          (do (try/result (emit-results state (body/leave-value operand) (get target results) :tail forward))
             (vector/push out 12)
             (variant _ Ok (binary/unsigned out depth)))))
       ((Return arg)

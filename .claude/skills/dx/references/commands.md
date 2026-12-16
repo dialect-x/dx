@@ -934,6 +934,10 @@ Try these positions with `./dx definition tools/find-files.dx LINE COLUMN`.
 | 12 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L99) |
 | 13 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L95) |
 
+Use `dx definition` on the label in `(leave :done value)` to find the nearest enclosing `block` named `:done`.
+A loop with the same label does not hide the block.
+Use `dx type` at either label to inspect the block result.
+
 Type annotations lead to the written struct, enum, type alias or generic parameter.
 Each name in a nested type has its own target.
 A type parameter shadows a same-named declaration.

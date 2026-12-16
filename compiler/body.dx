@@ -85,7 +85,7 @@
   (Default) (Absent) (Present Expr)
   (Suspend Tag (array/T Expr)) (ResumeThrow (option/T Tag) (array/T Expr)) (Resume Expr (array/T Clause)) (Switch Tag i32/T (array/T Expr))
   (Try Expr (array/T (Handler Expr))) (Throw Tag (array/T Expr)) (Rethrow Expr)
-  (Block reader/Form Expr) (Leave reader/Form Expr)
+  (Block reader/Form Expr) (Leave reader/Form ExitValue)
   (Trap) (Return Expr) (While Expr Expr) (Break reader/Form) (Continue reader/Form)
   (TryResult signature/Type Expr (option/T Expr))
   (TryOption signature/Type Expr (option/T Expr))
@@ -121,7 +121,16 @@
 (struct/private Output [(plan signature/Constructor) (written reader/Form)])
 (struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (hint (option/T signature/Type))
   (returns (vector/T Branch)) (errors (vector/T Branch)) (mut option bool/T)])
-(struct/private Label [(name text/T) (token reader/Form) (mut result (option/T signature/Type)) (mut used bool/T)])
+; Holds a leave operand while the target block infers its result.
+(struct/opaque ExitValue [(mut value (option/T Expr))])
+
+; Reads a checked leave operand after its enclosing block has resolved all exits.
+(fn leave-value [(operand ExitValue)] Expr
+  (match (get operand value) ((Some value) value) (_ (trap))))
+
+(struct/private PendingLeave [(part Branch) (operand ExitValue)])
+(struct/private Label [(name text/T) (token reader/Form) (body reader/Form) (mut result (option/T signature/Type))
+  (mut used bool/T) (pending (vector/T PendingLeave)) (uses (vector/T reader/Form))])
 (enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
 (struct/private Helper [(sig function/T) (plan signature/Constructor)])
 (struct/private Request [(mut next (option/T Helper))])
@@ -4575,16 +4584,56 @@
           ((None) "catch/all handler") (_ "catch handler")))))))]
     (variant _ Ok (new Expr form type (variant Op Try value handlers)))))
 
+; Only unresolved operands need a second check.
+; Replaying whole blocks here multiplies the work for unrelated nested blocks.
+(fn/private block-hint [(target Label) (form reader/Form) (tail Branch)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (pending (get target pending))
+    (_ (if (= (vector/length pending) 0) (return (variant _ Ok ())) ()))
+    (type (match (get target result)
+      ((Some type) type)
+      ((None)
+        (let/* [
+          (size (vector/length pending))
+          (parts (array/init (+ size 1) (lambda [i]
+            (match (vector/maybe-get pending i) ((Some entry) (get entry part)) (_ tail)))))
+          (hint (try/result (sibling-hint parts :site (variant _ Some form))))]
+          (match hint
+            ((Some type) type)
+            ((None) (match (array/get parts 0) ((Pending _ _ problem) (raise problem)) (_ (trap)))))))))
+    (_ (set target result (variant _ Some type)))]
+    (variant _ Ok ())))
+
+(fn/private finish-leaves [(scope Scope) (target Label) (form reader/Form) (tail Branch)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (pending (get target pending))
+    (_ (try/result (block-hint target form tail)))
+    (type (match (get target result) ((Some type) type) (_ (return (variant _ Ok ())))))]
+    (iter/try-for-each (iter/of-vector pending) (lambda [(entry PendingLeave)] (result/T unit/T signature/Error)
+      (let value (try/result (resolve-branch (get entry part) (get target result)))
+        (do (try/result (require-type scope type value (text/format "leave :" (get target name))))
+          (set (get entry operand) value (variant _ Some value))
+          (variant _ Ok ())))))))
+
 ; A nested block may shadow a name while a leave still refers to an outer token.
 (fn/private named-block [(scope Scope) (form reader/Form) (label reader/Form) (name text/T)
   (body reader/Form) (hint (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let/* [
-    (target (new Label name label hint false))
+    (target (new Label name label body hint false (vector/create) (vector/create)))
     (inner (with scope {labels (list/prepend (variant _ ValueBlock target) (get scope labels))}))
-    (value (try/result (tail-value inner form body hint guide)))
-    (type (option/value-or (get target result) (get value type)))]
+    (tail (try/result (branch inner body hint guide)))
+    (_ (try/result (finish-leaves scope target form tail)))
+    (value (try/result (resolve-branch tail (get target result))
+      :map-error (lambda [problem] (tail-error form body problem))))
+    (type (option/value-or (get target result) (get value type)))
+    (ctx (get scope context))]
     (do (try/result (require-type scope type value (text/format "block :" name)))
+      (symbol/refer (get scope index) (get scope source) label (get scope source) label)
+      (signature/report ctx label type)
+      (iter/for-each (iter/of-vector (get target uses)) (lambda [use] (signature/report ctx use type)))
       (variant _ Ok (if (get target used)
         (new Expr form type (variant Op Block label value)) (ascribed value type))))))
 
@@ -4597,14 +4646,21 @@
         (_ (variant _ None)))))
       ((Some target) target)
       (_ (raise (error scope label (text/format "unknown block label :" name))))))
+    (_ (symbol/refer (get scope index) (get scope source) label (get scope source) (get target token)))
+    (_ (if (symbol/wants-type (get scope index)) (vector/push (get target uses) label) ()))
     (hint (get target result))
-    (value (try/result (infer scope arg hint)))]
-    (if (signature/exits (get value type)) (variant _ Ok value)
-      (do (match hint
-        ((Some type) (try/result (require-type scope type value (text/format "leave :" name))))
-        (_ (set target result (variant _ Some (get value type)))))
-        (set target used true)
-        (variant _ Ok (new Expr form (exit-type scope form) (variant Op Leave (get target token) value)))))))
+    (operand (match (try/result (branch scope arg hint (variant _ None)))
+      ((Ready value)
+        (do (if (signature/exits (get value type)) (return (variant _ Ok value)) ())
+          (match hint
+            ((Some type) (try/result (require-type scope type value (text/format "leave :" name))))
+            (_ (set target result (variant _ Some (get value type)))))
+          (new ExitValue (variant _ Some value))))
+      ((:as (Pending _ _ _) part)
+        (let operand (new ExitValue (variant _ None))
+          (do (vector/push (get target pending) (new PendingLeave part operand)) operand)))))]
+    (do (set target used true)
+      (variant _ Ok (new Expr form (exit-type scope form) (variant Op Leave (get target token) operand))))))
 
 (fn/private hint-number [(scope Scope) (hint reader/Form) (limit i32/T) (message text/T)] (result/T i32/T signature/Error)
   (match (get hint value)
@@ -5517,12 +5573,26 @@
       (finish-values stack (invoke scope form items name expected guide)))
     (_ (trap))))
 
+; Only the last child of these wrappers passes its result to the enclosing block.
+(fn/private block-tail [(body reader/Form) (site reader/Form)] bool/T
+  (if (ref/same body site) true
+    (match (get body value)
+      ((Group 40 (:as (:array {value (Symbol (:or "do" "let" "let/*"))} _ :rest) items))
+        (block-tail (array/get items (- (array/length items) 1)) site))
+      (_ false))))
+
 (fn/private descend-tail [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (stack (list/T PendingValue))
   (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
   (if (nested-value form) (descend-value scope form expected guide stack recipient)
     (match (branch scope form expected guide :recipient recipient)
-      ((:or (Err problem) (Ok (Pending _ _ problem))) (finish-values stack (variant _ Err problem)))
+      ((Err problem) (finish-values stack (variant _ Err problem)))
+      ((Ok (:as (Pending _ _ problem) part))
+        (match (get scope labels)
+          ((Link (ValueBlock target) _) :when (block-tail (get target body) form)
+            (do (try/result (block-hint target form part))
+              (finish-values stack (resolve-branch part (get target result) :recipient recipient))))
+          (_ (finish-values stack (variant _ Err problem)))))
       ((Ok (Ready value)) (finish-values stack (variant _ Ok value))))))
 
 ; An unreachable suffix can borrow a hint for holes without constraining a reachable sibling.

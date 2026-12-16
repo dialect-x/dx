@@ -1,0 +1,45 @@
+(import std/option)
+(import std/result)
+
+(fn/private choose [(flag bool/T)] i32/T
+  (let item (block :done
+    (if flag (leave :done (variant option/T None)) (variant option/T Some 42)))
+    (match item ((None) 0) ((Some n) n))))
+
+(fn/private reverse [(flag bool/T)] i32/T
+  (let item (block :done
+    (if flag (leave :done (variant option/T Some 42)) (variant option/T None)))
+    (match item ((None) 0) ((Some n) n))))
+
+(test "a leave and fallthrough share their result in either order"
+  (and (= (choose true) 0) (= (choose false) 42)
+    (= (reverse true) 42) (= (reverse false) 0)))
+
+(fn/private split [(flag bool/T)] i32/T
+  (let item (block :done
+    (if flag
+      (let n 42 (leave :done (variant result/T Ok n)))
+      (leave :done (variant result/T Err false))))
+    (match item ((Ok n) n) ((Err b) (if b 1 0)))))
+
+(test "two leaves supply complementary arguments and retain their local bindings"
+  (and (= (split true) 42) (= (split false) 0)))
+
+(test "a loop with the same name does not hide an enclosing value block"
+  (= (block :done (do (while :done true (leave :done 42)) 0)) 42))
+
+(fn/private skip [] i32/T
+  (block :done (leave :done (return 42))))
+
+(test "an operand that returns bypasses the leave"
+  (= (skip) 42))
+
+(struct/private Trace [(mut digits i32/T)])
+
+(fn/private mark [(trace Trace) (digit i32/T)] i32/T
+  (do (set trace digits (+ (* 10 (get trace digits)) digit)) digit))
+
+(test "select evaluates both candidates before its condition"
+  (let trace (new Trace 0)
+    (and (= (select (mark trace 1) (mark trace 2) (= (mark trace 3) 3)) 1)
+      (= (get trace digits) 123))))

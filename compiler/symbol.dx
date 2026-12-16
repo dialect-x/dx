@@ -93,10 +93,13 @@
       ((:array first :rest) (! (get first definition)))
       (_ false)))))
 
-; Finds all requested positions within the same written symbol, including duplicates.
+(fn/private query-token [(use reader/Form)] bool/T
+  (match (get use value) ((:or (Symbol _) (Keyword _)) true) (_ false)))
+
+; Finds all requested positions within the same written name or label, including duplicates.
 (fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (option/T (array/T Cursor))
   (match (get index recording)
-    ((Some log) :when (and (ref/same (get log file) file) (match (get use value) ((Symbol _) true) (_ false)))
+    ((Some log) :when (and (ref/same (get log file) file) (query-token use))
       (let cursor (new Cursor file (get use start) definition "" -1 (variant _ None))
         (do
           (vector/push (get log events) (variant _ Answer use cursor))
@@ -107,7 +110,7 @@
   (option/T (array/T Cursor))
   (match cursors
     ((:array first :rest) :when (and (equal/same (get first definition) definition) (ref/same (get first source) file)
-      (match (get use value) ((Symbol _) true) (_ false)))
+      (query-token use))
       (if (= (array/length cursors) 1)
         (if (and (<= (get use start) (get first at)) (< (get first at) (get use end)))
           (variant _ Some cursors) (variant _ None))
@@ -132,7 +135,7 @@
   (local bool/T :default false)] unit/T
   (match (get index recording)
     ((Some log)
-      (if (and (ref/same (get log file) file) (match (get use value) ((Symbol _) true) (_ false)))
+      (if (and (ref/same (get log file) file) (query-token use))
         (vector/push (get log events) (variant _ Destination use source (get target start) local)) ()))
     (_ (match (cursors-at index file use true)
       ((Some cursors) (destination cursors source (get target start) local))

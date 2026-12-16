@@ -347,7 +347,8 @@
               (visit q (get arm body))))))))
       ((:or (TryOption _ value handler) (TryResult _ value handler))
         (do (visit q value) (match handler ((Some other) (visit q other)) (_ ()))))
-      ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value) (Block _ value) (Leave _ value)
+      ((Leave _ operand) (visit q (body/leave-value operand)))
+      ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value) (Block _ value)
         (Return value) (GlobalSet _ value)) (visit q value))
       ((Method item name _ _ inputs args)
         (do

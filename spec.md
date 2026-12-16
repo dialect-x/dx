@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+[Named blocks](.claude/skills/dx/references/language.md) infer their result from matching leaves and fallthrough, including complementary enum payloads.
+Definition and type queries on a `leave` label report its enclosing block and result type.
+
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 [Array allocations](.claude/skills/dx/references/standard-library.md#arrays) can infer a written `_` from an expected element type in `new-default`, `from-data` and `from-elements`.
 The checker reports the type at the hole and checks that it supports the requested operation.
@@ -2136,18 +2139,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with loop labels, named blocks and conditional results.
-Check shadowing in nested loops and blocks and reject jumps across lambda boundaries.
-Make definition queries follow a `leave` to its nearest matching block label and show the block result type.
-Combine evidence from all value-producing leaves and fallthrough while ignoring operands that never return.
-For example, in an unannotated local block, a `Some 42` exit should specialize a bare `None` exit in either order.
-Verify eager evaluation and Wasm result types for `select` before checking sibling inference across conditional branches.
+Continue with sibling inference for `select`, nested conditionals and guarded matches.
+Check complementary enum payloads in both orders, then cover generic factories and phantom record arguments.
+Verify that ambiguous calls still name the missing type argument at its source.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [block tests](tests/standalone/block.test.dx) exercise local bindings in deferred exits, same-named loops and eager evaluation of `select`.
+The [session checks](tests/check-session.mjs) nest blocks with ambiguous exits in both orders to catch repeated checking of unrelated prefixes.
 
 The [allocation tests](tests/standalone/allocation.test.dx) check single evaluation of lengths, byte offsets and copies from typed function segments into nullable slots.
 The [array emission checks](tests/signatures.mjs) compare inferred and explicit type arguments for default allocation, initialization, mapping, search and folding.

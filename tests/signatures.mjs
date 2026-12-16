@@ -3004,6 +3004,13 @@ function checkNullableValues() {
 }
 
 function checkNamedBlocks() {
+  for (const [type, instruction] of [
+    ['i64/T', /\bselect \(result i64\)/],
+    ['(Nullable eq/T)', /\bselect \(result eqref\)/],
+  ]) {
+    const input = query(`(fn f [(x ${type}) (y ${type}) (b bool/T)] ${type} (select x y b))`, 0, {kind: 'emit'})
+    assert.match(execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'}), instruction)
+  }
   for (const [expr, results] of [
     ['(block :out (+ 1 (block :inner (if flag (leave :out 42) 5))))', [6, 42]],
     ['(block :out i32/T (+ 1 (block :out (if flag (leave :out 7) 4))))', [5, 8]],

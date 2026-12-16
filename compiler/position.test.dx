@@ -1489,3 +1489,18 @@
       (at code 3 50 "bool/T" false)
       (at code 4 67 "i32/T" false)
       (at code 5 52 "funcref" false))))
+
+(test "leave follows the nearest block and reports its result even across a same-named loop"
+  (let code (text/format
+    "(fn f [] i32/T\n"
+    "  (block :out\n"
+    "    (do\n"
+    "      (block :out bool/T (leave :out true))\n"
+    "      (while :out true (leave :out 42))\n"
+    "      0)))")
+    (and
+      (at code 2 10 "sample.dx:2:10")
+      (at code 4 34 "sample.dx:4:14")
+      (at code 4 34 "bool/T" false)
+      (at code 5 32 "sample.dx:2:10")
+      (at code 5 32 "i32/T" false))))

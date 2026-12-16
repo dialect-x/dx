@@ -1952,6 +1952,9 @@ If both candidates are `(variant option/T None)`, supply an expected option type
 
 Use `(block :done Type body)` to name an expression that can finish early with `(leave :done value)`.
 Omit `Type` when exit values and fallthrough determine the result.
+A `leave` with `(variant option/T None)` can use the item type from `(variant option/T Some 42)` in another exit or in the final expression.
+Two exits can also supply complementary arguments, as with `(variant result/T Ok 42)` and `(variant result/T Err false)`.
+An operand that returns from the function before reaching its `leave` contributes no block result.
 Use the annotation to give ambiguous constructors a concrete type.
 When the block returns the function result directly, both fallthrough and a matching `leave` can forward a tail call.
 This includes compatible native results from `export/values`.

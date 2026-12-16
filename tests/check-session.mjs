@@ -255,6 +255,17 @@ async function checkBranchPairs() {
 }
 
 async function checkExits() {
+  if (standalone) {
+    // Rechecking the entire prefix at each level makes either order exponential.
+    for (const [exit, tail] of [['None', 'Some 42'], ['Some 42', 'None']]) {
+      let prefix = '0'
+      for (let i = 0; i < 24; i++) {
+        prefix = `(let row (block :out (do ${prefix} (if b (leave :out (variant Opt ${exit})) (variant Opt ${tail})))) 1)`
+      }
+      writeFileSync(file, `(enum (Opt A) (None) (Some A)) (fn run [(b bool/T)] i32/T ${prefix})`)
+      assert.deepEqual(await request(), {ok: true})
+    }
+  }
   if (secondary) await checkBranchPairs()
   {
     const raised = ['(import std/result :as r)', '(import std/option :as o)',

@@ -1938,3 +1938,10 @@
       61 "argument 2 of 'byte-array/init-data' expects byte-array/T, got i32/T")
     (rejects "(passive-data s []) (fn f [] unit/T (array/init-data s (immutable-array/new-default i32/T 2) 0 0 1))"
       56 "cannot modify an immutable array")))
+
+(test "ambiguous and conflicting leaves report the operand that needs attention"
+  (and
+    (rejects "(enum (Opt A) (None) (Some A)) (fn f [] unit/T (let x (block :b (leave :b (variant Opt None))) ()))"
+      84 "cannot infer type argument 'A' for 'Opt'")
+    (rejects "(fn f [] unit/T (let x (block :b (if true (leave :b 1) (leave :b false))) ()))"
+      66 "leave :b expects i32/T, got bool/T")))
