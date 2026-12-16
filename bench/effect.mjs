@@ -11,7 +11,7 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-effects-'))
 const entry = join(work, 'cycle.dx')
 const size = 500
-const modes = ['none', 'one', 'all', 'choices', 'fields', 'nested']
+const modes = ['none', 'one', 'all', 'choices', 'ignored', 'fields', 'nested']
 
 // Each alias doubles the number of paths while the set of targets stays fixed.
 function choices(value, host) {
@@ -55,8 +55,22 @@ function fields(value, host, nested) {
   return lines.join('\n')
 }
 
+// All calls share the same proof about the final helper's callback slot.
+function ignored(value, host) {
+  const steps = Array.from({length: size}, (_, i) => `    (g${i + 1} (if flag g${i} g${i}))`)
+  const calls = Array(size).fill(`      (g${size} (lambda [] (read)))`)
+  return `(import/fn read "host" "read" [] i32/T)
+(fn root [(flag bool/T)] i32/T :effects []
+  (let/* [
+    (g0 (lambda [(f (-> i32/T))] ${host ? '(f)' : value}))
+${steps.join('\n')}]
+    (do
+${calls.join('\n')})))`
+}
+
 // Change a literal on every request to force a fresh check of the same graph.
 function program(mode, value, host) {
+  if (mode === 'ignored') return ignored(value, host)
   if (mode === 'choices') return choices(value, host)
   if (mode === 'fields' || mode === 'nested') return fields(value, host, mode === 'nested')
   const lines = ['(import/fn read "host" "read" [] i32/T)']
@@ -83,7 +97,8 @@ async function check(mode, value, host = false) {
   const reply = JSON.parse(line)
   if (host && mode !== 'none') {
     assert.equal(reply.ok, false)
-    assert.match(reply.diagnostic, ['choices', 'fields', 'nested'].includes(mode)
+    if (mode === 'ignored') assert.match(reply.diagnostic, /cannot verify :effects \[\]: root -> read -> host\.read$/)
+    else assert.match(reply.diagnostic, ['choices', 'fields', 'nested'].includes(mode)
       ? /cannot verify :effects \[\]: root -> invoke -> read -> host\.read$/
       : /cannot verify :effects \[\]: f0 -> f1 .* -> read -> host\.read$/)
   } else {

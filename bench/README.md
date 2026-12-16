@@ -49,6 +49,10 @@ Set `DX_COMPILER` to compare compiler builds.
 The benchmark checks one cycle of 500 functions with zero, one or all functions annotated.
 The `choices` case passes a conditional callback through 500 immutable bindings.
 Each step chooses between two references to the previous binding, so the checker should keep just two distinct targets.
+The `ignored` case calls one local helper 500 times through a chain of 500 aliases.
+Each call passes a fresh lambda that would read from the host.
+The checker must reject a helper that invokes it and accept the edited helper that ignores it.
+Reusing the proof for the same binding and parameter slot avoids walking the chain again at each call.
 The `fields` case swaps two callbacks through 500 record constructions using reversed named fields.
 The `nested` case repeats the same swaps with each callback inside its own immutable record.
 Compare these medians to see how much the extra field traversal costs.

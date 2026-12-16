@@ -110,7 +110,12 @@ Run the `localRows` model to compare inline and extracted helpers.
 Treating a deferred lambda as an already checked empty target loses its invocation effects.
 Bind parameters in a fresh scope and key closure visits by expression, captured environment and actual callbacks.
 
-Use `demand/forward-use` to mark only the lambda leaves that can produce a checked forwarding argument.
+When proving a local callback input unused, follow every target and check the exact parameter token in the complete body.
+Keep proofs within one body and key them by target identity and parameter slot.
+Run `node verify/effect.mjs --model ignoredInputs --mutate` to check swapped slots, setup effects and an executable counterexample.
+Use the `ignored` case in `node bench/effect.mjs` to catch repeated walks of a shared alias chain across calls.
+
+Use `demand/forward-use` to mark lambda leaves in checked arguments, direct helper targets and proven unused inputs.
 Keep the ordinary walk for the expressions that choose or construct a forwarder.
 Bind each marked expression before `effect/targets` joins its possible callees.
 Match by checked expression identity within the defining scope.

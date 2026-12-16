@@ -3707,6 +3707,31 @@
       (reject "(let g (select h (do (read) h) flag) (g local))" "root -> read -> env.read")
       (reject "(let g (if flag h h) (do h (g local)))" "root -> indirect call"))))
 
+(test "host effects skip a callback body only when every local helper ignores that slot"
+  (let/* [
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(p bool/T)] i32/T :effects [] (let h (lambda [(f (-> i32/T))] 1) BODY))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (accept (lambda [(body text/T)] (result/is-ok (run body))))
+    (reject (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (accept "(h CB)")
+      (accept "(let g (if p h h) (+ (g CB) (g CB)))")
+      (reject "(do (h CB) (let h (lambda [(f (-> i32/T))] (f)) (h CB)))")
+      (accept "(let cb CB (let g (if p h (lambda [(f (-> i32/T))] (let f 0 f))) (g cb)))")
+      (accept "(let g (match p (true h) (false h)) (let alias (select g h p) (alias (if p CB CB))))")
+      (accept "(let g (lambda [(x (-> i32/T)) (y (-> i32/T))] (y)) (g CB (lambda [] 3)))")
+      (reject "(let g (lambda [(x (-> i32/T)) (y (-> i32/T))] (y)) (g (lambda [] 3) CB))")
+      (reject "(let g (if p h (lambda [(f (-> i32/T))] (f))) (g CB))")
+      (reject "(let g (lambda [(f (-> i32/T))] (let x (lambda [] (f)) (x))) (g CB))")
+      (reject "(let g (lambda [(f (-> i32/T))] (do f 0)) (g CB))")
+      (reject "(h (do (read) CB))")
+      (reject "(let cb CB (do (h cb) (cb)))")
+      (reject "(let cb CB (do (h cb) cb 1))"))))
+
 (test "host effects keep separate callback positions across an imported receiver"
   (let/* [
     (dep (text/format

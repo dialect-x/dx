@@ -1875,11 +1875,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Distinguish creating a callback from invoking it when a directly called local helper ignores the parameter.
-Passing `(lambda [] (read))` should require the same permissions as passing `read` when every possible helper ignores its argument.
-Still charge the caller for argument setup, any helper that invokes the callback and unresolved escapes.
+Extend the unused callback proof to named dX helpers with checked bodies.
+Make a direct call and a local choice between a named helper and a lambda agree when both ignore the same parameter.
+Keep contracts independent of usage and retain conservative checks for missing bodies, unrelated escapes and unknown targets.
 
 ### Recent progress
+
+A directly called local helper can ignore a callback without charging the caller for the callback body.
+The [ignoredInputs model](verify/README.md#host-access-through-callbacks) compares two callback slots, argument setup and both outcomes of a helper choice.
 
 Direct calls through local helper choices now use the actual callback at each invocation.
 The [directChoices model](verify/README.md#host-access-through-callbacks) checks both branches and both call orders when the same helper also reaches a checked receiver.
@@ -2896,6 +2899,10 @@ For a checked argument or a direct call target, follow each possible helper thro
 Check each argument against the parameter contract and inspect each direct target with the supplied callbacks.
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
+For a local helper with scalar inputs and callbacks returning scalars, a slot is unused only if every possible lambda leaves the corresponding parameter unread.
+Count references inside nested closures and distinguish shadowed names by binder identity.
+An unused slot does not invoke the body of an inline or locally bound callback.
+Keep setup effects and inspect any other uses independently.
 Escaping uses retain the conservative walk.
 Effects of evaluating the initializer still count in the enclosing function.
 The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
