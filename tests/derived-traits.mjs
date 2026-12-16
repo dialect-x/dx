@@ -200,7 +200,8 @@ ${equality ? '' : '(fn safe [(a Box)] bool/T :effects [] (equal/same a a))'}`
   reject('duplicate-values', [values, '(enum State (Off) :derive [e/Values e/Values])'],
     ['2:37: duplicate derived trait e/Values'])
   reject('custom-values', [values, state, '(fn custom [] (array/T State) (array/literal State))',
-    '(impl e/Values State (values custom))'], ['4:16: overlapping implementations of e/Values'])
+    '(impl e/Values State (values custom))'], ['4:16: overlapping implementations of e/Values for State',
+      '  conflicts with derived implementation for State at custom-values.dx:2:28'])
   reject('missing-values', [values, '(enum State (Off))', '(fn states [] (array/T State) (e/values))'],
     ["3:32: 'e/values' requires State to implement e/Values"])
   reject('payload-values', [values, '(enum Mode (A) (B) (C) (D) (E) (F) (G) (H)', '  (Last i32/T) :derive [e/Values])'],

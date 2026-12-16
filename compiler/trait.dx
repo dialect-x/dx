@@ -114,17 +114,33 @@
             (_ false))))
       (_ false)))))
 
+(struct/private Receiver [(type signature/Type) (file source/Source) (token reader/Form) (owner text/T)])
+
+(fn/private receiver-site [(impl symbol/Implementation) (type signature/Type)] Receiver
+  (new Receiver type (get impl source) (get impl receiver) (get impl owner)))
+
+(fn/private conflict [(index symbol/T) (trait symbol/Definition) (current Receiver)
+  (other Receiver) (derived bool/T :default false)] signature/Error
+  (let owner (get current owner)
+    (signature/problem (get current file) (get current token)
+      (text/format "overlapping implementations of " (symbol/spelling index owner trait)
+        " for " (signature/render-in index owner (get current type))
+        "\n  conflicts with " (if derived "derived " "") "implementation for "
+        (signature/render-in index owner (get other type)) " at "
+        (source/location (get other file) (get (get other token) start))))))
+
 ; Validates derived implementations against the declarations visible to their fields.
 (fn check-derivations [(index symbol/T) (item symbol/Definition) (type signature/Type)] (result/T unit/T signature/Error)
-  (let traits (try/result (derive/validate index item (lambda [required field check]
+  (let requests (try/result (derive/validate index item (lambda [required field check]
     (satisfies index (array/literal signature/Bound) required field check))))
-    (array/try-for-each traits (lambda [(trait symbol/Definition)] (result/T unit/T signature/Error)
-      (let explicit (symbol/implementations index trait (lambda [impl] (variant (option/T symbol/Implementation) Some impl)))
+    (array/try-for-each requests (lambda [(request derive/Request)] (result/T unit/T signature/Error)
+      (let explicit (symbol/implementations index (get request trait) (lambda [impl] (variant (option/T symbol/Implementation) Some impl)))
         (array/try-for-each explicit (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
-          (if (overlap/matches type (try/result (receiver-pattern index impl)))
-            (raise (signature/problem (get impl source) (get impl receiver)
-              (text/format "overlapping implementations of " (symbol/spelling index (get impl owner) trait))))
-            (variant _ Ok ())))))))))
+          (let receiver (try/result (receiver-pattern index impl))
+            (if (overlap/matches type receiver)
+              (raise (conflict index (get request trait) (receiver-site impl receiver)
+                (new Receiver type (get item source) (get request token) (get item owner)) :derived true))
+              (variant _ Ok ()))))))))))
 
 (fn/private method-header [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
   (match (member (get trait form) name)
@@ -324,15 +340,20 @@
   (if (vector/any checked (lambda [item] (ref/same item trait))) (variant _ Ok ())
     (let/* [
       (items (symbol/implementations index trait (lambda [impl] (variant (option/T symbol/Implementation) Some impl))))
-      (prior ((vector/create signature/Type)))]
+      (prior ((vector/create Receiver)))]
       (do
         (vector/push checked trait)
         (array/try-for-each items (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
-          (let type (try/result (receiver-pattern index impl))
-            (if (vector/any prior (lambda [other] (overlap/matches other type)))
-              (raise (signature/problem (get impl source) (get impl receiver)
-                (text/format "overlapping implementations of " (symbol/spelling index (get impl owner) trait))))
-              (variant _ Ok (vector/push prior type))))))))))
+          (let/* [
+            (type (try/result (receiver-pattern index impl)))
+            (site (receiver-site impl type))]
+            (match (vector/find prior (lambda [other] (overlap/matches (get other type) type)))
+              ; Prefer the entry declaration even when the dependency was indexed later.
+              ((Some other) :when (and (text/= (get other owner) (symbol/entry index))
+                (! (text/= (get site owner) (symbol/entry index))))
+                (raise (conflict index trait other site)))
+              ((Some other) (raise (conflict index trait site other)))
+              ((None) (variant _ Ok (vector/push prior site)))))))))))
 
 (fn/private count-message [(kind text/T) (expected i32/T) (actual i32/T)] text/T
   (text/format "expected " expected " " kind (if (= expected 1) "" "s") ", got " actual))

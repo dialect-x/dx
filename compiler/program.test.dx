@@ -91,7 +91,7 @@
       (verify "(fn ok [] unit/T (d/accept (lambda [b] b) (array/literal _ true)))" "")
       (verify (text/format "(fn bad [] unit/T (d/accept (lambda [_] true) 42)) "
         "(impl d/Source i32/T (type Item i32/T)) (impl d/Source i32/T (type Item bool/T))")
-        "107: overlapping implementations of d/Source"))))
+        "107: overlapping implementations of d/Source for i32/T\n  conflicts with implementation for i32/T at app.dx:2:67"))))
 
 (test "unused method projections require a bound on the projected parameter"
   (and
@@ -6820,3 +6820,17 @@
           (match (run (text/replace calls "local flag local" "local flag read"))
             ((Err {message message}) (text/contains message "root -> api/make -> read -> env.read"))
             (_ false)))))))
+
+(test "a conflicting local implementation names the imported receiver and its source"
+  (let/* [
+    (dependency (text/format
+      "(trait Read (type Item))\n"
+      "(struct (Box T) [(v T)])\n"
+      "(impl Read Box :params [T] (type Item T))"))
+    (input "(import dep :as b)\n(impl b/Read (b/Box i32/T) (type Item i32/T))")]
+    (match (check input dependency)
+      ((Ok _) false)
+      ((Err problem)
+        (text/= (signature/format-error problem) (text/format
+          "app.dx:2:14: overlapping implementations of b/Read for (b/Box i32/T)\n"
+          "  conflicts with implementation for (b/Box T) at dep.dx:3:12"))))))

@@ -42,3 +42,38 @@
     (i64/= (memory/grow wide (i64/literal "1")) (i64/literal "1"))
     (i64/= (memory/grow wide (i64/literal "1")) (i64/literal "-1"))
     (i64/= (memory/size wide) (i64/literal "2"))))
+
+(test "packed i64 stores truncate without touching adjacent bytes"
+  (do
+    (memory/fill narrow 80 90 12)
+    (memory/store-i64-as-i8 narrow 81 (i64/literal "384"))
+    (memory/store-i64-as-i16 narrow :align 1 83 (i64/literal "98305"))
+    (memory/store-i64-as-i32 narrow :align 1 87 (i64/literal "6442450946"))
+    (and
+      (= (memory/load-byte narrow 80) 90)
+      (= (memory/load-byte narrow 82) 90)
+      (= (memory/load-byte narrow 85) 90)
+      (= (memory/load-byte narrow 86) 90)
+      (= (memory/load-byte narrow 91) 90)
+      (i64/= (memory/load-i8-as-i64 narrow 81) (i64/literal "-128"))
+      (i64/= (memory/load-u8-as-i64 narrow 81) (i64/literal "128"))
+      (i64/= (memory/load-i16-as-i64 narrow 83) (i64/literal "-32767"))
+      (i64/= (memory/load-u16-as-i64 narrow 83) (i64/literal "32769"))
+      (i64/= (memory/load-i32-as-i64 narrow 87) (i64/literal "-2147483646"))
+      (i64/= (memory/load-u32-as-i64 narrow 87) (i64/literal "2147483650")))))
+
+(test "packed loads extend from the stored width at a 64-bit address"
+  (let/* [
+    (base (i64/literal "97"))
+    (bits (i64/literal "-1"))]
+    (do
+      (memory/store-i64-as-i8 wide base bits)
+      (memory/store-i64-as-i16 wide :offset 2 base bits)
+      (memory/store-i64-as-i32 wide :offset 4 base bits)
+      (and
+        (i64/= (memory/load-i8-as-i64 wide base) bits)
+        (i64/= (memory/load-u8-as-i64 wide base) (i64/literal "255"))
+        (i64/= (memory/load-i16-as-i64 wide :offset 2 base) bits)
+        (i64/= (memory/load-u16-as-i64 wide :offset 2 base) (i64/literal "65535"))
+        (i64/= (memory/load-i32-as-i64 wide :offset 4 base) bits)
+        (i64/= (memory/load-u32-as-i64 wide :offset 4 base) (i64/literal "4294967295"))))))

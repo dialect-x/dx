@@ -1936,6 +1936,20 @@ function checkMemoryLimits() {
 function checkMemory() {
   checkMemoryLimits()
   checkMemory64()
+  for (const bits of [8, 16, 32]) {
+    const cases = [0n, -1n, 1n << BigInt(bits - 1), (1n << BigInt(bits)) + 7n]
+    const args = cases.flatMap(value => [[value, true], [value, false]])
+    const results = cases.flatMap(value => [BigInt.asIntN(bits, value), BigInt.asUintN(bits, value)])
+    const input = compareEmission(`(memory m 1)
+(fn f [(value i64/T) (signed bool/T)] i64/T
+  (do
+    (memory/store-i64-as-i${bits} m 1 value)
+    (if signed (memory/load-i${bits}-as-i64 m 1) (memory/load-u${bits}-as-i64 m 1))))`, args, {results})
+    const wat = execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+    for (const op of [`store${bits}`, `load${bits}_s`, `load${bits}_u`]) {
+      assert.ok(wat.includes(`i64.${op}`), wat)
+    }
+  }
   compareEmission(`(memory first 1)
 (memory shared 1 1 :shared)
 (fn f [(x i32/T)] i32/T

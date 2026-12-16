@@ -176,7 +176,7 @@
     "(fn (same (T Eq)) [(x T) (y T)] bool/T (method Eq eq x y)) ")
     (and
       (rejects (text/format prefix "(impl Eq i32/T (eq intEq))")
-        179 "overlapping implementations of Eq")
+        179 "overlapping implementations of Eq for i32/T\n  conflicts with implementation for i32/T at main.dx:1:93")
       (rejects (text/format prefix "(impl Eq bool/T (eq intEq))")
         190 "'intEq' cannot implement 'eq' of trait 'Eq': expected receiver bool/T, got i32/T")
       (rejects (text/format prefix "(impl Eq bool/T)")
@@ -2011,3 +2011,21 @@
     (rejects "(i32/from-i31 0)" 15 "argument 1 of 'i32/from-i31' expects i31/T, got i32/T")
     (rejects "(i32/from-i31-unsigned (ref/null i31/T))"
       24 "argument 1 of 'i32/from-i31-unsigned' expects i31/T, got (Nullable i31/T)")))
+
+(test "array implementations identify the earlier receiver in either order"
+  (let/* [
+    (prefix "(trait Read (type Item)) ")
+    (generic "(impl Read array/T :params [X] (type Item X)) ")
+    (specific "(impl Read (array/T i32/T) (type Item i32/T)) ")]
+    (and
+      (rejects (text/format prefix generic specific)
+        83 "overlapping implementations of Read for (array/T i32/T)\n  conflicts with implementation for (array/T Item) at main.dx:1:37")
+      (rejects (text/format prefix specific generic)
+        83 "overlapping implementations of Read for (array/T Item)\n  conflicts with implementation for (array/T i32/T) at main.dx:1:37"))))
+
+(test "conditional implementations check inherited bounds and the complete receiver"
+  (and
+    (rejects "(trait Parent (value [Self] i32/T)) (trait Child :extends Parent) (trait Bound (m [Self] i32/T)) (fn (n (A Bound)) [(v (array/T A))] i32/T 0) (impl Parent array/T (value n)) (impl Child array/T)"
+      181 "'Child' requires Item to implement Bound\n  required by Parent for array/T")
+    (rejects "(trait Show (value [Self] i32/T)) (struct (Box A) [(item A)]) (fn (wrong A) [(x (Box i32/T))] i32/T 0) (impl Show Box (value wrong))"
+      126 "'wrong' cannot implement 'value' of trait 'Show': expected receiver (Box A), got (Box i32/T)")))

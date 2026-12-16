@@ -314,16 +314,19 @@
     (if (get state changed) (settle state)
       (array/try-for-each (array/of-vector (get state schemas)) check-eager))))
 
+; Links a validated trait to its name in the declaration's `:derive` list.
+(struct Request [(trait symbol/Definition) (token reader/Form)])
+
 ; Checks requested derivations even when no call site needs the resulting implementation.
 (fn validate [(index symbol/T) (item symbol/Definition)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))]
-  (result/T (array/T symbol/Definition) signature/Error)
-  (if (= (array/length (try/result (requested item))) 0) (variant _ Ok (array/literal symbol/Definition))
+  (result/T (array/T Request) signature/Error)
+  (if (= (array/length (try/result (requested item))) 0) (variant _ Ok (array/literal Request))
     (let/* [
       (state (new State index (vector/create) false accept))
       (entry (try/result (schema state item)))
       (_ (try/result (settle state)))]
-      (variant _ Ok (array/map (get entry rules) (lambda [rule] (get rule trait)))))))
+      (variant _ Ok (array/map (get entry rules) (lambda [rule] (new Request (get rule trait) (get rule token))))))))
 
 (fn/private solve [(state State) (owner text/T) (trait symbol/Definition) (type signature/Type)]
   (result/T (option/T text/T) signature/Error)

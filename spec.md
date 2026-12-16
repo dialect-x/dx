@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+[Overlapping trait implementations](.claude/skills/dx/references/types.md#trait-declarations-and-implementations) report both receiver types and both locations.
+An explicit conflict across namespaces highlights the entry implementation when possible.
+The checker locates a derived implementation at the trait name in the `:derive` list.
+
 [Reference identity](.claude/skills/dx/references/types.md#nullable-values-and-reference-patterns) infers missing generic arguments from either operand of `ref/same` while preserving evaluation order.
 Simple unguarded matches on presence emit one Wasm null test.
 Nullable record coverage reports the full missing pattern, including `non-null`.
@@ -2146,15 +2150,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with packed i64 loads and stores, then trait evidence for ordering and equality.
-Check each packed width and signed extension through the emitted module.
-Exercise missing bounds, conditional implementations, overlap and evidence for absent enum payloads.
+Continue with exception tags, throws, nullable exception references and tagged catches.
+Check imported tag ordering, signature errors, handler binding scope and result inference.
+Report the expected and actual binding counts for `catch`, `catch/ref` and suspension handlers, including the extra exception or continuation binding.
+Then verify SIMD lane bounds and instruction selection across vector shapes.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [memory tests](tests/standalone/memory.test.dx) check truncation and extension at each packed i64 width on 32-bit and 64-bit memories.
+The [emission checks](tests/signatures.mjs) compare signed and unsigned reads with independent integer conversions and inspect the selected instructions.
+The [session tests](tests/check-session.mjs) trace missing ordering and equality implementations through generic calls and enum payloads.
 
 The [reference tests](tests/standalone/reference.test.dx) cover identity, nullable generic records, narrowing, equality patterns and signed and unsigned i31 reads.
 The [emission checks](tests/signatures.mjs) count null tests in both arm orders and check that a wildcard needs none.

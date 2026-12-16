@@ -3767,6 +3767,9 @@ Bounds on those parameters apply to the whole implementation.
 Bounds on method parameters apply at the call.
 See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution.
 A concrete application of an already covered constructor cannot supply an overlapping implementation.
+An overlap diagnostic shows both receiver types and points to both declarations.
+When an explicit implementation in the entry namespace overlaps one in an import, the diagnostic points first to the entry declaration and uses its import aliases.
+For a conflict with a derived implementation, the second location identifies the trait in the `:derive` list.
 
 The same rule applies to built-in arrays.
 For example, `(impl Display array/T (display display-array))` uses a generic method that takes `(array/T Item)`.

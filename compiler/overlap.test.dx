@@ -14,7 +14,8 @@
     (match (program/check graph index)
       ((Ok _) (! conflict))
       ((Err problem) (and conflict
-        (text/= (signature/format-error problem) "app.dx:3:12: overlapping implementations of Read"))))))
+        (text/starts-with (signature/format-error problem) "app.dx:3:12: overlapping implementations of Read for ")
+        (text/ends-with (get problem message) " at app.dx:2:12"))))))
 
 (fn/private both [(left text/T) (right text/T) (conflict bool/T) (extra text/T :default "")] bool/T
   (let prefix (text/format extra "(struct (Box K V) [(key K) (value V)]) (trait Read (type Item)) "
