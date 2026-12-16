@@ -163,6 +163,39 @@ async function checkArrayCopies() {
   }
 }
 
+// Only the imported method binder changes across revisions.
+async function checkMethodNames() {
+  const code = `(import dep :as d)
+(struct (Box X) [(value X)])
+(fn (run-box X Y) [(box (Box X)) (f (-> X Y))] Y (f (get box value)))
+(fn (build-box X Y) [(n Y) (x X)] (Box X) (new Box x))
+(impl d/Task Box :params [A]
+  (type Output A)
+  (run run-box)
+  (build build-box))
+(fn answer [] i32/T
+  (method d/Task run (new Box true) (lambda [ok] (if ok 42 0))))`
+  writeFileSync(file, code)
+  for (const [name, display] of [['A', "A'"], ['B', 'B'], ['A', "A'"]]) {
+    const trait = `(trait Task
+  (type Output)
+  ((run ${name}) [Self (-> Output ${name})] ${name})
+  ((build ${name}) [${name} Output] Self :static))`
+    writeFileSync(dep, trait)
+    const baseline = compiler.snapshot({[entry]: code, 'dep.dx': trait}).compile(entry, 'answer')
+    assert.ifError(baseline.error)
+    await compare(true)
+    assert.deepEqual(await request('type 7 4'), {ok: true, type: `(-> (Box A) (-> A ${display}) ${display})`})
+    assert.deepEqual(await request('type 8 4'), {ok: true, type: `(-> ${display} A (Box A))`})
+    assert.deepEqual(await request('definition 7 4'), {ok: true, definition: 'dep.dx:3:5'})
+    assert.deepEqual(await request('definition 8 4'), {ok: true, definition: 'dep.dx:4:5'})
+    const result = project.compile(entry, 'answer')
+    assert.ifError(result.error)
+    assert.deepEqual(result.bytes, baseline.bytes)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(result.bytes)).exports.answer(), 42)
+  }
+}
+
 // A result hint guides the callback while a generic wrapper keeps its projection.
 async function checkItemHints() {
   writeFileSync(dep, `(trait Source (type Item) (read [Self] Item))
@@ -456,6 +489,7 @@ ${use}
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
   await checkArrayCopies()
+  await checkMethodNames()
   await checkItemHints()
   await checkConstructorHoles()
   await checkDelayedFields()

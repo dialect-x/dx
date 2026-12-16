@@ -668,6 +668,65 @@
       (at code 3 24 "sample.dx:2:5")
       (at code 5 46 "sample.dx:4:6"))))
 
+(test "implementation queries distinguish the receiver item from an independent method parameter"
+  (let code (text/format
+    "(trait Task\n"
+    "  (type Output)\n"
+    "  ((run A) [Self (-> Output A)] A)\n"
+    "  ((build A) [A Output] Self :static))\n"
+    "(struct (Box X) [(value X)])\n"
+    "(fn (run-box X Y) [(box (Box X)) (f (-> X Y))] Y (f (get box value)))\n"
+    "(fn (build-box X Y) [(n Y) (x X)] (Box X) (new Box x))\n"
+    "(impl Task Box :params [A]\n"
+    "  (type Output A)\n"
+    "  (run run-box)\n"
+    "  (build build-box))")
+    (and
+      (at code 2 9 "(type/of Task Output Self)" false)
+      (at code 3 5 "(-> Self (-> (type/of Task Output Self) A) A)" false)
+      (at code 4 5 "(-> A (type/of Task Output Self) Self)" false)
+      (at code 9 9 "A" false)
+      (at code 10 4 "(-> (Box A) (-> A A') A')" false)
+      (at code 11 4 "(-> A' A (Box A))" false)
+      (at code 10 4 "sample.dx:3:5")
+      (at code 11 4 "sample.dx:4:5"))))
+
+(test "method display names reserve every written parameter before resolving collisions"
+  (let check (lambda [(params text/T) (result text/T) (expected text/T)]
+    (at (text/format
+      "(trait Task ((run " params ") [Self (-> " params ")] " result "))\n"
+      "(struct (Box X) [(v X)])\n"
+      "(fn (invoke X Y Z) [(b (Box X)) (f (-> Y Z))] Z (trap))\n"
+      "(impl Task Box :params [A] (run invoke))")
+      4 29 expected false))
+    (and
+      (check "A A'" "A'" "(-> (Box A) (-> A'' A') A')")
+      (check "A' A" "A" "(-> (Box A) (-> A' A'') A'')")
+      (check "B C" "C" "(-> (Box A) (-> B C) C)"))))
+
+(test "a callback through a diamond keeps the imported ancestor and child items distinct"
+  (let/* [
+    (code (text/format
+      "(import dep :as d)\n"
+      "(trait Child :extends Left Right\n"
+      "  (type Other)\n"
+      "  ((map A) [Self (-> Item Other A)] A))\n"
+      "(trait Left :extends d/Base)\n"
+      "(trait Right :extends d/Base)\n"
+      "(fn (read (T Child)) [(x T)] (type/of d/Base Item T)\n"
+      "  (method Child map x (lambda [v _] v)))"))
+    (graph (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok code))
+        ("dep.dx" (variant _ Ok "(trait Base (type Item))"))
+        (_ (variant _ Err path))))))
+    (input (match graph ((Ok value) value) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))]
+    (match (position/query input index 8 17 false)
+      ((Ok answer) (text/= answer
+        "(-> T (-> (type/of d/Base Item T) (type/of Child Other T) (type/of d/Base Item T)) (type/of d/Base Item T))"))
+      (_ false))))
+
 (test "inherited projections navigate to the declaring trait"
   (let code "(trait Read (type Item) (get [Self] Item))\n(trait Child :extends Read (copy [Self Item] Item))\n(fn (head (T Child)) [(xs T)] (type/of Child Item T) (method Child get xs))"
     (and (at code 2 40 "sample.dx:1:19")

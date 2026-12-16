@@ -877,6 +877,8 @@ For example, in [std/fold.dx](../../../../std/fold.dx) the two `fold` labels giv
 
 Query the associated type name in `(type Item)` or `(type Item E)` to inspect the projection or its definition.
 When a method parameter and receiver parameter share a name, the displayed method parameter gains an apostrophe, such as `A'`.
+If the method already declares `A'`, the colliding `A` appears as `A''`.
+These names affect only the displayed signature.
 Static signatures list only value arguments and the result.
 
 Query the `_` in `(array/literal _)` to inspect the inferred element type.

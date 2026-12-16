@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+An implementation query distinguishes a receiver parameter `A` from an independent method parameter `A'`.
+It reserves the written names of all parameters before choosing an unused display name.
+
 When a receiver supplies an associated type, a conflicting later argument is diagnosed at that argument.
 This holds both in result position and when `do` discards the call.
 
@@ -1917,11 +1920,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Distinguish receiver and method parameters in [trait member queries](src/receiver-items_test.mbt).
-When both declare `A`, the implementation currently displays `(-> (Box A) (-> A A) A)` for a method that can return an independent type.
-Show `(-> (Box A) (-> A A') A')` and check static methods, imported traits and collisions with other parameter names.
-Keep the change local to rendering and verify that type queries preserve definition links and emitted code.
-Retain the [inherited item](src/inherited-items_test.mbt) checks for a callback that combines a shared ancestor’s item with a child item.
+Check the visibility of [associated types](src/associated-types_test.mbt) in public implementations.
+The standalone checker accepts `(struct/private Hidden []) (trait Read (type Item)) (impl Read i32/T (type Item Hidden))`.
+Reject private types exposed by a public trait on a public receiver, including nested annotations.
+Keep private traits and private receivers usable inside their namespace.
+Check both unused declarations and projections from another file.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1930,6 +1933,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Method queries](compiler/position.test.dx) distinguish receiver and method parameters in static and instance signatures and preserve item ownership through a diamond.
+[Editor checks](tests/editor.mjs) rename the imported method parameter, follow both definition links and compare emitted Wasm before and after the queries.
 
 [Associated type checks](compiler/program.test.dx) cover written argument order, explicit holes and compound constraints that fail after a partial match.
 [Position queries](compiler/position.test.dx) preserve the original receiver across chained equalities.
