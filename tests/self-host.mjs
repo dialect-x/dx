@@ -10,6 +10,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {prepare} from './seed.mjs'
+import {checkCompilerTools} from './compiler-tools.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
@@ -44,7 +45,7 @@ function phase(name, program, ...args) {
 
 function rebuildCommand(cwd) {
   const bootstrap = join(cwd, 'bootstrap.wasm')
-  execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', bootstrap])
+  execFileSync(process.execPath, ['tools/bootstrap.mjs', bootstrap, 'lib/dx.wasm'])
   const command = join(cwd, 'lookup.wasm')
   execFileSync(process.execPath, ['tools/bootstrap.mjs', command, bootstrap])
   const first = readFileSync(command)
@@ -909,81 +910,13 @@ ${useLink}
   }
 }
 
-const bootstrap = createCompilerSession(readFile)
-const diagnostics = []
-for (const invalid of [
-  '(fn answer [] i32/T false)',
-  '(fn answer [] i32/T (+ 1 nope))',
-  '(fn answer [] i32/T 1]',
-  '(fn answer [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))',
-  '(fn answer [(a𐐀b i32/T)] i32/T a🙂b)',
-  '(fn answer [(count i32/T) (court i32/T)] i32/T coust)',
-  '(fn answer [] i32/T (do (let count 1 count) cont))',
-  '(fn answer [] i32/T (let/* [(total 1) (count ttoal)] count))',
-  '(fn answer [(count i32/T)] (-> i32/T) (lambda [] cont))',
-  '(fn answer [(count i32/T)] (-> i32/T i32/T) (lambda [count] cont))',
-  '(fn answer [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))',
-  '(fn answer [(count (FnRef i32/T))] i32/T (cont))',
-  '(fn answer [(count (-> i32/T))] i32/T ((cont)))',
-  '(fn answer [(count (-> i32/T))] i32/T ((cont i32/T)))',
-  '(fn (id A) [(x A)] A x) (fn answer [] i32/T (let identity id ((identty i32/T) 42)))',
-  '(fn answer [(count i32/T)] i32/T (apply cont))',
-  '; 🙂\n(fn answer [] i32/T false)',
-]) {
-  assert.throws(() => bootstrap.compile(invalid, '{}'), diagnostic => {
-    diagnostics.push([invalid, diagnostic.message])
-    return true
-  })
-}
-
-const tool = 'tools/json-sexp.dx'
-const conversion = readFile(tool)
-const cases = [
-  [readFile('tests/scanner-corpus.json'), 0],
-  // Split a four-byte scalar across the command's 4096-byte read boundary.
-  ['"' + 'a'.repeat(4094) + '🙂"', 0],
-  ['{"x":1.00,"x":[false,null,"🙂",9007199254740993]}', 0],
-  ['["🙂",]', 1],
-  ['{"x":'.repeat(66) + '0' + '}'.repeat(66), 1],
-].map(([input, status]) => {
-  const result = spawnSync('./dx', ['run', tool], {input, encoding: 'utf8'})
-  assert.equal(result.status, status, result.stderr)
-  assert.equal(status ? result.stdout : result.stderr, '')
-  return {input, status, output: status ? result.stderr : result.stdout}
-})
-
-const scanner = {'tools/search.dx': readFile('tools/search.dx'), 'tools/repository.dx': readFile('tools/repository.dx')}
-const term = 'memory/'
-const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding: 'utf8'})
-
 async function checkSessions(command, cwd) {
   const {seed, sources, standardLibrary} = await timed('prepare', () => prepare(command, cwd))
   const sessionStart = performance.now()
-  const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
-  writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
-  const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
-  execFileSync(process.execPath, [check, command], {cwd, env: {PATH: ''}, stdio: 'inherit'})
+  checkCompilerTools(command, join(cwd, 'seed.wasm'), standardLibrary, {sources, reference: createCompilerSession(readFile)})
   function buildTool(path, name) {
     const bytes = execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', path, 'build'])
     writeFileSync(join(cwd, name), bytes, {flag: 'wx'})
-  }
-  buildTool('tools/find-files.dx', 'find.wasm')
-  mkdirSync(join(cwd, 'tree', 'sub'), {recursive: true})
-  for (const file of ['one.dx', 'sub/two.dx', 'other.txt', '.hidden.dx']) {
-    writeFileSync(join(cwd, 'tree', file), '', {flag: 'wx'})
-  }
-  const listed = execFileSync('wasmtime', [...features, '--dir', '.', 'find.wasm', '--suffix', '.dx', 'tree'],
-    {cwd, encoding: 'utf8'})
-  assert.equal(listed, 'tree/one.dx\ntree/sub/two.dx\n')
-  const report = 'tools/test-report.dx'
-  buildTool(report, 'report.wasm')
-  for (const args of [['list'], ['list', '-fnames', 'protocols'], ['show', 'csv'], ['show', 'missing']]) {
-    const expected = spawnSync('./dx', ['run', report, ...args], {encoding: 'utf8'})
-    const actual = spawnSync('wasmtime', [...features, 'report.wasm', ...args], {cwd, encoding: 'utf8'})
-    assert.equal(expected.status, args.includes('missing') ? 2 : 0, expected.stderr)
-    assert.equal(actual.status, expected.status, actual.stderr)
-    assert.equal(actual.stdout, expected.stdout)
-    assert.equal(actual.stderr, expected.stderr)
   }
   const checked = new Set()
   function buildExample(name) {
@@ -1073,37 +1006,6 @@ async function checkSessions(command, cwd) {
       execFileSync('./dx', ['check', '--compiler', command, join('std', file)])
     }
     console.log(`Validated ${checked.size} examples and ${modules.length} standard modules with the release compiler`)
-  }
-  const locate = 'tools/locate.dx'
-  buildTool(locate, 'locate.wasm')
-  for (const [input, status] of [
-    ['{"version":3,"sources":["a🙂.dx"],"mappings":"AAAA"}', 0],
-    ['{"version":3,"sources":[17],"mappings":"AAAA"}', 1],
-    ['{"version":3,"sources":[]}', 1],
-    ['{"version":2147483648}', 1],
-    ['[]', 1],
-    ['{', 1],
-  ]) {
-    const options = {input, encoding: 'utf8'}
-    const expected = spawnSync('./dx', ['run', locate, '0', '0x2'], options)
-    const actual = spawnSync('wasmtime', [...features, 'locate.wasm', '0', '0x2'], {...options, cwd})
-    assert.equal(expected.status, status, expected.stderr)
-    assert.equal(actual.status, status, actual.stderr)
-    assert.equal(actual.stdout, expected.stdout)
-    assert.equal(actual.stderr, expected.stderr)
-  }
-  buildTool(tool, 'command.wasm')
-  for (const {input, output, status} of cases) {
-    const cli = spawnSync('wasmtime', [...features, 'command.wasm'], {cwd, input, encoding: 'utf8'})
-    assert.equal(cli.status, status, cli.stderr)
-    assert.equal(cli.stdout, status ? '' : output)
-    assert.equal(cli.stderr, status ? output : '')
-    const result = spawnSync('wasmtime', ['-W', 'gc=y,function-references=y,tail-call=y',
-      '--invoke', 'main', 'json.wasm'], {cwd, input, encoding: 'utf8'})
-    assert.equal(result.status, status, result.stderr)
-    // Wasmtime prints the unit result on normal return and nothing on proc_exit.
-    assert.equal(result.stdout, status ? '' : output + '0\n')
-    if (status) assert.equal(result.stderr, output)
   }
   reportTime('sessions', sessionStart)
   console.log(`dX rebuilt its compile entry twice byte for byte (${seed.length} bytes) and passed session checks`)

@@ -37,6 +37,7 @@ jobs:
           moon update
           moon check
           moon test
+          node tools/seed.mjs
           node tests/self-host.mjs
 
   verify:

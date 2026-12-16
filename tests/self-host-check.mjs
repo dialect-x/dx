@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict'
 import {readFileSync, writeFileSync} from 'node:fs'
+import {createCompiler} from '../tools/in-memory.mjs'
 import {rebuild} from './rebuild.mjs'
 
 const {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits} = JSON.parse(readFileSync('input.json', 'utf8'))
-const rebuilt = rebuild({
-  seed: readFileSync('seed.wasm'),
-  sources,
-  standardLibrary,
-})
-// The last import-free generation must also reproduce the command that built its seed.
-const cli = rebuilt.compiler.buildCommand('compiler/lookup.dx')
-assert.ifError(cli.error)
-assert.ok(readFileSync(process.argv[2]).equals(cli.bytes), 'In-memory and standalone compiler commands differ')
+const seed = readFileSync(process.argv[3])
+function loadCompiler() {
+  // The clean bootstrap has already verified both rebuild directions before this process starts.
+  if (!sources) return createCompiler(new WebAssembly.Module(seed), standardLibrary)
+  const rebuilt = rebuild({seed, sources, standardLibrary})
+  const cli = rebuilt.compiler.buildCommand('compiler/lookup.dx')
+  assert.ifError(cli.error)
+  assert.ok(readFileSync(process.argv[2]).equals(cli.bytes), 'In-memory and standalone compiler commands differ')
+  return rebuilt
+}
+const rebuilt = loadCompiler()
 const path = 'example.dx'
 const source = `(import std/array)
 (fn answer [(x i32/T)] i32/T
@@ -35,7 +38,7 @@ assert.match(rebuilt.compile({[path]: '(fn other [] i32/T 1)'}, path, 'answer').
 
 for (const [invalid, expected] of diagnostics) {
   const {error} = rebuilt.compile({[path]: invalid}, path, 'answer')
-  assert.equal(error, expected.replace(/^<input>:/, path + ':'))
+  assert.equal(error, path + ':' + expected)
 }
 assert.equal(example({[path]: source}, true)(7), 42)
 

@@ -578,8 +578,10 @@ try {
   }
   // Compare declaration tokens, including a generic head and a sibling alias used before its target.
   // The dX lookup command has no filesystem grant.
-  const lookupWasm = join(cwd, 'lookup.wasm')
-  run(0, 'build', join(repo, 'compiler/lookup.dx'), '-o', lookupWasm)
+  const lookupWasm = standalone ?? join(cwd, 'lookup.wasm')
+  if (!standalone) {
+    run(0, 'build', '--compiler', join(repo, 'lib/dx.wasm'), join(repo, 'compiler/lookup.dx'), '-o', lookupWasm)
+  }
   function runLookup(status, input, grants, args) {
     const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', ...grants, lookupWasm, ...args],
       {cwd, encoding: 'utf8', input})

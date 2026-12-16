@@ -478,6 +478,7 @@ Test an unresolved target and an imported target reached through a helper.
 
 Run `./dx test compiler` across stages.
 The self-host check runs recursive `*.test.dx` discovery and execution with the candidate, then compares the shared suites against the MoonBit bootstrap.
+Keep compiler-internal suites in `compiler/` on the candidate because they import the evolving implementation.
 Put tests requiring new language features in [tests/standalone](../../../../tests/standalone) so ordinary discovery still exercises them.
 Keep syntax accepted by both compilers in the shared suites.
 For host operations or diagnostic checks, run a fixture in a command group called from [self-host.mjs](../../../../tests/self-host.mjs).
@@ -897,6 +898,12 @@ Compare both with the original CLI output.
 Use [rebuild](../../../../tests/rebuild.mjs) to check the module bytes and reuse the last instance.
 Change the contents and imports at the same path across requests, remove a definition and follow failures with a successful request.
 This catches stale state that isolated compiler runs miss.
+
+Run `node tests/compiler-tools.mjs ADAPTER.wasm COMMAND.wasm` to exercise the tool checks without rebuilding the compiler.
+Pass the matching adapter and command from the same checkout.
+Use the pinned seed to rebuild first because running a newer test corpus directly on the seed can reject valid programs.
+Compare diagnostics with explicit expectations in both jobs so the clean bootstrap can detect drift independently.
+When adding a test input outside the usual source extensions, include it in the clean copy in `tests/bootstrap.mjs`.
 
 For command migration, separate the pure transformation from host I/O as in [the JSON adapter](../../../../tools/json-sexp.dx).
 Compile the real source graph and assert that the pure export has no imports.

@@ -25,7 +25,9 @@ function checkSuites(command, cwd) {
   }
   // Discover and run the entire checkout with the candidate.
   // The frozen reference can only parse the shared suites.
-  const standalone = join('tests', 'standalone') + sep
+  // Compiler tests import the current implementation, which uses newer dX syntax.
+  const candidateOnly = ['compiler' + sep, join('tests', 'standalone') + sep]
+  const sharedFile = file => !candidateOnly.some(prefix => file.startsWith(prefix))
   const files = globSync('**/*.test.dx', {exclude: ['**/node_modules/**', '**/_build/**']})
   function output(args) {
     const run = spawnSync(launcher, ['test', ...args], {encoding: 'utf8'})
@@ -36,8 +38,8 @@ function checkSuites(command, cwd) {
   const listed = output(['--compiler', command, '--list'])
   const discovered = [...new Set(listed.map(line => line.split(':')[0]))]
   assert.deepEqual(discovered.toSorted(), files.toSorted())
-  const shared = discovered.filter(file => !file.startsWith(standalone))
-  assert.deepEqual(listed.filter(line => !line.startsWith(standalone)), output(['--list', ...shared]))
+  const shared = discovered.filter(sharedFile)
+  assert.deepEqual(listed.filter(sharedFile), output(['--list', ...shared]))
   const options = ['--jobs', '2', '--seed', '-2', '--cases', '5']
   const actual = output(['--compiler', command, ...options])
   const reference = output([...options, ...shared])
@@ -47,7 +49,7 @@ function checkSuites(command, cwd) {
     const name = line.replace(/:(\d+):(\d+) /, ' · ')
     assert.ok(actual[i].startsWith('ok ' + name), line)
   }
-  const common = actual.filter(line => !line.startsWith('ok ' + standalone))
+  const common = actual.filter(line => sharedFile(line.slice('ok '.length)))
   assert.equal(reference.pop(), `${common.length} passed, 0 failed, 0 file errors`)
   assert.deepEqual(common, reference)
   writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
