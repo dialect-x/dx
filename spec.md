@@ -53,6 +53,10 @@ The [pipeline tests](compiler/pipeline.test.dx) compare an empty command with on
 The checker validates their initializers and signatures before pruning.
 The [discard checks](tests/discard.mjs) compare commands with and without unused constructors, local lambda calls and nested helper calls.
 
+The emitter resolves named functions through local bindings and sequences while preserving effects before argument evaluation.
+It can inline a small local lambda used once or pass captured values as extra parameters when several calls share the same body.
+Escaping callbacks keep their identity and [deep applications](tests/call.mjs) retain the counted loop.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2048,9 +2052,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check [closure inlining](tests/closure.mjs) against the self-hosted compiler.
-Preserve effects in the callee expression before evaluating arguments and keep escaping callbacks distinct.
-Compare the resulting bytes with direct calls before enabling the shared inlining assertions.
+Check [aggregate construction and field reads](tests/aggregate.mjs) against the self-hosted compiler.
+Compare a helper that returns a fresh pair with direct construction when the caller immediately destructures it.
+Preserve written evaluation order, traps and identity when an aggregate escapes.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2188,7 +2192,7 @@ The [host procedure regression](tests/fixtures/aggregate-sequence.dx) checks tha
 [Command result checks](tests/command-result.mjs) verify boolean normalization, import compaction and traps from calls whose results are discarded.
 They compare inferred signatures with explicit annotations for direct calls, generic closures and partially annotated types.
 [Closure checks](tests/closure.mjs) exercise capture order, local returns, escaping function references and deep tail recursion on both compilers.
-Only the reference suite requires inlined closures to match the bytes of equivalent direct calls.
+Both suites compare the bytes of inlined closures with equivalent direct calls.
 
 [Propagation checks](tests/known-branch.mjs) run on the standalone and reference compilers.
 They compare `try/option` with an explicit match and `try/result` with a capturing error mapper against a separate mapping call.

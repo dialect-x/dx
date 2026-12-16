@@ -285,7 +285,7 @@ async function checkOptimizations() {
   await checkKnownBranches(build)
   await checkCommandResults(build)
   await checkAliases(build)
-  await checkClosures(build, {compareInlining: true})
+  await checkClosures(build)
   await checkAggregates(build, {compareInlining: true})
   await checkDiscard(build)
 

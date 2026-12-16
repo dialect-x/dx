@@ -379,6 +379,26 @@
       (= (byte-array/length (output nine command)) (byte-array/length (output more command)))))]
     (and (same-size false) (same-size true))))
 
+(test "local callback aliases share a direct function with captures before the arguments"
+  (let/* [
+    (program (lambda [(body text/T)] (editor (text/format
+      "(fn answer [(offset i32/T)] i32/T " body ")\n(fn main [] unit/T ())\n"
+      "(fn/private add [(offset i32/T) (n i32/T)] i32/T (+ n offset))"))))
+    (direct (program "(add offset (add offset 40))"))
+    (local (program "(let/* [(f (lambda [(n i32/T)] (+ n offset))) (g f)] (g (f 40)))"))]
+    (same-output direct local)))
+
+(test "a computed call evaluates its target before the argument"
+  (let/* [
+    (program (lambda [(body text/T)] (editor (text/format
+      "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+      "(fn/private inc [(x i32/T)] i32/T (+ x 1))\n"
+      "(fn answer [] i32/T " body ")\n(fn main [] unit/T ())"))))
+    (direct (program "(do (mark 1) (inc (mark 41)))"))]
+    (and
+      (same-output direct (program "(apply (do (mark 1) inc) (mark 41))"))
+      (same-output direct (program "(let f (let g inc (do (mark 1) g)) (f (mark 41)))")))))
+
 (test "unused globals and recursive callbacks leave no host functions or startup code in a command"
   (let/* [
     (main "(fn main [] unit/T ())")

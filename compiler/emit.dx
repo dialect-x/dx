@@ -46,10 +46,11 @@
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private Label [(token reader/Form) (results (array/T binary/Value)) (tail bool/T)])
+(struct/private Lifted [(item demand/Direct) (index i32/T)])
 (struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
-  (native-output (option/T (array/T binary/Value))) (initializer bool/T)])
+  (native-output (option/T (array/T binary/Value))) (initializer bool/T) (lifted (vector/T Lifted))])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
@@ -1476,7 +1477,7 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty) (variant _ None) false))
+      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create)))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -1940,6 +1941,70 @@
         (_ ()))
         (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state rest))))))
 
+; A repeated local lambda receives captures before its declared arguments.
+; No environment or indirect call is needed for these immutable bindings.
+(fn/private lift [(state State) (item demand/Direct) (params (array/T function/Parameter)) (body body/Expr)]
+  (result/T i32/T signature/Error)
+  (match (vector/find (get state lifted) (lambda [entry] (ref/same (get entry item) item)))
+    ((Some entry) (variant _ Ok (get entry index)))
+    ((None)
+      (let/* [
+        (plan (get state plan))
+        (slots ((vector/create Binding)))
+        (types ((vector/create binary/Value)))
+        (add (lambda [(token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
+          (do (vector/push slots (new Binding token (vector/length slots)))
+            (variant _ Ok (vector/push types (try/result (layout state type)))))))
+        (_ (try/result (array/try-for-each (get item captures) (lambda [value]
+          (match (get value op) ((Local token) (add token (get value type))) (_ (trap)))))))
+        (_ (try/result (array/try-for-each params (lambda [param] (add (get param token) (get param type))))))
+        (inner (initial-state plan (get state origin) (get state source) (get state bindings) slots (vector/length slots)))
+        (result (try/result (layout state (get body type))))
+        (_ (mark inner (get inner out) (get body form)))
+        (_ (try/result (expression inner body true)))
+        (code (new binary/Function (array/of-vector types) result (array/of-vector (get inner locals))
+          (array/of-vector (get inner out))))
+        (queue (get plan queue))
+        (index (vector/length queue))]
+        (do (vector/push queue (variant _ Callback code
+          (match (get plan mapping)
+            ((None) "")
+            ((Some _) (text/format (debug-instance (symbol/entry (get plan symbols)) (get state origin))
+              "/lambda@" (get (get (get item target) form) start))))))
+          (vector/push (get state lifted) (new Lifted item index))
+          (variant _ Ok index))))))
+
+(fn/private local-call [(state State) (expr body/Expr) (item demand/Direct)
+  (args (array/T body/Argument)) (tail bool/T)] (result/T bool/T signature/Error)
+  (let target (get item target)
+    (match (get target op)
+      ((Lambda params body)
+        (match (get (get target form) value)
+          ((Group 40 (:array {value (Symbol "variant/fn")} _ _))
+            :when (= (array/length (spill-slots args (lambda [arg] (get arg slot)))) 0)
+            (match (get body op)
+              ((Variant token case _)
+                (strict state (with expr {op (variant _ Variant token case (array/map args (lambda [arg] (get arg value))))}) tail))
+              (_ (trap))))
+          (_ :when (= (get item calls) 1)
+            (let bindings (array/map args (lambda [arg]
+              (new body/Binding (get (array/get params (get arg slot)) token) (get arg value))))
+              (locals state (with expr {op (variant _ Let bindings body)}) tail (array/literal _))))
+          (_
+            (let/* [
+              (out (get state out))
+              (index (try/result (lift state item params body)))
+              (_ (try/result (array/try-for-each (get item captures) (lambda [value] (expression state value false)))))
+              (stop (try/result (strict-arguments state (get (concrete state (get target type)) args) args)))]
+              (do (if stop ()
+                (do (mark state out (get expr form))
+                  (instruction-hints state (get expr form))
+                  (vector/push out (if (and tail (! (native-body state))) 18 16))
+                  (binary/function-index out index)
+                  (restore state)))
+                (variant _ Ok stop))))))
+      (_ (trap)))))
+
 ; Resolve only the callee and keep the source location of the call.
 (fn/private direct-call [(state State) (expr body/Expr)] body/Expr
   (match (get expr op)
@@ -2185,7 +2250,7 @@
 
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
-    (expr (direct-call state input))
+    (expr (demand/simplify (direct-call state input) total))
     (out (get state out))]
     (let (emitted (result/T unit/T signature/Error)) (match (get expr op)
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
@@ -2506,7 +2571,13 @@
             (if (= i selected) () (vector/push out 26))
             (variant _ Ok (+ i 1))))))
           (variant _ Ok ())))
-      ((Call callee args) (invoke state (get expr form) callee args tail))
+      ((Call callee args)
+        (match (get state live)
+          ((Some live)
+            (match (demand/direct live callee)
+              ((Some item) (return (local-call state expr item args tail)))
+              (_ (invoke state (get expr form) callee args tail))))
+          (_ (invoke state (get expr form) callee args tail))))
       ((:or (Function _ _) (Lambda _ _)) (closure state expr))
       ((Default)
         (match (get (get expr form) value)
@@ -2689,7 +2760,7 @@
 (fn/private initial-state [(plan Plan) (origin specialization/T) (file source/Source)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
-    (vector/create) (vector/create) (list/empty) (variant _ None) false))
+    (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create)))
 
 (fn/private native-body [(state State)] bool/T
   (match (get state native-output) ((Some _) true) (_ false)))

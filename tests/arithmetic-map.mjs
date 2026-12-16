@@ -395,7 +395,7 @@ try {
   const nativeLine = wide.indexOf('  (+ 1 (apply (ref/func divide) x)))') + 1
   checkCall(trapOffset(() => native(0), 1), 0x14, nativeLine, nativeLine, 8)
   const liftedLine = wide.indexOf('    (+ (f 2) (apply f 0))))') + 1
-  checkCall(trapOffset(() => lifted(42), 1), standalone ? 0x14 : 0x10, liftedLine - 1, liftedLine, 14)
+  checkCall(trapOffset(() => lifted(42), 1), 0x10, liftedLine - 1, liftedLine, 14)
   // Dispatch can fail at the instruction or succeed and trap in the callee.
   const {dispatch, tail, split} = instance.exports
   assert.equal(dispatch(0, 2), 22)

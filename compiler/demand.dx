@@ -8,8 +8,12 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/vector)
 
-(struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)])
+; Describes a local lambda whose free variables can be passed as ordinary arguments.
+(struct Direct [(target body/Expr) (captures (array/T body/Expr)) (mut calls i32/T)])
+(struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)
+  (direct (option/T Direct))])
 
 ; Tracks local declarations whose values are read by the emitted program.
 (struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T)])
@@ -20,12 +24,13 @@
     ((Some items) (list/find items (lambda [item] (ref/same (get item token) token))))
     (_ (variant _ None))))
 
-(fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)] unit/T
+(fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)
+  (direct (option/T Direct) :default (variant _ None))] unit/T
   (let/* [
     (table (get live entries))
     (start (get token start))
     (prior (option/value-or (map/get table start) (list/empty)))]
-    (map/put table start (list/prepend (new Entry token target read forward) prior))))
+    (map/put table start (list/prepend (new Entry token target read forward direct) prior))))
 
 ; Tests whether the binding needs a runtime value.
 (fn reads [(live T) (token reader/Form)] bool/T
@@ -48,12 +53,88 @@
         (_ expr)))
     (_ expr)))
 
+; Look through the result only to identify the function.
+; The original initializer still evaluates every prefix at the binding site.
+(fn/private named [(live T) (expr body/Expr) (depth i32/T)] body/Expr
+  (if (= depth 0) expr
+    (match (get expr op)
+      ((Do steps) :when (> (array/length steps) 0)
+        (named live (array/get steps (- (array/length steps) 1)) (- depth 1)))
+      ((Let bindings value)
+        (do (array/for-each bindings (lambda [binding] (define live binding (- depth 1))))
+          (named live value (- depth 1))))
+      (_ (callee live expr)))))
+
+; Collect captures in first-read order only for small expressions with no inner binders or exits.
+(fn/private simple [(expr body/Expr) (params (array/T function/Parameter)) (captures (vector/T body/Expr))
+  (depth i32/T)] bool/T
+  (and (> depth 0)
+    (match (get expr op)
+      ((Local token)
+        (do
+          (if (or (array/any params (lambda [param] (ref/same (get param token) token)))
+            (vector/any captures (lambda [item]
+              (match (get item op) ((Local other) (ref/same other token)) (_ false)))))
+            () (vector/push captures expr))
+          true))
+      ((:or (Int _) (Bool _) (Int64 _) (Float32 _) (Float64 _) (Unit)) true)
+      ((If {op (Bool flag)} yes no) (simple (if flag yes no) params captures (- depth 1)))
+      ((:or (Primitive _ args) (Variant _ _ args))
+        (and (<= (array/length args) 16)
+          (array/all args (lambda [arg] (simple arg params captures (- depth 1))))))
+      (_ false))))
+
+; Shares a call count across aliases while leaving an escaping closure in its original slot.
+(fn direct [(live T) (target body/Expr)] (option/T Direct)
+  (match (get target op)
+    ((Local token)
+      (match (lookup live token) ((Some (:as {read false} item)) (get item direct)) (_ (variant _ None))))
+    (_ (variant _ None))))
+
 ; Learn targets in source order before scanning reads in reverse.
-(fn/private define [(live T) (binding body/Binding)] unit/T
-  (let target (callee live (get binding value))
-    (match (get target op)
-      ((:or (Function _ _) (Lambda _ _)) (insert live (get binding token) (variant _ Some target) false))
-      (_ ()))))
+(fn/private define [(live T) (binding body/Binding) (depth i32/T :default 16)] unit/T
+  (match (lookup live (get binding token))
+    ((Some _) ())
+    ((None)
+      (let/* [
+        (value (get binding value))
+        (target (named live value depth))]
+        (match (get target op)
+          ((Function _ _) (insert live (get binding token) (variant _ Some target) false))
+          ((Lambda params body) :when (ref/same target value)
+            (let captures ((vector/create body/Expr))
+              (insert live (get binding token) (variant _ Some value) false
+                :direct (if (and (<= (array/length params) 16) (simple body params captures 8)
+                  (<= (vector/length captures) 16))
+                  (variant _ Some (new Direct value (array/of-vector captures) 0))
+                  (variant _ None)))))
+          ((Local _)
+            (match (direct live value)
+              ((Some item) (insert live (get binding token) (variant _ Some (get item target)) false
+                :direct (variant _ Some item)))
+              (_ ())))
+          (_ ()))))))
+
+; Moves a call into the final step of its target expression, keeping argument effects after the prefix.
+; An immediate lambda can share its caller’s frame only when its body cannot exit that frame.
+(fn simplify [(expr body/Expr) (total (-> text/T bool/T))] body/Expr
+  (match (get expr op)
+    ((Call {op (Do steps)} args) :when (> (array/length steps) 0)
+      (let last (- (array/length steps) 1)
+        (with expr {op (variant _ Do (array/init (+ last 1) (lambda [i]
+          (let step (array/get steps i)
+            (if (= i last) (with expr {op (variant _ Call step args)}) step)))))})))
+    ((Call {op (Let bindings value)} args)
+      (with expr {op (variant _ Let bindings (with expr {op (variant _ Call value args)}))}))
+    ((Call {op (Lambda params body)} args)
+      :when (or (harmless body total)
+        (match (get body op)
+          ((Call {op (Local _)} inputs) (array/all inputs (lambda [arg] (harmless (get arg value) total))))
+          (_ false)))
+      (let bindings (array/map args (lambda [arg]
+        (new body/Binding (get (array/get params (get arg slot)) token) (get arg value))))
+        (with expr {op (variant _ Let bindings body)})))
+    (_ expr)))
 
 (enum/private Step (Visit body/Expr bool/T) (Define body/Binding))
 
@@ -135,12 +216,22 @@
         (list/prepend (variant _ Visit test false) rest)
         (need test (list/prepend (variant _ Visit yes false) (list/prepend (variant _ Visit no false) rest)))))
     ((If test yes no) (need test (need yes (need no rest))))
+    ((Call (:as {op (:or (Let _ _) (Do _) (Lambda _ _))} target) args) :when (! all)
+      (let reduced (simplify expr total)
+        (if (ref/same reduced expr)
+          (need target (array/fold args rest (lambda [stack arg] (need (get arg value) stack))))
+          (need reduced rest))))
     ((Call target args) :when (and (! needed) (unused-lambda-call live target total))
       (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit (get arg value) false) stack))))
     ((Call target args)
       (let site (match (get target op)
         ((Function _ (:array _ :rest)) :when all (with target {form (get expr form)}))
-        (_ (if all target (callee live target))))
+        (_ :when all target)
+        (_ (match (direct live target)
+          ; Longer chains need a saved callback for the emitter’s counted application loop.
+          ((Some item) :when (< (get item calls) 8)
+            (do (set item calls (+ (get item calls) 1)) (get item target)))
+          (_ (callee live target)))))
         (need site (array/fold args rest (lambda [stack arg] (need (get arg value) stack))))))
     ((:or (TryResult _ value handler) (TryOption _ value handler))
       (need value (match handler ((Some item) (need item rest)) (_ rest))))

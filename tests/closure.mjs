@@ -11,14 +11,14 @@ async function traceFixture(build, name, events) {
 }
 
 /** Checks closure identity, capture order and the destination of local returns. */
-export async function checkClosures(build, {compareInlining = false} = {}) {
+export async function checkClosures(build) {
   {
     const direct = `(import/fn log "host" "log" [i32/T] unit/T)
 (fn inc [(n i32/T)] i32/T (+ n 1))
 (fn answer [] i32/T (do (log 1) (inc 41)))
 (export "answer" answer)
 (fn main [] unit/T ())`
-    const baseline = compareInlining ? await build(direct) : null
+    const baseline = await build(direct)
     for (const body of [
       '(let f (do (log 1) inc) (f 41))',
       '(let f (let g inc (do (log 1) g)) (apply f 41))',
@@ -26,7 +26,7 @@ export async function checkClosures(build, {compareInlining = false} = {}) {
       '(apply (lambda [f] (f 41)) (do (log 1) inc))'
     ]) {
       const bytes = await build(direct.replace('(do (log 1) (inc 41))', body))
-      if (compareInlining) assert.deepEqual(bytes, baseline, body)
+      assert.deepEqual(bytes, baseline, body)
       const log = []
       const {instance} = await WebAssembly.instantiate(bytes, {host: {log: n => log.push(n)}})
       assert.equal(instance.exports.answer(), 42)
@@ -61,7 +61,7 @@ export async function checkClosures(build, {compareInlining = false} = {}) {
 (export "answer" answer)
 (fn main [] unit/T ())
 (fn inc [(x i32/T)] i32/T (+ x 1))`)
-    if (compareInlining) assert.deepEqual(shared, direct)
+    assert.deepEqual(shared, direct)
     for (const module of [shared, direct]) {
       assert.equal((await WebAssembly.instantiate(module)).instance.exports.answer(), 42)
     }
@@ -77,7 +77,7 @@ export async function checkClosures(build, {compareInlining = false} = {}) {
 (export "answer" answer)
 (fn main [] unit/T ())
 (fn add [(offset i32/T) (x i32/T)] i32/T (+ x offset))`)
-    if (compareInlining) assert.deepEqual(captured, lifted)
+    assert.deepEqual(captured, lifted)
     for (const module of [captured, lifted]) {
       assert.equal((await WebAssembly.instantiate(module)).instance.exports.answer(1), 42)
     }
@@ -102,7 +102,7 @@ export async function checkClosures(build, {compareInlining = false} = {}) {
   (let x 41 (+ x 1)))
 (export "answer" answer)
 (fn main [] unit/T ())`
-    const expected = compareInlining ? await build(local) : null
+    const expected = await build(local)
     for (const body of [
       '(apply (lambda [x] (+ x 1)) 41)',
       '(apply (as (-> _ i32/T) (lambda [x] (+ x 1))) 41)',
@@ -137,7 +137,7 @@ export async function checkClosures(build, {compareInlining = false} = {}) {
       '(let (add (-> i32/T i32/T)) (lambda [x] (+ x 1)) (apply add 41))'
     ]) {
       const bytes = await build(local.replace('(let x 41 (+ x 1))', body))
-      if (compareInlining) assert.deepEqual(bytes, expected, body)
+      assert.deepEqual(bytes, expected, body)
       assert.equal((await WebAssembly.instantiate(bytes)).instance.exports.answer(), 42, body)
     }
   }
@@ -205,7 +205,7 @@ export async function checkClosures(build, {compareInlining = false} = {}) {
 
   const bound = await build(constructed.replace(
     '(apply (variant/fn Choice Left) 42)', '(let left (variant/fn (Choice i32/T) Left) (left 42))'))
-  if (compareInlining) assert.deepEqual(bound, immediate)
+  assert.deepEqual(bound, immediate)
   assert.equal((await WebAssembly.instantiate(bound)).instance.exports.answer(), 42)
 
   const native = `(fn (identity A) [(x A)] A x)

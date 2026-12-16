@@ -978,8 +978,18 @@
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array {token first} {token alias} {token read} {token second} {token dead}) _)} expr))
         (let live (demand/analyze expr (lambda [_] false))
-          (and (demand/reads live first) (demand/reads live alias) (demand/reads live read)
+          (and (demand/reads live first) (demand/reads live alias) (! (demand/reads live read))
             (! (demand/reads live second)) (! (demand/reads live dead)))))
+      (_ false))))
+
+(test "a local lambda retains a closure slot when its alias escapes after a call"
+  (let index (index-of (text/format
+    "(fn f [(n i32/T)] (-> i32/T i32/T) "
+    "(let/* [(add (lambda [(x i32/T)] (+ n x))) (g add)] (do (i32/div 1 (g 2)) g)))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token add} {token alias}) _)} expr))
+        (let live (demand/analyze expr (lambda [_] false))
+          (and (demand/reads live add) (demand/reads live alias))))
       (_ false))))
 
 (test "calls through aliases need no local slots but escaping values do"

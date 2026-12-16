@@ -5,6 +5,12 @@ export function checkCalls(compile, standalone = false) {
   if (standalone) checkBindingAliases(compile)
   const depth = 4000
   const layers = (call, leaf) => call.repeat(depth) + leaf + ')'.repeat(depth)
+  if (standalone) {
+    const local = compile(`(fn run [(delta i32/T)] i32/T
+  (let f (lambda [(x i32/T)] (+ x delta)) ${layers('(f ', '1')}))`)
+    assert.ok(local.length < 512, 'deep local calls should share the counted loop')
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(local)).exports.run(2), 2 * depth + 1)
+  }
   const binary = compile(`
 (import/fn mark "test" "mark" [i32/T] i32/T)
 (fn/private inc [(x i32/T)] i32/T (+ x 1))

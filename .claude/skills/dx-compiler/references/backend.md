@@ -43,7 +43,10 @@ A call in the wrong tail position can skip the rest of its caller.
 Compare with the WAT emitter’s tail propagation in [compile.mbt](../../../../src/compile.mbt) and use distinct argument values with a noncommutative operator to expose reordering.
 
 When changing lambda lowering, exercise a return in an argument and a return in the body separately.
-Run `tests/commands.sh command-reachability` to check both a non-tail caller that must resume and a tail-recursive caller that must keep constant stack depth.
+Run `node tests/command-exports.mjs --compiler FILE.wasm closures discard` for local returns, shadowed captures and calls that must resume in the caller.
+Check `tests/run-wasm.sh --compiler FILE.wasm calls` before changing when callbacks use direct calls.
+A long chain of applications must preserve the counted loop and compile on the default stack.
+Use `tests/commands.sh --compiler FILE.wasm arithmetic-map` to check that lifted calls retain their source locations.
 The library path can hide command-only regressions.
 
 For labeled exits, check tail position at the destination and handler protection at the call site.
