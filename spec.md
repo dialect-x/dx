@@ -2060,8 +2060,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [integer widening and two-word arithmetic proofs](verify/README.md#integer-widening-proof) to the standalone compiler.
-Keep the signedness mutations and replay the solver's counterexamples against the actual Wasm.
+Exercise [module boundary checks](verify/README.md#wasmgc-module-boundaries) with optimized standalone providers.
+Keep the ordinary checks independent of Binaryen and compare matching and incompatible nominal types before and after optimization.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2069,6 +2069,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [integer proofs](verify/README.md#integer-widening-proof) check the standalone compiler's Wasm directly.
+The two-word proof also supports an optional optimized run with `wasm-opt`.
+Both proofs replay signedness counterexamples against the original and altered instructions.
 
 The [pipeline tests](compiler/pipeline.test.dx) decode emitted Wasm to check signature sharing, grouped locals, parameter indices, tail calls and conditional arms.
 The [link checks](tests/link.mjs) exercise arithmetic operand order, host exceptions and boolean normalization in modules and commands.

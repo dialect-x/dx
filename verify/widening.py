@@ -1,6 +1,7 @@
-"""Check the Wasm binaries produced by the MoonBit compiler for integer widening."""
+"""Checks integer widening in Wasm emitted by the standalone dX compiler."""
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -32,6 +33,19 @@ FIXTURES = (
 
 def run(*args, stdin=None):
     return subprocess.check_output(args, cwd=ROOT, input=stdin)
+
+
+def compile_module(work, source):
+    """Builds a fresh module without sharing a cache with the checkout."""
+    entry = work / "fixture.dx"
+    wasm = work / "fixture.wasm"
+    with entry.open("x", encoding="utf-8") as file:
+        file.write(source)
+    env = dict(os.environ, DX_CACHE_DIR=str(work.parent / "cache"))
+    env.pop("DX_MOONBIT", None)
+    subprocess.run([ROOT / "dx", "build", "--module", entry, "-o", wasm],
+                   cwd=ROOT, env=env, check=True)
+    return wasm
 
 
 def u32(data, pos):
@@ -130,9 +144,10 @@ def check_swap(module, fixture, work):
     runner = """const { readFileSync } = require('node:fs');
     const mod = new WebAssembly.Module(readFileSync(process.argv[1]));
     console.log(new WebAssembly.Instance(mod).exports.check(Number(process.argv[2])).toString());"""
-    path = work / "replay.wasm"
-    for data, expected in [(module, witness), (mutated, witness % 2**32)]:
-        path.write_bytes(data)
+    for name, data, expected in [("original", module, witness), ("mutant", mutated, witness % 2**32)]:
+        path = work / (name + ".wasm")
+        with path.open("xb") as output:
+            output.write(data)
         if int(run("node", "-e", runner, "--", path, str(witness))) != expected:
             raise AssertionError("Wasm replay disagrees with solver model")
     return witness
@@ -142,17 +157,16 @@ def verify(work):
     print(f"Z3 {z3.get_version_string()}", flush=True)
     for fixture in FIXTURES:
         source = f"(fn check [(n i{fixture.input_bits}/T)] i{fixture.result_bits}/T {fixture.body})"
-        wat, wasm = work / "fixture.wat", work / "fixture.wasm"
-        wat.write_bytes(run("moon", "run", "src/cmd/dx", "--", source))
-        run("moon-wasm-opt", "--all-features", wat, "-o", wasm)
-        module = wasm.read_bytes()
+        directory = work / fixture.name.replace("_", "-")
+        directory.mkdir()
+        module = compile_module(directory, source).read_bytes()
         witness = counterexample(module, fixture)
         if witness is not None:
-            raise AssertionError(f"MoonBit {fixture.name} failed at {witness}")
-        print(f"MoonBit {fixture.name}: unsat")
+            raise AssertionError(f"dX {fixture.name} failed at {witness}")
+        print(f"dX {fixture.name}: unsat")
         if fixture.name == "signed":
             witness = check_swap(module, fixture, work)
-            print(f"MoonBit swapped opcode: sat, replayed i32 input {witness}")
+            print(f"dX swapped opcode: sat, replayed i32 input {witness}")
 
 
 if __name__ == "__main__":
