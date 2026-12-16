@@ -269,12 +269,19 @@
                 (_ (variant _ Ok (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
 
+; Recognizes concrete Wasm array heaps, including packed storage and recursive arrays.
+(fn array-heap [(label text/T)] bool/T
+  (match label
+    ((:or "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T") true)
+    (_ (name/recursive-array label))))
+
 ; Checks whether a type can have a null value.
 ; Resolves aliases before checking for a non-null heap reference.
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "recursive-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "structref"
+    ({head (Builtin) name label} :when (array-heap label) true)
+    ({head (Builtin) name (:or "->" "FnRef" "cont/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
@@ -702,7 +709,7 @@
   (match (underlying actual)
     ({head (Named _)}
       (match (underlying expected) ({head (Builtin) name "structref"} true) (_ false)))
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "recursive-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T")}
+    ({head (Builtin) name label} :when (array-heap label)
       (match (underlying expected) ({head (Builtin) name "arrayref"} true) (_ false)))
     ({head (Builtin) name "cont/T"}
       (match (underlying expected)

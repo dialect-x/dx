@@ -17,6 +17,7 @@
 (import global :as cell)
 (import memory)
 (import memory-op)
+(import name)
 (import signature)
 (import simd)
 (import source)
@@ -3582,6 +3583,25 @@
     (do (try/result (check-argument scope written 1 int count))
       (variant _ Ok (array-value scope form "array/repeat" (get value type) (array/literal Expr value count) immutable)))))
 
+; Recursive arrays have a fixed slot type, even when a literal is empty.
+(fn/private recursive-array [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (written text/T) (op text/T)] (result/T Expr signature/Error)
+  (let/* [
+    (label (name/recursive-constructor op))
+    (type (builtin scope form label))
+    (element (array-type/recursive-element type))
+    (int (builtin scope form "i32/T"))
+    (count (- (array/length items) 1))
+    (_ (if (and (> count 10000) (array-type/immutable label))
+      (raise (error scope form "immutable array literal exceeds 10000 elements")) ()))
+    ([primitive args] (match op
+      ((:or "recursive-array/new-default" "immutable-recursive-array/new-default")
+        (pair/make "array/new-default" (try/result (arguments scope items 1 written 1 (lambda [_] int)))))
+      (_ :when (text/contains op "/repeat")
+        (pair/make "array/repeat" (try/result (arguments scope items 1 written 2 (lambda [i] (if (= i 0) element int))))))
+      (_ (pair/make "array/literal" (try/result (arguments scope items 1 written count (lambda [_] element)))))))]
+    (variant _ Ok (strict form type primitive args))))
+
 ; All operations take the receiver first.
 ; Only operand three can be something other than an index or count after that.
 (fn/private array-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -5313,19 +5333,8 @@
         "immutable-u16-array/literal" "immutable-u16-array/repeat" "immutable-u16-array/length"
         "immutable-u16-array/get" "immutable-u16-array/get-signed")
         (packed-operation scope form items name))
-      ((:or "recursive-array/literal" "recursive-array/new-default" "recursive-array/repeat")
-        (let/* [
-          (type (builtin scope form "recursive-array/T"))
-          (element (array-type/recursive-element type))
-          (int (builtin scope form "i32/T"))
-          ([op args] (match name
-            ("recursive-array/new-default"
-              (pair/make "array/new-default" (try/result (arguments scope items 1 written 1 (lambda [_] int)))))
-            ("recursive-array/repeat"
-              (pair/make "array/repeat" (try/result (arguments scope items 1 written 2 (lambda [i] (if (= i 0) element int))))))
-            (_ (pair/make "array/literal" (try/result (arguments scope items 1 written (- (array/length items) 1)
-              (lambda [_] element)))))))]
-          (variant _ Ok (strict form type op args))))
+      (_ :when (! (text/= (name/recursive-constructor name) ""))
+        (recursive-array scope form items written name))
       ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
       ((:or "array/new-default" "immutable-array/new-default")

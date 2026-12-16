@@ -1,4 +1,3 @@
-(import array-type)
 (import binding)
 (import body)
 (import call-site)
@@ -214,8 +213,9 @@
 
 ; Validate the complete type even when the preview cannot reach its leaf.
 (fn/private display-leaf [(type signature/Type) (layers (vector/T signature/Type))] text/T
-  (match (array-type/element type :read true)
-    ((Some item) (do (vector/push layers (signature/underlying type)) (display-leaf item layers)))
+  (match (signature/underlying type)
+    ((:as {head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} layer)
+      (do (vector/push layers layer) (display-leaf item layers)))
     (_ (signature/render-type type))))
 
 (struct/private Accessor [(name text/T) (body text/T)])

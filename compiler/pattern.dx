@@ -328,9 +328,7 @@
     (rest (if named
       (match (get end value)
         ((Symbol "_") (variant Remainder Ignore))
-        ((Symbol name) :when (match (get base name)
-          ((:or "immutable-array/T" "immutable-byte-array/T" "immutable-u16-array/T") true)
-          (_ false))
+        ((Symbol name) :when (array-type/immutable (get base name))
           (raise (error scope end "cannot capture an immutable array suffix")))
         ((Symbol name)
           (do (try/result (bind scope end name type)) (variant Remainder Capture end)))

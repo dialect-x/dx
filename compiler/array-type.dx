@@ -1,5 +1,6 @@
 (import std/reader)
 (import signature)
+(import name)
 (import source)
 (import std/option)
 (import std/result)
@@ -18,15 +19,25 @@
   (immutable bool/T :default false)] signature/Type
   (signature/make source token (if immutable "immutable-array/T" "array/T") (variant _ Builtin) (array/literal signature/Type element)))
 
+; Identifies arrays whose slots cannot be changed after construction.
+(fn immutable [(type text/T)] bool/T
+  (match type
+    ((:or "immutable-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
+      "immutable-recursive-array/T" "immutable-recursive-array/Required") true)
+    (_ false)))
+
 ; Unfolds one element of a recursive array without constructing a cyclic type expression.
 (fn recursive-element [(type signature/Type)] signature/Type
-  (signature/make (get type source) (get type token) "Nullable" (variant _ Builtin) (array/literal _ type)))
+  (match (get (signature/underlying type) name)
+    ((:or "recursive-array/Required" "immutable-recursive-array/Required") type)
+    (_ (signature/make (get type source) (get type token) "Nullable" (variant _ Builtin) (array/literal _ type)))))
 
 ; Inspects a possible array.
 ; @returns the element type after following aliases, including immutable arrays for reads.
 (fn element [(input signature/Type) (read bool/T :default false)] (option/T signature/Type)
   (match (signature/underlying input)
-    ({head (Builtin) name "recursive-array/T"} (variant _ Some (recursive-element input)))
+    ({head (Builtin) name label} :when (and (name/recursive-array label) (or read (! (immutable label))))
+      (variant _ Some (recursive-element input)))
     ({head (Builtin) name "immutable-array/T" args (:array item)} :when read (variant _ Some item))
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Some item))
     (_ (variant _ None))))
@@ -39,7 +50,7 @@
   (result/T signature/Type signature/Error)
   (match (element input :read read)
     ((Some item) (variant _ Ok item))
-    ((None) :when (text/= (get (signature/underlying input) name) "immutable-array/T")
+    ((None) :when (immutable (get (signature/underlying input) name))
       (raise (signature/problem source token "cannot modify an immutable array")))
     ((None) (raise (signature/problem source token
       (text/format "expected an array, got " (signature/render-type input)))))))

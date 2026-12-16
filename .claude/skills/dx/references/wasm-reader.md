@@ -703,7 +703,9 @@ Reject set, fill, copy destinations and segment initializations that write to im
 A singleton `(type $tree (array (mut (ref null $tree))))` recovers as an alias of [`recursive-array/T`](standard-library.md#arrays).
 The reader preserves its self-reference across imports, exports and repeated equivalent type declarations.
 An outer array with the same element type retains its own heap identity.
-Recovery does not yet support immutable or non-null self elements or initialization of recursive arrays from element segments.
+Immutable slots use the `immutable-recursive-array` namespace.
+A non-null slot selects `Required` in either namespace and rejects `array.new_default`.
+Recovery does not yet support initialization of recursive arrays from element segments.
 
 Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
 A callback stored in a field or element can refer to an earlier standalone record or array.

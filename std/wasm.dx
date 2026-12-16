@@ -2907,8 +2907,7 @@
               (match graph
                 ((Some edges) (do (digraph/connect edges index child) pending))
                 ((None) (match (indexed-heap-kind types child)
-                  ((Some (Struct)) pending)
-                  ((Some (Array)) :when (and (get field mutable) (get ref nullable)) pending)
+                  ((Some (:or (Struct) (Array))) pending)
                   (_ (return (variant _ Err fail)))))))
             ((TypeIndex child)
               (if (! (i32/less-unsigned child (get group first))) (return (variant _ Err fail))
@@ -3156,6 +3155,13 @@
     ((Gc {heap (TypeIndex child)} _) (= child index))
     (_ false)))
 
+(fn/private self-array-member [(layout AggregateLayout) (name text/T)] text/T
+  (let/* [
+    (namespace (array-namespace "recursive-array" (set/contains (get layout writable) 0)))
+    (required (needs-initializer (parameter-type (get layout fields) 0)))
+    (member (if required (if (text/= name "T") "Required" (text/format name "/required")) name))]
+    (text/format namespace "/" member)))
+
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T)
   (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
@@ -3245,7 +3251,8 @@
               (text/append out (if is-array " " " ["))
               (if is-array
                 (match (get layout storage)
-                  ("array" :when (self-array (get layout index) (get layout fields)) (text/append out "recursive-array/T"))
+                  ("array" :when (self-array (get layout index) (get layout fields))
+                    (text/append out (self-array-member layout "T")))
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                   (_ (text/append out (get layout shape))))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
@@ -5696,9 +5703,9 @@
     (prefix (text/format "(" (array-namespace storage writable) "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
-      ((ArrayNew _) :when recursive "(recursive-array/repeat")
-      ((ArrayNewDefault _) :when recursive "(recursive-array/new-default")
-      ((ArrayNewFixed _ _) :when recursive "(recursive-array/literal")
+      ((ArrayNew _) :when recursive (text/format "(" (self-array-member layout "repeat")))
+      ((ArrayNewDefault _) :when recursive (text/format "(" (self-array-member layout "new-default")))
+      ((ArrayNewFixed _ _) :when recursive (text/format "(" (self-array-member layout "literal")))
       ((ArrayNew _) (text/format prefix "repeat"))
       ((ArrayInitData _ segment) (text/format prefix "init-data " (data-label ctx segment)))
       ((ArrayNewDefault _) :when packed (text/format prefix "repeat 0"))
@@ -6022,7 +6029,8 @@
                 ([value op-name] (match concrete
                   ((Some [index expr])
                     (let layout (try/result (aggregate-layout ctx index true (variant ExpressionError UnsupportedOperandType position)))
-                      (pair/make expr (text/format "(" (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/length "))))
+                      (pair/make expr (if (self-array (get layout index) (get layout fields)) "(array/length "
+                        (text/format "(" (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/length ")))))
                   (_ (pair/make (try/result (slot-operand ctx ty operand position))
                     (match op ((ArrayLen) "(array/length ") ((I31GetS) "(i32/from-i31 ") (_ "(i32/from-i31-unsigned "))))))
                 (present (if nullable (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value))

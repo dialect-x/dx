@@ -42,7 +42,8 @@
   (match (heap type)
     ({head (Named _)} "structref")
     ({head (Builtin) name (:or "structref" "->")} "structref")
-    ({head (Builtin) name (:or "arrayref" "array/T" "immutable-array/T" "recursive-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} "arrayref")
+    ({head (Builtin) name "arrayref"} "arrayref")
+    ({head (Builtin) name label} :when (signature/array-heap label) "arrayref")
     ({head (Builtin) name (:as (:or "any/T" "eq/T" "i31/T" "none/T") name)} name)
     ({head (Builtin) name (:or "exception" "noexn/T")} "exception")
     ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref" "nofunc/T")} "funcref")
@@ -107,7 +108,8 @@
 ; Validates a concrete cast or a checked pattern.
 ; Requires runtime identity for each component of an array or function type.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
-  (match (signature/underlying type)
-    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T" "immutable-array/T" "recursive-array/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "text/T")})
-      (and (identifiable (signature/entry ctx) type) (! (guarded ctx type))))
-    (_ false)))
+  (and (match (signature/underlying type)
+    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
+    ({head (Builtin) name label} (signature/array-heap label))
+    (_ false))
+    (identifiable (signature/entry ctx) type) (! (guarded ctx type))))

@@ -733,8 +733,12 @@ The [command tests](tests/aggregate.mjs) compare binaries and exercise effects, 
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.
 [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
-[`recursive-array/T`](.claude/skills/dx/references/standard-library.md#arrays) is a mutable WasmGC array with elements of type `(Nullable recursive-array/T)`.
-Its heap type refers to itself and differs from that of an ordinary array containing nullable recursive arrays.
+[Recursive arrays](.claude/skills/dx/references/standard-library.md#arrays) have a WasmGC heap type that refers directly to itself.
+The `recursive-array` namespace provides mutable slots and `immutable-recursive-array` provides immutable slots.
+In each namespace `T` permits null elements and `Required` requires every element to refer to an array of the same type.
+An empty `literal/required` creates a leaf while `repeat/required` builds a parent from one child.
+Only nullable slots support default allocation.
+All four heap types differ from ordinary arrays containing those references.
 The [reader](.claude/skills/dx/references/wasm-reader.md#mutually-recursive-records-and-arrays) preserves this distinction when recovering an entire module or selected exports.
 Ordinary type aliases still reject cycles.
 
@@ -2209,12 +2213,27 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [recursive arrays](tests/recursive-array.test.dx) to immutable slots and non-null self references.
-Preserve the four combinations of mutability and nullability across [Wasm recovery](tests/reference-array-recovery.mjs).
-Check empty literals for non-null slots, reject default initialization of those slots and reject writes to immutable slots.
-Exercise original and rebuilt producers against independent consumers.
+Support passive element segments for recursive arrays in [Wasm recovery](std/wasm.dx).
+The compiler already accepts `array/init-elements` with mutable recursive destinations.
+Recover `array.init_elem` into that operation and give `array.new_elem` a constructor that preserves the destination heap type.
+Check the segment type even for zero-length operations and verify bounds and dropped segments at runtime.
+Use this validated module for both whole-module and selected-export recovery.
+
+```wat
+(module
+  (type $tree (array (mut (ref null $tree))))
+  (elem $seed (ref null $tree) (ref.null $tree))
+  (func (export "make") (result (ref $tree))
+    i32.const 0 i32.const 1 array.new_elem $tree $seed)
+  (func (export "reset") (param (ref $tree))
+    local.get 0 i32.const 0 i32.const 0 i32.const 1 array.init_elem $tree $seed))
+```
 
 ### Recent progress
+
+[Recursive arrays](tests/recursive-array.test.dx) support immutable slots and required self references.
+[Independent consumers](tests/reference-array-recovery.mjs) link to original and rebuilt producers for each of the four layouts and reject every mismatched pairing.
+Evaluation previews stop at a recursive type before trying to expand the same element indefinitely.
 
 [Recursive arrays](tests/gc-recovery.mjs) now preserve null slots, self-references and distinct children across module boundaries.
 The checker rejects unrelated array references and the reader keeps equivalent recursive declarations separate from ordinary outer arrays.

@@ -728,6 +728,18 @@
       (! (accepts "(fn f [(a recursive-array/T)] unit/T (array/set a 0 (ref/null (array/T i32/T))))"))
       (! (accepts "(fn f [(a recursive-array/T)] (array/T (Nullable recursive-array/T)) a)")))))
 
+(test "recursive array slots enforce initialization and mutability"
+  (let accepts (lambda [(input text/T)] (result/is-ok (check input "")))
+    (and
+      (accepts "(global root immutable-recursive-array/Required (immutable-recursive-array/literal/required))")
+      (! (accepts "(fn f [] recursive-array/Required (recursive-array/new-default 0))"))
+      (! (accepts "(fn f [] immutable-recursive-array/Required (immutable-recursive-array/new-default 0))"))
+      (! (accepts "(fn f [] recursive-array/Required (recursive-array/literal/required (ref/null recursive-array/Required)))"))
+      (! (accepts "(fn f [(a immutable-recursive-array/T)] unit/T (array/set a 0 (ref/null immutable-recursive-array/T)))"))
+      (! (accepts "(fn f [(a immutable-recursive-array/Required)] unit/T (array/fill a 0 a 0))"))
+      (! (accepts "(fn f [(a immutable-recursive-array/Required)] unit/T (array/copy a 0 a 0 0))"))
+      (! (accepts "(fn f [(a immutable-recursive-array/Required)] i32/T (match a ((:array :rest xs) (array/length xs))))")))))
+
 (test "array global initializers check each value and length as constants"
   (let/* [
     (accept (lambda [(input text/T)] (result/is-ok (check input ""))))]

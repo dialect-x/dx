@@ -1326,8 +1326,18 @@ Writing `(array/from-elements _ hooks 0 1)` asks for the surrounding array’s e
 Every entry must fit that type, even when copying zero entries.
 See the [allocation tests](../../../../tests/standalone/allocation.test.dx).
 
-Use `recursive-array/T` for a mutable WasmGC array whose slots hold nullable references to the same type.
-The type is built in and needs no import.
+Recursive arrays hold references to arrays of their own type.
+Choose the slot rules independently of whether the array reference itself is nullable.
+All four types are built in.
+
+| Type | Slots | Element type |
+| --- | --- | --- |
+| `recursive-array/T` | Mutable | `(Nullable recursive-array/T)` |
+| `recursive-array/Required` | Mutable | `recursive-array/Required` |
+| `immutable-recursive-array/T` | Immutable | `(Nullable immutable-recursive-array/T)` |
+| `immutable-recursive-array/Required` | Immutable | `immutable-recursive-array/Required` |
+
+Use `recursive-array/T` for a mutable array that can start with empty slots.
 Allocate null slots with `(recursive-array/new-default length)`, repeat one nullable reference with `(recursive-array/repeat value length)` or supply each slot with `(recursive-array/literal value ...)`.
 Use `ref/nullable` to store a non-null reference and `(ref/null recursive-array/T)` to clear a slot.
 Read and update it with the ordinary `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` operations.
@@ -1338,6 +1348,21 @@ Read and update it with the ordinary `array/length`, `array/get`, `array/set`, `
     (do
       (array/set root 0 (ref/nullable root))
       (ref/same root (ref/require-non-null (array/get root 0))))))
+```
+
+For required slots use `literal/required` or `repeat/required` in the corresponding namespace.
+A zero-element literal provides a leaf without needing any prior array.
+Default allocation requires nullable slots even for a length of zero.
+Use `array/get` and `array/length` for all four types.
+Immutable arrays reject writes, fills, copies into their slots and named suffix captures.
+
+```dx
+(test "an immutable branch can share two references to a leaf"
+  (let/* [
+    (leaf (immutable-recursive-array/literal/required))
+    (branch (immutable-recursive-array/repeat/required leaf 2))]
+    (and (= (array/length leaf) 0)
+      (ref/same (array/get branch 0) (array/get branch 1)))))
 ```
 
 An outer `(array/T (Nullable recursive-array/T))` has the same slot type and a different heap type.

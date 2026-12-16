@@ -430,6 +430,11 @@
       ((Ok {groups (:array {explicit false count 1} {explicit true first 1 count 4} {explicit false count 1})}) true)
       (_ false))))
 
+(test "evaluation stops before following a required recursive element forever"
+  (match (pipeline/evaluate "(recursive-array/literal/required)")
+    ((Err "cannot display evaluation result of type recursive-array/Required") true)
+    (_ false)))
+
 (test "recursive array layouts reuse aliases and preserve reference order across visibility changes"
   (let/* [
     (compile (lambda [(suffix text/T)]

@@ -3027,6 +3027,30 @@ function checkSelfArrays(compile, recover, recoverAll) {
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.equal(recover(invalid, 'bad'), 'invalid', body)
   }
+  // Empty allocations and zero-length transfers still need valid slot types.
+  for (const [slot, bodies] of [
+    ['(ref null $a)', [
+      'local.get 0 i32.const 0 ref.null $a array.set $a',
+      'local.get 0 i32.const 0 ref.null $a i32.const 0 array.fill $a',
+    ]],
+    ['(ref $a)', [
+      'i32.const 0 array.new_default $a drop',
+      'local.get 0 i32.const 0 local.get 0 i32.const 0 i32.const 0 array.copy $a $a',
+    ]],
+    ['(mut (ref $a))', [
+      'i32.const 0 array.new_default $a drop',
+      'ref.null $a array.new_fixed $a 1 drop',
+      'ref.null $a i32.const 0 array.new $a drop',
+      'local.get 0 i32.const 0 ref.null $a array.set $a',
+    ]],
+  ]) {
+    for (const body of bodies) {
+      const invalid = assemble(`(module (type $a (array ${slot}))
+        (func (export "bad") (param (ref $a)) ${body}))`)
+      assert.equal(WebAssembly.validate(invalid), false, body)
+      assert.equal(recover(invalid, 'bad'), 'invalid', body)
+    }
+  }
 }
 
 export function checkArrayBoundary(compile, {recover, recoverAll}) {

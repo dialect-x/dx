@@ -65,7 +65,8 @@ Run `tests/commands.sh command-exports proposals source-map` and `node bench/com
 
 ## Aggregates and multiple results
 
-Keep `recursive-array/T` finite in signatures and unfold a single nullable slot with `array-type/recursive-element` for checking or layout.
+Keep all four recursive array types finite in signatures and unfold a single slot with `array-type/recursive-element` for checking or layout.
+A required element is the array type itself, so traversals such as evaluation previews must stop before following that edge again.
 The heap traversal follows the edge back to the reserved array index.
 An ordinary array over the same element type must keep its own index.
 Check both types against an independently assembled consumer with `tests/run-wasm.sh --compiler FILE.wasm gc-recovery`.

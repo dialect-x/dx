@@ -256,19 +256,7 @@ export function checkNestedArrays(compile, {assemble, recover, recoverAll}) {
   assert.match(aliases, /\(type\/alias R0000000160 \(array\/T \(Nullable R0000000159\)\)\)/)
   assert.ok(WebAssembly.validate(compile(aliases)))
 
-  const recursive = assemble(`(module (type $a (array (mut (ref null $a))))
-    (func (export "cycle") (param (ref $a)) (result i32) local.get 0 array.len))`)
-  assert.ok(WebAssembly.validate(recursive))
-  const cycle = instance(compile(recover(recursive, 'cycle'))).cycle
-  const factory = assemble(`(module (type $a (array (mut (ref null $a))))
-    (func (export "make") (result (ref $a)) i32.const 3 array.new_default $a))`)
-  assert.equal(cycle(instance(factory).make()), 3)
-  for (const slot of ['(ref null $a)', '(mut (ref $a))']) {
-    const unsupported = assemble(`(module (type $a (array ${slot}))
-      (func (export "length") (param (ref $a)) (result i32) local.get 0 array.len))`)
-    assert.ok(WebAssembly.validate(unsupported))
-    assert.equal(recover(unsupported, 'length'), 'signature')
-  }
+  checkRecursiveArrayKinds(compile, assemble, recover, recoverAll)
   const invalid = assemble(`(module
     (type $x (array (mut i31ref))) (type $y (array (mut eqref)))
     (type $xs (array (mut (ref $x)))) (type $ys (array (mut (ref $y))))
@@ -276,4 +264,66 @@ export function checkNestedArrays(compile, {assemble, recover, recoverAll}) {
       i32.const 0 i32.const 0 array.copy $ys $xs))`)
   assert.equal(WebAssembly.validate(invalid), false)
   assert.equal(recover(invalid, 'bad'), 'invalid')
+}
+
+function checkRecursiveArrayKinds(compile, assemble, recover, recoverAll) {
+  const kinds = [
+    ['mutable', true, true],
+    ['required', true, false],
+    ['immutable', false, true],
+    ['fixed', false, false],
+  ]
+  // Keep all four types in one module so interning must distinguish both flags.
+  const declarations = kinds.map(([name, writable, nullable]) => {
+    const type = '$' + name
+    const slot = nullable ? `(ref null ${type})` : `(ref ${type})`
+    return `
+      (type ${type} (array ${writable ? `(mut ${slot})` : slot}))
+      (func (export "${name}") (result (ref ${type}))
+        array.new_fixed ${type} 0 i32.const 2 array.new ${type})
+      (func (export "${name}Head") (param (ref ${type})) (result ${slot})
+        local.get 0 i32.const 0 array.get ${type})
+      (func (export "${name}Length") (param (ref ${type})) (result i32)
+        local.get 0 array.len)
+      ${nullable ? `(func (export "${name}Default") (result (ref ${type}))
+        i32.const 1 array.new_default ${type})` : ''}
+      ${writable ? `(func (export "${name}Set") (param (ref ${type}) ${slot})
+        local.get 0 i32.const 0 local.get 1 array.set ${type})` : ''}`
+  })
+  const producer = assemble(`(module ${declarations.join(' ')})`)
+  const source = recoverAll(producer)
+  const original = instance(producer)
+  const rebuilt = instance(compile(source))
+  for (const [name, writable, nullable] of kinds) {
+    const label = `${writable ? '' : 'immutable-'}recursive-array/${nullable ? 'T' : 'Required'}`
+    const selected = recover(producer, name)
+    assert.ok(selected.includes(` ${label})`), selected)
+    const slot = nullable ? '(ref null $a)' : '(ref $a)'
+    const consumer = new WebAssembly.Module(assemble(`(module
+      (type $a (array ${writable ? `(mut ${slot})` : slot}))
+      (import "p" "make" (func $make (result (ref $a))))
+      (func (export "length") (result i32) call $make array.len)
+      (func (export "second") (param (ref $a)) (result ${slot})
+        local.get 0 i32.const 1 array.get $a))`))
+    for (const make of [original[name], rebuilt[name], instance(compile(selected))[name]]) {
+      const {length, second} = new WebAssembly.Instance(consumer, {p: {make}}).exports
+      assert.equal(length(), 2)
+      const root = make()
+      const child = second(root)
+      assert.notEqual(child, null)
+      assert.equal(rebuilt[name + 'Length'](child), 0)
+      assert.equal(rebuilt[name + 'Head'](root), child)
+      assert.throws(() => second(child), WebAssembly.RuntimeError)
+      if (writable) {
+        rebuilt[name + 'Set'](root, root)
+        assert.equal(original[name + 'Head'](root), root)
+        assert.equal(second(root), child)
+      }
+    }
+    if (nullable) assert.equal(original[name + 'Head'](rebuilt[name + 'Default']()), null)
+    for (const [other] of kinds) {
+      if (name === other) continue
+      assert.throws(() => new WebAssembly.Instance(consumer, {p: {make: rebuilt[other]}}), WebAssembly.LinkError)
+    }
+  }
 }

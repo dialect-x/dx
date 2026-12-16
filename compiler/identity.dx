@@ -37,6 +37,9 @@
     ("nocont/T" 25)
     ("contref/T" 26)
     ("recursive-array/T" 27)
+    ("recursive-array/Required" 28)
+    ("immutable-recursive-array/T" 29)
+    ("immutable-recursive-array/Required" 30)
     (_ -1)))
 
 (fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T

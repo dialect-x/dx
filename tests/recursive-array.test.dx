@@ -1,4 +1,31 @@
 (type/alias Node recursive-array/T)
+(type/alias Branch recursive-array/Required)
+(type/alias Frozen immutable-recursive-array/Required)
+
+(test "required slots can start with empty children and later point to their parent"
+  (let/* [
+    (leaf (recursive-array/literal/required))
+    (root (recursive-array/repeat/required leaf 2))]
+    (do
+      (array/set root 0 root)
+      (and (ref/same root (array/get root 0))
+        (ref/same leaf (array/get root 1))
+        (ref/test Branch (eq/of-ref root))
+        (! (ref/test Node (eq/of-ref root)))
+        (! (ref/test Frozen (eq/of-ref root)))))))
+
+(test "immutable recursive arrays preserve slot nullability and support pattern reads"
+  (let/* [
+    (empty (immutable-recursive-array/new-default 1))
+    (leaf (immutable-recursive-array/literal/required))
+    (root (immutable-recursive-array/literal/required leaf leaf))]
+    (and (ref/is-null (array/get empty 0))
+      (ref/test Frozen (eq/of-ref root))
+      (! (ref/test Branch (eq/of-ref root)))
+      (! (ref/test immutable-recursive-array/T (eq/of-ref root)))
+      (match root
+        ((:array head :rest) (= (array/length head) 0))
+        (_ false)))))
 
 (test "a recursive array stores a child and a back edge"
   (let/* [
