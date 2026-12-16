@@ -347,6 +347,11 @@ Calls with explicit type arguments consider only generic aliases.
 [Record field suggestions](types.md#records) use the same one-edit rule after checking visibility and mutability.
 For enum cases the checker searches only the resolved enum.
 
+For a qualified name the checker can suggest the local alias of a direct import.
+With `(import model/item :as line)`, a call to `item/make` or `model/item/make` can suggest `line/make`.
+The member must match exactly, be public and have the required declaration kind.
+The checker skips ambiguous matches and leaves an already bound prefix alone.
+
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 Send `check` followed by a newline after saving.
 Each request rereads the entry and its reachable imports, then writes one JSON line to stdout: `{"ok":true}` or `{"ok":false,"diagnostic":"..."}`.

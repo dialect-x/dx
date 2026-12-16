@@ -1464,3 +1464,16 @@
       (at code 7 19 "i32/T" false)
       (at code 8 19 "(-> bool/T i32/T)" false)
       (at code 8 30 "(-> i32/T i32/T)" false))))
+
+(test "sequential shadowing keeps earlier definitions in initializers and closures"
+  (let code (text/format
+    "(fn run [] i32/T\n"
+    "  (let/* [\n"
+    "    (n 20)\n"
+    "    (before (lambda [] n))\n"
+    "    (n (+ n 2))]\n"
+    "    (+ (before) n)))")
+    (and
+      (at code 4 24 "sample.dx:3:6")
+      (at code 5 11 "sample.dx:3:6")
+      (at code 6 17 "sample.dx:5:6"))))

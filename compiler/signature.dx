@@ -189,7 +189,7 @@
       :map-error (lambda [problem]
         (error ctx token (match problem
           ((MissingScope path) (text/format "namespace unavailable in input: " path))
-          (_ (text/format "unknown type '" name "'")))))))]
+          (_ (symbol/unknown (get ctx index) owner (variant _ Type) name)))))))]
     (do (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token))
       (variant _ Ok item))))
 
@@ -314,7 +314,7 @@
           ((Some resolve-item) resolve-item)
           (_ (raise (error ctx token "type/of requires a function, method or test scope")))))
         (decl (try/result (symbol/lookup index (owner ctx) (variant _ Trait) label)
-          :map-error (lambda [_] (error ctx target (text/format "unknown trait '" label "'")))))
+          :map-error (lambda [_] (error ctx target (symbol/unknown index (owner ctx) (variant _ Trait) label)))))
         (_ (if (and (get ctx public-interface) (get decl private))
           (raise (error ctx target (text/format "private trait in public signature: " label))) ()))
         (item (try/result (declaring ctx decl member name)))
@@ -483,7 +483,7 @@
             (item (try/result (symbol/lookup (get ctx index) (owner ctx) (variant _ Trait) name)
               :map-error (lambda [issue] (error ctx token (match issue
                 ((MissingScope path) (text/format "namespace unavailable in input: " path))
-                (_ (text/format "unknown trait '" name "'")))))))
+                (_ (symbol/unknown (get ctx index) (owner ctx) (variant _ Trait) name)))))))
             (_ (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token)))
             (_ (if (contains-definition direct item)
               (raise (error ctx token (text/format "duplicate trait bound '" name "'"))) ()))

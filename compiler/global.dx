@@ -23,7 +23,7 @@
       ((Symbol name) name)
       (_ (raise (signature/problem source token "expected a global name")))))
     (item (try/result (symbol/lookup index owner (variant _ Global) name)
-      :map-error (lambda [_] (signature/problem source token (text/format "unknown global " name)))))
+      :map-error (lambda [_] (signature/problem source token (symbol/unknown index owner (variant _ Global) name)))))
     (ctx (signature/context index item (get item owner)))
     (parts (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "global")} header annotation init))

@@ -78,7 +78,8 @@
   (result/T emit/Export signature/Error)
   (let/* [
     (item (try/result (symbol/lookup index start (variant _ Function) name)
-      :map-error (lambda [error] (signature/problem file target (explain "function" name error)))))
+      :map-error (lambda [error] (signature/problem file target (text/format (explain "function" name error)
+        (symbol/alias-hint index start (variant _ Function) name))))))
     ; An explicit host interface needs a written result even if a prior query inferred it.
     (sig (try/result (function/check-in index item (get item owner)
       (variant _ Some (lambda [_ plan]
@@ -142,7 +143,7 @@
                     (variant _ Ok (vector/push externals (new emit/External label resolved)))))
                 ((Group 40 (:array {value (Symbol "memory")} (:as {value (Symbol name)} memory))) :when (text/= op "export")
                   (do (try/result (symbol/lookup index start (variant _ Memory) name)
-                    :map-error (lambda [_] (signature/problem file memory (text/format "unknown memory " name))))
+                    :map-error (lambda [_] (signature/problem file memory (symbol/unknown index start (variant _ Memory) name))))
                     (variant _ Ok ())))
                 (_ (raise (signature/problem file target "invalid export"))))))
           ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest))

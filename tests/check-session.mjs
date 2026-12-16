@@ -148,6 +148,25 @@ async function checkNameSuggestions() {
       ? {ok: false, diagnostic: expected}
       : {ok: true, type: '(-> i32/T (d/T i32/T))'})
   }
+  if (standalone) {
+    const call = '(fn main [] i32/T (dep/value))'
+    const column = call.indexOf('dep/value') + 1
+    const missing = `${file}:2:${column}: unbound name 'dep/value'`
+    const hint = missing + ". Did you mean 'd/value'?"
+    writeFileSync(file, '(import dep :as d)\n' + call)
+    for (const [declaration, diagnostic] of [
+      ['(fn value [] i32/T 42)', hint],
+      ['(fn/private value [] i32/T 42)', missing],
+      ['(global value i32/T 42)', missing],
+      ['(fn value [] i32/T 42)', hint],
+    ]) {
+      writeFileSync(dep, declaration)
+      assert.deepEqual(await request(), {ok: false, diagnostic})
+    }
+    writeFileSync(file, '(import dep :as d)\n' + call.replace('dep/value', 'd/value'))
+    assert.deepEqual(await request(), {ok: true})
+    assert.deepEqual(await request('definition 2 ' + column), {ok: true, definition: dep + ':1:5'})
+  }
 }
 // Compare both arm orders while the parameter, result or body changes.
 // Keep the combinatorial pass resident so it does not launch a fresh compiler per case.

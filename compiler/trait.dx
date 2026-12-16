@@ -504,7 +504,7 @@
     ((Group 40 (:as (:array {value (Symbol "impl")} (:as {value (Symbol name)} token) receiver :rest) parts))
       (let/* [
         (trait (try/result (symbol/lookup index owner (variant _ Trait) name)
-          :map-error (lambda [_] (signature/problem source token (text/format "unknown trait '" name "'")))))
+          :map-error (lambda [_] (signature/problem source token (symbol/unknown index owner (variant _ Trait) name)))))
         (impl (new symbol/Implementation source owner trait receiver form))
         (_ (try/result (check-overlap index trait checked-traits)))
         (_ (try/result (check-labels impl parts)))

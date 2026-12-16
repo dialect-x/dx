@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) can read immutable globals through direct imports.
+The checker rejects cycles through those reads and suggests a local alias for an [unresolved qualified name](.claude/skills/dx/references/commands.md) when exactly one import matches.
 [Typed table calls](.claude/skills/dx/references/wasm-interop.md) report signature mismatches at the parameter list, individual parameter or result annotation.
 The checker reports incompatible table and element transfers at the source operand with both element types.
 It distinguishes a table bound outside the unsigned 32-bit range from a maximum below the minimum.
@@ -2127,15 +2129,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with namespace visibility, import aliases and lexical scope in sequential bindings.
-Check nominal types and trait bounds across namespaces that export the same local names.
-Verify that a dependency cannot see its importer’s globals or resources from a transitive import.
+Continue with constructor inference, generic calls and type ascriptions.
+Compare inferred arguments with explicit ones across nested payloads, private constructors and callback result boundaries.
+Check that typed bindings and ascriptions still reject invalid operands in unreachable code and erase from constant expressions.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [namespace tests](tests/namespace.test.dx) exercise same-named declarations through aliases, recursive payloads, trait bounds and sequential shadowing.
+The [export checks](tests/command-exports.mjs) combine local and imported globals with the same name in a Wasm initializer.
+The [resident checker](tests/check-session.mjs) drops an alias suggestion when the dependency makes a function private or changes it to a global.
 
 The [global initializer checks](tests/command-exports.mjs) compare wide arithmetic against an independent integer calculation and verify that data and element offsets use the initialized global.
 A private function stored in a global and a table has the same identity through both paths.
@@ -4634,7 +4640,9 @@ Record patterns bind projected values before guards run.
 The comparison suite reads both fields of the [reader’s](std/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
 
 The dX backend checks local globals of type `bool/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` even when unused.
-Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of earlier immutable globals in the same namespace.
+Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of immutable globals.
+A local definition must precede the read in its namespace.
+A read through an import follows the dependency regardless of source position and cannot form a cycle.
 Boolean literals use i32 zero and one.
 An immutable global copy preserves the source bits during Wasm initialization.
 Function reads normalize nonzero bits to one, including copies of host values and host writes to exported mutable cells.

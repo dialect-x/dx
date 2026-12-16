@@ -10,7 +10,7 @@
       (match path
         ("main.dx" (variant _ Ok input))
         ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
-        ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1))"))
+        ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1)) (memory heap 1) (passive-data seed [42])"))
         ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
         ((:or "std/array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
@@ -1851,3 +1851,25 @@
 (test "a boolean match must cover both alternatives before lowering"
   (rejects "(fn f [(b bool/T)] i32/T (match b (false 1)))"
     27 "match on bool/T is missing case true"))
+
+(test "resource aliases require direct imports"
+  (and
+    (rejects "(import bridge) (memory/size hidden/source/heap)"
+      30 "unknown memory hidden/source/heap")
+    (rejects "(import bridge) (data/drop hidden/source/seed)"
+      28 "unknown data segment hidden/source/seed")
+    (rejects "(import hidden/source :as lib) (memory/size source/heap)"
+      45 "unknown memory source/heap. Did you mean 'lib/heap'?")
+    (rejects "(import hidden/source :as lib) (data/drop hidden/source/seed)"
+      43 "unknown data segment hidden/source/seed. Did you mean 'lib/seed'?")
+    (rejects "(import hidden/source :as lib) (source/inc 1)"
+      33 "unbound name 'source/inc'. Did you mean 'lib/inc'?")))
+
+(test "global dependencies respect scope, mutability and initialization order"
+  (and
+    (rejects "(namespace dep (fn read [] i32/T (global/get seed))) (global seed i32/T 42)"
+      46 "unknown global seed")
+    (rejects "(namespace dep (global (mut n) i32/T 42)) (global n i32/T (global/get dep/n))"
+      59 "global initializer reads a mutable global")
+    (rejects "(namespace a (import b) (global x i32/T (global/get b/y))) (namespace b (import a) (global y i32/T (global/get a/x)))"
+      41 "cyclic global initializer")))

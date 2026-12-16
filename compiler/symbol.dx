@@ -362,6 +362,46 @@
                 ((None) (raise (variant Error MissingScope target)))
                 ((Some imported) (find imported kind (get parts second) true))))))))))
 
+; Suggests a visible alias only for an exact public member of one direct import.
+; An existing prefix belongs to its declared namespace even when the member is absent.
+(fn alias-hint [(index T) (owner text/T) (kind Kind) (written text/T)] text/T
+  (let/* [
+    (parts (match (text/split-once written "/") ((Some parts) parts) (_ (return ""))))
+    (scope (match (map/get (get index scopes) owner) ((Some scope) scope) (_ (return ""))))
+    (aliases (get scope aliases))
+    (_ (if (map/contains aliases (get parts first)) (return "") ()))
+    (matches ((vector/create text/T)))]
+    (do
+      (array/for-each (map/entries-unsorted aliases) (lambda [binding]
+        (let/* [
+          (target (get binding second))
+          (prefix (text/format target "/"))
+          (member (if (text/starts-with written prefix)
+            (text/slice written (text/code-unit-length prefix) (text/code-unit-length written))
+            (if (text/= (get parts first) (option/value-or (path/file-name target) target))
+              (get parts second) (return ()))))
+          (candidate (text/format (get binding first) "/" member))]
+          (match (lookup index owner kind candidate)
+            ((Ok _) (vector/push matches candidate))
+            (_ ())))))
+      (match (array/of-vector matches)
+        ((:array candidate) (text/format ". Did you mean '" candidate "'?"))
+        (_ "")))))
+
+; Formats a failed lookup in the namespace where the spelling occurs.
+(fn unknown [(index T) (owner text/T) (kind Kind) (name text/T)] text/T
+  (let message (match kind
+    ((Function) (text/format "unbound name '" name "'"))
+    ((Type) (text/format "unknown type '" name "'"))
+    ((Trait) (text/format "unknown trait '" name "'"))
+    ((Global) (text/format "unknown global " name))
+    ((Memory) (text/format "unknown memory " name))
+    ((Table) (text/format "unknown table " name))
+    ((Tag) (text/format "unknown tag " name))
+    ((Data) (text/format "unknown data segment " name))
+    ((Elements) (text/format "unknown element segment " name)))
+    (text/format message (alias-hint index owner kind name))))
+
 ; Qualifies generated names in the declaring namespace.
 ; Chooses a visible alias for the target namespace when available.
 (fn prefix [(index T) (owner text/T) (target text/T)] text/T

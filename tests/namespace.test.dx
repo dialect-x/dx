@@ -9,3 +9,43 @@
 (test "inline helpers and their clients have separate private names"
   (= (let add (lambda [x] (+ x 1))
     (m/invoke add (inc 41))) 42))
+
+(namespace left/item :as left
+  (global size i32/T 19)
+  (struct T [(value i32/T)])
+  (fn make [] T (new T (global/get size))))
+
+(namespace right/item :as right
+  (global size i32/T 23)
+  (enum (T A) (End) (More A (T A)))
+  (fn (one A) [(value A)] (T A)
+    (variant (T A) More value (variant (T A) End))))
+
+(namespace model/box :as box
+  (import left/item :as origin)
+  (struct T [(item origin/T)])
+  (trait Size (size [Self] i32/T))
+  (impl Size T (size width))
+  (fn/private width [(b T)] i32/T (get (get b item) value))
+  (fn (measure (A Size)) [(x A)] i32/T (method Size size x)))
+
+(global size i32/T (+ (global/get left/size) (global/get right/size)))
+
+(test "aliased namespaces preserve nominal field types, recursive payloads and local trait bounds"
+  (let/* [
+    (wrapped (new box/T (left/make)))
+    ((items (right/T box/T)) (right/one wrapped))]
+    (match items
+      ((More b (End))
+        (and (= (box/measure b) 19)
+          (= (+ (method box/Size size b) (global/get right/size)) (global/get size))))
+      (_ false))))
+
+(test "a sequential binding sees the previous value and closures keep their original scope"
+  (let/* [
+    (n 20)
+    (before (lambda [] n))
+    (n (+ n 2))
+    (after (lambda [] n))
+    (n false)]
+    (and (! n) (= (+ (before) (after)) 42))))

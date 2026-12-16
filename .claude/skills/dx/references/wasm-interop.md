@@ -701,12 +701,17 @@ Import the shared tag with the same payload signature and bind the text in a cat
 Global initializers are constant expressions.
 Put required startup effects in a function named by `start`.
 Commands retain global imports, exported globals, globals read or written by live code and globals used by active segment offsets.
-An initializer keeps the earlier immutable globals it still reads after constant folding.
+An initializer keeps the immutable globals it still reads after constant folding.
 Unused local globals disappear along with their text data and initialization instructions.
 A retained callback global keeps its function and any required host adapter.
 A cycle between a callback and a global disappears if nothing reachable uses either one.
 Direct calls alone do not retain a callback adapter requested by an unreachable function.
 Libraries retain all declared globals.
+
+Use `global/get` to read an earlier immutable global in the same namespace or an immutable global from a direct import.
+For example, after `(import config :as c)`, write `(global limit i32/T (+ (global/get c/base) 1))`.
+The compiler emits the dependency first even if its definition appears later in an inline namespace.
+Imports may be cyclic, but global initializers must have an acyclic dependency order.
 
 A global can store a [concrete record or array](#concrete-record-and-array-tables).
 A record initializer may use `new` with constant fields, including nested records and reads of earlier immutable globals.

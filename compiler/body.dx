@@ -1384,7 +1384,7 @@
         ((:or (Alias _) (Await _)) true)))))
 
 (fn/private unbound [(scope Scope) (token reader/Form) (name text/T) (hint text/T :default "")] signature/Error
-  (error scope token (text/format "unbound name '" name "'" hint)))
+  (error scope token (text/format (symbol/unknown (get scope index) (get scope owner) (variant _ Function) name) hint)))
 
 ; Visit the innermost binding first so even a non-callable local hides an outer function.
 ; Inspect bindings without resolving references or specializing delayed callbacks.
@@ -2804,7 +2804,7 @@
       ((Symbol name) name)
       (_ (raise (signature/problem file token "expected an element segment name")))))
     (item (try/result (symbol/lookup index owner (variant _ Elements) name)
-      :map-error (lambda [_] (signature/problem file token (text/format "unknown element segment " name)))))
+      :map-error (lambda [_] (signature/problem file token (symbol/unknown index owner (variant _ Elements) name)))))
     (_ (symbol/refer index file token (get item source) (get item token)))
     (ctx (signature/context index item (get item owner)))
     (form (get item form))
@@ -2870,7 +2870,7 @@
       ((Symbol name) name)
       (_ (raise (signature/problem source token "expected a table name")))))
     (item (try/result (symbol/lookup index owner (variant _ Table) name)
-      :map-error (lambda [_] (signature/problem source token (text/format "unknown table " name)))))
+      :map-error (lambda [_] (signature/problem source token (symbol/unknown index owner (variant _ Table) name)))))
     (_ (symbol/refer index source token (get item source) (get item token)))
     (ctx (signature/context index item (get item owner)))
     (form (get item form))
@@ -3034,27 +3034,52 @@
 
 ; Global initializers have no parameters or effects and may read immutable imports or earlier immutable locals.
 ; A table default runs before local globals exist and a segment runs after initialization.
-(enum/private ConstantSite (GlobalCell i32/T) (TableEntry bool/T))
+(struct/private GlobalWalk [
+  (active (set/T (pair/T text/T text/T)))
+  (done (set/T (pair/T text/T text/T)))])
+(enum/private ConstantSite (GlobalCell symbol/Definition (option/T GlobalWalk)) (TableEntry bool/T))
+
+; Source order rules out local cycles until a read crosses a namespace boundary.
+; Follow both local and imported edges from there, checking shared dependencies once per walk.
+(fn/private dependency-read [(scope Scope) (expr Expr) (target cell/T) (from symbol/Definition)
+  (path (option/T GlobalWalk))] (result/T unit/T signature/Error)
+  (let/* [
+    (item (get target item))
+    (local (text/= (get item owner) (get from owner)))
+    (_ (if (and local (>= (get (get item token) start) (get (get from token) start)))
+      (raise (error scope (get expr form) "expected an earlier global in this namespace")) ()))
+    (walk (match path
+      ((Some walk) walk)
+      ((None) :when local (return (variant _ Ok ())))
+      ((None)
+        (let walk (new GlobalWalk (set/create) (set/create))
+          (do (set/insert (get walk active) (symbol/result-key from)) walk)))))
+    (key (symbol/result-key item))]
+    (if (set/contains (get walk done) key) (variant _ Ok ())
+      (if (! (set/insert (get walk active) key))
+        (raise (error scope (get expr form) "cyclic global initializer"))
+        (do
+          (try/result (check-initializer (get scope index) target (variant _ Some walk)))
+          (set/remove (get walk active) key)
+          (set/insert (get walk done) key)
+          (variant _ Ok ()))))))
 
 (fn/private constant-read [(scope Scope) (site ConstantSite) (expr Expr) (target cell/T)]
   (result/T unit/T signature/Error)
-  (let item (get target item)
-    (match site
-      ((TableEntry segment)
-        (if (get target mutable) (raise (error scope (get expr form) "expected an immutable table initializer"))
-          (match (get target origin)
-            ((Local _) :when (! segment) (raise (error scope (get expr form) "table default requires an imported global")))
-            (_ (variant _ Ok ())))))
-      ((GlobalCell before)
-        (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
-          (if (or (match (get target origin) ((Host _ _) true) (_ false))
-            (and (text/= (get item owner) (get scope owner))
-              (< (get (get item token) start) before)))
-            (variant _ Ok ())
-            (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))))
+  (match site
+    ((TableEntry segment)
+      (if (get target mutable) (raise (error scope (get expr form) "expected an immutable table initializer"))
+        (match (get target origin)
+          ((Local _) :when (! segment) (raise (error scope (get expr form) "table default requires an imported global")))
+          (_ (variant _ Ok ())))))
+    ((GlobalCell from path)
+      (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
+        (match (get target origin)
+          ((Host _ _) (variant _ Ok ()))
+          ((Local _) (dependency-read scope expr target from path)))))))
 
 ; A host boolean may contain any i32 and needs runtime normalization.
-; Fold only immutable copies whose source positions decrease to a literal.
+; Fold only immutable copies that resolve to a literal.
 (fn/private boolean-constant [(scope Scope) (site ConstantSite) (value Expr) (target cell/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -3065,7 +3090,7 @@
       ((Local {value (Group 40 (:array {value (Symbol "global/get")} token))})
         (let next (try/result (cell/lookup (get scope index) (get item owner) (get item source) token))
           (boolean-constant (with scope {owner (get item owner)})
-            (variant _ GlobalCell (get (get item token) start)) value next)))
+            (variant _ GlobalCell item (variant _ None)) value next)))
       (_ (raise (error scope (get value form) "a boolean global read needs runtime normalization in an aggregate initializer"))))))
 
 (fn/private constant-operand [(scope Scope) (site ConstantSite) (value Expr)] (result/T Expr signature/Error)
@@ -3111,7 +3136,7 @@
       ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))
         (return (constant scope site left (list/prepend right pending))))
       (_ (raise (error scope (get expr form) (match site
-        ((GlobalCell _) "expected a constant global initializer")
+        ((GlobalCell _ _) "expected a constant global initializer")
         ((TableEntry _) "expected a constant table initializer"))))))
     (match pending
       ((Empty) (variant _ Ok ()))
@@ -3124,6 +3149,10 @@
 
 ; Validates a global initializer in its declaration namespace.
 (fn global-initializer [(index symbol/T) (target cell/T)] (result/T Expr signature/Error)
+  (check-initializer index target (variant _ None)))
+
+(fn/private check-initializer [(index symbol/T) (target cell/T) (path (option/T GlobalWalk))]
+  (result/T Expr signature/Error)
   (let/* [
     (item (get target item))
     (owner (get item owner))
@@ -3146,7 +3175,7 @@
           (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
       (_ (try/result (infer scope form (variant _ Some type))))))]
     (do (try/result (require-type scope type expr "global initializer"))
-      (try/result (constant scope (variant _ GlobalCell (get (get item token) start)) expr (list/empty)))
+      (try/result (constant scope (variant _ GlobalCell item path) expr (list/empty)))
       (variant _ Ok expr))))
 
 (fn/private memory-name [(scope Scope) (token reader/Form) (data bool/T :default false)]
@@ -3155,7 +3184,7 @@
     (match (get token value)
       ((Symbol name)
         (let item (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Data) name)
-          :map-error (lambda [_] (error scope token (text/format "unknown data segment " name))))
+          :map-error (lambda [_] (error scope token (symbol/unknown (get scope index) (get scope owner) (variant _ Data) name))))
           (do (symbol/refer (get scope index) (get scope source) token (get item source) (get item token))
             (variant _ Ok item))))
       (_ (raise (error scope token "expected a data segment name"))))
@@ -4285,7 +4314,7 @@
       ((Symbol name) name)
       (_ (raise (signature/problem source token "expected a tag name")))))
     (item (try/result (symbol/lookup index owner (variant _ Tag) name)
-      :map-error (lambda [_] (signature/problem source token (text/format "unknown tag " name)))))
+      :map-error (lambda [_] (signature/problem source token (symbol/unknown index owner (variant _ Tag) name)))))
     (ctx (signature/context index item (get item owner)))
     (parts (match (get (get item form) value)
       ((Group 40 (:as (:array {value (Symbol "tag")} _ _ :rest) items)) items)
@@ -4875,7 +4904,7 @@
     ((:array {value (Symbol kind)} (:as {value (Symbol label)} target) (:as {value (Symbol method)} site) first :rest)
       (let/* [
         (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
-          :map-error (lambda [_] (error scope target (text/format "unknown trait '" label "'")))))
+          :map-error (lambda [_] (error scope target (symbol/unknown (get scope index) (get scope owner) (variant _ Trait) label)))))
         (applied (> call-start 0))
         (callback (and (! applied) (or (text/= kind "method/bind") (text/= kind "method/ref"))))
         (_ (if callback (try/result (check-count scope items 1 name 3)) ()))

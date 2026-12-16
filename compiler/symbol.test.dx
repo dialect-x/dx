@@ -107,3 +107,17 @@
       (rejects "(namespace n (trait a/Read (read [Self] i32/T)))" "a/Read")
       (rejects "(trait/private a/Read (read [Self] i32/T))" "a/Read")
       (rejects "(type/alias/private a/S i32/T)" "a/S"))))
+
+(test "alias hints require one visible member in the requested declaration category"
+  (let table (index (text/format
+    "(namespace left/item :as a (fn value [] i32/T 1) (fn/private hidden [] i32/T 0) (struct T [])) "
+    "(namespace right/item :as b (fn value [] i32/T 2) (global value i32/T 3)) "
+    "(namespace client (import left/item :as item) (import right/item :as other))"))
+    (and
+      (text/= (symbol/alias-hint table "" (variant _ Function) "item/value") "")
+      (text/= (symbol/alias-hint table "" (variant _ Function) "left/item/value") ". Did you mean 'a/value'?")
+      (text/= (symbol/alias-hint table "" (variant _ Function) "item/hidden") "")
+      (text/= (symbol/alias-hint table "" (variant _ Type) "item/T") ". Did you mean 'a/T'?")
+      (text/= (symbol/alias-hint table "" (variant _ Global) "item/value") ". Did you mean 'b/value'?")
+      (text/= (symbol/alias-hint table "client" (variant _ Global) "item/value") "")
+      (text/= (symbol/alias-hint table "client" (variant _ Global) "right/item/value") ". Did you mean 'other/value'?"))))

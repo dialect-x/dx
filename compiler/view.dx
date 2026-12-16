@@ -278,7 +278,7 @@
     (target (array/get constraints 0))
     (trait (match (get target value)
       ((Symbol key) (try/result (symbol/lookup index owner (variant _ Trait) key)
-        :map-error (lambda [_] (signature/problem file target (text/format "unknown trait '" key "'")))))
+        :map-error (lambda [_] (signature/problem file target (symbol/unknown index owner (variant _ Trait) key)))))
       (_ (raise (signature/problem file target "expected a trait name")))))
     (_ (match (get name value)
       ((Symbol n) :when (match (get target value) ((Symbol key) (text/= n key)) (_ false))

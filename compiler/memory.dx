@@ -204,7 +204,7 @@
       ((Symbol name) name)
       (_ (raise (signature/problem file token "expected a memory name")))))
     (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
-      :map-error (lambda [_] (signature/problem file token (text/format "unknown memory " name)))))]
+      :map-error (lambda [_] (signature/problem file token (symbol/unknown symbols owner (variant _ Memory) name)))))]
     (do
       (symbol/refer symbols file token (get item source) (get item token))
       (match (symbol/cursors-at symbols file token false)
@@ -484,7 +484,7 @@
         ((Group 40 (:array {value (Symbol "export")} {value (Text "memory")}
           {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol name)}))}))
           (let item (try/result (symbol/lookup symbols (get host owner) (variant _ Memory) name)
-            :map-error (lambda [_] (signature/problem (get host source) form (text/format "unknown memory " name))))
+            :map-error (lambda [_] (signature/problem (get host source) form (symbol/unknown symbols (get host owner) (variant _ Memory) name))))
             (do (try/result (register state symbols item 0)) (variant _ Ok ()))))
         (_ (variant _ Ok ()))))))
 
@@ -497,7 +497,7 @@
           {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol target)}))}))
           (let/* [
             (item (try/result (symbol/lookup symbols (get (get entry body) owner) (variant _ Memory) target)
-              :map-error (lambda [_] (signature/problem (get entry source) form (text/format "unknown memory " target)))))
+              :map-error (lambda [_] (signature/problem (get entry source) form (symbol/unknown symbols (get (get entry body) owner) (variant _ Memory) target)))))
             (index (try/result (register state symbols item 0)))]
             ; The defining namespace supplied its own labels when the memory was registered.
             (if (text/= (get item owner) (get (get entry body) owner)) (variant _ Ok ())

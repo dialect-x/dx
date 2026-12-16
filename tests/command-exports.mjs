@@ -77,7 +77,7 @@ const source = `(import helper :as h)
 (export "flag" flag)
 (export "manually" main)
 (global base i32/T 12)
-(global answer i32/T (+ (global/get base) 30))
+(global answer i32/T (+ (global/get base) (global/get h/base)))
 (global (mut count) i32/T 5)
 (global callback (FnRef i32/T) (ref/func only-here))
 (fn/private only-here [] i32/T 37)
@@ -1433,6 +1433,7 @@ const checks = new Map([
 
 try {
   writeFileSync(join(cwd, 'helper.dx'), `(fn value [] i32/T 42)
+(global base i32/T 30)
 (global wide i64/T (i64/literal "9007199254740993"))
 (type/alias Code i32/T)
 (tag problem [Code])
