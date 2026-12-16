@@ -1,0 +1,100 @@
+(import source)
+(import std/array)
+(import std/digraph)
+(import std/iter)
+(import std/option)
+(import std/reader)
+(import std/set)
+(import std/text)
+
+; Require the same resolved imports even when the source itself did not change.
+(fn/private same-unit [(before source/Unit) (after source/Unit)] bool/T
+  (let/* [
+    (left (get before body))
+    (right (get after body))
+    (imports (get left imports))
+    (targets (get right imports))]
+    (and
+      (text/= (get left owner) (get right owner))
+      (text/= (get (get before source) path) (get (get after source) path))
+      (= (array/length imports) (array/length targets))
+      (iter/all (iter/range 0 (array/length imports)) (lambda [i]
+        (let/* [
+          (a (array/get imports i))
+          (b (array/get targets i))]
+          (and (text/= (get a alias) (get b alias)) (text/= (get a target) (get b target)))))))))
+
+(fn/private private-body [(form reader/Form)] (option/T reader/Form)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "fn/private")} {value (Symbol _)} _
+      {value (Symbol result)} body)) :when (! (text/= result "_")) (variant _ Some body))
+    (_ (variant _ None))))
+
+(fn/private difference [(a text/T) (b text/T) (at i32/T)] i32/T
+  (if (or (= at (text/code-unit-length a)) (= at (text/code-unit-length b))
+    (!= (text/code-unit-at a at) (text/code-unit-at b at))) at
+    (difference a b (+ at 1))))
+
+; Check the prefix and suffix once, even when a large file has many private functions.
+(fn/private body-edit [(before source/Unit) (after source/Unit)] bool/T
+  (let/* [
+    (left (get (get before body) declarations))
+    (right (get (get after body) declarations))
+    (old (get (get before source) text))
+    (next (get (get after source) text))
+    (at (difference old next 0))
+    (slot (match (array/find-index left (lambda [form] (< at (get form end))))
+      ((Some i) :when (= (array/length left) (array/length right)) i)
+      (_ (return false))))
+    (a (match (private-body (array/get left slot)) ((Some body) body) (_ (return false))))
+    (b (match (private-body (array/get right slot)) ((Some body) body) (_ (return false))))]
+    (and (= (get a start) (get b start)) (<= (get a start) at)
+      (text/= (text/slice old (get a end) (text/code-unit-length old))
+        (text/slice next (get b end) (text/code-unit-length next))))))
+
+; Follow reverse imports through cycles, including the edited namespace itself.
+(fn/private affected [(units (array/T source/Unit)) (owner text/T)] (set/T text/T)
+  (let graph ((digraph/create text/T))
+    (do
+      (digraph/add-node graph owner)
+      (array/for-each units (lambda [unit]
+        (let body (get unit body)
+          (array/for-each (get body imports) (lambda [binding]
+            (do (digraph/connect graph (get body owner) (get binding target)) ()))))))
+      (set/of-iter (digraph/reverse-breadth-first graph owner)))))
+
+(fn/private global-change [(unit source/Unit) (changed (set/T text/T))] bool/T
+  (let body (get unit body)
+    (and (set/contains changed (get body owner))
+      (or (text/starts-with (get body owner) "std/")
+        (array/any (get body declarations) (lambda [form]
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol "impl")} :rest)) true)
+            (_ false))))))))
+
+; Selects the previous units whose complete import closure remains unchanged.
+; Returns no plan when global implementations can expose an affected namespace outside that closure.
+(fn plan [(before source/Program) (after source/Program)] (option/T source/Program)
+  (let/* [
+    (left (get before units))
+    (right (get after units))
+    (size (array/length right))
+    (_ (if (and (text/= (get before entry) (get after entry)) (= (array/length left) size)) ()
+      (return (variant _ None))))
+    (_ (if (iter/all (iter/range 0 size) (lambda [i] (same-unit (array/get left i) (array/get right i)))) ()
+      (return (variant _ None))))
+    (edits (array/of-iter (iter/filter (iter/range 0 size) (lambda [i]
+      (! (text/= (get (get (array/get left i) source) text) (get (get (array/get right i) source) text)))))))
+    (owner (match edits
+      ((:array i) :when (body-edit (array/get left i) (array/get right i))
+        (get (get (array/get right i) body) owner))
+      (_ (return (variant _ None)))))
+    (changed (affected right owner))
+    (_ (if (or (= (set/size changed) size)
+      (array/any right (lambda [unit] (global-change unit changed))))
+      (return (variant _ None)) ()))]
+    (variant _ Some (with after {units (array/init size (lambda [i]
+      (let unit (array/get right i)
+        (if (set/contains changed (get (get unit body) owner))
+          (new source/Unit (get unit source) (get unit body))
+          (array/get left i)))))}))))

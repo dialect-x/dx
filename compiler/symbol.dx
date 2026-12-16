@@ -23,7 +23,7 @@
 ; Retains the identity of a declaration.
 ; Stores its defining scope, source tokens and visibility.
 (struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
-(struct/private Scope [(forms (array/T reader/Form)) (aliases (map/T text/T text/T))
+(struct/private Scope [(unit source/Unit) (aliases (map/T text/T text/T))
   (prefixes (map/T text/T text/T)) (definitions (map/T Key Definition))])
 ; Indexes a trait implementation.
 ; Keeps the resolved trait with the receiver form and its namespace.
@@ -249,7 +249,7 @@
   (let/* [
     (body (get unit body))
     (prefixes ((map/create text/T text/T)))
-    (scope (new Scope (get body declarations) (map/create) prefixes (map/create)))
+    (scope (new Scope unit (map/create) prefixes (map/create)))
     (owner (get body owner))]
     (do
       (array/for-each (get body imports) (lambda [binding]
@@ -270,10 +270,19 @@
 
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
-(fn collect [(program source/Program)] (result/T T Error)
+; @param previous Supplies declaration identities only for units shared by reference.
+(fn collect [(program source/Program) (previous (option/T T) :default (variant _ None))] (result/T T Error)
   (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (array/literal Cursor) false (map/create) (map/create) (map/create))
     (do
-      (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
+      (try/result (array/try-for-each (get program units) (lambda [unit]
+        (let owner (get (get unit body) owner)
+          (match previous
+            ((Some old)
+              (match (map/get (get old scopes) owner)
+                ((Some scope) :when (ref/same unit (get scope unit))
+                  (variant _ Ok (map/put (get index scopes) owner scope)))
+                (_ (register index unit))))
+            (_ (register index unit)))))))
       ; Implementations may precede their trait or import it from a later unit.
       (array/for-each (get program units) (lambda [unit]
         (let/* [
@@ -458,5 +467,5 @@
 ; @returns all forms in the declaring namespace in source order.
 (fn declarations [(index T) (item Definition)] (array/T reader/Form)
   (match (map/get (get index scopes) (get item owner))
-    ((Some scope) (get scope forms))
+    ((Some scope) (get (get (get scope unit) body) declarations))
     ((None) (trap))))

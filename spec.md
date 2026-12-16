@@ -321,7 +321,8 @@ Checks and queries share one prepared graph and up to 16 successful replies whil
 The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
 Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
-An edit or read failure discards prepared declarations and replies.
+An edit or read failure invalidates the current replies.
+The session keeps a single successful full check as a baseline and resolves all inputs before considering reuse.
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
 It resolves imports and checks declarations again.
 Resident builds use the same source validation and syntax reuse as checks.
@@ -609,7 +610,11 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-It still checks local function bodies again when the prepared graph changes.
+A `check` request can also reuse checked bodies when only one non-generic `fn/private` body changes and its result is an explicit type name.
+The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespace, including cycles.
+It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
+The checker revalidates affected functions, specialization growth, effect bounds, exports and tests.
+Position queries, analysis reports and builds use the new graph independently.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.
 The final `[]` in `(FnRef i32/T [])` or `(cont/T [])` denotes zero native results.
@@ -2194,12 +2199,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Prototype reuse of checked local bodies across edits to an explicitly typed private function in the [large editor workload](bench/README.md#editor-check-latency).
-Start by measuring which unchanged bodies can be reused without retaining obsolete source positions or references to old declarations.
-Keep a full check for changed imports, signatures, inferred dependencies and effect contracts until a narrower check is proven sound.
-Compare the first diagnostic, type queries, definitions and call reports against fresh checks after edits and repairs.
+Reduce the cost of the first type query and call report after an incremental check of the [large editor workload](bench/README.md#editor-check-latency).
+Preserve cursor recording on the current entry while reusing independent dependencies where source identities allow.
+Check shifted declarations, inferred results, effect proofs and aliases against fresh sessions.
+Keep the retained graph count bounded over a long sequence of edits.
 
 ### Recent progress
+
+The resident checker now [reuses independent function bodies](compiler/revision.test.dx) across eligible private edits.
+In a [paired compiler benchmark](bench/README.md#editor-check-latency) against `ebe1155`, median valid edits fell from 1,454 to 218 ms, invalid edits from 1,716 to 149 ms and repairs from 1,513 to 248 ms.
+Both sessions agreed with fresh checks on every revision.
+These local measurements used Wasmtime 48.0.11 on Linux x86-64 during concurrent tests.
 
 Each namespace now indexes preferred aliases and each match resolves its subject’s enum constructors once on demand.
 A [paired compiler benchmark](bench/README.md#editor-check-latency) against `2c52914` reduced median valid edits from 2,118 to 1,227 ms, invalid edits from 1,740 to 1,154 ms and repairs from 2,173 to 1,250 ms.

@@ -4991,6 +4991,31 @@ async function checkReuse() {
   await revision(true)
   writeFileSync(file, '(import dep)\n(fn run [] i32/T 0)')
   assert.doesNotMatch((await request('effects run')).effects, /read/)
+
+  // A private edit can shift the public declaration and call site below it.
+  const stable = join(dir, 'stable.dx')
+  writeFileSync(stable, '(fn (id A) [(x A)] A x) (import/fn tick "clock" "tick" [] i32/T)', {flag: 'wx'})
+  writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
+  const helper = (expr, type = 'i32/T') =>
+    `(import stable)\n(fn/private helper [] ${type} ${expr}) (fn value [] i32/T :effects [] (helper))`
+  for (const [expr, problem] of [
+    ['1'], ['(stable/id 200)'], ['badA', /badA/], ['badB', /badB/],
+    ['(stable/tick)', /clock/], ['(stable/id false)', /bool\/T/], ['(stable/id 3)'],
+  ]) {
+    writeFileSync(dep, helper(expr))
+    await revision(!problem)
+    if (problem) assert.match((await request()).diagnostic, problem)
+    else assert.equal((await request('definition 2 21')).definition,
+      `${dep}:2:${helper(expr).split('\n')[1].indexOf('value') + 1}`)
+  }
+  writeFileSync(dep, helper('false', 'bool/T'))
+  await revision(false)
+  writeFileSync(dep, helper('1'))
+  await revision(true)
+  writeFileSync(stable, '(fn (id A) [(x A)] A missing)')
+  writeFileSync(dep, helper('invalid'))
+  await revision(false)
+  assert.match((await request()).diagnostic, /stable\.dx:.*missing/)
 }
 try {
   const groups = {reuse: checkReuse, names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,

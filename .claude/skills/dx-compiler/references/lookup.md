@@ -51,6 +51,14 @@ An expanded namespace graph alone misses resolution inputs and can include synth
 Keep only the last successfully loaded graph’s documents in `source/Cache`.
 Reuse a document by path and exact text before `module/collect` so changed manifests still resolve every import afresh.
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
+
+For incremental `check` requests, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
+The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
+Check the entire graph for specialization growth and effects after assembling the functions in source order.
+Keep mixed passes out of cursor recording, call reports and emission.
+A baseline must come from a complete check so retained bodies cannot accumulate references to older snapshots.
+Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
+
 Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.
 Compare against fresh sessions with `node tests/check-session.mjs --compiler FILE.wasm --reuse` and run the `libraries` group for workspace and lockfile edits.
 

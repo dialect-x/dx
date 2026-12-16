@@ -1,0 +1,81 @@
+(import pipeline)
+(import program)
+(import revision)
+(import source)
+(import symbol)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private graph [(helper text/T) (extra text/T :default "")] source/Program
+  (match (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok "(import bridge) (fn run [] i32/T (bridge/read))"))
+      ("bridge.dx" (variant _ Ok (text/format "(import worker) (fn read [] i32/T (worker/value)) " extra)))
+      ("worker.dx" (variant _ Ok (text/format
+        "(import bridge) (import stable) " helper " (fn value [] i32/T (helper))")))
+      ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+      (_ (variant _ Err path)))))
+    ((Ok input) input)
+    (_ (trap))))
+
+(fn/private edit [(value text/T)] source/Program
+  (graph (text/format "(fn/private helper [] i32/T " value ")")))
+
+(test "a private body edit rechecks the import cycle and reuses an independent generic function"
+  (let/* [
+    (before (edit "1"))
+    (after (edit "(stable/id 200)"))
+    (index (match (symbol/collect before) ((Ok table) table) (_ (trap))))
+    (pass (match (program/check before index) ((Ok checked) checked) (_ (trap))))
+    (old (get pass functions))
+    (input (match (revision/plan before after) ((Some plan) plan) (_ (trap))))
+    (next (match (symbol/collect input (variant _ Some index)) ((Ok table) table) (_ (trap))))]
+    (match (program/check input next :previous old)
+      ((Ok {functions (:array run read helper value id)})
+        (and
+          (! (ref/same run (array/get old 0)))
+          (! (ref/same read (array/get old 1)))
+          (! (ref/same helper (array/get old 2)))
+          (! (ref/same value (array/get old 3)))
+          (ref/same id (array/get old 4))))
+      (_ false))))
+
+(test "revision plans reject signature changes, inference, altered imports and globally visible implementations"
+  (let/* [
+    (rejects (lambda [(a source/Program) (b source/Program)]
+      (match (revision/plan a b) ((None) true) (_ false))))
+    (old (edit "1"))
+    (implementation "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")]
+    (and
+      (rejects old (graph "(fn/private helper [] f32/T 2)"))
+      (rejects old (graph "(fn/private helper [] i32/T :effects [] 2)"))
+      (rejects (graph "(fn/private helper [] _ 1)") (graph "(fn/private helper [] _ 2)"))
+      (rejects old (graph "(fn/private helper [] i32/T 2)" "(import stable)"))
+      (rejects (graph "(fn/private helper [] i32/T 1)" implementation)
+        (graph "(fn/private helper [] i32/T 2)" implementation)))))
+
+(fn/private editor [(value text/T)] pipeline/Prepared
+  (match (pipeline/prepare (edit value) "check" "" :editor true)
+    ((Ok prepared) prepared)
+    (_ (trap))))
+
+(test "a failed revision preserves the last complete check and a repair leaves cursor recording fresh"
+  (let/* [
+    (history (pipeline/history))
+    (original (editor "1"))
+    (broken (editor "false"))
+    (repaired (editor "(stable/id 2)"))]
+    (and
+      (result/is-ok (pipeline/check-edit history original))
+      (match (pipeline/check-edit history broken)
+        ((Err message)
+          (match (pipeline/check (editor "false"))
+            ((Err expected) (text/= expected message))
+            (_ false)))
+        (_ false))
+      (! (result/is-ok (pipeline/check-edit history broken)))
+      (result/is-ok (pipeline/check-edit history repaired))
+      (match (get repaired validation) ((None) true) (_ false))
+      (result/is-ok (pipeline/calls repaired true))
+      (match (get repaired validation) ((Some (Ok _)) true) (_ false)))))

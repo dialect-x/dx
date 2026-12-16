@@ -108,7 +108,18 @@ Each edit compares the entire session response with a fresh check, including the
 Run `node bench/check-session.mjs --large` to check `lookup.dx` while editing the fallback in `position/offset` in a temporary copy of the compiler.
 Each cycle changes a valid integer, introduces a type error and repairs it.
 The `recovery_edit` medians cover the five repairs included in `valid_edit`.
+The edit invalidates `position`, `pipeline`, `rename` and `lookup`.
+A temporary counter comparing checked function identities found 1,578 of 1,692 records shared with the initial successful pass on each valid edit.
+This count includes host declarations and will change as the compiler grows.
 Set `DX_BASELINE` to an earlier compiler command to compare both sessions against fresh checks on the same files.
+
+To measure follow-up cost, alternate whether `type` or `calls --bindings` comes immediately after `check` and compare every reply with a new session.
+A local probe on six valid edits queried the subject of the match in `lookup/spelling` and requested its definition as well.
+The initial edit checks took 118–124 ms with a 512 MiB initial heap.
+The first type query or call report took 1.2–2.5 seconds because it required a fresh pass with position recording.
+All replies matched the fresh sessions byte for byte.
+In a separate run of 200 edits alternating valid values, errors and repairs, resident memory sampled every 25 edits stayed at 558 MiB.
+These measurements used Wasmtime 48.0.11 on Linux x86-64 during concurrent tests.
 
 A local Wasmtime probe timed nine warm edits in a temporary instrumented command.
 It wrote markers to standard error around the input scan, source loading, declaration preparation and validation in `compiler/lookup.dx`.
@@ -244,7 +255,8 @@ They exclude compiler and snapshot generation time.
 ### Edits that preserve generic specializations
 
 These historical measurements describe the earlier bootstrap compiler at `63ecbae`.
-The self-hosted checker reuses source syntax across edits and checks local bodies again.
+The self-hosted checker can reuse entire independent namespaces during a private body edit.
+It reruns specialization checks across the assembled program.
 
 In an instrumented release checker, changing the payment amount inside `array/fold` took about 9.5 ms through declaration and trait preparation and 18.5 ms in concrete body checking.
 A change confined to an independent scalar helper in the same file took about 10 ms overall.

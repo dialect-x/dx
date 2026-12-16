@@ -343,7 +343,7 @@
   (mut answers (map/T text/T text/T))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
-(struct/private SessionCache [(mut current (option/T Snapshot)) (documents source/Cache)
+(struct/private SessionCache [(mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
   (mut sources (map/T text/T CachedFile))])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
@@ -468,7 +468,7 @@
       ((:array "check")
         (inspect cache entry line (variant _ Check) ""
           (lambda [prepared]
-            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
+            (do (try/result (pipeline/check-edit (get cache history) prepared)) (variant _ Ok "{\"ok\":true}")))))
       ((:array "bindings")
         (inspect cache entry line (variant _ Bindings) ""
           (lambda [prepared]
@@ -496,7 +496,7 @@
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
-  (let cache (new SessionCache (variant _ None) (source/cache) (map/create))
+  (let cache (new SessionCache (variant _ None) (source/cache) (pipeline/history) (map/create))
     (match (cli/fold-stdin-lines ()
       (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
         (variant _ Ok (cli/println (match (reply cache entry line)

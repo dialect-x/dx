@@ -21,7 +21,8 @@
 (import std/text)
 (import std/vector)
 
-(fn/private check-one [(index symbol/T) (unit source/Unit) (form reader/Form)]
+(fn/private check-one [(index symbol/T) (unit source/Unit) (form reader/Form)
+  (previous (array/T body/Function)) (slot i32/T)]
   (result/T body/Function signature/Error)
   (let/* [
     (owner (get (get unit body) owner))
@@ -31,7 +32,10 @@
       (_ (raise (signature/problem (get unit source) form "expected a function name")))))
     (item (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [_] (signature/problem (get unit source) form (text/format "unknown function " name)))))]
-    (check-definition index item)))
+    ; Dependency diagnostics can revisit a declaration out of order.
+    (match (array/maybe-get previous slot)
+      ((Some prior) :when (ref/same item (get (get prior signature) definition)) (variant _ Ok prior))
+      (_ (check-definition index item)))))
 
 ; Check declarations with their own type variables before any use can specialize them.
 (fn/private check-type [(layouts growth/T) (index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)]
@@ -187,8 +191,10 @@
 ; Validates functions across a local graph.
 ; Checks local definitions and retains host signatures without executable bodies.
 ; @param command-main Identifies the function the command wrapper will invoke after initialization.
+; @param previous Supplies checked functions in declaration order for validation of an editor revision.
 (fn check [(input source/Program) (index symbol/T)
-  (command-main (option/T symbol/Definition) :default (variant _ None))] (result/T Checked signature/Error)
+  (command-main (option/T symbol/Definition) :default (variant _ None))
+  (previous (array/T body/Function) :default (array/literal _))] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
     (layouts (growth/create))
@@ -208,15 +214,15 @@
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Keyword "effects")} :rest))
-                  (variant _ Ok (vector/push out (try/result (check-one index unit form)))))
+                  (variant _ Ok (vector/push out (try/result (check-one index unit form previous (vector/length out))))))
                 ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
-                  (let item (try/result (check-one index unit form))
+                  (let item (try/result (check-one index unit form previous (vector/length out)))
                     (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
                 (_ (variant _ Ok ())))))
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
-                  (let item (try/result (check-one index unit form))
+                  (let item (try/result (check-one index unit form previous (vector/length out)))
                     (do (vector/push out item)
                       (variant _ Ok (match (get item body)
                         ((None) (vector/push imports (variant _ Host (get item signature))))

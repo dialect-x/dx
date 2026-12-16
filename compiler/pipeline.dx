@@ -8,6 +8,7 @@
 (import global :as cell)
 (import line-map)
 (import position)
+(import revision)
 (import std/reader)
 (import program :as graph)
 (import signature)
@@ -301,8 +302,12 @@
         signature/format-error))))
 
 (fn/private check-in [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
+  (check-program input index (array/literal _)))
+
+(fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))]
+  (result/T position/Checked text/T)
   (let/* [
-    (checked (try/result (graph/check input index) :map-error signature/format-error))
+    (checked (try/result (graph/check input index :previous previous) :map-error signature/format-error))
     (_ (try/result (explicit-exports input (symbol/without-cursors index) false)))
     (tests (try/result (test-case/check input index) :map-error signature/format-error))]
     (variant _ Ok (new position/Checked index (get checked functions) tests))))
@@ -342,6 +347,41 @@
 ; @returns The checked functions for the CLI signature listing.
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
   (let pass (try/result (whole prepared)) (variant _ Ok (get pass functions))))
+
+(struct/private Baseline [(graph source/Program) (pass position/Checked)])
+
+; Retains one complete check independently of the latest edited snapshot.
+(struct/opaque History [(mut baseline (option/T Baseline))])
+
+; Starts an editor session without any reusable bodies.
+(fn history [] History (new History (variant _ None)))
+
+(fn/private incremental [(history History) (prepared Prepared)] (option/T (result/T unit/T text/T))
+  (let/* [
+    (old (try/option (get history baseline)))
+    (input (try/option (revision/plan (get old graph) (get prepared graph))))
+    (pass (get old pass))
+    (index (try/option (option/of-result (symbol/collect input (variant _ Some (get pass index))))))]
+    (variant _ Some (result/map (check-program input index (get pass functions)) (lambda [_] ())))))
+
+; Validates a revision without publishing mixed source identities to cursor queries or builds.
+; Only a complete pass can replace the baseline, so repeated edits never form a chain of old graphs.
+(fn check-edit [(history History) (prepared Prepared)] (result/T unit/T text/T)
+  (do
+    (match (get prepared validation)
+      ((Some (Err message)) (raise message))
+      ((Some (Ok _)) ())
+      ((None)
+        (match (incremental history prepared)
+          ((Some (Ok _)) (return (variant _ Ok ())))
+          ((Some (Err message))
+            (do (set prepared validation (variant _ Some (variant _ Err message)))
+              (raise message)))
+          ((None) ()))))
+    (set history baseline (variant _ None))
+    (let pass (try/result (whole prepared))
+      (do (set history baseline (variant _ Some (new Baseline (get prepared graph) pass)))
+        (variant _ Ok ())))))
 
 ; Collects source bindings on demand after validating the entire graph.
 (fn bindings [(prepared Prepared)] (result/T text/T text/T)
