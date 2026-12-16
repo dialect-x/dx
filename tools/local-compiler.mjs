@@ -3,21 +3,28 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, st
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cacheDir} from './cache-dir.mjs'
-import {commandBytes, runStandalone} from './standalone.mjs'
+import {commandSnapshot, runStandalone, sourceLayout} from './standalone.mjs'
 
 /** Selects a bundled compiler or rebuilds the checkout from its trusted seed. */
 export function localCompiler() {
+  return selection()?.compiler
+}
+
+function selection() {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const seed = join(root, 'lib/dx.wasm')
   if (!existsSync(seed)) return
-  if (!existsSync(join(root, 'tools/bootstrap.mjs'))) return seed
-  const bytes = commandBytes(seed, join(root, 'compiler/lookup.dx'))
+  if (!existsSync(join(root, 'tools/bootstrap.mjs'))) return {compiler: seed}
+  const entry = join(root, 'compiler/lookup.dx')
+  const layout = sourceLayout(entry)
+  const {bytes, inputs, compilerHash} = commandSnapshot(seed, entry, layout)
   // Keep a session on one generation even if another command rebuilds after an edit.
   const digest = createHash('sha256').update(bytes).digest('hex')
+  const checkout = {seed, inputs, compilerHash, digest, library: layout.library}
   const dir = join(cacheDir, 'dx-compiler-v1')
   const path = join(dir, digest + '.wasm')
   try {
-    if (readFileSync(path).equals(bytes)) return path
+    if (readFileSync(path).equals(bytes)) return {compiler: path, checkout}
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
@@ -30,12 +37,12 @@ export function localCompiler() {
   } finally {
     rmSync(staging, {recursive: true, force: true})
   }
-  return path
+  return {compiler: path, checkout}
 }
 
 // The shell has already checked the entry and seed.
 // The rebuilt compiler path is only known here.
-function invoke(compiler, destination, args) {
+function invoke({compiler, checkout}, destination, args) {
   if (destination) {
     const selected = statSync(compiler, {bigint: true})
     const paths = args.includes('--source-map') ? [destination, destination + '.map'] : [destination]
@@ -48,16 +55,17 @@ function invoke(compiler, destination, args) {
       }
     }
   }
-  runStandalone(compiler, ...args)
+  const [workspace, entry, output, format, option] = args
+  runStandalone(compiler, workspace, entry, output, format, option, checkout)
 }
 
 if (import.meta.main) {
   try {
-    const compiler = localCompiler()
-    if (!compiler) throw new Error('Missing local seed')
+    const selected = selection()
+    if (!selected) throw new Error('Missing local seed')
     const [mode, destination, ...args] = process.argv.slice(2)
-    if (mode === '--invoke') invoke(compiler, destination, args)
-    else console.log(compiler)
+    if (mode === '--invoke') invoke(selected, destination, args)
+    else console.log(selected.compiler)
   } catch (error) {
     console.error('Could not rebuild the dX compiler with lib/dx.wasm.\n' + error.message)
     process.exitCode = 1

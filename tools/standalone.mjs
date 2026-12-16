@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {realpathSync, statSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cachedWasm} from './standalone-cache.mjs'
+import {cachedWasm, saveRun} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -84,15 +84,15 @@ function cached(compiler, entry, layout, query, names = []) {
     seed => compileStandalone(seed, entry, query + '-inputs', {layout, names}))
 }
 
-/** Returns a command built from the selected compiler and the current import graph. */
-export function commandBytes(compiler, entry, layout = sourceLayout(entry)) {
+/** Returns the compiled bytes and input digests of a command. */
+export function commandSnapshot(compiler, entry, layout = sourceLayout(entry)) {
   return cached(compiler, entry, layout, 'build')
 }
 
 /** Compiles a tool with its declared exports or an ordered list of requested functions. */
 export function toolModule(compiler, entry, names) {
   const query = names === undefined ? 'module' : 'emit'
-  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names))
+  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names).bytes)
 }
 
 /** Validates a private build artifact with the target engine when Node lacks a Wasm proposal. */
@@ -217,30 +217,36 @@ export function printWat(binary, output) {
 }
 
 /** Checks or builds one entry with the already selected compiler. */
-export function runStandalone(compiler, workspace, entry, output, format, option) {
+export function runStandalone(compiler, workspace, entry, output, format, option, checkout) {
   let layout
   try {
     layout = sourceLayout(entry, workspace)
     const mapped = option === '--source-map'
-    const result = output && !mapped
-      ? cached(compiler, entry, layout, option === '--module' ? 'module' : 'build')
-      : compileStandalone(compiler, entry, mapped ? 'mapped-build' : 'check', {layout})
-    const record = mapped && JSON.parse(result)
-    const bytes = mapped ? Buffer.from(record.wasm, 'base64') : result
-    if (output) {
-      writeFileSync(output, bytes, {flag: 'wx'})
-      const imports = commandImports(bytes, output)
-      if (mapped) {
-        const {positions} = record
-        for (const row of positions) {
-          if (row.length === 5) row[2] = definitionPath(row[2], layout)
-        }
-        writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, positions}), {flag: 'wx'})
-      }
-      if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
-      const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
-      console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'), imports.some(i => i.module === 'dx_tcp_v1'))
+    if (!output) {
+      compileStandalone(compiler, entry, 'check', {layout})
+      return
     }
+    const snapshot = !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build')
+    const record = mapped && JSON.parse(compileStandalone(compiler, entry, 'mapped-build', {layout}))
+    const bytes = mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
+    writeFileSync(output, bytes, {flag: 'wx'})
+    const imports = commandImports(bytes, output)
+    if (mapped) {
+      const {positions} = record
+      for (const row of positions) {
+        if (row.length === 5) row[2] = definitionPath(row[2], layout)
+      }
+      writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, positions}), {flag: 'wx'})
+    }
+    if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
+    const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
+    const flags = [needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'),
+      imports.some(i => i.module === 'dx_tcp_v1')]
+    if (format === 'run' && snapshot && !flags.some(Boolean)) {
+      saveRun(compiler, layout, snapshot, checkout, name =>
+        name.startsWith('compiler/') ? resolve(compilerDir, '..', name) : definitionPath(name, layout))
+    }
+    console.log(...flags)
   } catch (error) {
     const message = error.stderr?.toString().trimEnd() || error.message
     console.error(layout ? sourceDiagnostic(message, layout) : message)

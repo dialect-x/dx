@@ -151,6 +151,9 @@ Use `--compiler FILE.wasm` to select a specific compiler.
 The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
 Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
+For Linux script startup changes, also run `tests/commands.sh local-compiler` to exercise the checkout path.
+Verify a fast hit with Node blocked and verify fallback by changing an input while preserving its length.
+For a timing comparison, alternate the launchers with `node bench/warm-run.mjs --runs-only --streams 11 /path/to/previous/dx` using one compiler and separate tool directories.
 To test concurrent publication, hold both launchers after a cache miss and verify both outputs against a fresh build.
 Then block compiler invocation while allowing the guest to run so an accidental rebuild cannot pass as a cache hit.
 When adding cache checks, use the shared cache location from `tools/cache-dir.mjs` unless the check creates an isolated checkout to test the default path.

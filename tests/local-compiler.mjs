@@ -134,6 +134,22 @@ exec "$ENGINE" "$@"`)
   rmSync(join(root, '_build'), {recursive: true})
   check(1, /^again\n$/)
   assert.deepEqual(readFileSync(local), readFileSync(seed))
+  if (process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0) {
+    // Use the real compiler graph so a transitive edit cannot hide behind a cached script.
+    rmSync(join(root, 'compiler'), {recursive: true})
+    cpSync(join(repo, 'compiler'), join(root, 'compiler'), {recursive: true})
+    const run = () => spawnSync(dx, ['run', 'app.dx'], {cwd: app, env, encoding: 'utf8'})
+    const cold = run()
+    assert.equal(cold.status, 0, cold.stderr)
+    writeFileSync(launches, '')
+    const warm = run()
+    assert.equal(warm.status, 0, warm.stderr)
+    assert.equal(readFileSync(launches, 'utf8'), '')
+    writeFileSync(join(root, 'compiler/body.dx'), '(')
+    const invalid = run()
+    assert.equal(invalid.status, 1)
+    assert.match(invalid.stderr, /body\.dx/)
+  }
   console.log('Local compiler selection and rebuild checks passed')
 } finally {
   rmSync(work, {recursive: true, force: true})

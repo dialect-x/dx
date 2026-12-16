@@ -270,7 +270,7 @@ else
   entry=$1
   shift
 fi
-case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
+case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
 runner=("$repo/tools/standalone.mjs" "$standalone")
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
@@ -358,7 +358,48 @@ set_host_flags() {
 }
 run_module=$work/command.wasm
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=("$output"); fi
-imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
+# Verify the same ordered inputs used by saveRun before skipping Node.
+cached_run() {
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build} key base proof name file actual
+  local selected=$standalone
+  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
+  local -a files=("$selected" "$entry")
+  [[ $cache == /* && ! $dir -ef $repo/std && ! -L $repo/std &&
+     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
+  key=$(printf '%s' "$entry" | sha256sum) || return 1
+  base=$cache/dx-run-v1/${key%% *}
+  if [[ -n $local_seed ]]; then
+    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
+    base+=.local
+  fi
+  [[ -f $base.inputs && ! -L $base.inputs && -f $base.wasm && ! -L $base.wasm ]] || return 1
+  {
+    IFS= read -r proof && [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
+    while IFS= read -r name; do
+      [[ $name =~ ^((std|compiler)/)?[a-zA-Z0-9_-]+(\.dx)?$ ]] || return 1
+      case $name in
+        std/*|compiler/*) file=$repo/$name ;;
+        *) file=$dir/$name ;;
+      esac
+      [[ -f $file && ! -L $file ]] || return 1
+      files+=("$file")
+    done
+  } < "$base.inputs" || return 1
+  # Verify the private copy so a concurrent publication cannot change what executes.
+  cp -- "$base.wasm" "$run_module" || return 1
+  actual=$(set -o pipefail; sha256sum - "${files[@]}" < "$run_module" | sha256sum) || return 1
+  [[ ${actual%% *} == "$proof" ]]
+}
+if [[ $mode == run && $OSTYPE == linux* && -z $workspace &&
+      -z $grant_dir && ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
+  format=run
+fi
+if [[ $format == run ]] && cached_run 2>/dev/null; then
+  imports='false false false'
+else
+  if [[ $format == run && -e $run_module ]]; then rm -f -- "$run_module"; fi
+  imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
+fi
 read -r clock process tcp <<< "$imports"
 set_host_flags "$clock" "$process" "$tcp"
 # Check the selected artifact only after confirming the compiler cache key.

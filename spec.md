@@ -440,6 +440,13 @@ The cache distinguishes export order and never stores the files being inspected 
 The ordinary `build`, `emit` and `module` queries still emit raw Wasm.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
+For a loose command that can run directly under Wasmtime, the Linux launcher can store a validated copy in `_build/dx-run-v1/`.
+The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the compiler, entry and imported sources.
+With a checkout build the index covers the seed and the compiler’s source graph as well.
+Each run verifies a private copy against the index and applies the current environment grants.
+A missing checksum tool, mismatched input or unsupported layout falls back to the regular compiler cache.
+Libraries, source maps, directory grants and commands requiring the native host use the regular path.
+
 Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
 The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
 Pass `--workspace DIR` after the compiler path or directly after the command when using `DX_COMPILER` to include sibling libraries.
@@ -2173,12 +2180,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reduce cached script startup time.
-Use `node bench/warm-run.mjs --streams 9` to compare the launcher with direct Wasmtime execution on identical inputs.
-Profile cache validation, process startup and compiler selection before changing the launcher.
-Keep cache invalidation, capability checks and source diagnostics covered by the command tests.
+Apply several structural replacements to a single dX document in one pass.
+Match all selectors against the original document so one replacement cannot introduce a match for another.
+Reject overlapping targets and token merges before writing any changes.
+Share the pure implementation between the selector library and the command, with the same preview and write behavior as a single replacement.
 
 ### Recent progress
+
+On Linux with `sha256sum`, cached loose scripts can skip Node startup.
+The [launcher checks](tests/launcher.mjs) block Node on a cache hit and require the normal path after an input changes.
+The [checkout checks](tests/local-compiler.mjs) cover changes to the compiler’s own dependencies.
 
 The [streaming benchmark](bench/README.md#streaming-selectors) checks the [CSV column selector](app/csv-columns.dx) and [JSON Lines field selector](app/json-field.dx) on 1,024 records each.
 The [format checks](tests/commands/formats.sh) cover empty input, split UTF-8 sequences and partial output before an error in both script and compiled modes.
@@ -3333,7 +3344,7 @@ The [session checks](tests/select.mjs) compare fresh and resident results across
 
 [Structural queries in dX](.claude/skills/dx/references/commands.md#structural-queries-in-dx) reuse the compiler’s [reader](std/reader.dx).
 The [selector library](std/selector.dx) indexes a document once and returns written source spans for each compiled query.
-[Command comparisons](tests/select.mjs) check exact ranges against the existing matcher.
+[Command comparisons](tests/select.mjs) check exact ranges against written forms and reconstruct edits from previews.
 
 The standalone command uses the same matcher for source queries, patch previews and replacement targets.
 It retains indexed documents in WasmGC across session requests.

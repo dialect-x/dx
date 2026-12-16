@@ -256,6 +256,54 @@ done
 exec "$REAL_ENGINE" "$@"
 `
 
+// A missing Node executable distinguishes an actual fast hit from a second cache lookup.
+function checkWarmRun() {
+  if (process.platform !== 'linux') return
+  const sum = spawnSync('bash', ['-c', 'type -P sha256sum'], {encoding: 'utf8'})
+  if (sum.status !== 0) return
+  const cache = mkdtempSync(join(work, 'script cache '))
+  const node = join(bin, 'node')
+  const args = ['run', 'main.dx']
+  const checksum = join(bin, 'sha256sum')
+  env.DX_CACHE_DIR = cache
+  symlinkSync(sum.stdout.trim(), checksum)
+  const fallback = () => assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+  try {
+    assert.equal(invoke(args), '42\n')
+    const dir = join(cache, 'dx-run-v1')
+    const [index, binary] = readdirSync(dir).sort().map(name => join(dir, name))
+    rmSync(node)
+    writeFileSync(node, '#!/bin/bash\necho "node fallback" >&2\nexit 91\n', {flag: 'wx', mode: 0o755})
+    assert.equal(invoke(['run', './main.dx']), '42\n')
+    for (const path of [index, binary, compiler, join(app, 'main.dx'), join(app, 'answer.dx'), join(checkout, 'std/cli.dx')]) {
+      const bytes = readFileSync(path)
+      const changed = Buffer.from(bytes)
+      changed[0] ^= 1
+      writeFileSync(path, changed)
+      fallback()
+      writeFileSync(path, bytes)
+    }
+    const manifest = join(app, 'dx.lib')
+    writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
+    fallback()
+    rmSync(manifest)
+    const dep = join(app, 'answer.dx')
+    const outside = join(work, 'same bytes.dx')
+    cpSync(dep, outside, {errorOnExist: true, force: false})
+    rmSync(dep)
+    symlinkSync(outside, dep)
+    fallback()
+    rmSync(dep)
+    cpSync(outside, dep, {errorOnExist: true, force: false})
+    assert.equal(invoke(args), '42\n')
+  } finally {
+    delete env.DX_CACHE_DIR
+    rmSync(checksum)
+    rmSync(node)
+    symlinkSync(process.execPath, node)
+  }
+}
+
 function checkCommandCache() {
   const cache = join(checkout, '_build', 'dx-standalone-v1')
   const main = join(app, 'main.dx')
@@ -592,6 +640,7 @@ async function checkLauncher() {
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   checkCommandCache()
+  checkWarmRun()
   await checkTransitiveCache()
   if (focus === '--cache') {
     console.log('Standalone launcher cache checks passed')
