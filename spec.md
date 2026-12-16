@@ -2113,14 +2113,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with the Wasm reader, starting with custom sections, section descriptors and continuation instructions.
-Check the decoded operands and their order against the original module.
+Continue with literal alternatives, nullable payloads and coverage across product fields.
+A two-arm boolean match currently saves its subject, checks both alternatives and ends in an unreachable instruction.
+Lower complementary unguarded boolean arms to one conditional while preserving subject effects, branch result layouts and source order.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [Wasm reader tests](tests/standalone/wasm.test.dx) check section spans, debug names, typed imports and exports, continuation handlers and instruction operands against fixed byte sequences.
+The [source loader tests](compiler/source.test.dx) check invalid and duplicate module names in both the entry file and an imported file.
+The [host check](tests/module-name.mjs) reads the emitted binary to verify that only the entry file supplies its name.
 
 The [pair tests](tests/standalone/pair.test.dx) cover stored values, generic bindings and early returns inside nested constructors.
 The [host checks](tests/aggregate.mjs) verify that fresh pairs cross both exits without record allocations or field reads and that the public signature stays unchanged.

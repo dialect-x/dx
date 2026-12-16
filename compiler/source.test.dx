@@ -125,3 +125,21 @@
               (_ false)))
           (_ false)))
       (_ false))))
+
+; Checks the same declaration in the entry file and in a dependency.
+(fn/private rejects-name [(declaration text/T) (diagnostic text/T)] bool/T
+  (array/all (array/literal text/T "app.dx" "other.dx")
+    (lambda [owner]
+      (match (source/load "app.dx" (lambda [path]
+        (if (text/= owner path)
+          (variant _ Ok (text/format declaration " (fn value [] i32/T 42)"))
+          (variant _ Ok "(import other) (fn run [] i32/T (other/value))"))))
+        ((Err error) (text/= (source/format-error error) (text/format owner ":1:" diagnostic)))
+        (_ false)))))
+
+(test "module names require one nonempty text literal per file"
+  (and
+    (rejects-name "(module/name)" "1: invalid module name")
+    (rejects-name "(module/name 1)" "1: invalid module name")
+    (rejects-name "(module/name \"\")" "1: invalid module name")
+    (rejects-name "(module/name \"x\") (module/name \"x\")" "19: duplicate module name")))

@@ -557,7 +557,10 @@ Execute the original binary and the rebuilt bytes directly.
 For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.
 Rounding a 64-bit integer through a JavaScript number can erase the deciding bit before conversion to binary32.
 Use disassembly for structural checks and allow numeric indices where debug names are optional.
+Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, section spans and error offsets from fixed bytes.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
+To compare selected groups, run them once with `--compiler dx.wasm` and once with `--reference`.
+The `--cross` flag selects a complete suite and cannot be combined with group names.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 When testing an exact index, assemble a fixed input and check the execution of the compiler's output separately.
 Tree shaking can remove earlier entries without changing the result.
