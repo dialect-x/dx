@@ -1271,7 +1271,7 @@
 (test "native table results and function references respect host signatures"
   (and
     (rejects "(table t funcref 0) (fn f [] i32/T (table/call-values t 0 [] i32/T))"
-      62 "table/call-values requires unit/T or a result pair")
+      62 "table/call-values requires a result pair")
     (rejects "(import std/pair) (table t funcref 0) (fn f [] (pair/T unit/T i32/T) (table/call-values t 0 [] (pair/T unit/T i32/T)))"
       104 "invalid native result slot")
     (rejects "(import std/pair) (table t funcref 0) (fn f [] (pair/T i32/T i64/T) (table/call-values t 0 [i64/T] (pair/T i32/T i64/T) 1))"
@@ -1391,6 +1391,30 @@
     (rejects "(fn f [] funcref (lambda [(x i32/T)] i32/T x))"
       18 "function result expects funcref, got (-> i32/T i32/T)")
     (rejects "(struct funcref [])" 9 "invalid declaration name 'funcref'")))
+
+(test "typed table calls identify the first conflicting annotation at the call site"
+  (and
+    (rejects "(type/alias Flag bool/T) (table t (Nullable (FnRef i32/T bool/T)) 1) (fn f [] bool/T (table/call t 0 [Flag] bool/T true))"
+      103 "table parameter 1 expects i32/T, got bool/T")
+    (rejects "(table t (Nullable (FnRef i32/T i64/T bool/T)) 1) (fn f [] bool/T (table/call t 0 [i32/T i32/T] bool/T 1 2))"
+      90 "table parameter 2 expects i64/T, got i32/T")
+    (rejects "(table t (Nullable (FnRef i32/T bool/T)) 1) (fn f [] bool/T (table/call t 0 [] bool/T))"
+      77 "table call expects 1 parameter, got 0")
+    (rejects "(table t (Nullable (FnRef i32/T bool/T)) 1) (fn f [] i32/T (table/call t 0 [i32/T] i32/T 1))"
+      84 "table result expects bool/T, got i32/T")
+    (rejects "(table t (Nullable text/T) 1) (fn f [] i32/T (table/call t 0 [] i32/T))"
+      58 "expected a function table")))
+
+(test "native table calls distinguish result vectors from boxed values and unit"
+  (and
+    (rejects "(type/alias Number i32/T) (table t funcref 1) (fn f [] Number (table/call-values t 0 [] Number))"
+      89 "table/call-values requires a result pair")
+    (rejects "(table t funcref 0) (fn f [] unit/T (table/call-values t 0 [] unit/T))"
+      63 "table/call-values requires a result pair")
+    (rejects "(table t (Nullable (FnRef [i32/T i64/T])) 1) (fn f [] i32/T (table/call t 0 [] i32/T))"
+      80 "table result expects [i32/T i64/T], got i32/T")
+    (rejects "(import std/pair) (table t (Nullable (FnRef [i32/T bool/T])) 1) (fn f [] (pair/T i32/T i32/T) (table/call-values t 0 [] (pair/T i32/T i32/T)))"
+      121 "table result expects [i32/T bool/T], got [i32/T i32/T]")))
 
 (test "indirect calls check the table element and the written signature"
   (and

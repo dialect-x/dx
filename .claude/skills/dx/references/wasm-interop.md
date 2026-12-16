@@ -1266,6 +1266,8 @@ Use `(ref/values f)` to take the native entry of a function returning `unit/T` (
 It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer.
 A native reference can also initialize a matching typed global or table, such as `(FnRef i32/T [])` or `(FnRef i32/T [i32/T i64/T])`.
 Use `table/call-values` with the corresponding pair result for a typed multi-result entry.
+For example, a table of `(FnRef i32/T [i32/T bool/T])` takes `[i32/T]` and returns `(pair/T i32/T bool/T)` at the call site.
+Use `table/call` with `unit/T` for an entry with zero native results.
 For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure.
 An `export/values` export of the same function shares its identity.
 A function referenced only from a table also receives a native entry.
@@ -1283,6 +1285,8 @@ Use `[]` for zero parameters.
 Boolean, numeric, vector, text and funcref types each denote one Wasm value.
 For example, `(table/call callbacks slot [i32/T bool/T] bool/T n active)` calls a predicate.
 Both compilers check the written signature against a typed table, including a nullable `FnRef`.
+The self-hosted checker locates an incorrect parameter count at the parameter list.
+For equal counts it reports the first mismatched parameter or result at the call site, even when a type comes from an alias.
 For `funcref` or `non-null-funcref`, each call supplies its own signature.
 See the [mixed table example](../../../../tests/native-results.test.dx) for a scalar and a three-result call through the same table.
 dX normalizes boolean results used in expressions.

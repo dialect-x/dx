@@ -733,7 +733,7 @@
     (do
       (match result
         ({head (Named {owner "std/pair" token {value (Symbol "T")}})} (flatten-results result slots))
-        (_ (raise (problem (get result source) (get result token) diagnostic))))
+        (_ (raise (problem (get output source) (get output token) diagnostic))))
       (try/result (vector/try-fold slots () (lambda [acc slot]
         (match (underlying slot)
           ({head (Builtin) name (:or "unit/T" "->")} (raise (problem (get slot source) (get slot token)
@@ -742,13 +742,16 @@
       (variant _ Ok (array/of-vector slots)))))
 
 ; Converts a dX function signature to the native result convention of `ref/values`.
-(fn native-parts [(parts (array/T Type)) (operation text/T :default "ref/values")] (result/T (array/T Type) Error)
+(fn native-parts [(parts (array/T Type)) (operation text/T :default "ref/values")
+  (pair-only bool/T :default false)] (result/T (array/T Type) Error)
   (let/* [
     (last (- (array/length parts) 1))
-    (result (underlying (array/get parts last)))
+    (output (array/get parts last))
+    (result (underlying output))
     (slots (match result
-      ({head (Builtin) name "unit/T"} (array/literal Type))
-      (_ (try/result (pair-results result (text/format operation " requires unit/T or a result pair"))))))
+      ({head (Builtin) name "unit/T"} :when (! pair-only) (array/literal Type))
+      (_ (try/result (pair-results output (text/format operation
+        (if pair-only " requires a result pair" " requires unit/T or a result pair")))))))
     (native (array/clone parts))]
     (do
       (array/set native last (with result {name "[values]" head (variant _ Builtin) args slots}))

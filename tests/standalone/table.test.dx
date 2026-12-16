@@ -47,3 +47,40 @@
 
 (fn/private increment [(n i32/T)] i32/T (+ n 1))
 (fn/private twice [(n i32/T)] i32/T (* n 2))
+
+(type/alias MaybeStep (Nullable Step))
+(table dispatch funcref 4)
+(elements dispatch 0 [factory echo pass-exception countdown])
+
+(fn/private factory [] Step (ref/func increment))
+(fn/private echo [(step MaybeStep)] MaybeStep step)
+
+(test "an erased table can return a typed function and preserve a nullable callback"
+  (let/* [
+    (step (table/call dispatch 0 [] Step))
+    (present (table/call dispatch 1 [MaybeStep] MaybeStep (ref/nullable step)))
+    (missing (table/call dispatch 1 [MaybeStep] MaybeStep (ref/null Step)))]
+    (and
+      (= (step 41) 42)
+      (ref/is-null missing)
+      (match present
+        ((non-null f) (= (f 6) 7))
+        (null false)))))
+
+(tag problem [i32/T])
+
+(fn/private pass-exception [(e exception)] (Nullable exception) (ref/nullable e))
+
+(test "exception payloads survive an indirect call with a nullable result"
+  (try (throw problem 42)
+    (catch/ref problem [_ caught]
+      (match (table/call dispatch 2 [exception] (Nullable exception) caught)
+        (null false)
+        ((non-null e) (try (rethrow e) (catch problem [n] (= n 42))))))))
+
+(fn/private countdown [(n i64/T)] i64/T
+  (if (i64/is-zero n) (i64/literal "9007199254740993")
+    (table/call dispatch 3 [i64/T] i64/T (i64/- n (i64/literal "1")))))
+
+(test "indirect tail recursion preserves a wide result beyond the usual stack depth"
+  (i64/= (countdown (i64/literal "100000")) (i64/literal "9007199254740993")))

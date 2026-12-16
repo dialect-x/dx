@@ -2418,7 +2418,7 @@ function checkNativeResults() {
     ['(fn f [] i32/T (apply (ref/values f)))', /unit\/T or a result pair/],
     [`(fn id [(n i32/T)] i32/T n)
 (table slots (FnRef i32/T i32/T) 1 :init (ref/func id))
-(fn f [] i32/T (table/call slots 0 [bool/T] i32/T true))`, /signature mismatch/]
+(fn f [] i32/T (table/call slots 0 [bool/T] i32/T true))`, /table parameter 1 expects i32\/T, got bool\/T/]
   ]) {
     if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)

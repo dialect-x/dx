@@ -3,6 +3,7 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Typed table calls](.claude/skills/dx/references/wasm-interop.md) report signature mismatches at the parameter list, individual parameter or result annotation.
 The checker reports incompatible table and element transfers at the source operand with both element types.
 It distinguishes a table bound outside the unsigned 32-bit range from a maximum below the minimum.
 [Integer literals](.claude/skills/dx/references/language.md#reader) must denote whole numbers before binary64 rounding.
@@ -2126,15 +2127,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with indirect calls through typed and erased tables and with function references.
-Compare tail calls with nested calls, including boolean normalization, nullable callbacks, exception references and zero or multiple Wasm results.
-Inspect the native signature and execute each result convention before moving on to global initializers.
+Continue with global initializers, imported and preceding immutable globals and arithmetic in segment offsets.
+Check forward references to private functions, exact wide immediates and rejection of operands with the wrong width.
+Then audit namespace visibility, import aliases and lexical scope in sequential bindings.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [indirect call tests](tests/standalone/table.test.dx) pass nullable functions and caught exceptions through erased tables and exercise 100,000 tail calls with an exact i64 result.
+The [host checks](tests/command-exports.mjs) compare zero-result and ordinary unit exports, observe function identity and check native result order.
+The [diagnostic tests](compiler/diagnostic.test.dx) distinguish native result lists from ordinary result types and locate aliased call annotations.
 
 The [propagation tests](tests/propagation.test.dx) exercise generic recovery with a new error type while [compiler checks](tests/propagation.mjs) reject changed success types and invalid raises in unused generic functions.
 The [table tests](tests/standalone/table.test.dx) exercise overlapping copies, widening, dropped segments and growth.

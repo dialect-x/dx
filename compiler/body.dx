@@ -2904,16 +2904,35 @@
         (_ ()))
       (variant _ Ok (new Table item type min max origin)))))
 
+; Checks the explicit signature before inspecting the value arguments.
+(fn/private check-dispatch [(scope Scope) (items (array/T reader/Form))
+  (declared (array/T signature/Type)) (written (array/T signature/Type))] (result/T unit/T signature/Error)
+  (let/* [
+    (count (- (array/length declared) 1))
+    (given (- (array/length written) 1))
+    (_ (if (= count given) ()
+      (raise (error scope (array/get items 3)
+        (text/format "table call expects " count (if (= count 1) " parameter" " parameters") ", got " given)))))]
+    (iter/try-for-each (iter/range 0 (+ count 1)) (lambda [i]
+      (let/* [
+        (expected (array/get declared i))
+        (actual (array/get written i))]
+        (if (signature/same expected actual) (variant _ Ok ())
+          (let/* [
+            (token (if (= i count) (array/get items 4) (get actual token)))
+            (label (if (= i count) "table result" (text/format "table parameter " (+ i 1))))]
+            (raise (error scope token (text/format label (mismatch scope expected actual)))))))))))
+
 ; Keeps the dispatch signature separate from the table's storage type.
-(fn/private table-signature [(scope Scope) (form reader/Form) (type signature/Type)
+(fn/private table-signature [(scope Scope) (items (array/T reader/Form)) (type signature/Type)
   (parts (array/T signature/Type)) (multiple bool/T)] (result/T signature/Type signature/Error)
   (let/* [
     (entry (symbol/entry (get scope index)))
     (last (- (array/length parts) 1))
     (result (signature/underlying (array/get parts last)))
     (unit (text/= (get result name) "unit/T"))
-    (_ (if (and multiple unit) (raise (error scope form "expected a native result pair")) ()))
-    (native (if multiple (try/result (signature/native-parts parts "table/call-values")) parts))
+    (form (array/get items 4))
+    (native (if multiple (try/result (signature/native-parts parts "table/call-values" :pair-only true)) parts))
     (slots (get (array/get native last) args))
     (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value entry slot false)))))
       (raise (error scope form "invalid table call result slot")) ()))]
@@ -2921,9 +2940,9 @@
       ((:as {head (Builtin) name "FnRef" args actual} callback)
         (let/* [
           (void (and unit (text/= (get (array/get actual (- (array/length actual) 1)) name) "[values]")))
-          (expected (if void (try/result (signature/native-parts parts)) native))]
-          (if (signature/same-types actual expected) (variant _ Ok callback)
-            (raise (error scope form "table call signature mismatch")))))
+          (written (if void (try/result (signature/native-parts parts)) native))
+          (_ (try/result (check-dispatch scope items actual written)))]
+          (variant _ Ok callback)))
       ({head (Builtin) name (:or "non-null-funcref" "nofunc/T")}
         (let/* [
           (_ (try/result (iter/try-for-each (iter/range 0 last) (lambda [i]
@@ -2934,7 +2953,7 @@
             (raise (error scope form "invalid table call result"))))
           (expected (if unit (try/result (signature/native-parts parts)) native))]
           (variant _ Ok (signature/make (get scope source) form "FnRef" (variant _ Builtin) expected))))
-      (_ (raise (error scope form "expected a function table"))))))
+      (_ (raise (error scope (array/get items 1) "expected a function table"))))))
 
 ; Checks the written argument count before resolving a table or its initializer.
 (fn/private table-target [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
@@ -2959,7 +2978,7 @@
         (result (try/result (signature/annotation ctx written)))
         (parts (try/result (array/try-init (+ count 1) (lambda [i]
           (if (= i count) (variant _ Ok result) (signature/annotation ctx (array/get params (+ i 1))))))))
-        (callback (try/result (table-signature scope written type parts (text/= name "table/call-values"))))
+        (callback (try/result (table-signature scope items type parts (text/= name "table/call-values"))))
         (args (try/result (arguments scope items 5 name count (lambda [i] (array/get parts i)))))
         (operands (array/init (+ count 1) (lambda [i] (if (= i 0) slot (array/get args (- i 1))))))]
         (variant _ Ok (strict-operation form result (variant Op Indirect target callback operands) operands))))

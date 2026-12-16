@@ -262,6 +262,9 @@ Run the `active-elements` and `passive-elements` groups together to cover aliasi
 Resolve passive entries with `body/resolve-elements` in the defining namespace and reuse the declaration token in `emit/element-slot`.
 Emit passive segments before declarative and active segments so their indices stay fixed as functions and tables become reachable.
 Run `node tests/signatures.mjs --tables` for typed entries, generic callbacks, immutable globals and control flow.
+Use the `indirect` group of `tests/command-exports.mjs` to compare ordinary and native entry points.
+Group calls by their emitted signature when testing type reuse so unrelated changes in type numbering do not invalidate the check.
+Use the written type for a call-site diagnostic and its underlying type for comparison through aliases.
 Use `node tests/command-exports.mjs --compiler FILE.wasm passive-elements` for table and array identity, alias resolution, multibyte indices and per-instance drops.
 Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
 Test all four pairings of bootstrap and standalone providers and consumers so a shared encoding error cannot hide behind matching output.

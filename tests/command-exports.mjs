@@ -185,7 +185,7 @@ function checkSegments(check) {
       const bytes = build(args, `arrays-${++index}.wasm`)
       if (args.length) assert.deepEqual(build(args, `resident-arrays-${index}.wasm`, true), bytes)
       return bytes
-    })
+    }, args === selected)
   }
 }
 
@@ -1145,6 +1145,81 @@ async function checkProcedureEntries(build) {
   assert.deepEqual(events, [1, 2, 3])
 }
 
+function checkIndirectResults(compile, standalone) {
+  const callbacks = compile(`(import std/pair)
+(import/fn choose "host" "choose" [i32/T funcref] funcref)
+(import/values lookup "host" "lookup" [] (pair/T i32/T funcref))
+(table registry funcref 1)
+(elements registry 0 [lookup])
+(fn first [] funcref (ref/func add))
+(fn second [] funcref (ref/func add))
+(fn/private add [(n i32/T)] i32/T (+ n 1))
+(fn run [] funcref (choose 7 (ref/null-func)))
+(fn/private fetch [] (pair/T i32/T funcref)
+  (table/call-values registry 0 [] (pair/T i32/T funcref)))
+(export/values "fetch" fetch)
+(fn score [] i32/T
+  (let [n cb] (table/call-values registry 0 [] (pair/T i32/T funcref))
+    (if (ref/is-null cb) 0 n)))`, new Map(), ['first', 'second', 'run', 'score'])
+  let current = null
+  const host = {
+    choose(key, fallback) {
+      assert.equal(key, 7)
+      assert.equal(fallback, null)
+      return current
+    },
+    lookup: () => [42, current],
+  }
+  const api = new WebAssembly.Instance(new WebAssembly.Module(callbacks), {host}).exports
+  assert.equal(api.run(), null)
+  assert.deepEqual(api.fetch(), [42, null])
+  assert.equal(api.score(), 0)
+  current = api.first()
+  assert.equal(api.second(), current)
+  assert.equal(api.run(), current)
+  assert.deepEqual(api.fetch(), [42, current])
+  assert.equal(api.score(), 42)
+  assert.equal(current(41), 42)
+
+  const flags = compile(`(type/alias Flag bool/T)
+(table erased funcref 2)
+(table typed (Nullable (FnRef Flag Flag)) 1)
+(elements erased 0 [negate (ref/values observe)])
+(elements typed 0 [negate])
+(global (mut seen) i32/T 0)
+(fn/private observe [(v i32/T)] unit/T (global/set seen v))
+(fn/private negate [(v Flag)] Flag (! v))
+(fn direct [(v Flag)] Flag (table/call erased 0 [Flag] bool/T v))
+(fn exact [(v Flag)] Flag (table/call typed 0 [bool/T] Flag v))
+(fn nested [(v Flag)] Flag (! (table/call erased 0 [Flag] Flag v)))
+(fn send [(n i32/T)] unit/T (table/call erased 1 [i32/T] unit/T n))
+(fn value [] i32/T (global/get seen))
+(export/values "notify" send)`, new Map(), ['send', 'direct', 'exact', 'nested', 'value'])
+  const calls = new WebAssembly.Instance(new WebAssembly.Module(flags)).exports
+  for (const n of [0, 1, -2, 42]) {
+    assert.equal(calls.direct(n), Number(!n))
+    assert.equal(calls.exact(n), Number(!n))
+    assert.equal(calls.nested(n), Number(Boolean(n)))
+  }
+  assert.equal(calls.send(7), 0)
+  assert.equal(calls.value(), 7)
+  assert.equal(calls.notify(42), undefined)
+  assert.equal(calls.value(), 42)
+
+  if (!standalone) return
+  // Group by the emitted signature so type numbering and function order can change.
+  function dispatches(bytes) {
+    const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+    const calls = [...wat.matchAll(/\b(return_call_indirect|call_indirect)(?: \d+)? \(type (\d+)\)/g)]
+    return [...Map.groupBy(calls, match => match[2]).values()]
+      .map(group => group.map(match => match[1]).sort())
+      .sort((a, b) => a.length - b.length)
+  }
+  const both = ['call_indirect', 'return_call_indirect']
+  assert.deepEqual(dispatches(callbacks), [both])
+  assert.deepEqual(dispatches(flags), [both, [...both, 'return_call_indirect']])
+}
+
 function checkIndirect(compile) {
   const bytes = compile(`
 (import std/pair)
@@ -1260,6 +1335,7 @@ const checks = new Map([
   ['array-data', () => checkSegments(checkArrayData)],
   ['indirect', async () => {
     checkSegments(checkIndirect)
+    checkSegments(checkIndirectResults)
     await residentBuilds(checkProcedureEntries)
   }],
   ['match-results', checkMatchResults],
