@@ -1051,6 +1051,37 @@
     (result/is-ok (check "(fn (f A) [(x A)] i32/T (f (array/literal i32/T 42))) (fn run [] i32/T (f 0))" ""))
     (result/is-ok (check "(fn (swap A B) [(a A) (b B)] i32/T (swap b a)) (fn run [] i32/T (swap true 42))" ""))))
 
+; Each slot forwards an argument, wraps it once or resets to a scalar.
+; With three slots, a dependency path longer than three edges must revisit a slot.
+; Starting from equal scalar depths, only a cycle with a wrapper can still increase a depth on step four.
+(fn/private specialization-agrees [(choices (array/T text/T)) (slots (array/T i32/T))] bool/T
+  (let/* [
+    (advance (lambda [(depths (array/T i32/T))]
+      (array/map slots (lambda [op]
+        (if (= op 6) 0
+          (if (< op 3) (array/get depths op) (+ 1 (array/get depths (- op 3)))))))))
+    (third (advance (advance (advance (array/repeat 0 3)))))
+    (fourth (advance third))
+    (stable (array/all (array/literal i32/T 0 1 2) (lambda [i] (= (array/get third i) (array/get fourth i)))))
+    (args (text/join (array/map slots (lambda [op] (array/get choices op))) " "))
+    (code (text/format
+      "(fn (step A B C) [(x A) (y B) (z C)] i32/T (step " args "))\n"
+      "(fn (repeat T) [(x T)] i32/T (step x x x))\n"
+      "(fn go [] i32/T (repeat true))"))]
+    (match (check code "")
+      ((Ok _) stable)
+      ((Err {message "expanding generic call is unsupported"}) (! stable))
+      (_ false))))
+
+(test "all 343 three-slot specializations agree with independent array depth simulation"
+  (let/* [
+    (choices (array/literal text/T "x" "y" "z" "(array/literal A x)" "(array/literal B y)" "(array/literal C z)" "0"))
+    (ops (array/literal i32/T 0 1 2 3 4 5 6))]
+    (array/all ops (lambda [a]
+      (array/all ops (lambda [b]
+        (array/all ops (lambda [c]
+          (specialization-agrees choices (array/literal i32/T a b c))))))))))
+
 (test "generic continuation callbacks infer packed inputs from native results"
   (let build (lambda [(first text/T)]
     (check (text/format "(import std/pair) (import std/cont :as c) (fn (id A) [(x A)] A x) "

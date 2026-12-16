@@ -3,6 +3,9 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+Recursive calls and layouts can reuse one type in several parameter positions and later specialize those positions independently.
+The [specialization tests](tests/standalone/specialization.test.dx) exercise finite permutations, forwarded wrappers and resets in emitted Wasm.
+
 Continuation argument errors retain the imported operation name, such as `c/resume`.
 Implementation diagnostics and type queries distinguish a method parameter from a receiver parameter with the same name by adding a prime to the method parameter.
 They reserve all written parameter names before choosing a suffix.
@@ -902,6 +905,9 @@ Unused specializations can disappear entirely from a command.
 The standalone checker follows [generic references](compiler/instance.dx) before emission.
 It rejects recursive calls that repeatedly wrap a type argument in another constructor, including calls through imported trait defaults.
 Repeated calls at one type and finite permutations of type arguments are valid.
+For example, a recursive call can replace `(A B)` with `((array/T B) i32/T)`.
+Even when both slots start with the same type, the second slot becomes constant and the first settles at `(array/T i32/T)` on the next call.
+The [checker tests](compiler/program.test.dx) compare three-slot calls with an independent simulation of array depth.
 
 The [layout check](compiler/growth.dx) also rejects unbounded growth in record and enum declarations before a program uses them.
 For example, a field of type `(array/T (Tree A))` can reuse the enclosing `(Tree A)` layout.
@@ -2089,13 +2095,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with generic enum specialization, recursive calls and trait bound propagation.
+Continue with bundled imports, closure inference, captures and tail positions.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [diagnostic tests](compiler/diagnostic.test.dx) cover 31 generic enum, recursive function and trait errors with complete declarations.
+The [pipeline tests](compiler/pipeline.test.dx) check that repeated uses share a specialization and that a public generic template adds no Wasm export.
 
 The [diagnostic suite](compiler/diagnostic.test.dx) checks 37 cases for record identity, lexical scope, writes, sequences and enum coverage with their enclosing declarations.
 The [program tests](compiler/program.test.dx) check unused generic implementations, method bounds and the distinction between continuation operands and handlers.

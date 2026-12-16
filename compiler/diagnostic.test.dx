@@ -119,6 +119,87 @@
       (rejects (text/format prefix "(struct A [])")
         71 "duplicate name A"))))
 
+(test "generic enum arguments and recursive layouts"
+  (let prefix "(enum (Option T) (None) (Some T)) "
+    (and
+      (rejects (text/format prefix "(fn bad [] (Option bool/T) (variant (Option i32/T) Some 1))")
+        62 "function result expects (Option bool/T), got (Option i32/T)")
+      (rejects (text/format prefix "(fn bad [] (Option i32/T) (variant (Option i32/T) Some true))")
+        90 "argument 1 of 'Some' expects i32/T, got bool/T")
+      (rejects (text/format prefix "(fn f [(x Option)] i32/T 0)")
+        45 "type 'Option' expects 1 type argument, got 0")
+      (rejects (text/format prefix "(fn f [(x (Option i32/T bool/T))] i32/T 0)")
+        46 "type 'Option' expects 1 type argument, got 2")
+      (rejects (text/format prefix "(enum (Bad A A) (Z))")
+        48 "duplicate type parameter 'A'")
+      (rejects (text/format prefix "(enum (Bad A) (Z Mispelled))")
+        52 "unknown type 'Mispelled'")
+      (rejects (text/format prefix "(enum (Bad A) (Z (Option)))")
+        53 "type 'Option' expects 1 type argument, got 0")
+      (rejects (text/format prefix "(enum (Grow A) (Z (Grow (Option A))))")
+        54 "expanding generic layout for 'Grow'")
+      (rejects (text/format prefix "(enum (A T) (X (B (Option T)))) (enum (B T) (Y (A T)))")
+        51 "expanding generic layout for 'B'"))))
+
+(test "generic function inference and recursive specialization"
+  (let prefix (text/format
+    "(enum (Option T) (None) (Some T)) "
+    "(fn (none T) [] (Option T) (variant (Option T) None)) "
+    "(fn (fallback T) [(x (Option T)) (y T)] T y) ")
+    (and
+      (rejects (text/format prefix "(fn f [] i32/T (fallback ((none bool/T)) 5))")
+        175 "argument 2 of 'fallback' expects bool/T, got i32/T")
+      (rejects (text/format prefix "(fn f [] i32/T (let unused (none) 0))")
+        162 "cannot infer type argument 'T' for 'none'")
+      (rejects (text/format prefix "(fn f [] i32/T ((none i32/T bool/T)))")
+        151 "'none' expects 1 type argument, got 2")
+      (rejects (text/format prefix "(fn (bad A) [(x A)] A 0)")
+        156 "function result expects A, got i32/T")
+      (rejects (text/format prefix "(fn (bad A) [(x A)] A (+ x 1))")
+        159 "argument 1 of '+' expects i32/T, got A")
+      (rejects (text/format prefix "(fn (bad A) [(x Missing)] A x)")
+        150 "unknown type 'Missing'")
+      (rejects (text/format prefix "(fn (bad A A) [] unit/T ())")
+        145 "duplicate type parameter 'A'")
+      (rejects (text/format prefix "(fn (loop T) [(x T)] unit/T (loop (variant (Option T) Some x)))")
+        162 "expanding generic call is unsupported")
+      (rejects (text/format prefix "(fn (f T) [(x T)] unit/T (g (variant (Option T) Some x))) (fn (g U) [(y U)] unit/T (f y))")
+        159 "expanding generic call is unsupported"))))
+
+(test "trait coherence and propagation of receiver bounds"
+  (let prefix (text/format
+    "(trait Eq (eq [Self Self] bool/T)) "
+    "(fn intEq [(a i32/T) (b i32/T)] bool/T (= a b)) "
+    "(impl Eq i32/T (eq intEq)) "
+    "(fn (same (T Eq)) [(x T) (y T)] bool/T (method Eq eq x y)) ")
+    (and
+      (rejects (text/format prefix "(impl Eq i32/T (eq intEq))")
+        179 "overlapping implementations of Eq")
+      (rejects (text/format prefix "(impl Eq bool/T (eq intEq))")
+        190 "'intEq' cannot implement 'eq' of trait 'Eq': expected receiver bool/T, got i32/T")
+      (rejects (text/format prefix "(impl Eq bool/T)")
+        170 "missing method 'eq'")
+      (rejects (text/format prefix "(impl Eq bool/T (other intEq))")
+        187 "unknown method 'other'")
+      (rejects (text/format prefix "(impl Absent bool/T)")
+        176 "unknown trait 'Absent'")
+      (rejects (text/format prefix "(fn bad [] bool/T (same true false))")
+        189 "'same' requires bool/T to implement Eq")
+      (rejects (text/format prefix "(fn (bad T) [(x T)] bool/T (same x x))")
+        198 "'same' requires T to implement Eq")
+      (rejects (text/format prefix "(fn (bad T) [(x T)] bool/T (method Eq eq x x))")
+        208 "method eq requires T to implement Eq")
+      (rejects (text/format prefix "(fn (bad (T Missing)) [] unit/T ())")
+        182 "unknown trait 'Missing'")
+      (rejects (text/format prefix "(fn (bad (T Eq)) [(x T)] bool/T (method Eq eq x 0))")
+        218 "argument 2 of 'eq' expects T, got i32/T")
+      (rejects (text/format prefix "(trait Invalid (test [i32/T] bool/T))")
+        186 "expected a Self receiver")
+      (rejects (text/format prefix "(fn wrong [(a bool/T) (b bool/T)] i32/T 0) (impl Eq bool/T (eq wrong))")
+        233 "'wrong' cannot implement 'eq' of trait 'Eq': expected result bool/T, got i32/T")
+      (rejects (text/format prefix "(fn short [(a bool/T)] bool/T a) (impl Eq bool/T (eq short))")
+        223 "'short' cannot implement 'eq' of trait 'Eq': expected 2 parameters, got 1"))))
+
 (test "default methods must implement the full trait signature"
   (and
     (rejects "(trait Measure (read [Self] i32/T :default fallback)) "

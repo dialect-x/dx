@@ -1,0 +1,64 @@
+; The second slot resets to a constant after the first call.
+(fn/private (reset A B) [(left A) (right B) (steps i32/T)] i32/T
+  (if (= steps 0) 42
+    (reset (array/literal B right) 0 (- steps 1))))
+
+(fn/private (repeat T) [(x T)] i32/T
+  (reset x x 3))
+
+(test "shared arguments can separate and converge during recursion"
+  (= (repeat true) 42))
+
+(fn/private (shift A B C) [(x A) (y B) (z C) (steps i32/T)] i32/T
+  (if (= steps 0) 42
+    (shift y (array/literal C z) 0 (- steps 1))))
+
+(fn/private (start-shift T) [(x T)] i32/T
+  (shift x x x 4))
+
+(test "moving a wrapper between slots can converge after a reset"
+  (= (start-shift false) 42))
+
+(enum/private (Chain A B) (End) (Next A (Chain (array/T B) i32/T)))
+(struct/private (Root T) [(node (Chain T T))])
+
+(fn/private read [(root (Root bool/T))] bool/T
+  (match (get root node)
+    ((Next true (Next (:array false) (Next (:array 42) (End)))) true)
+    (_ false)))
+
+(test "a recursive layout can wrap one shared slot while resetting the other"
+  (read (new (Root bool/T)
+    (variant _ Next true
+      (variant _ Next (array/literal bool/T false)
+        (variant _ Next (array/literal i32/T 42) (variant _ End)))))))
+
+(enum/private (Swap A B) (End) (Next A (Swap B A)))
+
+(fn/private (count A B) [(xs (Swap A B))] i32/T
+  (match xs
+    ((End) 0)
+    ((Next _ tail) (+ 1 (count tail)))))
+
+(test "recursive layouts and calls can permute parameters"
+  (= (count (variant (Swap bool/T i32/T) Next true
+    (variant _ Next 42 (variant _ Next false (variant _ End))))) 3))
+
+(trait/private Read (read-value [Self] bool/T) (copy [Self] Self))
+(trait/private Keep (keep [Self] Self))
+(enum/private (Choice A) (None) (Some A))
+
+(impl Read (Choice bool/T) (copy copy-choice) (read-value read-choice))
+(impl Keep (Choice bool/T) (keep copy-choice))
+
+(fn/private copy-choice [(value (Choice bool/T))] (Choice bool/T) value)
+
+(fn/private read-choice [(value (Choice bool/T))] bool/T
+  (match value ((None) false) ((Some x) x)))
+
+(fn/private (check (T Read Keep)) [(value T)] bool/T
+  (method Read read-value (method Read copy (method Keep keep value))))
+
+(test "separate bounds select methods by name on a concrete enum specialization"
+  (and (check (variant (Choice bool/T) Some true))
+    (! (check (variant (Choice bool/T) None)))))

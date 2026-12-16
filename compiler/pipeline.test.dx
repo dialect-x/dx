@@ -190,6 +190,18 @@
     ((Ok items) (array/of-list items))
     (_ (trap))))
 
+(test "a public generic template shares repeated specializations without becoming an export"
+  (let bytes (output (editor (text/format
+    "(fn (id T) [(x T)] T x)\n"
+    "(fn pick [(flag bool/T)] i32/T (if (id flag) (id 1) (id 2)))")) false)
+    (and
+      (match (wasm/defined-functions bytes)
+        ((Ok (:array _ _ _)) true)
+        (_ false))
+      (match (wasm/exports bytes)
+        ((Ok (Link {name "pick" index 0} (Empty))) true)
+        (_ false)))))
+
 (test "equivalent signatures share a type and adjacent locals follow the two parameters"
   (let bytes (output (editor (text/format
     "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
