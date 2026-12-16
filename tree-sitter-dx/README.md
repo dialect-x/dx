@@ -23,10 +23,15 @@ The tests use the local grammar.
 ## Change the grammar
 
 Keep token boundaries aligned with [the dX reader](../std/reader.dx).
+Add valid boundary cases to [the shared reader tests](../tests/reader-boundary.test.dx).
+Each `boundary` call takes two JSON strings containing the source and its expected written forms in closing order.
+Write each span as `kind@start-end` with a zero-based UTF-16 start and exclusive end.
+Run `./dx test tests/reader-boundary.test.dx` from the repository root and `npm test` from this directory to check both readers.
+
 Add tree shapes and incomplete input to [the corpus](test/corpus/forms.txt) and capture assertions to [the highlighting fixture](test/highlight/forms.dx).
 The caret in each assertion marks the source column to check.
 
-`npm test` regenerates the parser, runs both sets of fixtures and parses tracked dX sources and library manifests outside this directory.
+`npm test` regenerates the parser, checks the corpus, highlights and shared spans and parses tracked dX sources and library manifests outside this directory.
 The pinned CLI downloads a platform binary during installation.
 When upgrading it, review the new installer and update the version in `allowScripts` alongside the dependency and lockfile.
 Verify the change with a fresh `npm ci` followed by `npm test`.

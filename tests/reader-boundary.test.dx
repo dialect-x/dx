@@ -1,0 +1,48 @@
+(import std/array)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+(fn/private span [(form reader/Form)] text/T
+  (let kind (match (get form value)
+    ((Group 40 _) "list")
+    ((Group 91 _) "brackets")
+    ((Group 123 _) "braces")
+    ((Group _ _) "unknown")
+    ((Symbol _) "symbol")
+    ((Keyword _) "keyword")
+    ((Text _) "string")
+    ((Number _ _) "number")
+    ((Boolean _) "boolean")
+    ((Null) "null"))
+    (text/format kind "@" (get form start) "-" (get form end))))
+
+; Tree-sitter reads the same source and expected spans from each boundary call.
+(fn/private boundary [(source text/T) (expected text/T)] bool/T
+  (match (reader/read source)
+    ((Ok {written forms}) (text/= (text/join (array/map forms span) " ") expected))
+    (_ false)))
+
+(test "script headers and comments retain CRLF offsets"
+  (boundary "#!🙂(\r\n; ]\r\n(λ,😀)"
+    "symbol@13-14 symbol@15-17 list@12-18"))
+
+(test "a later hash bang is a symbol"
+  (boundary " #!dx\r\n#!other"
+    "symbol@1-5 symbol@7-14"))
+
+(test "an escaped quote and semicolon stay inside the string"
+  (boundary "[\"a;\\\"😀\\n\\u1234\"; )\nfalse]"
+    "string@1-17 boolean@21-26 brackets@0-27"))
+
+(test "decimal prefixes require a complete numeric token"
+  (boundary "-2.5e+2 1x 01 +1 1e 1. -0"
+    "number@0-7 symbol@8-10 symbol@11-13 symbol@14-16 symbol@17-19 symbol@20-22 number@23-25"))
+
+(test "unicode whitespace separates exact literals from longer names"
+  (boundary "true\u2003true? null null/x :λ"
+    "boolean@0-4 symbol@5-10 null@11-15 symbol@16-22 keyword@23-25"))
+
+(test "shorthand fields occur once before expansion"
+  (boundary "(new P {:x y [1]})"
+    "symbol@1-4 symbol@5-6 keyword@8-10 symbol@11-12 number@14-15 brackets@13-16 braces@7-17 list@0-18"))

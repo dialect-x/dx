@@ -21,6 +21,7 @@ Missing record patterns show enum constructors with parentheses, constrained pay
 
 The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
 The reader ignores a leading `#!` line at offset zero and preserves source offsets.
+[Shared cases](tests/reader-boundary.test.dx) check the reader and [Tree-sitter](tree-sitter-dx/test/boundary.mjs) against the same written forms and UTF-16 ranges.
 An extensionless script can import a sibling `.dx` module of the same name.
 Arguments after the entry path belong to the guest, including strings that look like grants.
 
@@ -2215,10 +2216,26 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Share reader boundary cases between [the dX reader](tests/reader.test.dx) and [Tree-sitter](tree-sitter-dx/test/corpus/forms.txt).
-Start with shebangs, comments, escaped strings and symbols that resemble numbers.
-Compare the token kinds and source ranges for valid inputs including Unicode and CRLF.
-Keep editor recovery checks separate because incomplete source has no complete reader tree.
+Distinguish the two callback rows of a required `result/T` parameter in [host effect checks](compiler/effect.dx).
+Start with a direct helper that can invoke the success callback and must discard the error callback.
+
+```dx
+(import std/result)
+(import/fn read "env" "read" [] i32/T)
+
+(fn success [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
+  i32/T :effects [(row E)]
+  (match task ((Ok f) (f)) ((Err _) 0)))
+
+(fn root [] i32/T :effects []
+  (success (variant _ Err read)))
+```
+
+The checker currently rejects the second binder because both cases share one parameter slot.
+Preserve the case in each dependency before accepting distinct names.
+Require the example to return zero without a host call, reject `Ok read` in the pure caller and reject invoking the error callback in the helper without permission for `F`.
+Repeat with the cases reversed and keep [shared row checks](verify/README.md) passing.
+Keep higher-order contracts conservative until they carry the same distinction.
 
 ### Recent progress
 
