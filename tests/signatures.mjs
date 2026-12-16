@@ -11,6 +11,7 @@ import {isModuleFile, readFile} from '../tools/check-source.mjs'
 import {bootstrapHeap, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
+import {scalarResult, unary64, conversionCases} from './scalar.mjs'
 import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 import {checkPropagation as checkPropagationCases} from './propagation.mjs'
@@ -24,6 +25,7 @@ const focused = new Map([
   ['--implementations', checkUnusedImplementations],
   ['--views', checkViews],
   ['--siblings', checkSiblingInference],
+  ['--scalar', checkScalarEmission],
   ['--numeric', () => {
     checkNumericConversions()
     checkMemory()
@@ -45,10 +47,10 @@ const focused = new Map([
   ['--globals', checkGlobals],
 ])
 const standalone = process.argv[2] === '--compiler'
-if (standalone && (process.argv.length !== 4 || !process.argv[3])) {
-  throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm')
+const group = standalone ? process.argv[4] ?? '--types' : process.argv[2]
+if (standalone && (!process.argv[3] || process.argv.length > 5 || !['--types', '--scalar'].includes(group))) {
+  throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [--types|--scalar]')
 }
-const group = standalone ? '--types' : process.argv[2]
 const quick = process.argv.includes('--quick')
 if (quick && (process.argv.length !== 4 || !focused.has(group))) {
   throw new Error(`Choose one group before --quick from ${[...focused.keys()].join(' ')}`)
@@ -91,7 +93,7 @@ function query(input, status = 0, options = {}) {
   const reference = bootstrapQuery(input, status, options)
   if (options.kind !== 'emit') return reference
   emitted++
-  if (quick) return reference
+  if (quick || standalone) return reference
   const {root, file, name = 'f', standard = false} = options
   let result
   if (!file) {
@@ -118,8 +120,11 @@ function assemble(wat) {
   return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports
 }
 
-function compareEmission(input, cases, {name = 'f', standard = false, fromFile = standard, traps = [], read = x => x} = {}) {
-  const expected = assemble(compiler.compile(input, '{}'))[name]
+function compareEmission(input, cases, {
+  name = 'f', standard = false, fromFile = standard, traps = [], read = x => x, results,
+} = {}) {
+  const expected = compiler && assemble(compiler.compile(input, '{}'))[name]
+  if (!expected || results) assert.equal(results?.length, cases.length, input)
   if (fromFile) writeFileSync(entry, input)
   const source = fromFile ? {root: dir, file: 'main.dx'} : {}
   const bytes = query(fromFile ? '' : input, 0, {...source, standard, kind: 'emit', name})
@@ -128,13 +133,15 @@ function compareEmission(input, cases, {name = 'f', standard = false, fromFile =
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   assert.deepEqual(WebAssembly.Module.exports(module), [{name, kind: 'function'}])
   const actual = new WebAssembly.Instance(module).exports[name]
-  assert.equal(actual.length, expected.length)
+  assert.equal(actual.length, expected?.length ?? cases[0].length)
   for (const [i, args] of cases.entries()) {
     // WasmGC references have no implicit string conversion.
-    assert.equal(read(actual(...args)), read(expected(...args)), input + ' case ' + i)
+    const value = read(actual(...args))
+    if (results) assert.equal(value, results[i], input + ' case ' + i)
+    if (expected) assert.equal(value, read(expected(...args)), input + ' case ' + i)
   }
   for (const args of traps) {
-    assert.throws(() => expected(...args), WebAssembly.RuntimeError)
+    if (expected) assert.throws(() => expected(...args), WebAssembly.RuntimeError)
     assert.throws(() => actual(...args), WebAssembly.RuntimeError)
   }
   return bytes
@@ -1065,20 +1072,24 @@ function checkScalarOperators() {
       const fn = name => `(fn ${key} [(x ${type}/T) (y ${type}/T)] ${output}/T (${type}/${name} x y))`
       functions.push(fn(op))
       symbols.push(fn(symbol))
-      cases.set(key, type === 'i64' ? pairs.map(pair => pair.map(BigInt)) : pairs)
+      cases.set(key, {type, op: symbol, inputs: type === 'i64' ? pairs.map(pair => pair.map(BigInt)) : pairs})
     }
   }
   const options = {kind: 'emit', name: [...cases.keys()]}
   const input = functions.join('\n')
-  const expected = assemble(compiler.compile(input, '{}'))
+  const expected = compiler && assemble(compiler.compile(input, '{}'))
   const bytes = query(input, 0, options)
   assert.deepEqual(bytes, query(symbols.join('\n'), 0, options))
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const [name, pairs] of cases) {
-    for (const args of pairs) assert.equal(actual[name](...args), expected[name](...args), name)
+  for (const [name, {type, op, inputs}] of cases) {
+    for (const args of inputs) {
+      const value = actual[name](...args)
+      assert.equal(value, scalarResult(type, op, ...args), name + ' ' + args)
+      if (expected) assert.equal(value, expected[name](...args), name)
+    }
   }
   compareEmission(`(namespace math :as i64 (fn mul [] i32/T 20) (fn * [] i32/T 22))
-(fn f [] i32/T (+ (i64/mul) (i64/*)))`, [[]])
+(fn f [] i32/T (+ (i64/mul) (i64/*)))`, [[]], {results: [42]})
 }
 
 function checkVectorMath(add, literal) {
@@ -1243,68 +1254,65 @@ function checkNativeArithmetic() {
 function checkNumericConversions() {
   checkNativeArithmetic()
   checkVectors()
+  checkScalarEmission()
+}
+
+function checkScalarEmission() {
+  checkWideIntegers()
   checkScalarOperators()
   // Keep NaN payloads in Wasm until both words have been inspected.
   const words = [[0, 1], [-2147483648, 0], [0x7ff00000, 1], [0x7ff80000, -1], [-524288, 42]]
+  const bits = words.map(([hi, lo]) => (BigInt(hi) << 32n) | BigInt(lo >>> 0))
   compareEmission(`(fn f [(high i32/T) (low i32/T)] i64/T
-  (i64/reinterpret-f64 (f64/from-bits high low)))`, words)
+  (i64/reinterpret-f64 (f64/from-bits high low)))`, words, {results: bits})
   compareEmission(`(fn f [(bits i64/T)] i64/T
   (let x (f64/reinterpret-i64 bits) (i64/from-bits (f64/high-bits x) (f64/low-bits x))))`,
-    words.map(([hi, lo]) => [(BigInt(hi) << 32n) | BigInt(lo >>> 0)]))
+    bits.map(x => [x]), {results: bits})
   compareEmission(`(import std/f64 :as double)
 (global zero double/T (double/from-bits -2147483648 0))
 (fn f [(x double/T)] i32/T (double/high-bits (double/add x (global/get zero))))`,
-    [[-0], [0], [1.5], [-Infinity]], {standard: true})
-  compareEmission('(fn f [] i32/T (f64/low-bits (f64/from-bits (return 42) (trap))))', [[]])
-  for (const op of ['count-leading-zeros', 'count-trailing-zeros', 'count-ones']) {
-    compareEmission(`(fn f [(x i32/T)] i32/T (i32/${op} x))`, [[0], [-1], [1], [48], [-2147483648]])
+    [[-0], [0], [1.5], [-Infinity]], {standard: true, results: [-2147483648, 0, 0x3ff80000, -1048576]})
+  compareEmission('(fn f [] i32/T (f64/low-bits (f64/from-bits (return 42) (trap))))', [[]], {results: [42]})
+  for (const [op, results] of [
+    ['count-leading-zeros', [32, 0, 31, 26, 0]],
+    ['count-trailing-zeros', [32, 0, 0, 4, 31]],
+    ['count-ones', [0, 32, 1, 2, 1]],
+  ]) {
+    compareEmission(`(fn f [(x i32/T)] i32/T (i32/${op} x))`, [[0], [-1], [1], [48], [-2147483648]], {results})
   }
-  for (const [type, literal, override] of [
-    ['i64/T', '(i64/literal "-9223372036854775808")', '(i64/literal "+9223372036854775807")'],
-    ['f32/T', '(f32/literal "1.000000059604644775390626")', '(f32/literal "-0")'],
-    ['f64/T', '(f64/literal -0.0)', '(f64/literal 1.25)'],
+  for (const [type, literal, override, results] of [
+    ['i64/T', '(i64/literal "-9223372036854775808")', '(i64/literal "+9223372036854775807")', [-(1n << 63n), (1n << 63n) - 1n]],
+    ['f32/T', '(f32/literal "1.000000059604644775390626")', '(f32/literal "-0")', [1 + 2 ** -23, -0]],
+    ['f64/T', '(f64/literal -0.0)', '(f64/literal 1.25)', [-0, 1.25]],
   ]) {
     compareEmission(`
 (type/alias Scalar ${type})
 (fn/private read [(x Scalar :default ${literal})] Scalar x)
 (fn f [(override bool/T)] Scalar
-  (if override (read :x ${override}) (read)))`, [[0], [1]])
+  (if override (read :x ${override}) (read)))`, [[0], [1]], {results})
   }
 
   const functions = []
   const cases = new Map()
-  function add(name, from, to, inputs, traps = []) {
+  function add(name, from, to, inputs, result, traps = []) {
     const key = name.replace('/', '-')
     functions.push(`(fn ${key} [(x ${from}/T)] ${to}/T (${name} x))`)
-    cases.set(key, {inputs, traps})
+    cases.set(key, {inputs, result, traps})
   }
-  add('i32/is-zero', 'i32', 'bool', [0, 1, -1, -2147483648])
-  const floats = [-0, 0, Infinity, -Infinity, NaN, Number.MIN_VALUE, Number.MAX_VALUE,
-    2 ** -149, 1 + 2 ** -24, 1 + 2 ** -24 + Number.EPSILON]
-  add('f32/from-f64', 'f64', 'f32', floats)
-  add('f64/from-f32', 'f32', 'f64', floats)
-  for (const integer of ['i32', 'i64']) {
-    const values = integer === 'i32' ? [0, 1, -1, -2147483648, 16777217] :
-      [0n, 1n, -1n, -(1n << 63n), 9007199254740993n]
-    for (const float of ['f32', 'f64']) {
-      for (const suffix of ['', '-unsigned']) {
-        add(`${float}/from-${integer}${suffix}`, integer, float, values)
-        const valid = [-0.75, 0, 42.9, suffix ? 2 ** 31 : -42.9]
-        const invalid = [NaN, Infinity, -Infinity, 2 ** 64, suffix ? -1 : -(2 ** 64)]
-        add(`${integer}/truncate-${float}${suffix}`, float, integer, valid, invalid)
-        add(`${integer}/truncate-saturating-${float}${suffix}`, float, integer, [...valid, ...invalid])
-      }
-    }
-  }
+  conversionCases(add)
   const input = functions.join('\n')
-  const expected = assemble(compiler.compile(input, '{}'))
+  const expected = compiler && assemble(compiler.compile(input, '{}'))
   const bytes = query(input, 0, {kind: 'emit', name: [...cases.keys()]})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const [name, {inputs, traps}] of cases) {
-    for (const x of inputs) assert.equal(actual[name](x), expected[name](x), name)
+  for (const [name, {inputs, result, traps}] of cases) {
+    for (const x of inputs) {
+      const value = actual[name](x)
+      assert.equal(value, result(x), name + ' ' + x)
+      if (expected) assert.equal(value, expected[name](x), name)
+    }
     for (const x of traps) {
-      assert.throws(() => expected[name](x), WebAssembly.RuntimeError, name)
-      assert.throws(() => actual[name](x), WebAssembly.RuntimeError, name)
+      if (expected) assert.throws(() => expected[name](x), WebAssembly.RuntimeError, name)
+      assert.throws(() => actual[name](x), WebAssembly.RuntimeError, name + ' ' + x)
     }
   }
 }
@@ -1315,17 +1323,19 @@ function checkWideIntegers() {
   const numbers = [min, min + 1n, -8193n, -65n, -64n, -1n, 0n, 1n, 63n, 64n, 8192n, max]
   const unary = numbers.map(n => [n])
   compareEmission('(fn f [(high i32/T) (low i32/T)] i64/T (i64/from-bits high low))',
-    [[0, -1], [-1, 0], [-2147483648, 42], [2147483647, -1]])
+    [[0, -1], [-1, 0], [-2147483648, 42], [2147483647, -1]],
+    {results: [4294967295n, -4294967296n, min + 42n, max]})
   for (const n of numbers) {
-    compareEmission(`(fn f [] i64/T (i64/literal "${n === max ? '+' : ''}${n}"))`, [[]])
+    compareEmission(`(fn f [] i64/T (i64/literal "${n === max ? '+' : ''}${n}"))`, [[]], {results: [n]})
   }
   for (const op of ['is-zero', 'low-bits', 'count-leading-zeros', 'count-trailing-zeros', 'count-ones',
     'sign-extend-8', 'sign-extend-16', 'sign-extend-32']) {
     const type = op === 'low-bits' ? 'i32/T' : op === 'is-zero' ? 'bool/T' : 'i64/T'
-    compareEmission(`(fn f [(x i64/T)] ${type} (i64/${op} x))`, unary)
+    compareEmission(`(fn f [(x i64/T)] ${type} (i64/${op} x))`, unary, {results: numbers.map(n => unary64(op, n))})
   }
   for (const op of ['from-i32', 'from-i32-unsigned']) {
-    compareEmission(`(fn f [(x i32/T)] i64/T (i64/${op} x))`, [[-2147483648], [-1], [0], [2147483647]])
+    compareEmission(`(fn f [(x i32/T)] i64/T (i64/${op} x))`, [[-2147483648], [-1], [0], [2147483647]],
+      {results: op === 'from-i32' ? [-2147483648n, -1n, 0n, 2147483647n] : [2147483648n, 4294967295n, 0n, 2147483647n]})
   }
   const pairs = [[min, max], [max, 1n], [-7n, 3n], [0n, -1n], [min, min], [1n, 64n], [-1n, 65n]]
   const predicates = ['=', '!=', '<', '>', '<=', '>=', 'less-unsigned', 'greater-unsigned',
@@ -1335,17 +1345,19 @@ function checkWideIntegers() {
     const type = predicates.includes(op) ? 'bool/T' : 'i64/T'
     const traps = ['/', '%', 'div-unsigned', 'rem-unsigned'].includes(op) ? [[1n, 0n]] : []
     if (op === '/') traps.push([min, -1n])
-    compareEmission(`(fn f [(x i64/T) (y i64/T)] ${type} (i64/${op} x y))`, pairs, {traps})
+    compareEmission(`(fn f [(x i64/T) (y i64/T)] ${type} (i64/${op} x y))`, pairs,
+      {traps, results: pairs.map(([x, y]) => scalarResult('i64', op, x, y))})
   }
 
   compareEmission('(fn f [(x i32/T)] i32/T (i32/reinterpret-f32 (f32/from-bits x)))',
-    [[0], [-2147483648], [0x7fc00001], [0x7f800001]])
+    [[0], [-2147483648], [0x7fc00001], [0x7f800001]], {results: [0, -2147483648, 0x7fc00001, 0x7f800001]})
   compareEmission(`(fn f [(n i32/T)] i64/T
-    (let xs (array/new-default i64/T n) (array/get xs 0)))`, [[1], [256]], {traps: [[0]]})
+    (let xs (array/new-default i64/T n) (array/get xs 0)))`, [[1], [256]], {traps: [[0]], results: [0n, 0n]})
   compareEmission(`(fn f [(x i32/T)] i32/T
-    (if (= x 0) 42 (+ 1 (return (f (- x 1))))))`, [[0], [1], [100000]])
+    (if (= x 0) 42 (+ 1 (return (f (- x 1))))))`, [[0], [1], [100000]], {results: [42, 42, 42]})
 
   // Keep NaN payloads inside Wasm across both conversions.
+  const payloads = [...numbers, 0x7ff8000000000042n, 0x7ff0000000000001n, -0x7fffffffffffen]
   compareEmission(`(struct Box [(bits i64/T)])
     (fn/private (id A) [(x A)] A x)
     (fn f [(bits i64/T)] i64/T
@@ -1353,12 +1365,12 @@ function checkWideIntegers() {
         (xs (array/literal i64/T (id bits)))
         (box (new Box (array/get xs 0)))]
         (i64/reinterpret-f64 (f64/reinterpret-i64 (get box bits)))))`,
-    [...unary, [0x7ff8000000000042n], [0x7ff0000000000001n], [-0x7fffffffffffen]])
+    payloads.map(x => [x]), {results: payloads})
   compareEmission(`(fn f [(negative bool/T)] f64/T
     (f64/reinterpret-i64 (if negative
-      (i64/literal "-4503599627370496") (i64/literal "9218868437227405312"))))`, [[0], [1]])
+      (i64/literal "-4503599627370496") (i64/literal "9218868437227405312"))))`, [[0], [1]], {results: [Infinity, -Infinity]})
   compareEmission('(import std/f64) (fn f [(x f64/T)] bool/T (f64/is-finite x))',
-    [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true})
+    [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true, results: [1, 1, 1, 0, 0, 0]})
 }
 
 function checkConstructors() {
@@ -3359,7 +3371,6 @@ function checkEmission() {
   checkReader(min, max, pack, read)
   if (process.argv[2] === '--exports') return
   checkFactoryBranches()
-  checkWideIntegers()
   checkNumericConversions()
   checkScalarMatches(min, max)
   checkTextEmission(min, max, pack, read)
@@ -3485,7 +3496,7 @@ try {
   const tuning = quick ? ['-O', 'opt-level=0'] : []
   execFileSync('wasmtime', ['compile', ...features, ...tuning, wasm, '-o', compiled])
   if (group !== '--types') {
-    if (!quick) {
+    if (!quick && !standalone) {
       rebuilt = rebuild(prepare(wasm, work))
       const plain = `(module/exports explicit)
 (import/fn value "host" "value" [] i32/T)
@@ -3502,12 +3513,12 @@ try {
       if (group !== '--exports') checkAssociated()
       if (group !== '--items') checkEmission()
     }
-    console.log(quick
+    console.log(quick || standalone
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
   if (checkTypes) checkSignatures()
-  if (standalone) console.log(`Checked ${requests} signature, body and editor requests`)
+  if (standalone && checkTypes) console.log(`Checked ${requests} signature, body and editor requests`)
   if (signatures) {
     const [entries] = await signatures
     checkCompilerGraphs(entries)

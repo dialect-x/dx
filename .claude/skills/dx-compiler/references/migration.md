@@ -626,7 +626,12 @@ Render the resolved definition through `symbol/display-name` so a local alias na
 Run `node tests/check-session.mjs --compiler FILE.wasm --cross --names` to check fresh and resident answers after changing only imports.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
-For focused execution checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables` or `--implementations`.
+For standalone scalar emission, run `tests/commands.sh --compiler FILE.wasm scalar-emission`.
+Use [the scalar fixtures](../../../../tests/scalar.mjs) to check returned words and traps independently of compiler output.
+Keep integers in BigInt until rounding to the target precision because an intermediate binary64 conversion can round onto a binary32 midpoint.
+Run `node tests/signatures.mjs --scalar --quick` to include the independent compiler.
+
+For other focused execution checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables` or `--implementations`.
 This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
 Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.
 Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` without the reference compiler.

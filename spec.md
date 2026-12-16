@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Start moving the [emission comparisons](tests/signatures.mjs) to standalone checks with independent expected results.
-Begin with numeric conversions at range boundaries and check both returned values and traps.
-Keep the reference comparison available until the standalone checks cover the same cases.
+Move the [SIMD emission comparisons](tests/signatures.mjs) to the standalone compiler.
+Compare both halves of each vector with independently specified Wasm instructions on the same engine.
+Keep relaxed operations separate from assertions that require identical bits across engines.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+Run `tests/commands.sh --compiler FILE.wasm scalar-emission` to check scalar arithmetic, operator aliases, bit patterns and numeric conversions without MoonBit.
+The [host checks](tests/scalar.mjs) cover trapping and saturating conversions around integer limits and direct rounding from 64-bit integers to binary32.
+The reference suite runs the same cases against both compilers.
 
 Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` to check signatures, function bodies and editor queries without MoonBit.
 The first group compares declared types with editor answers and the second checks inferred effects.
