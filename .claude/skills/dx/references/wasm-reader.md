@@ -530,8 +530,9 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 ### Records with recursive callbacks
 
 The reader can recover a two-member Wasm recursion group with a record first and a callback second.
-The first argument is a reference to the record.
-Additional arguments can mix numbers, vectors, supported abstract references and further references to the same record.
+At least one parameter or result must refer to the record.
+That reference can appear in any position.
+Other slots can mix numbers, vectors, supported abstract references and further references to the same record.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
 Both types must be final and have no parent.
@@ -546,6 +547,18 @@ Here is the corresponding dX shape.
 (test "a recursive callback returns the same record"
   (let item (new Node (ref/func identity))
     (ref/same item (apply (get item visit) item))))
+```
+
+A callback with no parameters can construct another record with the same callback.
+The result closes the cycle in the type graph.
+
+```dx
+(struct Node [(next (FnRef Node))])
+(fn make [] Node (new Node (ref/func make)))
+
+(test "a callback can refer to its record only through its result"
+  (let node (make)
+    (! (ref/same node (apply (get node next))))))
 ```
 
 A callback can read a field and return its value.
@@ -635,6 +648,8 @@ Reject duplicate layouts within one group and a separate singleton array with th
 dX interns arrays by element and mutability and would merge the distinct Wasm types.
 
 Check both whole-module and selected-export recovery.
+A named selection must retain the record in its signature to test whether the reader can reconstruct the group.
+A selected function with only abstract references can omit a disconnected record even when the original function type belonged to its group.
 A selected export may lower a private subtype call to a direct call.
 Whole-module recovery must check every local function type, including unused definitions.
 When changing group recovery, test indices 9 and 10, equivalent groups at different offsets and groups that differ only in a later field.

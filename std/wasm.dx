@@ -3012,12 +3012,13 @@
       (if (and (root-type node) (root-type callback)
         (match (get node composite) ((Struct _) true) (_ false)))
         (match (get callback composite)
-          ((Function sig) :when (match (get sig parameters)
-            ((Link receiver rest) (and (callback-record receiver first)
-              (list/all rest (lambda [value] (record-callback-value value first)))))
-            (_ false))
-            (if (list/all (get sig results) (lambda [value] (record-callback-value value first)))
-              (variant _ Some sig) (variant _ None)))
+          ((Function sig)
+            (let/* [
+              (back-edge (lambda [(ty ValueType)] (callback-record ty first)))
+              (supported (lambda [(ty ValueType)] (record-callback-value ty first)))]
+              (if (and (or (list/any (get sig parameters) back-edge) (list/any (get sig results) back-edge))
+                (list/all (get sig parameters) supported) (list/all (get sig results) supported))
+                (variant _ Some sig) (variant _ None))))
           (_ (variant _ None)))
         (variant _ None)))))
 
@@ -3032,20 +3033,24 @@
 
 ; A separate function with the same canonical slots would become the record's callback, changing which consumers can link to it.
 (fn/private conflicts-with-record-callback [(types TypeSection) (index i32/T) (shape CallSignature)] bool/T
-  (let params (get shape parameters)
-    (and (> (get params count) 0)
-      (let record (parameter-type params 0)
-        (match record
-          ((Gc ref _)
-            (match (get ref heap)
-              ((TypeIndex i)
-                (let group (match (type-group types i) ((Some g) g) (_ (return false)))
-                  (and (= i (get group first)) (! (record-callback-member types index))
-                    (match (record-callback-signature types group record)
-                      ((Ok expected) (same-signature shape expected))
-                      (_ false)))))
-              (_ false)))
-          (_ false))))))
+  (let/* [
+    (params (get shape parameters))
+    (count (get params count))
+    (results (get shape result))
+    ; Only one indexed record can occur in a supported callback, so compare its signature once.
+    (record (iter/find-map (iter/range 0 (+ count (get results count))) (lambda [i]
+      (let slot (if (< i count) (parameter-type params i) (result-slot results (- i count)))
+        (match slot
+          ((Gc {heap (TypeIndex index)} _) (variant _ Some (pair/make index slot)))
+          (_ (variant _ None)))))))]
+    (match record
+      ((Some [i slot])
+        (let group (match (type-group types i) ((Some g) g) (_ (return false)))
+          (and (= i (get group first)) (! (record-callback-member types index))
+            (match (record-callback-signature types group slot)
+              ((Ok expected) (same-signature shape expected))
+              (_ false)))))
+      (_ false))))
 
 ; Abstract references keep their own heap types and indexed references use the canonical record.
 (fn/private record-callback-signature [(types TypeSection) (group RecGroup) (record SlotType)] (result/T CallSignature ExpressionError)

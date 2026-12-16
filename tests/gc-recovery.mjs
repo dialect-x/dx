@@ -958,6 +958,7 @@ function checkExternRecovery(compile, recover, recoverAll) {
 
 export function checkGcRecovery(compile, recover, recoverAll, standalone) {
   checkCallbackReferences(compile, recover, recoverAll, standalone)
+  checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackArity(compile, recover, recoverAll, standalone)
   for (const body of ['local.get 0 local.get 0 ref.eq', 'ref.null any ref.null any ref.eq',
     'local.get 0 i31.get_s', 'local.get 0 array.len']) {
@@ -1906,6 +1907,54 @@ function checkCallbackReferences(compile, recover, recoverAll, standalone) {
   const outside = assemble(`(module ${group('host', 'externref')}
     (func (export "keep") (param (ref $node_host) externref) (result externref) local.get 1))`)
   assert.equal(recover(outside, 'keep'), 'signature')
+}
+
+function checkCallbackPositions(compile, recover, recoverAll) {
+  const groups = `
+    (rec (type $node (struct (field (ref $visit))))
+         (type $visit (func (param externref (ref $node)) (result externref))))
+    (rec (type $item (struct (field (ref $make))))
+         (type $make (func (result (ref $item)))))`
+  const original = assemble(`(module ${groups}
+    (func (export "visit") (type $visit) local.get 0)
+    (func $new (export "make") (type $make) ref.func $new struct.new $item))`)
+  const client = new WebAssembly.Module(assemble(`(module ${groups}
+    (import "lib" "visit" (func $visitFn (type $visit)))
+    (import "lib" "make" (func $new (type $make)))
+    (elem declare func $visitFn)
+    (func (export "run") (param externref) (result externref) (local $n (ref $node))
+      ref.func $visitFn struct.new $node local.set $n
+      local.get 0 local.get $n local.get $n struct.get $node 0 call_ref $visit)
+    (func (export "next") (param (ref $item)) (result (ref $item))
+      local.get 0 struct.get $item 0 call_ref $make))`))
+  const rebuilt = compile(recoverAll(original))
+  const exportsOf = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const single = name => exportsOf(compile(recover(original, name)))[name]
+  for (const lib of [exportsOf(original), exportsOf(rebuilt), exportsOf(compile(recoverAll(rebuilt))),
+    {visit: single('visit'), make: single('make')}]) {
+    const api = new WebAssembly.Instance(client, {lib}).exports
+    const input = {}
+    assert.equal(api.run(input), input)
+    assert.equal(api.run(null), null)
+    const item = lib.make()
+    const next = api.next(item)
+    assert.notEqual(item, next)
+    assert.notEqual(next, api.next(next))
+  }
+  for (const body of [
+    '(param externref (ref $node)) (result externref) local.get 0',
+    '(result (ref $item)) unreachable',
+  ]) {
+    const outside = assemble(`(module ${groups} (func (export "outside") ${body}))`)
+    assert.equal(WebAssembly.validate(outside), true)
+    assert.equal(recover(outside, 'outside'), 'signature')
+  }
+  // A field alone cannot keep the record and callback in one recursive component.
+  const disconnected = assemble(`(module
+    (rec (type (struct (field (ref 1)))) (type (func (result externref))))
+    (func (export "outside") (param (ref 0)) (result externref) ref.null extern))`)
+  assert.equal(WebAssembly.validate(disconnected), true)
+  assert.equal(recover(disconnected, 'outside'), 'signature')
 }
 
 function checkCallbackArity(compile, recover, recoverAll, standalone) {
