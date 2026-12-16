@@ -1,4 +1,5 @@
 (import body)
+(import call-site)
 (import effect)
 (import function)
 (import program)
@@ -33,6 +34,28 @@
     (graph (load-program input dependency))
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
+
+(test "call snapshots resolve captured aliases by binder and keep unknown choices indirect"
+  (let/* [
+    (dep "(fn next [(n i32/T)] i32/T (+ n 1))")
+    (report (lambda [(expr text/T)]
+      (let/* [
+        (input (text/format "(import dep) (fn demo [(flag bool/T) (f (-> i32/T i32/T))] i32/T " expr ")"))
+        (graph (load-program input dep))
+        (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))
+        (pass (match (program/check graph index) ((Ok value) value) (_ (trap))))]
+        (match (call-site/snapshot graph (get pass functions) (array/literal body/Function) true)
+          ((Ok rows) rows)
+          (_ (trap))))))
+    (direct (lambda [(expr text/T)]
+      (let rows (report expr)
+        (and (text/contains rows "(decl 0 1 ") (text/contains rows "(direct 0)")))))]
+    (and
+      (direct "(let/* [(g dep/next) (h g) (g f)] (h 1))")
+      (direct "(let g (ref/func dep/next) (apply g 1))")
+      (direct "(let g dep/next (apply (lambda [] (g 1))))")
+      (! (direct "(let g dep/next (let g f (g 1)))"))
+      (text/contains (report "(let g (if flag f dep/next) (g 1))") "(indirect "))))
 
 (test "private result inference preserves explicit host effect bounds"
   (and

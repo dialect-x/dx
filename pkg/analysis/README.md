@@ -67,7 +67,8 @@ A direct target includes the defining file, declaration, name token and any atta
 Nested declarations without a top-level comment record have no documentation in this view.
 An indirect target keeps the callee expression so clients can explain gaps in coverage.
 
-Use `(call/origins facts (call/default-budget))` to obtain one result per supplied input.
+Build `(call/index facts)` once and reuse the resulting index for all rules on that snapshot.
+Use `(call/origins index (call/default-budget))` to obtain one result per supplied input.
 Each result contains the consumer, zero-based parameter slot, possible flows, an optional `unknown` path and an independent `exhausted` flag.
 A `Some` path identifies the first gap reached in breadth-first order.
 Its `span` locates the stopping point and its `steps` lead from there to the argument.
@@ -114,4 +115,27 @@ Each first visit to a form costs one unit, including a producer or an unknown ex
 A nonpositive budget leaves every selected input exhausted.
 An input that finishes on the last available visit is complete.
 Unfinished inputs keep all flows found so far.
-See the [unit checker](../README.md#checking-unit-annotations) for a complete consumer.
+See the [flow checker](../README.md#running-the-flow-rules) for a complete consumer.
+
+## Checking typed annotations
+
+Import `flow` from this library.
+Pass `(flow/try-prepare facts annotations)` the parsed call snapshot and a function from `call/Declaration` to `(result/T (array/T flow/Annotation) text/T)`.
+Each referenced declaration is queried once, including when reached through several immutable aliases.
+The [tag reader](../flow-tag.dx) is one such provider.
+A tool can also supply annotations directly from its own metadata.
+
+| Annotation | Meaning |
+| --- | --- |
+| `(ResultUnit unit)` | Labels this result for the unit rule. |
+| `(ParameterUnit name unit)` | Checks the named parameter against the expected unit. |
+| `(Encode name codec)` | Marks the named parameter as input to an encoder and the result as encoded. |
+| `(Decode codec)` | Marks this result as decoded for one codec. |
+
+Use `(flow/units state budget)` and `(flow/encoding state budget)` on the prepared state.
+The rules share a call index and keep separate summaries of which functions return a parameter unchanged.
+Each invocation starts with a fresh budget.
+A unit mismatch has different actual and expected labels.
+A repeated encoding has the same codec in both fields.
+Inspect `Report.details` for a stopped trace, an unlabeled producer, a different codec or budget exhaustion.
+Treat a report with unknown or exhausted inputs as incomplete even when it has no warnings.

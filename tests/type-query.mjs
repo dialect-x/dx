@@ -106,6 +106,7 @@ try {
     const positional = '(t/wait 0 2 7)'
     const source = ['; 🙂', '(import timer :as t)', localWait,
       `(fn use [] i32/T (+ ${named} ${positional}))`,
+      '(fn alias [(f (-> i32/T i32/T))] i32/T (let/* [(a t/wait) (b a) (a f)] (+ (b 1 2 3) (a 8))))',
       '(fn shadow [(wait (-> i32/T i32/T))] i32/T (wait 9))'].join('\r\n')
     // The two declarations deliberately share their name and their numeric offset.
     const dependency = ';'.padEnd(source.indexOf(localWait) - 1) + '\n' + wait
@@ -132,11 +133,13 @@ try {
         ([, slot, lo, hi, omitted]) => omitted ? [Number(omitted)] : [Number(slot), source.slice(lo, hi)])
       sites.set(source.slice(start, end), [target, ...slots])
     }
-    assert.equal(siteIds.size, 4)
+    assert.equal(siteIds.size, 6)
     assert.deepEqual(sites, new Map([
       [named, [1, [1, '(wait 5)'], [0, '3'], [2]]],
       [positional, [1, [0, '0'], [1, '2'], [2, '7']]],
       ['(wait 5)', [0, [0, '5']]],
+      ['(b 1 2 3)', [1, [0, '1'], [1, '2'], [2, '3']]],
+      ['(a 8)', ['a', [0, '8']]],
       ['(wait 9)', ['wait', [0, '9']]]
     ]))
     writeFileSync(timer, dependency + '\n(fn broken [] i32/T missing)')

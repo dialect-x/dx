@@ -1875,11 +1875,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use the existing call and binding snapshots for a second annotation rule alongside [unit checks](pkg/README.md#checking-unit-annotations).
-Detect repeated encoding through aliases and branches, stop at a matching decoder and explain unknown transformations.
-Keep rules independent when one parameter has both annotations and measure the cost of checking both on one snapshot.
+Make [flow diagnostics](pkg/README.md#running-the-flow-rules) consumable by dX tools without parsing human-readable output.
+Emit a versioned S-expression with source revision, rule ID, severity, spans and ordered explanation steps.
+Test a reader against both complete and partial traces and reject stale source revisions.
 
 ### Recent progress
+
+The [flow rules](pkg/analysis/README.md#checking-typed-annotations) share a call index and validate each referenced declaration once.
+The [command](pkg/check-flow.dx) checks both unit mismatches and repeated encoding with separate visit budgets.
+A matching decoder stops the encoding trace while a different codec leaves it incomplete.
+The [snapshot benchmark](bench/README.md#flow-rules) compares both rules together with two independent runs.
+
+`dx calls` now resolves chains of immutable aliases to a named function or native reference by binder identity.
+A parameter or a conditional choice remains indirect even if it shadows a known alias.
 
 Written helper rows now support [native callbacks](.claude/skills/dx/references/language.md#native-callbacks-in-helper-rows) directly or in one standard option.
 Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
@@ -2176,7 +2184,7 @@ A call supplying a block with work left after it returns normally.
 [Branch recovery tests](tests/cli-recovery.mjs) also exercise conditional branches and table dispatch with mixed-width values.
 
 The [unit checker](pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
-The [tests](pkg/unit-lint.test.dx) distinguish calls in guards and scrutinees from producers and check nested arm spans, pattern shadowing and the exact traversal budget.
+The [tests](pkg/flow-lint.test.dx) distinguish calls in guards and scrutinees from producers and check nested arm spans, pattern shadowing and the exact traversal budget.
 
 The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
 [Session tests](tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.

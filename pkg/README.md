@@ -42,7 +42,7 @@ Use `./dx check FILE` for language diagnostics and `node tools/check-docs.mjs` t
 
 ## Checking unit annotations
 
-The [unit checker](unit-lint.dx) combines checked call sites with the documentation tag reader.
+The [flow checker](check-flow.dx) combines checked call sites with the [documentation tag reader](flow-tag.dx).
 It compares an explicit `@returns-unit UNIT` with the receiving function’s `@param-unit NAME UNIT`.
 Units are case-sensitive labels with no implicit conversions.
 These comments have no effect on compilation.
@@ -58,7 +58,7 @@ cat > "$dir/units.dx" <<'DX'
 (fn wait [(id i32/T) (delay i32/T)] i32/T delay)
 (fn demo [] i32/T (let elapsed (now) (wait :delay elapsed :id 0)))
 DX
-./dx calls --bindings "$dir/units.dx" | ./dx run --read-dir "$dir" pkg/check-unit.dx units.dx
+./dx calls --bindings "$dir/units.dx" | ./dx run --read-dir "$dir" pkg/check-flow.dx units.dx
 rm "$dir/units.dx"
 rmdir "$dir"
 ```
@@ -68,15 +68,65 @@ The named argument goes to slot 1 even though it appears first.
 
 ```text
 units.dx:144..149 warning [unit-mismatch] Result in ms via 163..170 reaches slot 1 expecting s at 150..177.
-Checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0
+unit checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0
+encoding checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0
 ```
 
+## Checking repeated encoding
+
+`@encode NAME CODEC` marks a function that encodes the named argument and returns an encoded value.
+`@decode CODEC` marks a result as decoded for that codec.
+These annotations describe the author’s intent.
+They do not prove that a codec is correct or grant any permissions.
+
+This example uses identity functions as stand-ins for a codec.
+The checker never executes the program.
+
+```sh
+dir=$(mktemp -d)
+cat > "$dir/example.dx" <<'DX'
+; @decode url
+(fn raw [] text/T "a b")
+; @encode value url
+(fn escape [(value text/T)] text/T value)
+; @decode url
+(fn undo [(value text/T)] text/T value)
+(fn show [(flag bool/T)] text/T
+  (let once (escape (raw))
+    (escape (if flag once (undo once)))))
+DX
+./dx calls --bindings "$dir/example.dx" | ./dx run --read-dir "$dir" pkg/check-flow.dx --rule encoding example.dx
+rm "$dir/example.dx"
+rmdir "$dir"
+```
+
+Only the first branch sends an encoded result straight back into an encoder for the same codec.
+
+```text
+example.dx:199..213 warning [double-encoding] Result encoded with url via 235..239 via then 226..252 reaches slot 0 of another url encoder at 218..253.
+encoding checked 3, unknown inputs 0, exhausted inputs 0, indirect calls 0
+```
+
+A different codec leaves that branch unknown.
+The checker preserves any known warning in another branch.
+A matching decoder stops the trace even when the decoder body just returns its input.
+Each declaration can carry a single encoding result and an independent unit result.
+A parameter may have both `@param-unit` and `@encode`.
+
+## Running the flow rules
+
+Run both rules together to share source validation, call indexing and tag parsing.
+Use `--rule unit` or `--rule encoding` to select one report.
+Either selection validates all recognized tags on referenced declarations.
+Each rule has its own return summaries and visit budget.
+See the [analysis API](analysis/README.md#checking-typed-annotations) to supply annotations without Markdown.
+
 For multiple files, list each source path exactly as it appears in the report under the granted directory.
-The [command](check-unit.dx) opens only files named on its command line.
+The [command](check-flow.dx) opens only files named on its command line.
 A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
 Warnings leave the exit status at zero.
 
-The rule reads leading top-level documentation and skips fenced examples and tail comments.
+The checker reads leading top-level documentation and skips fenced examples and tail comments.
 Only named parameters on ordinary functions can carry input labels.
 Omitted inputs are skipped.
 Pass `--bindings` to follow simple immutable aliases through `let`, `let/*` and closure captures.
@@ -92,20 +142,20 @@ A producer that reaches the same slot along several routes contributes one compa
 The checker reports a shortest path and prefers the first branch on ties.
 For a function like `(fn pick [(x i32/T) (y i32/T)] i32/T x)`, the checker follows the argument bound to `x` at that particular call.
 In `(pick :y (seconds) :x (now))` the result comes from `now`, even though it appears second.
-An explicit `@returns-unit` takes precedence over this inference.
+An explicit result annotation takes precedence over this inference for its own rule.
 Only a body consisting of a single parameter name qualifies.
 Projections, arithmetic and other calls without result labels leave the origin unknown.
 
-Use `pkg/check-unit.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across all annotated arguments.
+Use `pkg/check-flow.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across the annotated arguments of each rule.
 The default is 65,536.
 The limit applies to tracing after the snapshot is parsed and indexed.
 An exhausted search keeps earlier findings and counts unfinished inputs separately from unknown values.
 
-Add `--explain` to print a `unit-incomplete` note for each reason an annotated input could not be fully checked.
+Add `--explain` to print a `unit-incomplete` or `encoding-incomplete` note for each reason an annotated input could not be fully checked.
 For example, a delay of `(if flag elapsed (+ elapsed 1))` can produce a mismatch through `elapsed` and a note pointing to the addition in the other arm.
 The notes include the receiving slot and any known steps from the stopping point.
 A forwarded default argument identifies the omitted slot.
-A call without a known result unit points to its invocation.
+An unlabeled result or a different codec points to its invocation.
 A budget note identifies the unfinished input without guessing its origin.
 
 Library callers can inspect `Report.details` without parsing text.

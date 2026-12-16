@@ -1,0 +1,100 @@
+; @module
+; Checks unit and encoding annotations against a call snapshot supplied on standard input.
+
+(import analysis/binding)
+(import analysis/call)
+(import analysis/flow)
+(import flow-tag)
+(import std/array)
+(import std/cli)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn/private load [(sources (map/T text/T text/T)) (path text/T)] (result/T unit/T text/T)
+  (let code (try/result (cli/read-file-text path) :map-error (lambda [_] (text/format "cannot read " path)))
+    (variant _ Ok (map/put sources path code))))
+
+(fn/private via [(label text/T) (span binding/Span)] text/T
+  (text/format " via " label (get span start) ".." (get span end)))
+
+(fn/private describe [(step call/Step)] text/T
+  (match step
+    ((Read use) (via "" (get use span)))
+    ((Returned span slot) (via (text/format "returned slot " slot " at ") span))
+    ((Then span) (via "then " span))
+    ((Else span) (via "else " span))
+    ((Arm span) (via "arm " span))
+    ((Last span) (via "do " span))
+    ((Body span) (via "body " span))))
+
+(fn/private detail [(item flow/Detail) (rule text/T)] text/T
+  (let/* [
+    (use (get (get item consumer) form))
+    (reason (match (get item reason)
+      ((Budget) "Visit budget exhausted")
+      ((Stopped {span span reason why steps steps})
+        (text/format (match why
+          ((Expression) "Unsupported expression")
+          ((Omitted slot) (text/format "Omitted slot " slot)))
+          " at " (get span start) ".." (get span end) (text/join (array/map (array/of-list steps) describe) "")))
+      ((OtherCodec {producer {form form} steps steps} codec)
+        (text/format "Different codec " codec " at " (get form start) ".." (get form end)
+          (text/join (array/map (array/of-list steps) describe) "")))
+      ((Unlabeled {producer {form form} steps steps})
+        (text/format "Result without a known " rule " at " (get form start) ".." (get form end)
+          (text/join (array/map (array/of-list steps) describe) "")))))]
+    (text/format (get use start) ".." (get use end) " note [" rule "-incomplete] " reason
+      " for slot " (get item slot) ".")))
+
+(fn/private display [(path text/T) (rule text/T) (report flow/Report) (explain bool/T)] unit/T
+  (do
+    (array/for-each (get report warnings) (lambda [item]
+      (let/* [
+        (flow (get item flow))
+        (result (get (get flow producer) form))
+        (use (get (get flow consumer) form))
+        (via (text/join (array/map (array/of-list (get flow steps)) describe) ""))
+        (message (if (text/= rule "unit")
+          (text/format "[unit-mismatch] Result in " (get item actual) via " reaches slot " (get flow slot)
+            " expecting " (get item expected))
+          (text/format "[double-encoding] Result encoded with " (get item actual) via
+            " reaches slot " (get flow slot) " of another " (get item expected) " encoder")))]
+        (cli/println (text/format path ":" (get result start) ".." (get result end)
+          " warning " message " at " (get use start) ".." (get use end) ".")))))
+    (if explain
+      (array/for-each (get report details) (lambda [item]
+        (cli/println (text/format path ":" (detail item rule)))))
+      ())
+    (cli/println (text/format rule " checked " (get report checked) ", unknown inputs " (get report unknown)
+      ", exhausted inputs " (get report exhausted) ", indirect calls " (get report indirect)))))
+
+(fn/private run [(paths (array/T text/T)) (budget i32/T) (explain bool/T) (rule (option/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each paths (lambda [path] (load sources path)))))
+    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
+    (facts (try/result (call/try-parse sources input)))
+    (state (try/result (flow/try-prepare facts flow-tag/try-read)))
+    (path (get (get facts entry) path))]
+    (variant _ Ok (do
+      (match rule
+        ((Some "encoding") ())
+        (_ (display path "unit" (flow/units state budget) explain)))
+      (match rule
+        ((Some "unit") ())
+        (_ (display path "encoding" (flow/encoding state budget) explain)))))))
+
+; Opens only explicitly listed files relative to the granted directory.
+(fn main [] unit/T
+  (match (cli/parse-as "check-flow" "Check a dx calls snapshot from stdin."
+    (cli/combine4
+      (cli/rest "source" "Source paths as named in the report." :required true)
+      (cli/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
+      (cli/flag "explain" :help "Show why each incomplete check stopped.")
+      (cli/choice "rule" (array/literal text/T "unit" "encoding") (lambda [s] s)
+        :help "Run one rule after validating all annotations.")
+      run))
+    ((Ok _) ())
+    ((Err why) (do (cli/eprintln why) (cli/exit 1)))))

@@ -1,0 +1,40 @@
+; @module
+; Reads flow annotations from the leading documentation of a checked declaration.
+
+(import analysis/call)
+(import analysis/flow)
+(import doc/tag)
+(import std/array)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn/private add [(out (vector/T flow/Annotation)) (hint tag/T)] (result/T unit/T text/T)
+  (match (get hint name)
+    ("encode"
+      (match (array/of-iter (text/words (get hint value)))
+        ((:array {value name} {value codec}) (variant _ Ok (vector/push out (variant _ Encode name codec))))
+        (_ (raise "expected @encode NAME CODEC"))))
+    ("decode"
+      (match (array/of-iter (text/words (get hint value)))
+        ((:array {value codec}) (variant _ Ok (vector/push out (variant _ Decode codec))))
+        (_ (raise "expected @decode CODEC"))))
+    ("returns-unit"
+      (match (array/of-iter (text/words (get hint value)))
+        ((:array {value label}) (variant _ Ok (vector/push out (variant _ ResultUnit label))))
+        (_ (raise "expected @returns-unit UNIT"))))
+    ("param-unit"
+      (match (array/of-iter (text/words (get hint value)))
+        ((:array {value name} {value label}) (variant _ Ok (vector/push out (variant _ ParameterUnit name label))))
+        (_ (raise "expected @param-unit NAME UNIT"))))
+    (_ (variant _ Ok ()))))
+
+; Converts recognized tags outside fenced examples to typed annotations for both rules.
+(fn try-read [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+  (match (get item leading)
+    ((Some block)
+      (let/* [
+        (out ((vector/create flow/Annotation)))
+        (_ (try/result (array/try-for-each (tag/collect (get block markdown)) (lambda [hint] (add out hint)))))]
+        (variant _ Ok (array/of-vector out))))
+    (_ (variant _ Ok (array/literal flow/Annotation)))))

@@ -319,6 +319,19 @@ These local samples used an Intel Core i9-9980HK with Node 26.15.0 and Wasmtime 
 They measure unchanged inputs only.
 An edit invalidates the checked graph and its replies.
 
+### Flow rules
+
+Build [check-flow](../pkg/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.
+Use the same `dx calls --bindings` snapshot for all runs and compare the combined output byte for byte with the two individual reports in that order.
+Alternate execution order and exclude the first warmup pair.
+
+A local run with 200 copies of the [dual annotation test](../pkg/flow-lint.test.dx) entry function used a 62,477-byte snapshot with 800 calls.
+Each copy called the same three shared declarations.
+The output contained 400 unit warnings and 200 repeated encodings.
+Across 11 measured pairs the median was 363 ms for the two processes together and 207 ms for one combined process.
+These Wasmtime CLI timings include process startup, loading sources, validating the snapshot, indexing, tracing and printing.
+They exclude compiler and snapshot generation time.
+
 ### Edits that preserve generic specializations
 
 In an instrumented release checker, changing the payment amount inside `array/fold` took about 9.5 ms through declaration and trait preparation and 18.5 ms in concrete body checking.

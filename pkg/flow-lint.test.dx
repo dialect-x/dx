@@ -1,13 +1,17 @@
 (import analysis/call)
-(import unit-lint)
+(import analysis/flow)
+(import flow-tag)
 (import std/map)
 (import std/result)
 (import std/sha256)
 (import std/text)
 (import std/utf8)
 
+(fn/private units [(facts call/T) (budget i32/T)] (result/T flow/Report text/T)
+  (variant _ Ok (flow/units (try/result (flow/try-prepare facts flow-tag/try-read)) budget)))
+
 ; Keep offsets relative to each declaration while varying the documentation between them.
-(fn/private check [(before text/T) (between text/T)] (result/T unit-lint/Report text/T)
+(fn/private check [(before text/T) (between text/T)] (result/T flow/Report text/T)
   (let/* [
     (clock "(fn now [] i32/T 1000)")
     (wait "(fn wait [(id i32/T) (delay i32/T)] i32/T delay)")
@@ -25,7 +29,7 @@
     (sources ((map/create text/T text/T)))
     (_ (map/put sources "units.dx" source))
     (facts (try/result (call/try-parse sources snapshot)))]
-    (unit-lint/try-check facts (call/default-budget))))
+    (units facts (call/default-budget))))
 
 (test "a named input uses its checked slot and carries the producer and consumer ranges"
   (match (check "; @returns-unit ms\n" "\n; @param-unit delay s\n")
@@ -59,6 +63,11 @@
     (and (fails "" "\n; @param-unit old s\n" "unknown parameter old")
       (fails "" "\n; @param-unit delay\n" "expected @param-unit")
       (fails "" "\n; @param-unit delay s\n; @param-unit delay ms\n" "duplicate @param-unit")
+      (fails "" "\n; @encode old url\n" "unknown parameter old")
+      (fails "" "\n; @encode delay\n" "expected @encode NAME CODEC")
+      (fails "; @decode url hex\n" "\n" "expected @decode CODEC")
+      (fails "" "\n; @encode delay url\n; @decode url\n" "duplicate encoding result")
+      (fails "" "\n; @encode delay url\n; @encode id hex\n" "duplicate encoding result")
       (fails "; @returns-unit ms s\n" "\n" "expected @returns-unit")
       (fails "; @returns-unit ms\n; @returns-unit s\n" "\n" "duplicate @returns-unit"))))
 
@@ -143,11 +152,11 @@
     " (read 2 262 263)"
     " (read 1 218 221)))"))
 
-(fn/private analyze [(path text/T) (code text/T) (report text/T)] (result/T unit-lint/Report text/T)
+(fn/private analyze [(path text/T) (code text/T) (report text/T)] (result/T flow/Report text/T)
   (let sources ((map/create text/T text/T))
     (do
       (map/put sources path code)
-      (unit-lint/try-check (try/result (call/try-parse sources report)) (call/default-budget)))))
+      (units (try/result (call/try-parse sources report)) (call/default-budget)))))
 
 (test "conditional hints preserve each possible unit source"
   (let/* [
@@ -257,7 +266,7 @@
     (match (call/try-parse files snapshot) ((Ok facts) facts) (_ (trap)))))
 
 (test "branch paths prefer the first shortest witness and keep unknown alternatives"
-  (match (unit-lint/try-check (paths) 19)
+  (match (units (paths) 19)
     ((Ok {checked 6 unknown 1 exhausted 0
       details (:array {consumer {id 6} reason (Stopped {reason (Expression) steps (Link (Else _) (Empty))})})
       warnings (:array
@@ -268,7 +277,7 @@
     (_ false)))
 
 (test "only the last expression of do and the body of let forward a value"
-  (match (call/origins (paths) (call/default-budget))
+  (match (call/origins (call/index (paths)) (call/default-budget))
     ((:array _ _ {unknown (Some {steps (Link (Else _) (Empty))}) flows (:array {producer {id 7}})}
       {consumer {id 3} unknown (None) flows (:array {producer {id 4}
         steps (Link (Read _) (Link (Body _) (Link (Last _) (Empty))))})}
@@ -278,16 +287,16 @@
 (test "an exact budget visits a shared producer once and later inputs record exhaustion"
   (let facts (paths)
     (and
-      (match (unit-lint/try-check facts 0)
+      (match (units facts 0)
         ((Ok {checked 0 unknown 0 exhausted 5 warnings (:array) details (:array {reason (Budget)} _ _ _ _)}) true)
         (_ false))
-      (match (unit-lint/try-check facts 4)
+      (match (units facts 4)
         ((Ok {checked 1 unknown 0 exhausted 4 warnings (:array {flow {consumer {id 10}}})}) true)
         (_ false))
-      (match (unit-lint/try-check facts 11)
+      (match (units facts 11)
         ((Ok {checked 3 unknown 0 exhausted 3 warnings (:array _ _ {flow {producer {id 7}}})}) true)
         (_ false))
-      (match (unit-lint/try-check facts 12)
+      (match (units facts 12)
         ((Ok {checked 3 unknown 1 exhausted 2}) true)
         (_ false)))))
 
@@ -337,7 +346,7 @@
     (match (call/try-parse files snapshot) ((Ok facts) facts) (_ (trap)))))
 
 (test "match and if/let results exclude guards and scrutinees and respect pattern shadowing"
-  (match (unit-lint/try-check (arms) 12)
+  (match (units (arms) 12)
     ((Ok {checked 5 unknown 1 exhausted 0 warnings (:array
       {flow {producer {id 9} steps (Link (Read {span {start 248}}) (Link (Then _) (Link (Arm {start 221}) (Empty))))}}
       {flow {producer {id 7} steps (Link (Arm {start 197 end 214}) (Empty))}}
@@ -349,13 +358,13 @@
 (test "match visits arm bodies in source order and keeps partial results at the budget boundary"
   (let facts (arms)
     (and
-      (match (call/origins facts 2)
+      (match (call/origins (call/index facts) 2)
         ((:array {unknown (Some {steps (Link (Arm _) (Empty))}) exhausted true flows (:array)}) true)
         (_ false))
-      (match (call/origins facts 3)
+      (match (call/origins (call/index facts) 3)
         ((:array {unknown (Some {steps (Link (Arm _) (Empty))}) exhausted true flows (:array {producer {id 7}})}) true)
         (_ false))
-      (match (unit-lint/try-check facts 11)
+      (match (units facts 11)
         ((Ok {checked 4 unknown 1 exhausted 1}) true)
         (_ false)))))
 
@@ -399,12 +408,84 @@
     (match (call/try-parse sources report)
       ((Ok facts)
         (and
-          (match (unit-lint/try-check facts 5)
+          (match (units facts 5)
             ((Ok {checked 2 unknown 1 exhausted 0 warnings (:array {actual "ms" expected "s"
               flow {producer {form {start 305}} consumer {form {start 281}}
                 steps (Link (Returned {start 287 end 311} 0) (Empty))}})}) true)
             (_ false))
-          (match (unit-lint/try-check facts 1)
+          (match (units facts 1)
             ((Ok {checked 0 exhausted 3 warnings (:array)}) true)
             (_ false))))
       (_ false))))
+
+; The decoder labels in this fixture have equal widths so all call and binding ranges stay valid.
+(fn/private codec [(label text/T)] (result/T flow/T text/T)
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "; @decode url\n"
+      "(fn raw [] i32/T 0)\n"
+      "; @param-unit x s\n"
+      "; @encode x url\n"
+      "(fn escape [(x i32/T)] i32/T x)\n"
+      "; @decode " label "\n"
+      "(fn undo [(x i32/T)] i32/T x)\n"
+      "(fn demo [(flag bool/T)] i32/T\n"
+      "  (let once (escape (raw))\n"
+      "    (escape (if flag once (undo once)))))\n"))
+    (digest (sha256/hex (try/result (utf8/encode source) :map-error (lambda [_] "encoding failure"))))
+    (snapshot (text/format
+      "(calls 1 (file 0 \"codec.dx\" \"sha256:" digest "\")"
+      " (decl 0 0 87 118 91 97)"
+      " (decl 1 0 133 162 137 141)"
+      " (decl 2 0 33 52 37 40)"
+      " (call 0 225 260 (direct 0) (arg 0 233 259))"
+      " (call 1 247 258 (direct 1) (arg 0 253 257))"
+      " (call 2 206 220 (direct 0) (arg 0 214 219))"
+      " (call 3 214 219 (direct 2))"
+      " (bindings 1 (file \"codec.dx\" \"sha256:" digest "\")"
+      " (bind 0 \"x\" 100 101)"
+      " (read 0 116 117)"
+      " (bind 1 \"x\" 144 145)"
+      " (read 1 160 161)"
+      " (bind 2 \"flag\" 174 178)"
+      " (bind 3 \"once\" 201 205)"
+      " (read 2 237 241)"
+      " (read 3 242 246)"
+      " (read 3 253 257)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "codec.dx" source))]
+    (flow/try-prepare (try/result (call/try-parse sources snapshot)) flow-tag/try-read)))
+
+(test "encoding stops at a matching decoder while units follow an unchanged result"
+  (match (codec "url")
+    ((Ok state)
+      (and
+        (match (flow/units state 100)
+          ({checked 2 unknown 0 warnings (:array {actual "ms" expected "s"}
+            {flow {producer {form {start 214}} consumer {form {start 225}}}})} true)
+          (_ false))
+        (match (flow/encoding state 100)
+          ({checked 3 unknown 0 warnings (:array {actual "url" flow {
+            producer {form {start 206}} consumer {form {start 225}} slot 0
+            steps (Link (Read {span {start 242}}) (Link (Then {start 233}) (Empty)))}})} true)
+          (_ false))))
+    (_ false)))
+
+(test "a different decoder leaves an incomplete alternative alongside the repeated encoding"
+  (match (codec "hex")
+    ((Ok state)
+      (match (flow/encoding state 100)
+        ({checked 2 unknown 1 warnings (:array _) details (:array {reason (OtherCodec {
+          producer {form {start 247}} steps (Link (Else _) (Empty))} "hex")})} true)
+        (_ false)))
+    (_ false)))
+
+(test "one rule exhausting its budget leaves the other rule and subsequent visits independent"
+  (match (codec "url")
+    ((Ok state)
+      (and
+        (match (flow/encoding state 0) ({exhausted 2 checked 0} true) (_ false))
+        (match (flow/units state 100) ({exhausted 0 checked 2} true) (_ false))
+        (match (flow/encoding state 100) ({exhausted 0 checked 3} true) (_ false))))
+    (_ false)))

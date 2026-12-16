@@ -50,7 +50,7 @@
 (struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown (option/T Gap)) (exhausted bool/T)])
 
 (struct/private Source [(file File) (text text/T)])
-(struct/private Index [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
+(struct/private FileIndex [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
 (struct/private Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
   (calls (vector/T reader/Form)) (mut locals (option/T reader/Form))])
 
@@ -75,7 +75,7 @@
         (_ (variant _ Ok (set rows locals (variant _ Some row))))))
     (_ (raise "unexpected call snapshot row"))))
 
-(fn/private index [(files (map/T i32/T Index)) (source Source)] (result/T unit/T text/T)
+(fn/private index-file [(files (map/T i32/T FileIndex)) (source Source)] (result/T unit/T text/T)
   (let/* [
     (id (get (get source file) id))
     (_ (if (map/contains files id) (raise "duplicate file ID") ()))
@@ -86,9 +86,9 @@
         (match (get decl leading)
           ((Some block) (map/put docs (get decl start) block))
           (_ ()))))
-      (variant _ Ok (map/put files id (new Index (get source file) tokens docs))))))
+      (variant _ Ok (map/put files id (new FileIndex (get source file) tokens docs))))))
 
-(fn/private form-at [(file Index) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
+(fn/private form-at [(file FileIndex) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
   (let/* [
     (start (try/result (snapshot/number lo)))
     (end (try/result (snapshot/number hi)))]
@@ -96,7 +96,7 @@
       ((Some form) :when (= end (get form end)) (variant _ Ok form))
       (_ (raise (text/format "unknown source form at " (get (get file file) path) ":" start))))))
 
-(fn/private declaration [(files (map/T i32/T Index)) (targets (map/T i32/T Declaration)) (row reader/Form)]
+(fn/private declaration [(files (map/T i32/T FileIndex)) (targets (map/T i32/T Declaration)) (row reader/Form)]
   (result/T unit/T text/T)
   (match (get row value)
     ((Group _ (:array _ key owner lo hi first last))
@@ -117,12 +117,12 @@
         (variant _ Ok (map/put targets id (new Declaration id (get file file) form token leading)))))
     (_ (raise "invalid declaration row"))))
 
-(fn/private child [(entry Index) (form reader/Form) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
+(fn/private child [(entry FileIndex) (form reader/Form) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
   (let value (try/result (form-at entry lo hi))
     (if (and (> (get value start) (get form start)) (< (get value end) (get form end)))
       (variant _ Ok value) (raise "expression outside call"))))
 
-(fn/private target [(entry Index) (targets (map/T i32/T Declaration)) (form reader/Form) (head reader/Form)]
+(fn/private target [(entry FileIndex) (targets (map/T i32/T Declaration)) (form reader/Form) (head reader/Form)]
   (result/T Target text/T)
   (match (get head value)
     ((Group 40 (:array {value (Symbol "direct")} key))
@@ -135,7 +135,7 @@
 
 (struct/private Cursor [(mut end i32/T)])
 
-(fn/private inputs [(entry Index) (form reader/Form) (parts (array/T reader/Form))]
+(fn/private inputs [(entry FileIndex) (form reader/Form) (parts (array/T reader/Form))]
   (result/T (array/T Input) text/T)
   (let/* [
     (count (- (array/length parts) 5))
@@ -162,7 +162,7 @@
             (variant _ Ok (new Input (try/result (slot key)) (variant _ None)))))
         (_ (raise "invalid call input")))))))
 
-(fn/private site [(entry Index) (targets (map/T i32/T Declaration)) (ids (set/T i32/T))
+(fn/private site [(entry FileIndex) (targets (map/T i32/T Declaration)) (ids (set/T i32/T))
   (starts (set/T i32/T)) (row reader/Form)] (result/T Site text/T)
   (match (get row value)
     ((Group _ (:as (:array _ key lo hi head :rest) parts))
@@ -188,8 +188,8 @@
     (rows (new Rows (vector/create) (set/create) (vector/create) (vector/create) (variant _ None)))
     (_ (try/result (iter/try-for-each (iter/range 2 (array/length items))
       (lambda [i] (partition sources rows (array/get items i))))))
-    (files ((map/create i32/T Index)))
-    (_ (try/result (array/try-for-each (array/of-vector (get rows files)) (lambda [file] (index files file)))))
+    (files ((map/create i32/T FileIndex)))
+    (_ (try/result (array/try-for-each (array/of-vector (get rows files)) (lambda [file] (index-file files file)))))
     (entry (match (map/get files 0) ((Some file) file) (_ (raise "missing entry file"))))
     (file (get entry file))
     (locals (match (get rows locals)
@@ -303,23 +303,32 @@
 ; Limits the total number of expression visits across selected arguments.
 (fn default-budget [] i32/T 65536)
 
-; Explores conditional and match arms, sequence tails, let bodies and checked local aliases.
-; Optional return summaries map declaration IDs to unchanged argument slots in this snapshot.
-; A shared budget is spent in consumer source order and then written argument order.
-; Unknown or exhausted alternatives do not discard producers already found.
-(fn origins [(facts T) (budget i32/T)
-  (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))
-  (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
+; Stores the result sites, source order and immutable bindings shared by rules on one snapshot.
+(struct/opaque Index [(ordered (array/T Site)) (results (map/T i32/T Site)) (aliases (map/T i32/T Link))])
+
+; Indexes the checked snapshot once before any rule spends its traversal budget.
+(fn index [(facts T)] Index
   (let/* [
     (results ((map/create i32/T Site)))
-    (summary (match returns ((Some table) table) (_ ((map/create i32/T i32/T)))))
-    (search (new Search results (links facts) summary budget))
-    (out ((vector/create Origins)))
     (ordered (array/sorted-by (get facts sites) (lambda [item] (get (get item form) start))))]
     (do
       (array/for-each ordered (lambda [item]
         (map/put results (get (get item form) start) item)))
-      (array/for-each ordered (lambda [consumer]
+      (new Index ordered results (links facts)))))
+
+; Explores conditional and match arms, sequence tails, let bodies and checked local aliases.
+; Optional return summaries map declaration IDs to unchanged argument slots in this snapshot.
+; A shared budget is spent in consumer source order and then written argument order.
+; Unknown or exhausted alternatives do not discard producers already found.
+(fn origins [(index Index) (budget i32/T)
+  (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))
+  (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
+  (let/* [
+    (summary (match returns ((Some table) table) (_ ((map/create i32/T i32/T)))))
+    (search (new Search (get index results) (get index aliases) summary budget))
+    (out ((vector/create Origins)))]
+    (do
+      (array/for-each (get index ordered) (lambda [consumer]
         (array/for-each (get consumer inputs) (lambda [input]
           (let slot (get input slot)
             (match (get input value)

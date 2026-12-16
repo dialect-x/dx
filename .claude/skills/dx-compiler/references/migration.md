@@ -561,7 +561,11 @@ Test a named call that reverses two slots and compare omission with explicitly p
 When joining analysis reports, verify the entry path and revision before resolving any IDs.
 Reuse the entry token index so identity checks see the same form objects.
 Test with a different revision whose offsets still fit and with two shadowed locals initialized by separate calls to the same function.
-Run `./dx test pkg/unit-lint.test.dx` for both cases.
+Run `./dx test pkg/flow-lint.test.dx` for both cases.
+When resolving an immutable function alias for a call snapshot, use the checked binder token and retain the alias read in the binding report.
+Test a captured alias, a shadowed name and a choice with an unknown alternative.
+Use a dX script with `./dx run --read-dir` for a command that reads the snapshot and opens source files.
+To time an already built command with the same input, pass a private directory to the runtime explicitly.
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.

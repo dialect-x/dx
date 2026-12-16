@@ -964,7 +964,7 @@ It produces one `(calls 1 ROW ...)` expression on success and no partial snapsho
 Use `./dx calls --bindings FILE` to append a [binding snapshot](#binding-snapshots) as the final row in the same expression.
 Both reports share a checked graph and an entry revision.
 Prefer this single check when tracing a result through immutable locals.
-Use `call/origins` to group producers by receiving argument.
+Build `(call/index facts)` once and pass it to `call/origins` to group producers by receiving argument.
 Check `unknown` and `exhausted` even when the group contains a known producer.
 One branch can yield a complete explanation while another remains unresolved.
 Test the exact visit limit and one visit below it when changing traversal order.
@@ -976,7 +976,7 @@ Use a fixture with distinct calls in the scrutinee, guard and result to catch ac
 - `(decl ID FILE START END NAME-START NAME-END)` points to the defining form and the name within it.
   Use the form range to associate leading documentation with a declaration and the name range for navigation.
 - `(call ID START END TARGET INPUT ...)` gives each result its own identity and records the range of the invocation.
-  A `(direct DECL)` target refers to a resolved declaration.
+  A `(direct DECL)` target refers to a resolved declaration, including a chain of immutable aliases for one function or native reference.
   An `(indirect START END)` target locates a callee expression whose declaration is unknown to this query.
 - `(arg SLOT START END)` records a supplied value in written order and identifies its zero-based parameter slot.
   `(omitted SLOT)` follows the supplied arguments for each defaulted or absent parameter.
@@ -991,7 +991,7 @@ Call row order does not indicate execution order.
 The query covers checked function invocations before optimization, including nested closures.
 Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
 Recheck after edits and verify every referenced revision before joining results to other data.
-Use [`call/try-parse`](../../../../pkg/analysis#linking-nested-results-to-parameters) for these checks and [`pkg/check-unit.dx`](../../../../pkg/README.md#checking-unit-annotations) for a documentation-based rule.
+Use [`call/try-parse`](../../../../pkg/analysis#linking-nested-results-to-parameters) for these checks and [`pkg/check-flow.dx`](../../../../pkg/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
 
 ### Binding snapshots
 

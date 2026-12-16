@@ -19,7 +19,8 @@
 (import std/vector)
 
 (struct/private Target [(token reader/Form) (id i32/T)])
-(struct/private State [(files (vector/T source/Source)) (paths (map/T text/T i32/T))
+(struct/private Alias [(token reader/Form) (item symbol/Definition)])
+(struct/private State [(aliases (map/T i32/T (list/T Alias))) (files (vector/T source/Source)) (paths (map/T text/T i32/T))
   (targets (map/T i32/T (list/T Target))) (declarations (vector/T text/T)) (calls (vector/T text/T))])
 
 (fn/private file-id [(state State) (file source/Source)] i32/T
@@ -55,13 +56,37 @@
   (if (get arg omitted) (text/format " (omitted " (get arg slot) ")")
     (text/format " (arg " (get arg slot) " " (span (get (get arg value) form)) ")")))
 
+; An immutable alias inherits a single checked function identity.
+; Calls through choices, parameters and computed values stay indirect.
+(fn/private resolve [(state State) (expr body/Expr)] (option/T symbol/Definition)
+  (match (get expr op)
+    ((:or (Function item _) (Native item _)) (variant _ Some item))
+    ((Local token)
+      (let bucket (option/value-or (map/get (get state aliases) (get token start)) (list/empty))
+        (option/map (list/find bucket (lambda [entry] (ref/same token (get entry token))))
+          (lambda [entry] (get entry item)))))
+    (_ (variant _ None))))
+
+; Read initializers in binding order so chains have constant lookup depth.
+(fn/private learn [(state State) (binding body/Binding)] unit/T
+  (match (resolve state (get binding value))
+    ((Some item)
+      (let/* [
+        (token (get binding token))
+        (at (get token start))
+        (table (get state aliases))
+        (bucket (option/value-or (map/get table at) (list/empty)))]
+        (map/put table at (list/prepend (new Alias token item) bucket))))
+    (_ ())))
+
 (fn/private inspect [(state State) (expr body/Expr)] unit/T
   (match (get expr op)
+    ((Let entries _) (array/for-each entries (lambda [entry] (learn state entry))))
     ((Call target args)
       (let/* [
         (rows (get state calls))
-        (callee (match (get target op)
-          ((:or (Function item _) (Native item _)) (text/format "(direct " (declaration state item) ")"))
+        (callee (match (resolve state target)
+          ((Some item) (text/format "(direct " (declaration state item) ")"))
           (_ (text/format "(indirect " (span (get target form)) ")"))))]
         (vector/push rows (text/format " (call " (vector/length rows) " " (span (get expr form)) " "
           callee (text/join (array/map args argument) "") ")"))))
@@ -73,7 +98,7 @@
   (locals bool/T)] (result/T text/T text/T)
   (let/* [
     (entry (get (array/get (get input units) 0) source))
-    (state (new State (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
+    (state (new State (map/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
     (_ (file-id state entry))
     (visit (lambda [(item body/Function)]
       (match (get item body)

@@ -1,7 +1,9 @@
 (import call)
+(import flow)
 (import std/array)
 (import std/iter)
 (import std/map)
+(import std/result)
 (import std/text)
 
 ; Captured with dx calls on the two source texts below.
@@ -46,7 +48,7 @@
     (_ false)))
 
 (fn/private edges [(facts call/T)] (array/T call/Flow)
-  (array/of-iter (iter/flat-map (iter/of-array (call/origins facts (call/default-budget)))
+  (array/of-iter (iter/flat-map (iter/of-array (call/origins (call/index facts) (call/default-budget)))
     (lambda [input] (iter/of-array (get input flows))))))
 
 (test "each clock result reaches only its receiving slot even when call rows are out of source order"
@@ -70,6 +72,33 @@
               (_ false)))))))
     (_ false)))
 
+(test "typed annotations are loaded once for each direct target and used by both rules"
+  (let/* [
+    (seen ((map/create i32/T bool/T)))
+    (load (lambda [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+      (let id (get item id)
+        (do
+          (if (map/contains seen id) (raise "requested a declaration twice") (map/put seen id true))
+          (variant _ Ok (match id
+            (0 (array/literal flow/Annotation (variant _ Encode "value" "url")))
+            (1 (array/literal flow/Annotation (variant _ Decode "url") (variant _ ResultUnit "ms")))
+            (_ (array/literal flow/Annotation (variant _ ParameterUnit "delay" "s")))))))))]
+    (match (call/try-parse (sources) (report))
+      ((Ok facts)
+        (match (flow/try-prepare facts load)
+          ((Ok state)
+            (and
+              (= (map/size seen) 3)
+              (match (flow/units state 100)
+                ({checked 1 unknown 0 warnings (:array {flow {slot 1}})} true)
+                (_ false))
+              (match (flow/encoding state 100)
+                ({checked 1 unknown 2 indirect 1 warnings (:array)
+                  details (:array {reason (Unlabeled _)} {reason (Stopped {reason (Expression)})})} true)
+                (_ false))))
+          (_ false)))
+      (_ false))))
+
 (test "arithmetic enclosing a call does not forward that call result"
   (match (call/try-parse (sources) (report))
     ((Ok facts)
@@ -80,7 +109,7 @@
 (test "a partial path stops at arithmetic without treating an inner call as its producer"
   (match (call/try-parse (sources) (report))
     ((Ok facts)
-      (array/any (call/origins facts (call/default-budget)) (lambda [input]
+      (array/any (call/origins (call/index facts) (call/default-budget)) (lambda [input]
         (match input
           ({consumer {id 6} slot 0 flows (:array) exhausted false
             unknown (Some {span {start 178 end 191} reason (Expression) steps (Empty)})} true)
@@ -97,10 +126,10 @@
     (match (call/try-parse files report)
       ((Ok facts)
         (and
-          (match (call/origins facts 0 :returns (variant _ Some returns))
+          (match (call/origins (call/index facts) 0 :returns (variant _ Some returns))
             ((:array {unknown (None) exhausted true}) true)
             (_ false))
-          (match (call/origins facts 1 :returns (variant _ Some returns))
+          (match (call/origins (call/index facts) 1 :returns (variant _ Some returns))
             ((:array {unknown (Some {span {start 95 end 101} reason (Omitted 0) steps (Empty)})
               exhausted false flows (:array)}) true)
             (_ false))))
