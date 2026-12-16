@@ -100,7 +100,7 @@
       "u16-array/from-data" "u16-array/init-data"
       "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
       "byte-array/get-signed" "byte-array/init-data" "byte-array/length" "byte-array/literal"
-      "byte-array/repeat" "byte-array/set" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
+      "byte-array/repeat" "byte-array/set" "call/frequency" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
       "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"
       "enum/opaque" "enum/private" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any"
       "export/values" "fn/private" "global/get" "global/set"

@@ -1086,6 +1086,13 @@ Recovery reads at most two unsigned words inside each length-delimited payload a
 It ignores nonzero offsets and discards the priority map on malformed lengths, duplicate function priorities or invalid indices.
 Selecting a subset of exports can change the indices, so recompile the declarations to generate fresh metadata.
 
+The reader records direct calls as `(Call opcode-offset index)` or `(ReturnCall opcode-offset index)`.
+Both carry the absolute byte offset of the opcode and the target function index.
+Declaration recovery restores [call frequencies](wasm-interop.md#direct-call-frequency) from `metadata.code.instr_freq` at matching offsets.
+The offset in the section starts at the function’s local declaration vector.
+Recompute it after emitting locals, spills and expanded function indices.
+A hint on the immediate following an opcode must never attach to that call.
+
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`.
 The opcode offset is absolute within the original module.
 Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints.

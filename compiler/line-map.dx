@@ -36,20 +36,21 @@
 
 ; Returns an instruction marker above the byte range.
 ; Word 256 ends a mapped range and words 257 and 258 mark branch hints.
+; Words 259 through 514 carry frequency bytes.
 ; Negative words remain reserved for function indices.
 (fn marker [(table T) (path text/T) (input text/T) (at i32/T)] i32/T
   (let/* [
     (rows (starts table path input))
     (line (row rows at 0 (array/length rows)))
     (points (get table points))
-    (id (+ 259 (vector/length points)))]
+    (id (+ 515 (vector/length points)))]
     (do (vector/push points (new Point path line (- at (array/get rows line)))) id)))
 
 ; Records a marker after function index expansion and before body size encoding.
 (fn resolve [(table T) (word i32/T) (ordinal i32/T) (offset i32/T)] unit/T
   (if (= word 256)
     (vector/push (get table rows) (text/format "[" ordinal "," offset "]"))
-    (match (vector/maybe-get (get table points) (- word 259))
+    (match (vector/maybe-get (get table points) (- word 515))
       ((Some point)
         (vector/push (get table rows) (text/format "[" ordinal "," offset "," (json/quote (get point path))
           "," (get point line) "," (get point column) "]")))

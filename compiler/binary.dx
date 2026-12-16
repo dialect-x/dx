@@ -450,18 +450,23 @@
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
 (struct/private Hint [(offset i32/T) (value i32/T)])
-(type/alias/private Hints (map/T i32/T (vector/T Hint)))
+(type/alias/private HintTable (map/T i32/T (vector/T Hint)))
+(struct/private Hints [(branches HintTable) (frequencies HintTable)])
+
+; Marks the following opcode with an unsigned instruction frequency byte.
+(fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
+  (vector/push out (+ 259 value)))
 
 ; Marks the next conditional instruction for the Wasm branch hint section.
 ; The marker stays with the opcode through capture insertion and function index encoding.
 (fn branch-hint [(out (vector/T i32/T)) (likely bool/T)] unit/T
   (vector/push out (if likely 258 257)))
 
-(fn/private record-hint [(hints Hints) (index i32/T) (offset i32/T) (word i32/T)] unit/T
+(fn/private record-hint [(hints HintTable) (index i32/T) (offset i32/T) (value i32/T)] unit/T
   (let entries (option/value-or-else (map/get hints index) (lambda []
     (let rows ((vector/create Hint))
       (do (map/put hints index rows) rows))))
-    (vector/push entries (new Hint offset (- word 257)))))
+    (vector/push entries (new Hint offset value))))
 
 ; Records one reachable local function before its final import offset is known.
 (fn priority [(heap Heap) (ordinal i32/T) (values (array/T i32/T))] unit/T
@@ -485,11 +490,11 @@
                 (sized data payload)))))
           (section out 0 data))))))
 
-(fn/private hint-section [(out (vector/T i32/T)) (hints Hints)] unit/T
+(fn/private hint-section [(out (vector/T i32/T)) (name text/T) (hints HintTable)] unit/T
   (if (= (map/size hints) 0) ()
     (let data ((vector/create i32/T))
       (do
-        (label data "metadata.code.branch_hint")
+        (label data name)
         (unsigned data (map/size hints))
         (array/for-each (map/keys hints) (lambda [index]
           (match (map/get hints index)
@@ -516,9 +521,13 @@
         (if (< word 256) (vector/push out word)
           ; Hints count local declarations while source maps start at the first instruction.
           (match word
-            ((:or 257 258)
+            (_ :when (and (>= word 257) (< word 515))
               (match hints
-                ((Some table) (record-hint table (+ (array/length hosts) ordinal) (vector/length out) word))
+                ((Some tables)
+                  (let index (+ (array/length hosts) ordinal)
+                    (if (< word 259)
+                      (record-hint (get tables branches) index (vector/length out) (- word 257))
+                      (record-hint (get tables frequencies) index (vector/length out) (- word 259)))))
                 ((None) (trap))))
             (_ (match mapping
               ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
@@ -940,7 +949,7 @@
         ((Some item) (do (set item kind kind) (set item index index)))
         (_ (write-export exports name kind index)))))
     (code ((vector/create i32/T)))
-    (hints ((map/create i32/T (vector/T Hint))))
+    (hints (new Hints (map/create) (map/create)))
     (snapshots (get heap snapshots))
     (first-reader (array/length items))
     (count (+ first-reader (vector/length snapshots)))
@@ -1036,7 +1045,8 @@
           (do (vector/push body 0) (vector/push body 16) (unsigned body (apply slot last))
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
-      (hint-section out hints)
+      (hint-section out "metadata.code.branch_hint" (get hints branches))
+      (hint-section out "metadata.code.instr_freq" (get hints frequencies))
       (priority-section out heap base)
       (section out 10 code)
       (if (> data-count 0) (data-section out data-count data literals) ())

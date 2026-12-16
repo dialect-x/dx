@@ -1393,8 +1393,8 @@ export function checkFunctionSections(compile) {
       ((BrOnNonNull _ depth) (group 214 depth))
       ((BrTable labels fallback) (do (list/fold labels () (lambda [acc depth] (group 14 depth)))
         (group 414 fallback)))
-      ((Call index) (group 16 index))
-      ((ReturnCall index) (group 18 index))
+      ((Call _ index) (group 16 index))
+      ((ReturnCall _ index) (group 18 index))
       ((CallRef index) (group 20 index))
       ((ReturnCallRef index) (group 21 index))
       ((GlobalSet index) (group 36 index))
@@ -3655,6 +3655,55 @@ export function checkFunctionInterface(compile, work, standalone) {
       assert.deepEqual(decode(bytes), expected)
       const env = {m: {step: n => n + 1}}
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes), env).exports.run(), 42)
+    }
+  }
+
+  if (standalone) {
+    const label = 'metadata.code.instr_freq'
+    const imports = Array.from({length: 130}, (_, i) =>
+      `(import/fn ext${i} "m" "fun" [i32/T] i32/T)`).join('\n')
+    const raw = compile(`${imports}
+      (fn/private add [(n i32/T)] i32/T (+ n 1))
+      (fn run [(x i32/T)] i32/T :priority [42]
+        (if/likely (= x 0)
+          (call/frequency 127 (add (call/frequency 32 (add 40))))
+          (call/frequency 255 (ext129 x))))`)
+    const source = recover(raw, 'run')
+    assert.match(source, /:priority \[42\]/)
+    assert.match(source, /if\/likely/)
+    assert.deepEqual(source.match(/call\/frequency \d+/g), ['call/frequency 32', 'call/frequency 127', 'call/frequency 255'])
+    // The first body has a single-byte size and follows a single-byte function count.
+    for (const [binary, base] of [[raw, 130], [compile(source), 1]]) {
+      const module = new WebAssembly.Module(binary)
+      const [data] = WebAssembly.Module.customSections(module, label)
+      const payload = [...new Uint8Array(data)]
+      const prefix = [1, ...unsignedLeb(base), 3]
+      assert.deepEqual(payload.splice(0, prefix.length), prefix)
+      const [, , start] = knownSections(binary).find(([id]) => id === 10)
+      assert.equal(binary[start], 2)
+      assert.ok(binary[start + 1] < 128)
+      for (const [opcode, target, frequency] of [[16, base + 1, 32], [18, base + 1, 127], [18, base - 1, 255]]) {
+        const [offset, length, value] = payload.splice(0, 3)
+        assert.deepEqual([length, value], [1, frequency])
+        const instruction = [opcode, ...unsignedLeb(target)]
+        const at = start + 2 + offset
+        assert.deepEqual([...binary.slice(at, at + instruction.length)], instruction)
+      }
+      assert.deepEqual(payload, [])
+      const {run} = new WebAssembly.Instance(module, {m: {fun: n => n + 1}}).exports
+      assert.deepEqual([run(0), run(1)], [42, 2])
+    }
+    const direct = payload => Uint8Array.from([...header,
+      ...section(1, [1, 96, 0, 1, 127]), ...section(3, [2, 0, 0]), ...exports([['run', 0, 1]]),
+      ...section(0, [...name(label), ...payload]),
+      ...section(10, [2, 4, 0, 65, 42, 11, 4, 0, 16, 0, 11])])
+    assert.match(recover(direct([1, 1, 1, 1, 1, 0]), 'run'), /call\/frequency 0/)
+    for (const payload of [[1, 1, 1, 2, 1, 16], [1, 1, 1, 1, 1], [1, 1, 2, 1, 1, 32, 1, 1, 64]]) {
+      const ordinary = recover(direct(payload), 'run')
+      assert.doesNotMatch(ordinary, /call\/frequency/)
+      const module = new WebAssembly.Module(compile(ordinary))
+      assert.equal(WebAssembly.Module.customSections(module, label).length, 0)
+      assert.equal(new WebAssembly.Instance(module).exports.run(), 42)
     }
   }
 

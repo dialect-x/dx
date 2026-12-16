@@ -205,6 +205,8 @@ Check the last occurrence with a type query, compare the lambda and target ariti
 
 For inference from sibling arguments, test an unannotated local initializer so the function result cannot supply a hidden hint.
 For result-driven inference, remove the sibling value and change only the result annotation.
+When a transparent wrapper forwards an expression’s result, use `tail-error` to carry partial type evidence from that expression to the wrapper.
+Test two result arms that each determine a different type argument, then wrap just one arm and check that inference still succeeds.
 Compare the same lambda inline and bound by `let`.
 When looking ahead through aliases, rebind the source name to a different type after creating the alias.
 Check the captured value and the call argument separately, then substitute a dependent initializer to test for circular inference.

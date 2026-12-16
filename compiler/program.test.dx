@@ -99,6 +99,25 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "a call frequency preserves partial results needed by the opposite branch"
+  (result/is-ok (check (text/format
+    "(struct (Box A B) [(x A) (y B)]) "
+    "(fn (left A B) [(x A)] (Box A B) (trap)) "
+    "(fn (right A B) [(y B)] (Box A B) (trap)) "
+    "(fn f [(b bool/T)] i32/T (let item (if b (call/frequency 42 (left 42)) (right true)) (get item x)))") "")))
+
+(test "instruction frequencies decorate direct calls without changing effects"
+  (let accept (lambda [(input text/T)] (result/is-ok (check (text/format "(fn/private (id A) [(n A)] A n) " input) "")))
+    (and
+      (accept "(fn run [] i32/T (call/frequency 255 (id (call/frequency 0 (id 42)))))")
+      (! (accept "(fn run [] i32/T (call/frequency 256 (id 42)))"))
+      (! (accept "(fn run [] i32/T (call/frequency -1 (id 42)))"))
+      (! (accept "(fn run [] i32/T (call/frequency 1.5 (id 42)))"))
+      (! (accept "(fn run [] i32/T (call/frequency 1 (call/frequency 2 (id 42))))"))
+      (! (accept "(fn run [] i32/T (call/frequency 1 (+ 40 2)))"))
+      (! (accept "(fn run [(f (-> i32/T))] i32/T (call/frequency 1 (f)))"))
+      (! (accept "(import/fn read \"env\" \"read\" [] i32/T) (fn run [] i32/T :effects [] (call/frequency 0 (read)))")))))
+
 (test "compilation priorities check unsigned words and retain effect bounds"
   (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
     (and
