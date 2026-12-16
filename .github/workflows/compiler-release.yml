@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  reference:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -27,23 +27,51 @@ jobs:
           version: '1.264.0'
       - name: Prepare the Wasmtime C API for native host checks
         run: bash .github/wasmtime-c-api.sh
-      - name: Install MoonBit
+      - name: Install MoonBit for independent comparisons
         shell: bash
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - name: Check the candidate sources
+      - name: Check the reference compiler and shared suites
         run: |
           moon update
           moon check
           moon test
+          node tests/self-host.mjs
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: '48.0.11'
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: '1.264.0'
+      - name: Check the candidate sources
+        run: |
           node tools/indent-dx.mjs --check
           node tools/check-docs.mjs
-      - name: Verify self-hosting and save the tested command
+      - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
-          node tests/self-host.mjs --save-command dx.wasm
+          node tools/seed.mjs
+          test "$(./dx run app/hello.dx standalone)" = standalone
+          ./dx test README.md
+          ./dx deps --workspace . app/outline
+      - name: Rebuild from the trusted seed and verify the resulting command
+        run: |
+          node tests/bootstrap.mjs lib/dx.wasm --save-command dx.wasm
           wasm-tools validate dx.wasm
-          ./dx test --compiler dx.wasm
+      - name: Check every standard module as an entry point
+        run: |
+          for file in std/*.dx; do ./dx check --compiler dx.wasm "$file"; done
       - name: Package the verified compiler twice
         run: |
           tools/release.sh dx.wasm release

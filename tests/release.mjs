@@ -3,9 +3,9 @@ import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {latestSeed} from '../tools/seed.mjs'
+import {latestSeed, pinnedSeed} from '../tools/seed.mjs'
 
-// Exercise the download path against the candidate before the first release exists.
+// Exercise the moving release channel with a candidate before publication.
 const dir = process.argv[2]
 const seed = readFileSync(join(dir, 'dx.wasm'))
 const hash = readFileSync(join(dir, 'dx.wasm.sha256'), 'utf8')
@@ -23,9 +23,21 @@ await assert.rejects(latestSeed(assets(seed, null)), /HTTP 404/)
 await assert.rejects(latestSeed(assets(seed.subarray(1), hash)), /checksum mismatch/)
 await assert.rejects(latestSeed(assets(seed, hash.replace('dx.wasm', 'other.wasm'))), /checksum mismatch/)
 
+// A pinned build trusts the checkout's digest even if a server also offers a checksum.
+const pinned = async path => {
+  assert.match(path, /^https:\/\/github\.com\/mirek\/dx\/releases\/download\/v\d+\.\d+\.\d+\/dx\.wasm$/)
+  return new Response('wrong command')
+}
+await assert.rejects(pinnedSeed(pinned), /checksum mismatch/)
+await assert.rejects(pinnedSeed(async () => new Response(null, {status: 404})), /HTTP 404/)
+
 // Reject invalid release destinations before starting a build.
 const bootstrap = fileURLToPath(new URL('./bootstrap.mjs', import.meta.url))
 const existing = join(dir, 'dx.wasm')
+const installer = fileURLToPath(new URL('../tools/seed.mjs', import.meta.url))
+const conflict = spawnSync(process.execPath, [installer, existing], {encoding: 'utf8'})
+assert.equal(conflict.status, 1)
+assert.match(conflict.stderr, /Output already exists/)
 function rejectOutput(args, message) {
   const result = spawnSync(process.execPath, [bootstrap, 'missing.wasm', ...args], {encoding: 'utf8'})
   assert.equal(result.status, 1)

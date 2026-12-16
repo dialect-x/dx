@@ -53,6 +53,7 @@ Standard-library function names must never start with `to-`.
 Develop the self-hosted compiler under `compiler/` and keep the MoonBit bootstrap in `src/` for independent checks.
 Implement each feature once and keep the compiler sources buildable by the supported seed.
 Follow the [self-hosting plan](spec.md#self-hosting) and the [compiler skill](.claude/skills/dx-compiler/SKILL.md).
+On a fresh checkout use `node tools/seed.mjs` to install the pinned release command if `lib/dx.wasm` is absent.
 With a trusted `lib/dx.wasm`, leave `DX_COMPILER` and `DX_MOONBIT` unset to test local compiler edits.
 An explicit compiler path skips the rebuild.
 Keep the standard library in dX under `std/`.

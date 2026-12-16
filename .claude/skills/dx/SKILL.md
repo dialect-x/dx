@@ -28,7 +28,8 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   For a broader change, use `./dx definition FILE --select '(atom NAME)'` to distinguish bindings that share a spelling.
   Use `./dx type FILE --select '(inside (form fn NAME) (atom TOKEN))'` to inspect types in one function.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
-- With a trusted [seed](../../../README.md#bootstrap-the-standalone-compiler) at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
+- Run `node tools/seed.mjs` once in a fresh checkout to install its pinned [seed](../../../README.md#bootstrap-the-standalone-compiler).
+  With a trusted command at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
   Without a seed the checkout uses MoonBit.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.
   Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER DX_MOONBIT`.

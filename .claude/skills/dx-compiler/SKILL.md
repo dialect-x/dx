@@ -23,6 +23,7 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 - **New language behavior.**
   Implement it once in `compiler/*.dx`.
   Keep the compiler itself buildable with the supported seed before adopting new syntax in its sources.
+  To check a newer local compiler against the release pin, install the seed at a fresh temporary path with `node tools/seed.mjs FILE.wasm` and run `node tests/bootstrap.mjs FILE.wasm`.
   Use `src/compile.mbt` to trace the MoonBit reference pipeline.
   For a syntax change migrate the library, examples, tests and docs together.
 - **Library and tooling.**

@@ -5,6 +5,8 @@
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
+On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
+The installer verifies the release command against the SHA-256 digest recorded in this checkout and refuses to overwrite a file.
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
@@ -3400,7 +3402,9 @@ Keep compiler sources compatible with the supported seed until a replacement pas
 
 A fresh checkout needs one compatible WasmGC seed for its [first build](README.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
-Use the latest release by default and keep local seeds usable offline.
+Use the pinned release for the launcher and CI so a later release cannot change the result of checking out an older commit.
+The standalone bootstrap helper uses the latest release when invoked without a local seed.
+Keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search search-cache select source-ranges git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
@@ -3423,8 +3427,8 @@ Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and stand
 For a release built from an older seed, add `--save-command FILE.wasm` and pass that verified command to `tools/release.sh`.
 The first build can still reflect the older compiler's code generation.
 
-Keep the reference compiler through the first verified public seed release.
-Then bootstrap the primary CI job from a pinned release artifact with a checked digest.
+The primary CI job uses the same pinned command as a fresh checkout.
+Change the version and digest together after verifying a milestone release against a clean local build.
 Run reference comparisons separately until diagnostics, invalid inputs, editor queries and ABI checks have equivalent independent coverage.
 Migrate pure behavior tests to named dX suites and retain host tests for independent oracles, wire formats, interop and process behavior.
 
@@ -3437,13 +3441,15 @@ Check the full conformance suite including failing programs, diagnostic location
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
-Both jobs install the checksum-verified Wasmtime C API SDK for native host checks.
-The first job compares two independently packaged copies of the same candidate.
+The verification job builds from the pinned seed without MoonBit and compares two independently packaged copies of the same candidate.
+A parallel reference job checks the MoonBit implementation and compares the shared suites.
+Publication depends on the verified command and its clean bootstrap.
+The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
 It checks source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
-Automatic seed downloads check `dx.wasm.sha256` before execution.
+Downloads from the latest release channel check `dx.wasm.sha256` before execution.
 The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes without MoonBit.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.

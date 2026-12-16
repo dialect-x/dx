@@ -1,20 +1,68 @@
 import {createHash} from 'node:crypto'
+import {linkSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {dirname, join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const releases = 'https://github.com/mirek/dx/releases'
+const version = 'v0.1.0'
+const sha256 = '411fcfff22031266a80a5b786a72470cb91fba2db86c7383b72e80ca4b529995'
+
+async function download(request, url, signal) {
+  const response = await request(url, {signal})
+  if (!response.ok) {
+    throw new Error(`No compiler asset at ${url} (HTTP ${response.status}). Supply a local SEED.wasm instead.`)
+  }
+  return Buffer.from(await response.arrayBuffer())
+}
+
+/** Verifies the release command against this checkout's recorded digest. */
+export async function pinnedSeed(request = fetch) {
+  const bytes = await download(request, `${releases}/download/${version}/dx.wasm`, AbortSignal.timeout(30000))
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) {
+    throw new Error(`Compiler seed checksum mismatch for ${version}`)
+  }
+  return bytes
+}
 
 /** Checks the downloaded compiler against the checksum from the same release channel. */
 export async function latestSeed(request = fetch) {
-  const url = 'https://github.com/mirek/dx/releases/latest/download/dx.wasm'
+  const url = releases + '/latest/download/dx.wasm'
   const signal = AbortSignal.timeout(30000)
-  async function download(path) {
-    const response = await request(path, {signal})
-    if (!response.ok) {
-      throw new Error(`No compiler asset at ${path} (HTTP ${response.status}). Supply a local SEED.wasm instead.`)
-    }
-    return Buffer.from(await response.arrayBuffer())
-  }
-  const [bytes, checksum] = await Promise.all([download(url), download(url + '.sha256')])
+  const [bytes, checksum] = await Promise.all([download(request, url, signal), download(request, url + '.sha256', signal)])
   const digest = createHash('sha256').update(bytes).digest('hex')
   if (checksum.toString('utf8').trimEnd() !== digest + '  dx.wasm') {
     throw new Error('Compiler seed checksum mismatch. Retry the download or supply a trusted local SEED.wasm.')
   }
   return bytes
+}
+
+// Publish complete bytes without replacing a compiler installed by another process.
+async function install(output) {
+  if (lstatSync(output, {throwIfNoEntry: false})) throw new Error('Output already exists: ' + output)
+  const bytes = await pinnedSeed()
+  const dir = dirname(output)
+  mkdirSync(dir, {recursive: true})
+  const stage = mkdtempSync(join(dir, '.seed-'))
+  try {
+    const file = join(stage, 'dx.wasm')
+    writeFileSync(file, bytes, {flag: 'wx'})
+    linkSync(file, output)
+  } finally {
+    rmSync(stage, {recursive: true, force: true})
+  }
+  console.log(`Installed dX ${version} seed at ${output}`)
+}
+
+if (import.meta.main) {
+  const [output = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))] = process.argv.slice(2)
+  if (!output || output.startsWith('-') || process.argv.length > 3) {
+    console.error('Usage: node tools/seed.mjs [OUTPUT.wasm]')
+    process.exit(output === '--help' ? 0 : 2)
+  }
+  try {
+    await install(output)
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 }
