@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
-export function checkCallbackRecovery(compile, {assemble, recover}) {
+export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   const types = `
     (type $step (func (param i64 i32) (result i64)))
     (type $relay (func (param (ref null $step) i32) (result (ref null $step))))
@@ -201,4 +202,64 @@ function checkExpansion(compile, assemble, recover) {
   const overflow = branch(3)
   assert.ok(WebAssembly.validate(overflow))
   assert.equal(recover(overflow, 'run'), 'size 4096')
+}
+
+function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {
+  const group = (name, slot) => `(rec
+    (type $node_${name} (struct (field (ref $visit_${name}))))
+    (type $visit_${name} (func (param (ref $node_${name}) ${slot}) (result ${slot}))))`
+  const step = '(type $step (func (param i32) (result i32)))'
+  const cases = [['required', '(ref $step)'], ['optional', '(ref null $step)'], ['wide', '(ref $wide)']]
+  const original = assemble(`(module ${step} (type $wide (func (param i64) (result i32)))
+    ${cases.map(args => group(...args)).join(' ')}
+    ${cases.map(([name]) => `
+      (func (export "keep_${name}") (type $visit_${name}) local.get 1)
+      (func (export "dispatch_${name}") (type $visit_${name})
+        local.get 0 local.get 1 local.get 0 struct.get $node_${name} 0 return_call_ref $visit_${name})`).join(' ')})`)
+  const source = recoverAll(original)
+  assert.equal(source.match(/\(struct /g)?.length, 3, source)
+  const rebuilt = compile(source)
+  const providers = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
+  for (const [name, slot] of cases.slice(0, 2)) {
+    const client = new WebAssembly.Module(assemble(`(module ${step} ${group(name, slot)}
+      (import "lib" "keep" (func $keep (type $visit_${name})))
+      (import "lib" "dispatch" (func $dispatch (type $visit_${name})))
+      (elem declare func $keep)
+      (func (export "inc") (type $step) local.get 0 i32.const 1 i32.add)
+      (func (export "run") (param ${slot}) (result ${slot})
+        ref.func $keep struct.new $node_${name} local.get 0 call $dispatch))`))
+    const selected = compile(recover(original, 'keep_' + name))
+    const keep = new WebAssembly.Instance(new WebAssembly.Module(selected)).exports['keep_' + name]
+    for (const provider of providers) {
+      const dispatch = provider['dispatch_' + name]
+      const api = new WebAssembly.Instance(client, {lib: {keep, dispatch}}).exports
+      assert.equal(api.run(api.inc), api.inc)
+      assert.equal(api.run(api.inc)(41), 42)
+      if (name === 'optional') assert.equal(api.run(null), null)
+      else assert.throws(() => api.run(null), TypeError)
+      for (const [other] of cases) {
+        if (other === name) continue
+        const lib = {keep: provider['keep_' + other], dispatch}
+        assert.throws(() => new WebAssembly.Instance(client, {lib}), WebAssembly.LinkError)
+      }
+    }
+  }
+
+  // The field contributes one level and all nested uses share its expansion allowance.
+  const record = (prefix, extra) => assemble(`(module ${prefix}
+    (rec (type $node (struct (field (ref $cb))))
+         (type $cb (func (param (ref $node) ${extra}))))
+    (func (export "run") (param (ref $node)) (result i32) i32.const 1))`)
+  const chain = Array.from({length: 16}, (_, i) =>
+    `(type $t${i} (func (result ${i ? '(ref $t' + (i - 1) + ')' : 'i32'})))`).join(' ')
+  const boundary = recover(record(chain, '(ref $t14)'), 'run')
+  assert.ok(boundary.includes('(FnRef '.repeat(15) + 'i32/T' + ')'.repeat(15)), boundary)
+  assert.ok(WebAssembly.validate(compile(boundary)))
+  assert.equal(recover(record(chain, '(ref $t15)'), 'run'), 'depth 16')
+  // Eleven units for the field plus five expansions of 817 units each.
+  const wide = '(type $wide (func (param ' + 'i32 '.repeat(816) + ')))'
+  const inputs = '(ref $wide) '.repeat(5) + 'i32 '.repeat(4)
+  assert.equal(recover(record(wide, inputs), 'run').match(/i32\/T/g)?.length, 4085)
+  assert.equal(recover(record(wide, inputs + 'i32'), 'run'), 'size 4096')
 }

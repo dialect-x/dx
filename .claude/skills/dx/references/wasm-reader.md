@@ -532,7 +532,9 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 The reader can recover a two-member Wasm recursion group with a record first and a callback second.
 At least one parameter or result must refer to the record.
 That reference can appear in any position.
-Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier standalone records or arrays.
+Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier standalone types.
+Those earlier types can be records, arrays or functions.
+The reader preserves the parameter types, results and nullability of nested function references.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
 Both types must be final and have no parent.
@@ -547,6 +549,18 @@ Here is the corresponding dX shape.
 (test "a recursive callback returns the same record"
   (let item (new Node (ref/func identity))
     (ref/same item (apply (get item visit) item))))
+```
+
+A visitor can accept a typed function that operates on a single value.
+
+```dx
+(struct Node [(visit (FnRef Node (FnRef i32/T i32/T) i32/T))])
+(fn inc [(n i32/T)] i32/T (+ n 1))
+(fn call [(node Node) (f (FnRef i32/T i32/T))] i32/T (apply f 41))
+
+(test "a recursive callback invokes another typed function"
+  (let node (new Node (ref/func call))
+    (= (apply (get node visit) node (ref/func inc)) 42)))
 ```
 
 A callback with no parameters can construct another record with the same callback.
@@ -1532,7 +1546,8 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
 Except for [callbacks in recursive records](#records-with-recursive-callbacks), a callback at module scope must be a final, parentless singleton.
-Inside it, an indexed reference must name an earlier final, parentless singleton function or continuation.
+Ordinary callback slots can refer to earlier final, parentless singleton functions, continuations, records or arrays.
+A recursive callback can also refer directly to its own record.
 The function underlying a continuation must precede the continuation itself.
 A continuation and its underlying function occupy one level together.
 At level 16, scalar and supported abstract reference slots still work.
@@ -1543,6 +1558,8 @@ A parameter or result that refers to another signature also incurs the cost of e
 Repeated uses count separately even when the binary shares one type index.
 For example, eight callbacks with 511 parameters and no results use exactly 4,096 units.
 The enclosing function's own slots do not count toward this limit.
+A recursive callback field starts at level one and pays for its signature and each slot.
+A reference back to the record ends that branch of the expansion.
 Exceeding the depth limit in an exported function signature produces `CallbackDepthLimit 16`.
 Exhausting the shared size allowance produces `CallbackSizeLimit 4096`.
 Both errors identify the limit in the output of `dx recover`.

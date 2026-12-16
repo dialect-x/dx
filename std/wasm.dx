@@ -2984,8 +2984,10 @@
         (let visit (lambda [(tasks (list/T AggregateTask)) (value ValueType)]
           (match value
             ((Reference {heap (TypeIndex i)}) :when (i32/less-unsigned i first)
-              (let array (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false))
-                (list/prepend (variant AggregateTask Visit i array) tasks)))
+              (match (indexed-heap-kind types i)
+                ((Some (Array)) (list/prepend (variant AggregateTask Visit i true) tasks))
+                ((Some (Struct)) (list/prepend (variant AggregateTask Visit i false) tasks))
+                (_ tasks)))
             (_ tasks)))
           (list/fold (get sig results) (list/fold (get sig parameters) emit visit) visit)))
       (_ emit)))
@@ -3010,13 +3012,13 @@
       (match (get ref heap) ((TypeIndex i) (= index i)) (_ false)))
     (_ false)))
 
-; A dependency outside the group must already have a standalone aggregate layout.
+; A dependency outside the group must have an earlier standalone declaration.
 (fn/private record-callback-value [(types TypeSection) (value ValueType) (index i32/T)] bool/T
   (match value
     ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
     ((Reference {heap (TypeIndex i)})
       (or (= i index) (and (i32/less-unsigned i index) (final-root-type types i)
-        (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false)))))
+        (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func))) true) (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
@@ -3079,7 +3081,7 @@
   (let/* [
     (types (get (get bindings interface) types))
     (sig (try/result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature))))
-    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings (get group first)))))]
+    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings (get group first) (signature-budget)))))]
     (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
 
 (fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask)) (fail ExpressionError)]
@@ -3362,7 +3364,7 @@
     (_ (variant _ Unavailable))))
 
 ; Siblings share the expansion budget but descend independently from the same depth.
-(enum/private SignatureScope (Recursive DeclarationBindings i32/T) (Direct TypeSection AggregateUse SignatureBudget)
+(enum/private SignatureScope (Recursive DeclarationBindings i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -4217,13 +4219,16 @@
       (let/* [
         (fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
-          ((Recursive bindings first)
+          ((Recursive bindings first budget)
             (match (get ref heap)
               ((TypeIndex i) :when (= i first)
                 (return (variant _ Ok (variant SlotType Gc ref (source-aggregate bindings first)))))
               ((TypeIndex i)
-                (let layout (try/result (result/of-option (map/get (get bindings aggregates) i) fail))
-                  (return (variant _ Ok (aggregate-slot layout (get ref nullable))))))
+                (match (map/get (get bindings aggregates) i)
+                  ((Some layout) (return (variant _ Ok (aggregate-slot layout (get ref nullable)))))
+                  ; Nested functions cannot refer back into this group.
+                  (_ (variant SignatureScope Inside (get (get bindings interface) types) first 1 budget
+                    (variant _ Body bindings)))))
               (_ (return (raise fail)))))
           ((Direct types use budget)
             (let i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail))))
@@ -4251,7 +4256,7 @@
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
     (_ (match scope
-      ((Inside _ _ _ budget _)
+      ((:or (Inside _ _ _ budget _) (Recursive _ _ budget))
         (if (reserve-signature budget sig) ()
           (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
       (_ ())))
