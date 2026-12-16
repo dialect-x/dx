@@ -1251,3 +1251,20 @@
     ((pending (-> (-> i32/T i32/T) i32/T)) (later 41))
     ((other (-> (-> bool/T bool/T) bool/T)) (later false))]
     (and (= (pending inc) 42) (other flip))))
+
+(test "a partially typed alias reuses an earlier projection specialization"
+  (let/* [
+    (keep (lambda [x] x))
+    (base (keep 40))
+    ((step (-> _ i32/T)) keep)
+    ((run (-> i32/T _)) step)]
+    (and (= (+ base (apply run 2)) 42)
+      (ref/same keep step)
+      (ref/same step run))))
+
+(test "a partially typed alias still uses the original projection after shadowing"
+  (let/* [
+    (pick (lambda [a b] b))
+    ((last (-> bool/T _ _)) pick)
+    (pick (lambda [a b] a))]
+    (and (= (last false 42) 42) (pick true 0))))

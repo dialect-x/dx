@@ -112,7 +112,7 @@
 (struct/private Family [(shape lambda-type/Shape) (forward (option/T composition/T)) (instances (vector/T Specialization))
   (mut fixed bool/T) (mut uses Uses)])
 (enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor) (Unbound reader/Form) (Choice reader/Form))
-(struct/private Delayed [(family (option/T Family)) (scope Scope) (input Callback) (annotation (option/T reader/Form))
+(struct/private Delayed [(family (option/T Family)) (scope Scope) (input Callback) (annotation (option/T Annotation))
   (problem signature/Error) (mut value (option/T Expr))])
 (enum/private LocalType (Alias function/T) (Known signature/Type) (Await Delayed))
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
@@ -572,6 +572,32 @@
         (raise (error scope (array/get (get plan variables) 0) "expected a complete type in a global initializer")))
       (_ (variant _ Ok plan)))))
 
+; Check a local alias before its expected result can be mistaken for a constraint on the lambda body.
+(fn/private check-alias [(scope Scope) (binder reader/Form) (init reader/Form) (pattern signature/Type)
+  (state inference/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (parts (match (signature/underlying pattern)
+      ({head (Builtin) name "->" args parts} parts)
+      (_ (return (variant _ Ok ())))))
+    (name (match (get init value) ((Symbol name) name) (_ (return (variant _ Ok ())))))
+    (pending (match (local scope name)
+      ((Some {type (Await (:as {value (None) input (Lambda input)} item))})
+        (let/* [
+          (expected (- (array/length parts) 1))
+          (actual (- (array/length (get input tokens)) 1))]
+          (if (= actual expected) item
+            (raise (error scope binder (text/format "expected " expected
+              (if (= expected 1) " lambda parameter, got " " lambda parameters, got ") actual))))))
+      (_ (return (variant _ Ok ())))))
+    (earlier (match (get pending annotation)
+      ((Some {plan plan}) plan)
+      (_ (return (variant _ Ok ())))))
+    (known (inference/of-binders (get earlier variables)))
+    (_ (inference/collect known (get earlier type) pattern))]
+    (match (inference/hint known (get earlier type))
+      ((Some actual) (inference/check-shape state pattern actual true))
+      (_ (variant _ Ok ())))))
+
 ; Carry known arguments inward but check each original annotation from the inside out.
 (fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (binder (option/T reader/Form))
   (stack (list/T Annotation)) (expected (option/T signature/Type) :default (variant _ None))
@@ -583,6 +609,9 @@
     (slots (get plan variables))
     (pending (list/prepend (new Annotation plan binder) stack))
     (state (inference/of-binders slots))
+    (_ (match binder
+      ((Some token) (try/result (check-alias scope token init pattern state)))
+      (_ ())))
     (_ (inference/collect-result state pattern expected guide))]
     (match (get init value)
       ((Group 40 (:array {value (Symbol "as")} next value))
@@ -622,6 +651,14 @@
           (let resolved (try/result (lambda-type/resolve (get scope context) plan (get value type) label
             (variant _ Some (missing-annotation binder))))
             (finish-annotations scope (ascribed value resolved) rest)))))))
+
+(fn/private check-annotation [(scope Scope) (value Expr) (annotation (option/T Annotation))]
+  (result/T unit/T signature/Error)
+  (match annotation
+    ((Some written)
+      (do (try/result (finish-annotations scope value (list/prepend written (list/empty))))
+        (variant _ Ok ())))
+    (_ (variant _ Ok ()))))
 
 (fn/private initializer-label [(token reader/Form)] text/T
   (match (get token value)
@@ -719,7 +756,7 @@
     (variant _ Some (new composition/T (array/literal reader/Form site) params (builtin scope site "unit/T")))))
 
 ; A runtime binding hides a generic declaration even if it has the same spelling.
-(fn/private family [(scope Scope) (input lambda-type/T) (annotation (option/T reader/Form))]
+(fn/private family [(scope Scope) (input lambda-type/T) (annotation (option/T Annotation))]
   (option/T Family)
   (match annotation
     ((Some _) (variant _ None))
@@ -869,7 +906,8 @@
     (token (match (get binder value) ((Group 40 (:array name _)) name) (_ binder)))
     (name (match (get token value) ((Symbol name) :when (! (text/= name "_")) name) (_ (raise problem))))
     (annotation (match (get binder value)
-      ((Group 40 (:array _ written)) (variant option/T Some written))
+      ((Group 40 (:array _ written))
+        (variant option/T Some (new Annotation (try/result (binding-annotation scope written)) (variant _ Some token))))
       (_ (variant _ None))))
     (alias (match (get init value)
       ((Symbol original) (local scope original))
@@ -878,9 +916,9 @@
       ((Some {type (Await earlier)})
         (match annotation
           ((None) earlier)
-          ((Some _) (match (get earlier family)
-            ((Some _) (raise problem))
-            (_ (with earlier {annotation (option/or-else (get earlier annotation) (lambda [] annotation))}))))))
+          ; A written alias needs one checked signature before the original binding can supply its closure.
+          ((Some _) (with earlier {family (variant _ None)
+            annotation (option/or-else (get earlier annotation) (lambda [] annotation))}))))
       (_ :when (match (get init value) ((Group 40 (:array {value (Symbol (:or "method/bind" "method/ref"))} _ _ _)) true) (_ false))
         (match (get problem demand)
           ((Sibling) :when (match (get init value)
@@ -919,16 +957,13 @@
         ((Some value)
           (let binding (match alias
             ((Some original)
-              (do (match (get original type)
-                ((Await earlier)
-                  (do (try/result (specialize-local earlier (get original token) value true true))
-                    (match annotation
-                      ((Some written)
-                        (let plan (try/result (signature/open-type (get scope context) written))
-                          (do (try/result (lambda-type/resolve (get scope context) plan (get value type) "binding")) ())))
-                      (_ ()))))
-                (_ ()))
-                (new Expr init (get value type) (variant Op Local (get original token)))))
+              (let/* [
+                (source-token (get original token))
+                (slot (match (get original type)
+                  ((Await earlier) (try/result (specialize-local earlier source-token value true true)))
+                  (_ source-token)))
+                (_ (try/result (check-annotation scope value annotation)))]
+                (new Expr init (get value type) (variant Op Local slot))))
             (_ value))
             (variant _ Ok (new Expr form (get body type) (variant Op Let (array/literal Binding (new Binding token binding)) body)))))
         (_ (raise problem)))))))
@@ -1700,17 +1735,15 @@
 
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
   (name text/T) (start i32/T)
-  (input lambda-type/T) (ascription (option/T reader/Form)) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (forward (option/T composition/T) :default (variant _ None))
-  (binder (option/T reader/Form) :default (variant _ None))]
+  (input lambda-type/T) (ascription (option/T Annotation)) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor)) (forward (option/T composition/T) :default (variant _ None))]
   (result/T Applied signature/Error)
   (let/* [
     (tokens (get input tokens))
     (count (- (array/length tokens) 1))
     (_ (try/result (check-count scope items start name count)))
-    (plan (match ascription
-      ((Some token) (variant option/T Some (try/result (signature/open-type (get scope context) token))))
-      (_ (variant _ None))))
+    (plan (option/map ascription (lambda [written] (get written plan))))
+    (binder (match ascription ((Some written) (get written binder)) (_ (variant option/T None))))
     (state (inference/of-binders (match forward
       ((Some template) (get template variables))
       (_ (match plan ((Some p) (get p variables)) (_ (array/literal reader/Form)))))))
@@ -1757,9 +1790,7 @@
     (target (try/result (callback definition input hints result-guide)
       :map-error (lambda [problem]
         (applied-problem scope problem binder tokens args state types))))
-    (_ (match plan
-      ((Some p) (do (try/result (lambda-type/resolve (get scope context) p (get target type) "ascription")) ()))
-      (_ ())))]
+    (_ (try/result (check-annotation scope target ascription)))]
     (do (try/result (validate scope name (get (get target type) args) args 0))
       (variant _ Ok (new Applied target args)))))
 
@@ -1836,15 +1867,13 @@
       ((Lambda input)
         (try/result (applied-lambda scope (get pending scope) items name start
           input (get pending annotation) output guide
-          (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None))) (variant _ Some token))))))
+          (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None))))))))
     (_ (note-use pending (array/get items (- start 1))))
     (value (get result target))
     ; Recheck fixed slots after a call fills the holes in a method annotation.
     (_ (match pending
-      ({input (:or (Method _ _) (Unbound _)) annotation (Some written) scope definition}
-        (let plan (try/result (binding-annotation definition written))
-          (do (try/result (finish-annotations definition value
-            (list/prepend (new Annotation plan (variant _ Some token)) (list/empty)))) ())))
+      ({input (:or (Method _ _) (Unbound _)) :annotation scope definition}
+        (try/result (check-annotation definition value annotation)))
       (_ ())))
     (args (get result args))]
     (match (get pending family)
@@ -1888,11 +1917,7 @@
         (value (if (and (function/forwarder type) (signature/same type (get raw type)))
           (do (try/result (forwarder scope type raw)) (with raw {type type})) raw))
         (_ (try/result (local-reference scope site value recipient)))
-        (_ (match (get pending annotation)
-          ((Some written)
-            (let plan (try/result (signature/open-type (get scope context) written))
-              (do (try/result (lambda-type/resolve (get scope context) plan (get value type) "binding")) ())))
-          (_ ())))]
+        (_ (try/result (check-annotation scope value (get pending annotation))))]
         (let slot (try/result (specialize-local pending token value true (! receiver)))
           (do (note-use pending site) (variant _ Ok (new Expr site (get value type) (variant Op Local slot)))))))
     (_ (match (get pending family)
@@ -4335,7 +4360,12 @@
                 (_ callee)))]
               (match (lambda-type/parse input)
                 ((Some shape)
-                  (let result (try/result (applied-lambda scope scope items name 2 shape annotation expected guide))
+                  (let/* [
+                    (plan (match annotation
+                      ((Some token) (variant option/T Some (new Annotation
+                        (try/result (signature/open-type (get scope context) token)) (variant _ None))))
+                      (_ (variant _ None))))
+                    (result (try/result (applied-lambda scope scope items name 2 shape plan expected guide)))]
                     (variant _ Ok (invocation scope form (get result target) (get result args)))))
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")

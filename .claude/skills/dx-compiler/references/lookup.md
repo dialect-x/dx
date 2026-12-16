@@ -827,6 +827,9 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to check aliases
 
 For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
+Keep each annotation’s declaration token with its open type so missing slots point back to the right binding.
+When an annotated alias needs a stored closure, use the slot returned by `specialize-local` even if the original call was a projection.
+Test the actual Wasm result and reference identity after an earlier direct call.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
 
 Use `callback/template` and `pending-branch` for a lambda that can supply some of its own signature.

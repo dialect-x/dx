@@ -152,6 +152,23 @@ function checkLambdaInputs(compiler) {
     [[3, 35, 'bool/T'], [3, 37, 'A'], [3, 44, 'A']])
   assert.equal(pick(), 42)
 
+  const binding = `(import std/pair)
+(fn (pick A) [(a A)] A
+  (let (f (-> (pair/T _ _) _))
+    (lambda [[ok x]] (if ok x a))
+    (f (pair/make true a))))
+(fn answer [] i32/T (if (pick false) 0 (pick 42)))
+(fn main [] unit/T (do (answer) ()))`
+  const signature = '(-> (pair/T bool/T A) A)'
+  const bound = compare(binding, binding.replace('(-> (pair/T _ _) _)', signature),
+    [[3, 9, signature], [3, 23, 'bool/T'], [3, 25, 'A'], [3, 28, 'A'], [5, 6, signature]])
+  assert.equal(bound(), 42)
+
+  const ascribed = `(fn answer [] i32/T
+  (apply (as (-> _ i32/T) (lambda [x] 42)) 1))
+(fn main [] unit/T (do (answer) ()))`
+  assert.equal(compare(ascribed, ascribed.replace('_', 'i32/T'), [[2, 18, 'i32/T']])(), 42)
+
   const local = `(fn answer [] i32/T
   (let add (lambda [x] (+ x 1))
     (add 41)))

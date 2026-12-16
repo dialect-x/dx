@@ -1895,8 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check partial annotations on local callback aliases and immediate lambda ascriptions.
-Compare the inferred type of each written hole with its use in the body and test failure locations for phantom inputs and contradictory annotations.
+Check inferred local callbacks used as arguments to named and generic functions.
+Exercise captures, reordered labels and callback uses before and after a local alias.
+Keep the receiver’s argument order and error locations independent of the order used to infer the callback.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1904,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Partially annotated callback aliases](.claude/skills/dx/references/types.md#partial-local-annotations) can obtain an input type from a later call.
+The original binding and its aliases share the stored closure even when the first call used a direct projection.
+Wrong arity points to the alias name and conflicting type arguments point to the incompatible annotation.
 
 [Local callback queries](compiler/position.test.dx) retain the source binding even when a projection eliminates the runtime closure.
 Each alias keeps its written definition and its initializer reports the inferred signature.

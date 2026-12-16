@@ -919,3 +919,21 @@
       "function result expects non-null-funcref, got funcref")
     (reports "(fn f [(a (FnRef i32/T)) (b (-> i32/T))] funcref (if true a b))"
       "argument 3 of 'if' expects (FnRef i32/T), got (-> i32/T)")))
+
+(test "an alias checks its own arity and result against earlier callback constraints"
+  (let alias (lambda [type]
+    (text/format "(fn f [] i32/T\n  (let/* [\n    (keep (lambda [x] x))\n    ((step (-> _ i32/T)) keep)\n    ((run "
+      type ") step)]\n    (run 41)))"))
+    (and
+      (reports (alias "(-> _ bool/T)") "input.dx:5:17: expected bool/T in type argument, got i32/T" true)
+      (reports (alias "(-> i32/T bool/T)") "input.dx:5:21: expected bool/T in type argument, got i32/T" true)
+      (reports (alias "(-> _ _ _)") "input.dx:5:7: expected 2 lambda parameters, got 1" true))))
+
+(test "missing slots identify the binding that introduced the annotation"
+  (and
+    (reports "(type/alias (Fn A B) (-> A A))\n(fn f [] i32/T\n  (let (pass (Fn _ _)) (lambda [x] x) (pass 42)))"
+      "input.dx:3:20: cannot infer '_' in the type of local 'pass'" true)
+    (reports "(fn f [] i32/T\n  (let/* [\n    (keep (lambda [x] x))\n    ((step (-> _ i32/T)) keep)\n    (run step)]\n    (run (trap))))"
+      "input.dx:4:16: cannot infer '_' in the type of local 'step'" true)
+    (reports "(fn f [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) (trap)))"
+      "input.dx:2:18: cannot infer '_' in type ascription" true)))

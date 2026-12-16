@@ -1470,6 +1470,18 @@ The fixed components can supply a lambda input, a record owner or an enum argume
     (r/value-or value 0)))
 ```
 
+A partial annotation on an alias can also use information from a later call.
+Here the call supplies the input type of `step` and the annotation requires an integer result.
+The alias and the original binding share one closure with that signature.
+
+```dx
+(fn answer [] i32/T
+  (let/* [
+    (keep (lambda [x] x))
+    ((step (-> _ i32/T)) keep)]
+    (step 42)))
+```
+
 A known part of a generic call’s result can guide its arguments.
 Here the first component supplies the empty array’s element type.
 The second argument determines the missing type of `n`.
