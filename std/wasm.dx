@@ -6644,18 +6644,18 @@
           (read-branch-hints bytes (+ start length) end (- count 1) body relative hints))))))
 
 (fn/private read-hinted-functions [(bytes byte-array/T) (at i32/T) (end i32/T) (count i32/T)
-  (imports i32/T) (bodies (array/T CodeBody)) (previous i32/T) (hints (map/T text/T bool/T))] (result/T i32/T ReadError)
+  (imports i32/T) (locals i32/T) (previous i32/T)
+  (read (-> i32/T i32/T i32/T (result/T i32/T ReadError)))] (result/T i32/T ReadError)
   (if (= count 0) (variant result/T Ok at)
     (let/* [
       (index (try/result (read-u32 bytes at end)))
       (entries (try/result (read-u32 bytes (get index end) end)))
       (function (get index value))
       (local (- function imports))]
-      (if (or (i32/<= function previous) (i32/greater-equal-unsigned local (array/length bodies)))
+      (if (or (i32/<= function previous) (i32/greater-equal-unsigned local locals))
         (variant result/T Err (variant ReadError PayloadOutOfBounds at))
-        (let next (try/result (read-branch-hints bytes (get entries end) end (get entries value)
-          (array/get bodies local) -1 hints))
-          (read-hinted-functions bytes next end (- count 1) imports bodies function hints))))))
+        (let next (try/result (apply read function (get entries end) (get entries value)))
+          (read-hinted-functions bytes next end (- count 1) imports locals function read))))))
 
 (fn/private decode-branch-hints [(bytes byte-array/T) (payload (option/T (pair/T i32/T i32/T)))
   (imports i32/T) (bodies (array/T CodeBody))] (map/T text/T bool/T)
@@ -6666,10 +6666,48 @@
         (let [start end] bounds
           (match (read-u32 bytes start end)
             ((Ok count)
-              (match (read-hinted-functions bytes (get count end) end (get count value) imports bodies -1 hints)
+              (match (read-hinted-functions bytes (get count end) end (get count value) imports (array/length bodies) -1
+                (lambda [index at n] (read-branch-hints bytes at end n (array/get bodies (- index imports)) -1 hints)))
                 ((Ok after) :when (= after end) hints)
                 (_ ((map/create text/T bool/T)))))
             (_ hints)))))))
+
+; Offset zero describes the function itself.
+; Bound both priorities by the entry length and skip any future payload fields.
+(fn/private read-priorities [(bytes byte-array/T) (at i32/T) (end i32/T) (count i32/T)
+  (index i32/T) (out (map/T i32/T text/T))] (result/T i32/T ReadError)
+  (if (= count 0) (variant _ Ok at)
+    (let/* [
+      (offset (try/result (read-u32 bytes at end)))
+      (size (try/result (read-u32 bytes (get offset end) end)))
+      (start (get size end))
+      (length (get size value))
+      (_ (if (or (= length 0) (i32/greater-unsigned length (- end start)))
+        (raise (variant ReadError PayloadOutOfBounds at)) ()))
+      (stop (+ start length))]
+      (do (if (= (get offset value) 0)
+        (let/* [
+          (_ (if (map/contains out index) (raise (variant ReadError PayloadOutOfBounds at)) ()))
+          (first (try/result (read-u32 bytes start stop)))
+          (second (if (= (get first end) stop) ""
+            (let n (try/result (read-u32 bytes (get first end) stop))
+              (text/format " " (text/of-i64 (i64/from-i32-unsigned (get n value)))))))]
+          (map/put out index (text/format " :priority [" (text/of-i64 (i64/from-i32-unsigned (get first value))) second "]"))) ())
+        (read-priorities bytes stop end (- count 1) index out)))))
+
+(fn/private decode-priorities [(bytes byte-array/T) (directory (list/T Section))
+  (imports i32/T) (locals i32/T)] (map/T i32/T text/T)
+  (let out ((map/create i32/T text/T))
+    (match (next-custom bytes directory "metadata.code.compilation_priority")
+      ((Ok (Some {start start end end rest rest})) :when (list/any rest (lambda [s] (= (get s id) 10)))
+        (match (read-u32 bytes start end)
+          ((Ok count)
+            (match (read-hinted-functions bytes (get count end) end (get count value) imports locals -1
+              (lambda [index at n] (read-priorities bytes at end n index out)))
+              ((Ok after) :when (= after end) out)
+              (_ ((map/create i32/T text/T)))))
+          (_ out)))
+      (_ out))))
 
 (fn/private expression-hints [(bytes byte-array/T)] (map/T text/T bool/T)
   (let/* [
@@ -6689,7 +6727,7 @@
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
 
-(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints (map/T text/T bool/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
+(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints (map/T text/T bool/T)) (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
   (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
 
@@ -7402,7 +7440,9 @@
             (expression (try/result (recover-expression bytes (array/get bodies position) result-type layout (variant option/T Some bindings))))]
             (do (text/append out "(fn/private ") (text/append out (source-function bindings index))
               (text/append out " [") (write-parameters out layout 0)
-              (text/append out "] ") (write-result-type out result-type) (text/append out "\n  ")
+              (text/append out "] ") (write-result-type out result-type)
+              (text/append out (option/value-or (map/get (get bindings priorities) index) ""))
+              (text/append out "\n  ")
               (text/append out expression) (text/append out ")\n")
               (recover-definitions bytes bodies bindings))))))))
 
@@ -7712,7 +7752,9 @@
           (data-section (try/result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try/result (declared-data-count bytes directory (get data-section count))))
           (bindings (new DeclarationBindings (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types)) (decode-branch-hints bytes (branch-hint-payload bytes directory)
-            (vector/length (get interface imports)) bodies) (variant option/T None) (set/create) (list/empty)
+            (vector/length (get interface imports)) bodies)
+            (decode-priorities bytes directory (vector/length (get interface imports)) (array/length bodies))
+            (variant option/T None) (set/create) (list/empty)
             (new TableDirectory directory false (vector/create) (set/create) table-section (get table-section start) (vector/create) (map/create)) data-count ((map/create text/T AddressType)) local-memories interface ((map/create text/T CallSignature)) (set/create) local-tags (map/create) out
             false (set/create) (list/empty)))
           (_ (write-module-name out bytes directory))

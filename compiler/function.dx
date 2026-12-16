@@ -24,7 +24,7 @@
 ; The helpers flag enables local invocation analysis even in a body without contracts.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
-  (mut contracts bool/T) (mut helpers bool/T)])
+  (mut contracts bool/T) (mut helpers bool/T) (priority (array/T i32/T))])
 
 ; Recognizes a test wrapper whose generated name and function head share the source keyword.
 (fn is-test [(item symbol/Definition)] bool/T
@@ -553,15 +553,43 @@
       (variant _ Ok slots)
       (raise (signature/problem (get output source) (get output token) "import/values requires a pair of host values")))))
 
-(fn/private declaration [(ctx signature/Context) (item symbol/Definition)] (result/T reader/Value signature/Error)
+(fn/private priority-number [(ctx signature/Context) (form reader/Form)] (result/T i32/T signature/Error)
+  (match (get form value)
+    ((Number raw n)
+      (let bits (i32/truncate-saturating-f64-unsigned n)
+        (if (text/= raw (text/of-i64 (i64/from-i32-unsigned bits))) (variant _ Ok bits)
+          (raise (signature/error ctx form "expected an unsigned decimal 32-bit priority")))))
+    (_ (raise (signature/error ctx form "expected an unsigned decimal 32-bit priority")))))
+
+(fn/private priorities [(ctx signature/Context) (form reader/Form)] (result/T (array/T i32/T) signature/Error)
+  (match (get form value)
+    ((Group 91 (:array _ first))
+      (variant _ Ok (array/literal _ (try/result (priority-number ctx first)))))
+    ((Group 91 (:array _ first second))
+      (variant _ Ok (array/literal _ (try/result (priority-number ctx first)) (try/result (priority-number ctx second)))))
+    (_ (raise (signature/error ctx form "expected :priority [compilation] or :priority [compilation optimization]")))))
+
+(fn/private declaration [(ctx signature/Context) (item symbol/Definition)]
+  (result/T (pair/T reader/Value (array/T i32/T)) signature/Error)
   (let value (get (get item form) value)
     (match value
       ((Group 40 (:array (:as {value (Symbol (:or "fn" "fn/private"))} head) name params result
-        {value (Keyword "effects")} effects body))
-        (match (get effects value)
-          ((Group 91 _) (variant _ Ok (variant _ Group 40 (array/literal _ head name params result body))))
-          (_ (raise (signature/error ctx effects "expected a host effect list in brackets")))))
-      (_ (variant _ Ok value)))))
+        {value (Keyword "priority")} hint body))
+        (variant _ Ok (pair/make (variant _ Group 40 (array/literal _ head name params result body))
+          (try/result (priorities ctx hint)))))
+      ((Group 40 (:as (:array (:as {value (Symbol (:or "fn" "fn/private"))} head) name params result
+        {value (Keyword "effects")} effects :rest) items))
+        (let/* [
+          (_ (match (get effects value)
+            ((Group 91 _) ())
+            (_ (raise (signature/error ctx effects "expected a host effect list in brackets")))))
+          ([body priority] (match items
+            ((:array _ _ _ _ _ _ body) (pair/make body (array/literal i32/T)))
+            ((:array _ _ _ _ _ _ {value (Keyword "priority")} hint body)
+              (pair/make body (try/result (priorities ctx hint))))
+            (_ (raise (signature/error ctx effects "expected a function body after the effect list")))))]
+          (variant _ Ok (pair/make (variant _ Group 40 (array/literal _ head name params result body)) priority))))
+      (_ (variant _ Ok (pair/make value (array/literal _)))))))
 
 ; Keep private inference slots in the contract so substitution preserves the written bound.
 (fn/private result-alias [(ctx signature/Context) (written reader/Form) (infer bool/T)]
@@ -582,8 +610,10 @@
 (fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)
   (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
   (result/T T signature/Error)
-  (let ctx (signature/context index item owner (variant _ Some trait/resolve-item))
-    (match (try/result (declaration ctx item))
+  (let/* [
+    (ctx (signature/context index item owner (variant _ Some trait/resolve-item)))
+    ([value priority] (try/result (declaration ctx item)))]
+    (match value
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))
         (let/* [
@@ -601,7 +631,7 @@
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx false false))))
+            inputs output (variant _ None) ctx false false priority))))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
         (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
@@ -611,7 +641,7 @@
           (vars (try/result (signature/variables ctx header (variant _ Some bounds))))
           (seen ((set/create text/T)))
           (explicit (match (get (get item form) value)
-            ((Group 40 (:array _ _ _ _ {value (Keyword "effects")} _ _)) true)
+            ((Group 40 (:array _ _ _ _ {value (Keyword "effects")} _ :rest)) true)
             (_ false)))
           (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter index ctx seen (array/get params (+ i 1)) explicit)))))
@@ -626,7 +656,7 @@
               (new signature/Constructor (try/result (contract-type index ctx result :parameters (variant _ Some inputs))) (array/literal reader/Form)))
             (_ (try/result (result-alias ctx result (and (get item private)
               (match resolve ((Some _) true) (_ false))))))))
-          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false))]
+          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false priority))]
           (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (variant _ Ok (with sig {result (try/result (apply infer sig plan))})))

@@ -99,6 +99,19 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "compilation priorities check unsigned words and retain effect bounds"
+  (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
+    (and
+      (accept "(fn f [] i32/T :priority [0] 42)")
+      (accept "(fn/private f [] i32/T :effects [] :priority [4294967295 127] 42)")
+      (! (accept "(fn f [] i32/T :priority [] 42)"))
+      (! (accept "(fn f [] i32/T :priority [1 2 3] 42)"))
+      (! (accept "(fn f [] i32/T :priority [-1] 42)"))
+      (! (accept "(fn f [] i32/T :priority [1 4294967296] 42)"))
+      (! (accept "(fn f [] i32/T :priority [0.5] 42)"))
+      (! (accept "(fn f [] i32/T :priority [1] :priority [2] 42)"))
+      (! (accept "(import/global g \"env\" \"g\" i32/T) (fn f [] i32/T :effects [] :priority [0] (global/get g))")))))
+
 (test "table allocations observe the global environment at each initialization phase"
   (let/* [
     (accept (lambda [(input text/T)] (result/is-ok (check (text/format "(struct Box [(n i32/T)]) " input) ""))))]

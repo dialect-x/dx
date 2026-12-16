@@ -2272,7 +2272,7 @@
     (table-entry scope (array/get items (+ i 1)) type))))
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
-  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false)
+  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _))
     (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) true)))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
@@ -2572,7 +2572,7 @@
     (owner (get item owner))
     (ctx (signature/context index item owner))
     (type (get target type))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false))
+    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _)))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (form (match (get target origin)
       ((Local init) init)

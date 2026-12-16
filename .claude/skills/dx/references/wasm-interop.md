@@ -12,6 +12,29 @@ Host getters for removed imports do not run.
 Use an explicit `start` function for required startup effects.
 Library builds retain all declared imports.
 
+## Function priorities
+
+A function can suggest compilation order and expected execution frequency to engines that implement [WebAssembly compilation hints](https://github.com/WebAssembly/compilation-hints/blob/main/proposals/compilation-hints/Overview.md#compilation-priority).
+Write `:priority [compilation]` or `:priority [compilation optimization]` after the result type and any `:effects` clause.
+Use unsigned decimal integers from 0 through 4294967295 without leading zeros.
+
+```dx
+(fn/private adjust [(value i32/T)] i32/T :effects [] :priority [1 10]
+  (+ value 1))
+
+(fn run [] i32/T :priority [0]
+  (adjust 41))
+```
+
+Lower compilation values request earlier compilation.
+Lower optimization values suggest hotter code.
+Omit the second value when you have no estimate.
+The program returns 42 even on an engine that ignores the hint.
+
+Each emitted specialization receives the function’s priority.
+A priority never makes a function reachable.
+The self-hosted compiler omits the custom section when no annotated functions remain.
+
 ## Versioned component interfaces
 
 Follow the [motion example](../../../../wit/README.md#motion) for a pure scalar export.

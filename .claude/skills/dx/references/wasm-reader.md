@@ -1079,6 +1079,13 @@ A block body starts with its declared operands in their original order.
 Values below those operands remain on the enclosing stack.
 A loop that reaches its end falls through after one pass.
 
+Declaration recovery restores [function priorities](wasm-interop.md#function-priorities) from `metadata.code.compilation_priority` before the code section.
+The section uses absolute function indices and offset zero.
+Only function imports contribute to the index base.
+Recovery reads at most two unsigned words inside each length-delimited payload and skips future fields.
+It ignores nonzero offsets and discards the priority map on malformed lengths, duplicate function priorities or invalid indices.
+Selecting a subset of exports can change the indices, so recompile the declarations to generate fresh metadata.
+
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`.
 The opcode offset is absolute within the original module.
 Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints.

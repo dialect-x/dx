@@ -2506,7 +2506,7 @@
         (variant _ Ok (vector/push (get state out) 26))))
     ((Some results) (emit-results state expr results :tail tail))))
 
-(fn/private lower [(plan Plan)
+(fn/private lower [(plan Plan) (ordinal i32/T)
   (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
   (result/T binary/Function signature/Error)
   (let/* [
@@ -2515,6 +2515,7 @@
     (token (get target token))
     (item (try/result (checked plan target 0)))
     (sig (get item signature))
+    (_ (binary/priority (get plan heap) ordinal (get sig priority)))
     (_ (if (= (array/length (get sig variables)) (array/length (get instance types))) ()
       (raise (signature/problem source token "unsupported generic function"))))
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
@@ -2787,9 +2788,9 @@
         ((Values origin receiver output) (try/result (enum-values plan origin receiver output)))
         ((Generate origin receiver input output kind) (try/result (derive-method plan origin receiver input output kind)))
         ((Callback code _) code)
-        ((Unpack target result) (try/result (lower plan target true (variant _ Some result))))
-        ((Entry target) (try/result (lower plan target true)))
-        ((User target) (try/result (lower plan target false)))
+        ((Unpack target result) (try/result (lower plan (vector/length out) target true (variant _ Some result))))
+        ((Entry target) (try/result (lower plan (vector/length out) target true)))
+        ((User target) (try/result (lower plan (vector/length out) target false)))
         ((Equal) (text-op/equal (get plan heap)))
         ((Validate) (text-op/validate (get plan heap)))
         ((DecimalLength wide) (text-op/decimal-length wide))

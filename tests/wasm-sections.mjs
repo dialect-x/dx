@@ -3620,6 +3620,44 @@ export function checkFunctionInterface(compile, work, standalone) {
   const {run: hintedRun} = new WebAssembly.Instance(new WebAssembly.Module(reassembled)).exports
   assert.deepEqual([hintedRun(0), hintedRun(1)], [22, 33])
 
+  if (standalone) {
+    const label = 'metadata.code.compilation_priority'
+    const priority = payload => section(0, [...name(label), ...payload])
+    const decode = bytes => WebAssembly.Module.customSections(new WebAssembly.Module(bytes), label)
+      .map(buffer => [...new Uint8Array(buffer)])
+    const records = [2, 1, 1, 0, 1, 0, 2, 1, 0, 4, 130, 1, 127, 99]
+    const both = hintModule([...priority(records), ...section(0, [...name('metadata.code.branch_hint'), ...hints])])
+    const chosen = recover(both, 'run')
+    assert.match(chosen, /:priority \[130 127\]/)
+    assert.doesNotMatch(chosen, /:priority \[0\]/)
+    assert.match(chosen, /if\/likely/)
+    const rebuilt = compile(chosen)
+    assert.deepEqual(decode(rebuilt), [[1, 0, 1, 0, 3, 130, 1, 127]])
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports
+    assert.deepEqual([run(0), run(1)], [22, 33])
+    assert.match(recover(both, 'plain'), /:priority \[0\]/)
+    for (const payload of [
+      records.slice(0, -1), [...records, 0], [1, 0, 1, 0, 1, 1], [1, 3, 1, 0, 1, 1],
+      [1, 2, 1, 0, 0], [1, 2, 1, 0, 1, 128], [1, 2, 1, 0, 2, 1, 128],
+      [1, 2, 1, 1, 1, 7], [1, 2, 2, 0, 1, 1, 0, 1, 2],
+    ]) {
+      assert.equal(recover(hintModule(priority(payload)), 'run'), recover(hintModule(), 'run'))
+    }
+    const plain = '(fn f [] i32/T 42)'
+    assert.deepEqual(compile('(fn/private unused [] i32/T :priority [1] 0) ' + plain), compile(plain))
+    assert.deepEqual(decode(compile(plain)), [])
+    const imported = compile(`
+      (import/fn step "m" "step" [i32/T] i32/T)
+      (fn/private inc [(n i32/T)] i32/T :priority [130 127] (step n))
+      (fn run [] i32/T :priority [4294967295] (inc 41))`)
+    const expected = [[2, 1, 1, 0, 5, 255, 255, 255, 255, 15, 2, 1, 0, 3, 130, 1, 127]]
+    for (const bytes of [imported, compile(fixture.recoverAll(imported))]) {
+      assert.deepEqual(decode(bytes), expected)
+      const env = {m: {step: n => n + 1}}
+      assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes), env).exports.run(), 42)
+    }
+  }
+
   const branchModule = assemble(String.raw`(module
     (func (export "count") (param $n i32) (result i32)
       (local $remaining i32) (local $visits i32)

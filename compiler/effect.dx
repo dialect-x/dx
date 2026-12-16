@@ -1527,7 +1527,7 @@
 (fn/private annotation [(item symbol/Definition)] (option/T Annotation)
   (match (get (get item form) value)
     ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _
-      (:as {value (Keyword "effects")} site) {value (Group 91 entries)} _))
+      (:as {value (Keyword "effects")} site) {value (Group 91 entries)} :rest))
       ; Drop the synthetic list head before interpreting the written effects.
       (variant _ Some (new Annotation site (array/init (- (array/length entries) 1)
         (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T))))

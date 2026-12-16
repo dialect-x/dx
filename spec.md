@@ -1875,12 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve optional function compilation priorities through Wasm recovery and emission.
-Start with the `metadata.code.compilation_priority` custom section and an explicit dX annotation on a local function.
-Check the absolute function index after import pruning and confirm that a hint never makes an unused function reachable.
-Leave unannotated binaries unchanged and keep malformed optional metadata from changing program behavior.
+Preserve instruction frequency hints for direct calls through Wasm recovery and emission.
+Measure offsets from the body’s local declaration vector after import indices and local spills are finalized.
+Check calls inside conditionals, tail calls and a target index that needs multiple bytes.
+Keep frequency hints independent of branch hints and function priorities.
 
 ### Recent progress
+
+The self-hosted compiler supports [function priorities](.claude/skills/dx/references/wasm-interop.md#function-priorities) on `fn` and `fn/private`.
+Recovery preserves both priority words and recomputes function indices after selection.
+Unreachable functions contribute no priority metadata.
 
 [Reference conversions](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) around new records and arrays now survive recovery of globals, table defaults and segment entries.
 The reader distinguishes conversions inside a field from those wrapping the completed object.
