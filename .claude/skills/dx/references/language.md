@@ -968,7 +968,7 @@ A fallback can instead live in `Err` when `Ok` carries data.
     ((Ok value) value)
     ((Err recover) (recover))))
 
-(test "a result invokes its fallback only on failure"
+(fn example [] bool/T
   (and
     (= (value-or-recover (variant _ Ok 7)) 7)
     (= (value-or-recover (variant _ Err (lambda [] 42))) 42)))

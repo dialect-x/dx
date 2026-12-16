@@ -1,0 +1,12 @@
+(import std/result)
+
+(fn/private value-or-recover [(task (result/T i32/T (-> i32/T :effects [(row E)])))] i32/T
+  :effects [(row E)]
+  (match task
+    ((Ok value) value)
+    ((Err recover) (recover))))
+
+(test "a result invokes its fallback only on failure"
+  (and
+    (= (value-or-recover (variant _ Ok 7)) 7)
+    (= (value-or-recover (variant _ Err (lambda [] 42))) 42)))
