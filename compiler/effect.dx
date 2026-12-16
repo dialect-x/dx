@@ -1557,23 +1557,41 @@
 (fn/private callback-type [(type signature/Type)] signature/Type
   (signature/underlying (option/value-or (default/payload type) type)))
 
-; Inspect one aggregate layer in the function’s namespace.
-; Check phantom arguments as well as every specialized field or payload.
+; A repeated specialization is safe only after all its children have passed.
+(struct/private DataCheck [(type signature/Type) (mut complete bool/T)])
+
+(fn/private check-data [(sig function/T) (type signature/Type) (seen (vector/T DataCheck))] bool/T
+  (let base (signature/underlying type)
+    (match base
+      ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array element)}
+        (check-data sig element seen))
+      (_ :when (signature/row-value base) true)
+      (_ :when (or (record-type base) (variant/is-enum base))
+        (match (vector/find seen (lambda [entry] (signature/same (get entry type) base)))
+          ((Some entry) (get entry complete))
+          ; Bound expanding specializations even if no exact type repeats.
+          (_ :when (>= (vector/length seen) 128) false)
+          (_
+            (let/* [
+              (entry (new DataCheck base false))
+              (_ (vector/push seen entry))
+              (ctx (get sig body-context))
+              (safe (lambda [(child signature/Type)] (check-data sig child seen)))]
+              (and (array/all (get base args) safe)
+                (if (record-type base)
+                  (match (record/fields ctx (get (get sig definition) owner) base (get base source) (get base token))
+                    ((Ok fields) (array/all fields (lambda [field]
+                      (and (! (get field mutable)) (safe (get field type))))))
+                    (_ false))
+                  (match (variant/cases ctx base (get base source) (get base token))
+                    ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) safe))))
+                    (_ false)))
+                (do (set entry complete true) true))))))
+      (_ false))))
+
+; Keep visibility and specialization evidence local to one proof.
 (fn/private row-data [(sig function/T) (type signature/Type)] bool/T
-  (if (signature/row-value type) true
-    (let/* [
-      (base (signature/underlying type))
-      (ctx (get sig body-context))]
-      (and (array/all (get base args) signature/row-value)
-        (if (record-type base)
-          (match (record/fields ctx (get (get sig definition) owner) base (get base source) (get base token))
-            ((Ok fields) (array/all fields (lambda [field]
-              (and (! (get field mutable)) (signature/row-value (get field type))))))
-            (_ false))
-          (and (variant/is-enum base)
-            (match (variant/cases ctx base (get base source) (get base token))
-              ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/row-value))))
-              (_ false))))))))
+  (or (signature/row-value type) (check-data sig type (vector/create))))
 
 ; Only project the success row when the error cannot carry another callback.
 (fn/private output-type [(sig function/T) (types (array/T signature/Type))] signature/Type

@@ -1627,8 +1627,8 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
-For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or one layer of an enum or immutable record.
-All type arguments, case payloads and fields must be visible and use supported built-in types, including cases that the factory never constructs.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
+Check every type argument, case payload and field in the factory’s namespace, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the error.
 Keep the declaration conservative when its error is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
@@ -1875,12 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support nested immutable records and enums in optional callback inputs and result errors.
-Start with an event record containing an optional integer and an enum containing a record.
-Bound traversal on recursive types and reuse completed checks for shared subtypes.
-Keep inaccessible, mutable, callback-bearing and unresolved fields outside the proof.
+Infer a shared host row when an optional callback transforms a record or enum and the helper returns the transformed value.
+Check the omitted path, local transformations and transformations that call a host import.
+Keep callback-bearing results out of the data proof and preserve the tracking of callbacks returned inside `option/T` and `result/T`.
 
 ### Recent progress
+
+Optional callback inputs and result errors can contain nested records, enums and arrays.
+The [type query tests](compiler/position.test.dx) cover mutual recursion, repeated specializations and the traversal limit.
+The [effect models](verify/README.md#host-access-through-callbacks) execute nested events and conversions to records containing enum errors.
 
 An optional callback can now accept an immutable record of supported built-in values.
 The same check permits such an error record when inferring the callback row of a successful result.
@@ -2851,9 +2854,12 @@ This proof accepts the built-in values listed below as helper results, value par
 These values cannot carry a callback across a call.
 A required closure or native function reference can supply a row, as can a standard option containing one unbounded callback.
 The option parameter may be required, optional or defaulted to the absent case.
-Optional callback inputs and ordinary required value parameters can also include one layer of an enum or immutable record.
+Optional callback inputs and ordinary required value parameters can also include nested immutable records, enums and typed arrays.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
-Fall back to concrete traversal if a field is mutable or any type is inaccessible, unresolved or outside the supported built-in values.
+Within one proof, reuse a completed check only for the same declaration and resolved arguments.
+A visit to an unfinished specialization indicates recursion.
+Fall back to concrete traversal on recursion, a mutable field, an inaccessible or unresolved type or an unsupported leaf.
+Limit each proof to 128 distinct record or enum specializations and fall back if it needs more.
 For a generic helper, check the inputs and results after substitution at each call.
 Only a callback declared inside the option supplies a row, even when a bare payload variable resolves to a callback.
 An omitted callback contributes no invocation but host imports in the fallback still count.

@@ -885,15 +885,21 @@ ${definitions}
 
 // Compare one shared row with two callback dependencies, including a deferred invocation.
 function* eventRows() {
-  for (const record of [false, true]) for (const kind of ['->', 'FnRef']) {
-    const event = '(Event i32/T)'
-    const declaration = record ? '(struct (Event A) [(value A)])' : '(enum (Event A) (Item A))'
-    const get = record ? '(get e value)' : '(match e ((Item n) n))'
+  const event = '(Event i32/T)'
+  const shapes = [
+    ['(struct (Event A) [(value A)])', '(get e value)', n => `(new ${event} ${n})`],
+    ['(enum (Event A) (Item A))', '(match e ((Item n) n))', n => `(variant ${event} Item ${n})`],
+    ['(struct (Event A) [(value (o/T A))])', '(match (get e value) ((Some n) n) ((None) 0))',
+      n => `(new ${event} (variant _ Some ${n}))`],
+    ['(struct (Box A) [(value A)]) (enum (Event A) (Item (Box A)))', '(match e ((Item box) (get box value)))',
+      n => `(variant ${event} Item (new (Box i32/T) ${n}))`],
+  ]
+  for (const [declaration, get, create] of shapes) for (const kind of ['->', 'FnRef']) {
     const mark = ' :effects [(row 1)]'
     const signature = `(-> ${event} (o/T (${kind} ${event} i32/T${mark})) i32/T${mark})`
     for (const target of ['', 'host', 'local']) for (const setup of [false, true]) for (const allow of [false, true]) {
       const n = setup ? '(+ n (read))' : 'n'
-      const value = record ? `(new ${event} ${n})` : `(variant ${event} Item ${n})`
+      const value = create(n)
       const hook = !target ? '' : kind === '->' ? ` :f ${target}` : ` :f (ref/func ${target})`
       const replay = `(import std/option :as o)
 (import/fn read "env" "read" [] i32/T)
@@ -2809,14 +2815,20 @@ function* genericResults() {
 
 // Both error types are specialized enums. Mapping an error must preserve the successful callback.
 function* enumResults() {
-  for (const kind of ['->', 'FnRef']) for (const mapped of ['', 'enum', 'record']) {
-    const record = mapped === 'record'
+  const code = '(+ (tick) (match e ((Missing) 0) ((Status n) n)))'
+  const forms = [
+    [false, '(enum Failure (Failed i32/T))', '(match e ((Missing) 0) ((Status n) n))', `(variant _ Failed ${code})`],
+    [true, '(enum Failure (Failed i32/T))', '(match e ((Failed n) n))', `(variant _ Failed ${code})`],
+    [true, '(struct Failure [(code i32/T)])', '(get e code)', `(new Failure ${code})`],
+    [true, '(struct Failure [(cause (Error i32/T))])', '(match (get e cause) ((Missing) 0) ((Status n) n))',
+      `(new Failure (variant _ Status ${code}))`],
+  ]
+  for (const kind of ['->', 'FnRef']) for (const [mapped, declaration, failure, convert] of forms) {
     const type = `(${kind} i32/T)`
     const marked = `(${kind} i32/T :effects [(row 1)])`
     const arg = name => kind === '->' ? name : `(ref/func ${name})`
     const ok = kind === '->' ? '(lambda [] (f))' : 'f'
     const error = mapped ? 'Failure' : '(Error i32/T)'
-    const failure = record ? '(get e code)' : mapped ? '(match e ((Failed n) n))' : '(match e ((Missing) 0) ((Status n) n))'
     for (const missing of [false, true]) for (const setup of [false, true]) for (const early of [false, true]) {
       const err = missing ? '(variant _ Missing)' : `(variant _ Status ${setup ? '(tick)' : '5'})`
       const no = `(variant _ Err ${err})`
@@ -2829,21 +2841,21 @@ function* enumResults() {
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (enum (Error A) (Missing) (Status A))
-${record ? '(struct Failure [(code i32/T)])' : '(enum Failure (Failed i32/T))'}
+${declaration}
 (fn local [] i32/T 3)
 (fn make [(flag bool/T) (f ${type})] (result/T ${type} (Error i32/T))
   (if flag (variant _ Ok ${ok}) ${early ? `(return ${no})` : no}))
 (fn relay [(flag bool/T) (f ${type})] (result/T ${type} ${error})
   (let h (try/result (make flag f)${mapped ? ' :map-error convert' : ''}) (variant _ Ok h)))
 (fn convert [(e (Error i32/T))] Failure
-  (${record ? 'new Failure' : 'variant _ Failed'} (+ (tick) (match e ((Missing) 0) ((Status n) n)))))
+  ${convert})
 (fn root [(flag bool/T)] i32/T :effects [tick]
   (let/* [
     (_ (relay flag ${arg('read')}))
     (value (relay flag ${arg(target)}))]
     ${use}))`
         const calls = Number(invoke && target === 'read')
-        const ticks = 2 * (Number(!!mapped) + Number(!missing && setup))
+        const ticks = 2 * (Number(mapped) + Number(!missing && setup))
         const result = (missing ? 0 : setup ? 11 : 5) + (mapped ? 11 : 0)
         const runs = [{input: 0, calls: 0, ticks, result: invoke ? result : 0},
           {input: 1, calls, result: invoke ? 3 + 4 * calls : 0}]
@@ -3145,7 +3157,7 @@ const models = [
   [mappedResults, 48, '(new Exit operand mapper)', '(new Exit operand (variant _ None))'],
   [failureResults, 24, '(set view errors (list/prepend (new Exit operand mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
-  [enumResults, 192, '(variant _ Direct (success-targets value))',
+  [enumResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
   [propagatedResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
@@ -3243,7 +3255,7 @@ const models = [
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
-  [eventRows, 48, '(join out extra)', '()'],
+  [eventRows, 96, '(join out extra)', '()'],
   [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',

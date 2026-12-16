@@ -449,6 +449,8 @@
     (plain "(-> Event (o/T (-> Event unit/T)) unit/T)")]
     (and
       (enum-row "(Closed)" row)
+      (enum-row "(Maybe (o/T i32/T)) (Again (o/T i32/T))" row)
+      (enum-row "(Maybe (o/T i32/T)) (Later (o/T (-> unit/T)))" plain)
       (enum-row "(Count i32/T bool/T) (Delay i64/T)" row)
       (enum-row "(Count i32/T) (Work (-> unit/T))" plain)
       (enum-row "(More Event)" plain)
@@ -493,8 +495,41 @@
       (accepts "i32/T" "(value A) (mut count i32/T)" false)
       (accepts "i32/T" "(value A) (work (-> A unit/T))" false)
       (accepts "i32/T" "(value A) (extra any/T)" false)
-      (accepts "i32/T" "(next (o/T A))" false)
+      (accepts "i32/T" "(next (o/T A))" true)
+      (accepts "i32/T" "(next (array/T (o/T A)))" true)
+      (accepts "i32/T" "(next (o/T (Event A)))" false)
+      (accepts "i32/T" "(next (o/T (array/T (-> A A))))" false)
+      (accepts "(o/T (o/T i32/T))" "(value A)" true)
+      (accepts "(o/T (-> unit/T))" "(value i32/T)" false)
       (accepts "(-> unit/T)" "(value i32/T)" false))))
+
+(fn/private nested-row [(decl text/T) (eligible bool/T)] bool/T
+  (let/* [
+    (code (text/format
+      "(import std/option :as o)\n"
+      decl "\n"
+      "(fn report [(x Event) (f (o/T (-> Event unit/T)) :optional)] unit/T\n"
+      "  (match f ((Some g) (g x)) ((None) ())))"))
+    (query (option-query code))
+    (row (if eligible " :effects [(row 1)]" ""))]
+    (text/= (query 3 5) (text/format "(-> Event (o/T (-> Event unit/T" row ")) unit/T" row ")"))))
+
+(test "optional host rows check every nested specialization and reject mutual recursion"
+  (let wrap (lambda [(field text/T)]
+    (text/format "(struct (Box A) [(value A)]) (enum Event (First (Box i32/T)) (Second (Box " field ")))"))
+    (and
+      (nested-row (wrap "(o/T i32/T)") true)
+      (nested-row (wrap "(o/T (-> i32/T))") false)
+      (nested-row "(struct Cell [(mut value i32/T)]) (enum Event (Item Cell))" false)
+      (nested-row "(struct Cell [(value Event)]) (enum Event (End) (Item Cell))" false))))
+
+(test "optional host rows charge a shared specialization once and stop at the traversal limit"
+  (let chain (lambda [(count i32/T)]
+    (text/format "(struct Event [(root N0)]) "
+      (text/join (array/init count (lambda [i]
+        (let child (if (= (+ i 1) count) "i32/T" (text/format "N" (+ i 1)))
+          (text/format "(struct N" i " [(left " child ") (right " child ")])")))) " ")))
+    (and (nested-row (chain 127) true) (nested-row (chain 128) false))))
 
 (fn/private restricted-enum [(argument text/T) (extra text/T)] bool/T
   (let/* [

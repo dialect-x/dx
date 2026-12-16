@@ -2787,9 +2787,12 @@ async function checkAnnotations() {
       writeFileSync(file, `(import dep :as api)
 (import std/option :as o)
 (fn run [(x (api/Event i32/T))] i32/T (api/report x))`)
-      for (const field of ['count i32/T', 'mut count i32/T', 'work (-> A A)', 'count i32/T']) {
+      for (const [field, eligible] of [
+        ['count i32/T', true], ['mut count i32/T', false], ['work (-> A A)', false],
+        ['count (option/T A)', true], ['count (option/T (-> A A))', false], ['count i32/T', true],
+      ]) {
         writeFileSync(dep, library.replace('count i32/T', field))
-        const row = field === 'count i32/T' ? ' :effects [(row 1)]' : ''
+        const row = eligible ? ' :effects [(row 1)]' : ''
         const type = `(-> (api/Event i32/T) (o/T (-> (api/Event i32/T) i32/T${row})) i32/T${row})`
         assert.deepEqual(await request('type 3 40'), {ok: true, type})
       }
@@ -2800,12 +2803,17 @@ async function checkAnnotations() {
       writeFileSync(file, `(import dep)
 (import std/option)
 (fn invoke [(x dep/Event) (f (option/T (-> dep/Event i32/T)) :optional)] i32/T
+  (match f ((Some g) (g x)) ((None) 0)))
+(struct Envelope [(data (immutable-array/T (option/T dep/Event)))])
+(fn nested [(x Envelope) (f (option/T (-> Envelope i32/T)) :optional)] i32/T
   (match f ((Some g) (g x)) ((None) 0)))`)
       for (const tag of ['struct', 'struct/opaque', 'struct']) {
         writeFileSync(dep, `(${tag} Event [(x i32/T)])`)
         const row = tag === 'struct' ? ' :effects [(row 1)]' : ''
-        const type = `(-> dep/Event (option/T (-> dep/Event i32/T${row})) i32/T${row})`
-        assert.deepEqual(await request('type 3 5'), {ok: true, type})
+        for (const [line, input] of [[3, 'dep/Event'], [6, 'Envelope']]) {
+          const type = `(-> ${input} (option/T (-> ${input} i32/T${row})) i32/T${row})`
+          assert.deepEqual(await request(`type ${line} 5`), {ok: true, type})
+        }
       }
     }
 
