@@ -138,10 +138,10 @@ Pass both a named helper and an inline lambda with reordered arguments.
 Exercise present, absent and conditional callbacks with independent host calls during setup.
 Losing the target of a present callback must permit an executable forbidden read.
 
-Run `node verify/effect.mjs --model resultHelperRows --mutate` for 384 programs and 768 executions.
-Compare the same closure and native signatures for successful, failed and conditional tasks.
-Check that a known error skips invocation while setup calls remain visible in every case.
-Discarding the successful target during row substitution must expose a forbidden host call.
+Run `node verify/effect.mjs --model resultHelperRows --mutate` for 768 programs and 1,536 executions.
+Compare closure and native signatures with callbacks in either result payload for successful, failed and conditional tasks.
+Check that the data case skips invocation while setup calls remain visible in every case.
+Discarding the callback target during row substitution must expose a forbidden host call.
 
 Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
 Pass an imported generic record or an enum containing that record through a helper with a written callback row.
@@ -648,11 +648,11 @@ Two callback positions share a row name and receive arguments in reverse label o
 Each pair must agree on the displayed type, caller permissions, Wasm bytes, result and host calls.
 The mutation checks that an abstract callback permission cannot authorize an unrelated concrete host call.
 
-Run `node verify/effect.mjs --model namedResultRows --mutate` for 96 pairs of shared and individual permissions.
+Run `node verify/effect.mjs --model namedResultRows --mutate` for 192 pairs of shared and individual permissions.
 A required result and a direct callback contribute to an immediate call or a returned closure.
-Vary the result case, the two actual callbacks and the caller’s permitted imports.
+Vary which payload carries the callback, the supplied case, the two actual callbacks and the caller’s permitted imports.
 Check the inferred positions, emitted bytes, return value and host calls.
-Dropping the success callback from a returned bound must allow a forbidden import to execute.
+Dropping the result parameter’s callback from a returned bound must allow a forbidden import to execute.
 
 The callback allowance model checks 144 programs.
 A helper declares two callback effects and invokes neither, either or both parameters.

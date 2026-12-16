@@ -2483,6 +2483,16 @@ async function checkAnnotations() {
       ok: true, type: '(-> (result/T (-> i32/T :effects [(row 0)]) i32/T) (-> i32/T :effects [(row 0)]) :effects [])',
     })
 
+    // Moving a callback between result cases changes the marked payload in the same session.
+    for (const error of [true, false, true]) {
+      const type = error ? '(result/T i32/T (-> i32/T))' : '(result/T (-> i32/T) i32/T)'
+      const body = error ? '((Ok n) n) ((Err f) (f))' : '((Ok f) (f)) ((Err n) n)'
+      writeFileSync(file, `(import std/result)
+(fn use [(task ${type})] i32/T (match task ${body}))`)
+      const marked = type.replace('(-> i32/T)', '(-> i32/T :effects [(row 0)])')
+      assert.deepEqual(await request('type 2 5'), {ok: true, type: `(-> ${marked} i32/T :effects [(row 0)])`})
+    }
+
     // Changing a result payload must invalidate the delegated permission even when the callback is unchanged.
     writeFileSync(file, `(import dep)
 (fn root [] i32/T :effects [] (dep/use (variant _ Ok (lambda [] 42))))`)

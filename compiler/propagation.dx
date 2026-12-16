@@ -20,6 +20,16 @@
       (variant _ Some (new Parts base ok err)))
     (_ (variant _ None))))
 
+; Identifies a declared callback in the error payload of a standard result.
+; Row validation separately requires the opposite payload to be callback-free.
+(fn error-callback [(type signature/Type)] bool/T
+  (match (parts type)
+    ((Some {failure failure})
+      (match (signature/underlying failure)
+        ({head (Builtin) name (:or "->" "FnRef")} true)
+        (_ false)))
+    (_ false)))
+
 ; Checks whether a type denotes the standard result through any aliases.
 (fn is-result [(type signature/Type)] bool/T
   (match (parts type)

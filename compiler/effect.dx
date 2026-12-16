@@ -289,7 +289,8 @@
             ((None) (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))))
         ((Direct _) :when (or
           (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
-          (and (propagation/is-result (get part type)) (text/= (get expected name) "Ok")))
+          (and (propagation/is-result (get part type))
+            (text/= (get expected name) (result-input-case (get part type)))))
           (project scope (array/get parts 0) source))
         ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
@@ -524,8 +525,8 @@
     (variant _ Direct (array/fold (get bound calls) fixed (lambda [items dep]
       (match (list/find args (lambda [arg] (= (get arg slot) (get dep slot))))
         ((Some {value (Direct actual)}) (union items (list/map actual dependency)))
-        ((Some {value (:as (Aggregate shape) result)}) :when (propagation/is-result (get shape type))
-          (union items (list/map (success-targets (variant _ Some result)) dependency)))
+        ((Some {value (Aggregate shape)}) :when (propagation/is-result (get shape type))
+          (union items (list/map (result-input-targets shape) dependency)))
         (_ (union items (single (variant _ Unknown))))))))))
 
 ; Only a written or synthesized None proves that a callback is absent.
@@ -1350,8 +1351,8 @@
       ((RowInput slot)
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
-          ((Some {value (:as (Aggregate shape) result)}) :when (propagation/is-result (get shape type))
-            (invoke search work (success-targets (variant _ Some result)) (list/empty)))
+          ((Some {value (Aggregate shape)}) :when (propagation/is-result (get shape type))
+            (invoke search work (result-input-targets shape) (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual))
       ((:or (Closure) (Produced _) (Matched _) (ProducedShape _)) ())
@@ -1604,7 +1605,7 @@
           (if (function/row-data (get sig body-context) error) (signature/underlying success) (signature/underlying type))))
       (_ (callback-type type)))))
 
-; Abstract result arguments carry the delegated targets of Ok directly.
+; Abstract result arguments carry the delegated targets of the callback case directly.
 (fn/private row-parameter [(sig function/T) (type signature/Type)] bool/T
   (match (signature/underlying (function/row-input (get sig body-context) type))
     ({head (Builtin) name (:or "->" "FnRef")} true)
@@ -2380,13 +2381,22 @@
       (_ (variant _ None))))]
     (variant _ Ok (new Rows call result))))
 
-; An Err-only summary has no invocation.
-; An unknown result or an Ok with an unknown payload cannot prove an empty row.
+(fn/private result-input-case [(type signature/Type)] text/T
+  (if (propagation/error-callback type) "Err" "Ok"))
+
+(fn/private result-input-targets [(shape Shape)] Targets
+  (case-targets (variant _ Some (variant _ Aggregate shape)) (result-input-case (get shape type))))
+
+; Propagation always unwraps Ok, independently of which input delegates a row.
 (fn/private success-targets [(value (option/T Known))] Targets
+  (case-targets value "Ok"))
+
+; A known opposite case contributes no invocation and a missing summary stays unknown.
+(fn/private case-targets [(value (option/T Known)) (name text/T)] Targets
   (match value
     ((Some (Direct items)) items)
     ((Some (Aggregate {partial false content (Choices cases)}))
-      (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Ok")))
+      (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) name)))
         ((None) (list/empty))
         ((Some {slots (Link {slot 0 value (Direct items)} _)}) items)
         (_ (single (variant _ Unknown)))))
@@ -2412,7 +2422,7 @@
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
 
-; An omitted option must supply None and a result error must be callback-free.
+; An omitted option must supply None and the opposite result case must be callback-free.
 (fn/private wrapped-row-input [(sig function/T) (param function/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}

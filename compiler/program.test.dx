@@ -1615,6 +1615,29 @@
       (reject ":fallback local" ":fallback read")
       (reject "Err 3" "Ok (ref/func read)"))))
 
+(test "an error callback delegates its row independently of evaluating the result"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (type/alias Count i32/T) "
+      "(fn choose [(task (r/T Count (-> i32/T :effects [(row E)])))] i32/T "
+      ":effects [(row E)] (match task ((Ok n) n) ((Err recover) (recover))))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (dep/choose (variant _ Ok 7)))"))
+    (reject (lambda [(value text/T) (path text/T)]
+      (match (check (text/replace code "Ok 7" value) dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check (text/replace code "Ok 7" "Err (lambda [] 42)") dep))
+      (reject "Err read" "root -> dep/choose -> read -> env.read")
+      (reject "Ok (read)" "root -> read -> env.read")
+      (match (check code (text/replace dep "r/T Count" "r/T (-> i32/T)"))
+        ((Err {message message}) (text/contains message "callback-free success type"))
+        (_ false))
+      (! (result/is-ok (check code (text/replace dep "(import std/result :as r)" "(namespace r (enum (T A B) (Ok A) (Err B)))")))))))
+
 (test "host effects check result row scope, duplicate permissions and error data"
   (let/* [
     (code (text/format "(import std/result) (enum (Either A B) (Ok A) (Err B)) "

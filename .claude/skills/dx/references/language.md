@@ -954,14 +954,34 @@ Use `(call task)` in the enclosing function to allow the effects of that paramet
 ```
 
 The callback in slot zero of `invoke` contributes `(row 0)` to the inferred host effects.
-A known `Err` contributes no callback calls.
+For this signature a known `Err` contributes no callback calls.
 When either case is possible, the bound must cover the callback and any imports needed to construct either case.
-The error type must be known to contain no callbacks.
+The other payload must be known to contain no callbacks.
+A fallback can instead live in `Err` when `Ok` carries data.
+
+```dx
+(import std/result)
+
+(fn value-or-recover [(task (result/T i32/T (-> i32/T :effects [(row E)])))] i32/T
+  :effects [(row E)]
+  (match task
+    ((Ok value) value)
+    ((Err recover) (recover))))
+
+(test "a result invokes its fallback only on failure"
+  (and
+    (= (value-or-recover (variant _ Ok 7)) 7)
+    (= (value-or-recover (variant _ Err (lambda [] 42))) 42)))
+```
+
+Here a known `Ok` contributes no invocation effects.
+If computing its value calls a host function, the caller still needs permission for that call.
+`dx type` displays `(row 0)` on the error callback and the enclosing function.
 Aliases of the standard result work and a different enum with the same case names cannot supply this row.
 
 #### Sharing a host row with a result parameter
 
-A required result parameter can share its success callback’s row with other callbacks.
+A required result parameter can share its callback’s row with other callbacks.
 Put the row on the returned arrow to delay permission until the caller invokes the closure.
 
 ```dx
@@ -992,7 +1012,7 @@ Listing both `(call task)` and `(row E)` in the same bound repeats a permission 
 
 #### Native callbacks in helper rows
 
-A helper can receive a typed native reference directly, inside one standard option or in the success case of a standard result.
+A helper can receive a typed native reference directly, inside one standard option or in either case of a standard result.
 Use `apply` to invoke it.
 For a single result pass `(ref/func name)`.
 For zero or multiple results pass `(ref/values name)` and write the result slots in brackets.

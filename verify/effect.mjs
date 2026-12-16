@@ -1449,9 +1449,15 @@ function* delegation() {
 
 // A shared row authorizes both inputs while the caller substitutes each actual separately.
 function* namedResultRows() {
+  yield* sharedResultRows('Ok', 'Err')
+  yield* sharedResultRows('Err', 'Ok')
+}
+
+function* sharedResultRows(active, inactive) {
+  const wrap = type => active === 'Ok' ? `(r/T ${type} i32/T)` : `(r/T i32/T ${type})`
   const imports = ['read', 'tick']
   const names = ['local', ...imports]
-  const inputs = '(r/T (-> i32/T :effects [(row 0)]) i32/T) (-> i32/T :effects [(row 1)])'
+  const inputs = `${wrap('(-> i32/T :effects [(row 0)])')} (-> i32/T :effects [(row 1)])`
   const effects = ':effects [(row 0) (row 1)]'
   for (const delayed of [false, true]) for (const task of [null, ...names]) for (const direct of names) {
     const result = delayed ? `(-> i32/T ${effects}) :effects []` : `i32/T ${effects}`
@@ -1459,8 +1465,8 @@ function* namedResultRows() {
     const calls = [task, direct].filter(name => name === 'read').length
     const ticks = [task, direct].filter(name => name === 'tick').length
     const runs = [{calls, ticks, result: 7 * calls + 11 * ticks + (task ? 0 : 3)}]
-    const body = '(+ (f) (match task ((Ok g) (g)) ((Err n) n)))'
-    const call = `(helper :f ${direct} :task (variant _ ${task ? 'Ok ' + task : 'Err 3'}))`
+    const body = `(+ (f) (match task ((${active} g) (g)) ((${inactive} n) n)))`
+    const call = `(helper :f ${direct} :task (variant _ ${task ? active + ' ' + task : inactive + ' 3'}))`
     for (let mask = 0; mask < 4; mask++) {
       const bound = imports.filter((_, i) => mask & (1 << i))
       const denied = imports.filter(name => [task, direct].includes(name) && !bound.includes(name))
@@ -1472,7 +1478,7 @@ function* namedResultRows() {
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 0)
-(fn helper [(task (r/T (-> i32/T${mark}) i32/T)) (f (-> i32/T${mark}))]
+(fn helper [(task ${wrap(`(-> i32/T${mark})`)}) (f (-> i32/T${mark}))]
   ${output} ${delayed ? `(lambda [] ${body})` : body})
 (fn root [] i32/T ${delayed ? `(apply ${call})` : call})`
         const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
@@ -1827,6 +1833,7 @@ function* arrayRows() {
 
 function* resultHelperRows() {
   yield* callbackHelperRows('result')
+  yield* callbackHelperRows('error')
 }
 
 function* optionalHelperRows() {
@@ -1846,14 +1853,17 @@ function* callbackHelperRows(wrapper) {
 
 function* helperShape(wrapper, kind, output) {
   const optional = wrapper !== 'direct'
-  const success = wrapper === 'result'
-  const wrap = type => success ? `(result/T ${type} i32/T)` : optional ? `(option/T ${type})` : type
+  const wrapped = wrapper === 'result' || wrapper === 'error'
+  const active = wrapper === 'error' ? 'Err' : 'Ok'
+  const inactive = wrapper === 'error' ? 'Ok' : 'Err'
+  const wrap = type => wrapper === 'error' ? `(result/T i32/T ${type})`
+    : wrapped ? `(result/T ${type} i32/T)` : optional ? `(option/T ${type})` : type
   const callback = wrap(`(${kind} ${output})`)
   const packed = output !== 'i32/T'
   const empty = output === '[]'
   const apply = optional ? '(apply g)' : '(apply f)'
   const result = empty ? `(do ${apply} 4)` : packed ? `(get ${apply} second)` : apply
-  const body = success ? `(match f ((Ok g) ${result}) ((Err n) n))` : optional ? `(match f ((Some g) ${result}) ((None) 3))` : result
+  const body = wrapped ? `(match f ((${active} g) ${result}) ((${inactive} n) n))` : optional ? `(match f ((Some g) ${result}) ((None) 3))` : result
   const functions = empty ? `(fn/private local [] unit/T ())
 (fn/private fetch [] unit/T (do (read) ()))` : packed ? `(fn/private local [] (pair/T i32/T i32/T) (pair/make 1 5))
 (fn/private fetch [] (pair/T i32/T i32/T) (pair/make 2 (read)))` : '(fn/private local [] i32/T 5)'
@@ -1865,13 +1875,13 @@ function* helperShape(wrapper, kind, output) {
     for (const mode of optional ? ['some', 'none', 'choice'] : ['direct']) for (const host of [true, false]) {
       const name = host ? (packed ? 'fetch' : 'read') : 'local'
       const ref = packed ? `(ref/values ${name})` : kind === 'FnRef' ? `(ref/func ${name})` : name
-      const some = `(variant _ ${success ? 'Ok' : 'Some'} ${ref})`
-      const none = success ? '(variant _ Err 3)' : '(variant _ None)'
+      const some = `(variant _ ${wrapped ? active : 'Some'} ${ref})`
+      const none = wrapped ? `(variant _ ${inactive} 3)` : '(variant _ None)'
       const value = !optional ? ref : mode === 'some' ? some : mode === 'none' ? none : `(if flag ${some} ${none})`
       for (const setup of [false, true]) for (const allow of [false, true]) {
         const bound = allow ? ' :effects [read]' : ' :effects []'
         const arg = setup ? `(do (read) ${value})` : value
-        const text = `(import std/${success ? 'result' : 'option'})
+        const text = `(import std/${wrapped ? 'result' : 'option'})
 (import std/pair)
 (import/fn read "env" "read" [] i32/T)
 ${functions}
@@ -3501,7 +3511,8 @@ const models = [
   [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
-  [resultHelperRows, 384, '(invoke search work (success-targets (variant _ Some result)) (list/empty))', '()'],
+  [resultHelperRows, 768, '(invoke search work (result-input-targets shape) (list/empty))',
+    '(if (propagation/error-callback (get shape type)) () (invoke search work (result-input-targets shape) (list/empty)))'],
   [optionalHelperRows, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [aggregateRows, 96, '(join out extra)', '()'],
@@ -3587,7 +3598,8 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
-  [namedResultRows, 192, '(union items (list/map (success-targets (variant _ Some result)) dependency))', 'items'],
+  [namedResultRows, 384, '(union items (list/map (result-input-targets shape) dependency))',
+    '(if (propagation/error-callback (get shape type)) items (union items (list/map (result-input-targets shape) dependency)))'],
   [namedRows, 72, '(same-target item target)',
     '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [delegation, 144, '(same-target item target)',

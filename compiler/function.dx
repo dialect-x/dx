@@ -154,10 +154,11 @@
       ({head (Builtin) name "[values]" args slots} (array/all slots accept))
       (_ (apply accept arg))))))
 
-; A result delegates only its success payload and its error must be known data.
+; A result delegates one callback when the opposite payload is known data.
 (fn row-input [(ctx signature/Context) (type signature/Type)] signature/Type
   (match (propagation/parts type)
     ((Some {success success failure failure}) :when (row-data ctx failure) success)
+    ((Some {success success failure failure}) :when (and (propagation/error-callback type) (row-data ctx success)) failure)
     (_ (callback-value type))))
 
 (fn/private row-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
@@ -341,10 +342,10 @@
       :when (and (> (signature/callback-bound child) 0)
         (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T"))
       child)
-    ((Group 40 (:array {value (Symbol kind)} child _))
-      :when (and (> (signature/callback-bound child) 0)
+    ((Group 40 (:array {value (Symbol kind)} success failure))
+      :when (and (or (> (signature/callback-bound success) 0) (> (signature/callback-bound failure) 0))
         (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
-      child)
+      (if (> (signature/callback-bound success) 0) success failure))
     (_ input)))
 
 ; A bound on the helper belongs to its own inputs when they introduce row names.
@@ -549,6 +550,12 @@
       (array/init (signature/callback-bound input) (lambda [j] (array/get args j))))}))
     (_ (trap))))
 
+; The wrapper name precedes its type arguments in the source form.
+(fn/private payload-index [(input reader/Form) (arrow reader/Form)] i32/T
+  (match (get input value)
+    ((Group 40 (:array _ _ err)) :when (ref/same err arrow) 1)
+    (_ 0)))
+
 ; Strip the binder for ordinary type resolution without changing the original syntax tree.
 (fn/private unbound-input [(input reader/Form) (arrow reader/Form)] reader/Form
   (let stripped (unbound-arrow arrow)
@@ -556,7 +563,7 @@
       (match (get input value)
         ((Group 40 children)
           (let updated (array/clone children)
-            (do (array/set updated 1 stripped)
+            (do (array/set updated (+ 1 (payload-index input arrow)) stripped)
               (with input {value (variant _ Group 40 updated)}))))
         (_ (trap))))))
 
@@ -579,12 +586,16 @@
           (type (try/result (signature/annotation ctx (unbound-input written arrow))))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
+          (slot (payload-index written arrow))
           (payload (row-input ctx type))
           (_ (if (ref/same payload type)
-            (raise (signature/error ctx written "a result callback row requires a callback-free error type")) ()))
+            (raise (signature/error ctx written
+              (if (= slot 1)
+                "a result callback row requires a callback-free success type"
+                "a result callback row requires a callback-free error type"))) ()))
           (marked (try/result (named-input ctx arrow name label explicit payload)))
           (args (array/clone (get type args)))]
-          (do (array/set args 0 marked)
+          (do (array/set args slot marked)
             (variant _ Ok (with type {args args})))))
       ((Some name) :when (! (local-rows ctx written))
         (let type (try/result (parameter-type index ctx (unbound-arrow written)))

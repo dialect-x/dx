@@ -1888,12 +1888,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [row-polymorphic host effects](#row-polymorphic-host-effects) to the error callback of a required standard result when its success type contains no callbacks.
-Start with `(result/T i32/T (-> i32/T :effects [(row E)]))`, which the checker currently rejects.
-A known `Ok` should contribute no invocation effects and a possible `Err` must include the fallback callback’s permissions.
-Check argument evaluation separately, keep existing success rows working and reject ambiguous or unrelated payloads.
+Infer a delayed invocation row when a function returns a standard result with a callback inside `Err` and data inside `Ok`.
+Start with `(fn defer [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err (lambda [] (f))))`.
+The current type query assigns the invocation to the factory.
+Keep construction effects on the factory and place the delegated row on the error payload.
+Check discarded results, explicit matches and propagation through `try/result` without changing which case it unwraps.
 
 ### Recent progress
+
+[Result inputs](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result) can delegate a callback row through `Err` when the success payload is data.
+The [effect models](verify/README.md#host-access-through-callbacks) check both cases with named and positional permissions, native callbacks, shared rows and returned closures.
+The checker accounts for host calls made while constructing the argument even when the receiving helper skips the callback.
 
 [Callback fields and array elements](tests/callback-recovery.mjs) now retain records referenced only through a stored function signature.
 The tests call selected and complete providers from an independent client, check 128 successive record boundaries and reject imports that require unavailable package identity.
@@ -2940,8 +2945,9 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
-The callback may be a required input, the payload of one standard option or the success payload of a required standard result with a callback-free error.
-An omitted argument, a known `None` or a known `Err` contributes no invocation effects to the helper or a returned closure.
+The callback may be a required input, the payload of one standard option or either payload of a required standard result.
+For a result, the opposite payload must contain only data.
+An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
 Multiple binders contribute their union and each call substitutes its own arguments.
@@ -3011,10 +3017,10 @@ A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` t
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closures, native function references and value inputs.
-A closure or native reference input may be wrapped in one standard option or in the success case of one standard result.
-For a result, the error must pass the data check in the declaring namespace.
-A known `Err` contributes no callback imports and a possible `Ok` contributes the success callback’s imports.
-Bind a local row name on the payload arrow or refer to the position of the entire option.
+A closure or native reference input may be wrapped in one standard option or in either case of one standard result.
+The opposite result payload must pass the data check in the declaring namespace.
+For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
+Bind a local row name on the payload arrow or refer to the position of the entire wrapper.
 A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.
 The helper’s own imports and the effects of evaluating the argument still apply.
 Its result and the inputs and result slots of each callback must independently qualify as supported data or type variables.

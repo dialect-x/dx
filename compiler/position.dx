@@ -164,7 +164,7 @@
 ; Keep the outer wrapper visible when marking an inferred callback slot.
 (fn/private row-type [(type signature/Type)] signature/Type
   (match (propagation/parts type)
-    ((Some {success success}) success)
+    ((Some {success success failure failure}) (if (propagation/error-callback type) failure success))
     (_ (option/value-or (default/payload type) type))))
 
 (fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
@@ -172,7 +172,10 @@
     (match (default/payload type)
       ((Some _) (with (signature/underlying type) {args (array/literal _ marked)}))
       (_ (match (propagation/parts type)
-        ((Some {type base failure failure}) (with base {args (array/literal _ marked failure)}))
+        ((Some {type base success success failure failure})
+          (with base {args (if (propagation/error-callback type)
+            (array/literal _ success marked)
+            (array/literal _ marked failure))}))
         (_ marked))))))
 
 ; A row variable belongs to one argument position in this arrow.
