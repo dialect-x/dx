@@ -185,7 +185,7 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Both release jobs build the current compiler from the pinned Wasm seed.
+The [release workflow](.github/workflows/compiler-release.yml) builds the current compiler from the pinned Wasm seed and verifies that the downloaded candidate can reproduce itself.
 The clean bootstrap runs the [compiler tool checks](tests/compiler-tools.mjs) against that rebuilt command and its import-free adapter.
 The checks cover recovery from diagnostics, JSON conversion, repository search, directory traversal, test reports and source map lookup.
 
@@ -4172,9 +4172,9 @@ Check the full conformance suite including failing programs, diagnostic location
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
 The verification job builds from the pinned seed without MoonBit and compares two independently packaged copies of the same candidate.
-A parallel reference job checks the MoonBit implementation and compares the shared suites.
+The release jobs require no MoonBit installation.
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
-Publication depends on the verified command and its clean bootstrap.
+Publication requires both the Linux native bootstrap and the Apple Silicon installation and execution checks.
 The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
@@ -4192,7 +4192,7 @@ The launcher uses the command format at `lib/dx.wasm`.
 
 Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command and no MoonBit installation.
 The [script checks](tests/script.mjs) exercise host access, effect bounds, deep expressions, mapped traps and position queries.
-The reference job compares the same position queries with MoonBit.
+The optional reference suite compares the same position queries with MoonBit.
 
 Run `tests/commands.sh --reference --timings self-host` from the repository root to see each phase’s duration.
 With multiple workers and `flock`, this group runs runtime checks alongside command checks when selected alone.
@@ -4200,7 +4200,7 @@ Use `tests/commands.sh --reference --jobs 1 self-host` to run the phases in sequ
 The [test](tests/self-host.mjs) starts from the trusted command at `lib/dx.wasm`.
 The first build can differ from later builds when the seed predates a change to the emitter.
 The second and third commands must match byte for byte.
-The reference job still uses MoonBit to supply independent answers for shared fixtures.
+This optional comparison uses MoonBit to supply independent answers for shared fixtures.
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
 The wrapper is separate from the initializer that sets up shared literal data.
 The `emit` query preserves the requested function names and signatures.
@@ -4229,7 +4229,7 @@ The second generation repeats the build by selecting the same exported functions
 All three modules must be byte-identical and have no host imports.
 The final module builds `compiler/lookup.dx` from memory and must reproduce the standalone command that emitted the first module.
 The final generation must observe edits and deletions at the same path, report errors at the expected locations and compile a valid program again.
-The [tool checks](tests/compiler-tools.mjs) pin the diagnostics and compare them with MoonBit in the reference job.
+The [tool checks](tests/compiler-tools.mjs) pin the diagnostics and compare them with MoonBit in the optional reference suite.
 The clean bootstrap reuses its verified adapter and runs the same cases with no reference compiler.
 
 The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
@@ -4267,7 +4267,7 @@ The [test runner checks](tests/self-host-suite.mjs) compare the recursively disc
 An empty test module exports nothing and carries one empty range section.
 Invalid declarations and a deeply nested callback with insufficient type information must fail within the timeout without emitting partial Wasm.
 Only the shared suites run through the independent reference compiler.
-The reference job also compares the README and all Markdown guides in the language skill.
+The optional reference suite also compares the README and all Markdown guides in the language skill.
 The runner pads each example with blank lines and sends it over stdin with `--test-block`.
 The document path supplies the diagnostic label and import directory.
 A reader scan ignores examples without top-level tests, including incomplete fragments.

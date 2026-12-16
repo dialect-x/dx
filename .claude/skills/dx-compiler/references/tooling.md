@@ -170,7 +170,8 @@ The [suite checks](../../../../tests/self-host-suite.mjs) inspect the generated 
 They also pass absolute test roots in reverse order and verify that the listing keeps the supplied paths, argument order and source locations.
 Run the full suite before listing it to reuse the compiled test bodies and source locations.
 Keep a separate cold listing check for the path that skips code generation.
-The reference job uses `--reference` to compare shared suites and named guide tests with both compilers.
+The release workflow uses `--standalone`.
+Use `--reference` for optional comparisons of shared suites and named guide tests with both compilers.
 For syntax supported only by the self-hosted compiler, show a callable function in the guide and execute it with the standalone compiler.
 Keep a regression test in the compiler suite or a standalone runtime group.
 When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.

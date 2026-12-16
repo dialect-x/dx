@@ -13,10 +13,12 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 
 - **Self-hosting.**
   Work in `compiler/*.dx`.
-  Port one existing behavior and compare it with the bootstrap.
+  Check each change against its public behavior and the generated Wasm where relevant.
   The dX compiler can rebuild both its [standalone command](references/lookup.md#building-a-wasi-command) and its in-memory `compile` entry point.
   Keep the [in-memory compiler](../../../README.md#compile-dx-in-memory) independent of CLI imports.
-  Run `tests/commands.sh --reference self-host` after changes affecting compiler behavior.
+  Run `node tests/bootstrap.mjs lib/dx.wasm` after changes affecting compiler behavior.
+  Add `--native` on Linux x86-64 for the standalone command and Wasm suites.
+  Use the [reference checkout](references/migration.md#reproducing-the-reference-checks) for independent comparisons.
   Unset `DX_COMPILER` and `DX_MOONBIT` to exercise automatic rebuilds from `lib/dx.wasm`.
   Restart resident sessions after editing the compiler.
   [Migration](references/migration.md) maps each stage to its files, query commands and tests.

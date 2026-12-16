@@ -9,37 +9,6 @@ permissions:
   contents: read
 
 jobs:
-  reference:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 26
-      - uses: bytecodealliance/actions/wasmtime/setup@v1
-        with:
-          version: '48.0.11'
-      - uses: bytecodealliance/actions/wasm-tools/setup@v1
-        with:
-          version: '1.264.0'
-      - name: Prepare the Wasmtime C API for native host checks
-        run: bash .github/wasmtime-c-api.sh
-      - name: Install MoonBit for independent comparisons
-        shell: bash
-        run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - name: Check the reference compiler and shared suites
-        run: |
-          moon update
-          moon check
-          moon test
-          node tools/seed.mjs
-          node tests/self-host.mjs
-
   apple-silicon:
     needs: verify
     runs-on: macos-15
@@ -151,7 +120,7 @@ jobs:
         run: node tests/bootstrap.mjs release/dx.wasm --candidate --native
 
   publish:
-    needs: bootstrap
+    needs: [bootstrap, apple-silicon]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
