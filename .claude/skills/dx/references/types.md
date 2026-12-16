@@ -2987,6 +2987,8 @@ Implementation functions take type parameters in this order.
 - For a whole type constructor, put the receiver’s type arguments first, followed by the method parameters.
   A receiver parameter and a method parameter with the same spelling are independent.
 - For a default implementation, put the receiver type first, followed by the method parameters.
+  A private default function can infer its result with `_` if its body determines the type.
+  The result must match the method signature even when every implementation overrides the default.
 
 The same rules apply to static methods.
 Calls specialize to direct Wasm calls.

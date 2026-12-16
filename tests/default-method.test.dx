@@ -19,7 +19,7 @@
     (base [Self] i32/T)
     (score [Self] i32/T :default adjusted))
 
-  (fn/private (adjusted (T Score)) [(x T)] i32/T
+  (fn/private (adjusted (T Score)) [(x T)] _
     (+ 1 (method Score base x))))
 
 (fn/private adjusted [(n i32/T)] i32/T 0)

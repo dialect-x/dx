@@ -930,7 +930,7 @@
     (definition (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [_] (apply failure "unknown function"))))
     (_ (symbol/refer index (get trait source) target (get definition source) (get definition token)))
-    (sig (try/result (function/check index definition)))
+    (sig (try/result (body/resolve index definition)))
     (_ (if (function/restricted sig) (raise (apply failure "method requires a bounded callback")) ()))
     (parents (try/result (signature/parents index trait)))
     (count (match (get head value) ((Group 40 parts) (array/length parts)) (_ 1)))

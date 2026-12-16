@@ -1794,6 +1794,25 @@
       (result/is-ok (check (text/format base "(trait C :extends A B (type Item) (read [Self] Item))") ""))
       (result/is-ok (check (text/format base "(trait L :extends A) (trait R :extends A) (trait C :extends L R (read [Self] Item))") "")))))
 
+(test "imported inferred defaults report incompatible results and cycles in the defining file"
+  (let/* [
+    (entry "(import dep)\n(fn run [] i32/T (method dep/Measure read 0))")
+    (dependency (lambda [(body text/T)] (text/format
+      "(trait Measure (read [Self] i32/T :default fallback))\n"
+      "(fn/private (fallback A) [(x A)] _ " body ")\n"
+      "(impl Measure i32/T)")))
+    (reject (lambda [(code text/T) (expected text/T)]
+      (match (check entry code)
+        ((Err problem) (text/= (signature/format-error problem) expected))
+        (_ false))))
+    (cycle "dep.dx:2:34: cannot infer the result type of 'fallback'. Replace '_' with an explicit result type")]
+    (and
+      (result/is-ok (check entry (dependency "42")))
+      (reject (dependency "false")
+        "dep.dx:1:44: 'fallback' cannot implement 'read' of trait 'Measure': expected result i32/T, got bool/T")
+      (reject (dependency "(fallback x)") cycle)
+      (reject (text/format (dependency "(other x)") "\n(fn/private (other B) [(y B)] _ (fallback y))") cycle))))
+
 (test "default method errors identify the target and its receiver parameter"
   (let base "(trait Read (read [Self] i32/T :default fallback)) "
     (and

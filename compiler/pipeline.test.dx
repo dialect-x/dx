@@ -246,6 +246,22 @@
       (same-output (program ":b x :a y") prepared)
       (same-output (program "y x") prepared))))
 
+(test "private defaults infer through forward calls and preserve explicit Wasm output"
+  (let/* [
+    (program (lambda [(result text/T)]
+      (editor (text/format
+        "(trait Measure (read [Self] i32/T :default fallback))\n"
+        "(fn/private (fallback A) [(x A)] " result " (answer x))\n"
+        "(fn/private (answer B) [(x B)] " result " 42)\n"
+        "(impl Measure i32/T)\n"
+        "(fn run [] i32/T (method Measure read 0))\n"
+        "(fn main [] unit/T (do (run) ()))"))))
+    (prepared (program "_"))]
+    (and
+      (match (pipeline/query prepared 2 34 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/query prepared 1 44 true) ((Ok "sample.dx:2:14") true) (_ false))
+      (same-output (program "i32/T") prepared))))
+
 (fn/private enumeration [(cases text/T)] pipeline/Prepared
   (let/* [
     (code (text/format
