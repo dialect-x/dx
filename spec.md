@@ -10,6 +10,10 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+When a callback input depends on an associated type, a missing implementation is reported at the call that requires it.
+The diagnostic uses the caller's names for the function, receiver and trait.
+If the receiver satisfies the bound, the checker reports errors inside the callback at the conflicting expression.
+
 When comparing two implementation receivers, the checker reuses successful comparisons of shared subterms within that pair.
 A repeated constraint still has to admit a finite type.
 
@@ -1948,11 +1952,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Report the missing trait obligation at a call when a receiver cannot supply the associated type of an earlier callback.
-For example, `(fold/count-if (pair/make 1 true) (lambda [_] true))` needs `(pair/T i32/T bool/T)` to implement `fold/Foldable`.
-Preserve the difference between a missing implementation and competing candidates.
-Check inferred and annotated callback inputs, imported aliases and nested JSON map constraints through the [resident checker](tests/check-session.mjs).
-Compare [receiver item](src/receiver-items_test.mbt) and [fold](src/fold_test.mbt) queries with the standalone tests.
+Audit [local lambda specialization](src/local-projection_test.mbt) against [position queries](compiler/position.test.dx), [editor checks](tests/editor.mjs) and standalone emission.
+Check that local aliases retain the binding in scope at their definition even after a later binding shadows the original name.
+Preserve generic declaration signatures, specialized callback types and diagnostic locations across edits to annotations and captures.
+Check nested record and enum constructors, optional fields, opaque types and aliases that discard type parameters.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1961,6 +1964,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Call checks](compiler/program.test.dx) identify the missing bound even when the callback precedes the receiver or the receiver is a generic parameter.
+[Resident checks](tests/check-session.mjs) compare fold and JSON diagnostics with fresh CLI checks, including the source location and nested requirements.
+[Method queries](compiler/pipeline.test.dx) preserve the declaring trait through projected bounds and leave emitted bytes unchanged.
 
 [Concrete substitutions](compiler/overlap-witness.test.dx) check overlap and one-way inference for records, arrays, closures, function references and continuations.
 [Shared receiver tests](compiler/overlap.test.dx) compare nested constraints at depth 40 and reject cyclic substitutions in either declaration order.

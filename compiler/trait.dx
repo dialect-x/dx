@@ -528,6 +528,14 @@
       (_ (variant _ None))))
     (_ (variant _ None))))
 
+; An associated type can be needed before a callback has enough information to type check.
+(fn/private missing-implementation [(index symbol/T) (owner symbol/Definition) (site reader/Form)
+  (trait symbol/Definition) (receiver signature/Type)] signature/Error
+  (let subject (match (get site value) ((Symbol name) (text/format "'" name "'")) (_ "method"))
+    (signature/problem (get owner source) site
+      (text/format subject " requires " (signature/render-in index (get owner owner) receiver)
+        " to implement " (symbol/display-name index (get owner owner) trait)))))
+
 (fn/private associated [(index symbol/T) (caller function/T) (site reader/Form)
   (trait symbol/Definition) (receiver signature/Type)] (result/T (array/T signature/Associated) signature/Error)
   (let/* [
@@ -544,13 +552,14 @@
               ((Group 40 (:array _ {value (Symbol name)})) name)
               (_ (trap)))
               (new signature/Associated name (signature/project index trait name self)))))))
-          (_ (variant _ Ok (array/literal signature/Associated)))))
+          (_ (raise (missing-implementation index owner site trait self)))))
       (_
         (match (candidates index trait self)
           ((:array {impl impl args args}) (definitions index impl args))
+          ((:array) (raise (missing-implementation index owner site trait self)))
           (_ (raise (signature/problem (get owner source) site
-            (text/format "expected one implementation of " (symbol/spelling index (get owner owner) trait)
-              " for " (signature/render-type self))))))))))
+            (text/format "multiple implementations of " (symbol/display-name index (get owner owner) trait)
+              " for " (signature/render-in index (get owner owner) self))))))))))
 
 ; A known receiver can supply earlier slots but an item type never determines its receiver.
 

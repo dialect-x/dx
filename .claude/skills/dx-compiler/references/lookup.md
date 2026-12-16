@@ -703,6 +703,9 @@ Run `node tests/signatures.mjs --items` for associated type inference and method
 Inspect `signature/Bound.items` for a constraint like `(C (Cursor (Item A)))`.
 For inherited items inspect the bound of the declaring trait in `signature/constrain`.
 Follow `trait/learn` to see which known receiver supplies evidence and `trait/check` to verify the resulting specialization.
+If an inferred callback input hides a missing trait obligation, check `trait/associated` before changing callback inference.
+Test a concrete receiver and an unbounded parameter with both inferred and annotated callbacks.
+Run `node tests/check-session.mjs --compiler FILE.wasm --items` for exact diagnostics through imported aliases.
 Resolve an implementation’s member definitions in its own namespace and the method signature in the trait’s namespace.
 Check `iter/of-cursor` for an associated result and `lookup/get` on a map for an associated parameter and result.
 

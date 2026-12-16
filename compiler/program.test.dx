@@ -66,7 +66,42 @@
       (item-error "(d/accept-first 1 (array/literal _ true))" conflict)
       (item-error "(d/accept :v 1 :xs (array/literal _ true))" conflict)
       (item-error "(do (d/make 42) ())" "8: cannot infer type argument 'T' for 'd/make'")
-      (item-error "(d/accept 42 true)" "4: expected one implementation of d/Source for i32/T"))))
+      (item-error "(d/accept 42 true)" "4: 'd/accept' requires i32/T to implement d/Source"))))
+
+(test "a missing receiver implementation explains an earlier callback input"
+  (let/* [
+    (lib (text/format
+      "(trait Source (type Item))\n"
+      "(impl Source array/T :params [A] (type Item A))\n"
+      "(fn (accept E (T (Source (Item E)))) [(f (-> E bool/T)) (xs T)] unit/T ())\n"
+      "(trait Task ((run E (T (Source (Item E)))) [Self (-> E bool/T) T] unit/T))\n"
+      "(fn (invoke E (T (Source (Item E)))) [(n i32/T) (f (-> E bool/T)) (xs T)] unit/T ())\n"
+      "(impl Task i32/T (run invoke))"))
+    (verify (lambda [(body text/T) (expected text/T)]
+      (match (check (text/format "(import dep :as d)\n" body) lib)
+        ((Ok _) (text/= expected ""))
+        ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:2:" expected))))))]
+    (and
+      (verify "(fn bad [] unit/T (d/accept (lambda [_] true) 42))" "20: 'd/accept' requires i32/T to implement d/Source")
+      (verify "(fn bad [] unit/T ((d/accept _ _) (lambda [_] true) 42))" "21: 'd/accept' requires i32/T to implement d/Source")
+      (verify "(fn bad [] unit/T (method d/Task run 0 (lambda [_] true) 42))" "34: 'run' requires i32/T to implement d/Source")
+      (verify "(fn (bad A) [(x A)] unit/T (d/accept (lambda [_] true) x))" "29: 'd/accept' requires A to implement d/Source")
+      (verify "(fn (bad A) [(x A)] unit/T (d/accept (lambda [(_ i32/T)] true) x))" "29: 'd/accept' requires A to implement d/Source")
+      (verify "(fn (ok (A d/Source)) [(x A)] unit/T (d/accept (lambda [_] true) x))" "")
+      (verify "(fn ok [] unit/T (d/accept (lambda [b] b) (array/literal _ true)))" "")
+      (verify (text/format "(fn bad [] unit/T (d/accept (lambda [_] true) 42)) "
+        "(impl d/Source i32/T (type Item i32/T)) (impl d/Source i32/T (type Item bool/T))")
+        "107: overlapping implementations of d/Source"))))
+
+(test "unused method projections require a bound on the projected parameter"
+  (and
+    (receiver-error (text/format "(trait Source (type Item))\n(trait Sink\n  (type Item)\n"
+      "  ((copy (S (Source (Item Item))) X (T (Source (Item (type/of Source Item X))))) [Self S T X] unit/T))")
+      "4:70: 'Item' requires X to implement Source")
+    (match (check (text/format "(import dep :as d)\n(trait Inspect\n"
+      "  ((map S A) [Self (-> (type/of d/Source Item S) A) S] A))") "(trait Source (type Item))")
+      ((Err problem) (text/= (signature/format-error problem) "app.dx:3:42: 'Item' requires S to implement d/Source"))
+      (_ false))))
 
 (test "a failed associated type match keeps the entire unresolved pattern"
   (and

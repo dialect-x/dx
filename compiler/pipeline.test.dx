@@ -60,18 +60,20 @@
     (and (fails "(fn f [] i32/T false)")
       (fails "(fn f [] i32/T 1) (test \"broken\" (f))"))))
 
+(fn/private source-graph [(code text/T)] source/Program
+  (let input (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok code))
+      ("dep.dx" (variant _ Ok (text/format
+        "(trait Source (type Item) (read [Self] Item))\n"
+        "(trait/view (T E) :of (Source (Item E)) :pack of)\n"
+        "(fn (head A) [(xs (array/T A))] A (array/get xs 0))\n"
+        "(impl Source array/T :params [A] (type Item A) (read head))")))
+      (_ (variant _ Err path)))))
+    (match input ((Ok value) value) (_ (trap)))))
+
 (fn/private view-error [(code text/T) (expected text/T)] bool/T
-  (let/* [
-    (input (source/load "app.dx" (lambda [path]
-      (match path
-        ("app.dx" (variant _ Ok code))
-        ("dep.dx" (variant _ Ok (text/format
-          "(trait Source (type Item) (read [Self] Item))\n"
-          "(trait/view (T E) :of (Source (Item E)) :pack of)\n"
-          "(fn (head A) [(xs (array/T A))] A (array/get xs 0))\n"
-          "(impl Source array/T :params [A] (type Item A) (read head))")))
-        (_ (variant _ Err path))))))
-    (graph (match input ((Ok value) value) (_ (trap))))]
+  (let graph (source-graph code)
     (match (pipeline/prepare graph "function" "")
       ((Err message) (text/= message expected))
       ((Ok prepared) (match (pipeline/check prepared)
@@ -192,3 +194,41 @@
   (and (callable-query "(array/T (-> $A $B))")
     (callable-query "(array/T (FnRef $A [$A $B]))")
     (callable-query "(array/T (cont/T $A [$A $B]))")))
+
+(fn/private source-editor [(code text/T)] pipeline/Prepared
+  (let graph (source-graph code)
+    (match (pipeline/prepare graph "function" "" :editor true)
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(test "an earlier method bound projects the enclosing trait item through an imported source"
+  (let prepared (source-editor (text/format
+    "(import dep :as d)\n(trait Sink\n  (type Item)\n"
+    "  ((copy (S (d/Source (Item Item))) (T (d/Source (Item (type/of d/Source Item S))))) [Self S T] unit/T))"))
+    (match (pipeline/query prepared 4 60 false)
+      ((Ok "(type/of Sink Item Self)") true)
+      (_ false))))
+
+(test "method queries recheck an earlier callback against a later source without changing output"
+  (let/* [
+    (program (lambda [(value text/T)]
+      (text/format
+        "(import dep :as d)\n(trait Inspect\n"
+        "  ((map (S d/Source) A) [Self (-> (type/of d/Source Item S) A) S] A))\n"
+        "(fn (apply-source (X d/Source) B) [(n i32/T) (f (-> (type/of d/Source Item X) B)) (xs X)] B\n"
+        "  (f (method d/Source read xs)))\n(impl Inspect i32/T (map apply-source))\n"
+        "(fn flag [(x bool/T)] i32/T (if x 1 2))\n(fn run [] i32/T\n"
+        "  (method Inspect map 0 flag (array/literal _ " value ")))\n"
+        "(fn main [] unit/T (do (run) ()))")))
+    (valid (program "true"))
+    (prepared (source-editor valid))]
+    (and
+      (match (pipeline/check (source-editor (program "42")))
+        ((Err "app.dx:9:25: argument 2 of 'map' expects (-> i32/T i32/T), got (-> bool/T i32/T)") true)
+        (_ false))
+      (match (pipeline/query prepared 3 37 false) ((Ok "(type/of d/Source Item S)") true) (_ false))
+      (match (pipeline/query prepared 9 19 false)
+        ((Ok "(-> i32/T (-> bool/T i32/T) (array/T bool/T) i32/T)") true)
+        (_ false))
+      (match (pipeline/query prepared 9 19 true) ((Ok "app.dx:3:5") true) (_ false))
+      (same-output (source-editor valid) prepared))))

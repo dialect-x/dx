@@ -2013,7 +2013,53 @@ async function checkPropagation() {
     await compare(output === 'text/T')
   }
 }
+async function checkLibraryItems() {
+  async function reject(code, message) {
+    writeFileSync(file, code)
+    await compare(false)
+    assert.deepEqual(await request(), {ok: false, diagnostic: file + ':' + message})
+  }
+
+  // Both forms need the pair to implement the trait before checking the predicate.
+  for (const input of ['_', '(_ i32/T)']) {
+    await reject(`(import std/fold :as f)
+(import std/pair :as p)
+(fn bad [] i32/T (f/count-if (p/make 1 true) (lambda [${input}] true)))`,
+    "3:19: 'f/count-if' requires (p/T i32/T bool/T) to implement f/Foldable")
+  }
+  writeFileSync(file, `(import std/fold :as f)
+(import std/pair :as p)
+(fn run [] i32/T (f/count-if (p/make 1 2) (lambda [x] (> x 0))))`)
+  await compare(true)
+
+  // With a valid receiver the diagnostic belongs inside the callback.
+  const mismatch = "argument 2 of '+' expects i32/T, got bool/T"
+  await reject(`(import std/fold :as f)
+(fn run [] i32/T
+  (f/left (array/literal _ true) 0 (lambda [n x] (+ n x))))`, '3:55: ' + mismatch)
+  await reject(`(import std/fold :as f)
+(import std/result)
+(fn run [] (result/T i32/T bool/T)
+  (f/try-left (array/literal _ true) 0
+    (lambda [n x] (variant result/T Ok (+ n x)))))`, '5:45: ' + mismatch)
+  await reject(`(import std/fold :as f)
+(import std/result :as r)
+(fn run [(xs (array/T (r/T bool/T text/T)))] unit/T
+  (do (f/try-values xs 0
+    (lambda [n x] (variant r/T Ok (+ n x)))) ()))`, '5:40: ' + mismatch)
+
+  const header = '(import std/json)\n(import std/map)\n(struct Token [])\n'
+  await reject(header + '(fn bad [(m (map/T i32/T bool/T))] json/T (json/of m))',
+    "4:44: 'json/of' requires (map/T i32/T bool/T) to implement json/Encode")
+  await reject(header + '(fn bad [(m (map/T text/T (array/T Token)))] json/T (json/of m))',
+    "4:54: 'json/of' requires Token to implement json/Encode\n" +
+    '  required by json/Encode for (array/T Token)\n  required by json/Encode for (map/T text/T (array/T Token))')
+  await reject(header + '(fn bad [(m json/T)] (map/T bool/T i32/T) (match ((json/decode (map/T bool/T i32/T)) m) ((Ok v) v) (_ (trap))))',
+    "4:52: 'json/decode' requires (map/T bool/T i32/T) to implement json/Decode")
+}
+
 async function checkItems() {
+  await checkLibraryItems()
   // Change the shape and element independently while retaining the caller.
   const call = '(fn/private run [] _ (forward 0))'
   const read = '(fn (head E (T (d/Read (Item (array/T E))))) [(x T)] E (array/get (method d/Read get x) 0))'
