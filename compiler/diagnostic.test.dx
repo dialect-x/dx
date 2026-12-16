@@ -1873,3 +1873,42 @@
       59 "global initializer reads a mutable global")
     (rejects "(namespace a (import b) (global x i32/T (global/get b/y))) (namespace b (import a) (global y i32/T (global/get a/x)))"
       41 "cyclic global initializer")))
+
+(test "result context preserves constructor identity, visibility and call constraints"
+  (and
+    (rejects "(enum (A T) (Same)) (enum (B T) (Same)) (fn bad [] (B i32/T) (variant A Same))"
+      71 "cannot infer type argument 'T' for 'A'")
+    (rejects "(enum (T A) (Pair A A)) (fn run [] i32/T (let v (variant T Pair 1 true) 0))"
+      67 "argument 2 of 'Pair' expects i32/T, got bool/T")
+    (rejects "(struct (T A B) [(x A)]) (fn run [] i32/T (let v (new T 1) 0))"
+      55 "cannot infer type argument 'B' for 'T'")
+    (rejects "(namespace pkg (struct/opaque (T A) [(item A)])) (fn run [] i32/T (let v (new pkg/T 1) 0))"
+      79 "opaque record 'pkg/T'")
+    (rejects "(fn (same A) [(x A)] A x) (fn failed [] bool/T (same 1))"
+      48 "function result expects bool/T, got i32/T")
+    (rejects (text/format
+      "(trait Eq (eq [Self Self] bool/T)) (enum (Opt A) (None) (Some A)) "
+      "(fn (empty (A Eq)) [] (Opt A) (variant Opt None)) (fn failed [] (Opt bool/T) (empty))")
+      145 "'empty' requires bool/T to implement Eq")))
+
+(test "typed bindings and ascriptions check shadowed and unreachable operands"
+  (and
+    (rejects "(let (x i32/T) x 0)" 16 "unbound name 'x'")
+    (rejects "(fn f [] i32/T (let (x bool/T) (return 42) (+ x 1)))"
+      47 "argument 1 of '+' expects i32/T, got bool/T")
+    (rejects "(fn run [] i32/T (let x (as i64/T (return 42)) (+ x 1)))"
+      51 "argument 1 of '+' expects i32/T, got i64/T")
+    (rejects "(fn bad [(f funcref)] (FnRef i32/T) (as (FnRef i32/T) f))"
+      55 "ascription expects (FnRef i32/T), got funcref")))
+
+(test "constant ascriptions check the annotation and preserve operand restrictions"
+  (and
+    (rejects "(type/alias/private Index i32/T) (global n Index 1)" 44 "private type in public signature: Index")
+    (rejects "(global n i32/T (as _ 1))" 21 "expected a complete type in a global initializer")
+    (rejects "(global n i32/T (+ (as i32/T (i32/div 4 2)) 1))" 30 "expected a constant global initializer")
+    (rejects "(global n f32/T (as f32/T (f32/from-bits (as i32/T (+ 1 2)))))" 52 "expected a signed i32/T word")
+    (rejects "(global n f32/T (as f64/T (f32/from-bits 1)))" 27 "ascription expects f64/T, got f32/T")
+    (rejects "(memory heap 1) (data heap (as i64/T 1) [42])" 32 "offset expects i32/T, got i64/T")
+    (rejects "(memory heap 1) (data heap (as Unknown 1) [42])" 32 "unknown type 'Unknown'")
+    (rejects "(memory heap 1) (data heap (as i32/T -1) [42])" 38 "invalid Wasm32 offset")
+    (rejects "(table t funcref 1) (elements t (as i32/T) [])" 34 "'as' expects 2 arguments, got 1")))

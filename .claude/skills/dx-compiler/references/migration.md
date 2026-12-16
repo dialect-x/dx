@@ -491,6 +491,10 @@ A body query checks one function against its declared result and only inspects c
 Compare both success and failure, including source positions when available.
 For example, check a generic function whose callback captures two outer parameters.
 
+For syntax that should erase, compare the emitted bytes with an explicit equivalent and execute one version against an independent expected result.
+Pair a valid annotation with an invalid operand so stripping syntax too early cannot bypass validation.
+Run one group per invocation of `tests/signatures.mjs`, such as `--bindings` for constructor specialization or `--globals` for constant folding.
+
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map
 tests/commands.sh signatures

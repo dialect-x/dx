@@ -3078,6 +3078,13 @@
           ((Host _ _) (variant _ Ok ()))
           ((Local _) (dependency-read scope expr target from path)))))))
 
+; Inspect the source of a checked boolean copy after its type annotations have been validated.
+(fn/private boolean-source [(origin cell/Origin)] cell/Origin
+  (match origin
+    ((Local {value (Group 40 (:array {value (Symbol "as")} _ inner))})
+      (boolean-source (variant _ Local inner)))
+    (_ origin)))
+
 ; A host boolean may contain any i32 and needs runtime normalization.
 ; Fold only immutable copies that resolve to a literal.
 (fn/private boolean-constant [(scope Scope) (site ConstantSite) (value Expr) (target cell/T)]
@@ -3085,7 +3092,7 @@
   (let/* [
     (_ (try/result (constant-read scope site value target)))
     (item (get target item))]
-    (match (get target origin)
+    (match (boolean-source (get target origin))
       ((Local {value (Boolean flag)}) (variant _ Ok (with value {op (variant _ Bool flag)})))
       ((Local {value (Group 40 (:array {value (Symbol "global/get")} token))})
         (let next (try/result (cell/lookup (get scope index) (get item owner) (get item source) token))
@@ -3093,16 +3100,26 @@
             (variant _ GlobalCell item (variant _ None)) value next)))
       (_ (raise (error scope (get value form) "a boolean global read needs runtime normalization in an aggregate initializer"))))))
 
+(fn/private bit-word [(scope Scope) (value Expr)] (result/T i32/T signature/Error)
+  (match (get value op)
+    ((Int bits) (variant _ Ok bits))
+    (_ (raise (error scope (get value form) "expected a signed i32/T word")))))
+
+; Reinterpret literal words after type checking so ascriptions erase before constant folding.
+(fn/private constant-bits [(scope Scope) (value Expr)] (result/T Expr signature/Error)
+  (match (get value op)
+    ((Primitive "f32/from-bits" (:array bits))
+      (variant _ Ok (with value {op (variant _ Float32 (try/result (bit-word scope bits)))})))
+    ((Primitive "f64/from-bits" (:array high low))
+      (variant _ Ok (with value {op (variant _ Float64 (i64/from-bits
+        (try/result (bit-word scope high)) (try/result (bit-word scope low))))})))
+    (_ (variant _ Ok value))))
+
 (fn/private constant-operand [(scope Scope) (site ConstantSite) (value Expr)] (result/T Expr signature/Error)
   (match (get value op)
-    ; Bit reinterpretation and normalization of imported booleans are runtime instructions.
-    ((Primitive "f32/from-bits" (:array {op (Int bits)}))
-      (variant _ Ok (with value {op (variant _ Float32 bits)})))
-    ((Primitive "f64/from-bits" (:array {op (Int high)} {op (Int low)}))
-      (variant _ Ok (with value {op (variant _ Float64 (i64/from-bits high low))})))
     ((GlobalGet target) :when (text/= (get (signature/underlying (get value type)) name) "bool/T")
       (boolean-constant scope site value target))
-    (_ (variant _ Ok value))))
+    (_ (constant-bits scope value))))
 
 (fn/private constant [(scope Scope) (site ConstantSite) (expr Expr) (pending (list/T Expr))]
   (result/T unit/T signature/Error)
@@ -3142,11 +3159,6 @@
       ((Empty) (variant _ Ok ()))
       ((Link next rest) (constant scope site next rest)))))
 
-(fn/private bit-word [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
-  (match (reader/maybe-i32-literal form)
-    ((Some word) (variant _ Ok word))
-    (_ (raise (error scope form "expected a signed i32/T word")))))
-
 ; Validates a global initializer in its declaration namespace.
 (fn global-initializer [(index symbol/T) (target cell/T)] (result/T Expr signature/Error)
   (check-initializer index target (variant _ None)))
@@ -3156,24 +3168,15 @@
   (let/* [
     (item (get target item))
     (owner (get item owner))
-    (ctx (signature/context index item owner))
+    (ctx (signature/for-body (signature/context index item owner)))
     (type (get target type))
     (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _)))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (form (match (get target origin)
       ((Local init) init)
       ((Host _ _) (raise (signature/error ctx (get item token) "expected a local global initializer")))))
-    ; Emit exact bit patterns directly because reinterpretation is not a Wasm constant instruction.
-    (op (match (get form value)
-      ((Group 40 (:array {value (Symbol label)} :rest)) (symbol/scalar index owner label))
-      (_ (variant _ None))))
-    (expr (match (get form value)
-      ((Group 40 (:array _ word)) :when (match op ((Some "f32/from-bits") true) (_ false))
-        (literal scope form "f32/T" (variant _ Float32 (try/result (bit-word scope word)))))
-      ((Group 40 (:array _ high low)) :when (match op ((Some "f64/from-bits") true) (_ false))
-        (literal scope form "f64/T" (variant _ Float64
-          (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
-      (_ (try/result (infer scope form (variant _ Some type))))))]
+    (value (try/result (infer scope form (variant _ Some type))))
+    (expr (try/result (constant-bits scope value)))]
     (do (try/result (require-type scope type expr "global initializer"))
       (try/result (constant scope (variant _ GlobalCell item path) expr (list/empty)))
       (variant _ Ok expr))))

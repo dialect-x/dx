@@ -255,9 +255,17 @@
     (symbols (get ctx symbols))
     (owner (get ctx owner))]
     (match (get form value)
-      ((Group 40 (:array {value (Symbol "as")} {value (Symbol label)} inner))
-        :when (match (symbol/scalar symbols owner label) ((Some name) (text/= name type)) (_ false))
-        (constant-offset ctx inner nested))
+      ((Group 40 (:array (:as {value (Symbol "as")} token) annotation inner))
+        (let/* [
+          (item (new symbol/Definition file owner token form true))
+          (written (try/result (signature/annotation (signature/context symbols item owner) annotation)))
+          (actual (signature/underlying written))]
+          (match actual
+            ({head (Builtin) name name} :when (text/= name type) (constant-offset ctx inner nested))
+            (_ (raise (signature/problem file annotation (text/format "offset expects " type ", got "
+              (signature/render-in symbols owner written))))))))
+      ((Group 40 (:as (:array (:as {value (Symbol "as")} token) :rest) items))
+        (raise (signature/problem file token (text/format "'as' expects 2 arguments, got " (- (array/length items) 1)))))
       ((Number raw n) :when (! wide)
         (if (decimal/is-integer raw)
           (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested))))

@@ -1,8 +1,10 @@
 (type/alias Flag bool/T)
 (struct Settings [(active Flag) (options (array/T bool/T))])
 
-(global enabled Flag true)
-(global copy bool/T (global/get enabled))
+(namespace flag
+  (global enabled bool/T (as bool/T true)))
+
+(global copy bool/T (as Flag (global/get flag/enabled)))
 (global disabled bool/T false)
 (global settings Settings
   (new Settings

@@ -60,3 +60,11 @@
 (test "nested partial argument supplies a phantom parameter to a bare record"
   (let pair (new (p/T (Tagged _ bool/T) _) (new Tagged 42) true)
     (and (get pair second) (= (get (get pair first) value) 42))))
+
+(struct (History A) [(current A) (prior (o/T A))])
+
+(fn/private (keep B) [(ignored (o/T bool/T)) (item B)] B item)
+
+(test "a nested payload supplies the type of the next empty field"
+  (let entry (new History (variant o/T Some 42) (variant o/T None))
+    (= (o/value-or (keep (variant o/T None) (get entry current)) 0) 42)))

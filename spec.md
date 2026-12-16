@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.
+An initializer can use a private type alias without exposing it in a public global’s signature.
 [Global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) can read immutable globals through direct imports.
 The checker rejects cycles through those reads and suggests a local alias for an [unresolved qualified name](.claude/skills/dx/references/commands.md) when exactly one import matches.
 [Typed table calls](.claude/skills/dx/references/wasm-interop.md) report signature mismatches at the parameter list, individual parameter or result annotation.
@@ -2129,15 +2131,22 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with constructor inference, generic calls and type ascriptions.
-Compare inferred arguments with explicit ones across nested payloads, private constructors and callback result boundaries.
-Check that typed bindings and ascriptions still reject invalid operands in unreachable code and erase from constant expressions.
+Keep byte comparisons for inferred nested closures and partially known callbacks alongside the [lambda checks](tests/signatures.mjs).
+Continue with integer ranges and dense match dispatch.
+The [emitter](compiler/emit.dx) currently uses a branch table for consecutive i32 literals written in order from zero.
+Extend it to small dense spans with negative bases, reordered literals, alternatives and holes that take the wildcard arm.
+Keep ordered checks for guards and sparse patterns and verify tail calls and multiple results.
+Then check flat enum dispatch against nested payload patterns.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [emission tests](tests/signatures.mjs) compare inferred constructors and callbacks with their fully specialized forms byte for byte.
+They check the bits of a signaling NaN and negative zero before comparing annotated global initializers with the same literals.
+The [diagnostic tests](compiler/diagnostic.test.dx) check that type annotations preserve constant restrictions and unreachable operands still receive their declared types.
 
 The [namespace tests](tests/namespace.test.dx) exercise same-named declarations through aliases, recursive payloads, trait bounds and sequential shadowing.
 The [export checks](tests/command-exports.mjs) combine local and imported globals with the same name in a Wasm initializer.
@@ -4231,7 +4240,9 @@ Local annotations and `as` expressions can infer independent holes from the valu
 The checker follows reordered aliases and checks the resolved type before erasing the ascription.
 A [partial local annotation](tests/partial-locals.test.dx) can supply a nested argument of a generic call.
 Repeated parameters can combine complementary fields through a reordered alias.
-Global initializers require complete ascriptions.
+Global initializers and active segment offsets require complete ascriptions.
+An offset annotation resolves in the segment’s namespace and must match the target address width.
+Checking an annotation preserves the restrictions on negative offsets, literal words and immutable reads.
 
 [Sibling lambdas](tests/lambda-results.test.dx) can exchange parameter and result information.
 For example, one branch can name a parameter type while the other uses that parameter to determine the element type of an empty array.

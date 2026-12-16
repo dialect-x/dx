@@ -1526,6 +1526,28 @@ function checkWideIntegers() {
 }
 
 function checkConstructors() {
+  const contextual = `
+(enum (Choice A) (Empty) (One A))
+(struct (Entry A) [(item A) (prior (Choice A))])
+(fn (identity A) [(x A)] A (as A x))
+(fn (factory A) [] (-> A A) (lambda [(x A)] A x))
+(fn (wrap A) [(x A) (keep bool/T)] (Entry (Choice A))
+  (new Entry (if keep (variant Choice One x) (variant Choice Empty)) (variant Choice Empty)))
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    ((callback (-> i32/T i32/T)) (factory))
+    (entry (identity (wrap (callback n) (> n 0))))]
+    (match (get entry item) ((One x) x) ((Empty) 0))))`
+  const explicit = contextual
+    .replace('(as A x)', 'x')
+    .replace('new Entry', 'new (Entry (Choice A))')
+    .replace('variant Choice One', 'variant (Choice A) One')
+    .replace('variant Choice Empty', 'variant (Choice A) Empty')
+    .replace('variant Choice Empty', 'variant (Choice (Choice A)) Empty')
+    .replace('((callback (-> i32/T i32/T)) (factory))', '(callback ((factory i32/T)))')
+  const specialized = compareEmission(contextual, [[42], [-1]], {results: [42, 0]})
+  assert.deepEqual(query(explicit, 0, {kind: 'emit'}), specialized)
+
   const source = '(enum (Choice A) (Empty) (One A) (Two A A)) '
   for (const [owner, arm] of [['_', 'Empty'], ['Choice', 'One'], ['(Choice _)', 'Two']]) {
     const args = {Empty: '', One: ' n', Two: ' n 42'}[arm]
@@ -3103,12 +3125,19 @@ function checkGlobals() {
 (fn f [(n i64/T)] i64/T
   (do (global/set total (i64/- (global/get total) n)) (global/get total)))`, [[0n], [1n], [-2n]],
     {results: [-(1n << 63n), (1n << 63n) - 1n, 1n - (1n << 63n)]})
-  compareEmission(`
-(global single f32/T (f32/from-bits 2139095041))
-(fn f [] i32/T (i32/reinterpret-f32 (global/get single)))`, [[]], {results: [2139095041]})
-  compareEmission(`
-(global double f64/T (f64/from-bits -2147483648 0))
-(fn f [] i64/T (i64/reinterpret-f64 (global/get double)))`, [[]], {results: [-(1n << 63n)]})
+  for (const [width, words, expected] of [
+    [32, '2139095041', 2139095041],
+    [64, '-2147483648 0', -(1n << 63n)],
+  ]) {
+    const program = init => `
+(type/alias/private Float f${width}/T)
+(global value f${width}/T ${init})
+(fn f [] i${width}/T (i${width}/reinterpret-f${width} (global/get value)))`
+    const plain = program(`(f${width}/from-bits ${words})`)
+    const annotated = program(`(as Float (f${width}/from-bits ${words.split(' ').map(w => `(as i32/T ${w})`).join(' ')}))`)
+    const bytes = compareEmission(plain, [[]], {results: [expected]})
+    assert.deepEqual(query(annotated, 0, {kind: 'emit'}), bytes)
+  }
   compareEmission(`
 (global (mut rate) f64/T (f64/literal 0.25))
 (fn f [(n f64/T)] f64/T

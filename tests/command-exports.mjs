@@ -693,6 +693,12 @@ function checkGlobals() {
     if (args === selected) {
       writeFileSync(entry, initializers.replaceAll('i64/*', 'i64/mul'))
       assert.deepEqual(build(args, 'named-multiply.wasm'), bytes)
+      const annotated = initializers
+        .replace('(memory heap 1)', '(type/alias/private Index i32/T)\n(memory heap 1)')
+        .replace('(* (global/get base) 4)', '(as Index (* (global/get base) (as Index 4)))')
+        .replace('(elements slots (global/get base)', '(elements slots (as Index (global/get base))')
+      writeFileSync(entry, annotated)
+      assert.deepEqual(build(args, 'annotated-offsets.wasm'), bytes)
     }
   }
 

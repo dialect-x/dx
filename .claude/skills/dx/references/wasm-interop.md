@@ -856,8 +856,15 @@ A declaration such as `(global baseline f64/T (f64/literal -0))` preserves binar
 Use `(import/global (mut gain) "audio" "gain" f32/T)` to share the first cell.
 For exact IEEE bits, a global initializer accepts `(f32/from-bits word)` or `(f64/from-bits high low)` with signed i32 literals.
 These forms preserve signaling NaNs and their payloads.
+A complete type ascription can wrap the initializer or a literal word.
+For example, `(as f32/T (f32/from-bits (as i32/T 2139095041)))` preserves the same bits as `(f32/from-bits 2139095041)`.
+The word must still be a literal.
 
-Global references can precede declarations.
+A private alias can annotate a global initializer or an active segment offset in its own namespace.
+For example, after `(type/alias/private Index i32/T)`, write `(data heap (as Index 4) [42])` for a Wasm32 memory.
+The offset type must match the target even if the address fits both widths.
+
+Function bodies can refer to globals declared later.
 Each package declares globals under local names.
 After `(import app/state :as s)`, read its counter with `(global/get s/count)`, write it with `(global/set s/count 1)` and expose it with `(export "count" (global s/count))`.
 Immutable reads in initializers and active segment offsets use the same lookup.
