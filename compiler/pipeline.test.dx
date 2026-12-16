@@ -206,6 +206,26 @@
       (same-output (program "_") prepared)
       (same-output (program "A") prepared))))
 
+(test "reordered forwarding labels preserve the target signature and both Wasm outputs"
+  (let/* [
+    (program (lambda [(args text/T)]
+      (editor (text/format
+        "(fn (choose A B) [(a A) (b B)] A a)\n"
+        "(fn answer [] i32/T\n"
+        "  (let pick (lambda [x y] (choose " args "))\n"
+        "    (if (pick 0 true) (apply pick false 42) 0)))\n"
+        "(fn main [] unit/T (do (answer) ()))"))))
+    (prepared (program ":b x :a y"))]
+    (and
+      (match (pipeline/query prepared 3 8 false) ((Ok "(-> B A A)") true) (_ false))
+      (match (pipeline/query prepared 3 28 false) ((Ok "(-> A B A)") true) (_ false))
+      (match (pipeline/query prepared 3 38 false) ((Ok "B") true) (_ false))
+      (match (pipeline/query prepared 3 43 false) ((Ok "A") true) (_ false))
+      (match (pipeline/query prepared 3 43 true) ((Ok "sample.dx:3:24") true) (_ false))
+      (match (pipeline/query prepared 4 30 false) ((Ok "(-> bool/T i32/T i32/T)") true) (_ false))
+      (same-output (program ":b x :a y") prepared)
+      (same-output (program "y x") prepared))))
+
 (fn/private enumeration [(cases text/T)] pipeline/Prepared
   (let/* [
     (code (text/format

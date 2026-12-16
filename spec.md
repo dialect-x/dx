@@ -26,6 +26,11 @@ The [pipeline tests](compiler/pipeline.test.dx) compare inferred and annotated W
 A closure captures names at its definition while its arguments resolve at the call site.
 The [checker tests](compiler/program.test.dx) locate unresolved phantom parameters and reject evidence from unreachable expressions.
 
+For a forwarding lambda used at multiple types, [editor queries](compiler/position.test.dx) distinguish the generic target, the local signature and each concrete use.
+Passing one local parameter twice can link the generic target’s input and result types in the local signature.
+A labeled call that only permutes local reads emits the same Wasm as the equivalent positional call.
+Other reordered arguments still evaluate in written order.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2019,9 +2024,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check [local generic aliases](src/generic-alias_test.mbt) against the standalone compiler.
-Compare the generic binding with its concrete uses in editor queries.
-Verify that a forwarding lambda preserves bounds and reports reordered arguments at the original call site.
+Audit [private result inference](src/private-results_test.mbt) and its interaction with imported definitions.
+Compare diagnostics for cycles, incomplete signatures and generic helpers with the standalone checker.
+Verify that editing an inferred result refreshes callers and leaves unrelated editor queries intact.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

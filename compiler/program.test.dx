@@ -1407,6 +1407,35 @@
         "6:22: in array element 1, expected i32/T, got bool/T")
       (program-error (code "" "42") "5:25: expected i32/T, got an array literal"))))
 
+(test "repeated and reordered forwarding parameters retain the target bound"
+  (let prefix (text/format
+    "(trait Key (key [Self] i32/T))\n"
+    "(impl Key i32/T (key id)) (fn id [(x i32/T)] i32/T x)\n"
+    "(struct Token [])\n"
+    "(fn (code A (B Key)) [(other A) (x B)] i32/T 42)\n"
+    "(fn bad [(t Token)] i32/T\n")
+    (and
+      (program-error (text/format prefix
+        "  (let f (lambda [x y] (code :x x :other y))\n    (do (f 42 t) (apply f t 42))))")
+        "6:25: 'code' requires Token to implement Key")
+      (program-error (text/format prefix
+        "  (let f (lambda [x] (code :x x :other x))\n    (do (f 42) (apply f t))))")
+        "6:23: 'code' requires Token to implement Key"))))
+
+(test "invalid forwarding labels point at the imported call before specialization"
+  (let invalid (lambda [(args text/T) (error text/T)]
+    (program-error (text/format
+      "(import dep :as k)\n(fn answer [] i32/T\n"
+      "  (let pick (lambda [x y] (k/choose " args "))\n"
+      "    (if (pick 0 true) (pick false 42) 0)))")
+      error "(fn (choose A B) [(a A) (b B)] A a)"))
+    (and
+      (invalid ":b x :b y" "3:42: 'k/choose': argument :b supplied twice")
+      (invalid ":b x :c y" "3:42: 'k/choose': unknown argument label :c")
+      (invalid ":b x" "3:37: 'k/choose': missing required argument :a")
+      (invalid ":a x" "3:28: 'k/choose': missing required argument :b")
+      (invalid ":b x :a" "3:42: 'k/choose': missing value for :a"))))
+
 (fn/private lambda-error [(expression text/T) (message text/T)] bool/T
   (program-error (text/format
     "(import std/result :as r)\n"

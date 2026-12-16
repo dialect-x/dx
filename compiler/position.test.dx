@@ -313,6 +313,52 @@
   (at "(fn run [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) 1))"
     2 18 "i32/T" false))
 
+(test "a repeated forwarding input links the local result without rewriting the target"
+  (let code (text/format
+    "(fn (choose A B) [(a A) (b B)] B b)\n"
+    "(fn answer [] i32/T\n"
+    "  (let pick (lambda [x] (choose x x))\n"
+    "    (if (pick true) (apply pick 42) 0)))")
+    (and
+      (at code 3 8 "(-> A A)" false)
+      (at code 3 14 "(-> A A)" false)
+      (at code 3 22 "A" false)
+      (at code 3 26 "(-> A B B)" false)
+      (at code 3 33 "A" false)
+      (at code 3 35 "A" false)
+      (at code 3 35 "sample.dx:3:22")
+      (at code 4 10 "(-> bool/T bool/T)" false)
+      (at code 4 28 "(-> i32/T i32/T)" false))))
+
+(test "forwarding aliases use the original callee after a later binding shadows it"
+  (let code (text/format
+    "(fn (id A) [(v A)] A v)\n"
+    "(fn answer [] i32/T\n  (let/* [\n"
+    "    (keep (lambda [x] (id x)))\n"
+    "    (id (lambda [(n i32/T)] true))\n"
+    "    (again keep)]\n"
+    "    (if (again true) (keep 42) 0)))")
+    (and
+      (at code 4 24 "(-> A A)" false)
+      (at code 4 24 "sample.dx:1:6")
+      (at code 4 27 "A" false)
+      (at code 6 6 "(-> A A)" false)
+      (at code 6 12 "sample.dx:4:6"))))
+
+(test "a forwarded apply retains its generic callee and typed argument across two uses"
+  (let code (text/format
+    "(fn (id A) [(v A)] A v)\n"
+    "(fn answer [] i32/T\n"
+    "  (let keep (lambda [x] (apply id x))\n"
+    "    (if (keep true) (keep 42) 0)))")
+    (and
+      (at code 3 8 "(-> A A)" false)
+      (at code 3 32 "(-> A A)" false)
+      (at code 3 32 "sample.dx:1:6")
+      (at code 3 35 "A" false)
+      (at code 4 10 "(-> bool/T bool/T)" false)
+      (at code 4 22 "(-> i32/T i32/T)" false))))
+
 (test "a projected local reports its declaration and each specialized call"
   (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (if (keep true) (keep 42) 0)))"
     (and (at code 2 8 "(-> T0 T0)" false)

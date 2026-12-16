@@ -400,6 +400,17 @@
   (result/T bool/T signature/Error)
   (let/* [
     (temps (spill-slots args (lambda [arg] (get arg slot))))
+    ; A permutation of local reads has no effects and cannot exit.
+    ; Reuse the spill indices to read each argument directly in parameter order.
+    (_ (if (and (> (array/length temps) 0)
+      (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false)))))
+      (do
+        (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
+          (array/set temps (get (array/get args i) slot) i)))
+        (try/result (array/try-for-each temps (lambda [i]
+          (expression state (get (array/get args i) value) false))))
+        (return (variant _ Ok false)))
+      ()))
     (out (get state out))
     (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)
       (if done (variant _ Ok true)

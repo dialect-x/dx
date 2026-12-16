@@ -789,7 +789,8 @@
 
 ; Map parameter names to the target's input types without reordering caller expressions.
 ; The ordinary body checker validates every use of a repeated parameter.
-(fn/private forwarding [(scope Scope) (input lambda-type/T) (name text/T) (sig function/T)] (option/T composition/T)
+(fn/private forwarding [(scope Scope) (input lambda-type/T) (name text/T) (sig function/T)
+  (report bool/T :default false)] (option/T composition/T)
   (let/* [
     (items (match (get (get input body) value) ((Group _ items) items) (_ (trap))))
     (params (get sig parameters))
@@ -802,9 +803,35 @@
         (array/init (array/length params) (lambda [i]
           (new call/Input i (variant _ None) (array/get items (+ 2 i)))))
         (return (variant _ None)))))
-    (patterns (ordered-inputs input args (lambda [slot]
-      (input-type (get (array/get params slot) type) (optional-input params slot direct)))))]
-    (variant _ Some (new composition/T (get sig variables) patterns (get sig result) false))))
+    (type-at (lambda [(slot i32/T)]
+      (input-type (get (array/get params slot) type) (optional-input params slot direct))))
+    (patterns (ordered-inputs input args type-at))
+    (result (if report
+      (forwarding-result scope input sig (array/get items (if direct 0 1)) args patterns type-at)
+      (get sig result)))]
+    (variant _ Some (new composition/T (get sig variables) patterns result false))))
+
+; Report the declaration at the callee and the local parameter at each use.
+; Repeated arguments identify target variables only in the displayed local signature.
+(fn/private forwarding-result [(scope Scope) (input lambda-type/T) (sig function/T)
+  (callee reader/Form) (args (array/T call/Input)) (patterns (array/T signature/Type))
+  (type-at (-> i32/T signature/Type))] signature/Type
+  (let/* [
+    (ctx (get scope context))
+    (state (inference/of-binders (get sig variables)))
+    (tokens (get input tokens))]
+    (do
+      (signature/report ctx callee (signature/make (get scope source) callee "->" (variant _ Builtin) (arrow sig)))
+      (iter/for-each (iter/range 0 (array/length patterns)) (lambda [i]
+        (let/* [
+          (token (array/get tokens (+ i 1)))
+          (type (array/get patterns i))]
+          (array/for-each args (lambda [arg]
+            (if (operand-is token (get arg value))
+              (do (signature/report ctx (get arg value) type)
+                (inference/collect state (apply type-at (get arg slot)) type))
+              ()))))))
+      (inference/substitute state (get sig result)))))
 
 (fn/private ordered-inputs [(input lambda-type/T) (args (array/T call/Input)) (type-at (-> i32/T signature/Type))]
   (array/T signature/Type)
@@ -1118,6 +1145,10 @@
         ((:or (Forward _) (Ordinary))
           (match (match (get group shape)
             ((Ordinary) (composition/infer (get scope source) input :report (variant _ Some (get scope context))))
+            ((Forward name)
+              (match (target scope (get input body) name)
+                ((Ok (Declared sig)) (forwarding scope input name sig :report true))
+                (_ (get group forward))))
             (_ (get group forward)))
             ((Some plan) (array/init (+ arity 1) (lambda [i]
               (if (= i arity) (get plan result) (array/get (get plan params) i)))))
@@ -1199,7 +1230,7 @@
                       ((Symbol "_") ())
                       (_ (symbol/refer (get scope index) (get scope source) param (get scope source) param :local true))))))))
             (_ ()))
-          (if (symbol/wants-type (get scope index)) (report-callback scope token init input group) ())
+          (if (symbol/wants-type (get scope index)) (report-callback (get pending scope) token init input group) ())
           (match alias
             ((Some _) (variant _ Ok body))
             (_ (specialized-body form body group problem)))))
