@@ -5494,10 +5494,12 @@
       (do (try/result (require-type scope output value "derived method"))
         (variant _ Ok value)))))
 
-(fn/private missing-result [(sig function/T) (hole reader/Form)] signature/Error
+(fn/private missing-result-message [(sig function/T)] text/T
   (let name (match (get (get (get sig definition) token) value) ((Symbol name) name) (_ (trap)))
-    (signature/error (get sig body-context) hole
-      (text/format "cannot infer the result type of '" name "'. Replace '_' with an explicit result type"))))
+    (text/format "cannot infer the result type of '" name "'. Replace '_' with an explicit result type")))
+
+(fn/private missing-result [(sig function/T) (hole reader/Form)] signature/Error
+  (signature/error (get sig body-context) hole (missing-result-message sig)))
 
 (fn/private missing-output [(scope Scope) (hole reader/Form) (demand signature/Demand)] signature/Error
   (if (get scope in-lambda)
@@ -5546,7 +5548,7 @@
       ((Group 40 (:array _ _ _ result :rest)) result)
       (_ (trap))))
     (type (try/result (probe-result scope (get sig parameters) body guide (new Output plan written))))]
-    (lambda-type/resolve ctx plan type "private result")))
+    (lambda-type/resolve ctx plan type "private result" :missing (variant _ Some (missing-result-message sig)))))
 
 ; Retries need the same lexical inputs without generating parameter projections twice.
 (fn/private probe-scope [(scope Scope) (params (array/T function/Parameter))] Scope

@@ -1022,6 +1022,14 @@
         ((Err {message "cannot infer type argument 'A' for 'option/T'"}) true)
         (_ false)))))
 
+(test "a private result mismatch identifies the fixed nested argument beside a hole"
+  (program-error (text/format
+    "(import std/result)\n"
+    "(fn/private f [] (array/T (result/T bool/T _))\n"
+    "  (if true (array/literal _)\n"
+    "    (array/literal _ (variant (result/T i32/T bool/T) Ok 1))))")
+    "2:37: expected bool/T in type argument, got i32/T"))
+
 (test "private recursion points at the unresolved result of the original declaration"
   (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
     ((Err {token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)
@@ -1609,6 +1617,30 @@
       (reject "(variant d/Packet Items false)" "34: argument 1 of 'Items' expects (array/T A), got bool/T")
       (reject "(new d/Batch {items (trap)})" "15: cannot infer type argument 'A' for 'd/Batch'")
       (reject "(new d/Batch {items n})" "15: cannot infer type argument 'A' for 'd/Batch'"))))
+
+(fn/private bad-parameter [(column text/T) (name text/T)] text/T
+  (text/format "1:" column ": invalid type parameter '" name "'. Choose an unqualified name that is not reserved"))
+
+(test "generic declarations cannot hide primitive or qualified types"
+  (and
+    (program-error "(fn (fake i32/T) [(x i32/T)] i32/T x) (fn run [] bool/T (fake true))"
+      (bad-parameter "11" "i32/T"))
+    (program-error "(fn/private (fake foo/X) [] _ true)" (bad-parameter "19" "foo/X"))
+    (program-error "(fn (fake (i32/T Missing)) [] bool/T true)" (bad-parameter "12" "i32/T"))
+    (program-error "(trait Test ((f i32/T) [Self] i32/T))" (bad-parameter "17" "i32/T"))
+    (program-error "(struct (Box structref) [])" (bad-parameter "14" "structref"))
+    (program-error "(enum (Box FnRef) (Put FnRef))" (bad-parameter "12" "FnRef"))
+    (program-error "(type/alias (Box Nullable) Nullable)" (bad-parameter "18" "Nullable"))))
+
+(test "generic parameters cannot capture reserved binders even when unused"
+  (array/all (array/literal _ "Self" "_" "->" "array/T" "funcref" "exception") (lambda [name]
+    (program-error (text/format "(fn (fake " name ") [] bool/T true)") (bad-parameter "11" name)))))
+
+(test "a bad alias parameter points to its declaration in the imported file"
+  (match (check "(import dep) (fn use [(x (dep/Hide bool/T))] unit/T ())"
+    "(type/alias (Hide i64/T) i64/T)")
+    ((Err problem) (text/= (signature/format-error problem) (text/format "dep.dx:" (bad-parameter "19" "i64/T"))))
+    (_ false)))
 
 (test "receiver binders cannot hide reserved names or qualified types"
   (let/* [

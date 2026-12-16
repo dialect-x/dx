@@ -287,7 +287,7 @@
           (iter/try-for-each (iter/range 1 (array/length params)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
             (let token (array/get params i)
               (match (get token value)
-                ((Symbol key) :when (name/valid-receiver-parameter key) (variant _ Ok ()))
+                ((Symbol key) :when (name/valid-type-parameter key) (variant _ Ok ()))
                 (_ (raise (signature/problem file token "expected an unqualified receiver parameter name that is not reserved")))))))))
       (_ (variant _ Ok ())))))
 

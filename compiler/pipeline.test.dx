@@ -41,6 +41,26 @@
             (_ false)))
         (_ false)))))
 
+(test "an editor query can infer a private result without authorizing an open export"
+  (let/* [
+    (prepared (editor "(fn/private f [] _ 42)\n(export \"go\" f)\n(fn main [] unit/T ())"))
+    (graph (get prepared graph))
+    (index (get prepared index))
+    (expected "sample.dx:1:18: exported function 'f' requires an explicit result type")]
+    (and
+      (match (pipeline/query prepared 1 18 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/check prepared) ((Err message) (text/= message expected)) (_ false))
+      (match (pipeline/plain-module graph index) ((Err message) (text/= message expected)) (_ false))
+      (match (pipeline/command graph index) ((Err message) (text/= message expected)) (_ false)))))
+
+(test "a partial export result identifies the nested hole before native layout validation"
+  (let check (lambda [(op text/T)]
+    (let prepared (editor (text/format "(fn/private f [] (array/T _) (array/literal _ 42))\n(" op " \"go\" f)"))
+      (match (pipeline/check prepared)
+        ((Err "sample.dx:1:27: exported function 'f' requires an explicit result type") true)
+        (_ false))))
+    (and (check "export") (check "export/values"))))
+
 (test "invalid exports remain diagnosable before and after a successful position lookup"
   (let prepared (editor "(fn f [] i32/T 42) (export \"f\" f)")
     (and

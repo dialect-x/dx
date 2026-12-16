@@ -78,7 +78,12 @@
   (let/* [
     (item (try/result (symbol/lookup index start (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))
-    (sig (try/result (body/resolve index item) :map-error signature/format-error))
+    ; An explicit host interface needs a written result even if a prior query inferred it.
+    (sig (try/result (function/check-in index item (get item owner)
+      (variant _ Some (lambda [_ plan]
+        (raise (signature/problem (get item source) (array/get (get plan variables) 0)
+          (text/format "exported function '" name "' requires an explicit result type"))))))
+      :map-error signature/format-error))
     (native (text/= op "export/values"))]
     (do
       (if (function/restricted sig)

@@ -1356,6 +1356,8 @@ A narrowed opaque enum can be passed to its package’s public functions.
 ## Generic functions
 
 Declare type parameters on the function name.
+Use distinct unqualified names such as `A` or `Item` for type parameters in functions, methods, records, enums and aliases.
+Qualified names such as `i32/T`, built-in types such as `funcref` and the reserved names `Self`, `_`, `->`, `FnRef` and `Nullable` cannot be type parameters.
 A call infers them from its expected result and argument types, including type arguments inside an enum.
 Repeated occurrences of a parameter must agree.
 

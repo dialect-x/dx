@@ -102,6 +102,16 @@
     ((Empty) false)
     ((Link first rest) (or (ref/same first item) (contains-definition rest item)))))
 
+; Validate declarations and imported specializations in the defining scope.
+(fn/private parameter-name [(ctx Context) (token reader/Form)] (result/T text/T Error)
+  (match (get token value)
+    ((Symbol name) :when (! (name/valid-type-parameter name))
+      (raise (error ctx token (text/format "invalid type parameter '" name "'. Choose an unqualified name that is not reserved"))))
+    ((Symbol name) :when (map/contains (get ctx variables) name)
+      (raise (error ctx token (text/format "duplicate type parameter '" name "'"))))
+    ((Symbol name) (variant _ Ok name))
+    (_ (raise (error ctx token "unsupported generic parameter")))))
+
 ; Aliases and record fields see the defining module and its own parameters.
 (fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
   (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
@@ -109,14 +119,9 @@
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface (variant _ None) (array/literal _))
     (do
       (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
-        (let param (array/get params (+ i 1))
-          (match (get param value)
-            ((Symbol name)
-              (if (map/contains (get child variables) name)
-                (raise (error child param (text/format "duplicate type parameter '" name "'")))
-                (do (map/put (get child variables) name arg)
-                  (variant _ Ok (+ i 1)))))
-            (_ (raise (error child param "unsupported type parameter"))))))))
+        (let name (try/result (parameter-name child (array/get params (+ i 1))))
+          (do (map/put (get child variables) name arg)
+            (variant _ Ok (+ i 1)))))))
       (variant _ Ok child))))
 
 ; Use declaration identities so an import alias cannot hide part of the cycle.
@@ -516,16 +521,12 @@
           (variant _ Ok (array/map (array/of-vector out) (lambda [bound] (get bound trait)))))))
     (_ (variant _ Ok (array/literal symbol/Definition)))))
 
-(fn/private variable [(ctx Context) (token reader/Form) (bounds (array/T Bound))] (result/T reader/Form Error)
-  (match (get token value)
-    ((Symbol name)
-      (if (map/contains (get ctx variables) name)
-        (raise (error ctx token (text/format "duplicate type parameter '" name "'")))
-        (do
-          (map/put (get ctx variables) name (make (get (get ctx item) source) token name
-            (variant Head Variable token bounds) (array/literal Type)))
-          (variant _ Ok token))))
-    (_ (raise (error ctx token "unsupported generic parameter")))))
+(fn/private variable [(ctx Context) (token reader/Form) (name text/T) (bounds (array/T Bound))]
+  (result/T reader/Form Error)
+  (do
+    (map/put (get ctx variables) name (make (get (get ctx item) source) token name
+      (variant Head Variable token bounds) (array/literal Type)))
+    (variant _ Ok token)))
 
 ; Introduces generic parameters.
 ; Registers their binders and collects any allowed trait bounds.
@@ -541,10 +542,12 @@
               ((Group 40 (:as (:array binder _ :rest) parts))
                 (match bounds
                   ((Some out)
-                    (do (try/result (requirements ctx i binder parts 1 (list/empty) (list/empty) out))
-                      (variable ctx binder (array/filter (array/of-vector out) (lambda [bound] (ref/same binder (get bound binder)))))))
+                    (let/* [
+                      (name (try/result (parameter-name ctx binder)))
+                      (_ (try/result (requirements ctx i binder parts 1 (list/empty) (list/empty) out)))]
+                      (variable ctx binder name (array/filter (array/of-vector out) (lambda [bound] (ref/same binder (get bound binder)))))))
                   (_ (raise (error ctx token "unsupported generic parameter")))))
-              (_ (variable ctx token (array/literal Bound))))))))
+              (_ (variable ctx token (try/result (parameter-name ctx token)) (array/literal Bound))))))))
     (_ (raise (error ctx header "invalid function header")))))
 
 ; Inspects a declaration before specialization.

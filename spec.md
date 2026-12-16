@@ -31,6 +31,11 @@ Passing one local parameter twice can link the generic target’s input and resu
 A labeled call that only permutes local reads emits the same Wasm as the equivalent positional call.
 Other reordered arguments still evaluate in written order.
 
+Generic declarations share the [type parameter naming rules](.claude/skills/dx/references/types.md#generic-functions) used for receivers.
+The checker rejects qualified or reserved parameters at the binder, including in unused declarations and imported aliases.
+Private helpers can infer results internally, but both `export` and `export/values` require a complete written result.
+The editor can still show an inferred type to help fill the missing annotation.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2024,9 +2029,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [private result inference](src/private-results_test.mbt) and its interaction with imported definitions.
-Compare diagnostics for cycles, incomplete signatures and generic helpers with the standalone checker.
-Verify that editing an inferred result refreshes callers and leaves unrelated editor queries intact.
+Check private helpers used as trait defaults in [private result inference](src/private-results_test.mbt).
+A valid inferred result should work like the corresponding annotation.
+Locate incompatible results at the default method reference and check that cycles fail without exhausting the host stack.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

@@ -267,7 +267,7 @@
     (params (try/result (array/try-init (- (array/length parts) 1) (lambda [(i i32/T)] (result/T Form signature/Error)
       (let token (array/get parts (+ i 1))
         (match (get token value)
-          ((Symbol key) :when (and (! (map/contains names key)) (name/valid-receiver-parameter key))
+          ((Symbol key) :when (and (! (map/contains names key)) (name/valid-type-parameter key))
             (let fresh (atom token (text/format "[type]" key))
               (do (map/put names key fresh) (variant _ Ok fresh))))
           (_ (raise (signature/problem file token "expected a distinct view parameter")))))))))
