@@ -141,6 +141,9 @@ Keep caller arguments, stdin and guest stderr intact, including output that rese
 
 ## Test runner and codecs
 
+When a compiler suite slows down sharply, compare [heap sizes](../../../../bench/README.md#compiler-heap-sizing) with the same command and input before changing the checker.
+Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
+
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
 Use the [isolated benchmark](../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
 Check failing output order with `tests/commands.sh dx-test doc-test`.

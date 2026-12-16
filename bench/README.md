@@ -446,6 +446,42 @@ do
 done)
 ```
 
+### Compiler heap sizing
+
+The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
+The launcher uses a 512 MiB initial Wasmtime GC heap for compiler builds and compiler test files in this checkout.
+This setting increases the memory available to each compiler worker.
+Ordinary projects retain the runtime default.
+
+These are individual local wall times in seconds on Linux with Wasmtime 48.0.11.
+Each row produced identical Wasm bytes at both sizes.
+The pipeline measurement covers compilation of the test file before its tests run.
+
+| Workload | 256 MiB | 512 MiB |
+|---|---:|---:|
+| Command rebuild | 14.1 | 4.3 |
+| In-memory compiler rebuild | 7.7 | 3.5 |
+| Pipeline suite compilation | 84.2 | 7.1 |
+
+Use the same trusted command for both runs and bypass the test cache when measuring heap changes.
+Repeat with the sizes reversed to check sensitivity to host load and engine caches.
+
+```sh
+(
+  set -eC
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  for mib in 256 512
+  do
+    time wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+      -O "gc-heap-initial-size=$((mib * 1024 * 1024))" \
+      --dir compiler::. --dir std::std lib/dx.wasm \
+      --std-preopen --entry pipeline.test.dx tests > "$work/$mib.wasm"
+  done
+  cmp "$work/256.wasm" "$work/512.wasm"
+)
+```
+
 ### Test runner feedback
 
 Run `node bench/test-runner.mjs 5` with MoonBit dependencies available and wasm-tools on the path.

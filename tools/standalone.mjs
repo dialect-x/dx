@@ -57,9 +57,8 @@ export function sourceDiagnostic(message, layout) {
 /** Selects the Wasm features required by the standalone compiler. */
 export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
 
-// Compiling the compiler can spend most of its time collecting a nearly full heap.
-// Both listing and building compiler tests can check the whole bootstrap graph.
-export const bootstrapHeap = 'gc-heap-initial-size=' + 256 * 1024 * 1024
+/** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */
+export const bootstrapHeap = 'gc-heap-initial-size=' + 512 * 1024 * 1024
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
 const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(compilerDir, name)))
 
