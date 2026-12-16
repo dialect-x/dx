@@ -169,6 +169,39 @@
       (at code 4 8 "sample.dx:3:6")
       (at code 5 6 "sample.dx:4:6"))))
 
+(test "an operator result supplies the local callback input in all three call forms"
+  (let check (lambda [(type text/T) (operand text/T)]
+    (array/all (array/literal _ "keep" "apply keep" "through keep") (lambda [call]
+      (let code (text/format
+        "(fn (through A B) [(f (-> A B)) (x A)] B (f x))\n"
+        "(fn answer [] " type "\n"
+        "  (let keep (lambda [n] n)\n"
+        "    (do () (" call " " operand "))))")
+        (at code 3 8 (text/format "(-> " type " " type ")") false)))))
+    (and
+      (check "i32/T" "(+ 40 2)")
+      (check "bool/T" "(< 1 2)")
+      (check "i64/T" "(i64/* (i64/literal \"6\") (i64/literal \"7\"))")
+      (check "bool/T" "(i64/= (i64/literal \"6\") (i64/literal \"7\"))")
+      (check "f32/T" "(f32/+ (f32/literal \"40\") (f32/literal \"2\"))")
+      (check "bool/T" "(f64/< (f64/literal 1) (f64/literal 2))")
+      (check "i64/T" "(i64/from-i32 42)"))))
+
+(test "a partial callback ascription uses the inner call as independent evidence"
+  (let code (text/format
+    "(fn run [] i32/T\n"
+    "  (let (keep (-> _ i32/T)) (lambda [n] n)\n"
+    "    (keep (keep 42))))")
+    (and
+      (at code 2 18 "i32/T" false)
+      (at code 3 6 "(-> i32/T i32/T)" false)
+      (at code 3 12 "(-> i32/T i32/T)" false)
+      (at code 3 12 "sample.dx:2:9"))))
+
+(test "an immediate callback keeps the ascription hole as its own query location"
+  (at "(fn run [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) 1))"
+    2 18 "i32/T" false))
+
 (test "a projected local reports its declaration and each specialized call"
   (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (if (keep true) (keep 42) 0)))"
     (and (at code 2 8 "(-> T0 T0)" false)

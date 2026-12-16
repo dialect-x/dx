@@ -931,6 +931,10 @@ Keep exact bits through omission and check a decimal just above a binary32 round
 A named optional field takes a payload and wraps it once.
 Positional construction and `with` updates take the stored option directly.
 A later field or call argument can determine the input of an earlier lambda.
+For a delayed local in a record field, wait for sibling inference to finish before replacing a missing-input error.
+In `record-problem`, match the saved error by identity and use the visible field label even when the value came through an alias.
+Keep an unresolved field open and preserve errors inside a callback body.
+When testing recovery after storing a function, give its field and direct calls the same signature because storage fixes the function’s type.
 To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional-fields.test.dx body missing`.
 
 Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type.

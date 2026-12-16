@@ -682,6 +682,78 @@
         (and (ref/same a b) (! (ref/same write read)) (signature/same slot value)))
       (_ false))))
 
+(test "a delayed projection reports its shared signature at the conflicting record field"
+  (let check (lambda [(body text/T) (column i32/T)]
+    (reports (text/format
+      "(struct Box [(step i32/T)])\n"
+      "(fn f [] Box\n"
+      "  (let step (lambda [x] x)\n"
+      "    " body "))")
+      (text/format "input.dx:4:" column ": field 'step' of record 'Box' expects i32/T, got (-> T0 T0)") true))
+    (and
+      (check "(step (new Box {:step}))" 21)
+      (check "(let g step (let h g (h (new Box {:step}))))" 39)
+      (check "(new Box step)" 14)
+      (check "(let other step (new Box {step other}))" 31)
+      (check "(with (new Box 0) {:step})" 24))))
+
+(test "a delayed callback mismatch needs independent evidence about the field"
+  (let source (lambda [(fields text/T) (args text/T)]
+    (text/format
+      "(struct (Box A) [(step A)" fields "])\n"
+      "(fn f [] unit/T\n"
+      "  (let step (lambda [x] x)\n"
+      "    (do (new Box {:step" args "}) ())))"))
+    (and
+      (reports (source " (sample A)" " sample 1")
+        "input.dx:4:19: field 'step' of record 'Box' expects i32/T, got (-> T0 T0)" true)
+      (reports (source "" "")
+        "input.dx:3:22: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'" true)
+      (let index (index-of (source " (sample A)" " sample (lambda [(n i32/T)] n)"))
+        (result/is-ok (body/check index (signature index "f")))))))
+
+(test "record diagnostics distinguish shadowed values, missing signatures and invalid callback bodies"
+  (let check (lambda [(field text/T) (body text/T) (value text/T) (expected text/T)]
+    (reports (text/format
+      "(struct Box [(step " field ")])\n"
+      "(fn f [] Box\n"
+      "  (let step (lambda [x] " body ")\n"
+      "    " value "))") expected true))
+    (and
+      (check "i32/T" "x" "(let step false (new Box {:step}))"
+        "input.dx:4:31: field 'step' of record 'Box' expects i32/T, got bool/T")
+      (check "i32/T" "(+ x 1)" "(new Box {:step})"
+        "input.dx:4:15: field 'step' of record 'Box' expects i32/T, got a function")
+      (check "(-> i32/T i32/T)" "(! x)" "(new Box {:step})"
+        "input.dx:3:28: argument 1 of '!' expects bool/T, got i32/T"))))
+
+(test "a deferred call preserves the original operand error"
+  (reports "(fn f [] bool/T (let keep (lambda [n] n) (= (keep (+ 40 false)) 42)))"
+    "argument 2 of '+' expects i32/T, got bool/T"))
+
+(test "aliases and circular uses cannot supply missing callback inputs"
+  (array/all (array/literal _
+    "(let if step (if true 1 0))"
+    "(let g step (let g (lambda [(x i32/T)] x) (do (g 1) (g 2))))"
+    "(apply step step)"
+    "(step (lambda [] step))"
+    "(let g step (let run (lambda [] (g step)) (run)))"
+    "(do (step (do (return 7) 41)) 0)"
+    "(do (step (if true (trap) (return 7))) 0)")
+    (lambda [body]
+      (reports (text/format "(fn f [] i32/T (let step (lambda [x] (do x)) " body "))")
+        "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))))
+
+(test "special forms cannot supply arguments to a shadowed callback"
+  (let check (lambda [(name text/T) (args text/T)]
+    (reports (text/format "(fn f [] i32/T (let " name " (lambda [x y z] z) (" name " " args ")))")
+      "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
+    (and
+      (check "if" "true 42 0")
+      (check "if/likely" "true 42 0")
+      (check "if/unlikely" "true 42 0")
+      (check "select" "42 0 true"))))
+
 (test "record shorthand keeps written order and distinct labels, declarations and binders"
   (let index (index-of "(struct Row [(ok bool/T) (n i32/T)]) (fn f [(r Row)] i32/T (match r ({:n :ok} :when ok n) ({} 0)))")
     (match (body/check index (signature index "f"))

@@ -163,6 +163,29 @@ async function checkArrayCopies() {
   }
 }
 
+// Switch the same field from a scalar to a callback and back without changing the use.
+async function checkDelayedFields() {
+  for (const body of ['(f (new Box {:f}))', '(let g f (let h g (h (new Box {:f}))))']) {
+    for (const type of ['i32/T', '(-> Box Box)', '(-> bool/T bool/T)', 'text/T', '(-> Box Box)']) {
+      const code = `(struct Box [(f ${type})])
+(fn run [] Box
+  (let f (lambda [x] x)
+    ${body}))`
+      writeFileSync(file, code)
+      if (type === '(-> Box Box)') {
+        await compare(true)
+        assert.deepEqual(await request('type 3 19'), {ok: true, type: 'Box'})
+      } else if (type === '(-> bool/T bool/T)') {
+        const binding = body.startsWith('(let') ? '4:19' : '3:8'
+        assert.deepEqual(await request(), {ok: false, diagnostic: `app.dx:${binding}: a stored callback must have one signature`})
+      } else {
+        const diagnostic = `app.dx:4:${body.indexOf(':f') + 5}: field 'f' of record 'Box' expects ${type}, got (-> T0 T0)`
+        for (const query of ['check', 'type 3 19']) assert.deepEqual(await request(query), {ok: false, diagnostic})
+      }
+    }
+  }
+}
+
 async function compare(ok) {
   const reply = await request()
   assert.equal(reply.ok, ok, reply.diagnostic)
@@ -380,6 +403,7 @@ ${use}
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
   await checkArrayCopies()
+  await checkDelayedFields()
   // Only the imported declaration supplies evidence for the earlier callback.
   writeFileSync(file, `(import dep :as d)
 (fn (through A B) [(step (-> A B)) (value A)] B (step value))

@@ -1064,6 +1064,13 @@
             (if (= i (array/length types)) output (array/get types i)))))))
       (variant _ Ok (array/init (+ arity 1) (lambda [i] (if (= i arity) output (array/get params i))))))))
 
+(fn/private projection-parts [(scope Scope) (input lambda-type/T) (slot i32/T)] (array/T signature/Type)
+  (let/* [
+    (tokens (get input tokens))
+    (arity (- (array/length tokens) 1))
+    (params (array/init arity (lambda [i] (display-variable scope (array/get tokens (+ i 1)) i))))]
+    (array/init (+ arity 1) (lambda [i] (array/get params (if (= i arity) slot i))))))
+
 ; A retry at one call site contributes evidence only once.
 ; Separate calls can share emitted code and still need a generic type at the binder.
 (fn/private note-use [(pending Delayed) (site reader/Form)] unit/T
@@ -1097,10 +1104,7 @@
           (match (constructor-parts scope input)
             ((Ok parts) parts)
             (_ (return ()))))
-        ((Projection slot)
-          (let params (array/init arity (lambda [i]
-            (display-variable scope (array/get tokens (+ i 1)) i)))
-            (array/init (+ arity 1) (lambda [i] (array/get params (if (= i arity) slot i))))))
+        ((Projection slot) (projection-parts scope input slot))
         ((:or (Forward _) (Ordinary))
           (match (match (get group shape)
             ((Ordinary) (composition/infer (get scope source) input :report (variant _ Some (get scope context))))
@@ -3335,13 +3339,50 @@
     ({label (Some _) field {presence (Optional _)}} true)
     (_ false))))
 
+(fn/private field-error [(scope Scope) (label text/T) (input record/Input)
+  (value reader/Form) (expected signature/Type) (actual text/T)] signature/Error
+  (let site (option/value-or (get input label) value)
+    (error scope site (text/format "field '" (get (get input field) name) "' of record '" label
+      "' expects " (signature/render-in (get scope index) (get scope owner) expected) ", got " actual))))
+
+; A delayed lambda may have no concrete signature yet.
+; Only replace its own missing-input error after sibling inference has finished.
+(fn/private record-problem [(scope Scope) (state inference/T) (label text/T) (plan record/Plan)
+  (copy bool/T) (problem signature/Error)] signature/Error
+  (match (get problem demand)
+    ((Invalid) problem)
+    (_ (option/value-or (array/find-map (get plan supplied)
+      (lambda [(input record/Input)] (option/T signature/Error)
+        (let/* [
+          (name (match (get (get input value) value)
+            ((Symbol name) name)
+            (_ (return (variant _ None)))))
+          (pending (match (local scope name)
+            ((Some {type (Await (:as {input (Lambda _) problem cause} pending))}) :when (ref/same cause problem) pending)
+            (_ (return (variant _ None)))))
+          (pattern (input-type (get (get input field) type) (wraps input copy)))
+          (expected (match (inference/hint state pattern)
+            ((Some type) type)
+            (_ (return (variant _ None)))))
+          (_ (match (signature/underlying expected)
+            ({head (Named _)} ())
+            ({head (Builtin) name name} :when (! (text/= name "->")) ())
+            (_ (return (variant _ None)))))
+          (actual (match pending
+            ({family (Some {shape (Projection slot)}) input (Lambda callback)}
+              (let parts (projection-parts scope callback slot)
+                (signature/render-in (get scope index) (get scope owner)
+                  (signature/make (get scope source) (get callback form) "->" (variant _ Builtin) parts))))
+            (_ "a function")))]
+          (variant _ Some (field-error scope label input (get input value) expected actual)))))
+      problem))))
+
 (fn/private provided [(scope Scope) (state inference/T) (label text/T) (input record/Input)
   (value Expr) (copy bool/T) (guide (option/T signature/Constructor))] (result/T Initializer signature/Error)
   (let/* [
     (field (resolved-field state (get input field)))
     (wrap (wraps input copy))
-    (type (input-type (get field type) wrap))
-    (site (option/value-or (get input label) (get value form)))]
+    (type (input-type (get field type) wrap))]
     (if (signature/accepts type (get value type))
       (do
         (if (get field checked) (set (get scope caller) contracts true) ())
@@ -3351,8 +3392,8 @@
         ((Some {type pattern})
           (try/result (inference/check-shape state type (get value type) true (variant _ Some pattern))))
         (_ ()))
-        (raise (error scope site (text/format "field '" (get field name) "' of record '" label
-          "'" (mismatch scope type (get value type)))))))))
+        (raise (field-error scope label input (get value form) type
+          (signature/render-in (get scope index) (get scope owner) (get value type))))))))
 
 (fn/private default-value [(type signature/Type) (mode default/Presence)] Expr
   (match mode
@@ -3454,7 +3495,8 @@
     (inputs (get plan supplied))
     (values (try/result (infer-inputs scope state type (variant _ None) (array/length inputs)
       (lambda [i] (get (array/get inputs i) value))
-      (lambda [i] (get (get (array/get inputs i) field) type)))))
+      (lambda [i] (get (get (array/get inputs i) field) type)))
+      :map-error (lambda [problem] (record-problem scope state label plan true problem))))
     (updates (try/result (initializers scope plan state values label true)))]
     (variant _ Ok (new Expr form (get value type) (variant Op With value updates)))))
 
@@ -3566,7 +3608,7 @@
     (match (get frame kind)
       ((Record plan label guide)
         (let/* [
-          (values (try/result inputs))
+          (values (try/result inputs :map-error (lambda [problem] (record-problem scope state label plan false problem))))
           (_ (try/result (inference/finish state) :map-error (lambda [variable]
             (missing-type scope (get ctor type) head variable))))
           (fields (try/result (initializers scope plan state values label false guide)))

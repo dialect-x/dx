@@ -10,6 +10,10 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+Record construction and `with` updates report a delayed function at the incompatible field once the field type is known.
+An identity function without a concrete input is displayed as `(-> T0 T0)`.
+A later field can still supply a missing callback signature.
+
 A [local array helper](tests/standalone/callback.test.dx) can infer callback inputs and empty values from a later destination or the expected array result.
 Array copies use independent source and destination element types even through a forwarding lambda.
 
@@ -1904,10 +1908,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [lambda input audit](src/lambda-inputs_test.mbt) with shorthand fields that refer to a delayed local function.
-When `f` is a local identity function and `Box.f` requires an integer, `(f (new Box {:f}))` currently points to the lambda parameter.
-Report the incompatible function at the field and check aliases without inventing a concrete type for an unresolved callback.
-Then check partial ascriptions and deferred arguments that pass through special forms.
+Continue the [lambda input audit](src/lambda-inputs_test.mbt) with inferred callback arguments from matches, guarded patterns and repeated aliases.
+Check that a pattern binding cannot leak into a sibling callback and that a guard or coverage error still points to the match.
+Preserve the useful generated cases for array, record and enum siblings in standalone tests where coverage is missing.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1916,6 +1919,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Body checks](compiler/body.test.dx) cover delayed projections in positional fields, shorthand, updates and aliases.
+[Editor revisions](tests/editor.mjs) alternate scalar fields with compatible and incompatible stored callbacks.
+[Position queries](compiler/position.test.dx) cover partial function ascriptions and operator results in direct calls, `apply` and generic callback arguments.
 
 The [editor checks](tests/editor.mjs) vary array copy types in unused generic bodies and verify that editing an imported sibling invalidates the local callback type.
 [Session edits](tests/session-edits.mjs) check branch results through direct calls and `apply`, including early exits and shadowed bindings.
