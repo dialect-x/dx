@@ -517,8 +517,14 @@ When both cases carry callbacks, a failure from `try/result` or a fallback from 
 An intermediate success contributes to the final `Ok` row only if the factory returns it.
 For example, `(do (try/result (variant (result/T i32/T (-> i32/T)) Err (lambda [] (tick)))) (variant _ Ok read))` passes the call to `tick` to the caller that invokes the error callback.
 If a mapper calls that callback before returning it, the factory itself also needs permission for `tick`.
-The checker can defer a forwarding lambda in a `try/result` error when the operand has a [data-only success type](#values-in-callback-rows) and no nested early exits.
-Other operands can retain a conservative construction check.
+The checker can defer a forwarding lambda in a `try/result` error when the operand has a [data-only success type](#values-in-callback-rows) or two unbounded callback types with identifiable targets.
+Nested early exits and unresolved targets can retain a conservative construction check.
+
+For example, suppose `choice` succeeds with `read` or fails with `tick`.
+In `(let f (try/result choice) (do (f) (variant _ Ok f)))`, success calls `read` immediately and returns it for another call.
+Both the factory and the returned success callback therefore require `read`.
+Writing `(variant _ Ok (try/result choice))` leaves that call to the caller.
+Writing `(variant _ Err (try/result choice))` sends both callbacks to the error case, so invoking its payload requires both permissions.
 
 For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.

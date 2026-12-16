@@ -6520,6 +6520,29 @@
       (reject (text/replace code "((Err f) 0)" "((Err f) (f))") "run -> tick -> env.tick")
       (reject (text/replace code "(lambda [f] f)" "(lambda [f] (do (f) f))") "run -> make -> tick -> env.tick"))))
 
+(test "split result callbacks charge the intermediate success only where invoked"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T)) "
+      "  (let f (try/result (do (setup) (if flag "
+      "    (variant (result/T (-> i32/T) (-> i32/T)) Ok (lambda [] (read))) "
+      "    (variant _ Err (lambda [] (tick)))))) (variant _ Ok f))) "
+      "(fn run [(flag bool/T)] i32/T :effects [setup] (let _ (make flag) 0))"))
+    (reject (lambda [(source text/T) (path text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject (text/replace code "[setup]" "[]") "run -> make -> setup -> env.setup")
+      (reject (text/replace code "(variant _ Ok f)" "(do (f) (variant _ Ok f))") "run -> make -> read -> env.read")
+      (reject (text/replace code "(let _ (make flag) 0)" "(match (make flag) ((Ok h) (h)) ((Err _) 0))")
+        "run -> read -> env.read")
+      (reject (text/replace code "(let _ (make flag) 0)" "(match (make flag) ((Ok _) 0) ((Err h) (h)))")
+        "run -> tick -> env.tick"))))
+
 (test "split result callbacks keep a nonforwarding sibling conservative"
   (let code (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

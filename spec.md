@@ -1928,7 +1928,9 @@ For `result/T` with two unbounded closure types, infer a row per case when each 
 Include guarded returns in sequences and bindings when the checker can follow both the return and the continuation.
 Keep setup in the call row and charge the caller for each callback it may invoke.
 Include propagated failures and option fallbacks in the error row.
-A forwarding lambda in a propagated error can defer its effects when the operand has a data-only success type and no nested early exits.
+A forwarding lambda in a propagated error can defer its effects when the operand has a data-only success type or two unbounded callback types with identifiable targets and no nested early exits.
+Use the same targets when resolving the unwrapped success in local bindings and inline constructors.
+Charge the success callback to construction if invoked there and include its row in each case that returns it.
 Evaluating the operand and invoking an error mapper still count toward construction.
 
 For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
@@ -2188,12 +2190,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track a forwarding lambda in `Err` when the `try/result` operand also carries a callback in `Ok`.
-The checker currently charges the error lambda to construction even if the intermediate success is a named callback that the factory discards.
-Keep calls to the intermediate success in the construction row when the factory invokes it.
-Compare discard, immediate invocation and forwarding to the caller before extending this to nested propagation.
+Follow callbacks through a nested `try/result` in the setup of another propagation operand.
+The checker currently charges the outer error callback to construction even when the factory discards the unwrapped success and the caller discards the result.
+Verify that the inner failure bypasses later setup and that the error row includes both failures.
+Keep explicit returns and nested lambdas separate from propagation.
 
 ### Recent progress
+
+An intermediate `try/result` can now propagate one callback while its success callback is discarded, invoked or returned.
+The [effect checks](verify/README.md) compare permissions, type queries and actual calls for both outcomes of 384 programs.
 
 Factories returning callbacks in both cases can share the same propagation analysis across permission checks and type queries.
 The [propagation checks](verify/README.md) run 192 programs on success and failure with direct propagation, error mapping and option fallbacks.

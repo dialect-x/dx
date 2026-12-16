@@ -65,7 +65,8 @@
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
-  (calls (map/T i32/T (list/T Returned))) (outer (option/T Scope))])
+  (calls (map/T i32/T (list/T Returned))) (outer (option/T Scope))
+  (project (option/T (-> body/Expr body/Expr)))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
@@ -217,7 +218,7 @@
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ None))
+      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ None) (get scope project))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -315,8 +316,9 @@
         (variant _ Direct (array/fold imports inputs (lambda [items item]
           (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))))
 
-(fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
-  (let scope (new Scope ctx (map/create) factory (map/create) (variant _ None))
+(fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
+  (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))] Scope
+  (let scope (new Scope ctx (map/create) factory (map/create) (variant _ None) project)
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
@@ -577,7 +579,8 @@
             (inner (substitutions sig types))
             (active (if (get (get call view) dispatch) (with factory {capture true}) factory))
             (next (list/prepend (variant Parent Restore bindings scope key expr types args) stack))]
-            (descend inner (environment (get sig body-context) active (get sig parameters) args) expr
+            (descend inner (environment (get sig body-context) active (get sig parameters) args
+              :project (fallback-view (get call view))) expr
               (match (get (get call view) errors)
                 ((Empty) next)
                 (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
@@ -961,7 +964,9 @@
         (resume-value bindings scope stack (variant _ None))))
     ((TryResult _ operand _)
       (if (callable (get value type))
-        (descend bindings scope operand (list/prepend (variant _ Success) stack))
+        ; Learn the same success target that the construction walk sees after simplifying Err.
+        (let source (match (get scope project) ((Some project) (apply project operand)) (_ operand))
+          (descend bindings scope source (list/prepend (variant _ Success) stack)))
         (resume-value bindings scope stack (variant _ None))))
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
@@ -1050,7 +1055,7 @@
 (fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
-    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (variant _ Some outer)))
+    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (variant _ Some outer) (get outer project)))
     (pattern (get arm pattern))
     (base (array/length tokens))
     (extended (match (get pattern op)
@@ -1103,7 +1108,7 @@
     ((Lambda params body)
       :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
-        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ Some scope)))
+        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ Some scope) (variant _ None)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
             (param (array/get params slot))
@@ -1551,7 +1556,7 @@
     (factory (get search factory))
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)}) factory))
-    (scope (environment ctx active parameters (get work callbacks)))]
+    (scope (environment ctx active parameters (get work callbacks) :project fallback))]
     (inspect-local index search work bindings scope expr helpers (! producer) :fallback fallback)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
@@ -2173,6 +2178,9 @@
       (match (get expr op)
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Local _))}))
           (direct-result rest))
+        ((Variant _ {name (:or "Ok" "Err")} (:array {op (TryResult _ operand _)}))
+          :when (split-candidate (get operand type))
+          (direct-result (list/prepend operand rest)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           (direct-result (list/prepend yes (list/prepend no rest))))
         ((Match _ arms) :when (> (array/length arms) 0)
@@ -2182,8 +2190,8 @@
           (direct-result (list/prepend (array/get steps (- (array/length steps) 1)) rest)))
         (_ false)))))
 
-(fn/private split-candidate [(checked body/Function)] bool/T
-  (match (propagation/parts (get (get checked signature) result))
+(fn/private split-candidate [(type signature/Type)] bool/T
+  (match (propagation/parts type)
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
         (match (signature/underlying type)
@@ -2239,7 +2247,7 @@
       (_
         (let/* [
           (output (output-type sig types))
-          (candidate (split-candidate original))
+          (candidate (split-candidate (get sig result)))
           (normalized (effect-body original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
             (new View types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create))))
@@ -2277,6 +2285,9 @@
     (sig (get (get view checked) signature))
     (types (get view types))]
     (match (propagation/parts (get operand type))
+      ((Some _) :when (and (split-candidate (get operand type)) (single-exit operand))
+        (let target (forwarding-result (demand/result-uses operand) operand (list/empty))
+          (if (direct-result (list/prepend target (list/empty))) target operand)))
       ((Some {success success})
         :when (and (propagation/error-callback (get operand type))
           (function/row-data (get sig body-context)
@@ -2541,7 +2552,8 @@
       (let/* [
         (root (get sig definition))
         (factory (factories index cache resolve))
-        (scope (environment (get sig body-context) (with factory {capture true results (map/create)}) (get sig parameters) calls))
+        (scope (environment (get sig body-context) (with factory {capture true results (map/create)}) (get sig parameters) calls
+          :project (fallback-view view)))
         (bindings (substitutions sig types))
         (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
           (queue/empty) (map/create) (map/create) (variant _ None) ""))

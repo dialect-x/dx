@@ -308,6 +308,12 @@ Compare direct propagation, an identity mapper and an option fallback.
 Count setup calls in the operand, continuation or fallback and check both invocation rows.
 Dropping the exits at the caller must allow a forbidden callback to execute while leaving the factory’s construction check intact.
 
+Run `node verify/effect.mjs --model intermediateResults --mutate` for 384 programs that unwrap a callback and propagate another.
+Check named targets and forwarding lambdas when the factory discards, invokes or returns the success callback.
+Execute both paths and count both calls when the factory and its caller invoke the same callback.
+Compare effect reports and inferred rows for local bindings and inline constructors.
+Dropping the intermediate success target must permit a forbidden call.
+
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
 Execute all three paths while invoking only the success callback, only the error callback or neither.
 The first operand also carries a host callback in its intermediate success case that must never reach the caller.

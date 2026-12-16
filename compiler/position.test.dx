@@ -1109,6 +1109,19 @@
     (expected "(-> i32/T (result/T (-> i32/T :effects [first]) (-> i32/T :effects [first second])) :effects [])")]
     (text/= (query 5 5) expected)))
 
+(test "split result callbacks retain a success row used before and after forwarding"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result)\n"
+      "(import/fn setup \"env\" \"setup\" [] i32/T)\n"
+      "(fn make [(flag bool/T) (x (-> i32/T)) (y (-> i32/T))] (result/T (-> i32/T) (-> i32/T))\n"
+      "  (let f (try/result (do (setup) (if flag\n"
+      "    (variant (result/T (-> i32/T) (-> i32/T)) Ok (lambda [] (x)))\n"
+      "    (variant _ Err (lambda [] (y))))))\n"
+      "    (do (f) (variant _ Ok f))))")))
+    (slots "(-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])")]
+    (text/= (query 3 5) (text/format "(-> bool/T " slots " (result/T " slots ") :effects [setup (row 1)])"))))
+
 (test "optional labels show storage while named constructor inputs take the payload"
   (let/* [
     (prefix (text/format
