@@ -218,3 +218,45 @@
             (match (selector/try-replace (parse "(atom longer-name)") changed "x")
               ((Ok restored) (text/= input (get restored source)))
               (_ false))))))))
+
+(fn/private rule [(query text/T) (value text/T)] selector/Rule
+  (new selector/Rule (parse query) value))
+
+(test "batch replacement matches the original once and returns edits in source order"
+  (let/* [
+    (doc (read "🙂 x ; keep\r\n[y x]"))
+    (rules (array/literal selector/Rule (rule "(atom y)" " (f x) ") (rule "(atom x)" "y")))]
+    (match (selector/try-replace-many rules doc)
+      ((Ok {source "🙂 y ; keep\r\n[(f x) y]" edits (:array
+        {form {start 3} rule 1 replacement "y"}
+        {form {start 14} rule 0 replacement "(f x)"}
+        {form {start 16} rule 1})})
+        (= 2 (count doc "(atom x)")))
+      (_ false))))
+
+(test "batch replacement rejects duplicate and nested targets across rules"
+  (let/* [
+    (doc (read "(f x)"))
+    (x (rule "(atom x)" "a"))]
+    (and
+      (match (selector/try-replace-many (array/literal selector/Rule x x) doc)
+        ((Err reason) (text/contains reason "Overlapping")) (_ false))
+      (match (selector/try-replace-many (array/literal selector/Rule x (rule "(form f)" "b")) doc)
+        ((Err reason) (text/contains reason "Overlapping")) (_ false))
+      (= 1 (count doc "(atom x)")))))
+
+(test "batch replacement checks final boundaries and the combined UTF-16 length"
+  (let/* [
+    (rules (array/literal selector/Rule (rule "(form a)" "🙂") (rule "(form b)" "xyz")))
+    (doc (read "(a) (b)"))]
+    (and
+      (match (selector/try-replace-many rules (read "(a)(b)"))
+        ((Err reason) (text/contains reason "merge")) (_ false))
+      (match (selector/try-replace-many rules doc :limit 5)
+        ((Err "Replacement result too large") true) (_ false))
+      (match (selector/try-replace-many rules doc :limit 6)
+        ((Ok {source "🙂 xyz"}) true) (_ false))
+      (match (selector/try-replace-many (array/literal selector/Rule) doc)
+        ((Ok {source "(a) (b)" edits (:array)}) true) (_ false))
+      (match (selector/try-replace-many (array/literal selector/Rule (rule "(atom absent)" "a b")) doc)
+        ((Err reason) (text/contains reason "one replacement")) (_ false)))))

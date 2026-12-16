@@ -9,16 +9,17 @@ export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
     'ranges', 'length', 'copy-text', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
-    'apply-patch', 'patch-error', 'patch-source',
+    'new-patch', 'add-rule', 'apply-patch', 'patch-error', 'patch-source',
   ])
   let ranges, hits, text
   const api = new WebAssembly.Instance(module, {
     reader: {
       range(start, end) { ranges.push([start, end]) },
-      hit(start, end, h, he, n, ne) {
+      hit(start, end, h, he, n, ne, rule) {
         const node = {start, end}
         if (he) node.head = text.slice(h, he)
         if (ne) node.name = '([{"'.includes(text[n]) ? null : text.slice(n, ne)
+        if (rule >= 0) node.rule = rule
         hits.push(node)
       },
     },
@@ -53,6 +54,14 @@ export function standaloneReader(compiler) {
       check(api['query-error'](plan))
       return {plan, required: decode(api['required-token'](plan))}
     },
+    compilePatch(rules) {
+      const plan = api['new-patch']()
+      for (const rule of rules) {
+        load(rule.replacement)
+        api['add-rule'](plan, rule.plan, rule.replacement.length)
+      }
+      return {plan, replacement: rules.map(rule => rule.replacement)}
+    },
     document(label, source) {
       load(source, label)
       const doc = api.document(source.length, label.length)
@@ -67,8 +76,7 @@ export function standaloneReader(compiler) {
           api['find-matches'](plan, doc)
           return {nodes: hits}
         }
-        load(replacement)
-        const patch = api['apply-patch'](plan, doc, replacement.length)
+        const patch = api['apply-patch'](plan, doc)
         check(api['patch-error'](patch))
         // A preview needs only the original hits and the requested replacement.
         const updated = write && hits.length ? decode(api['patch-source'](patch)) : undefined

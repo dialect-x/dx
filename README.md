@@ -278,6 +278,16 @@ Use [structural editing](.claude/skills/dx/references/commands.md#structural-edi
 ./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
+Use a patch to preview several replacements against the same source.
+The following command changes the output stream and renames both occurrences of `first`.
+
+```sh
+./dx select '(patch (replace (atom cli/println) cli/eprintln) (replace (atom first) greeting))' app/hello.dx
+```
+
+Add `--write` before the patch to apply it to one file.
+If two rules target overlapping ranges, the entire patch fails and the file stays unchanged.
+
 Use `./dx select --spans '(path 1)' app/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
 The output is a stream of `(span "FILE" START END)` records, so an editor can request context without copying the text of every ancestor.
 

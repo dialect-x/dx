@@ -183,6 +183,9 @@ async function checkSession() {
     assert.equal((await compare('(at 4)')).matches[0].text, 'a')
     await compare('(atom absent)')
     await compare('(replace (atom read) next)')
+    const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
+    assert.deepEqual(batch.matches.map(hit => [hit.text, hit.replacement]), [['a', 'b'], ['read', 'next']])
+    assert.equal((await compare('(patch (replace (atom a) b) (replace (form fn) x))')).ok, false)
     assert.equal((await compare('(replace (form) next)')).ok, false)
     assert.equal((await compare(query)).matches[0].name, 'a')
     assert.equal(read(), '(fn a [] i32/T (read 1))')
@@ -308,6 +311,30 @@ try {
   comparePatch('abc', '(replace (atom missing) x)', 'abc')
   const wide = '🙂'.repeat(17000)
   comparePatch('x x', '(replace (atom x) "' + wide + '")', '"' + wide + '" "' + wide + '"')
+  const swap = '(patch (replace (atom y) x) (replace (atom x) y))'
+  comparePatch('🙂 x y x ; x\r\n', swap, '🙂 y x y ; x\r\n')
+  comparePatch('x z', '(patch (replace (atom x) y) (replace (atom y) z))', 'y z')
+  comparePatch('x y', '(patch (replace (atom x) "' + wide + '") (replace (atom y) [y]))', '"' + wide + '" [y]')
+  comparePatch('x (f y)', '(patch (replace (atom x) a) (replace (form f) b) (replace (atom y) c))', /Overlapping/)
+  comparePatch('x', '(patch (replace (atom x) y) (replace (at 0) y))', /Overlapping/)
+  comparePatch('(x)(y)', '(patch (replace (form x) a) (replace (form y) b))', /merge/)
+  comparePatch('x', '(patch (replace (atom x) a) (replace (atom y) b c))', /Expected/)
+  comparePatch('x', '(patch)', /Expected/)
+  comparePatch('x', '(patch (atom x))', /Expected/)
+  comparePatch('x', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (atom y) b))', /file scope/)
+  comparePatch('x', '(patch (replace (rows Row) a))', /source selectors/)
+  comparePatch('x y', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (inside (file "code.dx") (atom y)) b))', 'a b')
+  writeFileSync(path, 'x y')
+  const swapPreview = command('select', '--json', swap, 'code.dx')
+  assert.equal(swapPreview.status, 0, swapPreview.stderr)
+  assert.equal(read(), 'x y')
+  const written = command('select', '--write', '--json', swap, 'code.dx')
+  assert.equal(written.status, 0, written.stderr)
+  assert.equal(written.stdout, swapPreview.stdout)
+  assert.equal(read(), 'y x')
+  for (const flag of ['--forms', '--spans']) {
+    assert.throws(() => run([flag, swap, path], session), /read-only/)
+  }
   const src = [
     '; (fn f (g x))',
     '(fn (f T) [(x T)] T',

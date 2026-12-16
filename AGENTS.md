@@ -41,6 +41,8 @@ Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select 
 Use `./dx select --forms '(enclosing (form fn/private) (atom NAME))' FILE` to inspect the private functions that mention a token.
 Use `./dx select --forms '(inside (file "dx.lib") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
 See [structural editing](.claude/skills/dx/references/commands.md#structural-editing) for patch previews.
+Use `./dx select '(patch (replace (atom old-a) new-a) (replace (atom old-b) new-b))' FILE` to preview simultaneous edits.
+Every selector sees the original file and overlapping matches reject the whole patch.
 If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.
 
 When changing dX syntax, migrate the compiler, libraries, examples and documentation together.

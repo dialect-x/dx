@@ -2,12 +2,13 @@
 (import std/array)
 (import std/result)
 (import std/selector)
+(import std/vector)
 
 ; Receives one written form in closing order.
 (import/fn report "reader" "range" [i32/T i32/T] unit/T)
 
-; Reports the matched range and optional head and name ranges.
-(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
+; Reports the matched range and optional head and name ranges followed by the rule index.
+(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
 
 ; Holds the source and diagnostic label as UTF-16 code units.
 (memory scratch 1)
@@ -55,39 +56,48 @@
 (fn/private bare [(form reader/Form)] bool/T
   (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
 
-(fn/private named [(form reader/Form) (head reader/Form) (name reader/Form)] unit/T
+(fn/private named [(form reader/Form) (head reader/Form) (name reader/Form) (rule i32/T)] unit/T
   (hit (get form start) (get form end) (get head start) (get head end)
-    (get name start) (get name end)))
+    (get name start) (get name end) rule))
 
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
-(fn/private describe [(form reader/Form)] unit/T
+(fn/private describe [(form reader/Form) (rule i32/T)] unit/T
   (match (get form value)
     ((Group 40 (:as (:array head :rest) items)) :when (bare head)
       (match items
-        ((:array _ second :rest) :when (bare second) (named form head second))
-        ((:array _ {value (Group 40 (:array first :rest))} :rest) (named form head first))
-        ((:array _ {value (Group _ (:array _ first :rest))} :rest) (named form head first))
-        (_ (hit (get form start) (get form end) (get head start) (get head end) 0 0))))
-    (_ (hit (get form start) (get form end) 0 0 0 0))))
+        ((:array _ second :rest) :when (bare second) (named form head second rule))
+        ((:array _ {value (Group 40 (:array first :rest))} :rest) (named form head first rule))
+        ((:array _ {value (Group _ (:array _ first :rest))} :rest) (named form head first rule))
+        (_ (hit (get form start) (get form end) (get head start) (get head end) 0 0 rule))))
+    (_ (hit (get form start) (get form end) 0 0 0 0 rule))))
 
 ; Streams source-ordered matches from a checked query and document.
 (fn find-matches [(q (result/T selector/T text/T)) (d (result/T selector/Document text/T))] unit/T
   (match q
     ((Ok plan)
       (match d
-        ((Ok doc) (array/for-each (selector/select-forms plan doc) describe))
+        ((Ok doc) (array/for-each (selector/select-forms plan doc) (lambda [form] (describe form -1))))
         (_ (trap))))
     (_ (trap))))
 
+; Creates a reusable list of simultaneous edits for the host.
+(fn new-patch [] (vector/T selector/Rule)
+  (vector/create))
+
+; Appends a checked query and the replacement held in the scratch buffer.
+(fn add-rule [(rules (vector/T selector/Rule)) (q (result/T selector/T text/T)) (size i32/T)] unit/T
+  (match q
+    ((Ok plan) (vector/push rules (new selector/Rule plan (input 0 size))))
+    (_ (trap))))
+
 ; Reports original matches only after the entire edit passes validation.
-(fn apply-patch [(q (result/T selector/T text/T)) (d (result/T selector/Document text/T)) (size i32/T)]
+(fn apply-patch [(rules (vector/T selector/Rule)) (d (result/T selector/Document text/T))]
   (result/T text/T text/T)
   (let/* [
-    (plan (try/result q))
     (doc (try/result d))
-    (patch (try/result (selector/try-replace plan doc (input 0 size))))]
+    (patch (try/result (selector/try-replace-many (array/of-vector rules) doc)))]
     (do
-      (array/for-each (get patch matches) describe)
+      (array/for-each (get patch edits) (lambda [edit] (describe (get edit form) (get edit rule))))
       (variant _ Ok (get patch source)))))
 
 ; Returns the patch diagnostic or an empty string on success.

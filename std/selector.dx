@@ -287,43 +287,88 @@
         (variant _ Ok (text/slice replacement (get form start) (get form end))))
       (_ (raise "Expected one replacement form")))))
 
+; Pairs a compiled selector with one replacement form.
+(struct Rule [(query T) (replacement text/T)])
+
+; Records a match in the original document and the zero-based rule that selected it.
+(struct Edit [(form reader/Form) (replacement text/T) (rule i32/T)])
+
+; Holds the validated result and its edits in original source order.
+(struct Batch [(source text/T) (edits (array/T Edit))])
+
 (struct/private Cursor [(before i32/T) (after i32/T)])
 
-; Keep the unchanged intervals and join them with the replacement as separator.
-(fn/private splice [(doc Document) (forms (array/T reader/Form)) (replacement text/T)
-  (starts (vector/T i32/T)) (limit i32/T)] (result/T text/T text/T)
+(fn/private splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)]
+  (result/T text/T text/T)
   (let/* [
     (source (get doc source))
     (pieces ((vector/create text/T)))
-    (width (text/code-unit-length replacement))
-    (cursor (try/result (array/try-fold forms (new Cursor 0 0) (lambda [pos form]
-      (let gap (- (get form start) (get pos before))
+    (cursor (try/result (array/try-fold edits (new Cursor 0 0) (lambda [pos edit]
+      (let/* [
+        (form (get edit form))
+        (gap (- (get form start) (get pos before)))
+        (width (text/code-unit-length (get edit replacement)))]
         (if (< gap 0) (raise (text/format "Overlapping matches in " (get doc label)))
           (if (> gap (- (- limit (get pos after)) width)) (raise "Replacement result too large")
-            (let start (+ (get pos after) gap)
+            (let/* [
+              (start (+ (get pos after) gap))
+              (end (+ start width))]
               (do
                 (vector/push pieces (text/slice source (get pos before) (get form start)))
-                (vector/push starts start)
-                (variant _ Ok (new Cursor (get form end) (+ start width))))))))))))
+                (vector/push pieces (get edit replacement))
+                (vector/push spans (new Span start end))
+                (variant _ Ok (new Cursor (get form end) end)))))))))))
     (end (text/code-unit-length source))]
     (if (> (- end (get cursor before)) (- limit (get cursor after)))
       (raise "Replacement result too large")
       (do
         (vector/push pieces (text/slice source (get cursor before) end))
-        (variant _ Ok (text/join (array/of-vector pieces) replacement))))))
+        (variant _ Ok (text/join (array/of-vector pieces) ""))))))
 
 ; Both lists have increasing end offsets even when a replacement contains nested forms.
-(fn/private intact [(written (array/T reader/Form)) (starts (array/T i32/T)) (width i32/T)
-  (i i32/T) (j i32/T)] bool/T
-  (if (= j (array/length starts)) true
+(fn/private intact [(written (array/T reader/Form)) (spans (array/T Span)) (i i32/T) (j i32/T)] bool/T
+  (if (= j (array/length spans)) true
     (if (= i (array/length written)) false
       (let/* [
         (form (array/get written i))
-        (start (array/get starts j))
-        (end (+ start width))]
-        (if (< (get form end) end) (intact written starts width (+ i 1) j)
-          (and (= (get form end) end) (= (get form start) start)
-            (intact written starts width (+ i 1) (+ j 1))))))))
+        (span (array/get spans j))]
+        (if (< (get form end) (get span end)) (intact written spans (+ i 1) j)
+          (and (= (get form end) (get span end)) (= (get form start) (get span start))
+            (intact written spans (+ i 1) (+ j 1))))))))
+
+(fn/private apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)] (result/T text/T text/T)
+  (if (< limit 0) (raise "Replacement result too large")
+    (if (= (array/length edits) 0)
+      (if (> (text/code-unit-length (get doc source)) limit) (raise "Replacement result too large")
+        (variant _ Ok (get doc source)))
+      (let/* [
+        (spans ((vector/create Span)))
+        (updated (try/result (splice doc edits spans limit)))
+        (parsed (try/result (parse (get doc label) updated)))]
+        (if (intact (get parsed written) (array/of-vector spans) 0 0)
+          (variant _ Ok updated)
+          (raise "Replacement would merge with adjacent syntax"))))))
+
+; Applies all rules simultaneously and rejects overlapping matches, including duplicate targets.
+; Each rule sees only the original document and must supply one form even when it matches nothing.
+; @param limit Maximum UTF-16 length of the final document.
+; @returns The edited source and original matches in source order or a diagnostic.
+(fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)]
+  (result/T Batch text/T)
+  (let/* [
+    (out ((vector/create Edit)))
+    (_ (try/result (array/try-fold rules 0 (lambda [index rule]
+      (let value (try/result (replacement-form (get rule replacement)))
+        (do
+          (array/for-each (select-forms (get rule query) doc)
+            (lambda [form] (vector/push out (new Edit form value index))))
+          (variant _ Ok (+ index 1))))))))
+    (edits (array/of-vector out))]
+    (do
+      (if (> (array/length rules) 1)
+        (array/sort-with edits (lambda [a b] (order/compare (get (get a form) start) (get (get b form) start))))
+        ())
+      (variant _ Ok (new Batch (try/result (apply-edits doc edits limit)) edits)))))
 
 ; Replaces every match with one written form and checks the resulting syntax.
 ; Ignores trivia around the replacement and preserves all input outside matched ranges.
@@ -334,14 +379,6 @@
   (let/* [
     (value (try/result (replacement-form replacement)))
     (forms (select-forms query doc))
-    (empty (= (array/length forms) 0))]
-    (if (or (< limit 0) (and empty (> (text/code-unit-length (get doc source)) limit)))
-      (raise "Replacement result too large")
-      (if empty (variant _ Ok (new Patch (get doc source) forms value))
-        (let/* [
-          (starts ((vector/create i32/T)))
-          (updated (try/result (splice doc forms value starts limit)))
-          (parsed (try/result (parse (get doc label) updated)))]
-          (if (intact (get parsed written) (array/of-vector starts) (text/code-unit-length value) 0 0)
-            (variant _ Ok (new Patch updated forms value))
-            (raise "Replacement would merge with adjacent syntax")))))))
+    (edits (array/map forms (lambda [form] (new Edit form value 0))))
+    (updated (try/result (apply-edits doc edits limit)))]
+    (variant _ Ok (new Patch updated forms value))))

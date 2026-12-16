@@ -57,7 +57,25 @@ function tree(session, path, source) {
 function parse(session, query) {
   const roots = tree(session, '<selector>', query)
   if (roots.length !== 1) throw new Error('Expected one selector or patch')
-  let [selector] = roots
+  const [root] = roots
+  if (root.head === 'patch') {
+    const clauses = root.children.slice(1)
+    if (!clauses.length || clauses.some(item => item.head !== 'replace')) {
+      throw new Error('Expected (patch (replace SELECTOR FORM) ...)')
+    }
+    const rules = clauses.map(item => parseClause(session, query, item))
+    const file = rules[0].file
+    if (rules.some(rule => !rule.plan || rule.file !== file)) {
+      throw new Error('A patch requires source selectors with the same file scope')
+    }
+    return {file, ...session.compilePatch(rules)}
+  }
+  const rule = parseClause(session, query, root)
+  if (!rule.plan || rule.replacement === undefined) return rule
+  return {file: rule.file, required: rule.required, ...session.compilePatch([rule])}
+}
+
+function parseClause(session, query, selector) {
   let replacement
   if (selector.head === 'replace') {
     if (selector.children.length !== 3) throw new Error('Expected (replace SELECTOR FORM)')
@@ -308,7 +326,7 @@ function execute(session, query, paths, {forms, spans, write, cached}, emit) {
     count += hits.length
     if (replacement !== undefined && hits.length) {
       const edited = plan ? updated : patchRanges(session, path, source, hits, replacement)
-      for (const hit of hits) hit.replacement = replacement
+      for (const [i, hit] of hits.entries()) hit.replacement = plan ? replacement[nodes[i].rule] : replacement
       if (write && source !== edited) replaceFile(path, source, edited)
     }
     for (const hit of hits) emit(hit, path)

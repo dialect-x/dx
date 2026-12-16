@@ -2180,12 +2180,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Apply several structural replacements to a single dX document in one pass.
-Match all selectors against the original document so one replacement cannot introduce a match for another.
-Reject overlapping targets and token merges before writing any changes.
-Share the pure implementation between the selector library and the command, with the same preview and write behavior as a single replacement.
+Make simultaneous edits available to editors with unsaved buffers.
+Share the patch syntax between dX scripts and the JSON-RPC example.
+Bound total query size, matches and edited length before returning any spans.
+Check that replaying edits in reverse offset order reproduces the file written by `dx select --write`.
 
 ### Recent progress
+
+[Structural patches](.claude/skills/dx/references/commands.md#applying-a-patch) apply several replacements to one original document.
+The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
+`dx select` and its resident session preview the same edits in source order.
 
 On Linux with `sha256sum`, cached loose scripts can skip Node startup.
 The [launcher checks](tests/launcher.mjs) block Node on a cache hit and require the normal path after an input changes.

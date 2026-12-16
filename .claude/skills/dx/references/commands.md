@@ -2155,6 +2155,20 @@ It reparses the result before replacing the file.
 Outside matched ranges, comments, indentation and line endings stay intact.
 Review the preview and follow up with `./dx fmt --check FILE` and `./dx check FILE` for formatting and type checks.
 
+Group one or more replacements under `patch` to match every rule against the original document.
+This lets you swap tokens without an intermediate name.
+
+```sh
+printf '%s\n' '(pair left right)' | ./dx select --json '(patch (replace (atom left) right) (replace (atom right) left))' -
+```
+
+Matches appear in source order with original UTF-16 offsets and the replacement for that occurrence.
+A rule may have no matches.
+Duplicate or nested targets, invalid forms and token merges reject the entire patch before writing.
+Use source selectors with the same file scope for every rule.
+Table views support single replacements.
+Use `--stdio` for repeated previews or `--write` with a single regular file for an atomic replacement.
+
 Use `selector/try-replace` for the same structural edits in a dX program.
 It takes a compiled query, a document and text containing one form.
 It discards comments and whitespace surrounding that form and keeps its exact internal spelling.
@@ -2162,7 +2176,7 @@ The result contains the new `source`, the original `matches` in source order and
 Pass `:limit n` to reject a result longer than `n` UTF-16 units before joining or reparsing the edited text.
 The limit also applies to an unchanged document when there are no matches.
 The original document remains reusable.
-Read the edited text into a new document before applying a second edit.
+Read the edited text into a new document if a later rule should match the result of an earlier edit.
 
 ```dx
 (import std/selector)
@@ -2183,6 +2197,29 @@ Read the edited text into a new document before applying a second edit.
 ```
 
 This edit matches token spelling and does not resolve shadowed bindings.
+
+For simultaneous edits, pass an array of `selector/Rule` values to `selector/try-replace-many`.
+The result contains the final `source` and an array of `edits` with the original form, trimmed replacement and zero-based rule index.
+The optional `:limit` applies to the combined result.
+
+```dx
+(import std/selector)
+(import std/result)
+
+(fn/private swap [(source text/T)] (result/T selector/Batch text/T) :effects []
+  (let/* [
+    (doc (try/result (selector/try-read "sample.dx" source)))
+    (left (try/result (selector/try-parse "(atom left)")))
+    (right (try/result (selector/try-parse "(atom right)")))]
+    (selector/try-replace-many
+      (array/literal selector/Rule (new selector/Rule left "right") (new selector/Rule right "left"))
+      doc)))
+
+(test "swap two original tokens in one patch"
+  (match (swap "(pair left right)")
+    ((Ok {source "(pair right left)" edits (:array {rule 0} {rule 1})}) true)
+    (_ false)))
+```
 
 For an unsaved buffer, call the [JSON-RPC command](../../../../app/jsonrpc.dx) with `dx/select` and parameters `[selector, source]` or `[[selector1, selector2], source]`.
 The latter reads the document once and returns a separate list of spans for every selector.
