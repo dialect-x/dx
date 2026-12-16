@@ -2612,6 +2612,17 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /callback-free error type/)
     }
 
+    // A change to just the second binder must invalidate the shared slot.
+    for (const name of ['E', 'F', 'E']) {
+      writeFileSync(dep, `(import std/result :as r)
+(fn use [(task (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row ${name})])))]
+  i32/T :effects [(row E)]
+  (match task ((Ok f) (f)) ((Err f) (f))))`)
+      const reply = await request()
+      if (name === 'E') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /both result callbacks must bind the same row/)
+    }
+
     // An edit to the supplied case changes whether the helper can invoke the host callback.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

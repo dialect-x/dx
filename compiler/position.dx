@@ -177,9 +177,11 @@
       ((Some _) (with (signature/underlying type) {args (array/literal _ marked)}))
       (_ (match (propagation/parts type)
         ((Some {type base success success failure failure})
-          (with base {args (if (propagation/error-callback type)
-            (array/literal _ success marked)
-            (array/literal _ marked failure))}))
+          (with base {args (if (propagation/callback-pair type)
+            (array/literal _ (with (signature/underlying success) {permissions (variant _ Some row)}) marked)
+            (if (propagation/error-callback type)
+              (array/literal _ success marked)
+              (array/literal _ marked failure)))}))
         (_ marked))))))
 
 (fn/private row-bound [(row effect/Row)] signature/Effects

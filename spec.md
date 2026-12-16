@@ -2193,11 +2193,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support one named callback row shared by both payloads of a required `result/T` input.
-Start with a helper that invokes the callback in whichever case it receives.
-The checker currently rejects the second `:effects [(row E)]` annotation.
-Check both cases with local and imported functions, verify the rendered signature and reject undeclared host calls.
-Keep distinct case-specific input rows separate until each can be tracked through a match.
+Extend the [editor benchmark](bench/README.md#editor-check-latency) to edit an imported module in a temporary copy of the compiler while checking `lookup.dx`.
+A first probe changing the fallback in `position/offset` took about 15 ms to repeat an unchanged success and 1.6 seconds to repeat an unchanged type error.
+Measure valid edits, invalid edits, repeated checks and recovery against fresh checks.
+Reuse deterministic type diagnostics only while the complete source snapshot remains current.
+Do not retain transient read failures or let a stale diagnostic mask a repaired dependency.
 
 ### Recent progress
 
@@ -2206,6 +2206,10 @@ A focused Linux x86-64 run built two modified commands in 9.2 seconds including 
 Both commands matched byte for byte.
 The measurement covers the two builds on an i9-9980HK with Node.js 26.15.0 and Wasmtime 48.0.11.
 Keep the standalone replay and self-hosting checks as integration gates.
+
+Both callback payloads of a required `result/T` can now [share a row](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result).
+The [paired row checks](verify/README.md) compare named and positional permissions for closures and native references across 576 programs.
+Distinct names for the two cases remain unsupported.
 
 Nested propagation can return an error callback independently of the enclosing operand’s success and failure callbacks.
 The [nested propagation checks](verify/README.md) cover all three paths in 256 programs with and without an outer error mapper.
@@ -3721,7 +3725,9 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the payload of one standard option or either payload of a required standard result.
-For a result, the opposite payload must contain only data.
+If just one case binds a row, the opposite payload must contain only data.
+Two callback payloads can bind the same row on both arrows.
+The parameter contributes one position, instantiated with the union of the callbacks that can reach the call.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
@@ -3742,7 +3748,8 @@ It substitutes each call independently and merges imports by declaration identit
 Two declarations targeting the same host field still require distinct permissions.
 This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
 These values cannot carry a callback across a call.
-A required closure or native function reference can supply a row, as can an unbounded callback inside one standard option or either case of one standard result whose other payload contains only data.
+A required closure or native function reference can supply a row, as can an unbounded callback inside one standard option or result.
+A result with two callbacks uses one parameter position for both cases and checks the data restrictions on both signatures.
 The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
 The same data check applies to generic arguments after substitution.
@@ -3793,7 +3800,8 @@ The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closures, native function references and value inputs.
 A closure or native reference input may be wrapped in one standard option or in either case of one standard result.
-The opposite result payload must pass the data check in the declaring namespace.
+The opposite result payload must pass the data check in the declaring namespace or be a second callback in the same row.
+In the latter case check both callback signatures and preserve the known case during substitution.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire wrapper.
 A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.

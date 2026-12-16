@@ -291,7 +291,8 @@
         ((Direct _) :when (or
           (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
           (and (propagation/is-result (get part type))
-            (text/= (get expected name) (result-callback-case (get part type)))))
+            (or (propagation/callback-pair (get part type))
+              (text/= (get expected name) (result-callback-case (get part type))))))
           (project scope (array/get parts 0) source))
         ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
@@ -2528,7 +2529,10 @@
   (if (propagation/error-callback type) "Err" "Ok"))
 
 (fn/private result-input-targets [(shape Shape)] Targets
-  (case-targets (variant _ Some (variant _ Aggregate shape)) (result-callback-case (get shape type))))
+  (let value (variant (option/T Known) Some (variant _ Aggregate shape))
+    (if (propagation/callback-pair (get shape type))
+      (union (case-targets value "Ok") (case-targets value "Err"))
+      (case-targets value (result-callback-case (get shape type))))))
 
 ; Propagation always unwraps Ok, independently of which input delegates a row.
 (fn/private success-targets [(value (option/T Known))] Targets
@@ -2580,16 +2584,13 @@
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
 
-; An omitted option must supply None and the opposite result case must be callback-free.
+; A shared result slot must support substitution for both possible callbacks.
 (fn/private wrapped-row-input [(sig function/T) (param function/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
-      (let inner (function/row-input (get sig body-context) type)
-        (and (! (ref/same inner type))
-          (match (signature/underlying inner)
-            ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-              (function/callback-data args (lambda [arg] (function/row-data (get sig body-context) (specialize bindings arg)))))
-            (_ false)))))
+      (let ctx (get sig body-context)
+        (and (or (propagation/is-result type) (optional-callback type))
+          (function/row-callback ctx type (lambda [arg] (function/row-data ctx (specialize bindings arg)))))))
     (_ false)))
 
 ; A closed row with no imports is positive evidence of host independence.

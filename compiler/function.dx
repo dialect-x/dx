@@ -154,17 +154,25 @@
       ({head (Builtin) name "[values]" args slots} (array/all slots accept))
       (_ (apply accept arg))))))
 
-; A result delegates one callback when the opposite payload is known data.
+; Resolves the representative callback for a parameter's row.
+; Both callback payloads occupy the same slot and must agree on any written name.
 (fn row-input [(ctx signature/Context) (type signature/Type)] signature/Type
   (match (propagation/parts type)
+    ((Some {success success}) :when (propagation/callback-pair type) success)
     ((Some {success success failure failure}) :when (row-data ctx failure) success)
     ((Some {success success failure failure}) :when (and (propagation/error-callback type) (row-data ctx success)) failure)
     (_ (callback-value type))))
 
-(fn/private row-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
-  (match (signature/underlying (row-input ctx type))
-    ({head (Builtin) name (:or "->" "FnRef") :args} (callback-data args accept))
-    (_ false)))
+; Checks every callback that can supply a row from one parameter position.
+(fn row-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+  (let safe (lambda [(input signature/Type)] bool/T
+    (match (signature/underlying input)
+      ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args} (callback-data args accept))
+      (_ false)))
+    (match (propagation/parts type)
+      ((Some {success success failure failure}) :when (propagation/callback-pair type)
+        (and (safe success) (safe failure)))
+      (_ (safe (row-input ctx type))))))
 
 ; Only the standard option delegates through its payload.
 (fn/private callback-value [(type signature/Type)] signature/Type
@@ -375,7 +383,10 @@
         (arrow (helper-input ctx input))]
         (match (row-binder arrow)
           ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
-          ((Some _) (variant _ Ok (array/set plain i (unbound-input input arrow))))
+          ((Some _) :when (ref/same input arrow) (variant _ Ok (array/set plain i (unbound-arrow arrow))))
+          ((Some name)
+            (let [stripped _] (try/result (unbound-wrapper ctx input arrow name))
+              (variant _ Ok (array/set plain i stripped))))
           (_ (variant _ Ok ()))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
@@ -556,16 +567,32 @@
     ((Group 40 (:array _ _ err)) :when (ref/same err arrow) 1)
     (_ 0)))
 
-; Strip the binder for ordinary type resolution without changing the original syntax tree.
-(fn/private unbound-input [(input reader/Form) (arrow reader/Form)] reader/Form
-  (let stripped (unbound-arrow arrow)
-    (if (ref/same arrow input) stripped
-      (match (get input value)
-        ((Group 40 children)
-          (let updated (array/clone children)
-            (do (array/set updated (+ 1 (payload-index input arrow)) stripped)
-              (with input {value (variant _ Group 40 updated)}))))
-        (_ (trap))))))
+; Resolve a named wrapper once and retain the plain form for higher-order contracts.
+(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form) (name reader/Form)]
+  (result/T (pair/T reader/Form signature/Type) signature/Error)
+  (let/* [
+    (children (match (get input value) ((Group 40 children) children) (_ (trap))))
+    (slot (payload-index input arrow))
+    (updated (array/clone children))
+    (_ (array/set updated (+ slot 1) (unbound-arrow arrow)))
+    ; The success binder is selected first when both cases bind a row.
+    (shared (match children
+      ((:array _ _ err) :when (= slot 0)
+        (match (row-binder err)
+          ((Some (:as {value (Symbol label)} second))
+            (match (get name value)
+              ((Symbol first) :when (text/= first label)
+                (do (array/set updated 2 (unbound-arrow err)) true))
+              (_ (raise (signature/error ctx second "both result callbacks must bind the same row")))))
+          (_ false)))
+      (_ false)))
+    (plain (with input {value (variant _ Group 40 updated)}))
+    (type (try/result (signature/annotation ctx plain)))]
+    (if (and (! shared) (propagation/callback-pair type))
+      (raise (signature/error ctx input (if (= slot 1)
+        "a result callback row requires a callback-free success type or the same row on both callbacks"
+        "a result callback row requires a callback-free error type or the same row on both callbacks")))
+      (variant _ Ok (pair/make plain type)))))
 
 ; Preserve the binder on the callback itself, including inside a standard wrapper.
 (fn/private named-input [(ctx signature/Context) (written reader/Form) (name reader/Form)
@@ -583,7 +610,7 @@
     (match (row-binder arrow)
       ((Some name) :when (! (ref/same arrow written))
         (let/* [
-          (type (try/result (signature/annotation ctx (unbound-input written arrow))))
+          ([_ type] (try/result (unbound-wrapper ctx written arrow name)))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
           (slot (payload-index written arrow))
@@ -595,7 +622,12 @@
                 "a result callback row requires a callback-free error type"))) ()))
           (marked (try/result (named-input ctx arrow name label explicit payload)))
           (args (array/clone (get type args)))]
-          (do (array/set args slot marked)
+          (do
+            (array/set args slot marked)
+            (match (get written value)
+              ((Group 40 (:array _ _ err)) :when (propagation/callback-pair type)
+                (array/set args 1 (with (array/get args 1) {token err})))
+              (_ ()))
             (variant _ Ok (with type {args args})))))
       ((Some name) :when (! (local-rows ctx written))
         (let type (try/result (parameter-type index ctx (unbound-arrow written)))

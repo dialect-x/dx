@@ -1001,7 +1001,7 @@ Use `(call task)` in the enclosing function to allow the effects of that paramet
 The callback in slot zero of `invoke` contributes `(row 0)` to the inferred host effects.
 For this signature a known `Err` contributes no callback calls.
 When either case is possible, the bound must cover the callback and any imports needed to construct either case.
-The other payload must be known to contain no callbacks.
+When only one case binds a row, the other payload must contain only data.
 A fallback can instead live in `Err` when `Ok` carries data.
 
 ```dx
@@ -1023,6 +1023,31 @@ Here a known `Ok` contributes no invocation effects.
 If computing its value calls a host function, the caller still needs permission for that call.
 `dx type` displays `(row 0)` on the error callback and the enclosing function.
 Aliases of the standard result work and a different enum with the same case names cannot supply this row.
+
+A required result can also carry a callback in both cases.
+Bind the same row name on both arrows.
+The helper can call whichever callback it receives.
+
+```dx
+(import std/result)
+
+(fn invoke [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row E)])))]
+  i32/T :effects [(row E)]
+  (match task
+    ((Ok run) (run))
+    ((Err recover) (recover))))
+
+(fn example [] bool/T
+  (and
+    (= (invoke (variant _ Ok (lambda [] 7))) 7)
+    (= (invoke (variant _ Err (lambda [] 42))) 42)))
+```
+
+Both arrows display `(row 0)` because they belong to one parameter.
+A known case contributes only its own callback’s permissions.
+If either case can reach the call, the bound must cover both possibilities.
+You can mix closures and native function references, including callbacks with different signatures.
+For positional permissions, omit both names and use `(call task)` on the function or `(row 0)` in a helper contract.
 
 #### Sharing a host row with a result parameter
 

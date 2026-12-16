@@ -3266,6 +3266,48 @@
       (reject "i32/T))]" "i32/T) :optional)]" "default or optional marker")
       (reject "result/T" "Either" "unsupported type annotation"))))
 
+(test "shared result rows specialize both cases independently across imports"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) "
+      "(fn use [(task (r/T (-> i32/T :effects [(row E)]) (FnRef i32/T :effects [(row E)])))] "
+      "  i32/T :effects [(row E)] (match task ((Ok f) (f)) ((Err g) (apply g))))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn root [] i32/T :effects [] "
+      "  (+ (dep/use (variant _ Ok local)) (dep/use (variant _ Err (ref/func local)))))"))
+    (reject (lambda [(before text/T) (after text/T)] bool/T
+      (match (check (text/replace code before after) dep)
+        ((Err {message message}) (text/contains message "root -> dep/use -> read -> env.read"))
+        (_ false))))
+    (invalid (lambda [(before text/T) (after text/T) (reason text/T)] bool/T
+      (match (check code (text/replace dep before after))
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject "Ok local" "Ok read")
+      (reject "ref/func local" "ref/func read")
+      (invalid "FnRef i32/T :effects [(row E)]" "FnRef i32/T :effects [(row F)]" "must bind the same row")
+      (invalid "i32/T :effects [(row E)] (match" "i32/T :effects [] (match" "indirect call")
+      (invalid "[(row E)] (match" "[(row E) (call task)] (match" "duplicate callback effect task")
+      (invalid ")))] " ")) :optional)] " "default or optional marker"))))
+
+(test "shared result rows bind both cases in a higher-order helper"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(type/alias Handler (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row E)])) "
+      "  i32/T :effects [(row E)])) "
+      "(fn invoke [(task (result/T (-> i32/T) (-> i32/T)))] i32/T (match task ((Ok f) (f)) ((Err f) (f)))) "
+      "(fn use [(k Handler) (task (result/T (-> i32/T) (-> i32/T)))] i32/T :effects [(call task)] (k task)) "
+      "(fn root [] i32/T :effects [] (use invoke (variant _ Ok local)))"))
+    (reject (lambda [(value text/T)] bool/T
+      (match (check (text/replace code "Ok local" value) "")
+        ((Err {message message}) (text/contains message "root -> use -> invoke -> read -> env.read"))
+        (_ false))))]
+    (and (result/is-ok (check code "")) (reject "Ok read") (reject "Err read"))))
+
 (test "host effects scope named rows to parameters and verify the body"
   (let bad (lambda [(bound text/T) (reason text/T)] bool/T
     (match (check (text/format
@@ -5358,14 +5400,15 @@
       (reject "Ok read" "root -> dep/use -> read")
       (reject "Err (read)" "root -> read"))))
 
-(test "host effects reject callback errors, nested success wrappers and unrelated result declarations"
+(test "shared result rows accept paired callbacks and reject nested wrappers and unrelated declarations"
   (let valid (lambda [(type text/T)] (result/is-ok (check (text/format
     "(import std/result) (enum (Either A B) (Ok A) (Err B)) "
     "(type/alias Wrapped (result/T (-> i32/T) i32/T)) "
     "(fn use [(k (-> " type " i32/T :effects [(row 0)]))] i32/T 0)") "")))
     (and
       (valid "Wrapped")
-      (! (valid "(result/T (-> i32/T) (-> i32/T))"))
+      (valid "(result/T (-> i32/T) (-> i32/T))")
+      (! (valid "(result/T (-> i32/T) (-> (-> i32/T) i32/T))"))
       (! (valid "(result/T (-> i32/T) (result/T i32/T (-> i32/T)))"))
       (! (valid "(result/T Wrapped i32/T)"))
       (! (valid "(Either (-> i32/T) i32/T)")))))
