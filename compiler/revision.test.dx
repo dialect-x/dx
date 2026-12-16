@@ -23,10 +23,8 @@
 (fn/private edit [(value text/T)] source/Program
   (graph (text/format "(fn/private helper [] i32/T " value ")")))
 
-(test "a private body edit rechecks the import cycle and reuses an independent generic function"
+(fn/private rechecks-cycle [(before source/Program) (after source/Program)] bool/T
   (let/* [
-    (before (edit "1"))
-    (after (edit "(stable/id 200)"))
     (index (match (symbol/collect before) ((Ok table) table) (_ (trap))))
     (pass (match (program/check before index) ((Ok checked) checked) (_ (trap))))
     (old (get pass functions))
@@ -42,6 +40,12 @@
           (ref/same id (array/get old 4))))
       (_ false))))
 
+(test "a private body edit rechecks the import cycle and reuses an independent generic function"
+  (rechecks-cycle (edit "1") (edit "(stable/id 200)")))
+
+(test "a public body edit rechecks the import cycle and reuses an independent generic function"
+  (rechecks-cycle (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] i32/T (stable/id 200))")))
+
 (test "revision plans reject signature changes, inference, altered imports and globally visible implementations"
   (let/* [
     (rejects (lambda [(a source/Program) (b source/Program)]
@@ -49,6 +53,8 @@
     (old (edit "1"))
     (implementation "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")]
     (and
+      (rejects old (graph "(fn helper [] i32/T 2)"))
+      (rejects (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] f32/T 2)"))
       (rejects old (graph "(fn/private helper [] f32/T 2)"))
       (rejects old (graph "(fn/private helper [] i32/T :effects [] 2)"))
       (rejects (graph "(fn/private helper [] _ 1)") (graph "(fn/private helper [] _ 2)"))

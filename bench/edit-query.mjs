@@ -8,11 +8,17 @@ import {createInterface} from 'node:readline'
 import {parseArgs} from 'node:util'
 import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
 
-const {values: {compound}, positionals} = parseArgs({
-  allowPositionals: true, options: {compound: {type: 'boolean', default: false}},
+const sites = {
+  offset: '(if (>= at (text/code-unit-length s)) -1',
+  'validate-offset': 'UTF-16 offset outside source',
+  'spelling-at': 'expected a written symbol at this position',
+}
+const {values: {site}, positionals} = parseArgs({
+  allowPositionals: true, options: {site: {type: 'string', default: 'offset'}},
 })
 const [compiler, baseline] = positionals
-assert.ok(compiler && positionals.length <= 2, 'Usage: node bench/edit-query.mjs [--compound] COMMAND.wasm [BASELINE.wasm]')
+assert.ok(compiler && positionals.length <= 2 && Object.hasOwn(sites, site),
+  `Usage: node bench/edit-query.mjs [--site ${Object.keys(sites).join('|')}] COMMAND.wasm [BASELINE.wasm]`)
 const root = mkdtempSync(join(tmpdir(), 'dx-edit-query-'))
 const layout = {root, file: 'lookup.dx'}
 function args(image) {
@@ -48,8 +54,8 @@ try {
   cpSync(new URL('../compiler/', import.meta.url), root, {recursive: true})
   const dependency = join(root, 'position.dx')
   const original = readFileSync(dependency, 'utf8')
-  const site = compound ? 'UTF-16 offset outside source' : '(if (>= at (text/code-unit-length s)) -1'
-  assert.equal(original.split(site).length, 2, 'Update position.dx edit site')
+  const markerText = sites[site]
+  assert.equal(original.split(markerText).length, 2, `Update position/${site} edit site`)
   const entry = readFileSync(join(root, layout.file), 'utf8')
   const marker = '(match query\n    ((Function) "fn")'
   assert.equal(entry.split(marker).length, 2, 'Update lookup/spelling query site')
@@ -61,8 +67,8 @@ try {
   if (baseline) sessions.push(session(baseline, 'baseline'))
   for (const worker of sessions) assert.deepEqual(JSON.parse(await worker.request('check')), {ok: true})
   for (let i = 0; i < 6; i++) {
-    const edit = compound ? site + ' ' + i : site.slice(0, -1) + (i + 2)
-    writeFileSync(dependency, original.replace(site, edit))
+    const edit = site === 'offset' ? markerText.slice(0, -1) + (i + 2) : markerText + ' ' + i
+    writeFileSync(dependency, original.replace(markerText, edit))
     const queries = i % 2 ? ['check', calls, type, definition] : ['check', type, definition, calls]
     const fresh = spawnSync('wasmtime', args(compiler), {input: queries.join('\n') + '\n', encoding: 'utf8'})
     assert.equal(fresh.status, 0, fresh.stderr)
@@ -83,7 +89,7 @@ try {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
     const medians = Object.fromEntries(Object.entries(samples).map(([key, values]) => [key, median(values)]))
-    console.log(JSON.stringify({name, compound, medians_ms: medians, samples_ms: samples}))
+    console.log(JSON.stringify({name, site, medians_ms: medians, samples_ms: samples}))
   }
 } finally {
   for (const {proc} of sessions) proc.kill()

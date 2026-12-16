@@ -26,9 +26,9 @@
           (b (array/get targets i))]
           (and (text/= (get a alias) (get b alias)) (text/= (get a target) (get b target)))))))))
 
-(fn/private private-body [(form reader/Form)] (option/T reader/Form)
+(fn/private function-body [(form reader/Form)] (option/T reader/Form)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "fn/private")} {value (Symbol _)} _ result body))
+    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} {value (Symbol _)} _ result body))
       :when (! (signature/has-hole result)) (variant _ Some body))
     (_ (variant _ None))))
 
@@ -37,7 +37,7 @@
     (!= (text/code-unit-at a at) (text/code-unit-at b at))) at
     (difference a b (+ at 1))))
 
-; Check the prefix and suffix once, even when a large file has many private functions.
+; Check the prefix and suffix once, even when a large file has many functions.
 (fn/private body-edit [(before source/Unit) (after source/Unit)] bool/T
   (let/* [
     (left (get (get before body) declarations))
@@ -48,8 +48,8 @@
     (slot (match (array/find-index left (lambda [form] (< at (get form end))))
       ((Some i) :when (= (array/length left) (array/length right)) i)
       (_ (return false))))
-    (a (match (private-body (array/get left slot)) ((Some body) body) (_ (return false))))
-    (b (match (private-body (array/get right slot)) ((Some body) body) (_ (return false))))]
+    (a (match (function-body (array/get left slot)) ((Some body) body) (_ (return false))))
+    (b (match (function-body (array/get right slot)) ((Some body) body) (_ (return false))))]
     (and (= (get a start) (get b start)) (<= (get a start) at)
       (text/= (text/slice old (get a end) (text/code-unit-length old))
         (text/slice next (get b end) (text/code-unit-length next))))))

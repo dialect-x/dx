@@ -5016,6 +5016,23 @@ async function checkReuse() {
   await revision(false)
   writeFileSync(dep, helper('1'))
   await revision(true)
+  // Changing a public body can add a host effect through an unchanged import chain.
+  const provider = join(dir, 'provider.dx')
+  const library = expr => `(import stable) (fn read [] i32/T ${expr})`
+  writeFileSync(provider, library('0'), {flag: 'wx'})
+  for (const bounded of [true, false]) {
+    writeFileSync(dep, `(import provider) (fn value [] i32/T ${bounded ? ':effects [] ' : ''}(provider/read))`)
+    await revision(true)
+    for (const first of ['type 2 21', 'effects run', 'calls --bindings', 'check']) {
+      writeFileSync(provider, library('(stable/tick)'))
+      await revision(!bounded, first)
+      if (bounded) assert.match((await request('check')).diagnostic, /dep\.dx:.*clock/s)
+      else assert.match((await request('effects run')).effects, /clock/)
+      writeFileSync(provider, library('(stable/id 42)'))
+      await revision(true, 'definition 2 21')
+      assert.doesNotMatch((await request('effects run')).effects, /clock/)
+    }
+  }
   // Alternate cursor-first and check-first requests through a nested result error and repair.
   for (const [expr, ok, first] of [
     ['1', true, 'check'], ['(stable/id 42)', true, 'type 2 21'], ['false', false, 'check'],

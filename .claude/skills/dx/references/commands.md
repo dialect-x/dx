@@ -323,7 +323,8 @@ Close stdin to exit.
 Use `./dx check --compiler FILE.wasm [--workspace DIR] --stdio FILE` or set `DX_COMPILER` to run the same protocol with the standalone compiler.
 Wasmtime keeps the compiler loaded and dX compares the current file bytes before reusing work.
 The session keeps the current graph, up to 16 successful replies and one independent snapshot as a baseline for edits.
-After an eligible private function body edit, checks, position queries and analysis reports can share checked functions from independent namespaces.
+After an eligible public or private function body edit, checks, position queries and analysis reports can share checked functions from independent namespaces.
+The checker revisits every importer because the new body can require different host permissions even when its type stays the same.
 The checker records positions in the current entry even when a query arrives before the first check.
 Changing a source, manifest or lockfile invalidates prepared declarations and replies.
 The checker can reuse syntax from unchanged files while resolving imports and checking the new graph.
