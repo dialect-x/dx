@@ -10,6 +10,11 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+For a partially annotated lambda input, a direct empty array points to the unresolved element hole in the annotation.
+This applies to mutable and immutable arrays even when an alias reorders or drops type arguments.
+A conflict with a fixed part of the annotation points to that part.
+For an optional constructor field, a type query on `{:value}` shows the payload type and a definition query still finds the field.
+
 Local getters and setters check the record owner and fixed type arguments at the call.
 An unrelated record leaves unfilled receiver slots visible as `_` in the expected type.
 Setter value errors follow the supplied argument through aliases and reordered wrappers.
@@ -1971,10 +1976,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [partial lambda inputs](src/lambda-inputs_test.mbt) against [position queries](compiler/position.test.dx), [invalid calls](compiler/program.test.dx) and [edits followed by emission](tests/editor.mjs).
-Start with destructured parameters, empty arrays and absent enum payloads.
-Check that a conflict points to the argument or fixed annotation that introduced it and that a missing input points to the unresolved hole.
-Track byte equality with inlined code separately from language behavior.
+The [standalone groups](tests/emission-group.mjs) cover the emission families in [signatures](tests/signatures.mjs).
+Audit the remaining reference checks for compiler declaration coverage and byte equality after rebuilding the compiler.
+Start with `checkCompilerGraphs` and the plain module check in the self-build path.
+Preserve the ability to detect a skipped source file without relying on the MoonBit declaration scan.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -3671,7 +3676,9 @@ Select `tree-tools test-report completion format-errors` for tree adapters, depe
 Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
 The bootstrap suite runs the same reference checks as part of `command-reachability`.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, associated types, derived traits, constructor callbacks, sequential bindings and private result inference against fresh checks.
+Select `check-edits` for cache reuse, suggestions, propagation, annotations, specialization growth, associated types and derived traits.
+Select `callback-edits` for local functions, constructors, bindings, exits and private results or `pattern-edits` for pattern changes.
+Select `project-edits` for dependency changes, default arguments, recovery after invalid imports and the final request at end of input.
 Run `tests/commands.sh --compare FILE.wasm --timings` to repeat the self-host suite's five comparison groups against a local compiler.
 This runs the export, dependency, position and resident checks against the bootstrap alongside the full acceptance replay.
 Use `--jobs 1` for a serial run or `--list` to see the available groups.

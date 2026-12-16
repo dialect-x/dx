@@ -32,8 +32,10 @@ Keep one-shot commands for output formatting, exit codes and launcher diagnostic
 The acceptance replay compares resident compilers and keeps exact diagnostic assertions for selected cases.
 Select the MoonBit reference explicitly when adding a comparison and reuse the parent runner's Moon lock when nesting suites.
 
-Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, indirect calls, propagation, lambda exits, growing generic calls, associated types, derived traits, constructors, bindings and private results.
-Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
+Run `tests/commands.sh --compiler dx.wasm check-edits callback-edits pattern-edits project-edits` to compare resident checks with fresh launcher calls in parallel.
+The project group closes standard input to test a final unterminated request, so run it last when sharing a process.
+Run `node tests/check-session.mjs --compiler dx.wasm --cross` for the subset that requires identical diagnostics from the bootstrap checker.
+When a declaration has different types in the two compilers, assert both expected replies and compare the type at the call separately.
 Use `--exits` to isolate nested lambda input and result diagnostics after an edit.
 Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm --diagnostic-diff` to check locations across edits to raised payloads.
 Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compare both arm orders across `if`, `match` and `select`.
@@ -201,7 +203,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | --- | --- |
 | Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
-| Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits` |
+| Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
 | Reference compiler cache and diagnostics | `tests/commands.sh check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |

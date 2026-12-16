@@ -1,5 +1,6 @@
 import './reference.mjs'
 import {emissionGroups} from './emission-group.mjs'
+import {standaloneEditGroups} from './session-edits.mjs'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
@@ -41,7 +42,10 @@ if (comparison) {
   for (const name of emissionGroups) {
     groups.set(name + '-emission', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER, '--' + name])
   }
-  groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])
+  for (const [name, checks] of Object.entries(standaloneEditGroups)) {
+    groups.set(name, [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER,
+      ...checks.map(check => '--' + check)])
+  }
   for (const name of ['type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }

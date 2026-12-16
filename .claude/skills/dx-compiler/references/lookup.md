@@ -139,6 +139,10 @@ Test with a loader that counts reads and refuses access to files outside the inv
 
 ## Checking position queries
 
+Check explicit labels and shorthand together when changing constructor queries.
+Report the stored field type before the payload so the payload wins when the two spans coincide.
+Check the definition independently because shorthand still refers to the field.
+
 Build the adapter with `./dx build --module compiler/adapter.dx -o ADAPTER.wasm` and run `node tests/editor.mjs ADAPTER.wasm "$(node tools/local-compiler.mjs)"` to compare replies with the current command.
 Use `project.check(entry)` for whole-program validation even when `project.typeAt(entry, line, column)` or `project.definitionAt(entry, line, column)` succeeds.
 An invalid export can leave the requested symbol resolvable.

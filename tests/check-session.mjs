@@ -1,5 +1,5 @@
 import './reference.mjs'
-import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
+import {checkCallbackEdits, checkImportEdits, standaloneEditGroups} from './session-edits.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -17,7 +17,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
-  ...Object.fromEntries(['reuse', 'names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results']
+  ...Object.fromEntries(['reuse', 'names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results', 'project']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -357,7 +357,14 @@ async function checkExits() {
   }
 }
 async function checkCallbacks() {
-  await checkCallbackEdits(file, dep, compare, request)
+  await checkCallbackEdits(file, dep, compare, request, async (position, type, bootstrap) => {
+    const command = 'type ' + position
+    assert.deepEqual(await primary(command), {ok: true, type: standalone ? type : bootstrap})
+    if (secondary) {
+      assert.deepEqual(await secondary.request(command), {ok: true, type})
+      queries++
+    }
+  })
   // Force a second lookup in the same chain.
   // The indexed receiver must follow annotation edits and hide the unchanged top-level declaration.
   for (const input of ['bool/T', 'text/T', null, 'i32/T']) {
@@ -3935,7 +3942,7 @@ async function checkDiagnosticNames() {
   }
 }
 
-async function checkAll() {
+async function checkProjectEdits() {
   {
     const manifest = join(dir, 'dx.lib')
     const lock = join(dir, 'dx.lock')
@@ -4008,7 +4015,6 @@ async function checkAll() {
   assert.deepEqual(await query(), {ok: true, type: 'bool/T'})
   assert.equal((await request('type 2 0')).ok, false)
   await compare(true)
-  await checkPropagation()
   for (const [expression, expected] of [
     ['(+ (+ 1 2) (+ 4 false))', "19: argument 2 of '+' expects i32/T, got bool/T"],
     ['(+ 42 (= 1 2))', "9: argument 2 of '+' expects i32/T, got bool/T"],
@@ -4022,8 +4028,6 @@ async function checkAll() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:2:${expected}`)
   }
-  await checkNameSuggestions()
-  await checkCallbacks()
   // Same use, same type, different binding after renaming the inner binder.
   for (const [name, target] of [['y', '1:11'], ['x', '2:8'], ['y', '1:11']]) {
     writeFileSync(file, `(fn run [(x i32/T)] i32/T
@@ -4117,7 +4121,6 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, genericSource)
   assert.deepEqual(await symbolic(), {ok: true, type: '(-> B B)'})
-  await checkPatterns()
   const matchCase = '(fn run [(v (m/T bool/T))] unit/T (match v ((Item _) ())))'
   writeFileSync(file, '(import dep :as m)\n' + matchCase)
   const caseType = () => request('type 2 ' + (matchCase.indexOf('Item') + 1))
@@ -4456,8 +4459,6 @@ async function checkAll() {
   assert.match((await request()).diagnostic, /main.dx:4:7: cannot infer type argument 'B'/)
   writeFileSync(dep, generic)
   await compare(true)
-  await checkDiagnosticNames()
-  await checkAnnotations()
   const rows = '(enum (Reply A E) (Ok A) (Err E))\n(type/alias (Rows A) (array/T (Reply A bool/T)))'
   const items = '(import dep :as d)\n(fn run [] i32/T (array/length (as (d/Rows _) (array/literal _ (variant d/Reply Ok 1)\n    (variant d/Reply Err true)))))'
   writeFileSync(dep, rows)
@@ -4567,7 +4568,6 @@ async function checkAll() {
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
-  await checkItems()
   // Recheck a generic method contract and its callers after dependency edits.
   writeFileSync(file, [
     '(import dep :as d)',
@@ -4608,8 +4608,6 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, library)
   await compare(true)
-  await checkDerivations()
-  await checkGrowth()
   writeFileSync(dep, '(fn value [] i32/T 43)')
   writeFileSync(file, source)
   assert.equal((await request('unknown')).ok, false)
@@ -4691,14 +4689,21 @@ try {
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
     bindings: checkBindings, annotations: checkAnnotations, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
-  if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push(...(reference ? [] : ['reuse']), 'names', 'suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
-  if (names.length) {
-    for (const name of names) await groups[name]()
-    proc.stdin.end()
-  } else {
-    await checkAll()
+  if (reference && options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
+  if (!names.length && !options.project) {
+    if (standalone && reference) {
+      // Cross checks require identical diagnostics in both implementations.
+      names.push('names', 'suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
+    } else {
+      names.push(...Object.values(standaloneEditGroups).flat().filter(name => standalone || name !== 'reuse'))
+    }
   }
+  for (const name of names) {
+    if (name !== 'project') await groups[name]()
+  }
+  // The protocol framing check sends a final request without a newline and closes stdin.
+  if (options.project || names.includes('project')) await checkProjectEdits()
+  else proc.stdin.end()
   assert.deepEqual(await closed, [0, null])
   if (secondary) {
     secondary.proc.stdin.end()

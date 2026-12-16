@@ -148,7 +148,7 @@ Use `optionalHelperRows` to compare inline and named helpers with and without a 
 For `resultHelperRows`, keep concrete cases intact until invocation and check the opposite payload with `function/row-data` before delegating a result callback.
 Use `effect/result-input-targets` for input rows and keep `try/result` on `success-targets`.
 Check the marked payload in `dx type` after moving a binder between `Ok` and `Err` in the same session.
-Run `tests/commands.sh --compiler FILE.wasm check-edits` for standalone session checks or `tests/commands.sh check-session` for the default compiler.
+Run `tests/commands.sh --compiler FILE.wasm check-edits callback-edits pattern-edits project-edits` for standalone session checks or `tests/commands.sh check-session` for the default compiler.
 For native callbacks, use `function/callback-data` for written and inferred rows so every native result slot is checked.
 Compare `dx type` with valid source for empty and multiple results because the internal result marker has no children in the empty case.
 Use `callback-input` in `function.dx` for both named and individual result dependencies.

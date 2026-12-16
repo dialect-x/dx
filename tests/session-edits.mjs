@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs'
 
+/** Partitions standalone checker revisions into independent command tests. */
+export const standaloneEditGroups = {
+  'check-edits': ['reuse', 'names', 'suggestions', 'propagation', 'growth', 'items', 'derivations', 'annotations'],
+  // The callback suite also runs bindings, constructors, private results, indirect calls and exits.
+  'callback-edits': ['callbacks'],
+  'pattern-edits': ['patterns'],
+  'project-edits': ['project'],
+}
+
 /** Exercises import changes and recovery against each compiler's one-shot checker. */
 export async function checkImportEdits(file, dep, compare) {
   // Dropping an import makes its deleted file irrelevant in the same revision.
@@ -26,7 +35,9 @@ export async function checkImportEdits(file, dep, compare) {
 }
 
 /** Checks local callback queries as the body and imported signatures change. */
-export async function checkCallbackEdits(file, dep, compare, request) {
+export async function checkCallbackEdits(file, dep, compare, request, checkType = async (position, type) => {
+  assert.deepEqual(await request('type ' + position), {ok: true, type})
+}) {
   // Changing just the body can introduce or remove independent specializations.
   for (const [body, type] of [
     ['(keep 42)', '(-> i32/T i32/T)'],
@@ -107,12 +118,14 @@ export async function checkCallbackEdits(file, dep, compare, request) {
     ${body}))`)
     await compare(type !== null)
     if (!type) continue
-    assert.deepEqual(await request('type 4 8'), {ok: true, type})
+    // The bootstrap keeps the declaration generic even for a single use.
+    // Both compilers specialize the call below.
+    await checkType('4 8', type, generic)
     const item = type === generic ? 'T0' : 'i32/T'
     for (const column of [23, 29, 38]) {
-      assert.deepEqual(await request('type 4 ' + column), {ok: true, type: `(-> ${item} ${item})`})
+      await checkType('4 ' + column, `(-> ${item} ${item})`, '(-> T0 T0)')
     }
-    assert.deepEqual(await request('type 4 40'), {ok: true, type: item})
+    await checkType('4 40', item, 'T0')
     const call = body.lastIndexOf('twice') + 5
     assert.deepEqual(await request('type 5 ' + call), {ok: true, type: integer})
   }

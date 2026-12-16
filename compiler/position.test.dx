@@ -996,12 +996,16 @@
     (named (option-query (text/format prefix
       "  (let wrap (lambda [x] (new Entry {value x}))\n"
       "    (let _ (wrap true) (wrap 42))))")))
+    (shorthand (option-query (text/format prefix
+      "  (let wrap (lambda [value] (new Entry {:value}))\n"
+      "    (let _ (wrap true) (wrap 42))))")))
     (positional (option-query (text/format prefix
       "  (let wrap (lambda [x] (new Entry x))\n"
       "    (let _ (wrap (variant (o/T bool/T) Some true)) (wrap (variant (o/T i32/T) Some 42)))))")))]
     (and (text/= (named 4 8) "(-> A (Entry A))")
       (text/= (named 4 37) "(o/T A)")
       (text/= (named 4 43) "A")
+      (text/= (shorthand 4 41) "A")
       (text/= (named 5 13) "(-> bool/T (Entry bool/T))")
       (text/= (named 5 25) "(-> i32/T (Entry i32/T))")
       (text/= (positional 4 8) "(-> (o/T A) (Entry A))")

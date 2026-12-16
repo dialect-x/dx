@@ -639,15 +639,16 @@
 ; A discarded alias parameter does not describe the element.
 (fn/private empty-hole [(plan signature/Constructor) (init reader/Form)] (option/T reader/Form)
   (match (get init value)
-    ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
+    ((Group 40 (:array {value (Symbol (:as (:or "array/literal" "immutable-array/literal") op))} {value (Symbol "_")}))
       (let/* [
         (pattern (get plan type))
-        (slots (get plan variables))]
-        (match (array-type/element pattern)
-          ((Some element) (array/maybe-get (inference/open-slots (inference/of-binders slots) element) 0))
-          (_ (match (signature/underlying pattern)
-            ({head (Variable _ _)} (array/maybe-get slots 0))
-            (_ (variant _ None)))))))
+        (base (signature/underlying pattern))
+        (target (match base
+          ({head (Variable _ _)} base)
+          ({head (Builtin) name "array/T" args (:array item)} :when (text/= op "array/literal") item)
+          ({head (Builtin) name "immutable-array/T" args (:array item)} :when (text/= op "immutable-array/literal") item)
+          (_ (return (variant _ None)))))]
+        (array/maybe-get (inference/open-slots (inference/of-binders (get plan variables)) target) 0)))
     (_ (variant _ None))))
 
 (fn/private binding-annotation [(scope Scope) (annotation reader/Form)] (result/T signature/Constructor signature/Error)
@@ -1055,10 +1056,11 @@
     (types (array/map inputs (lambda [item]
       (let type (inference/substitute state (get item type))
         (do
-          (if (case-reference input) () (signature/report ctx (get item token) type))
+          ; Shorthand shares one span so the payload must be the last type reported.
           (match (get item label)
             ((Some token) (signature/report ctx token (inference/substitute state (get item stored))))
             (_ ()))
+          (if (case-reference input) () (signature/report ctx (get item token) type))
           type)))))
     (params (ordered-inputs input args (lambda [i] (array/get types i))))
     (arity (array/length params))]
@@ -2015,7 +2017,12 @@
                   (try/result (check-argument scope name i (inference/substitute state pattern) value))))
               (_ ()))
               (variant _ Ok value)))
-          ((Err problem) (raise problem)))))
+          ((Err (:as {demand (Invalid)} problem)) (raise problem))
+          ((Err problem)
+            (match (empty-hole plan arg)
+              ((Some hole)
+                (raise (with (lambda-type/missing-type (get scope context) hole false) {demand (get problem demand)})))
+              (_ (raise problem)))))))
     (_ (match hint
       ((Some type) (generic-argument scope arg context type))
       (_ (infer scope arg))))))

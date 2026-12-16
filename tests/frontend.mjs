@@ -241,10 +241,14 @@ function checkLambdaInputs(compiler) {
     ['(let f (lambda [(x (option/T _))] x) ())', 48, missing],
     ['(apply (lambda [(_ (option/T _))] ()) (variant _ None))', 48, missing],
     ['(apply (lambda [(_ (option/T _))] ()) (trap))', 48, missing],
-    ['(apply (lambda [(_ (array/T _))] ()) (array/literal _))', 71,
+    ['(apply (lambda [(_ (array/T _))] ()) (array/literal _))', 47, missing],
+    ['(apply (lambda [(_ (immutable-array/T _))] ()) (immutable-array/literal _))', 57, missing],
+    ['(apply (lambda [(_ (array/T _))] ()) (array/literal _ (array/literal _)))', 88,
       "cannot infer array element type, replace '_' with an element type"],
-    ['(apply (lambda [(_ (pair/T _ bool/T))] ()) (pair/make true 1))', 39,
-      'lambda parameter 1 expects (pair/T bool/T bool/T), got (pair/T bool/T i32/T)'],
+    ['(apply (lambda [(_ (pair/T _ bool/T))] ()) (pair/make true 1))', 48,
+      'expected bool/T in type argument, got i32/T'],
+    ['(apply (lambda [(_ (pair/T bool/T _))] ()) (pair/make 1 true))', 46,
+      'expected bool/T in type argument, got i32/T'],
   ]) {
     const project = snapshot('(import std/option) (import std/pair)\n(fn run [] unit/T ' + body + ')')
     const diagnostic = path + ':2:' + column + ': ' + message
