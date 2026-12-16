@@ -1315,6 +1315,17 @@ The array primitives are available directly:
 | `(array/fill items start value count)` | Fills a range with a value assignable to the element type and returns unit. |
 | `(array/copy dest dest-start source source-start count)` | Copies a range when the source element type is assignable to the destination element type. Supports overlap in either direction and returns unit. |
 
+Use `_` for the element type of `array/new-default`, `array/from-data` or `array/from-elements` when the surrounding expression determines it.
+For example, `(fn zeros [(n i32/T)] (array/T i64/T) (array/new-default _ n))` allocates zeroed i64 slots.
+The length runs once.
+A zero length still requires a defaultable element type.
+
+The two forms of `array/from-elements` choose the destination type differently.
+Writing `(array/from-elements hooks 0 1)` keeps the segment’s element type.
+Writing `(array/from-elements _ hooks 0 1)` asks for the surrounding array’s element type, which can widen a non-null function to a nullable slot.
+Every entry must fit that type, even when copying zero entries.
+See the [allocation tests](../../../../tests/standalone/allocation.test.dx).
+
 The self-hosted compiler also supports `(immutable-array/T T)`.
 Its slots cannot be reassigned, though a stored reference can still point to a mutable object.
 Use `immutable-array/literal`, `immutable-array/repeat`, `immutable-array/new-default`, `immutable-array/from-data` and `immutable-array/from-elements` with the same arguments as their mutable counterparts.

@@ -1,0 +1,57 @@
+(import std/immutable-array :as fixed)
+
+(namespace sample
+  (type/alias Word i32/T)
+  (type/alias Step (FnRef i32/T i32/T))
+  (fn/private advance [(n i32/T)] i32/T (+ n 1))
+  (passive-elements steps Step [advance])
+  (passive-data seed [0 42 0 0 0]))
+
+(passive-data seed [19 0 0 0])
+(type/alias Slot (Nullable sample/Step))
+
+(fn/private defaults [(visits (array/T i32/T))] (array/T sample/Word)
+  (array/new-default _
+    (do (array/set visits 0 (+ (array/get visits 0) 1)) 2)))
+
+(test "the result fixes the element type and the allocation evaluates its length once"
+  (let/* [
+    (visits (array/literal _ 0))
+    (xs (defaults visits))]
+    (and (= (array/get visits 0) 1)
+      (= (array/length xs) 2)
+      (= (array/get xs 0) 0)
+      (= (array/get xs 1) 0))))
+
+(test "a later branch supplies the default element type"
+  (= (array/get (if true (array/new-default _ 1) (array/literal _ 42)) 0) 0))
+
+(test "nested holes preserve nullable references and immutable storage"
+  (let (xs (fixed/T (Nullable (array/T i32/T))))
+    (fixed/new-default (Nullable (array/T _)) 2)
+    (ref/is-null (fixed/get xs 1))))
+
+(test "typed data offsets count bytes while destination indices count elements"
+  (let/* [
+    ((local (array/T i32/T)) (array/from-data _ seed 0 1))
+    ((foreign (fixed/T sample/Word)) (fixed/from-data _ sample/seed 1 1))
+    ((dst (array/T sample/Word)) (array/new-default _ 2))
+    (_ (array/init-data sample/seed dst 1 1 1))]
+    (and (= (array/get local 0) 19)
+      (= (fixed/get foreign 0) 42)
+      (= (array/get dst 0) 0)
+      (= (array/get dst 1) 42))))
+
+(fn/private run [(step Slot)] i32/T
+  (match step (null 0) ((non-null f) (f 41))))
+
+(test "fresh and existing arrays can widen a private function entry into a nullable slot"
+  (let/* [
+    ((fresh (array/T Slot)) (array/from-elements _ sample/steps 0 1))
+    ((frozen (fixed/T Slot)) (fixed/from-elements _ sample/steps 0 1))
+    ((target (array/T Slot)) (array/new-default _ 2))
+    (_ (array/init-elements sample/steps target 1 0 1))]
+    (and (= (run (array/get fresh 0)) 42)
+      (= (run (fixed/get frozen 0)) 42)
+      (= (run (array/get target 0)) 0)
+      (= (run (array/get target 1)) 42))))

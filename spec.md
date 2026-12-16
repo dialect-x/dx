@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Array allocations](.claude/skills/dx/references/standard-library.md#arrays) can infer a written `_` from an expected element type in `new-default`, `from-data` and `from-elements`.
+The checker reports the type at the hole and checks that it supports the requested operation.
 [Dense matches](.claude/skills/dx/references/types.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
 The emitter limits tables to 256 entries with at least half the slots occupied.
 Guards, sparse labels and nested payload tests keep ordered matching.
@@ -2134,17 +2136,22 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with default arrays, passive data and element segments.
-Verify single evaluation of the allocation length and reject non-defaultable element types.
-Check direct imports, type aliases, offsets and destination types for packed and numeric arrays.
-Compare fresh element allocation with in-place initialization when entry types widen.
-Then check callback inference for array mapping, folding and search.
+Continue with loop labels, named blocks and conditional results.
+Check shadowing in nested loops and blocks and reject jumps across lambda boundaries.
+Make definition queries follow a `leave` to its nearest matching block label and show the block result type.
+Combine evidence from all value-producing leaves and fallthrough while ignoring operands that never return.
+For example, in an unannotated local block, a `Some 42` exit should specialize a bare `None` exit in either order.
+Verify eager evaluation and Wasm result types for `select` before checking sibling inference across conditional branches.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [allocation tests](tests/standalone/allocation.test.dx) check single evaluation of lengths, byte offsets and copies from typed function segments into nullable slots.
+The [array emission checks](tests/signatures.mjs) compare inferred and explicit type arguments for default allocation, initialization, mapping, search and folding.
+[Segment diagnostics](compiler/diagnostic.test.dx) number arguments from the first written operand and still check later operands after an early exit.
 
 The [pattern tests](tests/standalone/pattern.test.dx) exercise gaps, captured enum payloads and adjacent i64 intervals beyond binary64 precision.
 The [emission checks](tests/signatures.mjs) verify branch tables at both i32 limits, preserve tail calls and compare inferred nested callbacks with annotated ones.
@@ -4480,6 +4487,8 @@ Both widths preserve signed zero.
 Parameter and record defaults use the same literal decoder as ordinary expressions.
 The checker stores the decoded value with the declaration and lowers it only when the caller omits the input.
 It supports `array/new-default` for numeric, boolean, unit and nullable reference elements.
+Mutable and immutable allocations can infer element types from a result annotation, a local binding or another branch.
+An omitted element type in `array/from-elements` preserves the segment type while a written `_` requests inference from the surrounding array type.
 
 [Nullable references](tests/nullable-value.test.dx) use the same heap type as their non-null counterparts.
 Use `ref/null` to construct an absent value or `ref/nullable` to widen a present reference without copying it.

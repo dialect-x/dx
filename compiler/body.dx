@@ -1441,7 +1441,7 @@
 
 (fn/private arguments [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T)
   (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)
-  (trailing i32/T :default 0)] (result/T (array/T Expr) signature/Error)
+  (trailing i32/T :default 0) (offset i32/T :default 0)] (result/T (array/T Expr) signature/Error)
   (do (try/result (check-count scope items start name (+ count trailing)))
     (check-operands count (lambda [i] (array/get items (+ start i)))
       (lambda [(i i32/T)] (result/T Expr signature/Error)
@@ -1449,7 +1449,7 @@
           (type (apply expected i))
           (arg (try/result (infer scope (array/get items (+ start i)) (variant _ Some type) :receiver receiver
             :recipient (if receiver (variant _ Some type) (variant _ None)))))]
-          (do (try/result (check-argument scope name i type arg))
+          (do (try/result (check-argument scope name (+ offset i) type arg))
             (if receiver (try/result (check-forwarder scope type arg)) ())
             (variant _ Ok arg)))) receiver)))
 
@@ -3258,14 +3258,16 @@
   (result/T unit/T signature/Error)
   (match (signature/underlying element)
     ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
-    (_ (raise (error scope token "expected a numeric array element type")))))
+    (_ (raise (error scope token (text/format "expected a numeric array element type, got "
+      (signature/render-in (get scope index) (get scope owner) element)))))))
 
 (fn/private packed-type [(name text/T)] text/T
   (match (text/index-of name "/")
     ((Some at) (text/format (text/slice name 0 at) "/T"))
     (_ (trap))))
 
-(fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let/* [
     (written (operation-label items))
@@ -3275,12 +3277,12 @@
     (type (if numeric
       (let/* [
         (token (array/get items 1))
-        (element (try/result (signature/annotation (get scope context) token)))]
+        (element (try/result (allocation-element scope items expected guide)))]
         (do (try/result (numeric-element scope token element))
           (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-data"))))
       (builtin scope form (packed-type name))))
     (data (try/result (memory-name scope (array/get items slot) true)))
-    (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")))))]
+    (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")) :offset slot)))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ Bytes data) true args) args))))
 
 (fn/private element-source [(scope Scope) (token reader/Form)] (result/T Passive signature/Error)
@@ -3293,7 +3295,8 @@
   (if (reference/can-copy source target) (variant _ Ok ())
     (raise (error scope token (text/format "destination of '" name "'" (mismatch scope target source))))))
 
-(fn/private from-elements [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private from-elements [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let/* [
     (written (operation-label items))
@@ -3301,12 +3304,10 @@
     (_ (try/result (check-count scope items 1 written (+ slot 2))))
     (segment (try/result (element-source scope (array/get items slot))))
     (element (if (= slot 1) (get segment type)
-      (let/* [
-        (annotation (array/get items 1))
-        (type (try/result (signature/annotation (get scope context) annotation)))]
+      (let type (try/result (allocation-element scope items expected guide))
         (do (try/result (check-transfer scope (array/get items slot) written type (get segment type))) type))))
     (type (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-elements")))
-    (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")))))]
+    (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")) :offset slot)))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
 
 (fn/private init-array [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -3331,8 +3332,8 @@
         ((Bytes _) :when (text/= name "array/init-data")
           (try/result (numeric-element scope token
             (try/result (array-type/require-element type (get scope source) token)))))
-        (_ (try/result (check-argument scope written 0 (builtin scope token (packed-type name)) target))))))
-    (indices (try/result (arguments scope items 3 written 3 (lambda [_] (builtin scope form "i32/T")))))
+        (_ (try/result (check-argument scope written 1 (builtin scope token (packed-type name)) target))))))
+    (indices (try/result (arguments scope items 3 written 3 (lambda [_] (builtin scope form "i32/T")) :offset 2)))
     (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArraySegment segment false args) args))))
 
@@ -3465,6 +3466,49 @@
                 (literal-items scope form items element parts immutable))))
           ((None) (literal-prefix scope form items (+ i 1) prefix guide immutable)))))))
 
+; An expected array or partial result can supply holes in the written element type.
+(fn/private element-context [(scope Scope) (items (array/T reader/Form)) (plan signature/Constructor) (description text/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (result/T inference/T signature/Error)
+  (let/* [
+    (pattern (get plan type))
+    (state (inference/of-binders (get plan variables)))
+    (outer (if (= (array/length (get plan variables)) 0) (variant option/T None)
+      (try/result (array-type/element-hint (get scope source) (array/get items 0) expected description))))
+    (item-guide (match guide
+      ((Some ctor) (match (array-type/element (get ctor type) :read true)
+        ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
+        (_ (variant _ None))))
+      (_ (variant _ None))))
+    (_ (inference/collect-result state pattern outer item-guide))]
+    (do
+      (if (symbol/wants-type (get scope index))
+        (array/fold (get plan variables) 0 (lambda [i slot]
+          (do (match (inference/argument state i)
+            ((Some type) (signature/report (get scope context) slot type))
+            (_ ()))
+            (+ i 1))))
+        0)
+      (variant _ Ok state))))
+
+; Unlike a literal, an allocation has no element expressions to inspect for further evidence.
+(fn/private allocation-element [(scope Scope) (items (array/T reader/Form))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (result/T signature/Type signature/Error)
+  (let/* [
+    (plan (try/result (signature/open-type (get scope context) (array/get items 1))))
+    (pattern (get plan type))
+    (_ (if (= (array/length (get plan variables)) 0) (return (variant _ Ok pattern)) ()))
+    (state (try/result (element-context scope items plan "allocation" expected guide)))
+    (slots (get plan variables))
+    ; Even a parameter erased by a type alias needs evidence at its written hole.
+    (missing (iter/find (iter/range 0 (array/length slots)) (lambda [i]
+      (match (inference/argument state i) ((None) true) (_ false)))))]
+    (match missing
+      ((Some i) (raise (unresolved scope (variant _ Sibling) (array/get slots i)
+        "cannot infer array element type, replace '_' with an element type")))
+      ((None) (variant _ Ok (inference/substitute state pattern))))))
+
 (fn/private array-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (immutable bool/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
@@ -3474,25 +3518,9 @@
       (raise (error scope form "immutable array literal exceeds 10000 elements")) ()))
     (plan (try/result (signature/open-type ctx annotation)))
     (pattern (get plan type))
-    (state (inference/of-binders (get plan variables)))
-    (outer (if (= (array/length (get plan variables)) 0) (variant option/T None)
-      (try/result (array-type/literal-hint (get scope source) (array/get items 0) expected))))
-    (item-guide (match guide
-      ((Some ctor) (match (array-type/element (get ctor type) :read true)
-        ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
-        (_ (variant _ None))))
-      (_ (variant _ None))))
-    (_ (inference/collect-result state pattern outer item-guide))]
+    (state (try/result (element-context scope items plan "literal" expected guide)))]
     (match (inference/hint state pattern)
-      ((Some element)
-        (let _ (if (symbol/wants-type (get scope index))
-          (array/fold (get plan variables) 0 (lambda [i slot]
-            (do (match (inference/argument state i)
-              ((Some type) (signature/report ctx slot type))
-              (_ ()))
-              (+ i 1))))
-          0)
-          (literal-items scope form items element (array/literal Branch) immutable)))
+      ((Some element) (literal-items scope form items element (array/literal Branch) immutable))
       ((None)
         (let/* [
           ; Keep an empty literal’s shape until result inference can locate the missing element.
@@ -5164,8 +5192,8 @@
       ((:or "table/call" "table/call-values") (table-call scope form items name))
       ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
-      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") (from-data scope form items name))
-      ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name))
+      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") (from-data scope form items name expected guide))
+      ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name expected guide))
       ((:or "array/init-elements" "array/init-data" "byte-array/init-data" "u16-array/init-data") (init-array scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
@@ -5184,10 +5212,11 @@
         (let/* [
           (_ (try/result (check-count scope items 1 written 2)))
           (annotation (array/get items 1))
-          (element (try/result (signature/annotation (get scope context) annotation)))
+          (element (try/result (allocation-element scope items expected guide)))
           (_ (match (signature/underlying element)
             ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "Nullable" "funcref")} ())
-            (_ (raise (error scope annotation "expected a defaultable element type")))))
+            (_ (raise (error scope annotation (text/format "expected a defaultable element type, got "
+              (signature/render-in (get scope index) (get scope owner) element)))))))
           (int (builtin scope form "i32/T"))
           (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
           (do (try/result (check-argument scope written 1 int count))

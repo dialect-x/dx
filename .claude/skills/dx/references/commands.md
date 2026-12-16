@@ -837,8 +837,8 @@ It preserves an explicit page size and prints limits above 2⁵³−1 as exact `
 In `(memory/init heap seed 0 0 1)`, query `heap` for the memory signature or follow `seed` to the data segment.
 The same memory signature is available on the target of an active `data` segment.
 
-Place the cursor on a written `_` in a private result, local binding, lambda annotation or array literal to inspect the inferred type.
-Use the MoonBit compiler for complete diagnostics.
+Place the cursor on a written `_` in a private result, local binding, lambda annotation or array constructor to inspect the inferred type.
+For example, the `_` in `(fn zeros [] (array/T i64/T) (array/new-default _ 2))` reports `i64/T`.
 
 For example, try these positions in [the file finder](../../../../tools/find-files.dx).
 

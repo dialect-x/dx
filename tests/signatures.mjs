@@ -1168,6 +1168,31 @@ function checkIntArrays(min, max, readText) {
           (match (v/maybe-get xs i) ((Some n) n) ((None) -1)))))`,
     [[min], [-1], [0], [1], [2], [3], [4], [max]], {standard: true, results: [-1, -1, 10, 20, 30, 40, -1, -1]})
   checkArrayWrites(pack, read)
+  for (const type of ['i32/T', 'i64/T', 'f32/T', 'f64/T', 'bool/T', 'unit/T', 'funcref']) {
+    const explicit = `(fn f [(n i32/T)] (array/T ${type}) (array/new-default ${type} n))`
+    const bytes = query(explicit, 0, {kind: 'emit'})
+    assert.deepEqual(query(explicit.replace('new-default ' + type, 'new-default _'), 0, {kind: 'emit'}), bytes)
+    const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+    assert.match(listing, /local\.get 0\s+array\.new_default/)
+  }
+  const inferred = `
+(import std/array :as a)
+(import std/option :as o)
+(struct Box [(value i32/T)])
+(fn f [(n i32/T)] i64/T
+  (let/* [
+    (items (a/init n (lambda [i] (new Box i))))
+    (numbers (a/map items (lambda [box] (get box value))))
+    (first (o/value-or (a/find numbers (lambda [x] (> x 0))) 0))]
+    (a/fold numbers (i64/from-i32 first) (lambda [total x] (i64/+ total (i64/from-i32 x))))))`
+  const specialized = inferred
+    .replace('(a/init n', '((a/init Box) n')
+    .replace('(a/map items', '((a/map Box i32/T) items')
+    .replace('(a/find numbers', '((a/find i32/T) numbers')
+    .replace('(a/fold numbers', '((a/fold i32/T i64/T) numbers')
+  const inputs = [[0], [1], [4], [100]]
+  const options = {standard: true, results: [0n, 0n, 7n, 4951n]}
+  assert.deepEqual(compareEmission(inferred, inputs, options), compareEmission(specialized, inputs, options))
   const samples = [[], [1], [1, 2], [0, 3, 9], [4, 0, 7], [5, 6, 7], [0, 0, 8, 9]]
   const matchArray = (arms, results) => compareEmission(
     '(fn f [(a (array/T i32/T))] i32/T (match a ' + arms + '))', samples.map(xs => [pack(...xs)]), {results})

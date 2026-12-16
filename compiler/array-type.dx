@@ -39,9 +39,9 @@
     ((None) (raise (signature/problem source token
       (text/format "expected an array, got " (signature/render-type input)))))))
 
-; Checks a literal against an expected array.
+; Checks a fresh allocation or literal against an expected array.
 ; Extracts the element hint and diagnoses a conflicting outer type.
-(fn literal-hint [(source source/Source) (head reader/Form) (expected (option/T signature/Type))]
+(fn element-hint [(source source/Source) (head reader/Form) (expected (option/T signature/Type)) (description text/T)]
   (result/T (option/T signature/Type) signature/Error)
   (match expected
     ((None) (variant _ Ok (variant _ None)))
@@ -49,4 +49,4 @@
       (match (element type :read true)
         ((Some item) (variant _ Ok (variant _ Some item)))
         ((None) (raise (signature/problem source head
-          (text/format "expected " (signature/render-type type) ", got an array literal"))))))))
+          (text/format "expected " (signature/render-type type) ", got an array " description))))))))

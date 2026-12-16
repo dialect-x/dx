@@ -1912,3 +1912,29 @@
     (rejects "(memory heap 1) (data heap (as Unknown 1) [42])" 32 "unknown type 'Unknown'")
     (rejects "(memory heap 1) (data heap (as i32/T -1) [42])" 38 "invalid Wasm32 offset")
     (rejects "(table t funcref 1) (elements t (as i32/T) [])" 34 "'as' expects 2 arguments, got 1")))
+
+(test "contextual allocations still require concrete defaultable or numeric elements"
+  (and
+    (rejects "(fn f [] (array/T text/T) (array/new-default _ 0))"
+      46 "expected a defaultable element type, got text/T")
+    (rejects "(fn (f A) [] (array/T A) (array/new-default _ 0))"
+      45 "expected a defaultable element type, got A")
+    (rejects "(fn f [] i32/T (array/length (array/new-default _ 0)))"
+      49 "cannot infer array element type, replace '_' with an element type")
+    (rejects "(type/alias (Word A) i32/T) (fn f [] (array/T i32/T) (array/new-default (Word _) 2))"
+      79 "cannot infer array element type, replace '_' with an element type")
+    (rejects "(passive-data s []) (fn f [] (array/T bool/T) (array/from-data _ s 0 1))"
+      64 "expected a numeric array element type, got bool/T")
+    (rejects "(passive-elements s [(ref/null-func)]) (fn f [] (array/T non-null-funcref) (array/from-elements _ s 0 0))"
+      99 "destination of 'array/from-elements' expects non-null-funcref, got funcref")))
+
+(test "segment argument numbers include the type, segment and destination even after an exit"
+  (and
+    (rejects "(passive-data s []) (fn f [] (array/T i32/T) (array/from-data _ s 0 false))"
+      69 "argument 4 of 'array/from-data' expects i32/T, got bool/T")
+    (rejects "(passive-data s []) (fn f [] unit/T (array/init-data s (return ()) 0 true 1))"
+      70 "argument 4 of 'array/init-data' expects i32/T, got bool/T")
+    (rejects "(passive-data s []) (fn f [] unit/T (byte-array/init-data s 0 0 0 1))"
+      61 "argument 2 of 'byte-array/init-data' expects byte-array/T, got i32/T")
+    (rejects "(passive-data s []) (fn f [] unit/T (array/init-data s (immutable-array/new-default i32/T 2) 0 0 1))"
+      56 "cannot modify an immutable array")))

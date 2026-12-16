@@ -1477,3 +1477,15 @@
       (at code 4 24 "sample.dx:3:6")
       (at code 5 11 "sample.dx:3:6")
       (at code 6 17 "sample.dx:5:6"))))
+
+(test "allocation holes report the inferred type at the written element"
+  (let code (text/format
+    "(passive-data seed [42 0 0 0])\n"
+    "(passive-elements steps [(ref/null-func)])\n"
+    "(fn empty [] (array/T bool/T) (array/new-default _ 2))\n"
+    "(fn words [] (immutable-array/T i32/T) (immutable-array/from-data _ seed 0 1))\n"
+    "(fn refs [] (array/T funcref) (array/from-elements _ steps 0 1))")
+    (and
+      (at code 3 50 "bool/T" false)
+      (at code 4 67 "i32/T" false)
+      (at code 5 52 "funcref" false))))
