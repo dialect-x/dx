@@ -38,6 +38,7 @@ esac
   assert.equal(run('--compiler', 'missing.wasm', 'paths').status, 2)
   assert.equal(run(...selected, 'self-host').status, 2)
   const available = run(...selected, '--list').stdout.trim().split('\n')
+  assert.ok(available.includes('command-runner'))
   assert.ok(available.includes('environment'))
   assert.ok(available.includes('run-map'))
   for (const group of ['process-host', 'capabilities']) {
@@ -48,6 +49,13 @@ esac
   const direct = run(...selected, '--jobs', '2', 'environment', 'display')
   assert.equal(direct.status, 0, direct.stderr)
   assert.equal(direct.stdout, join(cwd, 'compiler file.wasm') + '\nlast\ndX command checks passed\n')
+  // A failing standalone job must retain ordered output and report its exit code.
+  for (const jobs of ['1', '2']) {
+    const result = run(...selected, '--jobs', jobs, 'paths', 'lines', 'display', 'paths')
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, 'first\nlast\n')
+    assert.equal(result.stderr, 'diagnostic\nlines failed (7)\n')
+  }
   const parallel = spawnSync('bash', ['-c', 'command -v flock']).status === 0
   for (const jobs of parallel ? ['1', '2'] : ['1']) {
     const result = run('--jobs', jobs, 'paths', 'lines', 'display', 'paths', 'formats')

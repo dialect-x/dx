@@ -41,14 +41,14 @@ if (comparison) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }
 } else {
-  for (const name of ['git-graph', 'git-libraries', 'command-cache', 'build-session', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
+  for (const name of ['git-graph', 'git-libraries', 'command-cache', 'build-session', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler'), join(repo, 'pkg'), join(repo, 'app')])
   for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 if (!comparison) {
-  for (const name of ['calendar', 'codec', 'compression', 'http', 'libraries', 'median', 'search-cache', 'source-ranges', 'supervise', 'format-errors', 'test-report', 'tree-tools']) {
+  for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'median', 'search-cache', 'source-ranges', 'supervise', 'format-errors', 'test-report', 'tree-tools']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('completion', ['bash', 'tests/completion.bash'])
