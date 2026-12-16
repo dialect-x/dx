@@ -145,6 +145,28 @@ A repeated encoding has the same codec in both fields.
 Inspect `Report.details` for a stopped trace, an unlabeled producer, a different codec or budget exhaustion.
 Treat a report with unknown or exhausted inputs as incomplete even when it has no warnings.
 
+## Writing a flow rule
+
+Start with a receiving argument and a question about the value it receives.
+For example, a duration rule asks whether a function expecting seconds can receive a value labeled in milliseconds.
+Use the [unit checker](../README.md#checking-unit-annotations) as a runnable example and [flow.dx](flow.dx) as a reference for the steps below.
+
+1. Parse one `dx calls --bindings` snapshot with `call/try-parse` and reuse `call/index` across rules.
+   Rebuild models when a source revision changes, even if only a comment changed.
+2. Read tags from `Declaration.leading` and resolve parameter names against the declaration.
+   Key the rule by declaration ID and parameter slot within this snapshot so aliases and reordered arguments work.
+3. Pass a predicate through `:include` to `call/origins` to spend the visit budget on relevant arguments.
+   Supply a `:returns` summary only when following an unchanged argument preserves the property being checked.
+   A decoder can preserve a unit while changing the encoding.
+4. Inspect each producer in `Origins.flows` and keep its ordered steps for the diagnostic.
+   Report unresolved targets, `unknown` and `exhausted` separately from known findings.
+
+For a regression test, bind a millisecond result to `elapsed` and pass `(if fast elapsed (+ elapsed 1))` to a seconds parameter.
+Expect a warning through the first branch and an unknown input through the second because the analysis has no rule for arithmetic.
+Changing the expected unit to milliseconds should clear only the warning.
+Also try two calls to the same forwarding helper with different units to catch paths that cross between invocations.
+See the [flow tests](../flow-lint.test.dx) for snapshot fixtures and assertions.
+
 ## Reading flow diagnostics
 
 Import `diagnostic` to collect findings with `(diagnostic/collect state budget)` and serialize them with `diagnostic/write`.
