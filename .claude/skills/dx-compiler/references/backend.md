@@ -168,6 +168,8 @@ For shared tags, pair each rebuilt module with its original counterpart and chan
 For generic binding, infer one type solely from the bound prefix and another solely from the remaining signature.
 Check empty and full prefixes and a single type parameter that specializes to a nested pair.
 For switches, vary the number of final results independently of the outgoing continuation’s parameter count.
+For partial patterns, check the same three replies with a discarded tail, a named tail and a whole result.
+Count allocations in the emitted Wasm and test reference identity separately with a pair in the final native slot.
 Compare observable argument order and keep a discarded trapping instruction in the fixture.
 If Wasmtime rejects a recovered module for combining GC and stack switching, inspect generated storage for unnecessary arrays.
 For necessary GC allocations, use `checkWithGC` in the continuation fixtures.

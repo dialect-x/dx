@@ -199,6 +199,9 @@ For two or more native results, list the types in brackets in the last slot.
 Write a single result as a bare type.
 Import `std/pair` to use multiple results in dX.
 Applying the callback or resuming a matching continuation produces a right-nested pair in declaration order.
+A pattern such as `[first _]` on a direct suspension, switch or resume without handlers can drop all remaining native slots without allocating pairs.
+A binding such as `[first rest]` packs the remaining slots into `rest` when there are several.
+If the second and final slot is already a pair, `rest` refers to that same pair.
 A handler can return the same pair type.
 Immediate destructuring consumes the fields directly when each handler exits, resumes directly or constructs a fresh pair.
 If any handler returns an existing pair, the compiler preserves that reference.

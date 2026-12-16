@@ -3595,11 +3595,15 @@ function checkContinuations() {
   validateWithWasmtime(file, recursive)
   execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: recursive})
 
-  function run(input, trap) {
+  function run(input, trap, modules = {}) {
+    for (const [name, source] of Object.entries(modules)) {
+      writeFileSync(join(dir, name + '.dx'), source, {flag: 'wx'})
+    }
     writeFileSync(entry, input)
     const bytes = query('', 0, {kind: 'emit', name: 'f', standard: true, root: dir, file: 'main.dx'})
+    for (const name of Object.keys(modules)) rmSync(join(dir, name + '.dx'))
     const binaries = [bytes]
-    if (compiler) binaries.push(execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(input, '{}')}))
+    if (compiler) binaries.push(execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(input, JSON.stringify(modules))}))
     for (const binary of binaries) {
       execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: binary})
       writeFileSync(file, binary)
@@ -3612,7 +3616,90 @@ function checkContinuations() {
         assert.equal(result.stdout.trim(), '42')
       }
     }
+    return bytes
   }
+  const pass = query(`(import/fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))
+(fn f [(k (cont/T i32/T i32/T))] i32/T (cont/resume (pass k) 42))`, 0, {kind: 'emit'})
+  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: pass})
+  assert.match(execFileSync('wasm-tools', ['print', '-'], {input: pass, encoding: 'utf8'}),
+    /"host" "pass".*\(param \(ref (\d+)\)\) \(result \(ref null \1\)\)/)
+  run(`(import std/cont :as c)
+(fn/private (prefix A B R) [(k (c/T A B R)) (a A)] (c/T B R) (c/bind k a))
+(fn/private (run A) [(k (c/T A A)) (x A)] A (c/resume k x))
+(fn/private pick [(keep bool/T) (x i64/T)] i64/T (if keep x (i64/literal "0")))
+(fn f [] i32/T
+  (i64/low-bits (run (prefix (c/new (ref/func pick)) true) (i64/literal "42"))))`)
+  run(`(import dialog :as d)
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func d/start))
+    (:on d/ask [n k] (cont/resume k (i64/from-i32 n)))))`, undefined, {
+    dialog: `(type/alias Reply i64/T)
+(tag ask [i32/T] Reply)
+(fn/private (work A) [(value A)] A (do (cont/suspend ask 1) value))
+(fn start [] i32/T (work 42))`,
+  })
+  run(`(import worker)
+(import events :as e)
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func worker/work)) (:on e/move :switch)))`, undefined, {
+    events: '(tag move [] i32/T)',
+    worker: `(import events :as ev)
+(import std/cont :as c)
+(fn/private peer [(rest (c/T i64/T i32/T))] i32/T (c/resume rest (i64/literal "42")))
+(fn work [] i32/T (i64/low-bits (c/switch (c/new (ref/func peer)) ev/move)))`,
+  })
+  const transfer = `(import std/pair)
+(tag move [] i32/T)
+(fn/private peer [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
+  (cont/resume back (i64/literal "30") true 12))`
+  const reply = '(cont/switch (cont/new (ref/func peer)) move)'
+  const print = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  for (const [pattern, result, drops] of [
+    ['[a [flag b]]', '(if flag (+ (i64/low-bits a) b) 0)', 0],
+    ['[_ _]', '42', 3],
+    ['[a _]', '(+ (i64/low-bits a) 12)', 2],
+  ]) {
+    const bytes = run(`${transfer}
+(fn/private work [] i32/T (let ${pattern} ${reply} ${result}))
+(fn f [] i32/T (cont/resume (cont/new (ref/func work)) (:on move :switch)))`)
+    const wat = print(bytes)
+    assert.doesNotMatch(wat, /struct\.(new|get)/)
+    assert.equal(wat.match(/\bswitch \d+/g)?.length, 1)
+    assert.equal(wat.match(/\bdrop\b/g)?.length ?? 0, drops)
+  }
+  for (const [type, expression, pairs] of [
+    ['(pair/T bool/T i32/T)', `(let [_ tail] ${reply} tail)`, 1],
+    ['(pair/T i64/T (pair/T bool/T i32/T))', reply, 2],
+  ]) {
+    writeFileSync(entry, `${transfer}\n(fn f [] ${type} ${expression})`)
+    const bytes = query('', 0, {kind: 'emit', standard: true, root: dir, file: 'main.dx'})
+    execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: bytes})
+    const wat = print(bytes)
+    assert.equal(wat.match(/struct\.new/g)?.length, pairs)
+    assert.doesNotMatch(wat, /struct\.get/)
+  }
+  const suspended = run(`(import std/pair)
+(tag ask [i32/T] [i32/T i64/T i32/T])
+(fn/private work [] i32/T (let [first _] (cont/suspend ask 40) first))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on ask [n rest] (cont/resume rest (+ n 2) (i64/literal "7") 8))))`)
+  assert.doesNotMatch(print(suspended), /struct\.(new|get)/)
+  // The last reply can itself be a pair reference rather than two more native slots.
+  run(`(import std/pair)
+(tag ask [] [i32/T (pair/T i32/T i32/T)])
+(fn/private work [(value (pair/T i32/T i32/T))] i32/T
+  (let [n existing] (cont/suspend ask)
+    (if (ref/same existing value) n 0)))
+(fn f [] i32/T
+  (let value (pair/make 1 2)
+    (cont/resume (cont/new (ref/func work)) value
+      (:on ask [k] (cont/resume k 42 value)))))`)
+  const resumed = run(`(import std/pair)
+(fn/private work [] (pair/T i32/T (pair/T i64/T i32/T))
+  (pair/make 42 (pair/make (i64/literal "7") 8)))
+(fn f [] i32/T (let [first _] (cont/resume (cont/new (ref/values work))) first))`)
+  assert.doesNotMatch(print(resumed), /struct\.(new|get)/)
   const imported = query(`(import/tag ask "worker" "ask" [i32/T] i64/T)
 (fn f [] i64/T (cont/suspend ask 42))`, 0, {kind: 'emit'})
   execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: imported})

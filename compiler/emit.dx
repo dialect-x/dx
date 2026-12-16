@@ -999,9 +999,7 @@
           :when (= count (result-arity state expr))
           (continuation state expr "cont/resume" args :raw true))
         ((Suspend tag args) :when (= count (array/length (get tag replies)))
-          (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (vector/push out 226)
-            (variant _ Ok (binary/unsigned out (try/result (tag-slot state tag 0))))))
+          (suspend-raw state tag args))
         (_ (do (try/result (expression state expr tail))
           (unpack-results state (concrete state (get expr type)))))))))
 
@@ -1017,15 +1015,15 @@
       (and (result-binders first out) (result-binders rest out)))
     (_ false)))
 
-; A native call can forward its results only if the pattern follows the entire right spine.
 ; A generic final binding can itself specialize to a pair.
-(fn/private native-pattern [(state State) (part pattern/T)] bool/T
+; Only an operation with a known native arity can leave that suffix intact.
+(fn/private native-pattern [(state State) (part pattern/T) (partial bool/T :default false)] bool/T
   (match (get part op)
     ((Record _ (:array {pattern {op (:or (Bind) (Wildcard))}} {pattern right}))
-      (native-pattern state right))
+      (native-pattern state right partial))
     ((Record _ _) false)
     (_ (match (concrete state (get part type))
-      ({head (Named {owner "std/pair" token {value (Symbol "T")}})} false)
+      ({head (Named {owner "std/pair" token {value (Symbol "T")}})} partial)
       (_ true)))))
 
 ; Build a layout only after the entire pattern has passed the irrefutability check.
@@ -1096,6 +1094,30 @@
     (do (if stopped () (try/result (emit-results state body outputs :tail tail)))
       (variant _ Ok true))))
 
+; Leave one stack value per binder even when the last binder covers several replies.
+; A wildcard needs no pair allocation and the common binding loop drops its last slot.
+(fn/private emit-bindings [(state State) (subject body/Expr) (pattern pattern/T) (parts (array/T pattern/T))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (count (array/length parts))
+    (arity (match (get subject op)
+      ((:or (Suspend _ _) (Switch _ _ _) (ResumeThrow _ _) (Primitive "cont/resume" _))
+        (result-arity state subject))
+      (_ 0)))
+    (_ (if (or (< arity count) (! (native-pattern state pattern true)))
+      (return (emit-results state subject (try/result (binding-results state pattern)))) ()))
+    (_ (match (get subject op)
+      ((Suspend tag args) (try/result (suspend-raw state tag args)))
+      ((:or (Switch _ _ args) (ResumeThrow _ args) (Primitive _ args))
+        (try/result (continuation state subject "cont/resume" args :raw true)))
+      (_ (trap))))
+    (last (array/get parts (- count 1)))
+    (extra (- arity count))]
+    (match (get last op)
+      (_ :when (= extra 0) (variant _ Ok ()))
+      ((Wildcard) (variant _ Ok (iter/for-each (iter/range 0 extra) (lambda [_] (vector/push (get state out) 26)))))
+      (_ (pack-results state (concrete state (get last type)) (+ extra 1))))))
+
 ; The subject and the arm body can have different result vectors.
 (fn/private direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)
   (outputs Results)]
@@ -1115,16 +1137,14 @@
         (_ (return skip)))))
     (parts (array/of-vector parts))
     (count (array/length parts))
-    (results (try/result (binding-results state (get arm pattern))))]
+    (_ (try/result (emit-bindings state subject (get arm pattern) parts)))]
     (do
-      (try/result (emit-results state subject results))
-      (iter/for-each (iter/range 0 count) (lambda [n]
-        (let/* [
-          (i (- (- count 1) n))
-          (part (array/get parts i))]
+      (try/result (iter/try-for-each (iter/range 0 count) (lambda [(n i32/T)] (result/T unit/T signature/Error)
+        (let part (array/get parts (- (- count 1) n))
           (match (get part op)
-            ((Wildcard) (vector/push (get state out) 26))
-            (_ (vector/push (get state slots) (new Binding (get part form) (save state (array/get (get results slots) i)))))))))
+            ((Wildcard) (variant _ Ok (vector/push (get state out) 26)))
+            (_ (let index (try/result (store state (get part type)))
+              (variant _ Ok (vector/push (get state slots) (new Binding (get part form) index))))))))))
       (try/result (emit-results state (get arm body) outputs :tail tail))
       (variant _ Ok true))))
 
@@ -1968,6 +1988,12 @@
           (pack-results state packed (array/length (get output args))))
         (variant _ Ok ())))))
 
+(fn/private suspend-raw [(state State) (tag body/Tag) (args (array/T body/Expr))]
+  (result/T unit/T signature/Error)
+  (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+    (vector/push (get state out) 226)
+    (variant _ Ok (binary/unsigned (get state out) (try/result (tag-slot state tag 0))))))
+
 (fn/private continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
   (arms (array/T body/Clause) :default (array/literal _)) (raw bool/T :default false)]
   (result/T unit/T signature/Error)
@@ -2561,9 +2587,7 @@
       ((Try body arms) (catch-arms state (get expr type) body arms tail))
       ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
       ((Suspend tag args)
-        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-          (vector/push out 226)
-          (binary/unsigned out (try/result (tag-slot state tag 0)))
+        (do (try/result (suspend-raw state tag args))
           (let count (array/length (get tag replies))
             (if (= count 1) (variant _ Ok ())
               (pack-results state (concrete state (get expr type)) count)))))

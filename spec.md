@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Immediate pair patterns on native suspension, switch and unhandled resume results can ignore a suffix without constructing it.
+A named suffix packs only the remaining slots.
+When the final slot already contains a pair reference, the binding preserves its identity.
+
 Destructuring nested `new` expressions can eliminate every record allocation along the selected paths.
 Shared child records still reflect mutations made by later initializers.
 Missing record patterns show enum constructors with parentheses, constrained payloads and wildcards for untested slots.
@@ -2188,14 +2192,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with native continuation signatures, import visibility and partial binding.
-Then cover suspension handlers, reply annotations and the distinction between suspension and exception tags.
+Continue with trait objects, inherited methods and nominal views.
+Keep the supported packed `Self` results when replacing older rejection cases.
+Then check concrete casts, opaque reference boundaries and typed callback identity.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [continuation checks](tests/signatures.mjs) exercise partial binding, imported tags, aliased reply types and native reply destructuring.
+The [program tests](compiler/program.test.dx) distinguish exception payloads from suspension replies and check switch signatures, handler scope and wide arithmetic operands.
 
 The [import tests](tests/standalone/import.test.dx) exercise qualified short-circuit operators and indexed conversions through aliased iterators.
 The [alias tests](tests/standalone/alias.test.dx) exercise derived operations on opaque keys and reordered generic arguments.

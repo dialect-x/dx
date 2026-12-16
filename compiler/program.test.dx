@@ -2556,6 +2556,46 @@
     (! (result/is-ok (check "(fn f [(k (cont/T [i32/T]))] unit/T ())" "")))
     (! (result/is-ok (check "(fn f [(k (cont/T []))] (cont/T unit/T) k)" "")))))
 
+(test "continuation signatures preserve privacy and distinguish equal Wasm representations"
+  (and
+    (program-error (text/format "(struct/private State [(n i32/T)])\n"
+      "(import/fn leak \"host\" \"leak\" [(cont/T State i32/T)] i32/T)")
+      "2:40: private type in public signature: State")
+    (program-error (text/format "(import/fn pass \"host\" \"pass\" [(cont/T i32/T)] i32/T)\n"
+      "(fn run [(k (cont/T bool/T))] i32/T (pass k))")
+      "2:43: argument 1 of 'pass' expects (cont/T i32/T), got (cont/T bool/T)")
+    (program-error (text/format "(fn/private id [(n i32/T)] i32/T n)\n"
+      "(fn f [] (cont/T bool/T i32/T) (cont/new (ref/func id)))")
+      "2:32: function result expects (cont/T bool/T i32/T), got (cont/T i32/T i32/T)")))
+
+(test "exceptional resumption checks imported tags and keeps handlers independent"
+  (let/* [
+    (dep "(tag failed [i32/T]) (tag request [] i64/T)")
+    (code (lambda [(expr text/T)]
+      (text/format "(import dep :as s) (import std/cont :as c)\n"
+        "(fn run [(k (c/T i64/T i32/T))] i32/T\n  " expr ")")))
+    (bad (lambda [(expr text/T) (message text/T)] (program-error (code expr) message dep)))]
+    (and
+      (result/is-ok (check (code "(c/resume-throw k s/failed 42)") dep))
+      (bad "(c/resume-throw-ref k 1)" "3:25: expected an exception reference, got i32/T")
+      (bad "(c/resume-throw-ref k)" "3:3: expected a continuation and an exception")
+      (bad "(c/resume-throw k s/failed)" "3:4: 'c/resume-throw' expects 1 argument, got 0")
+      (bad "(c/resume-throw k s/failed (i64/literal \"42\"))"
+        "3:30: argument 1 of 'c/resume-throw' expects i32/T, got i64/T")
+      (bad "(c/resume-throw k s/request)" "3:21: an exception tag cannot have replies")
+      (bad "(c/resume k (i64/literal \"0\") (:on s/failed [_ 42] 1))"
+        "3:50: expected a name or '_' for the final handler binding")
+      (bad "(c/resume k (i64/literal \"0\") (:on s/failed [n _] n) (:on s/failed [_ _] n))"
+        "3:76: unbound name 'n'"))))
+
+(test "only exceptional resumption accepts nullable exception references"
+  (and
+    (result/is-ok (check (text/format "(fn f [(k (cont/T i32/T)) (e (Nullable exception))] i32/T "
+      "(cont/resume-throw-ref k e))") ""))
+    (program-error (text/format "(fn f [(k (cont/T exception i32/T)) (e (Nullable exception))] i32/T\n"
+      "  (cont/resume k e))")
+      "2:18: argument 1 of 'cont/resume' expects exception, got (Nullable exception)")))
+
 (test "suspension tags distinguish replies from exception payloads"
   (and
     (result/is-ok (check (text/format
@@ -2566,6 +2606,7 @@
       "(tag ask [] i32/T i64/T)" "(import/tag ask \"worker\" \"ask\" [] [i32/T])"
       "(tag ask [] i32/T) (fn f [] unit/T (throw ask))"
       "(tag ask [] i32/T) (fn f [] unit/T (try () (catch ask [] ())))"
+      "(tag ask [] i32/T) (fn f [] unit/T (try () (catch/ref ask [_] ())))"
       "(tag ask [i32/T]) (fn f [] unit/T (cont/suspend ask true))"
       "(tag ask [] i64/T) (fn f [] i32/T (cont/suspend ask))")
       (lambda [source] (! (result/is-ok (check source "")))))))
@@ -2590,6 +2631,28 @@
       "(tag done [] i32/T) (tag wrong [] i64/T) (tag payload [i32/T] i32/T) "
       "(fn f [(k (cont/T i32/T)) (peer (cont/T (cont/T i32/T) i32/T)) "
       "(bad (cont/T (cont/T i64/T) i32/T))] unit/T (do " body " ()))") ""))))))
+
+(test "switch replies check the peer signature before packing the outgoing parameters"
+  (let bad (lambda [(expr text/T) (message text/T)]
+    (program-error (text/format "(tag move [] i32/T) (tag empty [])\n"
+      "(fn f [(peer (cont/T i32/T (cont/T i64/T i32/T) i32/T)) "
+      "(bad (cont/T (cont/T bool/T) i32/T)) (multi (cont/T (cont/T i64/T bool/T i32/T) i32/T))] i32/T\n  "
+      expr ")") message))
+    (and
+      (bad "(cont/switch peer missing 1)" "3:21: unknown tag missing")
+      (bad "(cont/switch peer empty 1)" "3:21: switch results must match the tag and both continuations")
+      (bad "(cont/switch peer move true)" "3:26: argument 1 of 'cont/switch' expects i32/T, got bool/T")
+      (bad "(cont/switch multi move)" "3:3: multiple results require std/pair")
+      (bad "(cont/switch bad move)" "3:20: switch results must match the tag and both continuations"))))
+
+(test "aliased wide arithmetic requires pairs and checks every word"
+  (let bad (lambda [(expr text/T) (message text/T) (imports text/T)]
+    (program-error (text/format "(import std/i64 :as n) " imports "\n"
+      "(fn f [(x n/T)] n/T (get " expr " first))") message))
+    (and
+      (bad "(n/mul-wide x x)" "2:27: multiple results require std/pair" "")
+      (bad "(n/add128 x x)" "2:27: 'n/add128' expects 4 arguments, got 2" "(import std/pair)")
+      (bad "(n/sub128 x x x true)" "2:42: argument 4 of 'n/sub128' expects i64/T, got bool/T" "(import std/pair)"))))
 
 (test "text globals can widen literal references without admitting mutable reads"
   (and
