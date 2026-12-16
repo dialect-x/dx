@@ -3126,6 +3126,8 @@ function checkGlobals() {
     [[], []], {standard: true, read, results: ['local=9, other=2!', 'local=9, other=3!']})
   for (const [declaration, diagnostic] of [
     ['(global g i32/T true)', /initializer expects i32/],
+    ['(global copy i64/T (i64/- (i64/literal "3") (global/get seed))) (import/global seed "host" "seed" i32/T)',
+      /argument 2 of 'i64\/-' expects i64\/T, got i32\/T/],
     ['(global g unit/T ())', /^<stdin>:1:11: expected a scalar or reference global type$/],
     ['(global g i32/T (f))', /constant global initializer/],
     ['(global g i32/T (global/get later)) (global later i32/T 1)', /earlier global/],

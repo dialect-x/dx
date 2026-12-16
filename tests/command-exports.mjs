@@ -645,6 +645,57 @@ function checkBooleanGlobals() {
 }
 
 function checkGlobals() {
+  const initializers = `(memory heap 1)
+(table slots funcref 4)
+(data heap (+ (* (global/get base) 4) (- 0 1)) [17])
+(elements slots (global/get base) [hidden])
+(global base i32/T (+ (- (* (global/get offset) 2) 2) 1))
+(import/global offset "host" "offset" i32/T)
+(export "heap" (memory heap))
+(export "slots" (table slots))
+(global copy i64/T (i64/- (i64/literal "3") (global/get seed)))
+(global (mut work) i64/T (i64/+ (global/get copy) (i64/* (global/get seed) (global/get copy))))
+(global exact i64/T (i64/* (i64/literal "9007199254740993") (i64/literal "-2")))
+(global single f32/T (global/get small))
+(global (mut single-copy) f32/T (global/get single))
+(global double f64/T (global/get big))
+(global (mut double-copy) f64/T (global/get double))
+(global (mut callback) funcref (ref/func hidden))
+(global empty funcref (ref/null-func))
+(import/global seed "host" "seed" i64/T)
+(import/global small "host" "small" f32/T)
+(import/global big "host" "big" f64/T)
+(export "work" (global work))
+(export "exact" (global exact))
+(export "single" (global single-copy))
+(export "double" (global double-copy))
+(export "callback" (global callback))
+(export "empty" (global empty))
+(fn/private hidden [] i32/T 42)
+(fn main [] unit/T ())`
+  for (const [i, args] of compilers.entries()) {
+    writeFileSync(entry, initializers)
+    const bytes = build(args, `initializers-${i}.wasm`)
+    const module = new WebAssembly.Module(bytes)
+    for (const seed of [0n, -2n, 9007199254740993n, 2n ** 63n - 1n, -(2n ** 63n)]) {
+      const host = {seed, offset: 2, small: -0, big: 1 + 2 ** -52}
+      const api = new WebAssembly.Instance(module, {host}).exports
+      assert.equal(api.work.value, BigInt.asIntN(64, (3n - seed) * (seed + 1n)))
+      assert.equal(api.exact.value, -18014398509481986n)
+      assert.equal(api.single.value, -0)
+      assert.equal(api.double.value, host.big)
+      assert.equal(api.hidden, undefined)
+      assert.equal(api.empty.value, null)
+      assert.equal(api.callback.value(), 42)
+      assert.equal(api.slots.get(3), api.callback.value)
+      assert.equal(new Uint8Array(api.heap.buffer)[11], 17)
+    }
+    if (args === selected) {
+      writeFileSync(entry, initializers.replaceAll('i64/*', 'i64/mul'))
+      assert.deepEqual(build(args, 'named-multiply.wasm'), bytes)
+    }
+  }
+
   writeFileSync(entry, `(global title text/T "abc")
 (import/global (mut count) "外" "count" i32/T)
 (import/global unused "外" "unused" i64/T)

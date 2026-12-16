@@ -2127,15 +2127,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with global initializers, imported and preceding immutable globals and arithmetic in segment offsets.
-Check forward references to private functions, exact wide immediates and rejection of operands with the wrong width.
-Then audit namespace visibility, import aliases and lexical scope in sequential bindings.
+Continue with namespace visibility, import aliases and lexical scope in sequential bindings.
+Check nominal types and trait bounds across namespaces that export the same local names.
+Verify that a dependency cannot see its importer’s globals or resources from a transitive import.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [global initializer checks](tests/command-exports.mjs) compare wide arithmetic against an independent integer calculation and verify that data and element offsets use the initialized global.
+A private function stored in a global and a table has the same identity through both paths.
+The [operand checks](tests/signatures.mjs) reject a narrow import in a wide constant expression.
 
 The [indirect call tests](tests/standalone/table.test.dx) pass nullable functions and caught exceptions through erased tables and exercise 100,000 tail calls with an exact i64 result.
 The [host checks](tests/command-exports.mjs) compare zero-result and ordinary unit exports, observe function identity and check native result order.
