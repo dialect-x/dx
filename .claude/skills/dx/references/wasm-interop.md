@@ -35,9 +35,9 @@ Each emitted specialization receives the function’s priority.
 A priority never makes a function reachable.
 The self-hosted compiler omits the custom section when no annotated functions remain.
 
-## Direct call frequency
+## Call frequency
 
-Wrap a direct call in `(call/frequency byte (function arguments ...))` to give the engine a frequency estimate relative to the enclosing function.
+Wrap a call in `(call/frequency byte (function arguments ...))` to give the engine a frequency estimate relative to the enclosing function.
 The [instruction frequency encoding](https://github.com/WebAssembly/compilation-hints/blob/main/proposals/compilation-hints/Overview.md#instruction-frequencies) uses a logarithmic scale.
 A value of 32 means about once per invocation, 31 means half as often and 33 means twice as often.
 The self-hosted compiler accepts a raw decimal byte from 0 through 255 for round trips.
@@ -52,7 +52,10 @@ The self-hosted compiler accepts a raw decimal byte from 0 through 255 for round
 The inner call executes first and the outer call can use a tail call.
 Both still count toward effect checking, including when the frequency byte is zero.
 A call removed by optimization leaves no hint.
-Local closure calls and primitive operators cannot carry this annotation.
+The annotation also accepts a local closure call, `apply`, `table/call` or `table/call-values`.
+For example, `(call/frequency 16 (apply callback x))` marks the invocation after evaluating the callback and arguments in their usual order.
+Each annotated invocation keeps its own hint even in a long chain of callback applications.
+Primitive operators cannot carry this annotation.
 
 ## Versioned component interfaces
 

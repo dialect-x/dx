@@ -1088,7 +1088,7 @@ Selecting a subset of exports can change the indices, so recompile the declarati
 
 The reader records direct calls as `(Call opcode-offset index)` or `(ReturnCall opcode-offset index)`.
 Both carry the absolute byte offset of the opcode and the target function index.
-Declaration recovery restores [call frequencies](wasm-interop.md#direct-call-frequency) from `metadata.code.instr_freq` at matching offsets.
+Declaration recovery restores [call frequencies](wasm-interop.md#call-frequency) from `metadata.code.instr_freq` at matching offsets.
 The offset in the section starts at the function’s local declaration vector.
 Recompute it after emitting locals, spills and expanded function indices.
 A hint on the immediate following an opcode must never attach to that call.
@@ -1233,7 +1233,7 @@ A read before a host call observes the size before the call.
 Unknown indices, unsupported initializer expressions and unsupported table types report `UnsupportedTable index`.
 Expression-only recovery also reports this error because it has no table declarations.
 
-Match `(CallIndirect type-index table-index)` or `(ReturnCallIndirect type-index table-index)` for table calls.
+Match `(CallIndirect opcode-offset type-index table-index)` or `(ReturnCallIndirect opcode-offset type-index table-index)` for table calls.
 Recovery requires a final, parentless singleton function type.
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
 Parameters and results can also reference arrays whose element types preserve identity across modules.
@@ -1560,10 +1560,10 @@ Function references can survive intervening calls, be dropped, or pass through `
 In a global or explicit table initializer, the scanner records each decoded `ref.func` operand, including one used to construct a struct or array.
 A matching signature alone leaves the function undeclared.
 
-Match `(CallRef type-index)` and `(ReturnCallRef type-index)` for typed reference calls.
+Match `(CallRef opcode-offset type-index)` and `(ReturnCallRef opcode-offset type-index)` for typed reference calls.
 The immediate names a function type.
 The top operand supplies the callee, with the arguments beneath it.
-For a known `ref.func`, declaration recovery resolves the function and emits a direct ordinary or tail call.
+For a known `ref.func`, declaration recovery resolves the function and emits a direct ordinary or tail call with the original frequency hint.
 For a typed null it preserves argument effects before the null trap.
 Calls to a known function can return multiple values in declaration order.
 A tail call must match the enclosing result types in order.

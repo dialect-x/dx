@@ -1290,8 +1290,8 @@ export function checkFunctionSections(compile) {
       ((MemoryInit data mem) (group data mem))
       ((MemoryCopy dst src) (group dst src))
       ((MemoryFill mem) (group 11 mem))
-      ((CallIndirect ty table) (group ty table))
-      ((ReturnCallIndirect ty table) (group ty table))
+      ((CallIndirect _ ty table) (group ty table))
+      ((ReturnCallIndirect _ ty table) (group ty table))
       ((StructNew ty) (group 251 ty))
       ((StructNewDefault ty) (group 1 ty))
       ((StructGet ty index) (do (group 251 ty) (group 2 index)))
@@ -1395,8 +1395,8 @@ export function checkFunctionSections(compile) {
         (group 414 fallback)))
       ((Call _ index) (group 16 index))
       ((ReturnCall _ index) (group 18 index))
-      ((CallRef index) (group 20 index))
-      ((ReturnCallRef index) (group 21 index))
+      ((CallRef _ index) (group 20 index))
+      ((ReturnCallRef _ index) (group 21 index))
       ((GlobalSet index) (group 36 index))
       ((LocalSet index) (group 33 index))
       ((LocalTee index) (group 34 index))
@@ -3055,6 +3055,101 @@ export function interfaceFixture(compile) {
   return {api, input, encoder, assemble, recover, recoverAll}
 }
 
+// Read the final opcodes independently of the dX instruction decoder.
+function callFrequencies(bytes) {
+  const module = new WebAssembly.Module(bytes)
+  const [section] = WebAssembly.Module.customSections(module, 'metadata.code.instr_freq')
+  const imports = WebAssembly.Module.imports(module).filter(entry => entry.kind === 'function').length
+  const [, , start] = knownSections(bytes).find(([id]) => id === 10)
+  const reader = (input, at) => ({
+    position: () => at,
+    byte: () => input[at++],
+    word() {
+      let n = 0
+      for (let factor = 1; at < input.length; factor *= 128) {
+        const byte = input[at++]
+        n += (byte & 127) * factor
+        if (byte < 128) return n
+      }
+      assert.fail('truncated instruction metadata')
+    },
+    body() {
+      const length = this.word()
+      at += length
+      return input.subarray(at - length, at)
+    },
+  })
+  const code = reader(bytes, start)
+  const bodies = Array.from({length: code.word()}, () => code.body())
+  const hints = reader(new Uint8Array(section), 0)
+  const entries = []
+  for (let n = hints.word(); n > 0; n--) {
+    const body = bodies[hints.word() - imports]
+    for (let left = hints.word(); left > 0; left--) {
+      const offset = hints.word()
+      assert.equal(hints.word(), 1)
+      entries.push([body[offset], hints.byte()])
+    }
+  }
+  assert.equal(hints.position(), section.byteLength)
+  return entries
+}
+
+function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
+  const raw = compile(`
+    (global (mut trace) i32/T 0)
+    (fn/private record [(n i32/T)] i32/T
+      (do (global/set trace (+ (* (global/get trace) 10) n)) n))
+    (fn/private add [(n i32/T)] i32/T (+ n (record 3)))
+    (fn/private choose [] (FnRef i32/T i32/T) (do (record 1) (ref/func add)))
+    (table t funcref 2)
+    (elements t 1 [add])
+    (fn run [] i32/T (do (global/set trace 0)
+      (+ (call/frequency 12 (apply (choose) (record 2))) (global/get trace))))
+    (fn via [] i32/T (do (global/set trace 0)
+      (+ (call/frequency 37 (table/call t (record 1) [i32/T] i32/T (record 2))) (global/get trace))))
+    (fn tail [] i32/T (call/frequency 0 (apply (choose) 39)))
+    (fn slot [] i32/T (call/frequency 255 (table/call t 1 [i32/T] i32/T 39)))`)
+  for (const bytes of [raw, compile(recoverAll(raw))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.run(), 123 + 5)
+    assert.equal(api.via(), 123 + 5)
+    assert.equal(api.tail(), 42)
+    assert.equal(api.slot(), 42)
+    assert.deepEqual(callFrequencies(bytes).sort((a, b) => a[0] - b[0]),
+      [[17, 37], [19, 255], [20, 12], [21, 0]])
+  }
+
+  // Selection drops padding types and tables and resolves the known reference to a direct call.
+  const wide = assemble(String.raw`(module
+    ${'(type (func)) '.repeat(130)}
+    (type $sig (func (param i32) (result i32)))
+    (func $inc (type $sig) local.get 0 i32.const 1 i32.add)
+    ${'(table 0 funcref) '.repeat(130)}
+    (table $t 1 funcref)
+    (elem (table $t) (i32.const 0) func $inc)
+    (func (export "run") (result i32)
+      i32.const 40 ref.func $inc call_ref $sig
+      i32.const 0 return_call_indirect $t (type $sig))
+    (@custom "metadata.code.instr_freq" (before code) "\01\01\02\05\01\10\0a\01\20"))`)
+  const rebuilt = compile(recover(wide, 'run'))
+  assert.deepEqual(callFrequencies(wide), [[20, 16], [19, 32]])
+  assert.deepEqual(callFrequencies(rebuilt), [[16, 16], [19, 32]])
+  for (const bytes of [wide, rebuilt]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), 42)
+  }
+
+  const steps = Array.from({length: 12}, (_, i) => i)
+  const chain = steps.reduce((arg, i) => `(call/frequency ${i} (apply f ${arg}))`, '30')
+  const calls = compile(`(fn run [(f (FnRef i32/T i32/T))] i32/T ${chain})`)
+  const inc = assemble('(module (func (export "inc") (param i32) (result i32) local.get 0 i32.const 1 i32.add))')
+  const {inc: step} = new WebAssembly.Instance(new WebAssembly.Module(inc)).exports
+  for (const bytes of [calls, compile(recover(calls, 'run'))]) {
+    assert.deepEqual(callFrequencies(bytes), steps.map(i => [i === 11 ? 21 : 20, i]))
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(step), 42)
+  }
+}
+
 function checkGc(compile, fixture, standalone) {
   checkNumericRecords(compile, fixture)
   checkNumericArrays(compile, fixture)
@@ -3659,6 +3754,7 @@ export function checkFunctionInterface(compile, work, standalone) {
   }
 
   if (standalone) {
+    checkIndirectFrequencies(compile, fixture)
     const label = 'metadata.code.instr_freq'
     const imports = Array.from({length: 130}, (_, i) =>
       `(import/fn ext${i} "m" "fun" [i32/T] i32/T)`).join('\n')

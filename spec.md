@@ -1875,14 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend instruction frequency hints to typed function references and indirect table calls.
-Keep the annotation on the invocation when the callee or the table index has effects.
-Exercise ordinary and tail forms and verify opcode offsets across table and signature index changes.
+Preserve instruction frequencies on surviving Wasm loops.
+Keep the label used by `break` and `continue` attached to the same loop.
+Check nested loops, branch targets and byte identity for unannotated programs.
 
 ### Recent progress
 
-The self-hosted compiler emits and recovers [direct call frequency hints](.claude/skills/dx/references/wasm-interop.md#direct-call-frequency) for `call` and `return_call`.
-It computes offsets after local declarations and final function indices are known.
+The self-hosted compiler emits and recovers [call frequency hints](.claude/skills/dx/references/wasm-interop.md#call-frequency) for `call` and `return_call`.
+The same annotation covers `call_ref`, `return_call_ref`, `call_indirect` and `return_call_indirect`.
+It follows the invocation when recovery resolves a known callback to a direct call.
+The compiler computes offsets after emitting locals, argument spills and final indices.
 The checker preserves partial generic results through the annotation.
 
 The self-hosted compiler supports [function priorities](.claude/skills/dx/references/wasm-interop.md#function-priorities) on `fn` and `fn/private`.

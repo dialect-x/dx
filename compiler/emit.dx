@@ -1447,6 +1447,7 @@
         (lambda [i] (expression state (array/get args i) false))))
       (load out slot)
       (mark state out site)
+      (frequency state site)
       (vector/push out (if (and tail (bool/= multiple (native-body state))) 19 17))
       (binary/unsigned out base)
       (binary/unsigned out index)
@@ -1469,6 +1470,7 @@
     (do (load out local)
       (if native () (do (gc out 2 base) (binary/unsigned out 0)))
       (mark state out site)
+      (frequency state site)
       (vector/push out (if tail 21 20))
       (binary/unsigned out (if native base (- base 1)))
       (restore state))))
@@ -1493,7 +1495,11 @@
             (invoke-saved state site native local base false)
             (vector/push out 33) (binary/unsigned out slot))))
         (count (list/length sites))]
-        (do (if (> count 8)
+        ; A shared loop instruction cannot represent separate site frequencies.
+        (do (if (and (> count 8) (! (list/any sites (lambda [site]
+          (match (get site value)
+            ((Group 40 (:array {value (Symbol "call/frequency")} :rest)) true)
+            (_ false))))))
           (do (constant out count)
             (let remaining (save state (variant _ I32))
               (do (vector/push out 3) (vector/push out 64)

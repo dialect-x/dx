@@ -4743,8 +4743,8 @@
         (value (try/result (infer scope input expected context guide receiver recipient)
           :map-error (lambda [problem] (tail-error form input problem))))]
         (match (get value op)
-          ((Call {op (Function _ _)} _) (variant _ Ok (with value {:form})))
-          (_ (raise (error scope input "call/frequency requires a direct function call"))))))
+          ((:or (Call _ _) (Indirect _ _ _)) (variant _ Ok (with value {:form})))
+          (_ (raise (error scope input "call/frequency requires a function or table call"))))))
     ((Group 40 (:array {value (Symbol "call/frequency")} :rest))
       (raise (error scope form "expected (call/frequency byte (function arguments ...))")))
     ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} condition yes no))
