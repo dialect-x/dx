@@ -71,6 +71,16 @@ The heap traversal follows the edge back to the reserved array index.
 An ordinary array over the same element type must keep its own index.
 Check both types against an independently assembled consumer with `tests/run-wasm.sh --compiler FILE.wasm gc-recovery`.
 
+For faster recovery iterations, build a module adapter from the current compiler in a private temporary directory.
+Rebuild the adapter after changing the compiler.
+Keep the command checks at integration to cover the launcher and file handling.
+
+```sh
+node tools/bootstrap.mjs --module "$work/adapter.wasm" "$compiler"
+tests/run-wasm.sh --adapter "$work/adapter.wasm" --list
+tests/run-wasm.sh --adapter "$work/adapter.wasm" gc-recovery
+```
+
 When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes.
 In [command tests](../../../../tests/aggregate.mjs), let a later ignored initializer mutate a record returned by the first.
 Check that a nested pattern observes the new value and that a retained reference keeps its identity.

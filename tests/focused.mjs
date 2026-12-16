@@ -4,7 +4,7 @@ import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {takeCompiler} from '../tools/standalone.mjs'
-import {moduleCompiler} from './fixture.mjs'
+import {memoryFixtures, moduleCompiler} from './fixture.mjs'
 import {checkValuesRecovery, checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
@@ -36,7 +36,11 @@ const groups = {
 
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
-const available = [...Object.keys(groups), ...cliGroups]
+const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
+// These groups only need the module compiler and never launch the command themselves.
+const available = adapter
+  ? [...Object.keys(moduleGroups), 'wasm-bodies', 'wasm-interface', ...Object.keys(interfaceChecks)]
+  : [...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))
@@ -46,7 +50,7 @@ if (names.length === 1 && names[0] === '--list') {
 } else {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
   try {
-    let compile
+    let compile = adapter ? memoryFixtures(adapter).compile : undefined
     // The full interface group spreads precompilation over hundreds of modules.
     const fullInterface = names.includes('wasm-interface')
     const included = fullInterface

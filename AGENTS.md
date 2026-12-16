@@ -92,6 +92,7 @@ Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapte
 
 For standalone module changes, reuse the shared host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
+For repeated recovery checks, build a [module adapter](.claude/skills/dx-compiler/references/backend.md#aggregates-and-multiple-results) and use `tests/run-wasm.sh --adapter FILE.wasm --list` to see the supported groups.
 Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
 For fast runtime feedback after emitter edits, rebuild `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
 Keep the command run for filesystem, CLI and ABI coverage.

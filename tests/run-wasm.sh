@@ -10,6 +10,8 @@ compiler=
 selection=()
 usage() {
   echo 'Usage: tests/run-wasm.sh [--modules | --runtime | --abi] [--compiler FILE.wasm] [--list | GROUP ...]' >&2
+  echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | GROUP ...)' >&2
+  echo '       tests/run-wasm.sh --runtime --adapter FILE.wasm' >&2
   exit 2
 }
 case ${1-} in
@@ -18,17 +20,18 @@ case ${1-} in
     compiler=$2
     shift 2 ;;
   --adapter)
-    [[ $mode == runtime && $# == 2 && -f $2 ]] || usage
+    [[ -f ${2-} && ( ( $mode == runtime && $# == 2 ) || ( $mode == full && $# -gt 2 ) ) ]] || usage
     selection=(--adapter "$2")
     shift 2 ;;
-  --list)
-    [[ $mode == full && $# == 1 ]] || usage
-    exec node tests/focused.mjs --list ;;
+  --list) ;;
   *)
     compiler=$(node tools/local-compiler.mjs) ;;
 esac
 if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
 case ${1-} in
+  --list)
+    [[ $mode == full && $# == 1 ]] || usage
+    exec node tests/focused.mjs "${selection[@]}" --list ;;
   --*) usage ;;
 esac
 work=$(mktemp -d)
