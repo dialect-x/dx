@@ -4004,6 +4004,44 @@ async function checkDiagnosticNames() {
     await compare(true)
     writeFileSync(file, '(import std/text :as t) (fn (render (A t/Display)) [(x A)] text/T (t/format "got " x)) (fn answer [] text/T (render 42))')
     await compare(true)
+    // The alias reverses the parameters and each field supplies evidence missing from the other.
+    writeFileSync(file, [
+      '(import std/pair :as p) (import dep)',
+      '(fn run [] i32/T',
+      '  (let r (new (dep/Reversed _ _)',
+      '    {right (p/make (do () (array/literal _)) (array/literal _ true))',
+      '      left (p/make (dep/values) (array/literal _))})',
+      '    (array/length (get (get r right) first))))',
+    ].join('\n'))
+    for (const type of ['i32/T', 'text/T']) {
+      writeFileSync(dep, [
+        '(import std/pair :as p)',
+        '(struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])',
+        '(type/alias (Reversed B A) (Rows A B))',
+        `(fn values [] (array/T ${type}) (array/literal _))`,
+      ].join('\n'))
+      await compare(true)
+      assert.deepEqual(await request('type 3 29'), {ok: true, type: '(array/T bool/T)'})
+      assert.deepEqual(await request('type 3 31'), {ok: true, type: `(array/T ${type})`})
+      assert.deepEqual(await request('type 4 42'), {ok: true, type})
+      assert.deepEqual(await request('type 5 48'), {ok: true, type: 'bool/T'})
+    }
+    // Changing one parser can make a previously required handler argument optional.
+    for (const [first, second, type] of [
+      ['(cli/required-option "input")', '(cli/option-or "format" "csv")', null],
+      ['(cli/option "input")', '(cli/option-or "format" "csv")', '(option/T text/T) text/T'],
+      ['(cli/required-option "input")', '(cli/option "format")', 'text/T (option/T text/T)'],
+      ['(cli/required-option "input")', '(cli/option-or "format" "csv")', null],
+    ]) {
+      const line = `  (cli/combine ${first} ${second} size))`
+      writeFileSync(file, ['(import std/cli)', '(fn size [(path text/T) (format text/T)] i32/T 0)',
+        '(fn parser [] (cli/Parser i32/T)', line].join('\n'))
+      const result = await request()
+      if (type) {
+        assert.equal(result.diagnostic, `${file}:4:${line.indexOf('size') + 1}: argument 3 of 'cli/combine' ` +
+          `expects (-> ${type} i32/T), got (-> text/T text/T i32/T)`)
+      } else assert.deepEqual(result, {ok: true})
+    }
     // Reuse one session as the standard imports and their inferred types change.
     for (const [source, diagnostic] of [
       ['(import std/cli) (fn f [] text/T (text/format 1))',

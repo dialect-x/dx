@@ -2,8 +2,8 @@
 
 ## Current bootstrap
 
-When a named argument skips a default, the emitter can fill the gap directly on the Wasm stack if supplied arguments follow parameter order.
-Calls that reorder effectful arguments still evaluate them in written order.
+Calls and record constructors can fill omitted defaults directly on the Wasm stack when supplied arguments or fields follow declaration order.
+The compiler preserves written evaluation order when names appear out of order.
 
 Command builds can remove discarded calls that only construct records with optional fields and literal defaults.
 The compiler checks the supplied payload before removing a call so mutations, traps and early exits keep their behavior.
@@ -2201,14 +2201,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with imported optional parameter aliases and partial type arguments on generic calls.
-Then check partial and inferred record and enum constructors through aliases, including inaccessible types and reordered parameters.
+Continue with array sampling, seeded tests, shrinking and typed generators.
+Then check documentation test discovery and editor queries for local and specialized types.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [field tests](tests/fields.test.dx) check evaluation order and the [pipeline tests](compiler/pipeline.test.dx) compare implicit array defaults with explicit initializers.
+The [session checks](tests/check-session.mjs) track inferred types across edits to an imported declaration whose alias reverses type parameters.
+The [array checks](tests/reference-arrays.mjs) exercise captured closures across the host boundary.
 
 The [reachability checks](tests/command-reachability.mjs) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
 The [diagnostic tests](compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.

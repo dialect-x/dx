@@ -120,6 +120,28 @@ export function checkReferenceArrays(compile) {
     assert.throws(() => load(caller, {p: {...service, fetch}}), WebAssembly.LinkError, result)
   }
 
+  // A closure keeps its captured environment when the array crosses both a table and a module boundary.
+  const callbacks = `
+    (import std/pair)
+    (type/alias Slots (array/T (-> i32/T i32/T)))
+    (type/alias Reply (pair/T Slots (Nullable (array/T bool/T))))`
+  const provider = load(compile(`${callbacks}
+    (fn/private fetch [(xs Slots)] Reply
+      (let n (apply (array/get xs 0) 2)
+        (pair/make (array/literal _ (lambda [x] (+ n x))) (ref/null (array/T bool/T)))))
+    (export/values "fetch" fetch)`))
+  const receiver = load(compile(`${callbacks}
+    (import/values fetch "p" "fetch" [Slots] Reply)
+    (table calls funcref 1)
+    (elements calls 0 [fetch])
+    (fn run [(base i32/T)] i32/T
+      (let/* [
+        (xs (array/literal (-> i32/T i32/T) (lambda [x] (+ base x))))
+        ([result flags] (table/call-values calls 0 [Slots] Reply xs))]
+        (if (ref/is-null flags) (apply (array/get result 0) 3) (trap))))`), {p: provider})
+  assert.equal(receiver.run(37), 42)
+  assert.equal(receiver.run(-5), 0)
+
   // Only the outer pair is unpacked.
   // Its package record and enum fields stay intact.
   const nested = `

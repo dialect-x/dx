@@ -27,6 +27,11 @@
 (fn/private tick [] i32/T
   (do (global/set counter (+ (global/get counter) 1)) (global/get counter)))
 
+(test "filling a gap between ordered fields evaluates each initializer once"
+  (let job (new Job {first (tick) last (tick)})
+    (and (= (get job first) 1) (= (get job priority) 10)
+      (= (get job last) 2) (= (global/get counter) 2))))
+
 (test "generic fields infer across a default in written order"
   (let job (new Job {last (tick) first (tick)})
     (and (= (get job first) 2) (= (get job priority) 10)

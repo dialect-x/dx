@@ -423,28 +423,30 @@
   (do (try/result (strict-arguments state types args))
     (variant _ Ok ())))
 
-; The checker appends omitted arguments after all written arguments.
-; Defaults have no user effects and can fill gaps between increasing parameter slots.
-(fn/private written-in-order [(args (array/T body/Argument))] bool/T
-  (>= (array/fold args 0 (lambda [next arg]
-    (if (get arg omitted) next
-      (if (and (>= next 0) (>= (get arg slot) next)) (+ (get arg slot) 1) -1)))) 0))
+; The checker appends defaults after the supplied values.
+; Build the inverse permutation in the spill buffer so defaults can fill gaps on the stack.
+; Supplied values must keep their relative order unless they are all local reads.
+(fn/private (direct-order A) [(inputs (array/T A)) (indices (array/T i32/T))
+  (slot (-> A i32/T)) (omitted (-> A bool/T))] bool/T
+  (>= (iter/fold (iter/range 0 (array/length inputs)) 0 (lambda [next i]
+    (let/* [
+      (item (array/get inputs i))
+      (index (slot item))]
+      (do
+        (array/set indices index i)
+        (if (omitted item) next
+          (if (and (>= next 0) (>= index next)) (+ index 1) -1)))))) 0))
 
 ; A failed argument skips later operands and the reload of any reordered arguments.
 (fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
   (result/T bool/T signature/Error)
   (let/* [
     (temps (spill-slots args (lambda [arg] (get arg slot))))
-    ; Local reads can also be permuted freely.
-    ; Reuse the spill indices to emit arguments directly in parameter order.
     (_ (if (and (> (array/length temps) 0)
-      (or (written-in-order args)
+      (or (direct-order args temps (lambda [arg] (get arg slot)) (lambda [arg] (get arg omitted)))
         (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false))))))
-      (do
-        (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
-          (array/set temps (get (array/get args i) slot) i)))
-        (return (array/try-fold temps false (lambda [(done bool/T) (i i32/T)] (result/T bool/T signature/Error)
-          (if done (variant _ Ok true) (strict state (get (array/get args i) value) false))))))
+      (return (array/try-fold temps false (lambda [(done bool/T) (i i32/T)] (result/T bool/T signature/Error)
+        (if done (variant _ Ok true) (strict state (get (array/get args i) value) false)))))
       ()))
     (out (get state out))
     (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)
@@ -2536,8 +2538,13 @@
     ((New inputs)
       (let/* [
         (entry (try/result (shape state expr)))
-        (temps (spill-slots inputs (lambda [input] (get (get input field) index))))]
-        (field-args state entry inputs temps 0 stack)))
+        (slot (lambda [(input body/Initializer)] (get (get input field) index)))
+        (temps (spill-slots inputs slot))]
+        ; Positional fields are already ordered, so only a named constructor can reach this permutation.
+        (if (and (> (array/length temps) 0)
+          (direct-order inputs temps slot (lambda [input] (match (get input label) ((None) true) (_ false)))))
+          (field-args state entry (array/map temps (lambda [i] (array/get inputs i))) (array/literal i32/T) 0 stack)
+          (field-args state entry inputs temps 0 stack))))
     ((Present value)
       (do (constant (get state out) 1)
         (construct state value (list/prepend (variant _ Wrap (get expr type)) stack))))

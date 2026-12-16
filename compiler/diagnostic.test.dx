@@ -2515,6 +2515,102 @@
       (marked "(fn f [(a i32/T :default 1)] i32/T a) " "(fn bad [] i32/T (let g f (|g)))" "'g' expects 1 argument, got 0")
       (marked "" "(fn unused [(n i32/T |:default 1.5)] i32/T n)" "invalid literal default for 'n'"))))
 
+(test "optional parameters reject malformed option aliases and shadowed concrete aliases"
+  (let/* [
+    (prefix (text/format "(import std/option) (type/alias (Maybe A) (option/T A)) "
+      "(type/alias Count (Maybe i32/T)) (type/alias (Identity A) A) (fn (unused Count A) [(n "))
+    (missing "optional parameter 'n' expects (option/T Item)")
+    (arity "type alias 'Maybe' expects 1 type argument, got 2")]
+    (and
+      (marked prefix "(|Maybe i32/T bool/T) :optional)] i32/T 0)" arity)
+      (marked prefix "(|Maybe) :optional)] i32/T 0)" "type alias 'Maybe' expects 1 type argument, got 0")
+      (marked prefix "(Identity (|Maybe A A)) :optional)] i32/T 0)" arity)
+      (marked prefix "Count |:optional)] i32/T 0)" missing)
+      (marked prefix "(Identity Count) |:optional)] i32/T 0)" missing))))
+
+(test "partial calls still check bounds, repeated inputs, fixed results and recursive growth"
+  (and
+    (marked "(trait Eq (eq [Self Self] bool/T)) (fn (f (A Eq) B) [(x A) (y B)] B y) "
+      "(fn bad [] i32/T ((|f _ i32/T) true 0))" "'f' requires bool/T to implement Eq")
+    (marked "(fn (f A B) [(x A) (y A) (z B)] B z) "
+      "(fn bad [] i32/T ((f _ i32/T) true |1 0))" "argument 2 of 'f' expects bool/T, got i32/T")
+    (marked "(fn (f A B) [(x A)] B (trap)) "
+      "(fn bad [] bool/T |((f _ i32/T) 1))" "function result expects bool/T, got i32/T")
+    (marked "(fn (f A) [(x A)] A x) "
+      "(fn bad [] i32/T ((f (|array/T _)) 0))" "expected array/T in type argument, got i32/T")
+    (marked "(enum (Box A) (Wrap A)) " "(fn (grow A) [(x A)] unit/T |((grow _) (variant Box Wrap x)))"
+      "expanding generic call is unsupported")))
+
+(test "imported partial applications identify the unresolved or conflicting type argument"
+  (let fails (lambda [(expr text/T) (reason text/T)]
+    (reports (text/format "(import dep :as l)\n(fn run [] i32/T\n  " expr ")") (text/format "main.dx:" reason)
+      "(fn (f A B) [(x A)] A x) (fn (g A B) [(x A) (y B)] A x)"))
+    (and
+      (fails "((l/f i32/T\n    _) 42)" "4:5: cannot infer type argument 'B' for 'l/f'")
+      (fails "((l/g _ bool/T) :y\n    0 :x 42)" "3:11: expected bool/T in type argument, got i32/T")
+      (fails "((l/g _) 42 true)" "3:5: 'l/g' expects 2 type arguments, got 1"))))
+
+(test "partial and bare aliases preserve representation privacy"
+  (let fails (lambda [(expr text/T) (reason text/T)]
+    (reports (text/format "(import dep :as l)\n(fn f [] i32/T (let x " expr " 0))") (text/format "main.dx:2:" reason)
+      (text/format "(struct/opaque (Secret A) [(item A)]) (enum/opaque (Hidden A) (Hide A)) "
+        "(type/alias (Box A) (Secret A)) (type/alias (Token A) (Hidden A))")))
+    (and
+      (fails "(new l/Box 1)" "28: opaque record 'l/Secret'")
+      (fails "(new (l/Box _) 1)" "28: opaque record 'l/Secret'")
+      (fails "(variant l/Token Hide 1)" "32: opaque enum 'l/Hidden'")
+      (fails "(variant (l/Token _) Hide 1)" "32: opaque enum 'l/Hidden'"))))
+
+(test "unresolved alias parameters point to the caller even after a permutation or erasure"
+  (and
+    (reports "(import dep :as l)\n(fn f [] i32/T\n  (let x (variant (l/Reverse\n    _ i32/T) Left 42) 0))"
+      "main.dx:4:5: cannot infer type argument 'R' for 'l/Reverse'"
+      "(enum (Either A B) (Left A) (Right B)) (type/alias (Reverse R L) (Either L R))")
+    (reports "(import dep :as model)\n(fn main [] i32/T\n  (let row (new\n    model/Entry 42) 0))"
+      "main.dx:4:5: cannot infer type argument 'Kind' for 'model/Entry'"
+      "(struct (Tagged A Tag) [(item A)]) (type/alias (Entry Kind) (Tagged i32/T Kind))")
+    (reports "(import dep :as l)\n(fn f [] i32/T\n  (let x ((l/keep (l/First _\n    _)) 42) 0))"
+      "main.dx:4:5: cannot infer type argument 'A' for 'l/keep'"
+      "(type/alias (First X Y) X) (fn (keep A) [(x A)] A x)")
+    (reports "(import dep) (fn run [] i32/T (dep/run))" "dep.dx:4:5: cannot infer type argument 'T' for 'empty'"
+      "(fn (empty T) [] i32/T 0)\n(fn run [] i32/T\n  ((empty (array/T\n    _))))")))
+
+(test "fixed components inside a reversed alias keep the written type name and position"
+  (let fails (lambda [(expr text/T)]
+    (reports (text/format "(import dep :as d)\n(fn run [] i32/T\n  (let item " expr " 0))")
+      "main.dx:4:5: type argument 'd/Flag' expects bool/T, got i32/T"
+      (text/format "(struct (Entry A B) [(a A) (b B)]) (type/alias Flag bool/T) "
+        "(type/alias (Reverse A B) (Entry B A)) (fn (keep T) [(x T)] T x) "
+        "(fn (make A B) [(x A) (y B)] (Entry A B) (new Entry x y))")))
+    (and
+      (fails "((d/keep (d/Reverse\n    d/Flag _)) (d/make 1 2))")
+      (fails "((d/keep (d/Reverse\n    d/Flag _)) (new d/Entry 1 2))")
+      (fails "((d/keep (d/Entry _ (array/T\n    d/Flag))) (d/make 1 (array/literal i32/T 2)))"))))
+
+(test "host signatures reject local array components and preserve exception nullability"
+  (let invalid (lambda [(element text/T)]
+    (marked "(import std/pair) (struct Local [(x i32/T)]) "
+      (text/format "(type/alias Slots (array/T " element ")) (type/alias Reply (pair/T Slots (Nullable (array/T bool/T)))) "
+        "(import/values fetch \"p\" \"fetch\" [Slots] |Reply)") "import/values requires a pair of host values"))
+    (and (invalid "Local") (invalid "(-> i32/T Local)") (invalid "(array/T Local)")
+      (marked "(global (mut last) (Nullable exception) (ref/null exception)) (import/fn echo \"p\" \"echo\" [exception] exception) "
+        "(fn relay [] exception (echo |(global/get last)))" "argument 1 of 'echo' expects exception, got (Nullable exception)"))))
+
+(test "empty array defaults distinguish a missing owner argument from a missing element"
+  (let/* [
+    (fails (lambda [(expr text/T) (reason text/T)]
+      (reports (text/format "(import dep :as l)\n(fn main [] i32/T (let x\n   " expr " 42))") (text/format "main.dx:3:" reason)
+        (text/format "(struct (Bag A) [(items (array/T A) :default (array/literal _))]) "
+          "(fn (fresh A) [(items (array/T A) :default (array/literal _))] (array/T A) items)"))))
+    (missing "cannot infer array element type, replace '_' with an element type")]
+    (and
+      (fails "(l/fresh)" "5: cannot infer type argument 'A' for 'l/fresh'")
+      (fails "(new l/Bag {})" "9: cannot infer type argument 'A' for 'l/Bag'")
+      (fails "((l/fresh _))" "14: cannot infer type argument 'A' for 'l/fresh'")
+      (fails "(new (l/Bag _) {})" "16: cannot infer type argument 'A' for 'l/Bag'")
+      (fails "(l/fresh (array/literal _))" (text/format "28: " missing))
+      (fails "(new l/Bag {items (array/literal _)})" (text/format "37: " missing)))))
+
 (test "array literals need concrete element evidence and check every later item"
   (let/* [
     (scalar "(fn f [] i32/T ")

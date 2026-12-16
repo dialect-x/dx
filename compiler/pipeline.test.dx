@@ -733,6 +733,76 @@
       (match (pipeline/query prepared 6 11 true) ((Ok "sample.dx:5:6") true) (_ false))
       (same-output (editor code) prepared))))
 
+(test "optional parameters use the option type behind imported generic and concrete aliases"
+  (let program (lambda [(modifier text/T) (calls text/T)]
+    (client (text/format "(import dep :as d) (import std/option :as o)\n"
+      "(fn (pick A) [(x A) (y (d/Maybe A)" modifier ")] A (match y ((Some v) v) (_ x)))\n"
+      "(fn count [(n d/Count" modifier ")] i32/T (match n ((Some v) v) (_ 0)))\n"
+      "(fn run [] i32/T " calls ") (export \"result\" run) (fn main [] unit/T ())")
+      "(import std/option :as o) (type/alias (Maybe A) (o/T A)) (type/alias Count (Maybe i32/T))"))
+    (same-output
+      (program " :optional" "(+ (count) (pick 1 :y 41))")
+      (program "" "(+ (count (variant o/T None)) (pick 1 (variant o/T Some 41)))"))))
+
+(test "partial calls through a dependency reuse the same specialization as explicit calls"
+  (let program (lambda [(first text/T) (second text/T) (inner text/T)]
+    (client (text/format "(import dep :as d)\n"
+      "(fn run [] i32/T (+ ((d/pick " first " bool/T) :tag true :x (d/forward 1)) "
+      "((d/pick i32/T " second ") 2 :y 41 :tag false)))\n"
+      "(export \"result\" run) (fn main [] unit/T ())")
+      (text/format "(import std/option :as o)\n"
+        "(fn (pick A B) [(x A) (tag B) (y (o/T A) :optional)] A (match y ((Some v) v) (_ x)))\n"
+        "(fn (forward T) [(v T)] T ((pick " inner " bool/T) v true))")))
+    (same-output (program "_" "_" "_") (program "i32/T" "bool/T" "T"))))
+
+(test "bare and partial constructors preserve the layout behind a reordered imported alias"
+  (let/* [
+    (program (lambda [(record text/T) (reply text/T) (local text/T)]
+      (client (text/format "(import dep :as d)\n"
+        "(fn run [] (d/Reply i32/T) (let row (new " record " {second 42 first true}) "
+        "(variant " reply " Ok (d/read (d/wrap (get row second))))))\n"
+        "(export \"result\" run) (fn main [] unit/T ())")
+        (text/format "(struct (Row A B) [(first A) (second B)]) (type/alias (Swap B A) (Row A B))\n"
+          "(enum (Choice A E) (Ok A) (Err E)) (type/alias (Reply A) (Choice A text/T))\n"
+          "(fn (wrap A) [(x A)] (Reply A) (variant " local " Ok x))\n"
+          "(fn (read A) [(r (Reply A))] A (match r ((Ok x) x) (_ (trap))))"))))
+    (full (program "(d/Swap i32/T bool/T)" "(d/Reply i32/T)" "(Reply A)"))]
+    (and
+      (same-output full (program "d/Swap" "d/Reply" "Reply"))
+      (same-output full (program "(d/Swap _ bool/T)" "(d/Reply _)" "(Reply _)")))))
+
+(test "nested holes inside imported array aliases preserve concrete layouts"
+  (let program (lambda [(item text/T)]
+    (client (text/format "(import dep :as d)\n"
+      "(fn run [] (d/Box (array/T i32/T)) ((d/keep (d/Box (d/Items " item "))) "
+      "(new (d/Box (array/T " item ")) (array/literal i32/T 42))))\n"
+      "(export \"result\" run) (fn main [] unit/T ())")
+      "(struct (Box T) [(item T)]) (fn (keep A) [(x A)] A x) (type/alias (Items A) (array/T A))"))
+    (same-output (program "_") (program "i32/T"))))
+
+(test "omitted array fields and arguments through aliases emit the same code as explicit empty arrays"
+  (let program (lambda [(args text/T) (fields text/T)]
+    (client (text/format "(import dep :as d)\n"
+      "(fn fresh [] (array/T bool/T) (d/fresh" args "))\n"
+      "(fn batch [] (d/Batch i32/T) (new d/Batch {" fields "seed 42}))\n"
+      "(export \"rows\" batch) (export \"flags\" fresh) (fn main [] unit/T ())")
+      (text/format "(type/alias (Items T) (array/T T)) (type/alias (Alias A) (Items A))\n"
+        "(struct (Batch A) [(mut items (Alias A) :default (array/literal _)) (seed A)])\n"
+        "(fn (fresh A) [(items (Alias A) :default (array/literal _))] (Alias A) items)")))
+    (same-output (program "" "") (program " (array/literal bool/T)" "items (array/literal i32/T) "))))
+
+(test "array elements and later arguments complete imported type variables"
+  (let program (lambda [(choice text/T) (item text/T)]
+    (client (text/format "(import dep :as d)\n"
+      "(fn run [] i32/T (let xs (array/literal " choice " (d/left 42) (variant d/Choice Right true)) "
+      "  (+ (array/length xs) (d/count))))\n"
+      "(export \"result\" run) (fn main [] unit/T ())")
+      (text/format "(enum (Choice A B) (Left A) (Right B))\n"
+        "(fn (left A B) [(x A)] (Choice A B) (variant Choice Left x))\n"
+        "(fn (measure A) [(items (array/T A)) (seed A)] i32/T (array/length items))\n"
+        "(fn count [] i32/T (measure (array/literal " item ") 42))")))
+    (same-output (program "_" "_") (program "(d/Choice i32/T bool/T)" "i32/T"))))
+
 (test "contextual array literals preserve nested layouts and imported private element types"
   (let program (lambda [(item text/T) (outer text/T) (empty text/T) (private-type text/T)]
     (client (text/format "(import dep)\n"
