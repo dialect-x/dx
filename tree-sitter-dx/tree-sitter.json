@@ -1,0 +1,16 @@
+{
+  "grammars": [
+    {
+      "name": "dx",
+      "camelcase": "Dx",
+      "scope": "source.dx",
+      "file-types": ["dx"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "CC0-1.0",
+    "links": { "repository": "https://github.com/dialect-x/dx" }
+  }
+}

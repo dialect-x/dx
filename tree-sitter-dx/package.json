@@ -1,0 +1,13 @@
+{
+  "name": "tree-sitter-dx",
+  "version": "0.1.0",
+  "private": true,
+  "license": "CC0-1.0",
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "npm run generate && tree-sitter test && node test/sources.mjs"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "0.27.3"
+  }
+}

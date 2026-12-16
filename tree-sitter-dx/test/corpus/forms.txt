@@ -1,0 +1,24 @@
+==================
+Reader boundaries
+==================
+#!/usr/bin/env dx
+; comment
+[true,false null -2.5e+2 1x 01 +1 true? http/get :value]
+(new Box {value "; not a comment\n\u1234"})
+
+---
+
+(source_file
+  (shebang)
+  (comment)
+  (brackets (boolean) (boolean) (null) (number) (symbol) (symbol) (symbol) (symbol) (symbol) (keyword))
+  (list (symbol) (symbol) (braces (symbol) (string (escape_sequence) (escape_sequence)))))
+
+==================
+Unfinished declaration
+==================
+(fn missing [] i32/T 42
+
+---
+
+(source_file (list (symbol) (symbol) (brackets) (symbol) (number) (MISSING ")")))
