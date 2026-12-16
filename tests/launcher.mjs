@@ -4,7 +4,7 @@ import {evaluationSession} from '../tools/standalone-session.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {SourceMap} from 'node:module'
@@ -312,6 +312,48 @@ exec "$REAL_ENGINE" "$@"
   rmSync(cache)
 }
 
+function checkTransitiveCache() {
+  const entry = join(app, 'transitive.dx')
+  const leaf = join(app, 'leaf.dx')
+  const output = join(app, 'transitive.wasm')
+  const build = ['build', 'transitive.dx', '-o', 'transitive.wasm']
+  writeFileSync(entry, '(import wrapper) (import std/cli) (fn main [] unit/T (cli/println (wrapper/value)))', {flag: 'wx'})
+  writeFileSync(join(app, 'wrapper.dx'), '(import leaf) (fn value [] i32/T (leaf/number))', {flag: 'wx'})
+  const valid = '(fn (id A) [(x A)] A x) (fn (wrap B) [(x B)] B (id x))'
+  const timestamp = Math.floor(Date.now() / 1000)
+  function update(value, generic = valid, flag = 'w') {
+    const source = `(enum (Box T) (Wrap T)) (trait Show (show [Self] i32/T))
+(fn number [] i32/T ${value})
+${generic}`
+    writeFileSync(leaf, source, {flag})
+    utimesSync(leaf, timestamp, timestamp)
+  }
+  update(41, valid, 'wx')
+  invoke(build)
+  assert.equal(invoke(['run', 'transitive.dx']), '41\n')
+  update(42)
+  assert.equal(invoke(['run', 'transitive.dx']), '42\n')
+  invoke(build)
+  const previous = readFileSync(output)
+  assert.deepEqual(previous, compileStandalone(compiler, entry, 'build'))
+  // An invalid unused declaration must invalidate a warm build without replacing its output.
+  for (const [generic, message] of [
+    [valid.replace('A x)', 'A 42)'), '3:22: function result expects A, got i32/T'],
+    [valid.replace('(id A)', '(id (A Show))'), "3:56: 'id' requires B to implement Show"],
+    ['(fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', '3:29: expanding generic call is unsupported'],
+  ]) {
+    update(42, generic)
+    const diagnostic = leaf + ':' + message + '\n'
+    assert.equal(invoke(build, {status: 1}), diagnostic)
+    assert.equal(invoke(['run', 'transitive.dx'], {status: 1}), diagnostic)
+    assert.deepEqual(readFileSync(output), previous)
+  }
+  update(43)
+  invoke(build)
+  assert.deepEqual(readFileSync(output), compileStandalone(compiler, entry, 'build'))
+  assert.equal(invoke(['run', 'transitive.dx']), '43\n')
+}
+
 async function checkSession() {
   const child = spawn(dx, ['check', '--stdio', 'main.dx'], {cwd: app, env, timeout: 90000})
   const closed = once(child, 'close')
@@ -418,6 +460,7 @@ try {
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   checkCommandCache()
+  checkTransitiveCache()
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   // Wasmtime needs the WASI memory even if no dX instruction accesses it.
   write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')

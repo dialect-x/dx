@@ -198,7 +198,8 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | --- | --- |
 | Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
-| Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
+| Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits` |
+| Reference compiler cache and diagnostics | `tests/commands.sh check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
