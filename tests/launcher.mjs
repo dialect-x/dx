@@ -18,7 +18,7 @@ if (flag !== '--compiler' || !seed || (focus !== undefined && focus !== '--cache
   throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
-const work = mkdtempSync(join(tmpdir(), 'dx launcher '))
+const work = mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
 const checkout = join(work, 'checkout')
 const dx = join(checkout, 'dx')
 const app = join(work, 'app')
@@ -606,8 +606,17 @@ async function checkLauncher() {
 (fn main [] unit/T
   (let job (cont/bind (cont/new (ref/func add)) 40)
     (if (= (cont/resume job 2) 42) () (trap))))`)
-  invoke(['build', 'continuation.dx'])
-  assert.equal(invoke(['run', 'continuation.dx']), '')
+  if (process.platform === 'darwin' && process.arch === 'arm64') {
+    // Wasmtime 48 on Apple Silicon needs an external validator for continuations.
+    const validator = execFileSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'}).trim()
+    symlinkSync(resolve(validator), join(bin, 'wasm-tools'))
+    invoke(['build', 'continuation.dx'])
+    assert.match(invoke(['run', 'continuation.dx'], {status: 1}), /stack switching is disabled/)
+    rmSync(join(bin, 'wasm-tools'))
+  } else {
+    invoke(['build', 'continuation.dx'])
+    assert.equal(invoke(['run', 'continuation.dx']), '')
+  }
   const wide = `(import std/pair)
 (import std/i64 :as n)
 (fn main [] unit/T

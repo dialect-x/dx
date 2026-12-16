@@ -1,6 +1,6 @@
 import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {copyFileSync, mkdirSync} from 'node:fs'
+import {copyFileSync, mkdirSync, realpathSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {takeCompiler} from '../tools/standalone.mjs'
@@ -9,6 +9,8 @@ export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery']
 
 export async function runCliFiles(work, groups = cliGroups, compiler = null) {
   mkdirSync(work, {recursive: true})
+  // The launcher resolves symlinks such as /var on macOS before reporting diagnostics.
+  work = realpathSync(work)
   // Snapshot one build for this suite.
   // Each invocation still runs the CLI in a fresh process and reads the current fixture files from disk.
   const driver = join(work, 'cli-driver.wasm')

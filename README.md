@@ -77,7 +77,10 @@ See the [language reference and roadmap](spec.md) for details.
 ## Quick start
 
 To run dX outside the repository, use the [quick install](#quick-install).
-To work from a fresh checkout, use Bash, Node.js 26 and Wasmtime 48 on Linux.
+To work from a fresh checkout, use Bash, Node.js 26 and Wasmtime 48 on Linux or Apple Silicon macOS.
+On Apple Silicon, use the [aarch64 macOS build of Wasmtime 48.0.11](https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-macos.tar.xz) and put the extracted `wasmtime` executable on your `PATH`.
+This build cannot execute Wasm stack switching.
+Native packaging and the embedded runner for restricted Wasm commands and host grants require Linux x86-64.
 Run these commands from the repository root.
 
 ```sh

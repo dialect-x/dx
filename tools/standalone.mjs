@@ -111,11 +111,14 @@ export function validateWithWasmtime(path, bytes) {
   // Both build paths use a fresh temporary directory and remove the compiled file with it.
   try {
     execFileSync('wasmtime', ['compile', '-O', 'opt-level=0',
-      '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y',
+      '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y',
+      ...(process.platform === 'darwin' && process.arch === 'arm64' ? [] : ['-W', 'stack-switching=y']),
       '-o', path + '.cwasm', path], {stdio: 'pipe'})
   } catch (error) {
     // Wasmtime can validate recursive continuation layouts that it cannot execute yet.
-    if (!error.stderr?.toString().includes('Stack switching feature not compatible with GC')) throw error
+    const reason = error.stderr?.toString() ?? ''
+    if (!reason.includes('Stack switching feature not compatible with GC') &&
+        !reason.includes('stack switching is disabled')) throw error
     try {
       execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', '-'], {input: bytes, stdio: 'pipe'})
     } catch (validation) {
