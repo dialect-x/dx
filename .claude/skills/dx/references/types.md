@@ -2054,6 +2054,11 @@ For `array/length`, write `(array/T _)` to request specialization because length
 Use each input once, except for the in-place copy below.
 Leave a value parameter unannotated so it takes the element type at each call.
 
+In the standalone compiler, a later destination array can supply the missing type of an earlier value in a local setter or fill.
+For example, `(put (lambda [x] (+ x 1)) functions 0)` infers `x` as `i32/T` when `functions` has type `(array/T (-> i32/T i32/T))` and `put` wraps `array/set`.
+A result annotation can likewise supply a callback type for a local `array/repeat` or `array/literal _` helper.
+The [standalone examples](../../../../tests/standalone/callback.test.dx) exercise these cases and argument evaluation order.
+
 Indices and counts can be `i32/T` literals or parameters.
 You can annotate those parameters explicitly.
 Fixed indices and counts stay in the function body and do not appear in the callback signature.

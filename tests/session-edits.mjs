@@ -55,9 +55,31 @@ export async function checkCallbackEdits(file, dep, compare, request) {
     ${body}))`)
     await compare(type !== null, false, type ? undefined : {
       bootstrap: 'TypeMismatch("i32/T", "bool/T")',
-      standalone: `${file}:2:59: argument 3 of 'array/set' expects i32/T, got bool/T`,
+      standalone: `${file}:3:15: argument 2 of 'put' expects (array/T bool/T), got (array/T i32/T)`,
     })
     if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
+  }
+  // An unused generic body must still reject a bad specialization at the call.
+  for (const [helper, calls, expected] of [
+    ['both (lambda [a b] (array/literal _ b a b))', '(both x x) (both 42 true)', "29: argument 2 of 'both'"],
+    ['copies (lambda [x n] (array/repeat x n))', '(copies x 1) (apply copies 42 true)', "39: argument 2 of 'copies'"],
+  ]) {
+    writeFileSync(file, `(fn (bad T) [(x T)] unit/T
+  (let ${helper}
+    (do ${calls} ())))`)
+    const diagnostic = `${file}:3:${expected} expects i32/T, got bool/T`
+    await compare(false, false, {bootstrap: diagnostic, standalone: diagnostic})
+  }
+  for (const arg of ['(if flag 41 0)', '(if/likely flag (return 7) 41)', '(if/unlikely flag 41 (trap))',
+    '(select 41 0 flag)', '(do () (let step 41 step))', '(let/* [(n 41) (saved n) (n false)] (do n saved))',
+    '(match flag (true 41) (false 0))', '(if flag (let x (return 7) false) 41)', '(id (if flag 41 0))']) {
+    for (const call of ['step', 'apply step']) {
+      writeFileSync(file, `(fn (id A) [(x A)] A x)
+(fn answer [(flag bool/T)] i32/T
+  (let step (lambda [n] (+ n 1))
+    (+ 0 (${call} ${arg}))))`)
+      assert.deepEqual(await request('type 3 22'), {ok: true, type: 'i32/T'}, call + ' ' + arg)
+    }
   }
   // A position on the selected parameter shares its variable with the result.
   writeFileSync(file, `(fn answer [] i32/T

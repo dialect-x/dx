@@ -131,6 +131,38 @@ async function checkProjectionEdits() {
   compareRename({[entry]: code}, [3, 10], 'f', false)
 }
 
+// A copy may widen elements without making mutable arrays covariant.
+// Exercise unused generic bodies because no emitted call can catch an unchecked specialization.
+async function checkArrayCopies() {
+  for (const [dst, src, valid] of [
+    ['i32/T', 'bool/T', false],
+    ['eq/T', '(Nullable i31/T)', false],
+    ['i31/T', 'eq/T', false],
+    ['(array/T eq/T)', '(array/T i31/T)', false],
+    ['T', 'bool/T', false],
+    ['eq/T', 'i31/T', true],
+    ['T', 'T', true],
+  ]) {
+    for (const call of ['(copy dst src)', '(apply copy dst src)', '(invoke copy dst src)', '(reverse src dst)']) {
+      const reverse = call.startsWith('(reverse') ? '\n    (reverse (lambda [x y] (copy y x)))' : ''
+      const source = `(fn (invoke A B) [(f (-> (array/T A) (array/T B) unit/T))
+  (a (array/T A)) (b (array/T B))] unit/T (f a b))
+(fn (run T) [(xs (array/T T)) (dst (array/T ${dst})) (src (array/T ${src}))] unit/T
+  (let/* [
+    (copy (lambda [(d (array/T _)) s] (array/copy d 0 s 0 0)))${reverse}]
+    (do (copy xs xs) ${call})))`
+      writeFileSync(file, source)
+      const result = await request()
+      if (valid) assert.deepEqual(result, {ok: true}, source)
+      else {
+        const column = source.split('\n')[4].indexOf('s 0 0') + 1
+        assert.deepEqual(result, {ok: false, diagnostic:
+          `app.dx:5:${column}: argument 3 of 'array/copy' expects (array/T ${dst}), got (array/T ${src})`}, source)
+      }
+    }
+  }
+}
+
 async function compare(ok) {
   const reply = await request()
   assert.equal(reply.ok, ok, reply.diagnostic)
@@ -347,6 +379,23 @@ ${use}
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
+  await checkArrayCopies()
+  // Only the imported declaration supplies evidence for the earlier callback.
+  writeFileSync(file, `(import dep :as d)
+(fn (through A B) [(step (-> A B)) (value A)] B (step value))
+(fn sample [] i32/T 1)
+(fn answer [] i32/T
+  (let step (lambda [x] (if x 42 0))
+    (through step (d/sample))))`)
+  for (const [type, value] of [['bool/T', 'true'], ['i32/T', '42'], ['bool/T', 'false']]) {
+    writeFileSync(dep, `(fn sample [] ${type} ${value})`)
+    await compare(type === 'bool/T')
+    if (type === 'bool/T') {
+      assert.deepEqual(await request('type 5 22'), {ok: true, type})
+      assert.deepEqual(await request('definition 6 21'), {ok: true, definition: 'dep.dx:1:5'})
+    }
+  }
+
   const revision = {
     [entry]: '(import dep)\r\n(fn f [(x i32/T)] i32/T (let y (dep/value) (do "🙂" (+ x y)))) ; x  ',
     'dep.dx': '(fn value [] i32/T 42)',

@@ -868,7 +868,11 @@ When checking nested uses of one delayed callback, allow the inner argument to d
 Test circular references separately with `(apply f f)` in `tests/signatures.mjs`.
 
 Use `callback/shape` to identify projections, field access, array operations, constructors and potential forwarding calls.
-For `array/copy`, trace `copy-inputs` to see how a later destination can determine an empty source's element type.
+Trace `array-inputs` and `accessor-input` to see how local helpers connect a callback or empty array to a later operand.
+For `array/copy`, keep two distinct element slots unless the same parameter supplies both operands.
+Borrow the other element in a temporary inference context so a concrete source can still be narrower than the destination.
+Check both directions with a forwarded copy and reject invalid pairs even in unused generic functions.
+Run `node tests/editor.mjs ADAPTER.wasm COMMAND.wasm` for the copy matrix and compare the abstract signatures in `compiler/position.test.dx`.
 For interrupted named calls check the declared result used for inference separately from the prefix evaluated at runtime.
 Run `./dx test --compiler FILE.wasm tests/lambda-results.test.dx tests/partial-locals.test.dx tests/partial-arrays.test.dx` for these cases.
 For field access, check the receiver binder and the value binder of a setter before permitting specialization.
@@ -895,7 +899,7 @@ Run `node tests/signatures.mjs --exports` for nested pairs, field visibility, cl
 Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
 
 For array operations, check `body clone` and `body init-rest` in the same file.
-The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` with matching element types.
+The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` with compatible element types.
 The element can be explicit, as in `(array/literal T)`, or inferred with `_` from the surrounding type or a sibling value.
 Trace `literal-prefix` for delayed elements and `literal-items` for the final expressions in source order.
 Use `./dx test --compiler FILE.wasm tests/array-literals.test.dx tests/contextual-variants.test.dx tests/partial-calls.test.dx` for complementary constructors, early exits and delayed calls.

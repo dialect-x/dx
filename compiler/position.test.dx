@@ -223,8 +223,23 @@
     "    (do (fill 42 n (size n)) (fill true b (size b)) (copy n n) (copy b b))))")
     (and
       (at code 3 6 "(-> T0 (array/T T0) i32/T unit/T)" false)
-      (at code 4 6 "(-> (array/T T0) (array/T T0) unit/T)" false)
+      (at code 4 6 "(-> (array/T T1) (array/T T0) unit/T)" false)
       (at code 5 6 "(-> (array/T T0) i32/T)" false))))
+
+(test "a forwarded copy distinguishes the destination from a narrower source"
+  (let code (text/format
+    "(fn run [(d (array/T eq/T)) (s (array/T i31/T))] unit/T\n"
+    "  (let/* [\n"
+    "    (copy (lambda [(dst (array/T _)) src] (array/copy dst 0 src 0 0)))\n"
+    "    (rev (lambda [x y] (copy y x)))]\n"
+    "    (do (copy d s) (rev s d) (rev s d))))")
+    (and
+      (at code 3 6 "(-> (array/T T0) (array/T T1) unit/T)" false)
+      (at code 3 38 "(array/T T1)" false)
+      (at code 4 6 "(-> (array/T T1) (array/T T0) unit/T)" false)
+      (at code 4 19 "(array/T T1)" false)
+      (at code 5 10 "(-> (array/T eq/T) (array/T i31/T) unit/T)" false)
+      (at code 5 21 "(-> (array/T i31/T) (array/T eq/T) unit/T)" false))))
 
 (test "array literals report their inferred element at the written hole"
   (let code (text/format

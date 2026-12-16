@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+A [local array helper](tests/standalone/callback.test.dx) can infer callback inputs and empty values from a later destination or the expected array result.
+Array copies use independent source and destination element types even through a forwarding lambda.
+
 The [Linux installer](install.sh) manages a complete release under the user’s home directory.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
@@ -1901,9 +1904,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [lambda input audit](src/lambda-inputs_test.mbt) with generated cases for branch results, shorthand fields and deferred callback arguments.
-Check the same revisions with the editor adapter and the command, including imported siblings that shadow local declarations.
-Cover diagnostics from [local array helpers](src/local-projection_test.mbt) in unused generic bodies and compare distinct source and destination types in forwarded copies.
+Continue the [lambda input audit](src/lambda-inputs_test.mbt) with shorthand fields that refer to a delayed local function.
+When `f` is a local identity function and `Box.f` requires an integer, `(f (new Box {:f}))` currently points to the lambda parameter.
+Report the incompatible function at the field and check aliases without inventing a concrete type for an unresolved callback.
+Then check partial ascriptions and deferred arguments that pass through special forms.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1912,6 +1916,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [editor checks](tests/editor.mjs) vary array copy types in unused generic bodies and verify that editing an imported sibling invalidates the local callback type.
+[Session edits](tests/session-edits.mjs) check branch results through direct calls and `apply`, including early exits and shadowed bindings.
+Array store, literal and repeat mismatches point to the offending argument at the local call.
 
 [Local helper queries](compiler/position.test.dx) preserve shared types at array operations, field accessors and partially annotated constructors.
 A repeated constructor argument links its payload slots while each call retains its own concrete signature.

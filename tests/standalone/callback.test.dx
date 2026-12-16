@@ -34,3 +34,32 @@
 (test "an immediately applied receiver supplies a later callback signature"
   (let step (lambda [n] (+ n 1))
     (= (apply (lambda [x (f (-> i32/T i32/T))] (if (ref/same x f) (x 41) 0)) step step) 42)))
+
+(test "local stores use a later array to type a callback or empty value"
+  (let/* [
+    (put (lambda [x (xs (array/T _)) i] (array/set xs i x)))
+    (functions (array/literal (-> i32/T i32/T) (lambda [x] x)))
+    (rows (array/literal _ (array/literal _ 1)))]
+    (do
+      (put (lambda [x] (+ x 1)) functions 0)
+      (apply put (array/literal _) rows 0)
+      (and (= (apply (array/get functions 0) 41) 42)
+        (= (array/length (array/get rows 0)) 0)))))
+
+(test "a forwarded fill types its callback without moving argument effects"
+  (let/* [
+    (fill (lambda [xs x] (array/fill xs 0 x 2)))
+    (replace (lambda [x xs] (fill xs x)))
+    (log (array/literal _ 0))
+    (items (array/repeat (lambda [(x i32/T)] x) 2))]
+    (do
+      (replace (do (array/set log 0 1) (lambda [x] (+ x 2))) (do (array/set log 0 (+ (* 10 (array/get log 0)) 2)) items))
+      (and (= (array/get log 0) 12) (= (apply (array/get items 1) 40) 42)))))
+
+(test "expected array results guide local literal and repeat callback inputs"
+  (let/* [
+    (wrap (lambda [x] (array/literal _ x)))
+    (copies (lambda [n x] (array/repeat x n)))
+    ((a (array/T (-> i32/T i32/T))) (wrap (lambda [n] (+ n 1))))
+    ((b (array/T (-> bool/T bool/T))) (apply copies 2 (lambda [flag] (! flag))))]
+    (and (= (apply (array/get a 0) 41) 42) (apply (array/get b 1) false))))

@@ -800,7 +800,7 @@
         (return (variant _ None)))))
     (patterns (ordered-inputs input args (lambda [slot]
       (input-type (get (array/get params slot) type) (optional-input params slot direct)))))]
-    (variant _ Some (new composition/T (get sig variables) patterns (get sig result)))))
+    (variant _ Some (new composition/T (get sig variables) patterns (get sig result) false))))
 
 (fn/private ordered-inputs [(input lambda-type/T) (args (array/T call/Input)) (type-at (-> i32/T signature/Type))]
   (array/T signature/Type)
@@ -824,21 +824,58 @@
       (new call/Input i (variant _ None) (array/get items (+ start i))))))]
     (variant _ Some (with plan {params (ordered-inputs input args (lambda [i] (array/get params i)))}))))
 
-; The source and destination of a copy share an element type in either argument order.
-(fn/private copy-inputs [(scope Scope) (input lambda-type/T)] (option/T composition/T)
+; Share the written operand order between inference and editor queries.
+(fn/private accessor-input [(op text/T) (items (array/T reader/Form)) (token reader/Form)
+  (first signature/Type) (element signature/Type) (int signature/Type)] signature/Type
+  (match op
+    ("array/literal" element)
+    (_ :when (operand-is token (array/get items 1)) first)
+    (_ :when (and (> (array/length items) 3) (operand-is token (array/get items 3)))
+      element)
+    (_ int)))
+
+; Use a shared element hint for empty operands and untyped callbacks.
+; A copy can widen its source element, so the checked body decides compatibility.
+(fn/private array-inputs [(scope Scope) (input lambda-type/T) (op text/T)] (option/T composition/T)
   (let/* [
     (tokens (get input tokens))
     (site (get input body))
-    (args (match (get site value)
-      ((Group _ (:array _ dst _ src _ _)) (array/literal reader/Form dst src))
-      (_ (return (variant _ None)))))
-    (element (signature/make (get scope source) site "_" (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type)))
-    (items (array-type/of-element (get scope source) site element))
+    (items (match (get site value) ((Group _ parts) parts) (_ (trap))))
+    (size (array/length items))
+    (literal (text/= op "array/literal"))
+    (repeat (text/= op "array/repeat"))
+    (valid (match op
+      ("array/literal" (match items
+        ((:array _ {value (Symbol "_")} _ :rest)
+          (array/all (array/filter-indexed items (lambda [i _] (> i 1)))
+            (lambda [arg] (independent-value tokens items op arg))))
+        (_ false)))
+      ("array/repeat" (and (= size 3) (independent-value tokens items op (array/get items 1))))
+      ((:or "array/set" "array/fill")
+        (and (= size (if (text/= op "array/set") 4 5)) (independent-value tokens items op (array/get items 3))))
+      ("array/copy" (= size 6))
+      (_ false)))
+    (_ (if valid () (return (variant _ None))))
+    (simple (array/all tokens (lambda [token]
+      (match (get token value)
+        ((Symbol _) true)
+        ((Group 40 (:array _ {value (Symbol "i32/T")})) true)
+        ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol "array/T")} {value (Symbol "_")}))}))
+          (and (! literal) (! repeat) (operand-is token (array/get items 1))))
+        (_ false)))))
+    (_ (if (or simple (text/= op "array/copy")) () (return (variant _ None))))
+    (copy (text/= op "array/copy"))
+    (distinct (and copy (! (operand-is (array/get items 1) (array/get items 3)))))
+    (variables (if distinct (array/literal reader/Form site (array/get items 3)) (array/literal reader/Form site)))
+    (element (display-variable scope site 0))
+    (receiver (array-type/of-element (get scope source) site element))
+    (value (if distinct
+      (array-type/of-element (get scope source) site (display-variable scope (array/get items 3) 1)) element))
+    (int (builtin scope site "i32/T"))
     (params (array/init (- (array/length tokens) 1) (lambda [i]
-      (let name (match (lambda-type/binder (array/get tokens (+ i 1))) ((Some label) label) (_ (trap)))
-        (if (array/any args (lambda [arg] (match (get arg value) ((Symbol label) (text/= label name)) (_ false))))
-          items (builtin scope site "i32/T"))))))]
-    (variant _ Some (new composition/T (array/literal reader/Form site) params (builtin scope site "unit/T")))))
+      (accessor-input op items (array/get tokens (+ i 1)) (if repeat element receiver) value int))))
+    (output (if (or literal repeat) receiver (builtin scope site "unit/T")))]
+    (variant _ Some (new composition/T variables params output distinct))))
 
 ; A runtime binding hides a generic declaration even if it has the same spelling.
 (fn/private family [(scope Scope) (input lambda-type/T) (annotation (option/T Annotation))]
@@ -855,7 +892,7 @@
           (match (get (get input body) value)
             ((Group 40 (:array _ {value (Symbol "_")} :rest)) (return (variant _ None)))
             (_ (variant option/T None))))
-        ((ArrayOp "array/copy") (copy-inputs scope input))
+        ((ArrayOp op) (array-inputs scope input op))
         ((Forward name)
           (match (target scope (get input body) name)
             ((Ok (Declared (:as {variables (:array _ :rest)} sig))) (forwarding scope input name sig))
@@ -879,7 +916,7 @@
   (signature/make (get scope source) token (text/format "T" i)
     (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))
 
-(fn/private display-plan [(scope Scope) (written reader/Form)]
+(fn/private display-plan [(scope Scope) (written reader/Form) (offset i32/T :default 0)]
   (result/T signature/Constructor signature/Error)
   (let/* [
     (ctx (get scope context))
@@ -888,7 +925,7 @@
     (vars (array/init (array/length slots) (lambda [i]
       (let/* [
         (site (array/get slots i))
-        (type (display-variable scope site i))]
+        (type (display-variable scope site (+ offset i)))]
         (do (signature/report ctx site type) type)))))]
     (variant _ Ok (new signature/Constructor (inference/substitute (inference/of-arguments slots vars) (get plan type)) slots))))
 
@@ -948,6 +985,12 @@
         (member (try/result (record/lookup ctx (get scope owner) receiver (get scope source) label name (text/= op "set"))))]
         (do (signature/report ctx label (get member type)) (get member type)))
       (try/result (array-type/require-element receiver (get scope source) first :read true))))
+    (value (if (and (text/= op "array/copy") (! (operand-is first (array/get items 3))))
+      (let src (array/get items 3)
+        (match (array/find tokens (lambda [token] (operand-is token src)))
+          ((Some {value (Group _ (:array _ written))}) (get (try/result (display-plan scope written 1)) type))
+          (_ (array-type/of-element (get scope source) src (display-variable scope src 1)))))
+      element))
     (int (builtin scope site "i32/T"))
     (output (match op
       ((:or "array/repeat" "array/literal") receiver)
@@ -958,12 +1001,7 @@
       (if (= i arity) output
         (let/* [
           (token (array/get tokens (+ i 1)))
-          (type (match op
-            ("array/literal" element)
-            (_ :when (operand-is token first) pattern)
-            (_ :when (and (> (array/length items) 3) (operand-is token (array/get items 3)))
-              (if (text/= op "array/copy") receiver element))
-            (_ int)))
+          (type (accessor-input op items token pattern value int))
           (binder (match (get token value)
             ((Group _ (:array name _)) name)
             (_ token)))]
@@ -1708,13 +1746,23 @@
   (expected (option/T signature/Type)) (count i32/T)
   (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))
   (learn (option/T (-> inference/T bool/T (result/T unit/T signature/Error))) :default (variant _ None))
-  (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false) (named bool/T :default false)]
+  (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false) (named bool/T :default false)
+  (copy bool/T :default false)]
   (result/T (array/T Expr) signature/Error)
   (let/* [
     (check-one (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
         (pattern (type-at i))
-        (context (inference/with-result state result expected guide))
+        (base (inference/with-result state result expected guide))
+        ; Borrow the other array's element only for contextual typing.
+        ; Collect the actual source and destination into independent slots.
+        (context (if copy
+          (match (array-type/element pattern)
+            ((Some element)
+              (let fallback (option/or-else (inference/argument state 0) (lambda [] (inference/argument state 1)))
+                (inference/with-result base element fallback (variant _ None))))
+            (_ base))
+          base))
         (_ (match learn ((Some update) (try/result (apply update context true))) (_ ())))
         (site (form-at i))]
         (collect-input state pattern site (generic-argument scope site context pattern receiver named)))))
@@ -1953,6 +2001,12 @@
         (unresolved scope (get problem demand) hole (missing-annotation binder)))
       (_ problem))))
 
+(fn/private validate-template [(scope Scope) (name text/T) (state inference/T)
+  (template composition/T) (args (array/T Expr))] (result/T unit/T signature/Error)
+  (let resolved (array/init (array/length args) (lambda [i]
+    (option/value-or (inference/hint state (array/get (get template params) i)) (get (array/get args i) type))))
+    (validate scope name resolved args 0)))
+
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
   (name text/T) (start i32/T)
   (input lambda-type/T) (ascription (option/T Annotation)) (expected (option/T signature/Type))
@@ -1982,7 +2036,7 @@
       ((Some template)
         (try/result (infer-inputs scope state (get template result) expected count
           (lambda [i] (array/get items (+ start i))) (lambda [i] (array/get (get template params) i))
-          :guide guide :receiver true)))
+          :guide guide :receiver true :copy (get template copy))))
       (_ (try/result (check-operands count (lambda [i] (array/get items (+ start i)))
         (lambda [(i i32/T)] (result/T Expr signature/Error)
           (let/* [
@@ -1996,9 +2050,7 @@
     ; Blame the offending argument at this call instead of a parameter inside the composition.
     (_ (match family
       ((Some {shape (Ordinary) forward (Some template)})
-        (let resolved (array/init count (lambda [i]
-          (option/value-or (inference/hint state (array/get (get template params) i)) (get (array/get args i) type))))
-          (try/result (validate scope name resolved args 0))))
+        (try/result (validate-template scope name state template args)))
       (_ ())))
     (_ (match forward
       ((Some template) (inference/collect-result state (get template result) expected guide))
@@ -2019,7 +2071,15 @@
     (result-guide (match (apply slot count) ((Some output) (inference/partial state output)) (_ guide)))
     (target (try/result (callback definition input hints result-guide)
       :map-error (lambda [problem]
-        (applied-problem scope problem binder tokens args state types))))
+        ; Keep valid widening and immutable copy sources intact.
+        ; Only explain a failed array operation in terms of its supplied arguments.
+        (match family
+          ((Some {shape (ArrayOp op) forward (Some template)}) :when (! (text/= op "array/copy"))
+            (let callee (match (get (array/get items (- start 1)) value) ((Symbol id) id) (_ name))
+              (match (validate-template scope callee state template args)
+                ((Err mismatch) mismatch)
+                (_ problem))))
+          (_ (applied-problem scope problem binder tokens args state types))))))
     (_ (try/result (check-annotation scope target ascription)))]
     (do (try/result (validate scope name (get (get target type) args) args 0))
       (variant _ Ok (new Applied target args)))))

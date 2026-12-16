@@ -10,7 +10,7 @@
 
 ; Guides arguments of a local callback before checking its body.
 ; Relates parameter types to each other and to the result through shared variables.
-(struct T [(variables (array/T reader/Form)) (params (array/T signature/Type)) (result signature/Type)])
+(struct T [(variables (array/T reader/Form)) (params (array/T signature/Type)) (result signature/Type) (copy bool/T)])
 
 (enum/private Role (Unused) (Value) (Called (array/T i32/T)))
 (struct/private Use [(token reader/Form) (slot i32/T)])
@@ -122,7 +122,7 @@
             ((Group _ (:array head :rest)) (signature/report ctx head (arrow src head args result)))
             (_ ())))
         (_ ()))
-      (new T variables args result))))
+      (new T variables args result false))))
 
 (fn/private collect [(input callback/T) (tokens (vector/T reader/Form))] (option/T reader/Form)
   (match (get input result)
