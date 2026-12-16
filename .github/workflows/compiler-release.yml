@@ -39,11 +39,13 @@ jobs:
           moon test
           node tools/indent-dx.mjs --check
           node tools/check-docs.mjs
-          ./dx test
       - name: Verify self-hosting and save the tested command
         run: |
           node tests/self-host.mjs --save-command dx.wasm
           wasm-tools validate dx.wasm
+          ./dx test --compiler dx.wasm
+      - name: Package the verified compiler twice
+        run: |
           tools/release.sh dx.wasm release
           tools/release.sh dx.wasm "$RUNNER_TEMP/repeat"
           diff -rq release "$RUNNER_TEMP/repeat"
