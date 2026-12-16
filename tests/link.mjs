@@ -10,6 +10,7 @@ export function checkLink(compile) {
   checkRecordCycle(compile)
   checkTask(compile)
   checkResults(compile)
+  checkNativeEntries(compile)
 }
 
 /** Checks observable host lookups across kinds and repeated function declarations. */
@@ -283,6 +284,33 @@ ${task}
 (enum Task (Done i64/T) (Step (-> i32/T Task)))
 (import/fn evaluator "p" "evaluator" [] (FnRef Task i32/T))`))
   assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
+}
+
+function checkNativeEntries(compile) {
+  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+(import std/pair)
+(fn/private notify [] unit/T ())
+(export/values "notify" notify)
+(table handlers funcref 2 :init (ref/values notify))
+(elements handlers 0 [(ref/values notify)])
+(global saved funcref (ref/values notify))
+(fn original [] funcref (global/get saved))
+(fn handler [(i i32/T)] funcref (table/get handlers i))
+(fn reset [] unit/T (table/set handlers 0 (ref/values notify)))
+(table parts funcref 3 5 :init (ref/values fallback))
+(elements parts 1 [(ref/values patch)])
+(fn/private fallback [(n i32/T)] (pair/T i32/T i64/T) (pair/make n (i64/from-i32 7)))
+(fn/private patch [(n i32/T)] (pair/T i32/T i64/T) (pair/make (+ n 1) (i64/from-i32 -1)))
+(fn entry [(i i32/T)] funcref (table/get parts i))`))).exports
+  assert.equal(api.notify(), undefined)
+  assert.equal(api.original(), api.notify)
+  assert.equal(api.handler(0), api.notify)
+  assert.equal(api.handler(1), api.notify)
+  api.reset()
+  assert.equal(api.handler(0), api.notify)
+  assert.deepEqual(api.entry(0)(41), [41, 7n])
+  assert.deepEqual(api.entry(1)(41), [42, -1n])
+  assert.equal(api.entry(2), api.entry(0))
 }
 
 function checkResults(compile) {

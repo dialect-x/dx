@@ -7,15 +7,15 @@
   (variant _ Or (array/literal coverage/Pattern a b)))
 
 (fn/private bit [(i i32/T)] coverage/Pattern
-  (variant _ Case "bool/T" (array/literal text/T "false" "true") i (array/literal coverage/Pattern)))
+  (variant _ Case "bool/T" (variant _ Tags (array/literal text/T "false" "true")) i (array/literal coverage/Pattern)))
 
 (fn/private names [] (array/T text/T) (array/literal text/T "Pair" "End"))
 
 (fn/private pair [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
-  (variant _ Case "Tree" (names) 0 (array/literal coverage/Pattern a b)))
+  (variant _ Case "Tree" (variant _ Tags (names)) 0 (array/literal coverage/Pattern a b)))
 
 (fn/private end [] coverage/Pattern
-  (variant _ Case "Tree" (names) 1 (array/literal coverage/Pattern)))
+  (variant _ Case "Tree" (variant _ Tags (names)) 1 (array/literal coverage/Pattern)))
 
 (test "coverage reports an absent whole case before a nested gap"
   (and

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Destructuring nested `new` expressions can eliminate every record allocation along the selected paths.
+Shared child records still reflect mutations made by later initializers.
+Missing record patterns show enum constructors with parentheses, constrained payloads and wildcards for untested slots.
+
 The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
 The reader ignores a leading `#!` line at offset zero and preserves source offsets.
 An extensionless script can import a sibling `.dx` module of the same name.
@@ -2184,14 +2188,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with native procedure references, two-result tables and pair parameters.
-Then cover record shorthand, malformed patterns and duplicate bindings in source order.
+Continue with intrinsic aliases, destination conversions, iterator visitors and qualified boolean operators.
+Then cover derived equality, hashing, ordering and the source positions of nested requirements.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) compare pair parameters with explicit bindings and check packed masks on fresh nested records.
+The [aggregate tests](tests/aggregate.mjs) verify initializer order, traps and delayed reads through shared references.
+The [link tests](tests/link.mjs) compare native procedure identities and call two-result entries through table defaults and overrides.
+The [program tests](compiler/program.test.dx) verify that a reported missing constructor pattern completes its original match.
 
 The [diagnostic suite](compiler/diagnostic.test.dx) checks source positions after sequential binding expansion, nested trait requirements, conditional joins and match coverage in imported files.
 The [checker session](tests/check-session.mjs) exercises aliases, generic inference and iterator errors across revisions.

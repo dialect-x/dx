@@ -1,4 +1,5 @@
 (import array-type)
+(import variant)
 (import reference)
 (import record)
 (import signature)
@@ -6,6 +7,9 @@
 (import std/list)
 (import std/option)
 (import std/text)
+
+; Distinguishes literal tags from constructors whose payloads need explicit patterns.
+(enum Labels (Tags (array/T text/T)) (Constructors (array/T variant/Case)))
 
 ; Compares arms independently of binder names.
 ; Describes the values covered by nested pattern tests.
@@ -16,7 +20,7 @@
   (Array text/T (array/T Pattern) bool/T)
   (Text text/T)
   (Interval i64/T i64/T bool/T)
-  (Case text/T (array/T text/T) i32/T (array/T Pattern))
+  (Case text/T Labels i32/T (array/T Pattern))
   (Or (array/T Pattern)))
 ; The path records a witness for each expanded column.
 ; An empty component means this column did not constrain the missing case.
@@ -68,31 +72,55 @@
   (if (or (= i (array/length arities)) (< (array/get arities i) 0)) i
     (absent arities (+ i 1))))
 
+(fn/private positional [(head text/T) (count i32/T) (values (array/T text/T))] text/T
+  (let fields (array/init count (lambda [i]
+    (if (and (< i (array/length values)) (! (text/= (array/get values i) "")))
+      (array/get values i) "_")))
+    (text/format "(" head (if (= count 0) "" " ") (text/join fields " ") ")")))
+
+; A constructor nested in a record or array needs parentheses even when it has no payload.
+(fn/private case-pattern [(labels Labels) (i i32/T) (path (list/T text/T))] text/T
+  (match labels
+    ((Tags tags) (array/get tags i))
+    ((Constructors cases)
+      (let/* [
+        (item (array/get cases i))
+        (count (array/length (get item payload)))]
+        (positional (get item name) count (array/of-list (list/take path count)))))))
+
 (fn/private split [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
-  (arities (array/T i32/T)) (names (array/T text/T)) (i i32/T)] (option/T Missing)
+  (arities (array/T i32/T)) (labels Labels) (i i32/T)] (option/T Missing)
   (if (= i (array/length arities)) (variant _ None)
     (let/* [
       (fields (array/repeat (variant Pattern Any) (array/get arities i)))
       (branch (specialize rows i fields))]
       (match (search branch (push fields (array/length fields) rest))
-        ((None) (split rows rest arities names (+ i 1)))
-        ((:as _ answer) (prefix (array/get names i) (array/length fields) answer))))))
+        ((None) (split rows rest arities labels (+ i 1)))
+        ((:as (Some found) answer)
+          (prefix (case-pattern labels i (get found path)) (array/length fields) answer))))))
 
 ; If any constructor is absent, only wildcard rows can cover it.
 ; Their suffixes suffice to decide all constructors, including those present.
 (fn/private wildcard [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
-  (type text/T) (names (array/T text/T))] (option/T Missing)
-  (let arities (array/repeat -1 (array/length names))
+  (type text/T) (labels Labels)] (option/T Missing)
+  (let/* [
+    (count (match labels ((Tags tags) (array/length tags)) ((Constructors cases) (array/length cases))))
+    (arities (array/repeat -1 count))]
     (do
       (list/for-each rows (lambda [items]
         (match items
           ((Link (Case _ _ i fields) _) (array/set arities i (array/length fields)))
           (_ ()))))
       (let i (absent arities 0)
-        (if (= i (array/length names)) (split rows rest arities names 0)
-          (match (specialize rows -1 (array/literal Pattern))
-            ((Empty) (variant _ Some (gap type (array/get names i))))
-            ((:as _ defaults) (prefix (array/get names i) 0 (search defaults rest)))))))))
+        (if (= i count) (split rows rest arities labels 0)
+          (let example (case-pattern labels i (list/empty))
+            (match (specialize rows -1 (array/literal Pattern))
+              ((Empty)
+                (let name (match labels
+                  ((Tags _) example)
+                  ((Constructors cases) (get (array/get cases i) name)))
+                  (variant _ Some (new Missing type name (list/prepend example (list/empty))))))
+              ((:as _ defaults) (prefix example 0 (search defaults rest))))))))))
 
 (fn/private search [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (search-column (expand rows) candidate))
@@ -186,11 +214,8 @@
             (if (text/= value "") "" (text/format (get (array/get names i) name) " " value)))))
           (text/format "{" (text/join (array/filter fields (lambda [s] (! (text/= s "")))) " ") "}")))
       ((None)
-        (let fields (array/init count (lambda [i]
-          (if (and (< i (array/length values)) (! (text/= (array/get values i) "")))
-            (array/get values i) "_")))
-          (let head (match (array-type/packed-limit type) (255 "(:bytes") (65535 "(:u16") (_ "(:array"))
-            (text/format head (if (= count 0) "" " ") (text/join fields " ") ")")))))))
+        (let head (match (array-type/packed-limit type) (255 ":bytes") (65535 ":u16") (_ ":array"))
+          (positional head count values))))))
 
 ; Pad a prefix to the length being examined.
 ; All remaining columns (including constraints on sibling payloads) stay attached to the row.
@@ -327,7 +352,7 @@
     ((Link (Or choices) rest) (alternatives rows choices rest 0))
     ((Link (Case type names i fields) rest)
       (match (specialize rows i (array/repeat (variant Pattern Any) (array/length fields)))
-        ((Empty) (variant _ Some (gap type (array/get names i))))
+        ((Empty) (variant _ Some (gap type (case-pattern names i (list/empty)))))
         ((:as _ branch) (search branch (push fields (array/length fields) rest)))))
     ((Link (Any) rest)
       (match (list/find rows (lambda [items] (match items ((Link (Any) _) false) (_ true))))
@@ -411,4 +436,4 @@
       (match rows
         ((Link (Link (:or (Record _ _ _ _) (Array _ _ _) (Checked _ _)) _) _)
           (search-column rows (row (variant Pattern Any))))
-        (_ (wildcard rows (list/empty) type names))))))
+        (_ (wildcard rows (list/empty) type (variant _ Tags names)))))))

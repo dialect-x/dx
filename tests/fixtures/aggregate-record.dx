@@ -23,6 +23,18 @@
 ; Combines a truncated argument with a truncated default.
 (fn packed [(n i32/T)] i32/T
   (let {:hi :lo} (new Bits {lo n}) (+ lo hi)))
+
+; Combines nested packed fields with an unread initializer that can trap.
+(struct (Box A) [(payload A) (ignored i32/T) (tag i32/T :packed 8)])
+
+; Evaluates fields in written order before binding their truncated values.
+(fn nested [(n i32/T) (divisor i32/T)] i32/T
+  (let {tag suffix payload {:lo :hi}}
+    (new Box {payload (new Bits {hi (mark n) lo (mark 257)})
+      ignored (i32/div (mark 5) divisor) tag (mark -1)})
+    (+ hi (+ lo suffix))))
+
+(export "nested" nested)
 (export "ordered" ordered)
 (export "trapped" trapped)
 (export "empty" empty)

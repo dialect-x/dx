@@ -1447,6 +1447,88 @@
     (rejects "(import std/pair) (import/values split \"p\" \"split\" [bool/T] (pair/T i32/T i32/T)) (fn bad [] (pair/T i32/T i32/T) (split 1))"
       122 "argument 1 of 'split' expects bool/T, got i32/T")))
 
+(test "contextual pair parameters share names with adjacent parameters and check nested shapes"
+  (let prefix "(import std/pair) (type/alias P (pair/T i32/T bool/T)) (fn f [] unit/T (do "
+    (and
+      (marked prefix "(as (-> P i32/T) (lambda [[a |a]] a)) ()))" "duplicate binding 'a'")
+      (marked prefix "(as (-> P i32/T i32/T) (lambda [[a _] |a] a)) ()))" "duplicate binding 'a'")
+      (marked prefix "(as (-> i32/T P i32/T) (lambda [a [_ |a]] a)) ()))" "duplicate binding 'a'")
+      (marked prefix "(as (-> P i32/T) (lambda [|[a b c]] 0)) ()))"
+        "pair pattern expects two entries, got 3. Use [left right]")
+      (marked prefix "(as (-> i32/T i32/T) (lambda [|[_ _]] 0)) ()))" "pattern expects pair/T, got i32/T")
+      (marked prefix "(as (-> P i32/T) (lambda [[_ |[_ _]]] 0)) ()))" "pattern expects pair/T, got bool/T")
+      (marked prefix "(lambda [|[a b]] a) ()))"
+        "cannot infer the type of lambda pair parameter. Add an annotation such as '([a b] (pair/T i32/T i32/T))'")
+      (marked prefix "(as (-> P i32/T) (lambda |[[a b] [_ _]] i32/T a)) ()))"
+        "expected 1 lambda parameter, got 2"))))
+
+(test "named pair parameters report the duplicate token or the first impossible projection"
+  (let prefix "(import std/pair) "
+    (and
+      (marked prefix "(fn sum [([x |x] (pair/T i32/T i32/T))] i32/T x)" "duplicate binding 'x'")
+      (marked prefix "(fn sum [(y bool/T) ([x |y] (pair/T i32/T i32/T))] i32/T x)" "duplicate binding 'y'")
+      (marked prefix "(fn (read T) [(|[a b] T)] T a)" "pattern expects pair/T, got T")
+      (marked prefix "(fn read [([a |[b _]] (pair/T i32/T bool/T))] i32/T a)" "pattern expects pair/T, got bool/T"))))
+
+; Places the offending item on a fresh line of a dependency.
+(fn/private imported-pattern [(before text/T) (after text/T) (message text/T)] bool/T
+  (reports "(import dep)" (text/format "dep.dx:3:3: " message)
+    (text/format "(struct R [(n i32/T) (x i32/T) (y i32/T)]) (enum E (A R))\r\n" before "\r\n  " after)))
+
+(test "pattern syntax reports the offending child before checking the initializer"
+  (let/* [
+    (keyword "unexpected keyword ':x' in pair pattern. Use a name, _ or a nested pattern")
+    (missing "field 'x' needs a binding. Use {:x} or {x name}")]
+    (and
+      (imported-pattern "(fn f [] i32/T (let " "[] 0 1))" "pair pattern expects two entries, got 0. Use [left right]")
+      (imported-pattern "(fn f [(" "[a b c] R)] i32/T 0)" "pair pattern expects two entries, got 3. Use [left right]")
+      (imported-pattern "(fn f [] i32/T (let/* [([a " "[b]] 0)] 1))" "pair pattern expects two entries, got 1. Use [left right]")
+      (imported-pattern "(fn f [] i32/T (let [[_ _] ; next" ":x] 0 1))" keyword)
+      (imported-pattern "(fn f [] i32/T (let (list a " ":x) 0 1))" keyword)
+      (imported-pattern "(fn f [(r R)] i32/T (match r ({x [a " ":x]} 0)))" keyword)
+      (imported-pattern "(fn f [] i32/T (let (map " "x :y) 0 1))" missing)
+      (imported-pattern "(fn f [(r R)] i32/T (match r ({" "x} 0)))" missing)
+      (imported-pattern "(fn f [] i32/T (apply (lambda [({" "x} R)] 0) (new R 1 2 3)))" missing)
+      (imported-pattern "(fn f [] i32/T (let {" "42} 0 1))" "expected a field name. Use {:field} or {field name}")
+      (imported-pattern "(fn f [] i32/T (let {" ":true} 0 1))" "expected a binding name after ':' in a record pattern")
+      (imported-pattern "(fn f [] i32/T (let [x " "1] 0 1))" "expected a binding name, _ or a nested pattern"))))
+
+(test "duplicate field and binding diagnostics follow written order across nested patterns"
+  (let/* [
+    (binding "duplicate binding 'n'")
+    (field "duplicate field 'n' in record pattern")]
+    (and
+      (imported-pattern "(fn f [(r R)] i32/T (let {x n " ":n} r n))" binding)
+      (imported-pattern "(fn f [(r R)] i32/T (let {:n x " "n} r n))" binding)
+      (imported-pattern "(fn f [(r R)] i32/T (let {n x " ":n} r x))" field)
+      (imported-pattern "(fn f [(r R)] i32/T (match r ({:n " "n x} n)))" field)
+      (imported-pattern "(fn f [(r R)] i32/T (let {x [n " "n] x z} r 0))" binding)
+      (imported-pattern "(fn f [({:n} R) (" "n bool/T)] i32/T 0)" binding)
+      (imported-pattern "(fn f [(n bool/T) ({" ":n} R)] i32/T 0)" binding)
+      (imported-pattern "(fn f [] i32/T (apply (lambda [n " "n] n) 1 2))" binding)
+      (imported-pattern "(fn f [(e E)] i32/T (match e ((A (:as {:n} " "n)) 0)))" binding)
+      (imported-pattern "(fn f [(e E)] i32/T (match e ((A {x n y " "n}) 0)))" binding)
+      (imported-pattern "(fn f [(v (Nullable R))] i32/T (match v ((:as (non-null n) " "n) 0) (null 1)))" binding)
+      (imported-pattern "(tag issue [i32/T i32/T]) (fn f [] i32/T (try 0 (catch issue [n " "n] 1)))" binding))))
+
+(test "an imported pattern shape error points at the group inside its enclosing form"
+  (and
+    (imported-pattern "(fn f [(r R)] i32/T (let {x " "{}} r 0))" "pattern expects a record, got i32/T")
+    (imported-pattern "(fn f [(v E)] i32/T (match v (" "[a b] 0)))" "pattern expects pair/T, got E")
+    (imported-pattern "(fn f [(v f64/T)] i32/T (match v (" "{} 0)))" "pattern expects a record, got f64/T")
+    (imported-pattern "(fn f [(" "[a b] R)] i32/T 0)" "pattern expects pair/T, got R")
+    (imported-pattern "(fn (f T) [(" "{:x} T)] i32/T 0)" "pattern expects a record, got T")
+    (imported-pattern "(fn f [] i32/T (apply (lambda [(" "[a b] bool/T)] i32/T 0) true))" "pattern expects pair/T, got bool/T")
+    (imported-pattern "(fn f [(r R)] i32/T (match r ({x " "[a b]} 0)))" "pattern expects pair/T, got i32/T")
+    (imported-pattern "(fn f [] i32/T (match 1 ((:or 0 " "{:x}) 1) (_ 0)))" "pattern expects a record, got i32/T")
+    (imported-pattern "(fn f [] i32/T (match true (false 0) (" "[a b] 1)))" "pattern expects pair/T, got bool/T")
+    (imported-pattern "(fn f [(r (Nullable R))] i32/T (match r (" "{:x} x)))" "pattern expects a record, got (Nullable R)")))
+
+(test "record shorthand preserves the failing field token in an imported alternative"
+  (reports "(import dep)" "dep.dx:3:3: pattern binding 'id' has type bool/T, expected i32/T from the first alternative"
+    (text/format "(struct A [(id i32/T)]) (struct B [(id bool/T)]) (enum Event (Left A) (Right B))\n"
+      "(fn f [(e Event)] i32/T (match e ((:or (Left {:id}) (Right {\n  :id})) 1)))")))
+
 (test "a nested pair binding reports the scalar field at the inner pattern"
   (rejects "(import std/pair) (fn bad [] i32/T (let [a [b c]] (block :done (leave :done (new pair/T 1 2))) a))"
     44 "pattern expects pair/T, got i32/T"))

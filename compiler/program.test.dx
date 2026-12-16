@@ -913,6 +913,60 @@
     ((Err {message reason}) reason)
     (_ "")))
 
+(test "missing record cases retain constructor syntax and complete the original match"
+  (let/* [
+    (prefix (text/format "(enum K (A) (B) (C bool/T i32/T)) (struct R [(kind K) (flag bool/T)]) "
+      "(fn f [(r R)] i32/T (match r "))
+    (complete (lambda [(arms text/T) (witness text/T)]
+      (and
+        (match (check (text/format prefix arms "))") "")
+          ((Err {message reason}) (text/= reason (text/format "match on R is missing case " witness)))
+          (_ false))
+        (result/is-ok (check (text/format prefix arms " (" witness " 42)))") "")))))
+    (base "({kind (:or (A) (B))} 0) ")]
+    (and
+      (complete base "{kind (C _ _)}")
+      (complete "({kind (B)} 1) ({kind (C _ _)} 2)" "{kind (A)}")
+      (complete (text/format base "({kind (C false _)} 1)") "{kind (C true _)}")
+      (complete (text/format base "({kind (C true _)} 1) ({kind (C false _) flag true} 2)")
+        "{kind (C false _) flag false}"))))
+
+(test "enum payload coverage follows field identity across reordered record patterns"
+  (let failure (lambda [(arms text/T) (expected text/T)]
+    (match (check (text/format "(struct Flags [(active bool/T) (ready bool/T)]) (enum E (None) (Some Flags)) "
+      "(fn choose [(e E)] i32/T (match e ((None) 0) " arms "))") "")
+      ((Err {message reason}) (text/= reason expected))
+      (_ false)))
+    (and
+      (failure "((Some {active true}) 1)" "match on Flags is missing case {active false}")
+      (failure "((Some {ready false}) 1) ((Some {active false ready true}) 2)"
+        "match on Flags is missing case {active true ready true}")
+      (failure "((Some {active true ready false}) 1) ((Some {ready false active true}) 2) (_ 3)"
+        "unreachable match pattern")
+      (failure "((Some {active true}) :when true 1) ((Some {active false}) 2)"
+        "match on Flags is missing case {active true}"))))
+
+(test "a failed guard can invalidate an earlier test of a mutable record field"
+  (match (check (text/format "(struct Flags [(mut active bool/T)]) (enum Box (Held Flags)) "
+    "(fn run [(r Flags)] i32/T (match (variant Box Held r) ((Held {active true}) 1) "
+    "((Held {}) :when (do (set r active true) false) 2) ((Held {active false}) 3)))") "")
+    ((Err {message "match on Flags is missing case {active true}"}) true)
+    (_ false)))
+
+(test "only the owner can destructure an opaque record even through an enum payload"
+  (let/* [
+    (dep (text/format "(struct/opaque Row [(x i32/T)]) (enum E (Some Row)) "
+      "(fn read [(e E)] i32/T (match e ((Some {:x}) x)))"))
+    (denied (lambda [(code text/T)]
+      (match (check (text/format "(import dep) " code) dep)
+        ((Err {message "opaque record 'dep/Row'"}) true)
+        (_ false))))]
+    (and
+      (denied "(fn f [(r dep/Row)] i32/T (let {} r 0))")
+      (denied "(fn f [(r dep/Row)] i32/T (match r ({} 0)))")
+      (denied "(fn f [(e dep/E)] i32/T (match e ((Some {x _}) 0)))")
+      (result/is-ok (check "(import dep) (fn f [(r dep/Row)] i32/T (match r (_ 0)))" dep)))))
+
 (test "array patterns report the shortest uncovered length and prefix"
   (let missing (lambda [(arms text/T) (witness text/T)]
     (text/= (pattern-diagnostic "(array/T bool/T)" arms)

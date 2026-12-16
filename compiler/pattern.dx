@@ -23,7 +23,7 @@
   (Record (array/T record/Field) (array/T Projection))
   (Array (array/T T) Remainder)
   (Null) (Present T) (Narrow T)
-  (Case reader/Form variant/Case (array/T text/T) (array/T T)))
+  (Case reader/Form variant/Case (array/T variant/Case) (array/T T)))
 ; Distinguishes an exact length from a prefix with an ignored or captured suffix.
 (enum Remainder (Exact) (Ignore) (Capture reader/Form))
 ; Matches a named record field.
@@ -69,7 +69,7 @@
         (if (= count 1) " argument, got " " arguments, got ") given)))))
     (payload (try/result (array/try-init count
       (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
-    (variant _ Ok (new T form type (variant Op Case token item (names cases) payload)))))
+    (variant _ Ok (new T form type (variant Op Case token item cases payload)))))
 
 (fn/private binding-name [(param Binding)] text/T
   (match (get (get param token) value) ((Symbol name) name) (_ (trap))))
@@ -444,15 +444,15 @@
           (equality (match kind
             ("funcref" (return part))
             ("eq/T" inner)
-            (_ (variant coverage/Pattern Case (if wide "eq/T" type) (array/literal text/T "struct" "array" "i31")
+            (_ (variant coverage/Pattern Case (if wide "eq/T" type) (variant _ Tags (array/literal text/T "struct" "array" "i31"))
               (match kind ("structref" 0) ("arrayref" 1) (_ 2)) (array/literal coverage/Pattern part)))))]
           ; The three equality classes still leave other internal references uncovered.
-          (if wide (variant _ Case type (array/literal text/T "eq" "_") 0 (array/literal coverage/Pattern equality))
+          (if wide (variant _ Case type (variant _ Tags (array/literal text/T "eq" "_")) 0 (array/literal coverage/Pattern equality))
             equality)))
       ((Null) :when (reference/null-only (get pattern type)) (variant _ Any))
       ((:or (Null) (Present _))
-        (variant _ Case type (array/literal text/T "null" "non-null") (array/length parts) parts))
-      ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
+        (variant _ Case type (variant _ Tags (array/literal text/T "null" "non-null")) (array/length parts) parts))
+      ((Case _ item labels _) (variant _ Case type (variant _ Constructors labels) (get item index) parts))
       ((Array _ rest)
         (let prefix (match rest ((Exact) false) (_ true))
           (if (and prefix (= (array/length parts) 0)) (variant _ Any)
@@ -486,7 +486,7 @@
     ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
     ((Text s) (variant _ Text s))
     ((Interval low high wide) (variant _ Interval low high wide))
-    ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
+    ((Bool b) (variant _ Case "bool/T" (variant _ Tags (array/literal text/T "false" "true"))
       (if b 1 0) (array/literal coverage/Pattern)))
     ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (product pattern (array/map (children op) shape)))))
@@ -576,7 +576,8 @@
     (let/* [
       (label (signature/render-type type))
       (labels (match previous
-        ((:array (Case _ labels _ _) :rest) labels)
+        ((:array (Case _ (Tags labels) _ _) :rest) labels)
+        ((:array (Case _ (Constructors cases) _ _) :rest) (names cases))
         (_ :when (text/= (get (signature/underlying type) name) "any/T") (array/literal text/T "eq" "_"))
         (_ :when (text/= (get (signature/underlying type) name) "eq/T") (array/literal text/T "struct" "array" "i31"))
         (_ :when (reference/nullable type) (array/literal text/T "null" "non-null"))

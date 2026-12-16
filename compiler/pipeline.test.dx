@@ -821,6 +821,40 @@
         ((Err "sample.dx:3:20: field 'ok' of record 'Entry' expects bool/T, got i32/T") true)
         (_ false)))))
 
+(test "fresh nested record bindings emit both packed masks without heap traffic"
+  (let bytes (output (editor (text/format
+    "(struct (Box A) [(item A) (flags i32/T :packed 8)]) "
+    "(struct Entry [(amount i32/T :packed 16) (valid bool/T)]) "
+    "(fn read [(n i32/T)] i32/T (let {flags bits item {:valid :amount}} "
+    "(new Box (new Entry n true) -1) (if valid (+ amount bits) 0)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array read))
+        (let ops (instructions bytes read)
+          (and
+            (array/any ops (lambda [op] (match op ((I32Const 65535) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((I32Const 255) true) (_ false))))
+            (array/all ops (lambda [op] (match op
+              ((:or (StructNew _) (StructGet _ _) (StructGetU _ _) (StructGetS _ _)) false)
+              (_ true)))))))
+      (_ false))))
+
+(test "pair parameters lower like explicit destructuring in named and anonymous functions"
+  (let/* [
+    (build (lambda [(code text/T)] (pair-module (text/format "(type/alias P (pair/T i32/T i32/T)) " code))))
+    (expanded (build "(fn make [] (-> P i32/T) (lambda [p] (let [a b] p (- a b))))"))]
+    (and
+      (equal/same expanded (build "(fn make [] (-> P i32/T) (lambda [[a b]] (- a b)))"))
+      (equal/same expanded (build "(fn make [] (-> P i32/T) (lambda [([a b] P)] (- a b)))"))
+      (equal/same (build "(fn sum [([a b] P)] i32/T (+ a b))")
+        (build "(fn sum [(p P)] i32/T (let [a b] p (+ a b)))")))))
+
+(test "record shorthand in imported generic parameters emits the same code as explicit fields"
+  (let build (lambda [(item text/T) (count text/T)]
+    (output (client (text/format "(import dep :as m) (fn (pick A) [({" item "} (m/Row A))] A item) "
+      "(fn sum [(r (m/Row i32/T))] i32/T (let {" count "} r (+ count (pick r))))")
+      "(struct (Row A) [(item A) (count i32/T)])") false))
+    (equal/same (build ":item" ":count") (build "item item" "count count"))))
+
 (test "fresh packed reads truncate constants and unused projections release helper calls"
   (let/* [
     (program (lambda [(expr text/T)] (editor (text/format

@@ -71,11 +71,23 @@ async function checkConstruction(build) {
     assert.throws(() => api.trapped(0), WebAssembly.RuntimeError)
     assert.deepEqual(trace.splice(0), [5, 6, 7, 5, 6])
     assert.equal(api.empty(), 42)
-    assert.deepEqual(trace, [1, 2, 3])
+    assert.deepEqual(trace.splice(0), [1, 2, 3])
+    assert.equal(api.nested(65539, 1), 259)
+    assert.deepEqual(trace.splice(0), [65539, 257, 5, -1])
+    assert.throws(() => api.nested(-1, 0), WebAssembly.RuntimeError)
+    assert.deepEqual(trace, [-1, 257, 5])
     for (const n of [-1, 0, 255, 256, 65537]) assert.equal(api.packed(n), (n & 255) + 2)
 
-    const mutable = await build(`(struct Cell [(mut x i32/T)])
+    const mutable = await build(`(import/fn mark "host" "mark" [i32/T] i32/T)
+(struct Cell [(mut x i32/T)])
 (struct Row [(cell Cell) (effect unit/T)])
+(struct Outer [(prefix Cell) (row Row)])
+(fn shared [] i32/T
+  (let c (new Cell 0)
+    (let {prefix {x first} row {cell {:x}}}
+      (new Outer (new Cell (mark 2)) (new Row c (set c x (mark 40))))
+      (+ first x))))
+(export "shared" shared)
 (fn delayed [] i32/T
   (let c (new Cell 1)
     (let {cell {:x}} (new Row c (set c x 42)) x)))
@@ -85,9 +97,12 @@ async function checkConstruction(build) {
 (export "delayed" delayed)
 (export "copy" copy)
 (fn main [] unit/T ())`)
-    const {instance} = await WebAssembly.instantiate(mutable)
-    assert.equal(instance.exports.delayed(), 42)
-    assert.equal(instance.exports.copy(), 42)
+    const events = []
+    const cells = await marked(mutable, events)
+    assert.equal(cells.delayed(), 42)
+    assert.equal(cells.copy(), 42)
+    assert.equal(cells.shared(), 42)
+    assert.deepEqual(events, [2, 40])
   }
 }
 

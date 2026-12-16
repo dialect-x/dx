@@ -851,6 +851,8 @@ The bootstrap reports `_` for the former and a concrete uncovered integer for th
 Keep a test where overlapping ranges cover different values of a sibling field.
 
 For record and array patterns, distinguish binding order from coverage order.
+For a match with one uncovered combination, assert the reported pattern and check that adding it as the last arm makes the match exhaustive.
+Include a constructor with a constrained payload next to a constrained sibling field so a misplaced wildcard cannot pass unnoticed.
 Reverse the labels in a duplicate arm and check the original binder identities separately.
 Compare exact lengths and prefixes through one element beyond the longest pattern.
 Include an unconstrained product before a constrained sibling, such as `(P (:array :rest) true)`.

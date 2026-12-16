@@ -1063,22 +1063,36 @@
           (do (vector/push (get state slots) (new Binding token index))
             (variant _ Ok false)))))))
 
-; Match flat binders by field index but run every initializer in written order.
-; Nested projections must wait until later initializers have finished mutating any shared values.
+(struct/private FieldBinding [(item body/Initializer) (binder (option/T reader/Form))])
+
+; Plan all projections before emitting anything so a failed match can use ordinary record lowering.
+; Only a freshly constructed child is safe to unpack before later initializers mutate shared values.
+(fn/private plan-fields [(items (array/T body/Initializer)) (members (array/T pattern/Projection))
+  (out (vector/T FieldBinding))] bool/T
+  (let parts (array/repeat (variant (option/T pattern/T) None) (array/length items))
+    (do
+      (array/for-each members (lambda [member]
+        (array/set parts (get (get member field) index) (variant _ Some (get member pattern)))))
+      (array/all items (lambda [item]
+        (match (array/get parts (get (get item field) index))
+          ((:or (None) (Some {op (Wildcard)}))
+            (do (vector/push out (new FieldBinding item (variant _ None))) true))
+          ((Some {op (Bind) form token})
+            (do (vector/push out (new FieldBinding item (variant _ Some token))) true))
+          ((Some {op (Record _ children)})
+            (match (get (get item value) op)
+              ((New fields) (plan-fields fields children out))
+              (_ false)))
+          (_ false)))))))
+
 (fn/private bind-fields [(state State) (items (array/T body/Initializer)) (members (array/T pattern/Projection))
   (body body/Expr) (tail bool/T) (outputs Results)] (result/T bool/T signature/Error)
   (let/* [
-    (binders (array/repeat (variant (option/T reader/Form) None) (array/length items)))
-    (flat (array/all members (lambda [member]
-      (let part (get member pattern)
-        (match (get part op)
-          ((Wildcard) true)
-          ((Bind) (do (array/set binders (get (get member field) index) (variant _ Some (get part form))) true))
-          (_ false))))))
-    (_ (if flat () (return (variant _ Ok false))))
-    (stopped (try/result (array/try-fold items false (lambda [done item]
+    (bindings ((vector/create FieldBinding)))
+    (_ (if (plan-fields items members bindings) () (return (variant _ Ok false))))
+    (stopped (try/result (vector/try-fold bindings false (lambda [done step]
       (if done (variant _ Ok true)
-        (bind-field state item (array/get binders (get (get item field) index))))))))]
+        (bind-field state (get step item) (get step binder)))))))]
     (do (if stopped () (try/result (emit-results state body outputs :tail tail)))
       (variant _ Ok true))))
 

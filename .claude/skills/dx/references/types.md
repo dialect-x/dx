@@ -103,7 +103,8 @@ A packed field read still keeps only the low 8 or 16 bits and returns an unsigne
 A named pattern directly on a fresh record can bind its fields without allocating the record.
 This applies to positional and named `new` expressions and to the copy produced by `with`.
 The constructor still evaluates each initializer in written order, even for omitted fields and `_`.
-Nested field reads happen after construction.
+A pattern such as `{item {:amount} :flags}` can also skip the inner allocation when the initializer constructs `item` directly with `new`.
+When `item` refers to a shared record, the pattern reads `amount` after all initializers have run.
 Packed bindings retain the low 8 or 16 bits just like `get`.
 
 ```dx
@@ -539,6 +540,8 @@ To test a boolean field, write arms such as `((Some {active true}) 1)` and `((So
 Unlisted fields can take either value.
 Coverage compares fields in declaration order, so reordering two tests in braces yields the same pattern.
 An uncovered combination is printed as a record pattern, including the relevant field names.
+For an enum field, `{kind (Data false _)}` matches the constructor and its first payload while leaving the second payload unrestricted.
+Keep the parentheses even for a constructor without payloads, since `{kind Empty}` binds a variable named `Empty` and `{kind (Empty)}` tests the constructor.
 A failed guard may change mutable fields reachable through the matched record.
 When checking subsequent arms the compiler allows for those changes, even if the guard happened to leave the field alone.
 
