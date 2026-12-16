@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+A later receiver can supply the associated type needed to check an earlier array literal or callback.
+Arguments still run in written order and stored arrays keep their element types.
+
 A public trait implementation on a public receiver rejects private associated types even when no method is called.
 The checker reports the private type where the implementation defines it.
 
@@ -1923,11 +1926,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Let a later receiver guide an earlier array literal or callback whose result contains an [associated type projection](tests/projections.test.dx).
-For a receiver whose item is `structref`, the checker currently accepts `(take :r 0 :x (array/literal _ (new Box 42)))` but rejects `(take (array/literal _ (new Box 42)) 0)` when `x` expects `(array/T (type/of Read Item T))`.
-The same difference occurs for `(lambda [] (new Box 42))` when `x` expects `(-> (type/of Read Item T))`.
-Check both orders and preserve evaluation order, explicit element annotations and mutable array invariance.
-Report incompatible elements and callback results at the conflicting expression.
+Audit [trait views](src/trait-views_test.mbt) against the [standalone tests](tests/trait-views.test.dx) and editor queries.
+Check that importing a generic pack function keeps distinct item specializations separate and leaves the original trait method generic.
+Cover missing behavior in dX before retiring the corresponding reference checks.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1936,6 +1937,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Projection tests](tests/standalone/projection.test.dx) check fresh literals, callback results and evaluation order when another callback supplies the receiver.
+[Editor checks](tests/editor.mjs) change the imported item type and compare diagnostics with a fresh check.
 
 [Implementation checks](compiler/program.test.dx) reject private types nested inside public associated definitions.
 [Editor checks](tests/editor.mjs) change an imported record from public to private to opaque and recheck the same projection.

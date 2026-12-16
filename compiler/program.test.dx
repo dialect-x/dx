@@ -77,6 +77,48 @@
     (item-error "(d/same (array/literal _ (lambda [(n i32/T)] bool/T true)))"
       "4: expected 'Item' of 'd/Source' to be (-> E E), got (-> i32/T bool/T)")))
 
+(fn/private projected-error [(kind text/T) (args text/T) (expected text/T)] bool/T
+  (let code (text/format
+    "(struct Box [(n i32/T)])\n"
+    "(trait Read (type Item))\n"
+    "(impl Read i32/T (type Item structref))\n"
+    "(fn (take (T Read)) [(x (" kind " (type/of Read Item T))) (r T)] unit/T ())\n"
+    "(fn f [(xs (array/T Box))] unit/T\n"
+    "  (take " args "))")
+    (match (check code "")
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:6:" expected)))
+      (_ false))))
+
+(test "projected elements and callback results blame the conflicting expression in either order"
+  (and
+    (projected-error "array/T" "(array/literal _ true) 0"
+      "26: in array element 1, expected structref, got bool/T")
+    (projected-error "array/T" ":r 0 :x (array/literal _ true)"
+      "34: in array element 1, expected structref, got bool/T")
+    (projected-error "->" "(lambda [] true) 0"
+      "20: lambda result expects structref, got bool/T")
+    (projected-error "->" ":r 0 :x (lambda [] true)"
+      "28: lambda result expects structref, got bool/T")
+    (projected-error "->" "(lambda [] Box (new Box 42)) 0"
+      "20: lambda result expects structref, got Box")))
+
+(test "a projected element cannot widen a stored array or override an explicit element type"
+  (array/all (array/literal _ "xs" "(array/literal Box (new Box 42))") (lambda [value]
+    (and
+      (projected-error "array/T" (text/format value " 0")
+        "9: argument 1 of 'take' expects (array/T structref), got (array/T Box)")
+      (projected-error "array/T" (text/format ":r 0 :x " value)
+        "17: argument :x of 'take' expects (array/T structref), got (array/T Box)")))))
+
+(test "two callbacks returning the same item cannot identify a missing receiver"
+  (match (check (text/format
+    "(trait Read (type Item))\n"
+    "(impl Read i32/T (type Item bool/T))\n"
+    "(fn (take (T Read)) [(x (-> (type/of Read Item T))) (y (-> (type/of Read Item T)))] unit/T ())\n"
+    "(fn f [] unit/T (take (lambda [] true) (lambda [] true)))") "")
+    ((Err {message "cannot infer type argument 'T' for 'take'"}) true)
+    (_ false)))
+
 (test "projected equalities need evidence for each receiver in declaration order"
   (let reject (lambda [(decl text/T) (expected text/T)]
     (match (check (text/format

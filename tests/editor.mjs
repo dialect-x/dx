@@ -213,6 +213,31 @@ async function checkItemVisibility() {
   }
 }
 
+// An imported item changes the expected type inside an unchanged earlier argument.
+async function checkProjectedOperands() {
+  for (const [kind, operand, error] of [
+    ['array/T', '(array/literal _ value)', '26: in array element 1, expected bool/T, got Box'],
+    ['->', '(lambda [] value)', '20: lambda result expects bool/T, got Box'],
+  ]) {
+    writeFileSync(file, `(import dep :as d)
+(struct Box [(n i32/T)])
+(fn (take (T d/Read)) [(x (${kind} (type/of d/Read Item T))) (r T)] unit/T ())
+(fn run [(value Box)] unit/T
+  (take ${operand} 0))`)
+    for (const item of ['structref', 'bool/T', 'structref']) {
+      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
+      if (item === 'bool/T') {
+        const diagnostic = 'app.dx:5:' + error
+        for (const query of ['check', 'type 5 4']) assert.deepEqual(await request(query), {ok: false, diagnostic})
+      } else {
+        await compare(true)
+        assert.deepEqual(await request('type 5 4'), {ok: true, type: `(-> (${kind} structref) i32/T unit/T)`})
+        if (kind === 'array/T') assert.deepEqual(await request('type 5 24'), {ok: true, type: 'structref'})
+      }
+    }
+  }
+}
+
 // A result hint guides the callback while a generic wrapper keeps its projection.
 async function checkItemHints() {
   writeFileSync(dep, `(trait Source (type Item) (read [Self] Item))
@@ -508,6 +533,7 @@ ${use}
   await checkArrayCopies()
   await checkMethodNames()
   await checkItemHints()
+  await checkProjectedOperands()
   await checkItemVisibility()
   await checkConstructorHoles()
   await checkDelayedFields()

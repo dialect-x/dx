@@ -1648,6 +1648,14 @@
       (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern)
         :recipient (if named (variant _ Some pattern) (variant _ None)))))))
 
+; A projected type cannot identify its receiver, even when the operand has a type of its own.
+(fn/private pending-projection [(state inference/T) (pattern signature/Type)] bool/T
+  (let type (signature/underlying pattern)
+    (match (get type head)
+      ((Projection _ _ _) (match (inference/hint state type) ((None) true) (_ false)))
+      (_ :when (= (array/length (get type args)) 0) false)
+      (_ (array/any (get type args) (lambda [arg] (pending-projection state arg)))))))
+
 ; A later sibling can determine a callback input or an empty array element.
 ; Defer only its checking and keep the resulting expressions in written order.
 (fn/private needs-input [(scope Scope) (state inference/T) (form reader/Form) (pattern signature/Type)] bool/T
@@ -1672,7 +1680,7 @@
       (match (inference/hint state (array/get types i)) ((None) true) (_ false)))
       (missing-input state params types (+ i 1)))))
 
-(enum/private Operand (Checked Expr) (Deferred) (Waiting i32/T signature/Error))
+(enum/private Operand (Checked Expr) (Deferred) (Projected signature/Type) (Waiting i32/T signature/Error))
 
 (fn/private attempt [(state inference/T) (before i32/T) (result (result/T Expr signature/Error))]
   (result/T Operand signature/Error)
@@ -1681,11 +1689,23 @@
     ((Err (:as {demand (Invalid)} problem)) (raise problem))
     ((Err problem) (variant _ Ok (variant Operand Waiting (+ before (inference/guide-revision state)) problem)))))
 
-(fn/private ready [(item Operand) (progress i32/T)] bool/T
+(fn/private ready [(state inference/T) (item Operand) (progress i32/T)] bool/T
   (match item
     ((Deferred) true)
+    ((Projected pattern) (! (pending-projection state pattern)))
     ((Waiting n _) (< n progress))
     ((Checked _) false)))
+
+; A receiver may itself come from a deferred callback.
+; If every remaining projection is blocked, try one in source order to break the cycle.
+(fn/private advance-inputs [(state inference/T) (operands (array/T Operand)) (progress i32/T)
+  (i i32/T) (first i32/T)] bool/T
+  (if (= i (array/length operands))
+    (if (< first 0) false (do (array/set operands first (variant _ Deferred)) true))
+    (let item (array/get operands i)
+      (or (ready state item progress)
+        (advance-inputs state operands progress (+ i 1)
+          (match item ((Projected _) :when (< first 0) i) (_ first)))))))
 
 ; Count bindings before each attempt because an unfinished operand can itself supply evidence.
 ; Record partial shapes after checking so a call cannot retry just because it described its own result.
@@ -1693,17 +1713,17 @@
 (fn/private finish-inputs [(state inference/T) (operands (array/T Operand))
   (check (-> i32/T (result/T Expr signature/Error)))] (result/T (array/T Expr) signature/Error)
   (let progress (inference/progress state)
-    (if (array/any operands (lambda [item] (ready item progress)))
+    (if (advance-inputs state operands progress 0 -1)
       (do
         (try/result (array/try-fold operands 0 (lambda [(i i32/T) (item Operand)] (result/T i32/T signature/Error)
-          (do (if (ready item (inference/progress state))
+          (do (if (ready state item (inference/progress state))
             (array/set operands i (try/result (attempt state (inference/bound-count state) (check i)))) ())
             (variant _ Ok (+ i 1))))))
         (finish-inputs state operands check))
       (array/try-map operands (lambda [(item Operand)] (result/T Expr signature/Error)
         (match item
           ((Checked value) (variant _ Ok value))
-          ((Deferred) (trap))
+          ((:or (Deferred) (Projected _)) (trap))
           ; A delayed callback can precede the first argument in the source.
           ; Compare pending sites only after retries fail.
           ((Waiting _ problem)
@@ -1776,9 +1796,12 @@
         (site (form-at i))]
         (collect-input state pattern site (generic-argument scope site context pattern receiver named)))))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
-      (if (needs-input scope state (form-at i) (type-at i))
-        (variant _ Ok (variant Operand Deferred))
-        (attempt state (inference/bound-count state) (check-one i)))))))
+      (let pattern (type-at i)
+        (if (pending-projection state pattern)
+          (variant _ Ok (variant Operand Projected pattern))
+          (if (needs-input scope state (form-at i) pattern)
+            (variant _ Ok (variant Operand Deferred))
+            (attempt state (inference/bound-count state) (check-one i)))))))))
     ; A receiver can explain why an earlier callback still lacks an input.
     ; Check actual arguments without borrowing the expected result before retrying.
     (_ (match learn

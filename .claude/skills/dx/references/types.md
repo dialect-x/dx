@@ -3081,6 +3081,9 @@ The result inferred for `defer` is `(-> (type/of First Item T))`.
 The receiver determines the item type.
 An item alone cannot identify the receiver, since several types may have the same item.
 A later argument can supply the receiver type for an earlier callback or value.
+For example, when the receiver fixes the item to `structref`, a fresh `(array/literal _ (new Box 42))` can take the expected element type and an inline callback can return a `Box` as `structref`.
+An explicit `Box` element annotation or a stored mutable `(array/T Box)` keeps its narrower type.
+Allowing a caller to write any `structref` into that array would break its element guarantee.
 Arguments still run in source order.
 
 An inherited member refers to its declaring trait.

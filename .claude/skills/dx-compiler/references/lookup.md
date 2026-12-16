@@ -701,6 +701,9 @@ A cycle back to the entry file can give a nominal type two identities in the boo
 For `type/of` follow `signature/project`, `inference/substitute` and `trait/concrete-item`.
 When forwarding a projection, look up equalities on the replacement binder before retaining a symbolic projection.
 Use `tests/projections.test.dx` for delayed callbacks and source order and `tests/transfer.test.dx` for constraints across receivers.
+Check the expected type in `pending-projection` before inspecting operand syntax.
+Exercise the same expression directly and inside `if`, `let` and `do` in `tests/standalone/projection.test.dx`.
+Include a receiver supplied by another deferred callback and check that a call without receiver evidence terminates with a diagnostic in `compiler/program.test.dx`.
 When an item determines another bounded parameter, inspect `trait/learn-bounds` in reverse parameter order.
 The `deep` call in `tests/item-inference.test.dx` needs two steps from one operand.
 Check both positive and negative emission cases in `checkProjections` in `tests/signatures.mjs`.

@@ -1,0 +1,78 @@
+(import std/array :as mutable)
+(import std/immutable-array :as fixed)
+
+(trait/private View (type Item))
+(impl View i32/T (type Item structref))
+(struct/private Box [(n i32/T)])
+
+(fn/private (from-array (T View)) [(x (array/T (type/of View Item T))) (r T)] (type/of View Item T)
+  (array/get x 0))
+
+(fn/private (from-fixed (T View)) [(x (fixed/T (type/of View Item T))) (r T)] (type/of View Item T)
+  (fixed/get x 0))
+
+(fn/private (from-call (T View)) [(x (-> (type/of View Item T))) (r T)] (type/of View Item T)
+  (x))
+
+(fn/private (from-later (T View) A) [(x (array/T (type/of View Item T))) (get (-> A T)) (v A)] (type/of View Item T)
+  (do (get v) (array/get x 0)))
+
+(test "a projected element widens fresh literals in either argument order"
+  (let/* [
+    (box (new Box 42))
+    (expected (as structref box))]
+    (and
+      (ref/same expected (from-array (array/literal _ box) 0))
+      (ref/same expected (from-array :r 0 :x (array/literal _ box)))
+      (ref/same expected (from-array (mutable/literal _ box) 0))
+      (ref/same expected (from-fixed (fixed/literal _ box) 0))
+      (ref/same expected (from-fixed :r 0 :x (fixed/literal _ box))))))
+
+(test "a projected callback result guides both normal and early returns"
+  (let/* [
+    (box (new Box 42))
+    (expected (as structref box))]
+    (and
+      (ref/same expected (from-call (lambda [] box) 0))
+      (ref/same expected (from-call :r 0 :x (lambda [] box)))
+      (ref/same expected (from-call (lambda [] _ (return box)) 0)))))
+
+(test "a projected literal waits for a receiver supplied by a second deferred callback"
+  (let box (new Box 42)
+    (ref/same (as structref box) (from-later (array/literal _ box) (lambda [v] v) 0))))
+
+(test "projected types reach literals and callbacks inside branches and sequences"
+  (let/* [
+    (box (new Box 42))
+    (expected (as structref box))]
+    (and
+      (ref/same expected (from-array (if true (array/literal _ box) (array/literal _)) 0))
+      (ref/same expected (from-call (let saved box (lambda [] saved)) 0))
+      (ref/same expected (from-call (do () (lambda [] box)) 0)))))
+
+(trait/private Inspect
+  ((run (T View)) [Self (-> (type/of View Item T)) T] (type/of View Item T)))
+
+(fn/private (invoke (U View)) [(flag bool/T) (make (-> (type/of View Item U))) (r U)] (type/of View Item U)
+  (make))
+
+(impl Inspect bool/T (run invoke))
+
+(test "a generic method can learn a callback result from a later receiver"
+  (let box (new Box 42)
+    (ref/same (as structref box) (method Inspect run true (lambda [] box) 0))))
+
+(test "checking the receiver first preserves written evaluation order and object identity"
+  (let/* [
+    (log (array/literal _ 0))
+    (mark (lambda [(digit i32/T)]
+      (do
+        (array/set log 0 (+ (* (array/get log 0) 10) digit))
+        digit)))
+    (box (new Box 42))
+    (first (from-array (array/literal _ (do (mark 1) box)) (mark 2)))
+    (second (from-array :r (mark 3) :x (array/literal _ (do (mark 4) box))))
+    (last (from-call (lambda [] (do (mark 6) box)) (mark 5)))]
+    (and (= (array/get log 0) 123456)
+      (ref/same first second)
+      (ref/same second last))))
