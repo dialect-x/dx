@@ -15,7 +15,9 @@ export PATH="$HOME/.local/bin:$PATH"
 dx help
 ```
 
-Browse the standard library offline with `dx help std` or try `dx help std/array/map`.
+Browse the standard library offline with `dx help std`.
+Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
+Use `dx help run` for command options.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 [Review the installer](install.sh) or [install manually](#use-dx-outside-the-checkout).
 
