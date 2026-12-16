@@ -38,7 +38,7 @@
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values specialization/T signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 (struct/private Plan [(command bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T body/Function)) (outgoing (vector/T signature/Type))
@@ -257,8 +257,8 @@
         (_ false)))
     ((DefaultRecord _ _ type)
       (match right ((DefaultRecord _ _ known) (signature/same type known)) (_ false)))
-    ((Values _ type _)
-      (match right ((Values _ known _) (signature/same type known)) (_ false)))
+    ((Values type _)
+      (match right ((Values known _) (signature/same type known)) (_ false)))
     ((Generate _ type _ _ kind)
       (match right ((Generate _ known _ _ mode) (and (equal/same kind mode) (signature/same type known))) (_ false)))
     ((Callback _ _) false)
@@ -2707,7 +2707,7 @@
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
         (variant _ Ok (variant _ User (new specialization/T target args (variant _ Some origin))))))
     ((DefaultRecord) (variant _ Ok (variant _ DefaultRecord origin decl receiver)))
-    ((Values) (variant _ Ok (variant _ Values origin receiver output)))
+    ((Values) (variant _ Ok (variant _ Values receiver output)))
     ((Generate kind) (variant _ Ok (variant _ Generate origin receiver (array/get inputs 0) output kind)))
     ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Equality)))))
     ((Hash) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Hash)))))
@@ -2846,15 +2846,47 @@
       (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
 
-; Use ordinary array lowering so each call allocates fresh storage even for large enums.
-(fn/private enum-values [(plan Plan) (origin specialization/T) (receiver signature/Type) (output signature/Type)]
+; Payload-free cases share one struct type, so the loop index is also the constructor tag.
+; Seed every slot with case zero and replace the other slots with distinct objects.
+(fn/private enum-values [(plan Plan) (receiver signature/Type) (output signature/Type)]
   (result/T binary/Function signature/Error)
   (let/* [
-    (cases (try/result (storage/enum-cases (get plan types) receiver)))
-    (values (array/map cases (lambda [item]
-      (new body/Expr (get item token) receiver (variant _ Variant (get item token) item (array/literal body/Expr))))))
-    (expr (new body/Expr (get receiver token) output (variant _ Primitive "array/literal" values)))]
-    (lower-generated plan origin receiver (variant _ None) expr)))
+    (types (get plan types))
+    (count (array/length (try/result (storage/enum-cases types receiver))))
+    (result (try/result (storage/value types output)))
+    (index (match result ((Ref i) i) (_ (trap))))
+    (base (get (try/result (storage/enum-layout types receiver)) base))
+    (out ((vector/create i32/T)))
+    (locals (if (<= count 8)
+      (do
+        (iter/for-each (iter/range 0 count) (lambda [tag]
+          (do (constant out tag) (gc out 0 base))))
+        (gc out 8 index)
+        (binary/unsigned out count)
+        (array/literal binary/Value))
+      (do
+        (constant out 0)
+        (gc out 0 base)
+        (constant out count)
+        (gc out 6 index)
+        (vector/push out 33) (vector/push out 0)
+        (constant out (- count 1))
+        (vector/push out 33) (vector/push out 1)
+        (vector/push out 3) (vector/push out 64)
+        (load out 0)
+        (load out 1)
+        (load out 1)
+        (gc out 0 base)
+        (gc out 14 index)
+        (load out 1)
+        (constant out 1)
+        (vector/push out 107)
+        (vector/push out 34) (vector/push out 1)
+        (vector/push out 13) (vector/push out 0)
+        (vector/push out 11)
+        (load out 0)
+        (array/literal binary/Value result (variant _ I32)))))]
+    (variant _ Ok (new binary/Function (array/literal binary/Value) result locals (array/of-vector out)))))
 
 (fn/private derive-method [(plan Plan) (origin specialization/T) (receiver signature/Type) (input signature/Type)
   (output signature/Type) (kind trait/Generated)] (result/T binary/Function signature/Error)
@@ -2886,7 +2918,7 @@
     ((Derived item) (text/format (signature/render-type (get item receiver)) "/"
       (match (get item operation) ((Hash) "hash") ((Equality) "same") ((Ordering _) "compare"))))
     ((DefaultRecord _ _ receiver) (text/format (signature/render-type receiver) "/value"))
-    ((Values _ receiver _) (text/format (signature/render-type receiver) "/values"))
+    ((Values receiver _) (text/format (signature/render-type receiver) "/values"))
     ((Generate _ receiver _ _ kind) (text/format (signature/render-type receiver) "/"
       (match kind ((Display) "display") ((Encode) "encode") ((Decode) "decode"))))
     ((Equal) "text/equal")
@@ -2907,7 +2939,7 @@
           (let fields (get (try/result (storage/record-layout (get plan types) receiver)) fields)
             (try/result (lower-generated plan origin receiver (variant _ None)
               (body/default-record trait receiver fields)))))
-        ((Values origin receiver output) (try/result (enum-values plan origin receiver output)))
+        ((Values receiver output) (try/result (enum-values plan receiver output)))
         ((Generate origin receiver input output kind) (try/result (derive-method plan origin receiver input output kind)))
         ((Callback code _) code)
         ((Unpack target result) (try/result (lower plan (vector/length out) target true (variant _ Some result))))

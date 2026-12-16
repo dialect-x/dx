@@ -5,7 +5,8 @@
 After changing generated function bodies, run `bash tools/build-session.sh` or a command test using the resident compiler.
 A debug CLI build can pass while the release WasmGC link fails.
 For enum comparisons, use separate allocations for equal cases and include a handwritten implementation that equates distinct cases.
-Run `node bench/enum-size.mjs` to separate code size from total size.
+Run [the enum benchmark](../../../../bench/README.md#derived-enum-operations) with an adapter built from the edited compiler to separate code size from total size.
+For a fixture compiled as both a command and a module, use a distinct export label or explicit module exports to avoid duplicating a public function name.
 Check the single-case result separately because it can avoid comparison entirely.
 
 For direct binary emission, run `tests/run-wasm.sh wasm-sections` and [measure warm fixtures](../../../../bench/README.md#direct-binary-emission-for-fixtures).

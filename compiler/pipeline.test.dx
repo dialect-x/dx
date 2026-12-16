@@ -137,6 +137,43 @@
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
 
+(fn/private enumeration [(cases text/T)] pipeline/Prepared
+  (let/* [
+    (code (text/format
+      "(import std/enum)\n"
+      "(enum (Flag A) " cases " :derive [enum/Values])\n"
+      "(fn flags [] (array/T (Flag i32/T)) (enum/values))\n"
+      "(export \"choices\" flags)\n(fn main [] unit/T ())"))
+    (graph (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok code))
+        ("std/enum.dx" (variant _ Ok (text/format
+          "(trait Values (values [] (array/T Self) :static))\n"
+          "(fn (values (Item Values)) [] (array/T Item) (method/static Values values Item))")))
+        (_ (variant _ Err path)))) :standard true))
+    (input (match graph ((Ok value) value) (_ (trap))))]
+    (match (pipeline/prepare input "function" "" :editor true)
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(test "derived values keep constructor queries generic and specialize the requested array"
+  (let/* [
+    (cases "(Off) (On)")
+    (prepared (enumeration cases))]
+    (and
+      (match (pipeline/query prepared 2 17 false) ((Ok "(-> (Flag A))") true) (_ false))
+      (match (pipeline/query prepared 3 39 false) ((Ok "(-> (array/T (Flag i32/T)))") true) (_ false))
+      (same-output (enumeration cases) prepared))))
+
+(test "more tag-only cases reuse the same enumeration loop in modules and commands"
+  (let/* [
+    (cases "(A0) (A1) (A2) (A3) (A4) (A5) (A6) (A7) (A8)")
+    (nine (enumeration cases))
+    (more (enumeration (text/format cases " (B0) (B1) (B2) (B3) (B4) (B5) (B6) (B7)")))
+    (same-size (lambda [(command bool/T)]
+      (= (byte-array/length (output nine command)) (byte-array/length (output more command)))))]
+    (and (same-size false) (same-size true))))
+
 (test "unused callable implementations and inherited bounds add no module or command layouts"
   (let/* [
     (main "(fn main [] unit/T ())")

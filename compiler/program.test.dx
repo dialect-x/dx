@@ -1964,6 +1964,38 @@
       ((Ok _) true)
       (_ false))))
 
+(test "closure casts require runtime identity throughout the signature"
+  (let/* [
+    (prefix "(struct Local [(n i32/T)])\n(type/alias Step (-> i32/T i32/T))\n")
+    (reject (lambda [(code text/T) (error text/T)]
+      (program-error (text/format prefix code) error)))]
+    (and
+      (reject "(fn bad [(v eq/T)] bool/T (ref/test (-> Local i32/T) v))"
+        "3:37: invalid cast target (-> Local i32/T)")
+      (reject "(fn bad [(v eq/T)] bool/T (ref/test (Nullable (-> i32/T Local)) v))"
+        "3:37: invalid cast target (Nullable (-> i32/T Local))")
+      (reject "(fn bad [(v eq/T)] bool/T (match v ((:is (-> (array/T Local) Step) _) true) (_ false)))"
+        "3:42: expected a non-null type with runtime identity")
+      (result/is-ok (check (text/format "(import dep)\n" prefix
+        "(fn ok [(v eq/T)] bool/T (match v ((:is (-> (array/T dep/Row) Step) _) true) (_ false)))")
+        "(struct Row [(n i32/T)])")))))
+
+(test "struct and equivalent closure patterns cover later closure cases"
+  (let covered (lambda [(arms text/T) (error text/T)]
+    (program-error (text/format "(type/alias Step (-> i32/T i32/T))\n"
+      "(fn read [(x eq/T)] i32/T (match x " arms " (_ 0)))") error))
+    (and
+      (covered "((struct _) 1) ((:is Step _) 2)" "2:52: unreachable match pattern")
+      (covered "((:is Step _) 1) ((:is (-> i32/T i32/T) _) 2)" "2:54: unreachable match pattern"))))
+
+(test "direct imports reject closure parameters and closure result slots"
+  (let reject (lambda [(code text/T) (error text/T)]
+    (program-error (text/format "(type/alias Step (-> i32/T i32/T))\n" code) error))
+    (and
+      (reject "(import/fn step \"host\" \"step\" [Step] i32/T)" "2:32: invalid host function type")
+      (reject "(import std/pair) (import/values pair \"host\" \"pair\" [] (pair/T i32/T Step))"
+        "2:70: invalid native result slot"))))
+
 (test "host imports reject nullable closures even in a single result slot of a pair"
   (and
     (match (check "(type/alias Step (-> i32/T i32/T)) (import/fn step \"host\" \"step\" [] (Nullable Step))" "")

@@ -1032,90 +1032,60 @@ Timing varies with host load.
 An independent nine-sample run measured 357.51 to 14.18 ms for 128 inferred callbacks.
 Use paired comparisons within the same run.
 
-## Derived enum equality
+## Derived enum operations
 
-The [compiler fixture](../src/derive-equality_test.mbt) exports a comparison of two enum parameters and includes an empty command entry.
-The table shows complete command sizes in bytes with wasm-tools 1.264.0, stripping the name section.
-The previous build was `bb0ac89`.
+Build the in-memory compiler from the checkout with a trusted Wasm seed and run the benchmark with wasm-tools 1.264.0 on the search path.
 
-| Cases | Generated matches | Direct tag comparison |
-| ---: | ---: | ---: |
-| 1 | 166 | 138 |
-| 2 | 208 | 145 |
-| 8 | 415 | 187 |
-| 32 | 1,232 | 356 |
-| 128 | 4,576 | 1,034 |
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  node tools/bootstrap.mjs --module "$work/adapter.wasm" lib/dx.wasm
+  node bench/enum-size.mjs "$work/adapter.wasm"
+)
+```
 
-At this stage each case contributed a WasmGC subtype.
-The comparison itself uses two field reads and one integer equality at every size.
-The [greeting command](../app/greet.dx) shrank from 41,926 to 41,860 bytes.
-Run `tests/commands.sh command-reachability` to exercise all pairs of 128 cases and verify that adding unused equality to a live enum leaves the binary unchanged.
+Each command exports one operation on dynamic enum inputs and an empty command entry.
+The benchmark validates the generated WasmGC and measures bytes after stripping the name section.
+The following sizes were identical for 1, 2, 8, 32 and 128 cases declared in the entry file.
 
-## Derived enum hashing and ordering
+| Operation | Type section | Code section | Command |
+| --- | ---: | ---: | ---: |
+| Equality | 40 | 46 | 132 |
+| Hashing | 22 | 35 | 96 |
+| Ordering | 84 | 85 | 211 |
 
-Run `node bench/enum-size.mjs` to measure equality, hashing and ordering separately.
-Each command exports one operation on dynamic enum inputs plus an empty command entry.
-The script validates the assembled WasmGC module and reports total bytes and the sizes of the type and code sections.
-These complete command sizes compare `3efd944` with direct tag reads using wasm-tools 1.264.0.
-
-| Cases | Hash before | Hash after | Order before | Order after |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 126 | 109 | 235 | 194 |
-| 2 | 148 | 116 | 288 | 257 |
-| 8 | 239 | 158 | 718 | 299 |
-| 32 | 602 | 327 | 2,254 | 467 |
-| 128 | 2,115 | 1,005 | 8,612 | 1,146 |
-
-Hashing uses the zero-based case tag.
-Its code section stayed at 35 bytes.
-Ordering delegates to integer comparison on the tags, taking 85 bytes of code for two or more cases.
-A single case always compares equal and needs only 38 bytes of code.
-Before the layout change below, the type section grew with the number of cases.
-It accounted for 925 of the 1,005 bytes in the 128-case hash command.
-
-## Payload-free enum layout
-
-Run `node bench/enum-size.mjs` with wasm-tools 1.264.0.
-For a 128-case enum declared in the entry file, the following sizes are in bytes.
-The baseline is `33b3ac9`.
-
-| Operation | Type section before | Type section after | Command before | Command after |
-| --- | ---: | ---: | ---: | ---: |
-| Equality | 943 | 46 | 1,034 | 131 |
-| Hashing | 925 | 28 | 1,005 | 102 |
-| Ordering | 1,011 | 97 | 1,146 | 225 |
-
-The new commands have the same sizes at 2, 8, 32 and 128 cases.
-At one case, ordering takes 170 bytes because it always returns `Equal`.
-These fixtures take dynamic inputs and exclude the cost of constructing an array of every case.
+Payload-free cases share a single struct type with an integer tag.
+Equality compares the tags, hashing returns the tag and ordering compares the tags as integers.
+These fixtures exclude the cost of constructing an array of every case.
 
 Imported payload-free enums use a sibling function type in their recursion group.
 Its result types encode the case count in base four, least significant digit first.
 This preserves the distinction between different case counts without adding fields to instances.
-As before, changing the order of cases can change the meaning of a tag even when the count matches.
+Changing the order of cases can change the meaning of a tag even when the count matches.
 Run `node verify/nominal-enums.mjs` to exercise independent producers and consumers.
 
 ## Derived enumeration
 
-Run `node bench/enum-size.mjs`.
-The `values` command exports a function that returns the array of all cases.
-Sizes include the empty command entry and exclude the name section.
-The baseline is `7f12628` with wasm-tools 1.264.0.
+The [enum benchmark](#derived-enum-operations) also measures a command that exports a function returning every case in declaration order.
+The baseline is the self-hosted compiler at `6b7bcbc`.
+The table shows complete command sizes in bytes.
 
-| Cases | Literal bytes | Loop bytes |
+| Cases | Before | After |
 | ---: | ---: | ---: |
-| 8 | 141 | 144 |
-| 9 | 146 | 144 |
-| 32 | 263 | 144 |
-| 128 | 808 | 146 |
-| 10,001 | 61,857 (rejected by V8) | 148 |
+| 8 | 135 | 135 |
+| 9 | 140 | 138 |
+| 32 | 257 | 138 |
+| 128 | 802 | 140 |
+| 10,001 | 143,606 | 142 |
 
-The compiler switches to the loop at nine cases.
-The loop seeds every slot with case zero, then fills the remaining slots with fresh values in reverse index order.
+The compiler uses a fixed array literal for up to eight cases.
+At nine cases a loop becomes smaller.
+It seeds every slot with case zero and replaces the remaining slots with fresh values in reverse index order.
 Only the array length and starting index constants grow with the case count.
-The literal exceeded the 10,000-element limit V8 enforces for `array.new_fixed`.
-Wasmtime 48.0.11 and wasm-tools 1.264.0 accepted a separate 10,001-element i32 fixture.
-Run `tests/commands.sh command-reachability` to inspect every tag and compare identities across two calls at 10,001 cases.
+The old emitter expanded large literals into individual stores above the 10,000-element limit for `array.new_fixed`.
+Run `node tests/command-exports.mjs --compiler FILE.wasm derivations` to inspect every tag and compare identities across two calls at 10,001 cases.
 
 ## Constant byte literals
 

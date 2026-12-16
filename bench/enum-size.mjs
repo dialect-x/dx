@@ -1,11 +1,14 @@
 // Keep the enum parameters dynamic and vary only the number of cases.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {resolve} from 'node:path'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {readFileSync} from 'node:fs'
+import {moduleSnapshot} from '../tools/check-source.mjs'
+import {createCompiler} from '../tools/in-memory.mjs'
 
-const entry = resolve('_build/enum-size.dx')
-const compiler = createCompilerSession(() => { throw new Error('Unexpected external import') })
+const [adapter] = process.argv.slice(2)
+if (!adapter) throw new Error('Usage: node bench/enum-size.mjs ADAPTER.wasm')
+const compiler = createCompiler(new WebAssembly.Module(readFileSync(adapter)), moduleSnapshot('std'))
+const entry = 'enum-size.dx'
 const operations = [
   ['values', 'enum/Values', '', '(array/T Mode)', '((enum/values Mode))'],
   ['same', '', '(a Mode) (b Mode)', 'bool/T', '(equal/same a b)'],
@@ -25,7 +28,8 @@ for (const [name, trait, params, result, call] of operations) {
 (fn ${name} [${params}] ${result} ${call})
 (export "${name}" ${name})
 (fn main [] unit/T ())`
-    const input = compiler.compile_command(entry, source)
+    const {bytes: input, error} = compiler.buildCommand({[entry]: source}, entry)
+    assert.ok(input, error)
     const wasm = execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input})
     const module = new WebAssembly.Module(wasm)
     assert.deepEqual(WebAssembly.Module.exports(module).map(e => e.name).sort(), ['_start', name])

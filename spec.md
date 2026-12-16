@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+It emits a counted loop for [derived enumeration](bench/README.md#derived-enumeration) above eight cases.
+The [pipeline tests](compiler/pipeline.test.dx) check code size in modules and commands and verify that a type query leaves both outputs unchanged.
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -929,16 +931,16 @@ The [measure command](app/measure.dx) uses these cases for parsing, help and com
 [Greet](app/greet.dx) supplies its fallback once and keeps the other cases in declaration order.
 [Array filtering](.claude/skills/dx/references/standard-library.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
 
-[Derived equality for payload-free enums](bench/README.md#derived-enum-equality) compares two case tags directly.
+[Derived equality for payload-free enums](bench/README.md#derived-enum-operations) compares two case tags directly.
 The compiler retains the ordinary function call and evaluates both operands even for a single case.
 Enums with payloads still compare the fields of the selected case.
 
-[Derived hashing and ordering](bench/README.md#derived-enum-hashing-and-ordering) also use case tags for payload-free enums.
+[Derived hashing and ordering](bench/README.md#derived-enum-operations) also use case tags for payload-free enums.
 The hash is the declaration index starting at zero.
 Ordering compares those indices, or returns `Equal` for a single case after evaluating both operands.
 Payload mixing, lexicographic comparisons and handwritten implementations keep their existing behavior.
 
-[Payload-free enum layout](bench/README.md#payload-free-enum-layout) uses one WasmGC struct per enum.
+[Payload-free enum layout](bench/README.md#derived-enum-operations) uses one WasmGC struct per enum.
 Each construction still allocates a fresh reference with an immutable tag.
 Imported types retain their owner, name, type arguments and case count in the recursion group.
 Rebuild both sides of a Wasm interface that passes these types when upgrading from the previous layout.
@@ -948,10 +950,10 @@ Enums with payloads retain their separate case subtypes.
 Every call creates a fresh array with one fresh value per case in declaration order.
 The loop avoids the fixed array length limit enforced by V8.
 
-[Large literals](src/arrays.mbt) with dynamic elements use chunks of at most 10,000 elements for `array/literal`, `byte-array/literal` and the temporary array in `text/format`.
+[Array lowering](compiler/emit.dx) uses individual stores for dynamic literals above the 10,000-element limit of `array.new_fixed`.
 The first element initializes the destination, including arrays of non-null references.
 Subsequent elements run once in source order.
-Command optimization can still discard unused arrays and project constant indices before chunking.
+Command optimization can still discard unused arrays and project constant indices before lowering.
 
 [Constant byte literals](bench/README.md#constant-byte-literals) keep only the low eight bits of each integer.
 The compiler selects a fixed array, a repeated byte or a passive data segment.
@@ -1996,10 +1998,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [callback implementations](src/callback-impl_test.mbt) and [closure casts](src/closure-cast_test.mbt) against standalone tests.
-Check overlap in both declaration orders, repeated signature slots and the distinction between direct references and closures.
-Exercise accepted calls and reject incompatible signatures at the written operand.
-Check that marker implementations do not add runtime layouts.
+Audit the [diagnostic fixtures](src/diagnostics_test.mbt) against the standalone checker, starting with aliases and trait objects.
+Check that a cycle names only its members and locates the closing reference.
+Verify that imported signatures report the offending type or bound in the declaring file.
+Then check named record fields, defaults and reordered arguments.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

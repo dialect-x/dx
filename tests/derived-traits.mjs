@@ -175,6 +175,37 @@ ${equality ? '' : '(fn safe [(a Box)] bool/T :effects [] (equal/same a a))'}`
     assert.equal(invoke('check', file, 1).stderr, file + ':' + expected.join('\n') + '\n')
   }
 
+  // The diagnostic belongs to the declaration even when the importing file has no trait aliases.
+  for (const [name, owner, trait, body, column, field] of [
+    ['display', 'text', 'Display', '(enum Row (Add i32/T) (Delete (opt/T Token))', 32, 'Delete[1]'],
+    ['encode', 'json', 'Encode', '(struct Row [(key (opt/T Token))]', 20, 'key'],
+    ['decode', 'json', 'Decode', '(struct Row [(key (opt/T Token))]', 20, 'key'],
+  ]) {
+    const model = join(cwd, name + '-model.dx')
+    const client = join(cwd, name + '-client.dx')
+    writeFileSync(model, [
+      `(import std/${owner} :as wire)`, '(import std/option :as opt)', '(struct Token [])',
+      `${body} :derive [wire/${trait}])`,
+    ].join('\n'), {flag: 'wx'})
+    writeFileSync(client, `(import ${name}-model)`, {flag: 'wx'})
+    assert.equal(invoke('check', client, 1).stderr,
+      `${model}:4:${column}: cannot derive implementation for Row: field ${field} requires Token to implement wire/${trait}\n` +
+      `  required by wire/${trait} for (opt/T Token)\n`)
+  }
+  reject('packed-json', ['(import std/json :as wire)', '(struct Row [(x i32/T :packed 8)] :derive [wire/Decode])'],
+    ["2:17: packed field 'x' requires a custom JSON decoder to check its range"])
+
+  const values = '(import std/enum :as e)'
+  const state = '(enum State (Off) :derive [e/Values])'
+  reject('duplicate-values', [values, '(enum State (Off) :derive [e/Values e/Values])'],
+    ['2:37: duplicate derived trait e/Values'])
+  reject('custom-values', [values, state, '(fn custom [] (array/T State) (array/literal State))',
+    '(impl e/Values State (values custom))'], ['4:16: overlapping implementations of e/Values'])
+  reject('missing-values', [values, '(enum State (Off))', '(fn states [] (array/T State) (e/values))'],
+    ["3:32: 'e/values' requires State to implement e/Values"])
+  reject('payload-values', [values, '(enum Mode (A) (B) (C) (D) (E) (F) (G) (H)', '  (Last i32/T) :derive [e/Values])'],
+    ["3:4: cannot derive 'e/Values' because case 'Last' takes a payload"])
+
   writeFileSync(join(cwd, 'dep.dx'), [
     '(import std/default :as init)',
     '(import std/map :as table)',
