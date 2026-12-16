@@ -6499,6 +6499,27 @@
         ((Err {message message}) (text/contains message "run -> tick -> env.tick"))
         (_ false)))))
 
+(test "split result callbacks charge propagated errors to the caller unless the mapper invokes them"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T)) "
+      "  (do (try/result (do (setup) (if flag (variant _ Err (lambda [] (tick))) "
+      "    (variant (result/T i32/T (-> i32/T)) Ok 1))) :map-error (lambda [f] f)) "
+      "    (variant _ Ok (lambda [] (read))))) "
+      "(fn run [(flag bool/T)] i32/T :effects [setup read] "
+      "  (match (make flag) ((Ok f) (f)) ((Err f) 0)))"))
+    (reject (lambda [(source text/T) (path text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject (text/replace code "[setup read]" "[read]") "run -> make -> setup -> env.setup")
+      (reject (text/replace code "((Err f) 0)" "((Err f) (f))") "run -> tick -> env.tick")
+      (reject (text/replace code "(lambda [f] f)" "(lambda [f] (do (f) f))") "run -> make -> tick -> env.tick"))))
+
 (test "split result callbacks keep a nonforwarding sibling conservative"
   (let code (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

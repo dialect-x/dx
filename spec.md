@@ -1927,6 +1927,9 @@ An absent case adds no invocation effects, while an unknown payload prevents inf
 For `result/T` with two unbounded closure types, infer a row per case when each final path constructs a variant with a named callback or forwarding lambda.
 Include guarded returns in sequences and bindings when the checker can follow both the return and the continuation.
 Keep setup in the call row and charge the caller for each callback it may invoke.
+Include propagated failures and option fallbacks in the error row.
+A forwarding lambda in a propagated error can defer its effects when the operand has a data-only success type and no nested early exits.
+Evaluating the operand and invoking an error mapper still count toward construction.
 
 For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
 Check every type argument, case payload and field in the factory’s namespace, including cases that the factory never constructs.
@@ -2185,11 +2188,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend separate callback rows to factories that use `try/result` to propagate a forwarding lambda through `Err` and return another callback through `Ok`.
-The checker currently charges a propagated lambda’s host call to construction.
-Keep intermediate successes out of the returned rows and preserve effects from evaluating each operand.
+Track a forwarding lambda in `Err` when the `try/result` operand also carries a callback in `Ok`.
+The checker currently charges the error lambda to construction even if the intermediate success is a named callback that the factory discards.
+Keep calls to the intermediate success in the construction row when the factory invokes it.
+Compare discard, immediate invocation and forwarding to the caller before extending this to nested propagation.
 
 ### Recent progress
+
+Factories returning callbacks in both cases can share the same propagation analysis across permission checks and type queries.
+The [propagation checks](verify/README.md) run 192 programs on success and failure with direct propagation, error mapping and option fallbacks.
 
 A factory returning callbacks in both cases of `result/T` can now expose separate construction, success and failure rows across guarded early returns.
 The [effect checks](verify/README.md) compare type queries and host calls for both outcomes of 320 programs.

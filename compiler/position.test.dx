@@ -1095,6 +1095,20 @@
     (expected (text/format "(-> bool/T " slots " (result/T " slots ") :effects [setup])"))]
     (and (text/= (query 3 5) expected) (text/= (query 5 26) expected))))
 
+(test "split result callbacks exclude intermediate successes and merge propagated errors"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result)\n"
+      "(import/fn first \"env\" \"first\" [] i32/T)\n"
+      "(import/fn second \"env\" \"second\" [] i32/T)\n"
+      "(import/fn unused \"env\" \"unused\" [] i32/T)\n"
+      "(fn make [(n i32/T)] (result/T (-> i32/T) (-> i32/T))\n"
+      "  (do (try/result (if (= n 0) (variant _ Err first) (variant (result/T (-> i32/T) (-> i32/T)) Ok unused)))\n"
+      "    (try/result (if (= n 1) (variant _ Err (lambda [] (second))) (variant (result/T i32/T (-> i32/T)) Ok 1)))\n"
+      "    (variant _ Ok (lambda [] (first)))))")))
+    (expected "(-> i32/T (result/T (-> i32/T :effects [first]) (-> i32/T :effects [first second])) :effects [])")]
+    (text/= (query 5 5) expected)))
+
 (test "optional labels show storage while named constructor inputs take the payload"
   (let/* [
     (prefix (text/format

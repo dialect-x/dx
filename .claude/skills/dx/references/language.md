@@ -512,7 +512,13 @@ The payload can name a function or callback parameter directly or wrap it in a f
 A guarded early return can supply one case while the continuation supplies the other.
 For example, `(do (if flag (do (setup) (return (variant _ Err tick))) ()) (variant _ Ok read))` requires permission for `setup` even when the caller discards the result.
 Only the returning branch executes `setup`.
-A propagated failure or an unresolved callback can keep the conservative construction check.
+
+When both cases carry callbacks, a failure from `try/result` or a fallback from `try/option` contributes to the `Err` invocation row.
+An intermediate success contributes to the final `Ok` row only if the factory returns it.
+For example, `(do (try/result (variant (result/T i32/T (-> i32/T)) Err (lambda [] (tick)))) (variant _ Ok read))` passes the call to `tick` to the caller that invokes the error callback.
+If a mapper calls that callback before returning it, the factory itself also needs permission for `tick`.
+The checker can defer a forwarding lambda in a `try/result` error when the operand has a [data-only success type](#values-in-callback-rows) and no nested early exits.
+Other operands can retain a conservative construction check.
 
 For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.

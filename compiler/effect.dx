@@ -2241,11 +2241,15 @@
           (output (output-type sig types))
           (candidate (split-candidate original))
           (normalized (effect-body original output candidate))
-          (split (and candidate (match (get normalized body)
-            ((Some expr) (and (single-exit expr) (direct-result (list/prepend expr (list/empty)))))
-            (_ false))))
-          (checked (if (and candidate (! split)) original normalized))
-          (view (new View types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create)))]
+          (fresh (lambda [(checked body/Function) (split bool/T)] View
+            (new View types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create))))
+          ; Accept the rewritten body only when the factory can account for every exit.
+          (view (if candidate
+            (match (get normalized body)
+              ((Some expr) :when (direct-result (list/prepend expr (list/empty)))
+                (option/value-or-else (factory-body (fresh normalized true)) (lambda [] (fresh original false))))
+              (_ (fresh original false)))
+            (fresh normalized false)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
@@ -2281,6 +2285,9 @@
         (forwarding-result (demand/result-uses operand) operand (list/empty)))
       (_ operand))))
 
+(fn/private deferred-error [(view View)] bool/T
+  (or (get view split) (callable (get view output))))
+
 ; A return in an initializer can bypass the final constructor.
 ; Nested lambdas have their own return destination and are checked separately.
 (fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)
@@ -2295,14 +2302,14 @@
             ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
               (match collect
                 ((Some view)
-                  (let target (if (callable (get view output))
+                  (let target (if (deferred-error view)
                     (forwarding-result (demand/result-uses reason) reason (list/empty)) reason)
                     (set view errors (list/prepend (variant _ Fallback reason target) (get view errors)))))
                 (_ (array/set early 0 true))))
             ((TryResult _ operand mapper)
               (match collect
                 ((Some view)
-                  (let target (if (callable (get view output)) (forwarded-error view operand) operand)
+                  (let target (if (deferred-error view) (forwarded-error view operand) operand)
                     (set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))))
                 (_ (array/set early 0 true))))
             ((:or (Return _) (TryOption _ _ _)) (array/set early 0 true))
@@ -2323,11 +2330,14 @@
         (do (set view eligible (variant _ Some ok)) ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))
 
+(fn/private projects-errors [(view View)] bool/T
+  (and (propagation/error-callback (get (get (get view checked) signature) result))
+    (deferred-error view) (match (factory-body view) ((Some _) true) (_ false))))
+
 ; Only replace operands whose targets the same factory summary can deliver to a caller.
 ; A nested lambda has a different return destination even when its signature matches.
 (fn/private fallback-view [(view View)] (option/T (-> body/Expr body/Expr))
-  (if (and (propagation/error-callback (get (get (get view checked) signature) result))
-    (callable (get view output)) (match (factory-body view) ((Some _) true) (_ false)))
+  (if (projects-errors view)
     (variant _ Some (lambda [reason]
       (match (list/find (get view errors) (lambda [exit]
         (match exit ((:or (Fallback original _) (Propagate original _ _)) (ref/same original reason)))))
@@ -2524,9 +2534,9 @@
     (_ (single (variant _ Unknown)))))
 
 ; Give each possible result the same abstract inputs and accumulate all its reachable imports.
-(fn/private infer-invocation [(index symbol/T) (cache Bodies) (checked body/Function) (resolve Resolver)
+(fn/private infer-invocation [(index symbol/T) (cache Bodies) (view View) (resolve Resolver)
   (out Inference) (calls Callbacks) (types (array/T signature/Type)) (tag text/T)] (result/T unit/T signature/Error)
-  (match checked
+  (match (get view checked)
     ({signature sig body (Some expr)}
       (let/* [
         (root (get sig definition))
@@ -2537,12 +2547,18 @@
           (queue/empty) (map/create) (map/create) (variant _ None) ""))
         (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None)))
         (result (get sig result))
-        (errors (if (propagation/error-callback result) (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
+        (deferred (projects-errors view))
+        (errors (if (and (! deferred) (propagation/error-callback result))
+          (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
         (values (exits bindings scope expr :errors errors))
-        ; Only an error callback can escape through a propagated failure.
-        (parents (match errors
-          ((Some out) (list/prepend (variant Parent Exits (specialize bindings result) (list/of-array (array/of-vector out))) (list/empty)))
-          (_ (list/empty))))]
+        ; Share the normalized error targets used by the construction walk.
+        (failures (match errors
+          ((Some out) (list/of-array (array/of-vector out)))
+          ; The factory prepends exits as it visits them.
+          (_ (if deferred (list/reverse (get view errors)) (list/empty)))))
+        (parents (match failures
+          ((Empty) (list/empty))
+          (_ (list/prepend (variant Parent Exits (specialize bindings result) failures) (list/empty)))))]
         (do
           (array/for-each values (lambda [value]
             (invoke search work (if (propagation/is-result result)
@@ -2568,14 +2584,14 @@
   (compose bool/T) (types (array/T signature/Type)) (invocation (option/T text/T) :optional)]
   (result/T (option/T Row) signature/Error)
   (let/* [
-    (checked (get (try/result (checked-body index cache root resolve types)) checked))
-    (sig (get checked signature))
+    (view (try/result (checked-body index cache root resolve types)))
+    (sig (get (get view checked) signature))
     (params (get sig parameters))
     (bindings (substitutions sig types))
     (out (new Inference params (vector/create) (set/create) compose true))
     (calls (inputs sig owner))
     (_ (try/result (match invocation
-      ((Some tag) (infer-invocation index cache checked resolve out calls types tag))
+      ((Some tag) (infer-invocation index cache view resolve out calls types tag))
       (_ (walk index cache (map/create) root (variant _ Infer out) calls resolve types)))))
     (slots (set/values (get out slots)))]
     (variant _ Ok
