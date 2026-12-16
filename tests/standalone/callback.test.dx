@@ -1,0 +1,16 @@
+(fn/private (through A B) [(action (-> A B)) (value A)] B (action value))
+
+(test "a later value guides an earlier callback alias"
+  (let/* [
+    (choose (lambda [ok] (if ok 42 0)))
+    (answer (through :action (let alias choose alias) :value true))]
+    (= answer 42)))
+
+(test "a generic receiver evaluates reordered operands once before invoking a callback"
+  (let/* [
+    (events (array/literal _ 0))
+    (record (lambda [(digit i32/T)]
+      (array/set events 0 (+ (* 10 (array/get events 0)) digit))))
+    (pick (lambda [ok] (do (record 3) (if ok 42 0))))
+    (answer (through :value (do (record 1) true) :action (do (record 2) pick)))]
+    (and (= answer 42) (= (array/get events 0) 123))))

@@ -937,3 +937,17 @@
       "input.dx:4:16: cannot infer '_' in the type of local 'step'" true)
     (reports "(fn f [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) (trap)))"
       "input.dx:2:18: cannot infer '_' in type ascription" true)))
+
+(test "a labeled call fixes a callback at its first written use through an alias"
+  (let source (lambda [body]
+    (text/format "(fn run [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))\n"
+      "(fn f [] i32/T (let/* [(step (lambda [x] i32/T 42)) (g step)]\n    " body "))"))
+    (and
+      (reports (source "(run :n (g true) :action step)")
+        "input.dx:3:30: argument :action of 'run' expects (-> i32/T i32/T), got (-> bool/T i32/T)" true)
+      (reports (source "(run :action step :n (g true))")
+        "input.dx:3:29: argument 1 of 'g' expects i32/T, got bool/T" true)
+      (reports (source "(run step g)")
+        "input.dx:3:15: argument 2 of 'run' expects i32/T, got (-> i32/T i32/T)" true)
+      (reports (source "(run :n g :action step)")
+        "input.dx:3:13: argument :n of 'run' expects i32/T, got (-> i32/T i32/T)" true))))

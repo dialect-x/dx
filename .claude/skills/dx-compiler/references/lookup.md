@@ -701,7 +701,10 @@ Check both positive and negative emission cases in `checkProjections` in `tests/
 For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
 The printed arrow includes the trailing boolean.
 Direct calls may omit it or name it with `:standard`.
-Use `call/plan` to inspect written values and omitted slots, then `call/order` for the permutation used by type inference.
+Use `call/plan` to inspect written values and omitted slots.
+Keep supplied arguments in written order and look up each parameter by its slot.
+Trace pending references in `fixed-inputs` and generic retries in `infer-inputs`.
+Test a callback inside a sequence with an unconstrained result because an expected result can hide a missing input hint.
 Check `body/Argument` for the final slot and label.
 Only direct calls wrap optional payloads and insert omitted values.
 A stored function and `apply` take the complete arrow.

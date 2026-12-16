@@ -51,8 +51,9 @@ For a new language construct, implement typing, lowering and target validation.
 Test successful lowering and rejected input in the affected compiler stage.
 When a construct exceeds the reference parser, pass the new syntax as source text in a compiler test and exercise the standalone launcher.
 The self-host comparison runs named tests in the README and dX guides with both compilers.
-For standalone-only syntax, show a function in the guide and exercise the example in `tests/standalone/*.test.dx`.
-Check discovery with `DX_MOONBIT=1 ./dx test --list` after unsetting `DX_COMPILER`.
+For standalone-only syntax or inference, show a function in the guide and exercise the example in `tests/standalone/*.test.dx`.
+After unsetting `DX_COMPILER`, run `DX_MOONBIT=1 ./dx test --list FILE` on each changed shared suite before integration.
+Use `./dx test --compiler FILE.wasm --list` for full discovery because the frozen compiler cannot check standalone suites.
 For a port of existing behavior, test the migrated stage against the bootstrap.
 Keep the relevant reference and the milestone in the live spec current.
 

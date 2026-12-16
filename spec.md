@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check inferred local callbacks used as arguments to named and generic functions.
-Exercise captures, reordered labels and callback uses before and after a local alias.
-Keep the receiver’s argument order and error locations independent of the order used to infer the callback.
+Check callbacks passed through local receivers, including aliases that outlive a shadowed receiver.
+Compare direct calls with `apply` and verify that conflicts point to the argument in the written call.
+Exercise different callback signatures before and after rebinding the receiver.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Named calls](tests/lambda-inputs.test.dx) check supplied arguments in written order and keep their destination slots for emission.
+A generic call can infer an input through a [callback expression](.claude/skills/dx/references/types.md#passing-a-local-callback) while the callback body determines the result.
+[Diagnostic tests](compiler/body.test.dx) cover both label orders and the case where the same callback also appears in a scalar slot.
 
 [Partially annotated callback aliases](.claude/skills/dx/references/types.md#partial-local-annotations) can obtain an input type from a later call.
 The original binding and its aliases share the stored closure even when the first call used a direct projection.
@@ -3726,7 +3730,8 @@ A setter takes its value from the other parameter and evaluates arguments in wri
 Each use still checks the concrete field type, visibility and mutability.
 
 The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
-Inference and diagnostics follow parameter order.
+The checker visits supplied arguments in written order and retries operands that need evidence from a sibling.
+A fixed callback signature can clarify an earlier unresolved reference without replaying a completed argument.
 Each typed argument retains its destination slot, label token if present and value in evaluation order.
 [Defaults](compiler/default.dx) share declaration checking with record fields.
 Omitted arguments use literal, empty-array or nullary enum defaults after specialization.

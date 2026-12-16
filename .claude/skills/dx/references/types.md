@@ -1455,6 +1455,22 @@ Named function parameters require complete annotations.
 See [inferred private results](language.md#inferred-private-results) for the result position.
 See the [call tests](../../../../tests/partial-calls.test.dx) and [constructor tests](../../../../tests/partial-constructors.test.dx).
 
+### Passing a local callback
+
+A generic function can infer a callback’s input from a sibling argument and its result from the callback body.
+The callback can be the last expression of a sequence or a local binding.
+Labels choose parameter slots and expressions run once in written order.
+
+```dx
+(fn/private (through A B) [(action (-> A B)) (value A)] B (action value))
+
+(fn answer [] i32/T
+  (let/* [
+    (choose (lambda [ok] (if ok 42 0)))
+    (value (through :action (let alias choose alias) :value true))]
+    value))
+```
+
 ### Partial local annotations
 
 Use `_` in a local type to leave a component to the initializer.

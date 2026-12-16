@@ -1552,15 +1552,12 @@
 ; Only written values participate in inference.
 ; Append omissions after specialization so an empty default never binds a generic parameter.
 (fn/private complete-call [(scope Scope) (form reader/Form) (callee Expr)
-  (params (array/T function/Parameter)) (plan call/Plan) (values (array/T Expr)) (order (array/T i32/T))
+  (params (array/T function/Parameter)) (plan call/Plan) (written (array/T Expr))
   (direct bool/T)] Expr
   (let/* [
     (_ (if (function/helper-candidate (signature/underlying (get callee type))) (set (get scope caller) helpers true) ()))
     (resolved (get (get callee type) args))
     (size (array/length params))
-    (written (array/clone values))
-    (_ (array/fold order 0 (lambda [i position]
-      (do (array/set written position (array/get values i)) (+ i 1)))))
     (args (array/init size (lambda [i]
       (if (< i (array/length written))
         (let/* [
@@ -1581,6 +1578,33 @@
     (match (array/find written (lambda [arg] (signature/exits (get arg type))))
       ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
       (_ (new Expr form (array/get resolved size) (variant Op Call callee args))))))
+
+; A bare callback in a scalar slot can still learn its type from a later argument.
+; Retry only that reference so nested calls contribute evidence once in source order.
+(fn/private fixed-inputs [(scope Scope) (name text/T) (inputs (array/T call/Input))
+  (type-at (-> i32/T signature/Type))] (result/T (array/T Expr) signature/Error)
+  (let/* [
+    (check (lambda [(i i32/T)] (result/T Expr signature/Error)
+      (let/* [
+        (input (array/get inputs i))
+        (type (type-at i))
+        (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true :recipient (variant _ Some type))))]
+        (do (try/result (check-input scope name input type value))
+          (variant _ Ok value)))))
+    (count (array/length inputs))
+    (_ (if (< count 2) (return (array/try-init count check)) ()))
+    (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
+      (match (check i)
+        ((Ok value) (variant _ Ok (variant _ Checked value)))
+        ((Err (:as {demand (Invalid)} problem)) (raise problem))
+        ((Err problem)
+          (match (get (get (array/get inputs i) value) value)
+            ((Symbol _) :when (< (+ i 1) count) (variant _ Ok (variant _ Deferred)))
+            (_ (raise problem)))))))))]
+    (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
+      (match (array/get early i)
+        ((Checked value) (variant _ Ok value))
+        (_ (check i)))))))
 
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
@@ -1611,19 +1635,12 @@
     (state (match application ((Some app) (get app state)) (_ (inference/create signature))))
     (types (match application ((Some app) (get app types)) (_ declared)))
     (result (array/get types count))
-    (order (call/order plan))
-    (supplied (array/map order (lambda [i] (array/get (get plan supplied) i))))
+    (supplied (get plan supplied))
     (type-at (lambda [(i i32/T)] signature/Type
       (let slot (get (array/get supplied i) slot)
         (input-type (array/get types slot) (optional-input params slot direct)))))
     (args (if (= variables 0)
-      (try/result (array/try-init (array/length supplied) (lambda [(i i32/T)] (result/T Expr signature/Error)
-        (let/* [
-          (input (array/get supplied i))
-          (type (type-at i))
-          (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true :recipient (variant _ Some type))))]
-          (do (try/result (check-input scope label input type value))
-            (variant _ Ok value))))))
+      (try/result (fixed-inputs scope label supplied type-at))
       (try/result (infer-inputs scope state result expected (array/length supplied)
         (lambda [i] (get (array/get supplied i) value)) type-at
         (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
@@ -1667,7 +1684,7 @@
             (target (input-type type (optional-input params slot direct)))]
             (do (try/result (check-input scope label input target (array/get args i)))
               (variant _ Ok (+ i 1))))))) ()))
-      (let result (complete-call scope form (if native (try/result (native-reference callee values)) callee) params plan args order direct)
+      (let result (complete-call scope form (if native (try/result (native-reference callee values)) callee) params plan args direct)
         (variant _ Ok (if (and values (! (signature/exits (get result type))))
           (with result {type (array/get (get (get callee type) args) count)}) result))))))
 
@@ -1920,6 +1937,18 @@
         (_ (try/result (check-annotation scope value (get pending annotation))))]
         (let slot (try/result (specialize-local pending token value true (! receiver)))
           (do (note-use pending site) (variant _ Ok (new Expr site (get value type) (variant Op Local slot)))))))
+    ; A result position inside a sequence or binding can carry a partial arrow.
+    ; Keep its unresolved result separate from the known callback parameters.
+    ((None) :when (match guide
+      ((Some ctor) (match (signature/underlying (get ctor type)) ({head (Builtin) name "->"} true) (_ false)))
+      (_ false))
+      (let/* [
+        (ctor (match guide ((Some plan) plan) (_ (trap))))
+        (state (inference/of-binders (get ctor variables)))
+        (args (get (signature/underlying (get ctor type)) args))
+        (output (array/get args (- (array/length args) 1)))]
+        (delayed-reference site token pending receiver (variant _ Some (get ctor type)) (variant _ Some state)
+          (inference/partial state output) recipient)))
     (_ (match (get pending family)
       ((Some group)
         (match (vector/maybe-get (get group instances) 0)

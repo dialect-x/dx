@@ -101,17 +101,3 @@
   (if (array/any items keyword)
     (labeled source token name params items)
     (positional source token name params items)))
-
-; Inference and diagnostics follow parameter order.
-; Each entry is the position of a supplied value in the source, skipping omitted slots.
-
-; Checks arguments in parameter order.
-; @returns source indices for supplied values excluding omitted slots.
-(fn order [(plan Plan)] (array/T i32/T)
-  (let/* [
-    (inputs (get plan supplied))
-    (n (array/length inputs))
-    (slots (array/repeat -1 (+ n (array/length (get plan omitted)))))]
-    (do (array/fold inputs 0 (lambda [i input]
-      (do (array/set slots (get input slot) i) (+ i 1))))
-      (array/filter slots (lambda [i] (>= i 0))))))

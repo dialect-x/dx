@@ -177,6 +177,24 @@ function checkLambdaInputs(compiler) {
     [[2, 8, '(-> i32/T i32/T)'], [2, 21, 'i32/T'], [3, 6, '(-> i32/T i32/T)']])
   assert.equal(add(), 42)
 
+  const captured = `(fn (through A B) [(action (-> A B)) (value A)] B (action value))
+(fn run [(action (-> i32/T i32/T)) (value i32/T :default 41)] i32/T (action value))
+(fn answer [] i32/T
+  (let/* [
+    (offset 1)
+    (step (lambda [x] (+ x offset)))
+    (next step)
+    (pick (lambda [ok] (if ok 40 0)))
+    (first (through :value true :action (do () pick)))]
+    (run :value (through :action next :value first) :action step)))
+(fn main [] unit/T (do (answer) ()))`
+  const number = '(-> i32/T i32/T)'
+  const choose = '(-> bool/T i32/T)'
+  const runCaptured = compare(captured, captured.replace('[x]', '[(x i32/T)]').replace('[ok]', '[(ok bool/T)]'),
+    [[6, 6, number], [7, 6, number], [7, 11, number], [8, 6, choose], [9, 48, choose],
+      [10, 34, number], [10, 61, number]])
+  assert.equal(runCaptured(), 42)
+
   for (const call of ['step', 'apply step']) {
     for (const [input, whenFalse, whenTrue] of [
       ['(if flag 41 0)', 1, 42],

@@ -1268,3 +1268,19 @@
     ((last (-> bool/T _ _)) pick)
     (pick (lambda [a b] a))]
     (and (= (last false 42) 42) (pick true 0))))
+
+(fn/private run-step [(action (-> i32/T i32/T)) (n i32/T :default 41)] i32/T
+  (action n))
+
+(test "a captured callback shares its environment across fixed and generic calls"
+  (let/* [
+    (offset 1)
+    (step (lambda [x] (+ x offset)))
+    (before (run-step step))
+    (next step)
+    (offset 100)
+    (after (invoke :x 40 :f next))]
+    (and (= before 42) (= after 41)
+      (= (run-step :n after :action step) 42)
+      (= (invoke :f next :x 41) 42)
+      (= offset 100))))
