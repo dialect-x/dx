@@ -106,9 +106,11 @@ The map associates a declaration ID with the zero-based parameter slot returned 
 Build it from the same checked snapshot as the calls.
 Use `(call/returned-slot index declaration)` for a helper returning a parameter unchanged, including helpers with a written host effect bound.
 A bare parameter needs no binding rows.
-Immutable aliases and conditionals require entry-file bindings and follow each read back to the exact parameter token.
-Both arms of `if`, `if/likely`, `if/unlikely` or `if/let` must reach the same parameter.
+More complex bodies require entry-file bindings and follow each read back to the exact parameter token.
+The summary follows immutable aliases, local binding bodies and the final expression of `do`.
+Every arm of `match`, `if`, `if/likely`, `if/unlikely` or `if/let` must reach the same parameter.
 Hints and guards never eliminate an arm.
+A pattern variable that shadows the parameter has a different binding and cannot establish this summary.
 The summary visits a shared initializer once even when several branches read it.
 A missing link, a transformation or an explicit `return` keeps the summary unknown.
 The flow rules compute this slot once per declaration and apply a result annotation only to the rule it describes.

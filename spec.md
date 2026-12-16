@@ -1882,12 +1882,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [checked return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) to `match` arms and the last expression of `do`.
-Share the selection of result expressions with argument tracing.
-Require all arms to resolve to the same parameter and reject a shadowing pattern variable even when its spelling matches the parameter.
-Check early exits in guards and discarded expressions.
+Recover a recursive record callback that takes or returns an earlier standalone continuation.
+Start with `(struct Node [(visit (FnRef Node (Nullable (cont/T i32/T i32/T)) (Nullable (cont/T i32/T i32/T))))])`.
+Preserve nullability and the underlying function signature across rebuilds.
+Validate the original and recovered modules with stack switching enabled and exercise a resumed value.
 
 ### Recent progress
+
+[Checked return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) and argument tracing now share the selection of result expressions in local bindings, conditionals, sequences and matches.
+The [summary tests](pkg/analysis/call.test.dx) require every arm to return the same parameter and reject shadowing or early exits in guards and discarded expressions.
 
 [Conditional return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) follow both arms to the same parameter through checked immutable aliases.
 Each shared initializer is expanded once per summary.

@@ -204,3 +204,58 @@
       (apply bad "(counts 1 2 0 1)" "(counts 1 1 0 1)")
       (apply bad "(counts 1 0 0 1)" "(counts 0 0 0 1)")
       (apply bad "(file 1" "(file 0"))))
+
+; Captured with dx calls --bindings on helpers that differ in their exit paths.
+(fn/private summary-facts [] (result/T call/T text/T)
+  (let/* [
+    (source (text/format
+      "(fn same [(x i32/T)] i32/T\n"
+      "  (match x\n"
+      "    (0 :when (= x 0) (do 1 x))\n"
+      "    (_ (let a x a))))\n"
+      "(fn shadow [(x i32/T)] i32/T\n"
+      "  (match 0\n"
+      "    ((:as _ x) :when (= x 0) x)\n"
+      "    (_ x)))\n"
+      "(fn guard [(x i32/T)] i32/T\n"
+      "  (match x\n"
+      "    (0 :when (do (return 1) true) x)\n"
+      "    (_ x)))\n"
+      "(fn early [(x i32/T)] i32/T (do (return 1) x))\n"
+      "(fn demo [] i32/T\n"
+      "  (do (same 1) (shadow 2) (guard 3) (early 4)))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"summary.dx\" \"sha256:2a74b0528cfb29851784b4e987ed41556b227772f0a0836bb80d188ba2a74623\")"
+      " (decl 0 0 263 309 267 272)"
+      " (decl 1 0 175 262 179 184)"
+      " (decl 2 0 91 174 95 101)"
+      " (decl 3 0 0 90 4 8)"
+      " (call 0 364 373 (direct 0) (arg 0 371 372))"
+      " (call 1 354 363 (direct 1) (arg 0 361 362))"
+      " (call 2 343 353 (direct 2) (arg 0 351 352))"
+      " (call 3 334 342 (direct 3) (arg 0 340 341))"
+      " (bindings 1 (file \"summary.dx\" \"sha256:2a74b0528cfb29851784b4e987ed41556b227772f0a0836bb80d188ba2a74623\")"
+      " (bind 0 \"x\" 11 12) (read 0 36 37)"
+      " (bind 1 \"a\" 81 82) (read 1 85 86) (read 0 83 84) (read 0 65 66) (read 0 54 55)"
+      " (bind 2 \"x\" 104 105)"
+      " (bind 3 \"x\" 143 144) (read 2 170 171) (read 3 160 161) (read 3 155 156)"
+      " (bind 4 \"x\" 187 188) (read 4 212 213) (read 4 258 259) (read 4 248 249)"
+      " (bind 5 \"x\" 275 276) (read 5 306 307)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "summary.dx" source))]
+    (call/try-parse sources report)))
+
+(test "all match arms and sequence tails must return the same parameter without early exits"
+  (match (summary-facts)
+    ((Ok facts)
+      (let/* [
+        (index (call/index facts))
+        (slots (array/map (get facts sites) (lambda [site]
+          (match (get site target)
+            ((Direct item) (call/returned-slot index item))
+            (_ (variant _ Some -1))))))]
+        ; The snapshot lists early, guard, shadow and same in that order.
+        (match slots
+          ((:array (None) (None) (None) (Some 0)) true)
+          (_ false))))
+    (_ false)))

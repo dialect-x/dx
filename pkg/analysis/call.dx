@@ -252,41 +252,55 @@
     ((None) (set work unknown (variant _ Some (new Gap
       (new binding/Span (get value start) (get value end)) reason steps))))))
 
-(enum/private Branches (Both reader/Form reader/Form) (Other))
+; Argument tracing and helper summaries follow the same result expressions.
+(enum/private Forwarding
+  (Both reader/Form reader/Form)
+  (Arms (array/T reader/Form))
+  (Last reader/Form)
+  (Body reader/Form)
+  (Other))
 
-(fn/private branches [(value reader/Form)] Branches
+(fn/private forwarding [(value reader/Form)] Forwarding
   (match (get value value)
     ((:or (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} _ yes no))
       (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} _ _ yes no))
       (Group 40 (:array {value (Symbol "if/let")} _ _ yes no))
       (Group 40 (:array {value (Symbol "if/let")} _ _ {value (Keyword "when")} _ yes no)))
       (variant _ Both yes no))
+    ((Group 40 (:as (:array {value (Symbol "match")} _ _ :rest) parts))
+      (variant _ Arms parts))
+    ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
+      (variant _ Last (array/get parts (- (array/length parts) 1))))
+    ((:or (Group 40 (:array {value (Symbol "let")} _ _ body))
+      (Group 40 (:array {value (Symbol "let/*")} _ body)))
+      (variant _ Body body))
     (_ (variant _ Other))))
+
+(fn/private arm-body [(arm reader/Form)] (option/T reader/Form)
+  (match (get arm value)
+    ((:or (Group 40 (:array _ body))
+      (Group 40 (:array _ {value (Keyword "when")} _ body)))
+      (variant _ Some body))
+    (_ (variant _ None))))
 
 (fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
-    (match (branches value)
+    (match (forwarding value)
       ((Both yes no)
         (do
           (enqueue work yes (list/prepend (variant Step Then span) steps))
           (enqueue work no (list/prepend (variant Step Else span) steps))))
-      (_ (match (get value value)
-        ((Group 40 (:as (:array {value (Symbol "match")} _ _ :rest) parts))
-          (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
-            (let arm (array/get parts i)
-              (match (get arm value)
-                ((:or (Group 40 (:array _ body))
-                  (Group 40 (:array _ {value (Keyword "when")} _ body)))
-                  (enqueue work body (list/prepend (variant Step Arm
-                    (new binding/Span (get arm start) (get arm end))) steps)))
-                (_ (record-gap work arm (variant Stop Expression) steps)))))))
-        ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
-          (enqueue work (array/get parts (- (array/length parts) 1)) (list/prepend (variant Step Last span) steps)))
-        ((Group 40 (:array {value (Symbol "let")} _ _ body))
-          (enqueue work body (list/prepend (variant Step Body span) steps)))
-        ((Group 40 (:array {value (Symbol "let/*")} _ body))
-          (enqueue work body (list/prepend (variant Step Body span) steps)))
-        (_ (record-gap work value (variant Stop Expression) steps)))))))
+      ((Arms parts)
+        (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
+          (let arm (array/get parts i)
+            (match (arm-body arm)
+              ((Some body)
+                (enqueue work body (list/prepend (variant Step Arm
+                  (new binding/Span (get arm start) (get arm end))) steps)))
+              (_ (record-gap work arm (variant Stop Expression) steps)))))))
+      ((Last last) (enqueue work last (list/prepend (variant Step Last span) steps)))
+      ((Body body) (enqueue work body (list/prepend (variant Step Body span) steps)))
+      ((Other) (record-gap work value (variant Stop Expression) steps)))))
 
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get search results) (get value start))
@@ -340,6 +354,13 @@
     ((Group _ parts) (array/any parts contains-return))
     (_ false)))
 
+(fn/private prepend-arms [(parts (array/T reader/Form)) (i i32/T) (rest (list/T reader/Form))]
+  (option/T (list/T reader/Form))
+  (if (< i 2) (variant _ Some rest)
+    (match (arm-body (array/get parts i))
+      ((Some body) (prepend-arms parts (- i 1) (list/prepend body rest)))
+      (_ (variant _ None)))))
+
 ; All result paths must reach one binder.
 ; Expand a shared initializer once even if both arms read it at every level.
 (fn/private returned-local [(index Index) (pending (list/T reader/Form)) (seen (set/T i32/T))
@@ -348,9 +369,6 @@
     ((Empty) origin)
     ((Link value rest)
       (match (get value value)
-        ((:or (Group 40 (:array {value (Symbol "let")} _ _ body))
-          (Group 40 (:array {value (Symbol "let/*")} _ body)))
-          (returned-local index (list/prepend body rest) seen origin))
         ((Symbol _)
           (match (resolve (get index aliases) value)
             ((Some {local {initial (Some init)}})
@@ -360,9 +378,14 @@
                 ((Some prior) :when (!= (get prior start) (get span start)) (variant _ None))
                 (_ (returned-local index rest seen (variant _ Some span)))))
             (_ (variant _ None))))
-        (_ (match (branches value)
+        (_ (match (forwarding value)
           ((Both yes no) (returned-local index (list/prepend yes (list/prepend no rest)) seen origin))
-          (_ (variant _ None))))))))
+          ((:or (Last body) (Body body)) (returned-local index (list/prepend body rest) seen origin))
+          ((Arms parts)
+            (match (prepend-arms parts (- (array/length parts) 1) rest)
+              ((Some next) (returned-local index next seen origin))
+              (_ (variant _ None))))
+          ((Other) (variant _ None))))))))
 
 ; Identifies a parameter returned unchanged on every supported path in the entry file.
 ; A bare parameter needs no binding rows because its body cannot introduce a shadowing name.
