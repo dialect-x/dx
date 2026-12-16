@@ -757,6 +757,19 @@
     (rejects "(fn f [(a v128/T)] v128/T (f64x2/pseudo-min a 1))"
       47 "argument 2 of 'f64x2/pseudo-min' expects v128/T, got i32/T")))
 
+(test "relaxed lane selection checks both choices and the mask at every integer width"
+  (array/all (array/literal _ "i8x16" "i16x8" "i32x4" "i64x2") (lambda [shape]
+    (let/* [
+      (op (text/format shape "/relaxed-lane-select"))
+      (prefix (text/format "(fn f [(a v128/T) (b v128/T) (c v128/T)] v128/T (" op " "))
+      (bad (lambda [(arguments text/T) (position i32/T)]
+        (rejects (text/format prefix arguments "))") (+ 76 (* 2 (- position 1)))
+          (text/format "argument " position " of '" op "' expects v128/T, got i32/T"))))]
+      (and
+        (rejects (text/format prefix "a b))") 50 (text/format "'" op "' expects 3 arguments, got 2"))
+        (rejects (text/format prefix "a b c a))") 50 (text/format "'" op "' expects 3 arguments, got 4"))
+        (bad "0 b c" 1) (bad "a 0 c" 2) (bad "a b 0" 3))))))
+
 (test "relaxed extrema and multiply-add instructions check lane families and arity"
   (and
     (rejects "(fn f [(a v128/T)] v128/T (f64x2/relaxed-min 1 a))"
@@ -1248,6 +1261,85 @@
     (rejects "(import/table t \"env\" \"t\" funcref 1 :init (ref/func f))" 1 "invalid table declaration")
     (rejects "(table t funcref 2 1 :init (ref/func f))" 20 "table maximum below minimum")
     (rejects "(table t funcref 1 :init 42)" 26 "expected a constant table initializer")))
+
+(test "non-null tables reject nullable seeds, elements and writes even at zero length"
+  (let/* [
+    (prefix "(fn f [] i32/T 42) (table dst non-null-funcref 2 :init (ref/func f)) (table src funcref 2) ")
+    (seed "table initializer expects non-null-funcref, got funcref")]
+    (and
+      (rejects (text/format prefix "(table empty non-null-funcref 0)") 105 "a non-null table needs an initializer")
+      (rejects (text/format prefix "(table bad non-null-funcref 1 :init (ref/null-func))") 128 seed)
+      (rejects (text/format prefix "(import/global seed \"env\" \"seed\" funcref) (table bad non-null-funcref 1 :init (global/get seed))")
+        170 seed)
+      (rejects (text/format prefix "(elements dst 0 [(ref/null-func)])") 109 seed)
+      (rejects (text/format prefix "(passive-elements seg [f (ref/null-func)]) (fn bad [] unit/T (table/init dst seg 0 0 0))")
+        169 "destination of 'table/init' expects non-null-funcref, got funcref")
+      (rejects (text/format prefix "(fn bad [] unit/T (table/set dst 0 (table/get src 0)))")
+        127 "argument 2 of 'table/set' expects non-null-funcref, got funcref")
+      (rejects (text/format prefix "(fn bad [] unit/T (table/fill dst 0 (ref/null-func) 0))")
+        128 "argument 2 of 'table/fill' expects non-null-funcref, got funcref")
+      (rejects (text/format prefix "(fn bad [(seed funcref)] i32/T (table/grow dst seed 0))")
+        139 "argument 1 of 'table/grow' expects non-null-funcref, got funcref"))))
+
+(test "element segments require immutable globals with matching nullability"
+  (let base (text/format "(import/global seed \"m\" \"f\" funcref) (global (mut current) funcref (global/get seed)) "
+    "(table hooks funcref 2) ")
+    (and
+      (rejects (text/format base "(elements hooks 0 [(global/get current)])")
+        130 "expected an immutable table initializer")
+      (rejects (text/format base "(passive-elements callbacks non-null-funcref [(global/get seed)])")
+        157 "table initializer expects non-null-funcref, got funcref"))))
+
+(test "typed tables distinguish boolean and integer parameters even before an early exit"
+  (let/* [
+    (base (text/format "(type/alias Unary (FnRef i32/T i32/T)) (fn id [(n i32/T)] i32/T n) "
+      "(fn flag [(n bool/T)] i32/T (if n 1 0)) (table slots Unary 2 :init (ref/func id)) "
+      "(table raw non-null-funcref 2 :init (ref/func flag)) "))
+    (mismatch " expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+    (seed (text/format "table initializer" mismatch))]
+    (and
+      (rejects (text/format base "(table bad Unary 1 :init (ref/func flag))") 228 seed)
+      (rejects (text/format base "(elements slots 0 [flag])") 222 seed)
+      (rejects (text/format base "(passive-elements bad Unary [flag])") 232 seed)
+      (rejects (text/format base "(fn bad [] unit/T (table/set slots 0 (ref/func flag)))")
+        240 (text/format "argument 2 of 'table/set'" mismatch))
+      (rejects (text/format base "(fn bad [] i32/T (table/grow slots (ref/func flag) 0))")
+        238 (text/format "argument 1 of 'table/grow'" mismatch))
+      (rejects (text/format base "(fn bad [] unit/T (table/fill slots 0 (ref/func flag) 0))")
+        241 (text/format "argument 2 of 'table/fill'" mismatch))
+      (rejects (text/format base "(fn bad [] i32/T (table/call slots (return 0) [bool/T] i32/T true))")
+        250 "table parameter 1 expects i32/T, got bool/T")
+      (rejects (text/format base "(fn bad [] unit/T (table/copy slots raw 0 0 0))")
+        239 "destination of 'table/copy' expects (FnRef i32/T i32/T), got non-null-funcref")
+      (rejects (text/format base "(passive-elements untyped [id]) (fn bad [] unit/T (table/init slots untyped 0 0 0))")
+        271 "destination of 'table/init' expects (FnRef i32/T i32/T), got non-null-funcref"))))
+
+(test "typed callback globals preserve mutability and both sides of the signature"
+  (let base (text/format "(type/alias F (FnRef i32/T i32/T)) (import/global (mut cell) \"p\" \"cell\" F) "
+    "(fn id [(n i32/T)] i32/T n) (fn flag [(n bool/T)] i32/T (if n 1 0)) (global seed F (as F (ref/func id))) ")
+    (and
+      (rejects (text/format base "(global bad F (ref/func flag))")
+        195 "global initializer expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+      (rejects (text/format base "(global bad F (ref/null-func))")
+        195 "global initializer expects (FnRef i32/T i32/T), got funcref")
+      (rejects (text/format base "(global bad F (global/get cell))") 195 "global initializer reads a mutable global")
+      (rejects (text/format base "(table slots F 1 :init (global/get cell))") 204 "expected an immutable table initializer")
+      (rejects (text/format base "(fn bad [] unit/T (global/set seed (ref/func id)))") 211 "cannot write an immutable global")
+      (rejects (text/format base "(fn bad [] unit/T (global/set cell (ref/func flag)))")
+        216 "argument 2 of 'global/set' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+      (rejects (text/format base "(global bad (FnRef i32/T bool/T) (global/get seed))")
+        214 "global initializer expects (FnRef i32/T bool/T), got (FnRef i32/T i32/T)"))))
+
+(test "imported callbacks preserve signatures and reject private parameter types"
+  (let base (text/format "(type/alias F (FnRef i32/T i32/T)) (import/fn forward \"env\" \"forward\" [F] F) "
+    "(fn flag [(x bool/T)] i32/T (if x 1 0)) ")
+    (and
+      (rejects (text/format base "(fn bad [] F (forward (ref/func flag)))")
+        140 "argument 1 of 'forward' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+      (rejects (text/format base "(fn bad [(f F)] (FnRef i32/T bool/T) (forward f))")
+        155 "function result expects (FnRef i32/T bool/T), got (FnRef i32/T i32/T)")
+      (rejects (text/format base "(struct/private State [(n i32/T)]) (import/fn leak \"env\" \"leak\" [(FnRef State i32/T)] i32/T)")
+        190 "private type in public signature: State"))))
 
 (test "table bounds are ordered unsigned 32-bit integers"
   (and
@@ -1964,6 +2056,28 @@
       94 "cannot infer type argument 'V' for 'id'")
     (rejects "(fn (invoke T U) [(step (-> T U)) (value T)] U (step value)) (fn f [(b bool/T)] unit/T (let x (invoke (if b (lambda [x] x) (lambda [x] false)) 42) ()))"
       124 "argument 3 of 'if' expects (-> i32/T i32/T), got (-> i32/T bool/T)")))
+
+(test "recursive callback fields distinguish records with identical shapes"
+  (rejects (text/format
+    "(struct Box [(value i32/T) (read (FnRef Box (array/T i32/T)))]) "
+    "(struct Other [(value i32/T) (read (FnRef Other (array/T i32/T)))]) "
+    "(fn unbox [(item Box)] (array/T i32/T) (array/literal i32/T (get item value))) "
+    "(fn bad [] Other (new Other 42 (ref/func unbox)))")
+    243 "field 'read' of record 'Other' expects (FnRef Other (array/T i32/T)), got (FnRef Box (array/T i32/T))"))
+
+(test "native calls check both signature slots, argument types and arity"
+  (let base "(fn add [(n i32/T)] i32/T (+ n 1)) (fn run [(f (FnRef i32/T i32/T))] i32/T (apply f 41)) "
+    (and
+      (rejects (text/format base "(fn bad [] (FnRef bool/T i32/T) (ref/func add))")
+        122 "function result expects (FnRef bool/T i32/T), got (FnRef i32/T i32/T)")
+      (rejects (text/format base "(fn bad [] (FnRef i32/T bool/T) (ref/func add))")
+        122 "function result expects (FnRef i32/T bool/T), got (FnRef i32/T i32/T)")
+      (rejects (text/format base "(fn bad [(p (FnRef i32/T i32/T))] i32/T (p true))")
+        133 "argument 1 of 'p' expects i32/T, got bool/T")
+      (rejects (text/format base "(fn bad [(p (FnRef i32/T i32/T))] i32/T (p))")
+        131 "'p' expects 1 argument, got 0")
+      (rejects (text/format base "(fn bad [(p funcref)] i32/T (apply p 42))")
+        125 "expected a function, got funcref"))))
 
 (test "native references enforce bounds at every escape site"
   (let/* [

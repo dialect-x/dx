@@ -4,6 +4,7 @@
 (import std/array)
 (import std/byte-array)
 (import std/equal)
+(import std/iter)
 (import std/list)
 (import std/wasm)
 (import std/option)
@@ -344,6 +345,56 @@
               (If _ (Value (Numeric (I32))) (Link (I32Const 1) (Empty)) (Some (Link (I32Const 2) (Empty))))
               (End)) true)
             (_ false))))
+      (_ false))))
+
+(test "deep record layouts assign every dependency before its user without recursive groups"
+  (let/* [
+    (depth 3000)
+    (chain (array/init depth (lambda [i] (text/format "(struct S" i " [(next S" (+ i 1) ")])"))))
+    (code (text/format (text/join chain " ") " (struct S" depth " [(n i32/T)]) (fn root [(r S0)] S0 r)"))
+    (bytes (output (editor code) false))]
+    (match (wasm/type-section bytes)
+      ((Ok {:groups :types})
+        (and (= (array/length types) (+ depth 2))
+          (array/all groups (lambda [group] (! (get group explicit))))
+          (iter/all (iter/range 1 (+ depth 1)) (lambda [i]
+            (match (get (array/get types i) composite)
+              ((Struct (Link {storage (Value (Reference {nullable false heap (TypeIndex index)}))} (Empty)))
+                (= index (- i 1)))
+              (_ false))))))
+      (_ false))))
+
+(test "layout keeps pending siblings in a cycle and reuses the finished leaf"
+  (let bytes (output (editor (text/format
+    "(struct A [(b B) (leaf Leaf) (d D)]) (struct B [(c C)]) (struct C [(a (Nullable A))]) "
+    "(struct D [(b B) (leaf Leaf)]) (struct Leaf [(n i32/T)]) (fn run [(a A)] A a)")) false)
+    (match (wasm/type-section bytes)
+      ((Ok {groups (:array {explicit false count 1} {explicit true first 1 count 4} {explicit false count 1})}) true)
+      (_ false))))
+
+(test "recursive array layouts reuse aliases and preserve reference order across visibility changes"
+  (let/* [
+    (compile (lambda [(suffix text/T)]
+      (output (editor (text/format
+        "(struct" suffix " Node [(a A) (b B) (c C) (d D) (again A2)]) "
+        "(type/alias" suffix " D (array/T B)) (type/alias" suffix " C (array/T (Nullable A))) "
+        "(type/alias" suffix " B (array/T (Nullable Node))) (type/alias" suffix " A (array/T Node)) "
+        "(type/alias" suffix " A2 (array/T Node)) (fn run [] i32/T (array/length (array/literal Node)))")) false)))
+    (bytes (compile ""))]
+    (and (equal/same bytes (compile "/private"))
+      (match (wasm/type-section bytes)
+        ((Ok {groups (:array {explicit true count 5} _) types (:array {composite (Struct _)}
+          {composite (Array {storage (Value (Reference {nullable false heap (TypeIndex 0)}))})}
+          {composite (Array {storage (Value (Reference {nullable true heap (TypeIndex 0)}))})}
+          {composite (Array {storage (Value (Reference {nullable true heap (TypeIndex 1)}))})}
+          {composite (Array {storage (Value (Reference {nullable false heap (TypeIndex 2)}))})} _)}) true)
+        (_ false)))))
+
+(test "native callback application in tail position transfers control directly"
+  (let bytes (output (editor "(fn run [(f (FnRef i32/T i32/T))] i32/T (apply f 41))") false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array run))
+        (array/any (instructions bytes run) (lambda [op] (match op ((ReturnCallRef _ _) true) (_ false)))))
       (_ false))))
 
 (test "diamond inheritance and a direct ancestor call emit the same module"

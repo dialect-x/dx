@@ -75,7 +75,7 @@
 (fn focus [(index T) (cursor Cursor)] T
   (with index {recording (variant _ None) cursors (array/literal Cursor cursor) aliases (map/create)}))
 
-; Identifies a private helper independently of import aliases and call sites.
+; Identifies a declaration within its kind independently of import aliases and call sites.
 (fn result-key [(item Definition)] (pair/T text/T text/T)
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
     (pair/make (get item owner) name)))

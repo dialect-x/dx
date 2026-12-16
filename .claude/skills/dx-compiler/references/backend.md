@@ -2,6 +2,10 @@
 
 ## Emission and lowering
 
+When testing deep type graphs, expose the root in a reachable function signature.
+An unused declaration can disappear before layout and a successful type check alone does not exercise emission.
+Inspect the emitted type section for dependency order and recursion groups as in the [pipeline tests](../../../../compiler/pipeline.test.dx).
+
 After changing generated function bodies, run `bash tools/build-session.sh` or a command test using the resident compiler.
 A debug CLI build can pass while the release WasmGC link fails.
 For enum comparisons, use separate allocations for equal cases and include a handwritten implementation that equates distinct cases.

@@ -7,8 +7,10 @@
 (import variant)
 (import std/array)
 (import std/list)
+(import std/map)
 (import std/option)
 (import std/order)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -20,21 +22,27 @@
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(entry text/T) (symbols symbol/T) (heap binary/Heap)
-  (nodes (vector/T Node)) (mut stack (list/T Node))])
+  (nodes (map/T (pair/T text/T text/T) (list/T Node))) (mut count i32/T) (mut stack (list/T Node))])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap)] T
-  (new T entry symbols heap (vector/create) (list/empty)))
+  (new T entry symbols heap (map/create) 0 (list/empty)))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
 (struct Record [(fields (array/T record/Field)) (index i32/T)])
 
-(fn/private known [(state T) (type signature/Type) (i i32/T)] (option/T Node)
-  (match (vector/maybe-get (get state nodes) i)
-    ((Some item) :when (! (signature/same (get item type) type)) (known state type (+ i 1)))
-    ((:as _ found) found)))
+; Partition candidates by declaration before comparing concrete arguments.
+(fn/private key [(type signature/Type)] (pair/T text/T text/T)
+  (match (signature/underlying type)
+    ({head (Named item)} (symbol/result-key item))
+    ({name label} (pair/make "" label))))
+
+(fn/private known [(state T) (type signature/Type)] (option/T Node)
+  (match (map/get (get state nodes) (key type))
+    ((Some items) (list/find items (lambda [node] (signature/same (get node type) type))))
+    (_ (variant _ None))))
 
 (fn/private scalar [(state T) (type signature/Type)] (option/T binary/Value)
   (match type
@@ -136,7 +144,7 @@
       (_ ()))
       (match (scalar state type)
         ((Some value) value)
-        ((None) (match (known state type 0)
+        ((None) (match (known state type)
           ((Some node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
           (_ (trap))))))))
 
@@ -182,23 +190,18 @@
           (array/fold ordered (binary/next-index heap) (lambda [index entry] (reserve index (get entry node))))
           (binary/group heap (array/map ordered (lambda [entry] (member state (get entry node))))))))))
 
-(fn/private edge [(state T) (parent Node) (input signature/Type) (path (list/T signature/Type))]
-  (result/T unit/T signature/Error)
-  (let type (match (signature/underlying input)
-    ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
-    ((:as _ base) base))
-    (match (scalar state type)
-      ((Some _) (variant _ Ok ()))
-      ((None)
-        (let low (match (known state type 0)
-          ((Some node)
-            (do (if (ref/same node parent) (set parent cycle true) ())
-              (if (< (get node index) 0) (get node order) (get parent low))))
-          ((None) (get (try/result (visit state type path)) low)))
-          (variant _ Ok (if (< low (get parent low)) (set parent low low) ())))))))
+(struct/private Frame [(node Node) (path (list/T signature/Type)) (mut pending (list/T signature/Type))])
 
-(fn/private visit [(state T) (type signature/Type) (path (list/T signature/Type))]
-  (result/T Node signature/Error)
+; Preserve declaration order when suspending a parent to visit a new dependency.
+(fn/private dependencies [(shape Shape)] (list/T signature/Type)
+  (match shape
+    ((:or (Closure parts) (Native parts)) (list/of-array parts))
+    ((:or (Continuation part) (Array part)) (list/prepend part (list/empty)))
+    ((Fields fields) (list/map (list/of-array fields) (lambda [field] (get field type))))
+    ((Cases cases) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
+
+(fn/private enter [(state T) (type signature/Type) (path (list/T signature/Type))]
+  (result/T Frame signature/Error)
   (let/* [
     (shape (try/result (describe state type)))
     (_ (match (list/find path (lambda [parent]
@@ -206,8 +209,11 @@
       ((Some _)
         (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported")))
       (_ ())))
-    (next (match shape ((Array _) path) (_ (list/prepend type path))))
-    (order (vector/length (get state nodes)))
+    (next (match shape
+      ((Array _) path)
+      (_ :when (= (array/length (get type args)) 0) path)
+      (_ (list/prepend type path))))
+    (order (get state count))
     (marker (match shape
       ((:or (Array _) (Continuation _)) (array/literal i32/T))
       ((:or (Closure parts) (Native parts))
@@ -219,22 +225,53 @@
           (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
       (_ (identity/marker (get state entry) type))))
     (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _) (Continuation _)) true) (_ false)) -1))]
-    (do (vector/push (get state nodes) node)
+    (do (set state count (+ order 1))
+      (let head (key type)
+        (map/put (get state nodes) head (list/prepend node
+          (match (map/get (get state nodes) head) ((Some items) items) (_ (list/empty))))))
       (set state stack (list/prepend node (get state stack)))
-      (try/result (match shape
-        ((:or (Closure parts) (Native parts)) (array/try-for-each parts (lambda [part] (edge state node part next))))
-        ((Continuation callback) (edge state node callback next))
-        ((Array element) (edge state node element next))
-        ((Fields fields) (array/try-for-each fields (lambda [field] (edge state node (get field type) next))))
-        ((Cases cases) (array/try-for-each cases (lambda [item]
-          (array/try-for-each (get item payload) (lambda [part] (edge state node part next))))))))
-      (if (= (get node low) order) (finish state node) ())
-      (variant _ Ok node))))
+      (variant _ Ok (new Frame node next (dependencies shape))))))
+
+; A new child contributes its low link on return.
+; An edge to an active node uses its discovery order instead.
+(fn/private walk [(state T) (frames (list/T Frame))] (result/T unit/T signature/Error)
+  (match frames
+    ((Empty) (variant _ Ok ()))
+    ((Link {node parent pending (Empty)} rest)
+      (do
+        (if (= (get parent low) (get parent order)) (finish state parent) ())
+        (match rest
+          ((Link {node caller} _) :when (< (get parent low) (get caller low))
+            (set caller low (get parent low)))
+          (_ ()))
+        (walk state rest)))
+    ((Link (:as {node parent pending (Link input remaining)} frame) _)
+      (let type (match (signature/underlying input)
+        ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
+        ((:as _ base) base))
+        (do
+          (set frame pending remaining)
+          (match (scalar state type)
+            ((Some _) (walk state frames))
+            ((None)
+              (match (known state type)
+                ((Some node)
+                  (do
+                    (if (ref/same node parent) (set parent cycle true) ())
+                    (if (and (< (get node index) 0) (< (get node order) (get parent low)))
+                      (set parent low (get node order)) ())
+                    (walk state frames)))
+                ((None)
+                  (let child (try/result (enter state type (get frame path)))
+                    (walk state (list/prepend child frames))))))))))))
 
 (fn/private resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
-  (match (known state type 0)
+  (match (known state type)
     ((Some node) (variant _ Ok node))
-    ((None) (visit state type (list/empty)))))
+    ((None)
+      (let root (try/result (enter state type (list/empty)))
+        (do (try/result (walk state (list/prepend root (list/empty))))
+          (variant _ Ok (get root node)))))))
 
 ; Lowers a concrete parameter, result or local.
 ; Resolves dependencies and returns its Wasm storage type.

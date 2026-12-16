@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Heap layout follows reachable type dependencies with an explicit stack.
+Long record chains no longer consume a compiler call frame per field.
+Recursive groups preserve declaration identity, nullability and the ordering of array and record layouts.
+
 Named callbacks share one Wasm adapter per specialized target and callback layout.
 Each evaluation still allocates a distinct closure, so sharing code preserves `ref/same` results.
 
@@ -2160,14 +2164,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Make heap layout stack-safe for long chains of reachable types.
-Check relaxed SIMD operands, table initialization, mixed recursion groups and callback globals.
+Continue with multi-result callbacks, function references in tag payloads and nullable callback refinement.
+Then check array element transfers, mutable array invariance and standard library clients.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) inspect every reference in a 3,000-link record chain and distinguish cyclic dependencies from finished siblings.
+They compare public and private recursive array layouts and check native tail calls.
+The [diagnostic tests](compiler/diagnostic.test.dx) check relaxed lane selection at every integer width and enforce callback signatures in globals, imports, tables and element segments.
 
 The [pipeline tests](compiler/pipeline.test.dx) inspect callback adapter reuse and compare diamond dispatch with a direct ancestor call.
 The [diagnostic tests](compiler/diagnostic.test.dx) cover nested nullability and generic bounds on references in functions, globals, tables and element segments.
