@@ -6,6 +6,7 @@ export function checkLink(compile) {
   checkDependencies(compile)
   checkBridge(compile)
   checkImportIndices(compile)
+  checkHostAliases(compile)
   checkCallbacks(compile)
   checkRecordCycle(compile)
   checkReferenceCasts(compile)
@@ -445,4 +446,34 @@ ${types}
 ${types}
 (import/values choose "p" "choose" [Step] (pair/T Wide Step))`))
   assert.throws(() => new WebAssembly.Instance(reversed, {p: provider}), WebAssembly.LinkError)
+}
+
+function checkHostAliases(compile) {
+  const module = new WebAssembly.Module(compile(`(import std/pair)
+(import/global seed "h" "seed" i32/T)
+(import/fn put "h" "put" [i32/T] unit/T)
+(import/global (mut result) "h" "result" i32/T)
+(import/fn sample "h" "sample" [f32/T] f64/T)
+(import/values split "h" "split" [i64/T] (pair/T i64/T i32/T))
+(export "put" put)
+(export "sample" sample)
+(export "split" split)
+(export "alias" split)
+(fn run [] unit/T (global/set result (+ 1 (global/get seed))))`))
+  assert.deepEqual(WebAssembly.Module.imports(module).map(item => item.name), ['seed', 'put', 'result', 'sample', 'split'])
+  const seen = []
+  const result = new WebAssembly.Global({value: 'i32', mutable: true}, 0)
+  const h = {
+    seed: 41, result,
+    put(n) { seen.push(n) },
+    sample(n) { return n + 0.25 },
+    split(n) { return [n + 1n, Number(n)] },
+  }
+  const api = new WebAssembly.Instance(module, {h}).exports
+  api.run()
+  api.put(result.value)
+  assert.deepEqual(seen, [42])
+  assert.equal(api.sample(2), 2.25)
+  assert.equal(api.split, api.alias)
+  assert.deepEqual(api.alias(41n), [42n, 41])
 }

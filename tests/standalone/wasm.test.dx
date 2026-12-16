@@ -1,4 +1,5 @@
 (import std/wasm)
+(import std/text)
 (import std/array)
 (import std/byte-array)
 
@@ -218,3 +219,16 @@
           items (Expressions (Link (Link (RefNull (Func)) (Link (End) (Empty))) (Empty)))}
           (Link {mode (Declarative) items (Functions (Link 42 (Empty)))} (Empty))))) true)
       (_ false))))
+
+(test "source recovery distinguishes empty selections from missing exports"
+  (let bytes (identity-module)
+    (and
+      (match (wasm/declarations bytes (array/literal text/T))
+        ((Err (EmptySelection)) true)
+        (_ false))
+      (match (wasm/declarations bytes (array/literal text/T "f" "other"))
+        ((Err (UnknownExport "other")) true)
+        (_ false))
+      (match (wasm/declarations bytes (array/literal text/T "f"))
+        ((Ok code) (text/contains code "\"f\""))
+        (_ false)))))

@@ -48,3 +48,15 @@
       (match (module/collect "app" doc)
         ((Err (Duplicate 0 "app")) true)
         (_ false)))))
+
+(test "invalid export modes identify the offending declaration"
+  (let bad (lambda [(code text/T) (at i32/T)]
+    (match (reader/read code)
+      ((Err _) false)
+      ((Ok doc)
+        (match (module/collect "app" doc)
+          ((Err (InvalidModuleExports index)) (= index at))
+          (_ false)))))
+    (and (bad "(module/exports)" 0)
+      (bad "(module/exports other)" 0)
+      (bad "(module/exports explicit) (module/exports explicit)" 26))))

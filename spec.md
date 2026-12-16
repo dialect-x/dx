@@ -2195,14 +2195,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with imported generic bodies, Wasm source recovery and module exports.
-Then check record copies, field shorthand, optional fields and defaults across imports.
+Continue with record copies, field shorthand, optional fields and defaults across imports.
+Then check contextual record inference, result diagnostics and invalidation after edits to generic bounds.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
+The [Wasm tests](tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.
+The [link tests](tests/link.mjs) verify import order and function identity across aliases of a multi-result host function.
 
 The [program tests](compiler/program.test.dx) check missing reference patterns, cast eligibility through nested callbacks and opacity after narrowing.
 The [reference tests](tests/standalone/reference.test.dx) distinguish generic applications even without payloads.

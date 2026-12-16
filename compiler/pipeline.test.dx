@@ -1080,3 +1080,31 @@
         (_ false))
       (match (pipeline/query prepared 9 19 true) ((Ok "app.dx:3:5") true) (_ false))
       (same-output (source-editor valid) prepared))))
+
+(test "checking and both builds reject an unused generic body in a dependency"
+  (let/* [
+    (entry "(import dep) (fn answer [] i32/T (dep/id 42)) (fn main [] unit/T ())")
+    (valid "(fn (id Item) [(value Item)] Item value)")
+    (prepared (client entry (text/format valid "\n(fn (unused Item) [(value Item)] Item missing)")))
+    (input (get prepared graph))
+    (index (get prepared index))
+    (expected "dep.dx:2:39: unbound name 'missing'")]
+    (and
+      (match (pipeline/check (client entry valid)) ((Ok _) true) (_ false))
+      (match (pipeline/check prepared) ((Err message) (text/= message expected)) (_ false))
+      (match (pipeline/plain-module input index) ((Err message) (text/= message expected)) (_ false))
+      (match (pipeline/command input index) ((Err message) (text/= message expected)) (_ false)))))
+
+(test "only entry functions are implicit exports and explicit mode can reexport dependencies"
+  (let/* [
+    (dep "(module/exports explicit) (fn helper [] i32/T 42)")
+    (entry "(import dep) (fn answer [] i32/T (dep/helper))")
+    (plain (client entry dep))
+    (explicit (client (text/format entry " (module/exports explicit) (export \"chosen\" dep/helper)") dep))]
+    (and
+      (match (wasm/exports (output plain false))
+        ((Ok (Link {name "answer" kind (Function)} (Empty))) true)
+        (_ false))
+      (match (wasm/exports (output explicit false))
+        ((Ok (Link {name "chosen" kind (Function)} (Empty))) true)
+        (_ false)))))
