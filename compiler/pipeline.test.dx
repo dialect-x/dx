@@ -80,6 +80,18 @@
         ((Err message) (text/= message expected))
         (_ false))))))
 
+(test "trait modifier errors identify the head before expanding generated declarations"
+  (let reject (lambda [(head text/T) (error text/T)]
+    (view-error (text/format "(" head " Read :type T :pack make (get [Self] i32/T))")
+      (text/format "app.dx:1:2: " error)))
+    (and
+      (reject "trait/private&object&private" "repeated trait modifier 'private'")
+      (reject "trait/view&view" "repeated trait modifier 'view'")
+      (reject "trait/object&other" "unknown trait modifier 'other'")
+      (reject "trait/other&private" "unknown trait modifier 'other'")
+      (reject "trait/view&object" "trait/view and trait/object cannot be combined")
+      (reject "trait/object&view" "trait/view and trait/object cannot be combined"))))
+
 (test "view parameters reject reserved and qualified names before expansion"
   (let rejects (lambda [(name text/T) (column text/T)] bool/T
     (view-error (text/format "(trait Source (type Item))\n(trait/view (T " name ") :of (Source (Item " name ")) :pack of)")

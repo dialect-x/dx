@@ -8,6 +8,7 @@
 (import std/map)
 (import std/option)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -344,10 +345,30 @@
 (fn headers [(input source/Program)] source/Program
   (with input {units (array/map (get input units) headers-in)}))
 
+(fn/private view-tag [(tag text/T)] bool/T
+  (match tag
+    ((:or "trait/view" "trait/private&view" "trait/view&private") true)
+    (_ false)))
+
+; Only malformed combinations reach this path.
+(fn/private modifier-error [(tag text/T)] text/T
+  (let/* [
+    (flags (text/split (text/slice tag 6 (text/code-unit-length tag)) "&"))
+    (seen ((set/create text/T)))]
+    (option/value-or (array/find-map flags (lambda [flag]
+      (match flag
+        ((:or "private" "view" "object")
+          (if (set/insert seen flag) (variant _ None)
+            (variant _ Some (text/format "repeated trait modifier '" flag "'"))))
+        (_ (variant _ Some (text/format "unknown trait modifier '" flag "'"))))))
+      "trait/view and trait/object cannot be combined")))
+
 (fn/private is-packed [(form Form)] bool/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "trait/view" "trait/private&view" "trait/view&private"))} :rest)) true)
-    (_ (is-object form))))
+    ((Group 40 (:array {value (Symbol tag)} :rest))
+      (and (text/starts-with tag "trait/")
+        (or (view-tag tag) (is-object form) (text/contains tag "&"))))
+    (_ false)))
 
 (fn/private expand-unit [(index symbol/T) (unit source/Unit)] (result/T source/Unit signature/Error)
   (let/* [
@@ -367,6 +388,9 @@
                 (expand-one index unit out imports (! (text/= tag "trait/object")) head bound pack true))
               (_ :when (is-object form) (raise (signature/problem (get unit source) form
                 "expected :type and :pack names and at least one method")))
+              ((Group 40 (:array (:as {value (Symbol tag)} token) :rest))
+                :when (! (view-tag tag))
+                (raise (signature/problem (get unit source) token (modifier-error tag))))
               ((Group 40 (:array {value (Symbol tag)} head {value (Keyword "of")} bound {value (Keyword "pack")} (:as {value (Symbol _)} pack)))
                 (expand-one index unit out imports (! (text/= tag "trait/view")) head bound pack false))
               (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))

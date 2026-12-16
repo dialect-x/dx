@@ -129,6 +129,8 @@ file('pkg/left.dx', '(import pkg/right :as r)\r\n(type/alias A (array/T ; r/Item
 rejected(['--file', aliasEntry], aliasLeft + ":3:4: type alias 'r/Items' expects 1 type argument, got 2")
 file('pkg/left.dx', '(import pkg/right :as r)\r\n(fn (unused A) [(x A)] (array/T\r\n  r/Items) (trap))')
 rejected(['--file', aliasEntry], aliasLeft + ":3:3: type alias 'r/Items' expects 1 type argument, got 0")
+file('pkg/left.dx', '(import pkg/right :as r)\r\n(type/alias Names (array/T\r\n  (r/Items)))')
+rejected(['--file', aliasEntry], aliasLeft + ":3:4: type alias 'r/Items' expects 1 type argument, got 0")
 file('pkg/left.dx', '(import pkg/right :as r)\n(fn (copy A) [(x (r/Items A))] (r/Items A) x)')
 assert.equal(run('--file', file('alias-use.dx', '(import pkg/left :as l) (fn answer [] i32/T (array/get (l/copy (array/literal i32/T 42)) 0))')), 42)
 assert.equal(run(`

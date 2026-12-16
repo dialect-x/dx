@@ -3631,7 +3631,24 @@
             (_ (variant _ None)))
           (variant _ None)))))))
 
-; Check only fully resolved fields before blaming an unrelated missing type argument.
+; An unresolved item cannot change the outer constructor or a callback's arity.
+; Projections and nullable operands can still change shape when a sibling supplies evidence.
+(fn/private conflicting-input [(state inference/T) (pattern signature/Type) (actual signature/Type)]
+  (option/T signature/Type)
+  (match (inference/hint state pattern)
+    ((Some type) (if (signature/accepts type actual) (variant _ None) (variant _ Some type)))
+    (_ :when (or (signature/exits actual) (signature/heap-widens pattern actual)) (variant _ None))
+    (_
+      (let/* [
+        (expected (signature/underlying pattern))
+        (given (signature/underlying actual))]
+        (match expected
+          ((:or {head (Variable _ _)} {head (Projection _ _ _)} {head (Builtin) name "Nullable"}) (variant _ None))
+          (_ :when (and (signature/same-head expected given)
+            (= (array/length (get expected args)) (array/length (get given args)))) (variant _ None))
+          (_ (variant _ Some (inference/substitute state pattern))))))))
+
+; Report conflicts in written order before blaming an unrelated missing type argument.
 (fn/private field-conflict [(scope Scope) (state inference/T) (label text/T) (plan record/Plan)
   (values (array/T Expr))] (option/T signature/Error)
   (iter/find-map (iter/range 0 (array/length values)) (lambda [i]
@@ -3639,8 +3656,8 @@
       (input (array/get (get plan supplied) i))
       (pattern (input-type (get (get input field) type) (wraps input false)))
       (value (array/get values i))]
-      (match (inference/hint state pattern)
-        ((Some type) :when (! (signature/accepts type (get value type)))
+      (match (conflicting-input state pattern (get value type))
+        ((Some type)
           (variant _ Some (field-error scope label input (get value form) type
             (signature/render-in (get scope index) (get scope owner) (get value type)))))
         (_ (variant _ None)))))))
@@ -3650,7 +3667,7 @@
   (types (array/T signature/Type)) (args (array/T Expr))] (option/T signature/Error)
   (option/or-else (annotation-conflict scope state types args) (lambda []
     (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
-      (match (inference/hint state (array/get types i))
+      (match (conflicting-input state (array/get types i) (get (array/get args i) type))
         ((Some type)
           (match (check-argument scope name i type (array/get args i))
             ((Err problem) (variant _ Some problem))

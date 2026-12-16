@@ -1,4 +1,4 @@
-import {root, file, rejected, project} from './cli-fixture.mjs'
+import {root, file, rejected, project, selected} from './cli-fixture.mjs'
 
 const {entry} = project()
 rejected([[
@@ -21,6 +21,26 @@ rejected(['(trait A (code [Self] i32/T)) (trait B (code [Self] i32/T)) (trait Bo
   "<input>:3:3: method 'code' is ambiguous in trait 'Both'")
 rejected(['--module-source', 'one/math', '(fn n [] i32/T (method Missing code 0))', '--file', entry, '--root', root],
   "one/math:1:24: unknown trait 'Missing'")
+const traitEntry = file('roles.dx', '(import roles/child)')
+const parent = file('roles/base.dx', '(trait Base\n  (copy [Self] (array/T Self)))')
+const child = file('roles/child.dx', '(import roles/base :as b) (trait/object Child :type T :pack pack :extends b/Base)')
+const escape = 'Self is only allowed as the first object method parameter' + (selected
+  ? ', the entire result, a success payload of option/T or result/T or the successor in an optional pair with or without an outer result/T'
+  : '')
+rejected(['--check-file', traitEntry], parent + ':2:25: ' + escape)
+file('roles/child.dx', '(trait/object Copy :type T :pack pack\n  (copy [Self] (array/T Self)))')
+rejected(['--check-file', traitEntry], child + ':2:25: ' + escape)
+file('roles/child.dx', '(trait/private&object&private Read :type T :pack pack (current [Self] i32/T))')
+rejected(['--check-file', traitEntry], child + ":1:2: repeated trait modifier 'private'")
+for (const bound of ['missing', 'base/Missing']) {
+  file('roles/child.dx', `(import roles/base)\n(trait/view T :of ${bound} :pack make)`)
+  rejected(['--check-file', traitEntry], `${child}:2:19: unknown trait '${bound}'`)
+}
+file('roles/child.dx', '(trait/private&object Read :type T :pack pack (current [Self] i32/T))')
+for (const name of ['current', 'pack']) {
+  file('roles.dx', `(import roles/child :as c)\n(fn f [] i32/T (c/${name} 3))`)
+  rejected(['--check-file', traitEntry], `${traitEntry}:2:17: unbound name 'c/${name}'`)
+}
 const badFormat = file('one/math.dx', [
   '(import std/text :as t)', '(struct Token [])',
   '(fn n [] text/T (t/format "value: " 1 ; non-displayable', '  (new Token)))',

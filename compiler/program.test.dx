@@ -1279,6 +1279,55 @@
     ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
     (_ false)))
 
+(test "an alias target names the cycle and locates the closing reference"
+  (program-error (text/format
+    "(type/alias/private (Start X) (A X))\n"
+    "(type/alias/private (A X) (B X))\n"
+    "(type/alias/private (B X) (array/T\n  (A X)))")
+    "4:4: cyclic type alias: A -> B -> A"))
+
+(test "missing alias arguments point at the name even inside a parenthesized annotation"
+  (let/* [
+    (prefix "(type/alias (Items T) (array/T T))\n")
+    (reject (lambda [(target text/T) (error text/T)]
+      (program-error (text/format prefix "(type/alias/private More (array/T\n   " target "))") error)))]
+    (and
+      (reject "Items" "3:4: type alias 'Items' expects 1 type argument, got 0")
+      (reject "(Items)" "3:5: type alias 'Items' expects 1 type argument, got 0")
+      (reject "(Items i32/T bool/T)" "3:5: type alias 'Items' expects 1 type argument, got 2")
+      (reject "(i32/T)" "3:4: unsupported type annotation")
+      (result/is-ok (check (text/format prefix "(fn (identity Items) [(x Items)] Items x)") "")))))
+
+(test "alias arity is checked before signature specialization"
+  (array/all (array/literal _
+    "(fn (unused T) [(x (array/T\n  (Items i32/T bool/T)))] T (trap))"
+    "(fn make [] (-> i32/T\n  (Items i32/T bool/T)) (trap))"
+    "(import/fn read \"m\" \"read\" [(array/T\n  (Items i32/T bool/T))] unit/T)"
+    "(trait Read (read [Self] (array/T\n  (Items i32/T bool/T))))"
+    "(fn make [] unit/T (do (lambda [(x\n  (Items i32/T bool/T))] unit/T ()) ()))")
+    (lambda [declaration]
+      (program-error (text/format "(type/alias (Items T) (array/T T))\n" declaration)
+        "3:4: type alias 'Items' expects 1 type argument, got 2"))))
+
+(test "a fixed constructor conflict points at the supplied field or payload before an open slot"
+  (let/* [
+    (dep (text/format
+      "(struct (Batch A) [(items (array/T A))])\n"
+      "(struct (Hook A) [(apply (-> A A A))])\n"
+      "(enum (Packet A) (Items (array/T A)))"))
+    (reject (lambda [(value text/T) (reason text/T)]
+      (match (check (text/format
+        "(import dep :as d)\n(fn run [(n none/T) (f (-> i32/T i32/T))] unit/T\n  (let _ " value " ()))") dep)
+        ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" reason)))
+        (_ false))))]
+    (and
+      (reject "(new d/Batch {items false})" "24: field 'items' of record 'd/Batch' expects (array/T A), got bool/T")
+      (reject "(new d/Batch false)" "23: field 'items' of record 'd/Batch' expects (array/T A), got bool/T")
+      (reject "(new d/Hook {apply f})" "23: field 'apply' of record 'd/Hook' expects (-> A A A), got (-> i32/T i32/T)")
+      (reject "(variant d/Packet Items false)" "34: argument 1 of 'Items' expects (array/T A), got bool/T")
+      (reject "(new d/Batch {items (trap)})" "15: cannot infer type argument 'A' for 'd/Batch'")
+      (reject "(new d/Batch {items n})" "15: cannot infer type argument 'A' for 'd/Batch'"))))
+
 (test "receiver binders cannot hide reserved names or qualified types"
   (let/* [
     (prefix "(trait Read (type Item))\n(impl Read ")

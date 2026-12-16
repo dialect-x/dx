@@ -357,6 +357,10 @@
                     (variant _ Ok (make (source ctx) part "[values]" (variant _ Builtin) values)))))
               (_ (type-form ctx part holes))))))))]
         (make-type ctx token kind args)))
+    ; Resolve a missing argument at the written name without accepting redundant parentheses.
+    ((Group 40 (:array (:as {value (Symbol name)} token)))
+      (do (try/result (make-type ctx token name (array/literal Type) contract))
+        (raise (error ctx form "unsupported type annotation"))))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try/result (array/try-init (- (array/length items) 1)
         (lambda [i] (type-form ctx (array/get items (+ i 1)) holes))))

@@ -5,6 +5,9 @@
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 It emits a counted loop for [derived enumeration](bench/README.md#derived-enumeration) above eight cases.
 The [pipeline tests](compiler/pipeline.test.dx) check code size in modules and commands and verify that a type query leaves both outputs unchanged.
+
+The standalone checker locates missing type arguments at the alias name and invalid trait modifiers at the declaration head.
+When a constructor input cannot match the expected outer type, the diagnostic identifies the field or payload even if its type arguments are still unknown.
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -1998,10 +2001,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the [diagnostic fixtures](src/diagnostics_test.mbt) against the standalone checker, starting with aliases and trait objects.
-Check that a cycle names only its members and locates the closing reference.
-Verify that imported signatures report the offending type or bound in the declaring file.
-Then check named record fields, defaults and reordered arguments.
+Continue the [diagnostic audit](src/diagnostics_test.mbt) with inferred lambda exits and propagation.
+Check that conflicting errors point to the later incompatible expression when the lambda has no declared result.
+Then check callback arguments, discarded parameters and spelling suggestions in their original scopes.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
