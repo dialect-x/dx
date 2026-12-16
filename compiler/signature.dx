@@ -847,6 +847,10 @@
       (let/* [
         (name (match (get type head)
           ((Named item) (symbol/display-name index owner item))
+          ; View expansion protects binders from capture with names that cannot appear in source.
+          ((Variable _ _) :when (text/= (get type name) "[concrete]") "Self")
+          ((Variable _ _) :when (text/starts-with (get type name) "[type]")
+            (text/slice (get type name) 6 (text/code-unit-length (get type name))))
           ((Projection _ trait label) (text/format "type/of " (symbol/spelling index owner trait) " " label))
           (_ (get type name))))
         (args (get type args))]

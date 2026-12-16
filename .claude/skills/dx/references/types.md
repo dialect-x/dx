@@ -3632,6 +3632,11 @@ See [view tests](../../../../tests/trait-views.test.dx).
 ### Generic trait views
 
 Use a type parameter in the view header when several item types need the same interface.
+Give each parameter a distinct unqualified name and use it in the associated type bindings.
+The names `Self` and `_` are reserved.
+At the pack declaration, `dx type` shows the concrete receiver as `Self` and keeps the written parameter names.
+At a call, it shows the receiver and item types inferred there.
+
 The pack function infers the parameter from the receiver's associated type.
 Each application of the view is a distinct type.
 

@@ -163,6 +163,43 @@ async function checkArrayCopies() {
   }
 }
 
+// Renaming the view parameter moves the pack definition without changing either specialization.
+async function checkImportedViews() {
+  const code = `(import dep :as v)
+(fn (wrap E (T (v/Source (Item E)))) [(x T)] (v/T E) (v/of x))
+(fn answer [] i32/T
+  (let/* [
+    (x (wrap (array/literal _ 42)))
+    (y (v/of (array/literal _ true)))]
+    (if (method v/Source read y) (method v/Source read x) 0)))`
+  writeFileSync(file, code)
+  for (const name of ['E', 'Element', 'E']) {
+    const library = `(trait Source (type Item) (read [Self] Item))
+(trait/view (T ${name}) :of (Source (Item ${name})) :pack of)
+(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read head))`
+    writeFileSync(dep, library)
+    const baseline = compiler.snapshot({[entry]: code, 'dep.dx': library}).compile(entry, 'answer')
+    assert.ifError(baseline.error)
+    await compare(true)
+    const pack = 'dep.dx:2:' + (library.split('\n')[1].lastIndexOf('of') + 1)
+    for (const [at, type, definition] of [
+      ['2 55', '(-> T (v/T E))', pack],
+      ['5 9', '(-> (array/T i32/T) (v/T i32/T))', 'app.dx:2:6'],
+      ['6 9', '(-> (array/T bool/T) (v/T bool/T))', pack],
+      ['7 26', '(-> (v/T bool/T) bool/T)', 'dep.dx:1:28'],
+      ['7 51', '(-> (v/T i32/T) i32/T)', 'dep.dx:1:28'],
+    ]) {
+      assert.deepEqual(await request('type ' + at), {ok: true, type})
+      assert.deepEqual(await request('definition ' + at), {ok: true, definition})
+    }
+    const result = project.compile(entry, 'answer')
+    assert.ifError(result.error)
+    assert.deepEqual(result.bytes, baseline.bytes)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(result.bytes)).exports.answer(), 42)
+  }
+}
+
 // Only the imported method binder changes across revisions.
 async function checkMethodNames() {
   const code = `(import dep :as d)
@@ -532,6 +569,7 @@ ${use}
   await checkProjectionEdits()
   await checkArrayCopies()
   await checkMethodNames()
+  await checkImportedViews()
   await checkItemHints()
   await checkProjectedOperands()
   await checkItemVisibility()

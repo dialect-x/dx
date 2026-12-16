@@ -2,6 +2,7 @@
 (import position)
 (import source)
 (import std/option)
+(import std/text)
 
 (fn/private editor [(code text/T)] pipeline/Prepared
   (let input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
@@ -57,3 +58,67 @@
         (match (saved prepared) ((None) true) (_ false)))))
     (and (fails "(fn f [] i32/T false)")
       (fails "(fn f [] i32/T 1) (test \"broken\" (f))"))))
+
+(fn/private view-error [(code text/T) (expected text/T)] bool/T
+  (let/* [
+    (input (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok code))
+        ("dep.dx" (variant _ Ok (text/format
+          "(trait Source (type Item) (read [Self] Item))\n"
+          "(trait/view (T E) :of (Source (Item E)) :pack of)\n"
+          "(fn (head A) [(xs (array/T A))] A (array/get xs 0))\n"
+          "(impl Source array/T :params [A] (type Item A) (read head))")))
+        (_ (variant _ Err path))))))
+    (graph (match input ((Ok value) value) (_ (trap))))]
+    (match (pipeline/prepare graph "function" "")
+      ((Err message) (text/= message expected))
+      ((Ok prepared) (match (pipeline/check prepared)
+        ((Err message) (text/= message expected))
+        (_ false))))))
+
+(test "view parameters reject reserved and qualified names before expansion"
+  (let rejects (lambda [(name text/T) (column text/T)] bool/T
+    (view-error (text/format "(trait Source (type Item))\n(trait/view (T " name ") :of (Source (Item " name ")) :pack of)")
+      (text/format "app.dx:2:" column ": expected a distinct view parameter")))
+    (and (rejects "E E" "18") (rejects "Self" "16") (rejects "_" "16")
+      (rejects "i32/T" "16") (rejects "dep/T" "16"))))
+
+(test "a view requires exactly one binding per distinct associated type"
+  (let rejects (lambda [(members text/T) (extra text/T) (error text/T)] bool/T
+    (view-error (text/format "(trait Base (type Item) (base [Self] Item))\n"
+      "(trait Read " members ")\n(trait/view V :of (Read (Item i32/T)" extra ") :pack pack)")
+      (text/format "app.dx:3:" error)))
+    (and
+      (rejects "(type Item) (type Error) (read [Self] Item)" "" "13: missing associated type Error")
+      (rejects "(type Item)" " (Item bool/T)" "39: duplicate constraint on associated type 'Item'")
+      (rejects "(type Item)" " (Other bool/T)" "39: unknown associated type 'Other'")
+      (rejects ":extends Base (type Item) (child [Self] Item)" "" "26: multiple traits declare the packed associated type 'Item'"))))
+
+(test "fixing an item does not make generic or static methods safe to pack"
+  (let rejects (lambda [(method text/T) (error text/T)] bool/T
+    (view-error (text/format "(trait Read (type Item) " method ")\n"
+      "(trait/view V :of (Read (Item i32/T)) :pack pack)")
+      (text/format "app.dx:1:" error)))
+    (and
+      (rejects "((apply A) [Self Item A] A)" "27: generic methods cannot be packed into a trait object")
+      (rejects "(copy [Self] Self :static)" "43: static methods cannot be packed into a trait object"))))
+
+(test "imported views reject conflicting item types even in unused functions"
+  (let rejects (lambda [(body text/T) (at text/T)] bool/T
+    (view-error (text/format "(import dep :as v)\n" body)
+      (text/format "app.dx:" at ": expected 'Item' of 'v/Source' to be bool/T, got i32/T")))
+    (and
+      (rejects "(fn bad [] (v/T bool/T) (v/of (array/literal _ 42)))" "2:26")
+      (rejects "(fn bad [] (v/T bool/T) ((v/of bool/T _) (array/literal _ 42)))" "2:27")
+      (rejects "(fn bad [] unit/T (do (array/literal _ (v/of (array/literal _ true)) (v/of (array/literal _ 42))) ()))" "2:71")
+      (rejects (text/format "(trait/view V :of (v/Source (Item bool/T)) :pack pack)\n"
+        "(fn dead [] unit/T (do (pack (array/literal _ 42)) ()))\n(fn main [] unit/T ())") "3:25"))))
+
+(test "the generated pack function leaves its trait method generic"
+  (let prepared (editor (text/format "(trait Source (type Item) (read [Self] Item))\n"
+    "(trait/view (T E) :of (Source (Item E)) :pack of)"))
+    (and
+      (match (pipeline/query prepared 2 47 false) ((Ok "(-> Self (T E))") true) (_ false))
+      (match (pipeline/query prepared 1 28 false) ((Ok "(-> Self (type/of Source Item Self))") true) (_ false))
+      (match (pipeline/query prepared 2 32 true) ((Ok "sample.dx:1:21") true) (_ false)))))

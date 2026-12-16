@@ -10,6 +10,10 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+Generic trait views require distinct unqualified parameters other than `Self` and `_`.
+The pack declaration displays its receiver as `Self` and uses the view's written parameters.
+Duplicate, ambiguous and unknown item bindings report the offending name.
+
 A later receiver can supply the associated type needed to check an earlier array literal or callback.
 Arguments still run in written order and stored arrays keep their element types.
 
@@ -1926,9 +1930,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [trait views](src/trait-views_test.mbt) against the [standalone tests](tests/trait-views.test.dx) and editor queries.
-Check that importing a generic pack function keeps distinct item specializations separate and leaves the original trait method generic.
-Cover missing behavior in dX before retiring the corresponding reference checks.
+Audit [static method diagnostics](src/static-methods_test.mbt) against the [emission checks](tests/signatures.mjs) and editor queries.
+Check that the first value argument after an explicit receiver type is numbered and located correctly through an imported alias.
+Cover missing implementations on unconstrained parameters and distinguish static dispatch errors from argument errors.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1937,6 +1941,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[View checks](compiler/pipeline.test.dx) validate associated type bindings before packing and preserve the original trait method signature.
+[Editor checks](tests/editor.mjs) follow the imported pack declaration through a rename and execute both item specializations after the queries.
 
 [Projection tests](tests/standalone/projection.test.dx) check fresh literals, callback results and evaluation order when another callback supplies the receiver.
 [Editor checks](tests/editor.mjs) change the imported item type and compare diagnostics with a fresh check.
