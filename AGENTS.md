@@ -97,6 +97,8 @@ See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#co
 Write pure library examples as named boolean tests in `tests/*.test.dx` where practical.
 Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery.
 Run `./dx test FILE.md` explicitly after editing documentation examples with named tests.
+For shared guides, also run `DX_MOONBIT=1 ./dx test FILE.md` with `DX_COMPILER` unset.
+Keep named tests for syntax the reference compiler cannot parse in `tests/standalone/` and check the guide examples with the self-built compiler.
 Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 

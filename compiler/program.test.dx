@@ -4965,6 +4965,42 @@
         ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
         (_ false)))))
 
+(test "error callback rows require the standard result declaration"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(f (-> i32/T))] (result/T i32/T (-> i32/T)) "
+    "  (let wrapped (variant (result/T i32/T (-> i32/T)) Err (lambda [] (f))) wrapped)) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0)) "
+    "(fn run [] i32/T (match (make read) ((Err h) (h)) ((Ok n) n)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (match (check (text/replace
+        (text/replace input "(import std/result)" "(enum (Other A B) (Ok A) (Err B))")
+        "result/T" "Other") "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false)))))
+
+(test "error callbacks flow through both early propagation and the final result"
+  (array/all (array/literal _
+    "(try/result (if flag (variant _ Err f) (variant (result/T i32/T (-> i32/T)) Ok 1)))"
+    "(try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error f)")
+    (lambda [exit]
+      (let input (text/format
+        "(import std/result) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn pure [] i32/T 0) "
+        "(fn make [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (result/T i32/T (-> i32/T)) "
+        "  (let _ " exit " "
+        "    (variant _ Err (lambda [] (g))))) "
+        "(fn discard [] i32/T :effects [] (let _ (make true read read) 0)) "
+        "(fn run [(flag bool/T)] i32/T :effects [] (match (make flag pure pure) ((Err h) (h)) ((Ok n) n)))")
+        (and
+          (result/is-ok (check input ""))
+          (array/all (array/literal _ "read pure" "pure read") (lambda [args]
+            (match (check (text/replace input "pure pure" args) "")
+              ((Err {message message}) (text/contains message "run -> read -> env.read"))
+              (_ false)))))))))
+
 (test "success callback rows require the standard result declaration"
   (let input (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

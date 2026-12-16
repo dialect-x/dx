@@ -1635,10 +1635,10 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
-For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
 Check every type argument, case payload and field in the factory’s namespace, including cases that the factory never constructs.
-For a generic factory, apply the rule after substituting the call’s type arguments into the error.
-Keep the declaration conservative when its error is still unknown.
+For a generic factory, apply the rule after substituting the call’s type arguments into the opposite payload.
+Keep the declaration conservative when that payload is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
 Only the failure case flows to the caller through this early exit.
 For a named `:map-error` function or a direct mapper lambda, use the original error as its input and the mapper’s return value as the propagated payload.
@@ -1888,13 +1888,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer a delayed invocation row when a function returns a standard result with a callback inside `Err` and data inside `Ok`.
-Start with `(fn defer [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err (lambda [] (f))))`.
-The current type query assigns the invocation to the factory.
-Keep construction effects on the factory and place the delegated row on the error payload.
-Check discarded results, explicit matches and propagation through `try/result` without changing which case it unwraps.
+Defer forwarding lambdas supplied directly as the error fallback in `try/option`.
+For `(try/option v :error (lambda [] (f)))` the checker includes `f` in both construction and invocation.
+Keep the invocation row on the error callback and charge construction only for work performed before the lambda runs.
+Check an absent option, a present option, a discarded result and an eager setup call.
 
 ### Recent progress
+
+A factory returning a callback inside `Err` can defer the callback’s host permissions until invocation.
+The inferred error row includes failures propagated through `try/result`, saved error mappers and the fallback in `try/option :error`.
+The [effect models](verify/README.md#host-access-through-callbacks) compare the rows with Wasm execution for both result cases.
 
 [Result inputs](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result) can delegate a callback row through `Err` when the success payload is data.
 The [effect models](verify/README.md#host-access-through-callbacks) check both cases with named and positional permissions, native callbacks, shared rows and returned closures.

@@ -2491,6 +2491,23 @@ async function checkAnnotations() {
 (fn use [(task ${type})] i32/T (match task ${body}))`)
       const marked = type.replace('(-> i32/T)', '(-> i32/T :effects [(row 0)])')
       assert.deepEqual(await request('type 2 5'), {ok: true, type: `(-> ${marked} i32/T :effects [(row 0)])`})
+      writeFileSync(file, `(import std/result)
+(fn defer [(f (-> i32/T))] ${type} (variant _ ${error ? 'Err' : 'Ok'} (lambda [] (f))))`)
+      assert.deepEqual(await request('type 2 5'), {
+        ok: true, type: `(-> (-> i32/T :effects [(row 0)]) ${marked} :effects [])`,
+      })
+    }
+
+    for (const exit of [
+      '(try/result (if flag (variant _ Err f) (variant (result/T i32/T (-> i32/T)) Ok 1)))',
+      '(try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error f)',
+    ]) {
+      writeFileSync(file, `(import std/result) (import std/option)
+(fn both [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (result/T i32/T (-> i32/T))
+  (let _ ${exit} (variant _ Err (lambda [] (g)))))`)
+      assert.deepEqual(await request('type 2 5'), {
+        ok: true, type: '(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) (result/T i32/T (-> i32/T :effects [(row 1) (row 2)])) :effects [])',
+      })
     }
 
     // Changing a result payload must invalidate the delegated permission even when the callback is unchanged.

@@ -203,10 +203,7 @@
     (output (match inferred
       ((Some row)
         (let bound (new signature/Effects (get row imports) slots (array/literal _))
-          (match (propagation/parts result)
-            ((Some {type base success success failure failure})
-              (with base {args (array/literal _ (with-row success bound) failure)}))
-            (_ (with-row result bound)))))
+          (with-row result bound)))
       (_ result)))
     (call (option/filter (get rows call) (lambda [row]
       (and (or (> (array/length slots) 0) (> (array/length (get row slots)) 0))

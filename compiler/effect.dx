@@ -28,7 +28,7 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
-(struct/private Exit [(operand body/Expr) (mapper (option/T body/Expr))])
+(enum/private Exit (Propagate body/Expr (option/T body/Expr)) (Fallback body/Expr))
 (enum/private InputUse (Unread) (DirectCalls) (OtherUse))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -290,7 +290,7 @@
         ((Direct _) :when (or
           (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
           (and (propagation/is-result (get part type))
-            (text/= (get expected name) (result-input-case (get part type)))))
+            (text/= (get expected name) (result-callback-case (get part type)))))
           (project scope (array/get parts 0) source))
         ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
@@ -799,7 +799,7 @@
     ((Lambda params body) :when (single-exit body)
       (let inner (environment (get scope context) (get scope factory) params slots)
         (descend bindings (with inner {outer (variant _ Some scope)}) body stack)))
-    (_ (match (targets bindings scope target)
+    (_ (match (list/map (targets bindings scope target) returned-target)
       ((Link (Matched choice) (Empty))
         (resume-value bindings scope stack (matched-result choice slots)))
       ((Link (:as (:or (Produced _) (ProducedShape _)) result) (Empty))
@@ -821,7 +821,19 @@
           (factory-argument (get call view) args arg value) rest)))
     ((Link (Exits type errors) rest)
       (match errors
-        ((Link {operand operand mapper mapper} more)
+        ((Link (Fallback reason) more)
+          (match value
+            ((Some normal)
+              (let tag (match (variant/cases (get scope context) type (get type source) (get type token))
+                ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) "Err"))))
+                (_ (variant _ None)))
+                (match tag
+                  ((Some item)
+                    (descend bindings scope reason
+                      (list/prepend (variant _ Mapped scope type item normal) (list/prepend (variant _ Exits type more) rest))))
+                  (_ (resume-value bindings scope rest (variant _ None))))))
+            (_ (resume-value bindings scope rest value))))
+        ((Link (Propagate operand mapper) more)
           (match value
             ((Some normal) (descend bindings scope operand
               (list/prepend (variant _ Failure type mapper normal) (list/prepend (variant _ Exits type more) rest))))
@@ -1160,6 +1172,12 @@
     ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (Captured _ _ _)) true)
     (_ false)))
 
+; Keep a saved lambda's capture for invocation and use its result summary for propagation.
+(fn/private returned-target [(item Target)] Target
+  (match item
+    ((Captured expr bindings outer) (eager-lambda bindings outer expr))
+    (_ item)))
+
 ; Factory summaries need the helper’s result even when invocation uses a checked row.
 (fn/private factory-argument [(view View) (out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
   (match value
@@ -1168,10 +1186,7 @@
       :when (and (mapper-argument bindings arg) (direct-only view (get arg slot)))
       (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (eager-lambda bindings outer expr))))))
     ((Some (Direct items)) :when (demand/row-argument arg)
-      (let results (list/map items (lambda [item]
-        (match item
-          ((Captured expr bindings outer) (eager-lambda bindings outer expr))
-          (_ item))))
+      (let results (list/map items returned-target)
         (match (get arg contract)
           ((Some {type {permissions (Some bound)}})
             :when (and (list/any results (lambda [item] (match item ((:or (Produced _) (Matched _)) true) (_ false))))
@@ -1596,13 +1611,19 @@
 (fn/private callback-type [(type signature/Type)] signature/Type
   (signature/underlying (option/value-or (default/payload type) type)))
 
-; Only project the success row when the error cannot carry another callback.
+; Project a single callback only when the opposite payload is data in this specialization.
 (fn/private output-type [(sig function/T) (types (array/T signature/Type))] signature/Type
   (let type (get sig result)
     (match (propagation/parts type)
-      ((Some {success success failure failure}) :when (callable success)
-        (let error (if (= (array/length types) 0) failure (specialize (substitutions sig types) failure))
-          (if (function/row-data (get sig body-context) error) (signature/underlying success) (signature/underlying type))))
+      ((Some {success success failure failure})
+        (let/* [
+          (error (propagation/error-callback type))
+          (callback (if error failure success))
+          (other (if error success failure))
+          (data (if (= (array/length types) 0) other (specialize (substitutions sig types) other)))]
+          (if (and (callable callback) (function/row-data (get sig body-context) data))
+            (signature/underlying callback)
+            (signature/underlying type))))
       (_ (callback-type type)))))
 
 ; Abstract result arguments carry the delegated targets of the callback case directly.
@@ -2093,7 +2114,7 @@
     ((:or (TryResult _ _ _) (TryOption _ _ _)) (forwarding-result uses value (list/empty)))
     ; A return leaves the factory before the binding takes effect.
     ; Let the surrounding sequence split those paths before simplifying the continuing arms.
-    ((:or (If _ _ _) (Primitive "select" _) (Match _ _) (Present _) (Variant _ {name (:or "Some" "Ok")} _))
+    ((:or (If _ _ _) (Primitive "select" _) (Match _ _) (Present _) (Variant _ {name (:or "Some" "Ok" "Err")} _))
       :when (single-exit value)
       (forwarding-result uses value (list/empty)))
     (_ value)))
@@ -2120,7 +2141,7 @@
       (forwarding-result uses operand (list/prepend (variant _ Setup expr operand) parents)))
     ((TryResult _ operand _) :when (and (callable (get expr type)) (single-exit operand))
       (forwarding-result uses operand (list/prepend (variant _ Setup expr operand) parents)))
-    ((Variant _ {name "Ok"} (:array value))
+    ((Variant _ {name (:or "Ok" "Err")} (:array value))
       :when (propagation/is-result (get expr type))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ((Return value) (forwarding-result uses value parents))
@@ -2166,7 +2187,7 @@
         (_ false)))
     (_ false)))
 
-; Only the error shape of a result carrying a callback depends on the specialization.
+; The opposite payload of a result carrying a callback can depend on specialization.
 ; Keep the original body available when a later call needs conservative traversal.
 (fn/private body-view [(entry Body) (actual (array/T signature/Type))] View
   (let/* [
@@ -2174,7 +2195,7 @@
     (sig (get original signature))
     (types (if (= (array/length actual) 0) actual
       (match (propagation/parts (get sig result))
-        ((Some {success success}) :when (callable success) actual)
+        ((Some {success success}) :when (or (callable success) (propagation/error-callback (get sig result))) actual)
         (_ (array/literal signature/Type)))))]
     (match (list/find (get entry views) (lambda [view] (signature/same-types (get view types) types)))
       ((Some view) view)
@@ -2214,9 +2235,13 @@
           (match (get node op)
             ; Neither absence nor a checked data error can contribute a successful callback.
             ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
+            ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
+              (match collect
+                ((Some view) (set view errors (list/prepend (variant _ Fallback reason) (get view errors))))
+                (_ (array/set early 0 true))))
             ((TryResult _ operand mapper)
               (match collect
-                ((Some view) (set view errors (list/prepend (new Exit operand mapper) (get view errors))))
+                ((Some view) (set view errors (list/prepend (variant _ Propagate operand mapper) (get view errors))))
                 (_ (array/set early 0 true))))
             ((:or (Return _) (Raise _ _) (TryOption _ _ _)) (array/set early 0 true))
             (_ ()))) :nested false)
@@ -2229,7 +2254,8 @@
     (eligible (option/value-or-else (get view eligible) (lambda []
       (let ok (match (get item body)
         ((Some expr) (or (signature/bounded (get (get item signature) result))
-          (single-exit expr :allow-error (callable (get view output))
+          (single-exit expr :allow-error (and (callable (get view output))
+            (! (propagation/error-callback (get (get item signature) result))))
             :collect (if (propagation/is-result (get (get item signature) result)) (variant _ Some view) (variant _ None)))))
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]
@@ -2350,7 +2376,8 @@
           (_ calls)))))))
 
 ; Collect explicit exits and the final value without crossing a lambda boundary.
-(fn/private exits [(bindings inference/T) (scope Scope) (expr body/Expr)] (array/T body/Expr)
+(fn/private exits [(bindings inference/T) (scope Scope) (expr body/Expr)
+  (errors (option/T (vector/T Exit)) :default (variant _ None))] (array/T body/Expr)
   (let values ((vector/create body/Expr))
     (do
       (demand/inspect expr (lambda [node]
@@ -2358,6 +2385,14 @@
           ((Let entries _) (learn bindings scope entries))
           ((Match subject arms) (unpack bindings scope subject arms))
           ((Return value) (vector/push values value))
+          ((TryOption _ _ (Some reason))
+            (match errors
+              ((Some out) (vector/push out (variant _ Fallback reason)))
+              (_ ())))
+          ((TryResult _ operand mapper)
+            (match errors
+              ((Some out) (vector/push out (variant _ Propagate operand mapper)))
+              (_ ())))
           (_ ()))) :nested false)
       (vector/push values expr)
       (array/of-vector values))))
@@ -2381,11 +2416,11 @@
       (_ (variant _ None))))]
     (variant _ Ok (new Rows call result))))
 
-(fn/private result-input-case [(type signature/Type)] text/T
+(fn/private result-callback-case [(type signature/Type)] text/T
   (if (propagation/error-callback type) "Err" "Ok"))
 
 (fn/private result-input-targets [(shape Shape)] Targets
-  (case-targets (variant _ Some (variant _ Aggregate shape)) (result-input-case (get shape type))))
+  (case-targets (variant _ Some (variant _ Aggregate shape)) (result-callback-case (get shape type))))
 
 ; Propagation always unwraps Ok, independently of which input delegates a row.
 (fn/private success-targets [(value (option/T Known))] Targets
@@ -2415,10 +2450,18 @@
         (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
           (queue/empty) (map/create) (map/create) (variant _ None) ""))
         (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None)))
-        (wrapped (propagation/is-result (get sig result)))]
+        (result (get sig result))
+        (errors (if (propagation/error-callback result) (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
+        (values (exits bindings scope expr :errors errors))
+        ; Only an error callback can escape through a propagated failure.
+        (parents (match errors
+          ((Some out) (list/prepend (variant Parent Exits (specialize bindings result) (list/of-array (array/of-vector out))) (list/empty)))
+          (_ (list/empty))))]
         (do
-          (array/for-each (exits bindings scope expr) (lambda [value]
-            (invoke search work (if wrapped (success-targets (known-value bindings scope value)) (targets bindings scope value)) (list/empty))))
+          (array/for-each values (lambda [value]
+            (invoke search work (if (propagation/is-result result)
+              (case-targets (resume-value bindings scope parents (known-value bindings scope value)) (result-callback-case result))
+              (targets bindings scope value)) (list/empty))))
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
 

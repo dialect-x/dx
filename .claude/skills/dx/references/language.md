@@ -497,7 +497,7 @@ Matching the option does not call its payload.
 Invoking the extracted function requires its host permissions.
 A `None` branch can still perform setup before returning.
 
-For a standard `result/T`, the checker can infer the row of a closure or native reference in `Ok` when the error is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
+For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
 The same rule excludes recursive enums and cases that are opaque to the factory.
@@ -507,9 +507,11 @@ The declaration alone leaves `A` unresolved.
 For example, `(if flag (variant _ Ok (lambda [] (f))) (variant _ Err (tick)))` requires permission for `tick` during construction.
 The caller needs the permissions of `f` when invoking the extracted callback.
 A type alias for the standard result works too.
-If any success branch supplies an unknown callback, the checker leaves the invocation row unspecified.
+If any branch supplies an unknown callback, the checker leaves the invocation row unspecified.
 
-A callback can also arrive in `Err`.
+For example, `(variant _ Err (lambda [] (f)))` returns a callback that requires the permissions of `f` when invoked.
+Discarding the result leaves `f` uncalled.
+The error row includes callbacks supplied by `try/option` through `:error` as well as those returned directly.
 When `try/result` forwards an error unchanged, matching the returned error can recover the original callback from any propagation site.
 Only the error escapes early.
 An intermediate success carries no obligation for the caller unless the function returns it.
