@@ -18,6 +18,9 @@ The [application checks](tests/application.mjs) reuse the binaries built by the 
 They verify command output and exit status, the router’s empty effect set and the extension’s fixed memory boundary.
 The time command runs with simulated clock and process imports.
 
+The clean bootstrap also checks the [test runner](tests/self-host-suite.mjs) without MoonBit.
+It verifies the generated test module directly and compares every discovered test name with the execution log in order.
+
 The signature suite rebuilds the command from the checkout’s seed.
 The standalone graph check discovers declarations from source and compares the types reported through each entry graph with queries on individual files.
 The clean bootstrap compares the command and adapter output for an explicit module with a renamed private function and executes that export.
@@ -1988,10 +1991,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the remaining [test runner checks](tests/self-host-suite.mjs) into the standalone suite.
-Verify the exported test names, seed arity and expression ranges directly in the generated module.
-Check that failed compilations emit no partial bytes and that nested callbacks fail promptly.
-Compare recursively discovered names with actual execution while keeping independent comparisons for shared suites.
+Start the remaining MoonBit test audit with [array and byte patterns](src/array-patterns_test.mbt).
+Check coverage of lengths, guards, ignored elements, unsigned byte ranges and imported diagnostic locations.
+Add independent standalone checks only for missing guarantees.
+Then audit [associated types](src/associated-types_test.mbt) across imports and inherited trait methods.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -3812,8 +3815,11 @@ The `dx.tests` custom section stores a pair of little-endian 32-bit UTF-16 offse
 The first offset includes the beginning of the body and the second points just past its end.
 The runner recovers the expression and Unicode scalar location from the source.
 Imported tests stay out of the suite.
-The [self-hosting check](tests/self-host-suite.mjs) compares listing and execution with the production runner across all recursively discovered `*.test.dx` files.
-It also compares the README and all Markdown guides in the language skill.
+The [test runner checks](tests/self-host-suite.mjs) compare the recursively discovered `*.test.dx` files with the listing and match the listed names to execution results.
+An empty test module exports nothing and carries one empty range section.
+Invalid declarations and a deeply nested callback with insufficient type information must fail within the timeout without emitting partial Wasm.
+Only the shared suites run through the independent reference compiler.
+The reference job also compares the README and all Markdown guides in the language skill.
 The runner pads each example with blank lines and sends it over stdin with `--test-block`.
 The document path supplies the diagnostic label and import directory.
 A reader scan ignores examples without top-level tests, including incomplete fragments.

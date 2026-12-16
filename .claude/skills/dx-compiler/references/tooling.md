@@ -150,7 +150,11 @@ See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](..
 
 ## Command integration tests
 
-The [suite comparison](../../../../tests/self-host-suite.mjs) runs named guide tests with both compilers.
+Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites" --standalone` from the checkout with a fresh directory name inside your temporary workspace.
+The [suite checks](../../../../tests/self-host-suite.mjs) inspect the generated module, match discovered names against execution and exercise failing tests.
+Run the full suite before listing it to reuse the compiled test bodies and source locations.
+Keep a separate cold listing check for the path that skips code generation.
+The reference job uses `--reference` to compare shared suites and named guide tests with both compilers.
 For syntax supported only by the self-hosted compiler, show a callable function in the guide and execute it with the standalone compiler.
 Keep a regression test in the compiler suite or a standalone runtime group.
 When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.

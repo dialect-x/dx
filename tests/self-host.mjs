@@ -102,7 +102,7 @@ try {
     launcher: phase('launcher', 'tests/commands.sh', '--compiler', command, 'local-compiler', 'launcher',
       'build-session', 'source-map', 'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'),
     compare: phase('compare', 'tests/commands.sh', '--compare', command),
-    suites: phase('suites', process.execPath, 'tests/self-host-suite.mjs', command, join(cwd, 'suites')),
+    suites: phase('suites', process.execPath, 'tests/self-host-suite.mjs', command, join(cwd, 'suites'), '--reference'),
     sessions: () => checkSessions(command, cwd),
   }, jobs)
   if (destination) writeFileSync(destination, readFileSync(command), {flag: 'wx'})

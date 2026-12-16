@@ -40,7 +40,7 @@ function verify() {
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
   const hostChecks = new Set([
-    'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'rebuild',
+    'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
   hostChecks.add(join(repo, 'app/supervise.mjs'))
@@ -172,7 +172,7 @@ function verify() {
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
-  run('./dx', 'test')
+  run('node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites'), '--standalone')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx')
   if (native) checkNative(compiler)
