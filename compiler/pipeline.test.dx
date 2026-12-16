@@ -101,13 +101,14 @@
   (let input (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok code))
+      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
       ("dep.dx" :when (! (text/= dependency "")) (variant _ Ok dependency))
       ("dep.dx" (variant _ Ok (text/format
         "(trait Source (type Item) (read [Self] Item))\n"
         "(trait/view (T E) :of (Source (Item E)) :pack of)\n"
         "(fn (head A) [(xs (array/T A))] A (array/get xs 0))\n"
         "(impl Source array/T :params [A] (type Item A) (read head))")))
-      (_ (variant _ Err path)))))
+      (_ (variant _ Err path)))) :standard true)
     (match input ((Ok value) value) (_ (trap)))))
 
 (fn/private client [(code text/T) (dependency text/T)] pipeline/Prepared
@@ -256,6 +257,27 @@
 (fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
+
+(test "imported shorthand and omitted fields emit the same code as explicit option and default values"
+  (let/* [
+    (model (text/format "(import std/option :as o)\n"
+      "(type/alias (Maybe A) (o/T A))\n"
+      "(type/alias Count i32/T)\n"
+      "(struct (Job A) [(item (Maybe A) :optional) (mut count Count :default 3) (ready bool/T :default true)])"))
+    (program (lambda [(missing text/T) (supplied text/T)]
+      (client (text/format "(import dep :as m) (import std/option)\n"
+        "(fn empty [] (m/Job i32/T) " missing ")\n"
+        "(fn wrap [(item bool/T)] (m/Job bool/T) " supplied ")\n"
+        "(fn main [] unit/T (do (empty) (wrap true) ()))") model)))
+    (short (program "(new {})" "(new m/Job {:item})"))
+    (full (program "(new m/Job (variant option/T None) 3 true)" "(new m/Job (variant option/T Some item) 3 true)"))]
+    (and
+      (match (pipeline/query short 3 53 true) ((Ok "dep.dx:4:19") true) (_ false))
+      (match (pipeline/query short 3 53 false) ((Ok "bool/T") true) (_ false))
+      (same-output full short)
+      (equal/same (output short true) (output (editor "(fn main [] unit/T ())") true))
+      (! (equal/same (output short true)
+        (output (program "(new {})" "(new {item (do (trap) item)})") true))))))
 
 (test "known conditions skip host calls, dead captures and false loop bodies in commands"
   (let/* [

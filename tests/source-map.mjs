@@ -20,6 +20,7 @@ try {
   checkBodies(file, helper, wasm, map)
   checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
+  if (standalone) checkSpecializations(file, helper, wasm, map)
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
@@ -139,6 +140,9 @@ function checkClosures(file, helper, wasm, map) {
     '(export "plain" plain)', '(export "adapter" u/adapter)',
     '(fn check [(flag bool/T)] unit/T', '  (if/likely flag (trap) ()))',
     '(global callback funcref (ref/values check))', '(export "callback" (global callback))']
+  const nested = factorySource.length
+  factorySource.push('(fn make [] (-> i32/T (-> i32/T i32/T))',
+    '  (lambda [x]', '    (lambda [y]', '      (+ x y))))', '(export "make" make)')
   writeFileSync(file, factorySource.join('\r\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   assert.equal(execFileSync('wasmtime', ['run', wasm], {encoding: 'utf8'}), '22\nOK\n')
@@ -188,7 +192,46 @@ function checkClosures(file, helper, wasm, map) {
       closures.push([loc.originalSource, loc.originalLine, loc.originalColumn].join(':'))
     }
   }
-  assert.deepEqual(closures.sort(), ['adapter', '../src%20%23.dx:5:4', '../support.dx:2:4', '../support.dx:2:4'].sort())
+  assert.deepEqual(closures.sort(), [
+    'adapter', '../src%20%23.dx:5:4', '../support.dx:2:4', '../support.dx:2:4',
+    `../src%20%23.dx:${nested + 2}:4`, `../src%20%23.dx:${nested + 3}:6`,
+  ].sort())
+}
+
+function checkSpecializations(file, helper, wasm, map) {
+  const library = [
+    '(fn/private (pick A) [(x A) (y A)] A x)',
+    '(fn (run A) [(v A)] A',
+    '  (pick :y (pick v v)',
+    '    :x (pick (pick v v) (pick v v))))',
+  ]
+  writeFileSync(helper, library.join('\r\n'))
+  writeFileSync(file, [
+    '(import support :as u)',
+    '(fn number [] i32/T (u/run 42))',
+    '(fn flag [] bool/T (u/run true))',
+    '(export "number" number)',
+    '(export "flag" flag)',
+    '(fn main [] unit/T ())',
+  ].join('\n'))
+  execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
+  const decoded = new SourceMap(JSON.parse(readFileSync(map)))
+  const listing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
+  const sites = new Map([['i32/T', []], ['bool/T', []]])
+  const calls = /^\(;@([\da-f]+)\s+;\) +(call|return_call) \$support\/pick<([^>]+)>$/gm
+  for (const [, hex, opcode, type] of listing.matchAll(calls)) {
+    const offset = Number.parseInt(hex, 16)
+    const pos = decoded.findEntry(0, offset)
+    assert.equal(pos.generatedColumn, offset)
+    assert.equal(pos.originalSource, '../support.dx')
+    sites.get(type).push([opcode, pos.originalLine, pos.originalColumn])
+  }
+  // Evaluate y before x and both inner calls before their parent in each specialization.
+  for (const [type, actual] of sites) {
+    assert.deepEqual(actual, [
+      ['call', 2, 11], ['call', 3, 13], ['call', 3, 24], ['call', 3, 7], ['return_call', 2, 2],
+    ], type)
+  }
 }
 
 function checkTraps(file, helper, wasm, map) {

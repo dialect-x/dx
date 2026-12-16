@@ -69,6 +69,120 @@
     "(fn/private bit [(n i32/T)] Bit (if (= n 0) (variant Bit Zero) (variant Bit One))) ")
     (rejects (text/format prefix code) (+ (text/code-unit-length prefix) column) message)))
 
+(test "record updates check every supplied field even after an early exit"
+  (let row "(struct Row [(x i32/T) (enabled bool/T)]) (fn change [(p Row)] Row "
+    (and
+      (marked row "(with p {|missing 1}))" "record 'Row' has no field 'missing'")
+      (marked row "(with p {x 1 |x 2}))" "field 'x' supplied twice for record 'Row'")
+      (marked row "(with p {|x true}))" "field 'x' of record 'Row' expects i32/T, got bool/T")
+      (marked row "(with p |{x}))" "expected field and value pairs")
+      (marked row "(with p {|1 2}))" "expected a field name")
+      (marked row "(with |1 {}))" "expected a record, got i32/T")
+      (marked row "(with p {x (return p) |enabled 9}))" "field 'enabled' of record 'Row' expects bool/T, got i32/T"))))
+
+(test "shorthand diagnoses the label and lexical value at the written keyword"
+  (let row "(struct R [(item i32/T)])\n(fn make [] R (new {\n    "
+    (and
+      (marked row "|:typo}))" "record 'R' has no field 'typo'")
+      (marked row "|:item}))" "unbound name 'item'")
+      (marked row "item 1 |:item}))" "field 'item' supplied twice for record 'R'")
+      (marked row ":item |item 1}))" "field 'item' supplied twice for record 'R'"))))
+
+(test "optional fields require option storage and named arguments supply the payload"
+  (let/* [
+    (invalid "optional field 'x' expects (option/T Item)")
+    (row "(import std/option) (struct R [(x (option/T i32/T) :optional)]) (fn f [] R ")]
+    (and
+      (marked "" "(struct R [(x i32/T |:optional)])" invalid)
+      (marked "" "(struct (R A) [(mut x A |:optional)])" invalid)
+      (marked "(type/alias (Same A) A) " "(struct (R A) [(x (Same A) |:optional)])" invalid)
+      (marked "(import std/option) " "(struct R [(x (option/T i32/T) |:optional :default 1)])" "unsupported field modifier")
+      (marked row "(new R {|x false}))" "field 'x' of record 'R' expects i32/T, got bool/T")
+      (marked row "(new |R))" "record 'R' expects 1 field, got 0")
+      (marked row "(new R {x 1 |x 2}))" "field 'x' supplied twice for record 'R'"))))
+
+(test "record defaults check their declaration and only fill omitted named fields"
+  (let row "(struct R [(n i32/T :default 1) (active bool/T)]) (fn f [] R "
+    (and
+      (marked "" "(struct Bad [(n i32/T |:default false)])" "default for 'n' expects i32/T, got bool/T")
+      (marked "" "(struct (Bad A) [(n A |:default 1)])" "default for 'n' needs a concrete type")
+      (marked "" "(struct (Bad A) [(item A) (mut n i32/T |:default (+ 1 2))])" "default for 'n' must be a literal")
+      (marked row "(new R |{}))" "record 'R' requires field 'active'")
+      (marked row "(new |R 1))" "record 'R' expects 2 fields, got 1")
+      (marked row "(new R {|n false active true}))" "field 'n' of record 'R' expects i32/T, got bool/T")
+      (marked row "(new R |{n 1 active}))" "expected field and value pairs")
+      (marked row "(new R {|1 false}))" "expected a field name"))))
+
+(test "anonymous records require an accessible owner on a reachable branch"
+  (let/* [
+    (model "(namespace dep (struct/opaque T [(x i32/T)]) (fn make [] T (new {x 1}))) ")
+    (start (text/format model "(struct P [(x i32/T)]) (fn trial [(flag bool/T) (p P)] i32/T (let value "))
+    (hidden "opaque record 'dep/T'")]
+    (and
+      (marked model "(fn f [] dep/T (new |{x 1}))" hidden)
+      (marked model "(fn f [] dep/T (with |(dep/make) {}))" hidden)
+      (marked start "(new |{x 1}) 7))" "cannot infer record type")
+      (marked start "(if flag (new |{x 1}) (new {x 2})) 7))" "cannot infer record type")
+      (marked start "(if flag (new {|x false}) p) 7))" "field 'x' of record 'P' expects i32/T, got bool/T")
+      (marked start "(if flag p (new {|other 1})) 7))" "record 'P' has no field 'other'")
+      (marked start "(if flag (new |{x 2}) (dep/make)) 7))" hidden)
+      (marked start "(if flag (new |{x 1}) (do (return 42) p)) 7))" "cannot infer record type"))))
+
+(test "partially known record arguments preserve opacity and require consistent type evidence"
+  (let/* [
+    (types (text/format "(namespace dep (struct/opaque (T X) [(value X)]) (fn (accept A) [(v (T A))] i32/T 0)) "
+      "(struct (R Item Tag) [(value Item) (tag Tag)]) (struct (Token Item Phantom) [(value Item)]) "))
+    (caller "(fn bad [(flag bool/T)] i32/T ")
+    (open (text/format types "(fn (f A B) [(r (Token A B))] i32/T 0) " caller))
+    (hidden "opaque record 'dep/T'")
+    (missing "cannot infer type argument 'B' for 'Token'")]
+    (and
+      (marked types "(fn (f A) [(r (R A A))] i32/T 0) (fn bad [] i32/T (f (new {value 1 |tag false})))"
+        "field 'tag' of record 'R' expects i32/T, got bool/T")
+      (marked open "(f (new |{value 1})))" missing)
+      (marked open "(f (if flag (new |{value 1}) (new {value 2}))))" missing)
+      (marked (text/format types caller) "(dep/accept (if flag (new |{value 1}) (new {value 2}))))" hidden)
+      (marked (text/format types "(fn (f A) [(r (Token (dep/T A) bool/T))] i32/T 0) " caller)
+        "(f (new {value (new |{value 1})})))" hidden)
+      (marked (text/format types "(fn (f A B) [(r (Token A B)) (tag B)] i32/T 0) " caller)
+        "(f (if flag (new {value true}) |(new {value 2})) 1))"
+        "argument 3 of 'if' expects (Token bool/T i32/T), got (Token i32/T i32/T)"))))
+
+(test "dependency result errors retain the defining file and inner expression"
+  (let entry "(import dep) (fn main [] bool/T (dep/run))"
+    (and
+      (reports entry "dep.dx:2:3: function result expects bool/T, got i32/T" "(fn run [] bool/T\n  17)")
+      (reports entry "dep.dx:2:11: argument 1 of 'return' expects bool/T, got i32/T"
+        "(fn/private bad [] bool/T\n  (return 17)) (fn run [] bool/T (bad))")
+      (reports entry "dep.dx:2:3: function result expects bool/T, got i32/T"
+        "(fn (bad T) [(x T)] bool/T\n  17) (fn run [] bool/T (bad 1))")
+      (reports entry "dep.dx:2:3: unbound name 'missing'" "(fn run [] bool/T\n  missing)"))))
+
+(test "nominal result errors use aliases visible in the failing file"
+  (and
+    (reports "(import dep :as z) (import dep :as a)\n(fn bad [(x z/T)] bool/T\n  x)"
+      "main.dx:3:3: function result expects bool/T, got a/T" "(struct T [])")
+    (reports "(import dep :as outer) (import std/option :as other) (fn run [] (other/T i32/T) (outer/bad))"
+      "dep.dx:3:3: function result expects (inner/T i32/T), got Local"
+      "(import std/option :as inner) (struct Local [])\n(fn bad [] (inner/T i32/T)\n  (new Local))")
+    (marked "(struct/private Secret []) " "(fn/private bad [] bool/T |(new Secret))"
+      "function result expects bool/T, got Secret")
+    (marked "(import std/option :as a) (namespace dep :as b (struct T [])) "
+      "(fn bad [(x (array/T (a/T i32/T)))] (array/T b/T) (return |x))"
+      "argument 1 of 'return' expects (array/T b/T), got (array/T (a/T i32/T))")))
+
+(test "match diagnostics qualify both the scrutinee and alternative payloads"
+  (let/* [
+    (model "(struct A []) (struct B []) (enum T (Left A) (Right B))")
+    (start "(import dep :as m)\n(fn run [(v m/T)] i32/T\n  ")]
+    (and
+      (reports (text/format start "(match v ((Left _) 1)))")
+        "main.dx:3:4: match on m/T is missing case Right" model)
+      (reports (text/format start "(match v (_ :when v 1) (_ 0)))")
+        "main.dx:3:21: :when guard expects bool/T, got m/T" model)
+      (reports (text/format start "(match v ((:or (Left x) (Right x)) 0)))")
+        "main.dx:3:34: pattern binding 'x' has type m/B, expected m/A from the first alternative" model))))
+
 (test "record identity and lexical scope"
   (let prefix "(struct Point [(x i32/T)]) (struct Coord [(x i32/T)]) "
     (and

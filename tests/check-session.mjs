@@ -2471,6 +2471,34 @@ async function checkDerivations() {
   }
 }
 async function checkGrowth() {
+  // An unchanged generic caller must satisfy the current signature of its dependency.
+  writeFileSync(file, '(import dep) (fn (wrap B) [(x B)] B (dep/id x))')
+  for (const bounded of [false, true, false]) {
+    writeFileSync(dep, `(import std/equal) (fn (id ${bounded ? '(A equal/Eq)' : 'A'}) [(x A)] A x)`)
+    await compare(!bounded)
+    if (standalone && bounded) {
+      assert.equal((await request()).diagnostic, `${file}:1:38: 'dep/id' requires B to implement equal/Eq`)
+    }
+  }
+  // Recheck unused bodies even when the imported entry point keeps its signature.
+  writeFileSync(file, source)
+  const helper = '(enum (Box A) (Wrap A)) (fn (id A) [(x A)] A x) '
+  const valid = '(fn value [] i32/T (id 41))'
+  for (const [body, ok, expected] of [
+    [valid, true],
+    ['(fn value [] i32/T (let x 42 (id x)))', true],
+    ['(fn value [] i32/T false)', false],
+    [valid, true],
+    [valid + ' (fn (unused A) [(x A)] A 0)', false],
+    [valid + ' (fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', false, {
+      bootstrap: 'ExpandingType("dep/grow")',
+      standalone: `${dep}:1:105: expanding generic call is unsupported`,
+    }],
+    [valid, true],
+  ]) {
+    writeFileSync(dep, helper + body)
+    await compare(ok, false, expected)
+  }
   // Changing an alias can turn a finite recursive layout into an unbounded one.
   // Detect it even when no function instantiates the declaration.
   for (const item of ['T', '(array/T T)', 'i32/T', 'T']) {
@@ -3972,6 +4000,17 @@ async function checkDiagnosticNames() {
   if (standalone && !reference) {
     // Reuse one session as the standard imports and their inferred types change.
     for (const [source, diagnostic] of [
+      ["(import std/text :as t) (fn inspect [(b t/Builder)] unit/T (do (get b fragments) ()))",
+        ":1:71: opaque record 't/Builder'"],
+      ["(import std/json :as j) (fn f [] text/T (j/quote 42))",
+        ":1:50: argument 1 of 'j/quote' expects text/T, got i32/T"],
+      ["(import std/json) (fn name [(m json/Member)] text/T (get m value))",
+        ":1:53: function result expects text/T, got json/T"],
+      ['(import std/wasm :as w) (fn read [] unit/T (do (w/source-map-url "main.wasm") ()))',
+        ":1:66: argument 1 of 'w/source-map-url' expects byte-array/T, got text/T"],
+      ["(import std/array) (struct Key []) (struct Item [(key Key)]) " +
+        "(fn search [(items (array/T Item)) (key Key)] i32/T (array/upper-bound-by items key (lambda [item] (get item key))))",
+        ":1:115: 'array/upper-bound-by' requires Key to implement order/Ord"],
       ["(import std/set :as s)\r\n(struct Key [])\r\n(fn f [(xs (s/T Key))] (array/T Key)\r\n  (do \"🙂 s/values\" (s/values xs)))",
         ":4:21: 's/values' requires Key to implement order/Ord"],
       ["(import std/set :as s)\r\n(struct Key [])\r\n(fn f [(xs (s/T Key))] (array/T Key)\r\n  ((s/values Key) xs))",

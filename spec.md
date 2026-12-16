@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Command builds can remove discarded calls that only construct records with optional fields and literal defaults.
+The compiler checks the supplied payload before removing a call so mutations, traps and early exits keep their behavior.
+
 Missing record and array patterns preserve reference tests such as `(non-null _)` and `(struct _)`.
 A nested nullable record also retains the field constraints that distinguish the missing case.
 
@@ -2195,14 +2198,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with record copies, field shorthand, optional fields and defaults across imports.
-Then check contextual record inference, result diagnostics and invalidation after edits to generic bounds.
+Continue with trait implementation signatures and default methods, including overridden defaults.
+Then check library clients for JSON, CSV, streaming I/O, text formatting, JSON-RPC and WebSocket frames.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) compare imported record shorthand with explicit option constructors and default values in both modules and commands.
+The [diagnostic tests](compiler/diagnostic.test.dx) check field locations, partial type inference, opaque records and names visible in each failing file.
+The [session tests](tests/check-session.mjs) compare fresh and resident checks after changes to generic bounds and unused bodies.
+The [source map tests](tests/source-map.mjs) follow nested named arguments in evaluation order across two specializations of an imported function.
 
 The [pipeline tests](compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
 The [Wasm tests](tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.
