@@ -786,8 +786,9 @@
 (struct ReferenceShape [(arity i32/T) (factory (option/T signature/Constructor))])
 
 ; Finds the source of receiver evidence for a method reference or static call.
+; Omitting the type hole requests the arity of an instance method before a receiver is available.
 (fn reference-shape [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
-  (name text/T) (hole reader/Form)] (result/T ReferenceShape signature/Error)
+  (name text/T) (hole (option/T reader/Form) :default (variant _ None))] (result/T ReferenceShape signature/Error)
   (let/* [
     (source (get (get caller definition) source))
     (trait (try/result (declaring-trait index (get (get caller definition) owner) requested name source site)))]
@@ -799,12 +800,15 @@
           (if (get options static)
             ; Resolve the result in the declaring namespace before comparing any type constructors.
             (let/* [
+              (token (match hole
+                ((Some token) token)
+                (_ (raise (signature/problem source site (text/format "use method/static to call '" name "'"))))))
               (members (try/result (abstract-members index trait)))
               (method (try/result (resolve-header index trait (get members receiver) (get members items) head params output)))
               (pattern (get method result))
               (slots (array/literal reader/Form (get trait token)))]
               (if (= (array/length (inference/open-slots (inference/of-binders slots) pattern)) 0)
-                (raise (signature/problem source hole "a static method without Self in its result requires an explicit type"))
+                (raise (signature/problem source token "a static method without Self in its result requires an explicit type"))
                 (variant _ Ok (new ReferenceShape arity (variant _ Some (new signature/Constructor pattern slots))))))
             (match params
               ((:array _ {value (Symbol "Self")} :rest) (variant _ Ok (new ReferenceShape arity (variant _ None))))
@@ -831,6 +835,11 @@
 
 ; Distinguishes calls with a known argument count from callbacks that use the declared arity.
 (enum MethodUse (Instance i32/T) (Static i32/T) (Bound) (Reference))
+
+; Reports a method argument count at the method name, counting an instance receiver as argument one.
+(fn arity-error [(source source/Source) (site reader/Form) (name text/T) (expected i32/T) (actual i32/T)] signature/Error
+  (signature/problem source site (text/format "method " name " expects "
+    expected (if (= expected 1) " argument, got " " arguments, got ") actual)))
 
 ; Checks a method on a constrained receiver.
 ; Resolves parameters and the result in the trait namespace.
@@ -868,8 +877,7 @@
           (expected (- (array/length params) 1))
           (_ (match use
             ((:or (Instance arity) (Static arity)) :when (!= expected arity)
-              (raise (signature/problem source site (text/format "method " name " expects "
-                expected (if (= expected 1) " argument, got " " arguments, got ") arity))))
+              (raise (arity-error source site name expected arity)))
             (_ ())))
           (items (try/result (method-items index caller site trait self)))]
           (resolve-header index trait receiver items head params result)))

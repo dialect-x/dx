@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+A direct method call with no receiver reports the required argument count at the method name.
+Inherited methods use the declaring trait’s signature.
+Conditional type errors retain the written `if/likely` or `if/unlikely` spelling.
+
 A command rejects `(start main)` when it names the command entry itself.
 A plain module can use that function for startup.
 A public trait implementation on a public receiver cannot require a private trait through a method helper.
@@ -2175,14 +2179,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with source locations after sequential binding expansion, imported calls and nested trait failures.
-Then cover branch likelihood, conditional diagnostics and branch result types.
+Continue with native procedure references, two-result tables and pair parameters.
+Then cover record shorthand, malformed patterns and duplicate bindings in source order.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [diagnostic suite](compiler/diagnostic.test.dx) checks source positions after sequential binding expansion, nested trait requirements, conditional joins and match coverage in imported files.
+The [checker session](tests/check-session.mjs) exercises aliases, generic inference and iterator errors across revisions.
+The [branch hint tests](tests/branch-hint.mjs) verify that a return in the condition leaves no prediction metadata.
 
 The [pipeline tests](compiler/pipeline.test.dx) check command entry validation, shared native unit exports and tail calls that forward two results.
 The [program tests](compiler/program.test.dx) preserve private implementation bounds when either the trait or receiver is private.

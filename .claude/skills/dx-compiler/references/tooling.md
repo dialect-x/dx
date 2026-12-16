@@ -2,6 +2,13 @@
 
 ## Checker sessions, caches and startup
 
+For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.
+Write each revision to the same entry or dependency, send `check` followed by a newline and read one JSON reply before the next edit.
+Close standard input and wait for the process before removing its workspace.
+Restart the checker when changing compiler binaries.
+Compare the full diagnostic including its path and position with a fresh `./dx check --compiler FILE.wasm ENTRY.dx` when investigating a discrepancy.
+See the [session helper](../../../../tests/check-session.mjs) and run `node tests/check-session.mjs --compiler FILE.wasm --names` for standard library diagnostics.
+
 For repeated source compilations in one MoonBit process, create a `CompileSession` instance per active entry and pass it as `session` to `compile_source_with_loader`.
 Every call reloads reachable import contents and reuses parsed forms and source locations for exact matches.
 The checker revalidates symbolic bodies when an import, signature, generic body or other declaration changes.

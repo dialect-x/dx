@@ -460,13 +460,23 @@
         (list/prepend (variant ConditionalFrame Test context form yes no eager type) stack))
       (tested-choice scope form yes no eager type context stack (infer scope condition expected)))))
 
+(fn/private choice-operand [(form reader/Form) (condition bool/T)] text/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "select")} :rest))
+      (if condition "argument 3 of 'select'" "argument 2 of 'select'"))
+    ((Group 40 (:array {value (Symbol "if/likely")} :rest))
+      (if condition "argument 1 of 'if/likely'" "argument 3 of 'if/likely'"))
+    ((Group 40 (:array {value (Symbol "if/unlikely")} :rest))
+      (if condition "argument 1 of 'if/unlikely'" "argument 3 of 'if/unlikely'"))
+    (_ (if condition "argument 1 of 'if'" "argument 3 of 'if'"))))
+
 (fn/private tested-choice [(scope Scope) (form reader/Form) (yes reader/Form) (no reader/Form)
   (eager bool/T) (type signature/Type) (context ChoiceContext) (stack (list/T ConditionalFrame))
   (result (result/T Expr signature/Error))] (result/T Expr signature/Error)
   (match result
     ((Err problem) (finish-choice scope form context stack (variant _ Err problem)))
     ((Ok test)
-      (do (try/result (require-type scope type test (if eager "argument 3 of 'select'" "argument 1 of 'if'")))
+      (do (try/result (require-type scope type test (choice-operand form true)))
         (choice-arm scope yes context (variant _ None) eager
           (list/prepend (variant ConditionalFrame Left form test no eager) stack))))))
 
@@ -513,7 +523,7 @@
     (left (try/result (resolve-branch a hint true recipient)))
     (right (try/result (resolve-branch b hint (! eager) recipient)))
     (type (try/result (join-result scope form (get left type) right
-      (if eager "argument 2 of 'select'" "argument 3 of 'if'"))))]
+      (choice-operand form false))))]
     (variant _ Ok (if eager (strict form type "select" (array/literal Expr left right test))
       (if (signature/exits (get test type)) test (new Expr form type (variant Op If test left right)))))))
 
@@ -5024,17 +5034,22 @@
   (name text/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (call-start i32/T :default 0)]
   (result/T Expr signature/Error)
   (match header
-    ((:array {value (Symbol kind)} (:as {value (Symbol label)} target) (:as {value (Symbol method)} site) first :rest)
+    ((:array {value (Symbol kind)} (:as {value (Symbol label)} target) (:as {value (Symbol method)} site) :rest)
+      :when (or (text/= kind "method") (> (array/length header) 3))
       (let/* [
         (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
           :map-error (lambda [_] (error scope target (symbol/unknown (get scope index) (get scope owner) (variant _ Trait) label)))))
+        (_ (if (= (array/length header) 3)
+          (let shape (try/result (trait/reference-shape (get scope index) (get scope caller) site decl method))
+            (raise (trait/arity-error (get scope source) site method (get shape arity) 0))) ()))
+        (first (array/get header 3))
         (applied (> call-start 0))
         (callback (and (! applied) (or (text/= kind "method/bind") (text/= kind "method/ref"))))
         (_ (if callback (try/result (check-count scope items 1 name 3)) ()))
         (typed (or (text/= kind "method/static") (text/= kind "method/ref")))
         (hole (and typed (match (get first value) ((Symbol "_") true) (_ false))))
         (factory (if hole
-          (let shape (try/result (trait/reference-shape (get scope index) (get scope caller) site decl method first))
+          (let shape (try/result (trait/reference-shape (get scope index) (get scope caller) site decl method (variant _ Some first)))
             (do
               (if (and (text/= kind "method/static") (match (get shape factory) ((None) true) (_ false)))
                 (raise (error scope site (text/format "use method to call '" method "'"))) ())

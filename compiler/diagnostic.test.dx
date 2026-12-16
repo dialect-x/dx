@@ -5,10 +5,11 @@
 (import std/text)
 
 ; Checks the same source coordinates and messages as a standalone module.
-(fn/private reports [(input text/T) (expected text/T)] bool/T
+(fn/private reports [(input text/T) (expected text/T) (dependency text/T :default "")] bool/T
   (let loaded (source/load "main.dx" (lambda [path]
     (match path
       ("main.dx" (variant _ Ok input))
+      ("dep.dx" :when (! (text/= dependency "")) (variant _ Ok dependency))
       ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
       ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1)) (memory heap 1) (passive-data seed [42])"))
       ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
@@ -306,6 +307,152 @@
       2 "'text/slice' expects 3 arguments, got 0")
     (rejects "(enum text/T (A))"
       7 "invalid declaration name 'text/T'")))
+
+(test "sequential expansion and explicit type arguments retain the failing name"
+  (let prefix (text/format "(namespace tools :as t (fn (id A) [(x A)] A x) "
+    "(fn pick [(x bool/T) (y i32/T)] i32/T y)) (fn f [(flag bool/T)] i32/T ")
+    (and
+      (marked prefix "(let/* [(kept (let x 1 x)) (bad |x)] kept))" "unbound name 'x'")
+      (marked prefix "(t/id (|t/missing 1)))" "unbound name 't/missing'")
+      (marked prefix "((t/id i32/T) ((|t/missing i32/T) 1)))" "unbound name 't/missing'")
+      (marked "(import bridge) " "((|hidden/source/inc i32/T) 1)" "unbound name 'hidden/source/inc'")
+      (marked prefix "(t/pick (do \")\" true) |flag))" "argument 2 of 't/pick' expects i32/T, got bool/T")
+      (marked prefix "(t/pick true |(if flag true false)))" "argument 2 of 't/pick' expects i32/T, got bool/T"))))
+
+(test "missing receivers use the declared method arity even through a child trait"
+  (let prefix (text/format "(trait Parent (read [Self] i32/T) (add [Self i32/T] i32/T) (make [] Self :static)) "
+    "(trait Child :extends Parent) (fn run [] i32/T ")
+    (and
+      (marked prefix "(method Child |read))" "method read expects 1 argument, got 0")
+      (marked prefix "(method Child |add))" "method add expects 2 arguments, got 0")
+      (marked prefix "(method Child |make))" "use method/static to call 'make'")
+      (marked prefix "(method Child |missing))" "unknown method 'missing' in trait 'Child'")
+      (marked prefix "(method |Missing read))" "unknown trait 'Missing'"))))
+
+(test "missing parent bounds point to the child and retain the instantiated receiver"
+  (let/* [
+    (prefix (text/format "(namespace traits :as t (trait Base (score [Self] i32/T)) (trait Child :extends Base)) "
+      "(struct (Box A) [(item A)]) (impl ; child\r\n  "))
+    (base " (fn (score (V t/Base)) [(x (Box V))] i32/T 0) (impl t/Base Box (score score))")]
+    (and
+      (marked prefix "|t/Child i32/T)" "'t/Child' requires i32/T to implement t/Base")
+      (marked prefix "|t/Child Box)" "'t/Child' requires (Box A) to implement t/Base")
+      (marked prefix (text/format "|t/Child Box)" base)
+        "'t/Child' requires A to implement t/Base\n  required by t/Base for Box")
+      (marked prefix (text/format "|t/Child (Box bool/T))" base)
+        "'t/Child' requires bool/T to implement t/Base\n  required by t/Base for (Box bool/T)"))))
+
+(test "nested requirements preserve the caller's alias for both traits"
+  (marked (text/format
+    "(namespace metrics :as m (trait Score (score [Self] i32/T)) (trait Key (key [Self] i32/T)) "
+    "(struct (Box A) [(item A)]) (fn (score-box (A Key)) [(x (Box A))] i32/T (method Key key (get x item))) "
+    "(impl Score Box (score score-box)) (fn (measure (A Score)) [(x A)] i32/T (method Score score x))) "
+    "(struct Item []) (fn run [(x (m/Box Item))] i32/T ")
+    "(|m/measure x))" "'m/measure' requires Item to implement m/Key\n  required by m/Score for (m/Box Item)"))
+
+(test "nested conditional diagnostics preserve the written branch name"
+  (array/all (array/literal text/T "if" "if/likely" "if/unlikely") (lambda [tag]
+    (let prefix "(fn run [] i32/T (if true ("
+      (and
+        (marked prefix (text/format tag " ; condition follows\r\n  |(do \"🙂\" 0) 1 2) 3))")
+          (text/format "argument 1 of '" tag "' expects bool/T, got i32/T"))
+        (marked prefix (text/format tag " :frequency 2 true (do \"🙂\" 1) ; alternative\r\n    |(do true)) 0))")
+          (text/format "argument 3 of '" tag "' expects i32/T, got bool/T"))
+        (marked prefix (text/format "|" tag " true 1) 2))")
+          (text/format "'" tag "' expects 3 arguments, got 2")))))))
+
+(test "boolean checks report the operand inside a nested branch or labeled loop"
+  (let prefix "(fn run [] i32/T "
+    (and
+      (marked prefix "(while |0 ()))" "argument 1 of 'while' expects bool/T, got i32/T")
+      (marked prefix "(while :outer |0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")
+      (marked prefix "(while true (if |1 () ())))" "argument 1 of 'if' expects bool/T, got i32/T")
+      (marked prefix "(select 1 2 |3))" "argument 3 of 'select' expects bool/T, got i32/T")
+      (marked prefix "(select true |1 false))" "argument 2 of 'select' expects bool/T, got i32/T")
+      (marked prefix "(and true false |1))" "argument 3 of 'and' expects bool/T, got i32/T")
+      (marked prefix "(or |0 true))" "argument 1 of 'or' expects bool/T, got i32/T")
+      (marked prefix "(if true (and |0 true) 1))" "argument 1 of 'and' expects bool/T, got i32/T")
+      (marked prefix "(if true 0 (and true |1)))" "argument 2 of 'and' expects bool/T, got i32/T"))))
+
+(test "joining incompatible native callbacks erases their callable signature"
+  (and
+    (marked "(fn zero [] i32/T 0) (fn bad [(flag bool/T)] i32/T "
+      "(let cb (if flag (ref/func zero) (ref/null (FnRef bool/T i32/T))) (apply |cb)))"
+      "expected a function, got funcref")
+    (marked "(fn pred [(b bool/T)] bool/T b) (fn bad [(flag bool/T)] i32/T "
+      "(let cb (if flag (ref/func pred) (ref/null (FnRef i32/T i32/T))) (apply |cb 0)))"
+      "expected a function, got funcref")))
+
+(test "abstract callback coverage tracks nullability without restoring a signature"
+  (let prefix "(enum Slot (C funcref)) (fn test [(f funcref)] i32/T "
+    (and
+      (marked prefix "(|match f (null 0)))" "match on funcref is missing case non-null")
+      (marked prefix "(|match f ((non-null _) 1)))" "match on funcref is missing case null")
+      (marked prefix "(|match (variant Slot C f) ((C null) 0)))" "match on funcref is missing case non-null")
+      (marked prefix "(|match (variant Slot C f) ((C (non-null _)) 1)))" "match on funcref is missing case null")
+      (marked prefix "(match f (null 0) ((non-null cb) (apply |cb))))" "expected a function, got non-null-funcref"))))
+
+(test "guards in an imported file report the expression after the second keyword"
+  (let check (lambda [(subject text/T) (pattern text/T)]
+    (reports "(import dep)" "dep.dx:3:3: :when guard expects bool/T, got text/T"
+      (text/format "(enum E (A) (B))\n(fn run [] i32/T (match " subject " (" pattern
+        " :when false 1) (" pattern " :when ; 🙂\r\n  (do \"x\") 2) (_ 3)))")))
+    (and
+      (check "42" "0")
+      (check "(variant E A)" "(A)")
+      (check "(ref/null E)" "(non-null _)")
+      (marked "(fn run [] i32/T " "(match 0 (_ :when (and true |1) 0) (_ 1)))"
+        "argument 2 of 'and' expects bool/T, got i32/T"))))
+
+(test "shadowed arms keep their own positions in an imported file"
+  (let check (lambda [(subject text/T) (first text/T) (second text/T)]
+    (reports "(import dep)" "dep.dx:3:3: unreachable match pattern"
+      (text/format "(enum E (A) (B))\n(fn run [] i32/T (match " subject " (" first " 0) (; shadowed 🙂\r\n  "
+        second " 1) (_ 2)))")))
+    (and
+      (check "0" "1" "1")
+      (check "true" "false" "false")
+      (check "\"x\"" "\"a\"" "\"a\"")
+      (check "0" "(:range 0 4)" "2")
+      (check "(variant E A)" "(A)" "(A)")
+      (check "(variant E A)" "_" "(A)")
+      (check "(ref/null E)" "null" "null")
+      (check "true" "_" "false"))))
+
+(test "redundant alternatives identify the nested pattern that cannot match"
+  (let check (lambda [(code text/T)] (marked "" code "unreachable match pattern"))
+    (and
+      (check "(match 42 ((:as (:range 0 20) x) x) ((:as (:or 25 |5) y) y) (_ 0))")
+      (check "(match true ((:or false |false) :when true 1) (_ 0))")
+      (check "(match false (true 0) ((:or false |true) 1))")
+      (check "(match 0 (1 0) ((:or 2 |1) 1) (_ 2))")
+      (check "(match 0 ((:range 1 3) 0) ((:or 4 |2) 1) (_ 2))")
+      (check "(enum E (A) (B)) (fn run [] i32/T (match (variant E A) ((A) 0) ((:or (B) |(A)) 1)))")
+      (check "(enum N (A) (B)) (enum E (Wrap N)) (fn f [(e E)] i32/T (match e ((Wrap (:or (A) |(A))) 0) (_ 1)))")
+      (check "(enum N (A) (B)) (struct R [(n N)]) (fn f [(r R)] i32/T (match r ({n (A)} 0) ({n (:or (B) |(A))} 1)))")
+      (check "(match true (true (match 1 (0 0) (|0 2) (_ 3))) (false 4))")
+      (marked "(enum E (Wrap eq/T)) " "(fn f [(e E)] i32/T (match e ((Wrap (:or (i31 _) |null)) 0) (_ 1)))"
+        "null pattern requires a nullable reference")
+      (marked "(enum N (A i32/T) (B bool/T)) " "(fn f [(v N)] i32/T (match v ((:or (A x) (B (:as _ |x))) 1)))"
+        "pattern binding 'x' has type bool/T, expected i32/T from the first alternative"))))
+
+(test "a missing case reports the innermost match and its witness in the declaring file"
+  (let check (lambda [(expr text/T) (type text/T) (witness text/T)]
+    (reports "(import dep)" (text/format "dep.dx:3:6: match on " type " is missing case " witness)
+      (text/format "(enum E (A) (B))\n(fn run [] i32/T (match false (true 1) (false\r\n    " expr ")))")))
+    (and
+      (check "(match true (true 0))" "bool/T" "false")
+      (check "(match (variant E A) ((A) 0))" "E" "B")
+      (check "(match (ref/null E) ((non-null _) 1))" "(Nullable E)" "null")
+      (check "(match 42 (0 1))" "i32/T" "_"))))
+
+(test "an implementation cannot see a trait imported only by its caller"
+  (and
+    (marked "" "(impl |Missing i32/T)" "unknown trait 'Missing'")
+    (reports "(trait Missing (read [Self] i32/T)) (import dep)"
+      "dep.dx:1:7: unknown trait 'Missing'" "(impl Missing i32/T)")
+    (reports "(import dep)" "dep.dx:3:3: unknown trait 'e/Typo'"
+      "(import other :as e)\r\n(impl ; e/Typo\r\n  e/Typo i32/T)")))
 
 (test "short circuit operators check skipped operands"
   (and

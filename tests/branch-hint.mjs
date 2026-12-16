@@ -10,6 +10,13 @@ export function checkBranchHints(compile, standalone = false) {
   const mod = new WebAssembly.Module(bytes)
   const section = 'metadata.code.branch_hint'
   assert.equal(WebAssembly.Module.customSections(base, section).length, 0)
+  const exits = new WebAssembly.Module(compile(`
+(fn early [] i32/T (if/likely (return 7) 1 2))
+(fn late [] i32/T (if/unlikely (return 8) 3 4))`))
+  assert.equal(WebAssembly.Module.customSections(exits, section).length, 0)
+  const {early, late} = new WebAssembly.Instance(exits).exports
+  assert.equal(early(), 7)
+  assert.equal(late(), 8)
   const annotations = WebAssembly.Module.customSections(mod, section)
   assert.equal(annotations.length, 1)
   // The standalone compiler normalizes its exported bool parameter before the first condition.
