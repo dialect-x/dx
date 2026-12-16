@@ -1460,6 +1460,8 @@ See the [call tests](../../../../tests/partial-calls.test.dx) and [constructor t
 A generic function can infer a callback’s input from a sibling argument and its result from the callback body.
 The callback can be the last expression of a sequence or a local binding.
 Labels choose parameter slots and expressions run once in written order.
+When a local function accepts the same callback twice, a typed parameter can supply the signature of an earlier untyped argument.
+Passing an alias in one position preserves the identity of the closure for that signature.
 
 ```dx
 (fn/private (through A B) [(action (-> A B)) (value A)] B (action value))

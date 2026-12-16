@@ -725,3 +725,20 @@
       (text/= (query 2 6) "(-> A (o/T (FnRef A A)) A)")
       (text/= (query 7 8) "(-> bool/T (o/T (FnRef bool/T bool/T :effects [(row 1)])) bool/T :effects [(row 1)])")
       (text/= (query 7 43) "(-> i32/T (o/T (FnRef i32/T i32/T :effects [(row 1)])) i32/T :effects [(row 1)])"))))
+
+(test "local receiver aliases resolve each callback against the visible signature"
+  (let code (text/format "(fn f [] i32/T\n  (let/* [\n"
+    "    (pick (lambda [flag] (if flag 20 0)))\n"
+    "    (run (lambda [(f (-> bool/T i32/T))] (f true)))\n"
+    "    (use run)\n"
+    "    (run (lambda [(f (-> i32/T i32/T))] (f 21)))\n"
+    "    (add (lambda [n] (+ n 1)))]\n"
+    "    (+ (apply use pick) (run add))))")
+    (and
+      (at code 5 10 "sample.dx:4:6")
+      (at code 8 15 "sample.dx:5:6")
+      (at code 8 26 "sample.dx:6:6")
+      (at code 3 20 "bool/T" false)
+      (at code 7 19 "i32/T" false)
+      (at code 8 19 "(-> bool/T i32/T)" false)
+      (at code 8 30 "(-> i32/T i32/T)" false))))

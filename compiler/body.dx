@@ -1161,14 +1161,15 @@
   (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)
   (trailing i32/T :default 0)] (result/T (array/T Expr) signature/Error)
   (do (try/result (check-count scope items start name (+ count trailing)))
-    (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
-      (let/* [
-        (type (apply expected i))
-        (arg (try/result (infer scope (array/get items (+ start i)) (variant _ Some type) :receiver receiver
-          :recipient (if receiver (variant _ Some type) (variant _ None)))))]
-        (do (try/result (check-argument scope name i type arg))
-          (if receiver (try/result (check-forwarder scope type arg)) ())
-          (variant _ Ok arg)))))))
+    (check-operands count (lambda [i] (array/get items (+ start i)))
+      (lambda [(i i32/T)] (result/T Expr signature/Error)
+        (let/* [
+          (type (apply expected i))
+          (arg (try/result (infer scope (array/get items (+ start i)) (variant _ Some type) :receiver receiver
+            :recipient (if receiver (variant _ Some type) (variant _ None)))))]
+          (do (try/result (check-argument scope name i type arg))
+            (if receiver (try/result (check-forwarder scope type arg)) ())
+            (variant _ Ok arg)))) receiver)))
 
 (fn/private validate [(scope Scope) (name text/T) (types (array/T signature/Type)) (args (array/T Expr)) (i i32/T)
   (offset i32/T :default 0)]
@@ -1581,30 +1582,34 @@
 
 ; A bare callback in a scalar slot can still learn its type from a later argument.
 ; Retry only that reference so nested calls contribute evidence once in source order.
-(fn/private fixed-inputs [(scope Scope) (name text/T) (inputs (array/T call/Input))
-  (type-at (-> i32/T signature/Type))] (result/T (array/T Expr) signature/Error)
+(fn/private check-operands [(count i32/T) (form-at (-> i32/T reader/Form))
+  (check (-> i32/T (result/T Expr signature/Error))) (retry bool/T :default true)]
+  (result/T (array/T Expr) signature/Error)
   (let/* [
-    (check (lambda [(i i32/T)] (result/T Expr signature/Error)
-      (let/* [
-        (input (array/get inputs i))
-        (type (type-at i))
-        (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true :recipient (variant _ Some type))))]
-        (do (try/result (check-input scope name input type value))
-          (variant _ Ok value)))))
-    (count (array/length inputs))
-    (_ (if (< count 2) (return (array/try-init count check)) ()))
+    (_ (if (or (! retry) (< count 2)) (return (array/try-init count check)) ()))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
       (match (check i)
         ((Ok value) (variant _ Ok (variant _ Checked value)))
         ((Err (:as {demand (Invalid)} problem)) (raise problem))
         ((Err problem)
-          (match (get (get (array/get inputs i) value) value)
+          (match (get (form-at i) value)
             ((Symbol _) :when (< (+ i 1) count) (variant _ Ok (variant _ Deferred)))
             (_ (raise problem)))))))))]
     (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
       (match (array/get early i)
         ((Checked value) (variant _ Ok value))
         (_ (check i)))))))
+
+(fn/private fixed-inputs [(scope Scope) (name text/T) (inputs (array/T call/Input))
+  (type-at (-> i32/T signature/Type))] (result/T (array/T Expr) signature/Error)
+  (check-operands (array/length inputs) (lambda [i] (get (array/get inputs i) value))
+    (lambda [(i i32/T)] (result/T Expr signature/Error)
+      (let/* [
+        (input (array/get inputs i))
+        (type (type-at i))
+        (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true :recipient (variant _ Some type))))]
+        (do (try/result (check-input scope name input type value))
+          (variant _ Ok value))))))
 
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
@@ -1779,14 +1784,15 @@
         (try/result (infer-inputs scope state (get template result) expected count
           (lambda [i] (array/get items (+ start i))) (lambda [i] (array/get (get template params) i))
           :guide guide :receiver true)))
-      (_ (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
-        (let/* [
-          (hint (apply slot i))
-          (arg (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
-          (do (match hint
-            ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
-            (_ ()))
-            (variant _ Ok arg)))))))))
+      (_ (try/result (check-operands count (lambda [i] (array/get items (+ start i)))
+        (lambda [(i i32/T)] (result/T Expr signature/Error)
+          (let/* [
+            (hint (apply slot i))
+            (arg (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
+            (do (match hint
+              ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
+              (_ ()))
+              (variant _ Ok arg)))))))))
     (_ (match forward
       ((Some template) (inference/collect-result state (get template result) expected guide))
       (_ ())))

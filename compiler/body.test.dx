@@ -951,3 +951,17 @@
         "input.dx:3:15: argument 2 of 'run' expects i32/T, got (-> i32/T i32/T)" true)
       (reports (source "(run :n g :action step)")
         "input.dx:3:13: argument :n of 'run' expects i32/T, got (-> i32/T i32/T)" true))))
+
+(test "a later callback slot exposes the wrong scalar argument on local receivers"
+  (let/* [
+    (receiver "(lambda [(x i32/T) (f (-> i32/T i32/T))] (f x))")
+    (source (lambda [call]
+      (text/format "(fn f [] i32/T\n  (let/* [\n    (step (lambda [n] i32/T 42))\n"
+        "    (run " receiver ")\n    (use run)\n    (run 0)]\n    (" call " step step)))")))]
+    (and
+      (reports (source "use")
+        "input.dx:7:10: argument 1 of 'use' expects i32/T, got (-> i32/T i32/T)" true)
+      (reports (source "apply use")
+        "input.dx:7:16: argument 1 of 'apply' expects i32/T, got (-> i32/T i32/T)" true)
+      (reports (source (text/format "apply " receiver))
+        "input.dx:7:60: argument 1 of 'apply' expects i32/T, got (-> i32/T i32/T)" true))))

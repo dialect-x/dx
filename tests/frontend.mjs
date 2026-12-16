@@ -195,6 +195,24 @@ function checkLambdaInputs(compiler) {
       [10, 34, number], [10, 61, number]])
   assert.equal(runCaptured(), 42)
 
+  for (const call of ['use', 'apply use']) {
+    const receiver = `(fn answer [] i32/T
+  (let/* [
+    (offset 1)
+    (step (lambda [n] (+ n offset)))
+    (alias step)
+    (run (lambda [x (f (-> i32/T i32/T))] (if (ref/same x f) (f 41) 0)))
+    (use run)
+    (run 0)]
+    (${call} alias step)))
+(fn main [] unit/T (do (answer) ()))`
+    const annotated = receiver.replace('[n]', '[(n i32/T)]').replace('[x ', '[(x ' + number + ') ')
+    const column = 7 + call.length
+    const invoke = compare(receiver, annotated, [[4, 6, number], [5, 6, number], [6, 19, number],
+      [9, column, number], [9, column + 6, number]])
+    assert.equal(invoke(), 42)
+  }
+
   for (const call of ['step', 'apply step']) {
     for (const [input, whenFalse, whenTrue] of [
       ['(if flag 41 0)', 1, 42],

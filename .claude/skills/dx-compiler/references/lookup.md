@@ -703,7 +703,9 @@ The printed arrow includes the trailing boolean.
 Direct calls may omit it or name it with `:standard`.
 Use `call/plan` to inspect written values and omitted slots.
 Keep supplied arguments in written order and look up each parameter by its slot.
-Trace pending references in `fixed-inputs` and generic retries in `infer-inputs`.
+Trace bare references through `check-operands` for fixed signatures, local receivers and immediately applied lambdas.
+A later callback slot can resolve an earlier use of the same binding or an alias.
+Use `infer-inputs` for generic retries that depend on type variables.
 Test a callback inside a sequence with an unconstrained result because an expected result can hide a missing input hint.
 Check `body/Argument` for the final slot and label.
 Only direct calls wrap optional payloads and insert omitted values.

@@ -1895,9 +1895,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check callbacks passed through local receivers, including aliases that outlive a shadowed receiver.
-Compare direct calls with `apply` and verify that conflicts point to the argument in the written call.
-Exercise different callback signatures before and after rebinding the receiver.
+Move the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
+Start with nested effects before traps, early returns and discarded arithmetic.
+The [standalone export suite](tests/command-exports.mjs) already shares the known branch, literal and discard helpers.
+Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
+Keep command builds fast enough for repeated local runs.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1907,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Local receivers](tests/standalone/callback.test.dx) can infer an earlier callback reference from a later typed parameter in a direct call or `apply`.
+Aliases keep the same closure and [definition queries](compiler/position.test.dx) follow the receiver visible at each use.
+If an earlier argument requires a number, the diagnostic identifies that argument with the resolved callback type.
 
 [Named calls](tests/lambda-inputs.test.dx) check supplied arguments in written order and keep their destination slots for emission.
 A generic call can infer an input through a [callback expression](.claude/skills/dx/references/types.md#passing-a-local-callback) while the callback body determines the result.

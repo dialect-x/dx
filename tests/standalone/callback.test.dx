@@ -14,3 +14,23 @@
     (pick (lambda [ok] (do (record 3) (if ok 42 0))))
     (answer (through :value (do (record 1) true) :action (do (record 2) pick)))]
     (and (= answer 42) (= (array/get events 0) 123))))
+
+(test "a later typed parameter resolves an earlier callback alias through a shadowed receiver"
+  (let/* [
+    (offset 1)
+    (step (lambda [n] (+ n offset)))
+    (alias step)
+    (run (lambda [x (f (-> i32/T i32/T))] (if (ref/same x f) (f 41) 0)))
+    (use run)
+    (run 0)]
+    (and (= (use alias step) 42) (= run 0))))
+
+(test "apply infers the first callback from the second without duplicating the closure"
+  (let/* [
+    (run (lambda [x (f (-> i32/T i32/T))] (ref/same x f)))
+    (keep (lambda [n] n))]
+    (apply run keep keep)))
+
+(test "an immediately applied receiver supplies a later callback signature"
+  (let step (lambda [n] (+ n 1))
+    (= (apply (lambda [x (f (-> i32/T i32/T))] (if (ref/same x f) (x 41) 0)) step step) 42)))
