@@ -4924,13 +4924,17 @@ async function checkProjectEdits() {
 // Compare mixed resident requests with an independent process for each revision.
 async function checkReuse() {
   const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run', 'bindings', 'calls', 'calls --bindings']
-  async function revision(ok) {
+  function freshReplies(queries) {
     const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
       input: queries.join('\n') + '\n', encoding: 'utf8',
     })
     assert.equal(fresh.status, 0, fresh.stderr)
     const expected = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
     assert.equal(expected.length, queries.length)
+    return expected
+  }
+  async function revision(ok, first = 'check') {
+    const expected = freshReplies(queries)
     assert.equal(expected[0].ok, ok)
     if (ok) {
       assert.equal(expected[1].type, '(-> i32/T)')
@@ -4941,7 +4945,7 @@ async function checkReuse() {
       assert.equal(report.ok, ok)
       if (!ok) assert.deepEqual(Object.keys(report).sort(), ['diagnostic', 'ok'])
     }
-    for (const query of [...queries, ...queries.toReversed()]) {
+    for (const query of [first, ...queries.filter(q => q !== first), ...queries.toReversed()]) {
       assert.deepEqual(await request(query), expected[queries.indexOf(query)])
     }
     return expected.slice(4)
@@ -5012,6 +5016,18 @@ async function checkReuse() {
   await revision(false)
   writeFileSync(dep, helper('1'))
   await revision(true)
+  // Alternate cursor-first and check-first requests through a nested result error and repair.
+  for (const [expr, ok, first] of [
+    ['1', true, 'check'], ['(stable/id 42)', true, 'type 2 21'], ['false', false, 'check'],
+    ['(stable/id 7)', true, 'check'], ['bad', false, 'definition 2 21'], ['200', true, 'type 2 21'],
+  ]) {
+    writeFileSync(dep, [
+      '(import stable) (import std/option)',
+      `(fn/private helper [] (option/T (option/T i32/T)) (variant _ Some (variant _ Some ${expr})))`,
+      '(fn value [] i32/T (option/value-or (option/value-or (helper) (variant _ None)) 0))',
+    ].join('\n'))
+    await revision(ok, first)
+  }
   // An inline namespace shares the entry source even when only its sibling imports the dependency.
   const inline = '(namespace local (fn pass [(x i32/T)] i32/T (i32/+ x 1)))'
   const proxy = '(fn/private proxy [] _ (d/value))'
@@ -5024,12 +5040,7 @@ async function checkReuse() {
     ['(stable/id 42)', definition], ['2', 'effects run'], ['10000', 'bindings'],
   ]) {
     writeFileSync(dep, helper(expr))
-    const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
-      input: mixed.join('\n') + '\n', encoding: 'utf8',
-    })
-    assert.equal(fresh.status, 0, fresh.stderr)
-    const replies = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
-    assert.equal(replies.length, mixed.length)
+    const replies = freshReplies(mixed)
     assert.equal(replies[0].ok, expr !== 'bad')
     if (replies[0].ok) {
       assert.equal(replies[1].type, 'i32/T')

@@ -53,6 +53,8 @@ Reuse a document by path and exact text before `module/collect` so changed manif
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 
 For editor requests after a private body edit, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
+Use `signature/has-hole` to exclude results with nested inference holes before reusing independent functions.
+Exercise compound results with `node bench/edit-query.mjs --compound COMMAND.wasm [BASELINE.wasm]`.
 The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
 Check the entire graph for specialization growth and effects after assembling the functions in source order.
 Recheck the entry and keep every namespace from one file on the same source object so recorded positions and call reports agree.

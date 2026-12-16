@@ -1,3 +1,4 @@
+(import signature)
 (import source)
 (import std/array)
 (import std/digraph)
@@ -27,8 +28,8 @@
 
 (fn/private private-body [(form reader/Form)] (option/T reader/Form)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "fn/private")} {value (Symbol _)} _
-      {value (Symbol result)} body)) :when (! (text/= result "_")) (variant _ Some body))
+    ((Group 40 (:array {value (Symbol "fn/private")} {value (Symbol _)} _ result body))
+      :when (! (signature/has-hole result)) (variant _ Some body))
     (_ (variant _ None))))
 
 (fn/private difference [(a text/T) (b text/T) (at i32/T)] i32/T

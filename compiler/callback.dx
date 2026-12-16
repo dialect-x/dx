@@ -74,22 +74,16 @@
     (forwards tokens items start 1 (= start 1)))
     (variant _ Forward name) (variant _ Ordinary)))
 
-(fn/private has-hole [(form reader/Form)] bool/T
-  (match (get form value)
-    ((Symbol "_") true)
-    ((Group 40 args) (array/any args has-hole))
-    (_ false)))
-
 ; Identifies a parameter whose type is independent of its siblings.
 (fn complete-input [(param reader/Form)] bool/T
   (match (get param value)
-    ((Group 40 (:array _ written)) (! (has-hole written)))
+    ((Group 40 (:array _ written)) (! (signature/has-hole written)))
     (_ false)))
 
 (fn/private receiver [(param reader/Form) (name text/T)] bool/T
   (match (get param value)
     ((Group 40 (:array {value (Symbol binder)} annotation))
-      (and (! (text/= name "_")) (text/= name binder) (has-hole annotation)))
+      (and (! (text/= name "_")) (text/= name binder) (signature/has-hole annotation)))
     (_ false)))
 
 ; Only a direct field access may specialize the annotated receiver independently.

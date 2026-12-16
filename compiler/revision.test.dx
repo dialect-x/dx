@@ -52,6 +52,8 @@
       (rejects old (graph "(fn/private helper [] f32/T 2)"))
       (rejects old (graph "(fn/private helper [] i32/T :effects [] 2)"))
       (rejects (graph "(fn/private helper [] _ 1)") (graph "(fn/private helper [] _ 2)"))
+      (rejects (graph "(fn/private helper [] (-> (Box _)) a)") (graph "(fn/private helper [] (-> (Box _)) b)"))
+      (rejects (graph "(fn/private helper [] (-> i32/T) a)") (graph "(fn/private helper [] (-> f32/T) b)"))
       (rejects old (graph "(fn/private helper [] i32/T 2)" "(import stable)"))
       (rejects (graph "(fn/private helper [] i32/T 1)" implementation)
         (graph "(fn/private helper [] i32/T 2)" implementation)))))
@@ -65,6 +67,23 @@
   (match (get input positions)
     ((Some cache) (match (position/saved cache) ((Some pass) pass) (_ (trap))))
     (_ (trap))))
+
+(test "a compound result keeps independent bodies across edits to a returned callback"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(expr text/T)]
+      (let source (graph (text/format
+        "(fn/private callback [] (-> i32/T) (lambda [] " expr ")) "
+        "(fn/private helper [] i32/T (apply (callback)))"))
+        (match (pipeline/prepare-edit history source "check" "")
+          ((Ok input) input)
+          (_ (trap))))))
+    (before (match (pipeline/check (prepare "1")) ((Ok items) items) (_ (trap))))
+    (after (prepare "(stable/id 200)"))
+    (_ (pipeline/query after 1 36 false))
+    (items (match (pipeline/check after) ((Ok checked) checked) (_ (trap))))]
+    (and (ref/same (array/get before 5) (array/get items 5))
+      (! (ref/same (array/get before 2) (array/get items 2))))))
 
 (test "a failed edit preserves the baseline and a repair records the entry during validation"
   (let/* [

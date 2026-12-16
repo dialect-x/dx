@@ -622,6 +622,12 @@
 (fn/private hole [(form reader/Form)] bool/T
   (match (get form value) ((Symbol "_") true) (_ false)))
 
+; Detects written inference holes at any depth in a type annotation.
+(fn has-hole [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group _ args) (array/any args has-hole))
+    (_ (hole form))))
+
 ; Infers a local annotation with independent holes.
 ; @returns the resolved pattern and the source token for each open slot.
 (fn open-type [(ctx Context) (form reader/Form)] (result/T Constructor Error)

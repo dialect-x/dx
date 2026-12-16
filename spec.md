@@ -610,7 +610,9 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can also reuse checked bodies when only one non-generic `fn/private` body changes and its result is an explicit type name.
+Editor requests can reuse checked bodies when only the body of one non-generic `fn/private` changes and the function has no declaration options.
+The result may be a simple name, a type application or a callback type.
+A written inference hole at any depth in the result requires a full check.
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespace, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 The checker revalidates affected functions, specialization growth, effect bounds, exports and tests.
@@ -2201,11 +2203,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [private body reuse](compiler/revision.dx) to functions with fully specified compound results such as `(option/T i32/T)`.
-Keep changes to signatures and results containing inference holes on the full checking path.
-Compare successful edits, errors and repairs with fresh sessions in both query orders.
+Extend [incremental checking](compiler/revision.dx) to ordinary public function bodies with unchanged explicit signatures.
+Recheck every importer and verify that edits introducing new host effects invalidate callers with narrower permissions.
+Compare diagnostics, effects and call reports with fresh sessions across edits and repairs.
 
 ### Recent progress
+
+Private body edits now support [compound results](compiler/revision.test.dx) including nested options and returned callbacks.
+This extends the signature check to 707 more private functions in the compiler, before dependency checks.
+On the [compound result benchmark](bench/README.md#editor-check-latency), the median check fell from 987 to 120 ms.
 
 The resident checker now shares recorded positions across [checks and queries](compiler/revision.test.dx) after eligible edits.
 On the [compiler workload](bench/README.md#editor-check-latency), median latency after a check fell from 1,400 to 14 ms for the first type query and from 1,629 to 163 ms for the first call report.
