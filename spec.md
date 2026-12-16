@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [callback emission checks](tests/signatures.mjs) to the standalone compiler.
-Pass closures between separately compiled modules and verify capture, mutation and rejection of incompatible function types.
-Keep independent assertions about the closure representation at module boundaries.
+Move the [reader and type parameter checks](tests/signatures.mjs) to the standalone compiler.
+Use typed dX fixtures to construct and inspect reader forms across module boundaries.
+Check source positions, malformed input and the identity of returned forms with explicit expectations.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The `callbacks-emission` group checks captures, mutation and short-circuiting.
+An independent Wasm module builds and invokes closures with a boolean result.
+The boundary rejects integer-returning functions even though both results use Wasm `i32`.
 
 The [standalone emission groups](tests/emission-group.mjs) include `arrays-emission`, `text-emission` and `propagation-emission`.
 The array checks read back independently allocated WasmGC arrays after successful and trapping operations.

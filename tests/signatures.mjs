@@ -42,6 +42,10 @@ const focused = new Map([
     checkTypeParams(pack)
     checkSource(pack, read)
   }],
+  ['--callbacks', () => {
+    const {pack, read} = textAdapter()
+    checkCallbacks(pack, read)
+  }],
   ['--text', () => {
     const {pack, read} = textAdapter()
     checkTextOperations(-2147483648, 2147483647, pack, read)
@@ -760,43 +764,48 @@ function checkCallbacks(pack, read) {
   const strings = ['', '/', 'a/', '/a', 'a//b', '.', '..', 'a/.', '../b', 'std/text', '𝄞/☃',
     'a:b', 'a\\b', 'x\0y', 'a/b/c', 'a'.repeat(200) + '/ok']
   const cases = strings.map(s => [pack(s)])
-  compareEmission('(import std/text) (fn f [(s text/T)] bool/T (text/contains s "/"))', cases, library)
+  compareEmission('(import std/text) (fn f [(s text/T)] bool/T (text/contains s "/"))', cases,
+    {...library, results: strings.map(s => Number(s.includes('/')))})
   compareEmission(`(import std/text) (fn f [(s text/T)] text/T
-    (text/join (text/split s "/") "|"))`, cases, {...library, read})
+    (text/join (text/split s "/") "|"))`, cases, {...library, read, results: strings.map(s => s.replaceAll('/', '|'))})
 
   const file = 'compiler/module.dx'
-  const expected = assemble(compiler.compile(readFile(file), '{}'))
+  const expected = compiler && assemble(compiler.compile(readFile(file), '{}'))
   const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'valid-path'})
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   const valid = new WebAssembly.Instance(module).exports['valid-path']
   for (const [i, [input]] of cases.entries()) {
-    assert.equal(valid(input), expected['valid-path'](input), strings[i])
+    const result = valid(input)
+    const path = strings[i]
+    const accepted = !/[:\\\0]/.test(path) && path.split('/').every(part => !['', '.', '..'].includes(part))
+    assert.equal(result, Number(accepted), path)
+    if (expected) assert.equal(result, expected['valid-path'](input), path)
   }
   assert.equal(valid(pack('x/'.repeat(10000) + 'a')), 1)
 
   compareEmission(`(import std/array)
     (fn f [(target i32/T)] bool/T
       (array/any (array/literal i32/T 1 2 3)
-        (lambda [x] (if (= x 3) (trap) (= x target)))))`, [[1], [2]], {...library, traps: [[0]]})
+        (lambda [x] (if (= x 3) (trap) (= x target)))))`, [[1], [2]], {...library, results: [1, 1], traps: [[0]]})
   compareEmission(`(fn/private plus [(x i32/T)] i32/T (+ x 1))
     (fn f [(x i32/T)] i32/T
       (let/* [
         (nested (lambda [(y i32/T)] (-> i32/T i32/T) (lambda [z] (+ x (+ y z)))))
         (p (if (< x 0) plus (nested 5)))]
-        (+ 1 (p 2))))`, [[-1], [0], [17]])
+        (+ 1 (p 2))))`, [[-1], [0], [17]], {results: [4, 8, 25]})
   compareEmission(`(struct Counter [(mut n i32/T)])
     (fn f [] i32/T
       (let/* [
         (c (new Counter 0))
         (bump (lambda [] i32/T (do (set c n (+ 1 (get c n))) (get c n))))]
-        (+ (bump) (bump))))`, [[]])
+        (+ (bump) (bump))))`, [[]], {results: [3]})
   compareEmission(`(trait Key (value [Self] i32/T))
     (struct Box [(n i32/T)])
     (fn/private unwrap [(box Box)] i32/T (get box n))
     (impl Key Box (value unwrap))
     (fn/private (key (A Key)) [(x A)] i32/T (method Key value x))
-    (fn f [(x i32/T)] i32/T (key (new Box x)))`, [[-1], [42]])
+    (fn f [(x i32/T)] i32/T (key (new Box x)))`, [[-1], [42]], {results: [-1, 42]})
 
   const mismatch = `(trait Key (value [Self] i32/T))
     (fn wrong [(x i32/T)] bool/T true)
@@ -807,18 +816,42 @@ function checkCallbacks(pack, read) {
   const source = `(fn make [(n i32/T)] (-> i32/T bool/T) (lambda [x] (< x n)))
     (fn invoke [(p (-> i32/T bool/T)) (x i32/T)] bool/T (p x))
     (fn wrong [] (-> i32/T i32/T) (lambda [x] x))`
-  const host = assemble(compiler.compile(source, '{}'))
+  // The marker distinguishes a boolean result from an integer with the same Wasm representation.
+  const host = assemble(`(module
+    (rec
+      (type $test (func (param (ref $predicate) i32) (result i32)))
+      (type $predicate (sub (struct (field (ref $test)))))
+      (type $marker (func (param i32 i64))))
+    (type $bound (sub final $predicate (struct (field (ref $test)) (field i32))))
+    (func $less (type $test) (param (ref $predicate) i32) (result i32)
+      local.get 1 local.get 0 ref.cast (ref $bound) struct.get $bound 1 i32.lt_s)
+    (elem declare func $less)
+    (func (export "make") (param i32) (result (ref $predicate))
+      ref.func $less local.get 0 struct.new $bound)
+    (func (export "invoke") (param (ref $predicate) i32) (result i32)
+      local.get 0 local.get 1 local.get 0 struct.get $predicate 0 call_ref $test))`)
+  const reference = compiler && assemble(compiler.compile(source, '{}'))
   function emit(name) {
     const bytes = query(source, 0, {kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
   }
   const make = emit('make')
   const invoke = emit('invoke')
-  for (const n of [-1, 0, 1]) {
-    assert.equal(invoke(host.make(n), 0), Number(n > 0))
-    assert.equal(host.invoke(make(n), 0), Number(n > 0))
+  const wrong = emit('wrong')()
+  for (const peer of reference ? [host, reference] : [host]) {
+    for (const n of [-1, 0, 1]) {
+      const local = make(n)
+      const foreign = peer.make(n)
+      for (const x of [-1, 0, 1]) {
+        assert.equal(invoke(foreign, x), Number(x < n))
+        assert.equal(peer.invoke(local, x), Number(x < n))
+        assert.equal(invoke(local, x), Number(x < n))
+      }
+    }
+    assert.throws(() => peer.invoke(wrong, 0), TypeError)
   }
-  assert.throws(() => invoke(host.wrong(), 0), TypeError)
+  assert.throws(() => invoke(wrong, 0), TypeError)
+  if (reference) assert.throws(() => invoke(reference.wrong(), 0), TypeError)
 }
 
 function checkTypeParams(pack) {

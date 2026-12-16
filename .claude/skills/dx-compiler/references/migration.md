@@ -645,6 +645,10 @@ Compare raw WasmGC references when identity matters and use a separate module to
 After a trapping fill or copy, verify the entire destination still matches its initial contents.
 Use distinct source and destination arrays as well as overlapping ranges on one array.
 
+Run `tests/commands.sh --compiler FILE.wasm callbacks-emission` for closure captures and cross-module invocation.
+If you change a closure layout, check both directions against the independent Wasm fixture in `checkCallbacks`.
+Verify that the host still rejects a function with a different result type that shares the same Wasm storage.
+
 Add each standalone group to [the emission group list](../../../../tests/emission-group.mjs) and its matching `--NAME` entry to `focused` in [the comparison suite](../../../../tests/signatures.mjs).
 Run the new group with `command-runner` to check registration and the isolated driver fixture.
 When the driver imports a new local file, include that dependency in the fixture.
