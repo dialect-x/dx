@@ -48,10 +48,10 @@ fn SourceDocument::generic_check_source(self : SourceDocument) -> String {
 
 ///|
 fn generic_checks_cover(
-  self : CompileSession,
+  session : CompileSession,
   docs : Array[SourceDocument],
 ) -> Bool {
-  @generic_store.sources(self.store) is Some(previous) &&
+  @generic_store.sources(session.store) is Some(previous) &&
   signature_inputs_match(previous, docs)
 }
 
