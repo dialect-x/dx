@@ -471,6 +471,68 @@ async function checkProjectedOperands() {
   }
 }
 
+// A written child trait owns the bound while the parent owns the inherited members.
+async function checkInheritedItems() {
+  writeFileSync(dep, `(trait Read (type Item) (get [Self] Item))
+(trait First :extends Read)
+(fn (read E) [(xs (array/T E))] E (array/get xs 0))
+(impl Read array/T :params [E] (type Item E) (get read))
+(impl First array/T)`)
+  writeFileSync(file, `(import dep :as r)
+(fn (head (T r/First)) [(xs T)] (type/of r/First Item T)
+  (method r/First get xs))
+(trait Child :extends r/First (copy [Self Item] Item))
+(fn/private (pick (T r/First)) [(xs T)] _ (head xs))
+(fn/private (wrap (T r/First)) [(xs T)] _ (lambda [] (array/literal _ (pick xs))))
+(fn run [] bool/T (array/get (apply (wrap (array/literal _ true))) 0))
+(fn main [] unit/T (if (run) () (trap)))`)
+  await compare(true)
+  const before = project.compile(entry, 'run')
+  const command = project.buildCommand(entry)
+  assert.ok(before.bytes, before.error)
+  assert.ok(command.bytes, command.error)
+  for (const [use, target] of [
+    ['2 14', '2:8'], ['2 42', '2:8'], ['2 50', '1:19'],
+    ['3 11', '2:8'], ['3 19', '1:26'],
+    ['4 23', '2:8'], ['4 43', '1:19'], ['4 49', '1:19'],
+  ]) {
+    assert.deepEqual(await request('definition ' + use), {ok: true, definition: 'dep.dx:' + target})
+  }
+  const item = '(type/of r/Read Item T)'
+  for (const [use, type] of [
+    ['2 6', `(-> T ${item})`], ['2 34', item], ['2 50', item], ['5 41', item],
+    ['6 41', `(-> (array/T ${item}))`], ['7 38', '(-> (array/T bool/T) (-> (array/T bool/T)))'],
+  ]) {
+    assert.deepEqual(await request('type ' + use), {ok: true, type})
+  }
+  assert.deepEqual(project.compile(entry, 'run'), before)
+  assert.deepEqual(project.buildCommand(entry), command)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(before.bytes)).exports.run(), 1)
+
+  writeFileSync(dep, `(trait Fold
+  ((fold A) [Self A (-> A Item A)] A)
+  (type Item)
+  (size [Self] i32/T :default count))
+(fn (count (T Fold)) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [n _] (+ n 1))))
+(fn (reduce-pair E A) [(xs (array/T E)) (acc A) (step (-> A E A))] A
+  (step (step acc (array/get xs 0)) (array/get xs 1)))
+(impl Fold array/T :params [E] (type Item E) (fold reduce-pair))`)
+  writeFileSync(file, `(import dep :as seq)
+(trait Count :extends seq/Fold)
+(impl Count array/T)
+(fn run [] i32/T
+  (let xs (array/literal _ 20 22)
+    (+ (method Count size xs)
+      (method Count fold xs 0 (lambda [s n] (+ s n))))))`)
+  await compare(true)
+  assert.deepEqual(await request('type 6 22'), {ok: true, type: '(-> (array/T i32/T) i32/T)'})
+  assert.deepEqual(await request('type 7 21'), {ok: true, type: '(-> (array/T i32/T) i32/T (-> i32/T i32/T i32/T) i32/T)'})
+  const result = project.compile(entry, 'run')
+  assert.ok(result.bytes, result.error)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(result.bytes)).exports.run(), 44)
+}
+
 // A result hint guides the callback while a generic wrapper keeps its projection.
 async function checkItemHints() {
   writeFileSync(dep, `(trait Source (type Item) (read [Self] Item))
@@ -782,6 +844,7 @@ ${use}
   await checkCallableResults()
   await checkReceiverPatterns()
   await checkImportedViews()
+  await checkInheritedItems()
   await checkItemHints()
   await checkProjectedOperands()
   await checkItemVisibility()

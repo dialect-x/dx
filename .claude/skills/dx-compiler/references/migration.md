@@ -538,6 +538,7 @@ Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.s
 The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
 For an indirect trait requirement, check both the default spelling and a caller-supplied alias.
 For packed traits, collect `view/headers` before expanding method bodies so a parent can appear later in the graph.
+Test view expansion errors in `compiler/pipeline.test.dx` because the direct checker in `compiler/program.test.dx` skips expansion.
 Test a parent known only to the imported trait and confirm the importing code cannot use the parent’s alias.
 Run `tests/run-wasm.sh --runtime --compiler dx.wasm` to exercise the shared runtime suite.
 For fast local iterations, build `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.

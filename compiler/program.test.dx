@@ -178,6 +178,67 @@
       (reject "(fn (run (T Read) (U (Read (Item (type/of Bad Item T))))) [(x T)] unit/T ())"
         "43: unknown trait 'Bad'"))))
 
+(test "independent receivers do not share an associated item by name"
+  (program-error (text/format
+    "(trait Read (type Item) (get [Self] Item) (set [Self Item] unit/T))\n"
+    "(fn (transfer (T Read) (U Read)) [(x T) (y U)] unit/T\n"
+    "  (method Read set x (method Read get y)))")
+    "3:22: argument 2 of 'set' expects (type/of Read Item T), got (type/of Read Item U)"))
+
+(test "unused associated definitions check receiver arity and scope"
+  (let reject (lambda [(body text/T) (error text/T)]
+    (program-error (text/format "(trait Read (type Item)) " body) error))
+    (and
+      (reject "(impl Read array/T :params [E F] (type Item E))"
+        "1:37: type 'array/T' expects 1 type argument, got 2")
+      (reject "(impl Read array/T :params [E] (type Item X))" "1:68: unknown type 'X'")
+      (reject "(impl Read i32/T (type Item bool/T)) (fn f [(a Item)] unit/T ())" "1:73: unknown type 'Item'"))))
+
+(test "unused associated implementations check public results and method signatures"
+  (and
+    (program-error "(struct/private Hidden []) (trait Read (type Item)) (impl Read i32/T (type Item Hidden))"
+      "1:81: private type in public signature: Hidden")
+    (program-error (text/format
+      "(trait Read (type Item) (get [Self] Item)) "
+      "(impl Read i32/T (type Item bool/T) (get bad)) (fn bad [(x i32/T)] i32/T x)")
+      "1:85: 'bad' cannot implement 'get' of trait 'Read': expected result bool/T, got i32/T")))
+
+(fn/private projection-error [(code text/T) (expected text/T)] bool/T
+  (let dep (text/format
+    "(trait Read (type Item))\n"
+    "(trait First :extends Read)\n"
+    "(impl Read array/T :params [E] (type Item E))\n"
+    "(impl First array/T)")
+    (match (check (text/format "(import dep :as r)\n" code) dep)
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" expected)))
+      (_ false))))
+
+(test "inherited projections require a receiver and cannot infer it from an item"
+  (and
+    (projection-error "(fn (f T) [(xs T)] (type/of r/First Item T) (trap))"
+      "2:37: 'Item' requires T to implement r/First")
+    (projection-error "(fn (f (T r/First)) [(xs T)] (type/of r/First Nope T) (trap))"
+      "2:47: unknown associated type 'Nope'")
+    (projection-error "(fn f [] (type/of r/First Item i32/T) (trap))"
+      "2:27: 'Item' requires i32/T to implement r/First")
+    (projection-error "(fn (f (T r/First)) [(x (type/of r/First Item T))] unit/T ()) (fn g [] unit/T (f true))"
+      "2:80: cannot infer type argument 'T' for 'f'")))
+
+(test "later receiver evidence rechecks nested projected inputs at the original operand"
+  (and
+    (projection-error (text/format
+      "(fn (f (T r/First)) [(x (-> (type/of r/First Item T) T))] unit/T ()) "
+      "(fn g [] unit/T (f (lambda [(x bool/T)] (array/literal _ 42))))")
+      "2:89: argument 1 of 'f' expects (-> i32/T (array/T i32/T)), got (-> bool/T (array/T i32/T))")
+    (projection-error (text/format
+      "(fn (f (T r/First)) [(x (array/T (type/of r/First Item T))) (xs T)] unit/T ()) "
+      "(fn g [] unit/T (f (array/literal _ true) (array/literal _ 42)))")
+      "2:116: in array element 1, expected i32/T, got bool/T")
+    (projection-error (text/format
+      "(fn (f (T r/First)) [(x (-> (type/of r/First Item T))) (xs T)] unit/T ()) "
+      "(fn g [] unit/T (f (lambda [] true) (array/literal _ 42)))")
+      "2:105: lambda result expects i32/T, got bool/T")))
+
 (test "an unrestricted implementation cannot relax a method's associated type requirement"
   (match (check (text/format
     "(import dep :as d)\n"

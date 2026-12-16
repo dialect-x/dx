@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 
+/** Checks the aliased codec's type boundary and compares streaming and whole inputs. */
 export function checkBase64(compile) {
+  assert.throws(() => compile(`(import std/base64 :as codec)
+(fn bad [] text/T (codec/encode "abc"))`), /argument 1 of 'codec\/encode' expects byte-array\/T, got text\/T/)
   const program = compile(`(import std/base64 :as codec)
 (import std/result)
 (type/alias Part (result/T byte-array/T codec/ChunkError))

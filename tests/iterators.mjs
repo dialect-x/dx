@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 
-export function checkIterators(compile) {
+/** Checks inferred item types and iteration order through host callbacks. */
+export function checkIterators(compile, standalone) {
+  if (standalone) {
+    assert.throws(() => compile(`(import std/iter :as i)
+(import std/lookahead :as l)
+(fn wrap [] (i/T bool/T)
+  (i/of-cursor (l/of-iter (i/range 0 3))))`),
+      /4:4: expected 'Item' of 'i\/Cursor' to be bool\/T, got i32\/T/)
+  }
   const seen = []
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair)

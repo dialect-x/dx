@@ -21,6 +21,11 @@ The time command runs with simulated clock and process imports.
 The clean bootstrap also checks the [test runner](tests/self-host-suite.mjs) without MoonBit.
 It verifies the generated test module directly and compares every discovered test name with the execution log in order.
 
+The [editor checks](tests/editor.mjs) follow inherited methods and associated items through imported trait aliases.
+A query on the written child trait selects that trait while an inherited item selects its original declaration.
+Type queries preserve the declaring trait’s alias inside an inferred private result.
+The [program checks](compiler/program.test.dx) keep projections from independent receivers distinct and recheck earlier operands once a later argument fixes the receiver.
+
 The signature suite rebuilds the command from the checkout’s seed.
 The standalone graph check discovers declarations from source and compares the types reported through each entry graph with queries on individual files.
 The clean bootstrap compares the command and adapter output for an explicit module with a renamed private function and executes that export.
@@ -1991,10 +1996,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Start the remaining MoonBit test audit with [array and byte patterns](src/array-patterns_test.mbt).
-Check coverage of lengths, guards, ignored elements, unsigned byte ranges and imported diagnostic locations.
-Add independent standalone checks only for missing guarantees.
-Then audit [associated types](src/associated-types_test.mbt) across imports and inherited trait methods.
+Audit [callback implementations](src/callback-impl_test.mbt) and [closure casts](src/closure-cast_test.mbt) against standalone tests.
+Check overlap in both declaration orders, repeated signature slots and the distinction between direct references and closures.
+Exercise accepted calls and reject incompatible signatures at the written operand.
+Check that marker implementations do not add runtime layouts.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
