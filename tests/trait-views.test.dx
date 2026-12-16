@@ -101,3 +101,36 @@
 
 (test "a view parameter leaves a closed argument type in its original scope"
   (method Check check (checker 42) (new E 42)))
+
+(trait Bounds
+  (lower [Self] i32/T)
+  (upper [Self] i32/T :default successor))
+
+(fn (successor (T Bounds)) [(x T)] i32/T
+  (+ (method Bounds lower x) 1))
+
+(impl Bounds i32/T (lower identity))
+
+(struct Range [(start i32/T) (end i32/T)])
+
+(fn range-start [(r Range)] i32/T (get r start))
+(fn range-end [(r Range)] i32/T (get r end))
+
+(impl Bounds Range (upper range-end) (lower range-start))
+(trait/view Interval :of Bounds :pack interval)
+
+(test "stored views distinguish same-signature methods and overrides in reverse order"
+  (let/* [
+    (calls (array/literal _ 0))
+    (items (array/literal _
+      (interval (do
+        (array/set calls 0 (+ 1 (array/get calls 0)))
+        7))
+      (interval (new Range 12 30))))
+    (a (array/get items 0))
+    (b (array/get items 1))]
+    (and (= (method Bounds lower a) 7)
+      (and (= (method Bounds upper a) 8)
+        (and (= (method Bounds lower b) 12)
+          (and (= (method Bounds upper b) 30)
+            (= (array/get calls 0) 1)))))))

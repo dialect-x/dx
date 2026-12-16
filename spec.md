@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [trait view checks](tests/signatures.mjs) to the standalone compiler.
-Exercise default methods, dispatch through stored views and single evaluation of the receiver.
-Check method slot order with independent expected values.
+Move the [derived display and JSON checks](tests/signatures.mjs) to the standalone compiler.
+Check recursive formatting, round trips and exact errors for malformed values.
+Then migrate the remaining inference checks for lambdas, local projections and sibling arguments.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The standalone compiler checks trait views, default and static methods, parent requirements, overlapping implementations and associated types.
+The [trait view suite](tests/trait-views.test.dx) packs two receiver types together and distinguishes methods with identical signatures even when an implementation reverses their declaration order.
+The [signature checks](tests/signatures.mjs) verify trait diagnostics against expected locations and messages and retain the reference comparison when available.
 
 Run `node tests/signatures.mjs --compiler FILE.wasm --exports` to check export boundaries without MoonBit.
 The `native-emission` group exchanges callbacks with an independent Wasm module and checks each result slot and the number of calls.

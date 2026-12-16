@@ -25,7 +25,11 @@ const focused = new Map([
     checkProjections()
     checkAssociatedTypes()
   }],
-  ['--implementations', checkUnusedImplementations],
+  ['--implementations', () => {
+    checkUnusedImplementations()
+    checkDefaultMethods()
+    checkStaticMethods()
+  }],
   ['--views', checkViews],
   ['--siblings', checkSiblingInference],
   ['--scalar', checkScalarEmission],
@@ -2074,7 +2078,7 @@ function checkStaticMethods() {
 (fn (create (A Make)) [(n i32/T)] A (method/static Make make A n))
 (fn f [(n i32/T)] i32/T
   (method Make read (if (< n 0) (method/static Make zero Box) ((create Box) n))))`
-  compareEmission(source, [[42], [-1]])
+  compareEmission(source, [[42], [-1]], {results: [42, 0]})
   for (const [expr, diagnostic] of [
     ['(method Make zero (new Box 0))', /use method\/static/],
     ['(method/static Make read Box)', /use method for a receiver/],
@@ -2083,17 +2087,17 @@ function checkStaticMethods() {
     ['(method/static Make zero bool/T)', /to implement Make/],
   ]) {
     const bad = source.replace('(method/static Make zero Box)', expr)
-    assert.throws(() => compiler.compile(bad, '{}'))
+    if (compiler) assert.throws(() => compiler.compile(bad, '{}'))
     assert.match(query(bad, 1, {kind: 'emit'}), diagnostic)
   }
   const {pack} = textAdapter()
-  const standard = {standard: true}
+  const standard = results => ({standard: true, results})
   compareEmission(`
 (import std/json :as j)
 (import std/result)
 (fn f [(s text/T)] i32/T
   (match ((j/decode i32/T) (variant j/T Number s)) ((Ok n) n) ((Err _) 0)))`,
-    ['42', '-17', '2147483648', '1.5'].map(s => [pack(s)]), standard)
+    ['42', '-17', '2147483648', '1.5'].map(s => [pack(s)]), standard([42, -17, 0, 0]))
   compareEmission(`
 (import std/json :as j)
 (import std/result)
@@ -2107,19 +2111,19 @@ function checkStaticMethods() {
     '{"count":39,"box":{},"items":[]}',
     '{"count":39,"box":{"value":"a"},"items":[1]}',
     'null',
-  ].map(s => [pack(s)]), standard)
+  ].map(s => [pack(s)]), standard([42, -1, -1, -1]))
   compareEmission(`
 (import std/json)
 (import std/result)
 (struct Node [(children (array/T Node))] :derive [json/Decode])
 (fn f [(s text/T)] bool/T (result/is-ok ((json/read-as Node) s)))`,
-    ['{"children":[]}', '{"children":[{"children":[]}]}', '{"children":[{}]}'].map(s => [pack(s)]), standard)
+    ['{"children":[]}', '{"children":[{"children":[]}]}', '{"children":[{}]}'].map(s => [pack(s)]), standard([1, 1, 0]))
   compareEmission(`
 (import std/json)
 (import std/result)
 (struct Empty [] :derive [json/Decode])
 (fn f [(s text/T)] bool/T (result/is-ok ((json/read-as Empty) s)))`,
-    ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard)
+    ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard([1, 1, 0, 0]))
 }
 
 function checkWidePatterns() {
@@ -2377,7 +2381,7 @@ function checkViews() {
 (fn f [(n i32/T)] text/T
   (let values (array/literal _ (display/of n) (display/of true))
     (text/format (array/get values 0) (array/get values 1))))`,
-    [[0], [-42]], {standard: true, read: textAdapter().read})
+    [[0], [-42]], {standard: true, read: textAdapter().read, results: ['0true', '-42true']})
   compareEmission(`
 (trait Read (read [Self] i32/T) (again [Self] i32/T :default repeat))
 (fn/private (repeat (A Read)) [(x A)] i32/T (method Read read x))
@@ -2388,7 +2392,7 @@ function checkViews() {
   (let/* [
     (count (array/literal _ 0))
     (x (pack (do (array/set count 0 (+ 1 (array/get count 0))) n)))]
-    (+ (+ (method Read read x) (method Read again x)) (array/get count 0))))`, [[1], [40]])
+    (+ (+ (method Read read x) (method Read again x)) (array/get count 0))))`, [[1], [40]], {results: [3, 81]})
   const counter = `(trait Counter (advance [Self i32/T] Self) (value [Self] i32/T))
 (fn add [(n i32/T) (step i32/T)] i32/T (+ n step))
 (fn identity [(n i32/T)] i32/T n)
@@ -2491,7 +2495,7 @@ function checkViews() {
     const input = `(trait Read ${trait})
 (trait/view Reader :of Read :pack pack)
 (fn f [] i32/T 42)`
-    assert.throws(() => compiler.compile(input, '{}'))
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
 }
@@ -2684,28 +2688,23 @@ function checkProjections() {
 (fn (fetch (T Read)) [(x T)] (type/of Read Item T) (method Read read x))
 `
   compareEmission(base + `(fn (forward A (U (Read (Item A)))) [(x U)] A (fetch x))
-(fn f [] i32/T (forward 42))`, [[]])
-  for (const source of [
-    `(fn (f T) [(x T)] (type/of Read Item T) (trap))`,
-    `(fn f [] (type/of Read Unknown i32/T) 1)`,
-    `(fn f [] (type/of Read Item bool/T) 1)`,
-    `(fn f [] (type/of Read Item) 1)`,
-    `(fn (bad (T Read)) [(x T)] i32/T (fetch x))
-(fn f [] i32/T (bad 42))`,
+(fn f [] i32/T (forward 42))`, [[]], {results: [42]})
+  for (const [source, reason] of [
+    [`(fn (f T) [(x T)] (type/of Read Item T) (trap))`, "5:33: 'Item' requires T to implement Read"],
+    [`(fn f [] (type/of Read Unknown i32/T) 1)`, "5:24: unknown associated type 'Unknown'"],
+    [`(fn f [] (type/of Read Item bool/T) 1)`, "5:24: 'Item' requires bool/T to implement Read"],
+    [`(fn f [] (type/of Read Item) 1)`, "5:11: expected (type/of Trait Member Receiver)"],
+    [`(fn (bad (T Read)) [(x T)] i32/T (fetch x))\n(fn f [] i32/T (bad 42))`, "5:34: function result expects i32/T, got (type/of Read Item T)"],
   ]) {
     const input = base + source
-    const diagnostic = query(input, 1, {kind: 'emit'})
-    assert.throws(() => compiler.compile(input, '{}'), error => {
-      assert.equal(diagnostic, error.message.replace(/^<input>:/, '<stdin>:'), input)
-      return true
-    })
+    checkTraitError(input, reason)
   }
   const conditional = `(trait Read (type Item) (read [Self] Item))
 (trait Mark (mark [Self] bool/T))
 (fn (take (A Mark)) [(xs (array/T A))] A (array/get xs 0))
 (impl Read array/T :params [E] (type Item E) (read take))
 (fn f [] (type/of Read Item (array/T i32/T)) 42)`
-  assert.throws(() => compiler.compile(conditional, '{}'), /requires i32\/T to implement Mark/)
+  if (compiler) assert.throws(() => compiler.compile(conditional, '{}'), /requires i32\/T to implement Mark/)
   assert.match(query(conditional, 1, {kind: 'emit'}), /requires .* to implement Read/)
 }
 
@@ -3098,28 +3097,33 @@ function checkFloatingPoint() {
     pairs, {standard: true, read})
 }
 
+function checkTraitError(input, expected) {
+  assert.equal(query(input, 1, {kind: 'emit'}), '<stdin>:' + expected, input)
+  if (compiler) assert.throws(() => compiler.compile(input, '{}'),
+    {message: '<input>:' + expected}, input)
+}
+
 function checkDefaultMethods() {
   const header = `
 (trait Measure (read [Self] i32/T :default fallback))
 (fn number [(n i32/T)] i32/T n)
 (impl Measure i32/T (read number))
 (fn f [(n i32/T)] i32/T (method Measure read n))`
-  compareEmission(header + '\n(fn (fallback T) [(x T)] i32/T 0)', [[42], [-1]])
-  for (const definition of [
-    '',
-    '(fn fallback [(n i32/T)] i32/T n)',
-    '(trait Other (type Item)) (fn (fallback (T Other)) [(x T)] i32/T 0)',
-    '(fn (fallback T) [(x T)] bool/T true)',
-    '(fn (fallback Receiver) [(x i32/T)] i32/T x)',
-    '(fn (fallback T) [(x T) (y T)] i32/T 0)',
+  compareEmission(header + '\n(fn (fallback T) [(x T)] i32/T 0)', [[42], [-1]], {results: [42, -1]})
+  for (const [definition, reason] of [
+    ['', "unknown function"],
+    ['(fn fallback [(n i32/T)] i32/T n)', "expected 1 type parameter, got 0"],
+    ['(trait Other (type Item)) (fn (fallback (T Other)) [(x T)] i32/T 0)', "trait 'Measure' does not imply required bound 'Other'"],
+    ['(fn (fallback T) [(x T)] bool/T true)', "expected result i32/T, got bool/T"],
+    ['(fn (fallback Receiver) [(x i32/T)] i32/T x)', "expected receiver Receiver, got i32/T"],
+    ['(fn (fallback T) [(x T) (y T)] i32/T 0)', "expected 1 parameter, got 2"],
   ]) {
     const input = header + '\n' + definition
-    const message = query(input, 1, {kind: 'emit'}).replace('<stdin>', '<input>')
-    assert.throws(() => compiler.compile(input, '{}'), {message}, input)
+    checkTraitError(input, "2:44: 'fallback' cannot implement 'read' of trait 'Measure': " + reason)
   }
 
   const missing = header.replace('(read number)', '').replace(' :default fallback', '')
-  assert.throws(() => compiler.compile(missing, '{}'))
+  if (compiler) assert.throws(() => compiler.compile(missing, '{}'))
   assert.match(query(missing, 1, {kind: 'emit'}), /missing method 'read'/)
 
   const ambiguous = `
@@ -3128,8 +3132,7 @@ function checkDefaultMethods() {
 (trait Both :extends Left Right)
 (fn (value (T Both)) [(x T)] i32/T (method Both read x))
 (fn f [] i32/T 0)`
-  const message = query(ambiguous, 1, {kind: 'emit'}).replace('<stdin>', '<input>')
-  assert.throws(() => compiler.compile(ambiguous, '{}'), {message})
+  checkTraitError(ambiguous, "5:49: method 'read' is ambiguous in trait 'Both'")
 }
 
 function checkMethodTargets() {
@@ -3138,29 +3141,25 @@ function checkMethodTargets() {
 (trait Read (read [Self] i32/T))
 (fn size [(x Row)] i32/T (array/length x))
 (impl Read Row (read size))
-(fn f [] i32/T (method Read read (array/literal _ 1 2 3)))`, [[]])
+(fn f [] i32/T (method Read read (array/literal _ 1 2 3)))`, [[]], {results: [3]})
   const base = `(trait Read (read [Self] i32/T))
 (fn f [] i32/T 42)
 (impl Read i32/T (read target))`
-  for (const target of [
-    '',
-    '(fn target [] i32/T 1)',
-    '(fn target [(x i32/T)] bool/T true)',
-    '(fn target [(x bool/T)] i32/T 42)',
-    '(fn (target T) [(x T)] i32/T 42)',
+  for (const [target, reason] of [
+    ['', "unknown function"],
+    ['(fn target [] i32/T 1)', "expected 1 parameter, got 0"],
+    ['(fn target [(x i32/T)] bool/T true)', "expected result i32/T, got bool/T"],
+    ['(fn target [(x bool/T)] i32/T 42)', "expected receiver i32/T, got bool/T"],
+    ['(fn (target T) [(x T)] i32/T 42)', "expected 0 type parameters, got 1"],
   ]) {
     const input = base + '\n' + target
-    const message = query(input, 1, {kind: 'emit'})
-    assert.throws(() => compiler.compile(input, '{}'), error => {
-      assert.equal(message, error.message.replace(/^<input>:/, '<stdin>:'), input)
-      return true
-    })
+    checkTraitError(input, "3:24: 'target' cannot implement 'read' of trait 'Read': " + reason)
   }
   for (const target of [
     '(fn/private target [(n i32/T)] _ n)',
     '(fn target [(n i32/T :default 7)] i32/T n)',
   ]) {
-    compareEmission(base.replace('42', '(method Read read 42)') + '\n' + target, [[]])
+    compareEmission(base.replace('42', '(method Read read 42)') + '\n' + target, [[]], {results: [42]})
   }
 }
 
@@ -3171,21 +3170,17 @@ function checkParentRequirements() {
   const child = '(impl Access i32/T)'
   const parent = '(impl Read i32/T (read identity)) (fn identity [(x i32/T)] i32/T x)'
   for (const order of [[child, parent], [parent, child]]) {
-    compareEmission([traits, ...order].join('\n'), [[]])
+    compareEmission([traits, ...order].join('\n'), [[]], {results: [42]})
   }
-  for (const declaration of [
-    child,
-    `(struct (Box A) [(value A)])
+  for (const [declaration, reason] of [
+    [child, "4:7: 'Access' requires i32/T to implement Read"],
+    [`(struct (Box A) [(value A)])
 (impl Access Box)
 (fn (read-box (X Read)) [(box (Box X))] i32/T 0)
-(impl Read Box (read read-box))`,
+(impl Read Box (read read-box))`, "5:7: 'Access' requires A to implement Read\n  required by Read for Box"],
   ]) {
     const input = traits + '\n' + declaration
-    const message = query(input, 1, {kind: 'emit'})
-    assert.throws(() => compiler.compile(input, '{}'), error => {
-      assert.equal(message, error.message.replace(/^<input>:/, '<stdin>:'), input)
-      return true
-    })
+    checkTraitError(input, reason)
   }
 }
 
@@ -3213,11 +3208,11 @@ function checkTraitDeclarations() {
 (impl A i32/T (type Item bool/T))
 (impl C i32/T (type Item i32/T) (read identity))
 (fn identity [(x i32/T)] i32/T x)
-(fn f [] i32/T (method C read 42))`, [[]])
+(fn f [] i32/T (method C read 42))`, [[]], {results: [42]})
   compareEmission(`
 (trait Child :extends Parent ((map A) [Self (-> Item A)] A) (create [] Self :static))
 (trait Parent (type Item))
-(fn f [] i32/T 42)`, [[]])
+(fn f [] i32/T 42)`, [[]], {results: [42]})
   for (const [decl, diagnostic] of [
     ['(trait Read (read [Self] Missing))', /unknown type 'Missing'/],
     ['(trait Read (read [i32/T] Self))', /expected a Self receiver/],
@@ -3228,7 +3223,7 @@ function checkTraitDeclarations() {
     ['(trait A (type Item)) (trait B (type Item)) (trait C :extends A B (read [Self] Item))', /ambiguous associated type 'Item'/],
   ]) {
     const input = decl + '\n(fn f [] i32/T 42)'
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic, input)
   }
 }
@@ -3248,10 +3243,10 @@ function checkUnusedImplementations() {
     for (const pair of [[generic, other], [other, generic]]) {
       const input = [prefix, ...pair].join('\n')
       if (conflict) {
-        assert.throws(() => compiler.compile(input, '{}'), /DuplicateImpl/)
+        if (compiler) assert.throws(() => compiler.compile(input, '{}'), /DuplicateImpl/)
         assert.match(query(input, 1, {kind: 'emit'}), /:5:12: overlapping implementations of Read/)
       } else {
-        compareEmission(input, [[]])
+        compareEmission(input, [[]], {results: [42]})
       }
     }
   }
@@ -3292,7 +3287,7 @@ function checkAssociatedTypes() {
 (fn (pick E (T (Source (Item (-> E E))))) [(use (-> (-> E E) i32/T)) (x T)] i32/T
   (use (method Source read x)))
 (fn f [] i32/T (pick (lambda [step] (step 41)) 0))`
-  compareEmission(deferred, [[]])
+  compareEmission(deferred, [[]], {results: [42]})
   const conflict = deferred.replace('i32/T (+ x 1)', 'bool/T (> x 1)').replaceAll('(-> i32/T i32/T)', '(-> i32/T bool/T)')
   assert.equal(query(conflict, 1, {kind: 'emit'}),
     "<stdin>:7:17: expected 'Item' of 'Source' to be (-> E E), got (-> i32/T bool/T)")
@@ -3301,7 +3296,7 @@ function checkAssociatedTypes() {
 (impl Source i32/T (type Item i32/T) (read first))
 (fn (read-value E (T (Source (Item E)))) [(x T)] E (method Source read x))
 (fn f [] i32/T (read-value 42))`
-  compareEmission(base, [[]])
+  compareEmission(base, [[]], {results: [42]})
   const generic = `(trait Source (type Item) (read [Self] Item))
 (fn (first A) [(xs (array/T A))] A (array/get xs 0))
 (impl Source array/T :params [A] (type Item A) (read first))
@@ -3311,14 +3306,14 @@ function checkAssociatedTypes() {
   (apply op (method Source read xs)))`
   for (const call of ['read-value', '(read-value _ _)', '(read-value i32/T _)', 'forward']) {
     compareEmission(generic + `
-(fn f [] i32/T (let n (${call} (array/literal i32/T 41)) (+ n 1)))`, [[]])
+(fn f [] i32/T (let n (${call} (array/literal i32/T 41)) (+ n 1)))`, [[]], {results: [42]})
   }
   compareEmission(generic + `
 (fn f [] i32/T
-  (let n (map-item (array/literal i32/T 41) (lambda [x] (+ x 1))) n))`, [[]])
+  (let n (map-item (array/literal i32/T 41) (lambda [x] (+ x 1))) n))`, [[]], {results: [42]})
   compareEmission(generic + `
 (fn (factory E (T (Source (Item E)))) [(op (-> E E))] T (trap))
-(fn f [] (array/T i32/T) (factory (lambda [x] (+ x 1))))`, [], {traps: [[]]})
+(fn f [] (array/T i32/T) (factory (lambda [x] (+ x 1))))`, [], {results: [], traps: [[]]})
   const lookup = `(import std/lookup)
 (import std/map)
 (fn f [(key i32/T)] bool/T
@@ -3327,35 +3322,31 @@ function checkAssociatedTypes() {
       (match (lookup/get items key)
         ((Some value) value)
         ((None) false)))))`
-  compareEmission(lookup, [[0], [1]], {standard: true})
+  compareEmission(lookup, [[0], [1]], {standard: true, results: [0, 1]})
   const method = `(trait Write (type Item) (send [Self Item] Item))
 (impl Write i32/T (type Item bool/T) (send send))
 (fn send [(n i32/T) (b bool/T)] bool/T b)
 (fn f [] bool/T (method Write send 0 true))`
-  compareEmission(method, [[]])
+  compareEmission(method, [[]], {results: [1]})
   assert.match(query(method.replace('send 0 true', 'send 0 1'), 1, {kind: 'emit'}), /expects bool\/T, got i32\/T/)
   assert.match(query(method.replace('(b bool/T)] bool/T b', '(b i32/T)] bool/T true'), 1,
     {kind: 'emit'}), /'send' cannot implement 'send'.*expected parameter 2 of type bool\/T, got i32\/T/)
   const negative = [
-    ['(type Item i32/T) ', ''],
-    ['(type Item i32/T)', '(type Item i32/T) (type Item bool/T)'],
-    ['(type Item i32/T)', '(type Other i32/T)'],
-    ['(type Item)', '(type Item) (type Item)'],
-    ['(read-value 42)', '((read-value bool/T _) 42)'],
-    ['(Item E)', '(Item E) (Item E)'],
-    ['(Item E)', '(Other E)'],
-    ['(Item E)', '(Item T)'],
+    ['(type Item i32/T) ', '', "3:2: missing definition of associated type 'Item'"],
+    ['(type Item i32/T)', '(type Item i32/T) (type Item bool/T)', "3:44: duplicate definition of associated type 'Item'"],
+    ['(type Item i32/T)', '(type Other i32/T)', "3:26: unknown associated type 'Other'"],
+    ['(type Item)', '(type Item) (type Item)', "1:33: duplicate associated type 'Item'"],
+    ['(read-value 42)', '((read-value bool/T _) 42)', "5:18: expected 'Item' of 'Source' to be bool/T, got i32/T"],
+    ['(Item E)', '(Item E) (Item E)', "4:40: duplicate constraint on associated type 'Item'"],
+    ['(Item E)', '(Other E)', "4:31: unknown associated type 'Other'"],
+    ['(Item E)', '(Item T)', "4:36: associated type constraint requires an earlier type parameter"],
   ]
-  for (const [from, to] of negative) {
+  for (const [from, to, reason] of negative) {
     const input = base.replace(from, to)
-    const message = query(input, 1, {kind: 'emit'})
-    assert.throws(() => compiler.compile(input, '{}'), error => {
-      assert.equal(message, error.message.replace(/^<input>:/, '<stdin>:'), input)
-      return true
-    })
+    checkTraitError(input, reason)
   }
   const ambiguous = base + '\n(impl Source i32/T (type Item i32/T) (read first))'
-  assert.throws(() => compiler.compile(ambiguous, '{}'), /DuplicateImpl/)
+  if (compiler) assert.throws(() => compiler.compile(ambiguous, '{}'), /DuplicateImpl/)
   assert.match(query(ambiguous, 1, {kind: 'emit'}), /overlapping implementations of Source/)
 }
 

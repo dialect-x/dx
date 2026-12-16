@@ -658,6 +658,11 @@ Check each returned slot against an independent peer and count calls in both dir
 A sum can hide reordered results or offsetting errors.
 Run `node tests/signatures.mjs --compiler FILE.wasm --exports` for the combined export checks and include `native-emission` separately for result specialization.
 
+Use `views-emission` for packed receivers, `implementations-emission` for method targets and trait requirements and `associated-emission` for projections and associated type inference.
+Run `./dx test tests/trait-views.test.dx` for stored receivers and dispatch order.
+For errors shared by both compilers, pass the exact location and message after the source name to `checkTraitError`.
+This checks the standalone diagnostic even when the reference is absent.
+
 Use `nominal-emission` for records, enums and generic type identity across modules.
 In `compareEmission`, put invalid host arguments under `rejected` for a JavaScript `TypeError` and valid arguments that trap inside Wasm under `traps`.
 
