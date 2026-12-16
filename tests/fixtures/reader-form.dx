@@ -1,0 +1,21 @@
+(import std/reader)
+
+; Returns the first root of a valid nonempty document.
+(fn parse [(s text/T)] reader/Form
+  (match (reader/read s)
+    ((Ok doc) (array/get (get doc roots) 0))
+    (_ (trap))))
+
+; Exposes a group's original items for reference identity checks.
+(fn items [(head reader/Form)] (array/T reader/Form)
+  (match (get head value)
+    ((Group _ xs) xs)
+    (_ (trap))))
+
+; Counts the forms returned by another module.
+(fn count [(items (array/T reader/Form))] i32/T
+  (array/length items))
+
+; Reads one occurrence without copying it.
+(fn child [(items (array/T reader/Form)) (i i32/T)] reader/Form
+  (array/get items i))

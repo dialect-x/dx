@@ -590,7 +590,11 @@ To time an already built command with the same input, pass a private directory t
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.
 Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
-Run `node tests/signatures.mjs --reader --quick` to check parsing, callbacks and compiler source loading before the self-build comparison.
+Run `tests/commands.sh --compiler FILE.wasm forms-emission` for the reader, source positions and type parameter identity.
+Check both the written sequence and the expanded tree because one shorthand keyword yields two distinct symbols with the same span.
+Compare references directly when an operation must return an existing form or group array.
+Use `source-emission` for graph loading, symbol lookup and the generated checker.
+Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks or `node tests/signatures.mjs --reader --quick` for the reference comparison.
 Compare both views of the [dX reader](../../../../std/reader.dx).
 Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees.
 Testing atoms separately misses context-dependent field shorthand.

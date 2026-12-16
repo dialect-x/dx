@@ -34,6 +34,25 @@
       (f64/= n (f64/from-i32 100)))
     (_ false)))
 
+(test "field shorthand keeps one written keyword and two distinct symbol occurrences"
+  (match (reader/read "(new Pair {:left})")
+    ((Ok {roots (:array root) written (:array _ _ keyword fields call)})
+      (and (ref/same root call)
+        (match keyword
+          ({start 11 end 16 value (Keyword "left")} true)
+          (_ false))
+        (match (get fields value)
+          ((Group 123 (:array {value (Keyword "fields")} label value))
+            (and (! (ref/same label value))
+              (match label
+                ({start 11 end 16 value (Symbol "left")} true)
+                (_ false))
+              (match value
+                ({start 11 end 16 value (Symbol "left")} true)
+                (_ false))))
+          (_ false))))
+    (_ false)))
+
 (test "reader errors retain UTF-16 offsets after non-BMP text"
   (and
     (match (reader/read "(😊]") ((Err (UnexpectedClose 3 93)) true) (_ false))

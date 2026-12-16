@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [reader and type parameter checks](tests/signatures.mjs) to the standalone compiler.
-Use typed dX fixtures to construct and inspect reader forms across module boundaries.
-Check source positions, malformed input and the identity of returned forms with explicit expectations.
+Move the [record and enum emission checks](tests/signatures.mjs) to the standalone compiler.
+Exercise nominal type identity across separately emitted modules, including types with identical storage.
+Pin mutation order and recursive layout diagnostics independently of the reference compiler.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The `forms-emission` group checks [reader spans and values](tests/reader-emission.mjs) and exchanges forms with a [typed fixture](tests/fixtures/reader-form.dx).
+The `source-emission` group passes loaders and symbol indexes across modules and checks the generated checker against the command on every compiler entry point.
+Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks in one process.
 
 The `callbacks-emission` group checks captures, mutation and short-circuiting.
 An independent Wasm module builds and invokes closures with a boolean result.

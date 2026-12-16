@@ -1,4 +1,5 @@
 import './reference.mjs'
+import {checkDocument, malformedSources} from './reader-emission.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -35,6 +36,15 @@ const focused = new Map([
     checkMemory()
   }],
   ['--continuations', checkContinuations],
+  ['--forms', () => {
+    const {pack, read} = textAdapter()
+    checkReader(-2147483648, 2147483647, pack, read)
+    checkTypeParams(pack)
+  }],
+  ['--source', () => {
+    const {pack, read} = textAdapter()
+    checkSource(pack, read)
+  }],
   ['--reader', () => {
     const {pack, read} = textAdapter()
     checkReader(-2147483648, 2147483647, pack, read)
@@ -60,7 +70,7 @@ const focused = new Map([
 ])
 const standalone = process.argv[2] === '--compiler'
 const group = standalone ? process.argv[4] ?? '--types' : process.argv[2]
-const standaloneGroups = ['--types', '--numeric', ...emissionGroups.map(name => '--' + name)]
+const standaloneGroups = ['--types', '--numeric', '--reader', ...emissionGroups.map(name => '--' + name)]
 for (const name of emissionGroups) assert.ok(focused.has('--' + name), name)
 if (standalone && (!process.argv[3] || process.argv.length > 5 || !standaloneGroups.includes(group))) {
   throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [' + standaloneGroups.join('|') + ']')
@@ -189,11 +199,17 @@ function checkScalarMatches(min, max) {
   compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]])
 }
 
+function compileInspector(input, name) {
+  writeFileSync(entry, input)
+  const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name})
+  return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+}
+
 function checkReader(min, max, pack, read) {
   // Expose the private scanner functions without duplicating their rules.
   const file = 'std/reader.dx'
   const source = readFile(file).replace('(struct/private Frame', '(struct Frame')
-  const expected = assemble(compiler.compile(source + `
+  const inspectors = `
 (fn failure [(index i32/T)] Error
   (match index
     (0 (variant _ ExtraForm 5))
@@ -247,88 +263,115 @@ function checkReader(min, max, pack, read) {
 (fn scan-atom [(s text/T) (i i32/T)] i32/T (atom-end s i))
 (fn row [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) line))
 (fn col [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) column))
-(fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`, '{}'))
+(fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`
+  const host = compiler ? assemble(compiler.compile(source + inspectors, '{}')) :
+    compileInspector(source + inspectors, ['read', 'maybe-i32', 'format-error', 'location', 'diagnostic',
+      ...Array.from(inspectors.matchAll(/^\(fn ([^ ]+) /gm), match => match[1])])
   const names = ['read', 'field-context', 'open-group', 'maybe-i32', 'separator', 'delimiter',
     'format-error', 'location', 'diagnostic', 'advance', 'atom-end', 'comment-end']
   let fixture = source.replace('(struct/private Position', '(struct Position')
   for (const name of names) fixture = fixture.replace('(fn/private ' + name + ' ', '(fn ' + name + ' ')
-  writeFileSync(entry, fixture)
-  const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: names})
-  const reader = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const reader = compileInspector(fixture, names)
   const emit = name => reader[name]
   const parse = emit('read')
   function snapshot(input, result) {
-    const error = read(expected['error-message'](input, result))
+    const error = read(host['error-message'](input, result))
     if (error) return error
-    const forms = xs => Array.from({length: expected.count(xs)}, (_, i) => expected.child(xs, i))
-    const written = forms(expected.forms(result, 1))
+    const forms = xs => Array.from({length: host.count(xs)}, (_, i) => host.child(xs, i))
+    const written = forms(host.forms(result, 1))
     const ids = new Map(written.map((form, i) => [form, i]))
-    const visit = form => [ids.get(form), read(expected['describe-form'](form)),
-      forms(expected.children(form)).map(visit)]
-    return [forms(expected.forms(result, 0)).map(visit), written.map(x => read(expected['describe-form'](x)))]
+    assert.equal(ids.size, written.length)
+    const seen = new Set()
+    function visit(form) {
+      assert.ok(!seen.has(form), 'each occurrence must have its own identity')
+      seen.add(form)
+      return [ids.get(form), read(host['describe-form'](form)), forms(host.children(form)).map(visit)]
+    }
+    return [forms(host.forms(result, 0)).map(visit), written.map(x => read(host['describe-form'](x)))]
   }
   for (const source of [
     '', ' ; comment\r\n(foo [1 2] {a true b null} :label false)', '(new Pair {:left :right})',
-    '(with x {:a b :c}) (new {:true})', '🙂 :', '(foo [x)', '(x', '}', '"unterminated',
-    String.raw`"🙂\t\uD83D\uDE00\n\u0042"`, String.raw`"\uD800"`, String.raw`"\q"`,
+    '(with base {:x full value :y}) (new {:z}) {:left :right}',
+    ...malformedSources, String.raw`"🙂\t\uD83D\uDE00\n\u0042"`,
     '0 -0 -0.0 01 +1 3.5e-2 1e 1e+ 1. 1e400 -1e400 1e-500 5e-324 1.7976931348623157e308',
     '9007199254740993 2.2250738585072014e-308 1.00000000000000011102230246251565404236316680908203125',
     readFile(file),
   ]) {
     const input = pack(source)
-    assert.deepEqual(snapshot(input, parse(input)), snapshot(input, expected.read(input)), source.slice(0, 80))
+    const result = snapshot(input, parse(input))
+    checkDocument(source, result)
+    if (compiler) assert.deepEqual(result, snapshot(input, host.read(input)), source.slice(0, 80))
   }
   const fields = emit('field-context')
   const group = emit('open-group')
   for (const input of ['', 'new', 'new Pair', 'with', 'with base', 'with base extra', '42', 'other']) {
-    const frame = expected.parent(pack(input))
-    assert.equal(fields(expected.items(frame)), expected.fields(frame), input)
+    const frame = host.parent(pack(input))
+    const fieldContext = ['new', 'new Pair', 'with base'].includes(input)
+    assert.equal(fields(host.items(frame)), Number(fieldContext), input)
+    if (compiler) assert.equal(fields(host.items(frame)), host.fields(frame), input)
     for (const c of [40, 91, 123]) {
       const at = input.length + 1
-      assert.equal(read(expected.describe(group(frame, at, c))),
-        read(expected.describe(expected.group(frame, at, c))), input + ' opener ' + c)
+      const result = read(host.describe(group(frame, at, c)))
+      const shorthand = c === 123 && fieldContext
+      const head = c === 91 ? 'list' : shorthand ? ':fields' : 'map'
+      const first = c === 40 ? '0/' : `1/${at}/${at + 1}/${head}`
+      assert.equal(result, `${at}/${c === 40 ? 41 : c + 2}/${shorthand}/${first}`, input)
+      if (compiler) assert.equal(result, read(host.describe(host.group(frame, at, c))), input + ' opener ' + c)
     }
   }
   const integer = emit('maybe-i32')
   for (const n of [min - 1, min, min + 0.5, -1, -0, 0, 0.5, 1, max - 0.5, max, max + 1,
     Infinity, -Infinity, Number.MIN_VALUE, NaN]) {
     const result = integer(n)
-    const original = expected['maybe-i32'](n)
+    const original = host['maybe-i32'](n)
     const valid = Number.isInteger(n) && n >= min && n <= max
-    assert.equal(expected.present(result), Number(valid))
-    assert.equal(expected.unpack(result), valid ? n | 0 : 0)
-    assert.equal(expected.present(result), expected.present(original))
-    assert.equal(expected.unpack(result), expected.unpack(original))
+    assert.equal(host.present(result), Number(valid))
+    assert.equal(host.unpack(result), valid ? n | 0 : 0)
+    assert.equal(host.present(result), host.present(original))
+    assert.equal(host.unpack(result), host.unpack(original))
   }
   const accepts = '(import std/option :as o) (fn f [(v (o/T i32/T))] bool/T (match v ((Some _) true) (_ false)))'
-  writeFileSync(entry, accepts)
-  const probe = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
-  const present = new WebAssembly.Instance(new WebAssembly.Module(probe)).exports.f
-  assert.equal(present(expected['maybe-i32'](42)), 1)
-  assert.equal(present(expected['maybe-i32'](NaN)), 0)
-  assert.throws(() => present(expected.other()), TypeError)
+  const {f: present} = compileInspector(accepts, ['f'])
+  assert.equal(present(host['maybe-i32'](42)), 1)
+  assert.equal(present(host['maybe-i32'](NaN)), 0)
+  assert.throws(() => present(host.other()), TypeError)
 
   const separator = emit('separator')
-  for (let c = 0; c <= 0xffff; c++) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
-  for (const c of [min, -1, 0x10000, max]) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
+  for (let c = 0; c <= 0xffff; c++) {
+    const result = separator(c)
+    assert.equal(result, Number(/[,\p{White_Space}]/u.test(String.fromCharCode(c))), 'separator ' + c)
+    if (compiler) assert.equal(result, host.probe(c), 'separator ' + c)
+  }
+  for (const c of [min, -1, 0x10000, max]) {
+    assert.equal(separator(c), 0, 'separator ' + c)
+    if (compiler) assert.equal(separator(c), host.probe(c), 'separator ' + c)
+  }
 
   const delimiter = emit('delimiter')
   for (const code of [0, 34, 40, 41, 91, 93, 123, 125, 0xd7ff, 0xe000, 0xffff]) {
-    assert.equal(read(delimiter(code)), read(expected.mark(code)), 'delimiter ' + code)
+    assert.equal(read(delimiter(code)), String.fromCharCode(code), 'delimiter ' + code)
+    if (compiler) assert.equal(read(delimiter(code)), read(host.mark(code)), 'delimiter ' + code)
   }
   for (const code of [min, -1, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0x10000, max]) {
-    assert.throws(() => expected.mark(code), WebAssembly.RuntimeError)
+    assert.throws(() => host.mark(code), WebAssembly.RuntimeError)
     assert.throws(() => delimiter(code), WebAssembly.RuntimeError)
   }
 
   const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
   const format = emit('format-error')
-  // Construct every case with the reference compiler so the two readers must agree on the WasmGC type.
+  // Construct each error in another module to check the WasmGC representation.
   const filename = pack('🙂.dx')
   const input = pack('a\r\n🙂x')
-  for (let i = 0; i < 6; i++) {
-    const error = expected.failure(i)
-    assert.equal(read(format(filename, input, error)), read(expected['format-error'](filename, input, error)))
+  const messages = [
+    '2:2: expected one expression', '2:1: unexpected closing delimiter )',
+    '2:3: unclosed delimiter, expected ]', "1:1: expected a name after ':'",
+    '2:2: invalid string literal', '2:3: invalid string literal',
+  ]
+  for (const [i, message] of messages.entries()) {
+    const error = host.failure(i)
+    const rendered = read(format(filename, input, error))
+    assert.equal(rendered, '🙂.dx:' + message)
+    if (compiler) assert.equal(rendered, read(host['format-error'](filename, input, error)))
   }
   const location = emit('location')
   const diagnostic = emit('diagnostic')
@@ -342,22 +385,38 @@ function checkReader(min, max, pack, read) {
     const value = pack(s)
     const ends = s.length > 100 ? [0, 1, s.length - 1, s.length] : Array.from({length: s.length + 1}, (_, i) => i)
     for (const end of ends) {
-      const message = pack(end === 0 ? '' : 'expected “🙂”')
-      assert.equal(read(location(label, value, end)), read(expected.location(label, value, end)))
-      assert.equal(read(diagnostic(label, value, end, message)), read(expected.diagnostic(label, value, end, message)))
+      const detail = end === 0 ? '' : 'expected “🙂”'
+      const message = pack(detail)
+      const lines = s.slice(0, end).split(/\r\n?|\n/)
+      const column = 1 + [...lines.at(-1)].length
+      const where = `src/🙂/位置.dx:${lines.length}:${column}`
+      const located = read(location(label, value, end))
+      const rendered = read(diagnostic(label, value, end, message))
+      assert.equal(located, where)
+      assert.equal(rendered, where + ': ' + detail)
       const result = advance(value, end, 0, 1, 1)
-      assert.equal(position.row(result), expected.row(value, end))
-      assert.equal(position.col(result), expected.col(value, end))
+      assert.equal(position.row(result), lines.length)
+      assert.equal(position.col(result), column)
+      if (compiler) {
+        assert.equal(located, read(host.location(label, value, end)))
+        assert.equal(rendered, read(host.diagnostic(label, value, end, message)))
+        assert.equal(position.row(result), host.row(value, end))
+        assert.equal(position.col(result), host.col(value, end))
+      }
     }
   }
   for (const kind of ['atom', 'comment']) {
     const actual = emit(kind + '-end')
-    const reference = expected['scan-' + kind]
+    const reference = host['scan-' + kind]
     for (const s of texts) {
       const value = pack(s)
       const starts = s.length > 100 ? [0, 1, s.length - 1, s.length] : Array.from({length: s.length + 1}, (_, i) => i)
       for (const at of starts) {
-        assert.equal(actual(value, at), reference(value, at), kind + ' at ' + at + ' of ' + s.length)
+        const stop = kind === 'atom' ? /[()[\]{}";,\p{White_Space}]/u : /[\r\n]/
+        const relative = s.slice(at).search(stop)
+        const result = actual(value, at)
+        assert.equal(result, relative < 0 ? s.length : at + relative, kind + ' at ' + at + ' of ' + s.length)
+        if (compiler) assert.equal(result, reference(value, at))
       }
       for (const at of [-1, s.length + 1, max]) {
         assert.throws(() => reference(value, at), WebAssembly.RuntimeError)
@@ -417,7 +476,7 @@ function checkPropagation() {
 function checkSource(pack, read) {
   const file = 'compiler/source.dx'
   const modules = {module: readFile('compiler/module.dx')}
-  const host = assemble(compiler.compile(readFile(file) + `
+  const fixture = readFile(file) + `
 (fn files [] (map/T text/T text/T) (map/create))
 (fn put [(files (map/T text/T text/T)) (path text/T) (data text/T)] unit/T (map/put files path data))
 (fn loader [(files (map/T text/T text/T))] Loader
@@ -449,7 +508,19 @@ function checkSource(pack, read) {
       (1 (variant _ Module s (variant module/Error Duplicate 3 "name")))
       (2 (variant _ InvalidEntry path))
       (3 (variant _ Unavailable path "missing"))
-      (_ (variant _ Import s 3 "dep" "unavailable")))))`, JSON.stringify(modules)))
+      (_ (variant _ Import s 3 "dep" "unavailable")))))`
+  let host
+  if (compiler) {
+    host = assemble(compiler.compile(fixture, JSON.stringify(modules)))
+  } else {
+    const root = mkdtempSync(join(work, 'loader-'))
+    cpSync('std', join(root, 'std'), {recursive: true})
+    writeFileSync(join(root, 'module.dx'), modules.module, {flag: 'wx'})
+    writeFileSync(join(root, 'source.dx'), fixture, {flag: 'wx'})
+    const bytes = query('', 0, {root, file: 'source.dx', standard: true, kind: 'emit',
+      name: ['files', 'put', 'loader', 'describe', 'failure']})
+    host = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  }
   const loaderBytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'load'})
   const loaderModule = new WebAssembly.Module(loaderBytes)
   assert.deepEqual(WebAssembly.Module.imports(loaderModule), [])
@@ -459,7 +530,7 @@ function checkSource(pack, read) {
     for (const [name, source] of Object.entries(files)) host.put(table, pack(name), pack(source))
     const args = [pack(path), host.loader(table), Number(standard)]
     const result = read(host.describe(load(...args)))
-    assert.equal(result, read(host.describe(host.load(...args))), path)
+    if (compiler) assert.equal(result, read(host.describe(host.load(...args))), path)
     return result
   }
   const sources = Object.fromEntries(readdirSync('compiler')
@@ -475,19 +546,33 @@ function checkSource(pack, read) {
     'app/dep.dx': '(import main) (import std/foo :as bar) (fn value [] i32/T 42)',
     'std/foo.dx': '(fn value [] i32/T 1)',
   }
-  assert.match(compareGraph('app/main.dx', files, true), /std\/foo\.dx std\/foo /)
-  assert.doesNotMatch(compareGraph('app/main.dx', files), /std\/foo\.dx/)
-  for (const source of ['(import missing)', '(import ../bad)', '(namespace x) (namespace x)',
-    '(import a :as x) (import b :as x)', '(module/name "")', '(module/exports bad)', '🙂 (]']) {
-    assert.doesNotMatch(compareGraph('main.dx', {'main.dx': source}), /^entry /)
+  const local = 'entry main | app/main.dx main demo true import dep dep false 0 import util util true 13' +
+    ' | app/main.dx util  false import dep dep false 29' +
+    ' | app/dep.dx dep  false import main main false 0 import std/foo bar false 14 39-61'
+  assert.equal(compareGraph('app/main.dx', files), local)
+  assert.equal(compareGraph('app/main.dx', files, true), local + ' | std/foo.dx std/foo  false 0-21')
+  for (const [source, message] of [
+    ['(import missing)', '1:1: missing.dx: not found'],
+    ['(import ../bad)', '1:1: invalid import'],
+    ['(namespace x) (namespace x)', '1:15: duplicate name x'],
+    ['(import a :as x) (import b :as x)', '1:18: duplicate name x'],
+    ['(module/name "")', '1:1: invalid module name'],
+    ['(module/exports bad)', '1:1: invalid module exports'],
+    ['🙂 (]', '1:4: unexpected closing delimiter ]'],
+  ]) {
+    assert.equal(compareGraph('main.dx', {'main.dx': source}), 'main.dx:' + message)
   }
-  compareGraph('missing.dx', {})
-  compareGraph('../escape.dx', {})
+  assert.equal(compareGraph('missing.dx', {}), 'missing.dx: not found')
+  assert.equal(compareGraph('../escape.dx', {}), 'expected a relative .dx entry path: ../escape.dx')
   const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'format-error'})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['format-error']
-  for (let i = 0; i < 5; i++) {
+  for (const [i, message] of [
+    "项目.dx:2:1: expected a name after ':'", '项目.dx:2:1: duplicate name name',
+    'expected a relative .dx entry path: 项目.dx', '项目.dx: missing', '项目.dx:2:1: dep: unavailable',
+  ].entries()) {
     const error = host.failure(i, pack('项目.dx'), pack('🙂\nx'))
-    assert.equal(read(actual(error)), read(host['format-error'](error)))
+    assert.equal(read(actual(error)), message)
+    if (compiler) assert.equal(read(host['format-error'](error)), message)
   }
 }
 
@@ -559,11 +644,12 @@ function checkSymbolIndex(pack, read, files, sources) {
   }
   const fixture = symbolFixture
   writeFileSync(join(root, 'index.dx'), fixture, {flag: 'wx'})
-  const host = assemble(compiler.compile(fixture, JSON.stringify(modules)))
+  const reference = compiler && assemble(compiler.compile(fixture, JSON.stringify(modules)))
   function emit(name) {
     const bytes = query('', 0, {root, file: 'index.dx', standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
   }
+  const host = reference ?? {answer: emit('answer'), 'category-at': emit('category-at')}
   const program = emit('program')
   // Pass the opaque index between separately emitted modules from the same compiler.
   // Compare the observable results against the independent reference implementation.
@@ -576,13 +662,13 @@ function checkSymbolIndex(pack, read, files, sources) {
     for (const [name, input] of Object.entries(inputs)) files.put(table, pack(name), pack(input))
     const args = [pack(entry), files.loader(table)]
     const actual = collect(program(...args))
-    const expected = host.collect(host.program(...args))
-    assert.equal(read(statusOf(actual)), read(host.status(expected)))
+    const expected = reference && reference.collect(reference.program(...args))
+    if (reference) assert.equal(read(statusOf(actual)), read(reference.status(expected)))
     assert.equal(read(statusOf(actual)), status)
     for (const [owner, kind, name, pattern] of queries) {
       const key = [pack(owner), host['category-at'](kind), pack(name)]
       const answer = read(host.answer(lookup(unwrap(actual), ...key)))
-      assert.equal(answer, read(host.answer(host.lookup(host.unwrap(expected), ...key))), name)
+      if (reference) assert.equal(answer, read(reference.answer(reference.lookup(reference.unwrap(expected), ...key))), name)
       assert.match(answer, pattern)
     }
   }
@@ -860,28 +946,30 @@ function checkTypeParams(pack) {
     .filter(isModuleFile)
     .map(name => [name.slice(0, -3), readFile('compiler/' + name)]))
   modules.signature = modules.signature.replace('(fn/private type-params ', '(fn type-params ')
-  const host = assemble(compiler.compile(`(import signature)
-(import std/reader)
-(fn parse [(s text/T)] reader/Form
-  (match (reader/read s)
-    ((Ok doc) (array/get (get doc roots) 0))
-    (_ (trap))))
-(fn expected [(head reader/Form)] (array/T reader/Form) (signature/type-params head))
-(fn count [(items (array/T reader/Form))] i32/T (array/length items))
-(fn child [(items (array/T reader/Form)) (i i32/T)] reader/Form (array/get items i))`, JSON.stringify(modules)))
+  const fixture = readFile('tests/fixtures/reader-form.dx')
+  const host = compiler ? assemble(compiler.compile(`(import signature)
+${fixture}
+(fn expected [(head reader/Form)] (array/T reader/Form) (signature/type-params head))`, JSON.stringify(modules))) :
+    compileInspector(fixture, ['parse', 'items', 'count', 'child'])
   const root = mkdtempSync(join(work, 'params-'))
   cpSync('std', join(root, 'std'), {recursive: true})
   for (const [name, input] of Object.entries(modules)) writeFileSync(join(root, name + '.dx'), input, {flag: 'wx'})
   const bytes = query('', 0, {root, file: 'signature.dx', standard: true, kind: 'emit', name: 'type-params'})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['type-params']
-  for (const input of ['Foo', '()', '(Box A)', '(Pair (Box A) B)', '[a b]', '(Tree (Node (Leaf 1)))']) {
+  for (const [input, count] of [
+    ['Foo', 1], ['()', 0], ['(Box A)', 2], ['(Pair (Box A) B)', 3],
+    ['[a b]', 1], ['{x 1}', 1], ['(Tree (Node (Leaf 1)))', 2],
+  ]) {
     const form = host.parse(pack(input))
-    const expected = host.expected(form)
     const children = actual(form)
-    assert.equal(host.count(children), host.count(expected), input)
-    if (input.startsWith('(')) assert.equal(children, expected, input)
-    for (let i = 0; i < host.count(expected); i++) {
-      assert.equal(host.child(children, i), host.child(expected, i), input)
+    assert.equal(host.count(children), count, input)
+    if (input.startsWith('(')) assert.equal(children, host.items(form), input)
+    else assert.equal(host.child(children, 0), form, input)
+    if (compiler) {
+      const expected = host.expected(form)
+      assert.equal(host.count(expected), count, input)
+      if (input.startsWith('(')) assert.equal(children, expected, input)
+      for (let i = 0; i < count; i++) assert.equal(host.child(children, i), host.child(expected, i), input)
     }
   }
 }

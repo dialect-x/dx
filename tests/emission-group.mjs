@@ -1,4 +1,4 @@
 /** Lists emission checks that run with an explicit compiler and no MoonBit reference. */
 export const emissionGroups = [
-  'scalar', 'simd', 'memory', 'tables', 'globals', 'arrays', 'text', 'propagation', 'callbacks',
+  'scalar', 'simd', 'memory', 'tables', 'globals', 'arrays', 'text', 'propagation', 'callbacks', 'forms', 'source',
 ]
