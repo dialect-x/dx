@@ -2,6 +2,7 @@
 (import std/array)
 (import std/digraph)
 (import std/iter)
+(import std/map)
 (import std/option)
 (import std/reader)
 (import std/set)
@@ -52,15 +53,24 @@
       (text/= (text/slice old (get a end) (text/code-unit-length old))
         (text/slice next (get b end) (text/code-unit-length next))))))
 
+; Keep all namespaces in a file on one source identity for cursor and call reports.
 ; Follow reverse imports through cycles, including the edited namespace itself.
 (fn/private affected [(units (array/T source/Unit)) (owner text/T)] (set/T text/T)
-  (let graph ((digraph/create text/T))
+  (let/* [
+    (graph ((digraph/create text/T)))
+    (files ((map/create text/T text/T)))]
     (do
       (digraph/add-node graph owner)
       (array/for-each units (lambda [unit]
-        (let body (get unit body)
+        (let/* [
+          (body (get unit body))
+          (path (get (get unit source) path))
+          (name (get body owner))
+          (_ (match (map/get files path)
+            ((None) (map/put files path name))
+            ((Some other) (do (digraph/connect graph other name) (digraph/connect graph name other) ()))))]
           (array/for-each (get body imports) (lambda [binding]
-            (do (digraph/connect graph (get body owner) (get binding target)) ()))))))
+            (do (digraph/connect graph name (get binding target)) ()))))))
       (set/of-iter (digraph/reverse-breadth-first graph owner)))))
 
 (fn/private global-change [(unit source/Unit) (changed (set/T text/T))] bool/T
@@ -90,7 +100,7 @@
         (get (get (array/get right i) body) owner))
       (_ (return (variant _ None)))))
     (changed (affected right owner))
-    (_ (if (or (= (set/size changed) size)
+    (_ (if (or (! (set/contains changed (get after entry))) (= (set/size changed) size)
       (array/any right (lambda [unit] (global-change unit changed))))
       (return (variant _ None)) ()))]
     (variant _ Some (with after {units (array/init size (lambda [i]

@@ -301,9 +301,6 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
-(fn/private check-in [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
-  (check-program input index (array/literal _)))
-
 (fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))]
   (result/T position/Checked text/T)
   (let/* [
@@ -315,7 +312,7 @@
 ; A lookup can populate the cache before export validation has run.
 (fn/private validate [(prepared Prepared) (cache position/Cache)] (result/T position/Checked text/T)
   (match (position/saved cache)
-    ((None) (position/record cache check-in))
+    ((None) (position/record cache check-program))
     ((Some pass)
       (do
         (try/result (explicit-exports (get prepared graph) (symbol/without-cursors (get pass index)) false))
@@ -324,7 +321,7 @@
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)
-    ((None) (check-in (get prepared graph) (symbol/for-pass (get prepared index) requests)))
+    ((None) (check-program (get prepared graph) (symbol/for-pass (get prepared index) requests) (array/literal _)))
     ((Some cache)
       (match (get prepared validation)
         ((Some answer) answer)
@@ -348,40 +345,29 @@
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
   (let pass (try/result (whole prepared)) (variant _ Ok (get pass functions))))
 
-(struct/private Baseline [(graph source/Program) (pass position/Checked)])
-
-; Retains one complete check independently of the latest edited snapshot.
-(struct/opaque History [(mut baseline (option/T Baseline))])
+; Keeps one independently prepared snapshot as the baseline for a session.
+(struct/opaque History [(mut baseline (option/T Prepared))])
 
 ; Starts an editor session without any reusable bodies.
 (fn history [] History (new History (variant _ None)))
 
-(fn/private incremental [(history History) (prepared Prepared)] (option/T (result/T unit/T text/T))
+(fn/private incremental [(history History) (prepared Prepared)] (option/T Prepared)
   (let/* [
     (old (try/option (get history baseline)))
+    (cache (try/option (get old positions)))
+    (pass (try/option (position/saved cache)))
     (input (try/option (revision/plan (get old graph) (get prepared graph))))
-    (pass (get old pass))
     (index (try/option (option/of-result (symbol/collect input (variant _ Some (get pass index))))))]
-    (variant _ Some (result/map (check-program input index (get pass functions)) (lambda [_] ())))))
+    (variant _ Some (with prepared {graph input index index
+      positions (variant _ Some (position/cache input index (get pass functions)))}))))
 
-; Validates a revision without publishing mixed source identities to cursor queries or builds.
-; Only a complete pass can replace the baseline, so repeated edits never form a chain of old graphs.
-(fn check-edit [(history History) (prepared Prepared)] (result/T unit/T text/T)
-  (do
-    (match (get prepared validation)
-      ((Some (Err message)) (raise message))
-      ((Some (Ok _)) ())
-      ((None)
-        (match (incremental history prepared)
-          ((Some (Ok _)) (return (variant _ Ok ())))
-          ((Some (Err message))
-            (do (set prepared validation (variant _ Some (variant _ Err message)))
-              (raise message)))
-          ((None) ()))))
-    (set history baseline (variant _ None))
-    (let pass (try/result (whole prepared))
-      (do (set history baseline (variant _ Some (new Baseline (get prepared graph) pass)))
-        (variant _ Ok ())))))
+; Prepares a coherent graph and symbol index before the first editor request of any kind.
+; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.
+(fn prepare-edit [(history History) (input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
+  (let prepared (try/result (prepare input label name :editor true))
+    (match (incremental history prepared)
+      ((Some next) (variant _ Ok next))
+      ((None) (do (set history baseline (variant _ Some prepared)) (variant _ Ok prepared))))))
 
 ; Collects source bindings on demand after validating the entire graph.
 (fn bindings [(prepared Prepared)] (result/T text/T text/T)

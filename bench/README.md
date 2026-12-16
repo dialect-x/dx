@@ -113,13 +113,22 @@ A temporary counter comparing checked function identities found 1,578 of 1,692 r
 This count includes host declarations and will change as the compiler grows.
 Set `DX_BASELINE` to an earlier compiler command to compare both sessions against fresh checks on the same files.
 
-To measure follow-up cost, alternate whether `type` or `calls --bindings` comes immediately after `check` and compare every reply with a new session.
-A local probe on six valid edits queried the subject of the match in `lookup/spelling` and requested its definition as well.
-The initial edit checks took 118–124 ms with a 512 MiB initial heap.
-The first type query or call report took 1.2–2.5 seconds because it required a fresh pass with position recording.
-All replies matched the fresh sessions byte for byte.
-In a separate run of 200 edits alternating valid values, errors and repairs, resident memory sampled every 25 edits stayed at 558 MiB.
-These measurements used Wasmtime 48.0.11 on Linux x86-64 during concurrent tests.
+Run `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]` to measure the first request after an edit check.
+The benchmark copies the compiler sources and makes six valid edits to `position/offset` with a 512 MiB initial heap.
+It alternates which request follows `check` immediately, giving three samples each for `type` in `lookup/spelling` and `calls --bindings`.
+It also asks for the definition and compares all four replies byte for byte with a fresh session on every revision.
+
+| Median time | Before (`d2faf5a`) | Shared pass |
+| --- | ---: | ---: |
+| Edit check | 260 ms | 134 ms |
+| First type query | 1,400 ms | 14 ms |
+| First call report | 1,629 ms | 163 ms |
+
+A separate run rotated the first request across all four commands for 100 edits.
+Resident memory stayed at 558 MiB at the initial check and every 25 edits.
+All four replies matched a fresh session at each sampling point.
+These local measurements used Wasmtime 48.0.11 on Linux x86-64 during concurrent tests.
+Treat the small samples as indicative.
 
 A local Wasmtime probe timed nine warm edits in a temporary instrumented command.
 It wrote markers to standard error around the input scan, source loading, declaration preparation and validation in `compiler/lookup.dx`.

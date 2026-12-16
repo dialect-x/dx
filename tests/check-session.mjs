@@ -5012,6 +5012,35 @@ async function checkReuse() {
   await revision(false)
   writeFileSync(dep, helper('1'))
   await revision(true)
+  // An inline namespace shares the entry source even when only its sibling imports the dependency.
+  const inline = '(namespace local (fn pass [(x i32/T)] i32/T (i32/+ x 1)))'
+  const proxy = '(fn/private proxy [] _ (d/value))'
+  writeFileSync(file, ['(import dep :as d)', inline, proxy, '(fn run [] i32/T (local/pass (proxy)))'].join('\n'))
+  const localType = 'type 2 ' + (inline.lastIndexOf('x') + 1)
+  const definition = 'definition 3 ' + (proxy.indexOf('d/value') + 1)
+  const mixed = ['check', localType, 'type 3 14', definition, 'effects run', 'calls --bindings', 'bindings']
+  for (const [expr, first] of [
+    ['1', 'check'], ['(stable/id 200)', localType], ['bad', 'check'], ['300', 'calls --bindings'],
+    ['(stable/id 42)', definition], ['2', 'effects run'], ['10000', 'bindings'],
+  ]) {
+    writeFileSync(dep, helper(expr))
+    const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
+      input: mixed.join('\n') + '\n', encoding: 'utf8',
+    })
+    assert.equal(fresh.status, 0, fresh.stderr)
+    const replies = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(replies.length, mixed.length)
+    assert.equal(replies[0].ok, expr !== 'bad')
+    if (replies[0].ok) {
+      assert.equal(replies[1].type, 'i32/T')
+      assert.equal(replies[2].type, '(-> i32/T)')
+      assert.equal(replies[3].definition, `${dep}:2:${helper(expr).split('\n')[1].indexOf('value') + 1}`)
+    }
+    for (const query of [first, ...mixed]) {
+      assert.deepEqual(await request(query), replies[mixed.indexOf(query)])
+    }
+  }
+  writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
   writeFileSync(stable, '(fn (id A) [(x A)] A missing)')
   writeFileSync(dep, helper('invalid'))
   await revision(false)

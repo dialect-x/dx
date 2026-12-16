@@ -322,7 +322,7 @@ The prepared graph stores the result of whole-program validation, including a de
 Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
 An edit or read failure invalidates the current replies.
-The session keeps a single successful full check as a baseline and resolves all inputs before considering reuse.
+The session keeps one independently prepared snapshot as a baseline and resolves all inputs before considering reuse.
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
 It resolves imports and checks declarations again.
 Resident builds use the same source validation and syntax reuse as checks.
@@ -610,11 +610,13 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-A `check` request can also reuse checked bodies when only one non-generic `fn/private` body changes and its result is an explicit type name.
+Editor requests can also reuse checked bodies when only one non-generic `fn/private` body changes and its result is an explicit type name.
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespace, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 The checker revalidates affected functions, specialization growth, effect bounds, exports and tests.
-Position queries, analysis reports and builds use the new graph independently.
+Namespaces in the same source file are rechecked together.
+Position queries and analysis reports share the recorded pass with checks in any request order.
+Builds still check bodies afresh.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.
 The final `[]` in `(FnRef i32/T [])` or `(cont/T [])` denotes zero native results.
@@ -2199,12 +2201,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reduce the cost of the first type query and call report after an incremental check of the [large editor workload](bench/README.md#editor-check-latency).
-Preserve cursor recording on the current entry while reusing independent dependencies where source identities allow.
-Check shifted declarations, inferred results, effect proofs and aliases against fresh sessions.
-Keep the retained graph count bounded over a long sequence of edits.
+Extend [private body reuse](compiler/revision.dx) to functions with fully specified compound results such as `(option/T i32/T)`.
+Keep changes to signatures and results containing inference holes on the full checking path.
+Compare successful edits, errors and repairs with fresh sessions in both query orders.
 
 ### Recent progress
+
+The resident checker now shares recorded positions across [checks and queries](compiler/revision.test.dx) after eligible edits.
+On the [compiler workload](bench/README.md#editor-check-latency), median latency after a check fell from 1,400 to 14 ms for the first type query and from 1,629 to 163 ms for the first call report.
+All replies matched fresh sessions.
 
 The resident checker now [reuses independent function bodies](compiler/revision.test.dx) across eligible private edits.
 In a [paired compiler benchmark](bench/README.md#editor-check-latency) against `ebe1155`, median valid edits fell from 1,454 to 218 ms, invalid edits from 1,716 to 149 ms and repairs from 1,513 to 248 ms.

@@ -52,11 +52,15 @@ Keep only the last successfully loaded graph’s documents in `source/Cache`.
 Reuse a document by path and exact text before `module/collect` so changed manifests still resolve every import afresh.
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 
-For incremental `check` requests, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
+For editor requests after a private body edit, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
 The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
 Check the entire graph for specialization growth and effects after assembling the functions in source order.
-Keep mixed passes out of cursor recording, call reports and emission.
-A baseline must come from a complete check so retained bodies cannot accumulate references to older snapshots.
+Recheck the entry and keep every namespace from one file on the same source object so recorded positions and call reports agree.
+Share the recorded pass whether a cursor query or a check arrives first.
+Validate exports on the first whole-program request even when a cursor query already checked the bodies.
+Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
+Start emission with a fresh pass.
+Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
 
 Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.

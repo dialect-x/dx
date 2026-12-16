@@ -392,7 +392,7 @@
     (edit (new Edit cache changed (map/create) (vector/create)))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit))))
     (_ (set cache sources (get edit sources)))
-    (prepared (try/result (pipeline/prepare original (label kind) name :editor true)))
+    (prepared (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry file)))))
     (present (array/filter (source-files original files) (lambda [file]
@@ -468,7 +468,7 @@
       ((:array "check")
         (inspect cache entry line (variant _ Check) ""
           (lambda [prepared]
-            (do (try/result (pipeline/check-edit (get cache history) prepared)) (variant _ Ok "{\"ok\":true}")))))
+            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
       ((:array "bindings")
         (inspect cache entry line (variant _ Bindings) ""
           (lambda [prepared]

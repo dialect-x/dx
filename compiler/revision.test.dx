@@ -1,4 +1,5 @@
 (import pipeline)
+(import position)
 (import program)
 (import revision)
 (import source)
@@ -55,27 +56,52 @@
       (rejects (graph "(fn/private helper [] i32/T 1)" implementation)
         (graph "(fn/private helper [] i32/T 2)" implementation)))))
 
-(fn/private editor [(value text/T)] pipeline/Prepared
-  (match (pipeline/prepare (edit value) "check" "" :editor true)
+(fn/private editor [(history pipeline/History) (value text/T)] pipeline/Prepared
+  (match (pipeline/prepare-edit history (edit value) "check" "")
     ((Ok prepared) prepared)
     (_ (trap))))
 
-(test "a failed revision preserves the last complete check and a repair leaves cursor recording fresh"
+(fn/private saved [(input pipeline/Prepared)] position/Checked
+  (match (get input positions)
+    ((Some cache) (match (position/saved cache) ((Some pass) pass) (_ (trap))))
+    (_ (trap))))
+
+(test "a failed edit preserves the baseline and a repair records the entry during validation"
   (let/* [
     (history (pipeline/history))
-    (original (editor "1"))
-    (broken (editor "false"))
-    (repaired (editor "(stable/id 2)"))]
+    (original (editor history "1"))
+    (first (match (pipeline/check original) ((Ok items) items) (_ (trap))))
+    (broken (editor history "false"))
+    (message (match (pipeline/check broken) ((Err error) error) (_ (trap))))
+    (repaired (editor history "(stable/id 2)"))
+    (items (match (pipeline/check repaired) ((Ok functions) functions) (_ (trap))))
+    (pass (saved repaired))]
     (and
-      (result/is-ok (pipeline/check-edit history original))
-      (match (pipeline/check-edit history broken)
-        ((Err message)
-          (match (pipeline/check (editor "false"))
-            ((Err expected) (text/= expected message))
-            (_ false)))
+      (match (pipeline/check (editor (pipeline/history) "false"))
+        ((Err expected) (text/= expected message))
         (_ false))
-      (! (result/is-ok (pipeline/check-edit history broken)))
-      (result/is-ok (pipeline/check-edit history repaired))
-      (match (get repaired validation) ((None) true) (_ false))
+      (ref/same (array/get first 4) (array/get items 4))
+      (! (ref/same (array/get first 0) (array/get items 0)))
+      (ref/same items (get pass functions))
+      (match (pipeline/query repaired 1 36 false) ((Ok "(-> i32/T)") true) (_ false))
       (result/is-ok (pipeline/calls repaired true))
-      (match (get repaired validation) ((Some (Ok _)) true) (_ false)))))
+      (ref/same pass (saved repaired)))))
+
+(test "query-first revisions share only independent functions and always record the current entry"
+  (let/* [
+    (history (pipeline/history))
+    (original (editor history "1"))
+    (_ (pipeline/query original 1 36 false))
+    (first (saved original))
+    (changed (editor history "(stable/id 2)"))
+    (_ (pipeline/query changed 1 36 true))
+    (second (saved changed))
+    (again (editor history "300"))
+    (_ (pipeline/calls again true))
+    (third (saved again))]
+    (and
+      (ref/same (array/get (get first functions) 4) (array/get (get second functions) 4))
+      (ref/same (array/get (get first functions) 4) (array/get (get third functions) 4))
+      (! (ref/same (get second index) (get third index)))
+      (match (pipeline/query again 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
+      (ref/same third (saved again)))))
