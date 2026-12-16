@@ -118,7 +118,7 @@
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
 (struct/private Output [(plan signature/Constructor) (written reader/Form)])
 (struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (hint (option/T signature/Type))
-  (returns (vector/T Branch)) (errors (vector/T Branch)) (mut option bool/T) (mut failure (option/T signature/Constructor))])
+  (returns (vector/T Branch)) (errors (vector/T Branch)) (mut option bool/T)])
 (struct/private Label [(name text/T) (token reader/Form) (mut result (option/T signature/Type)) (mut used bool/T)])
 (enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
 (struct/private Helper [(sig function/T) (plan signature/Constructor)])
@@ -3981,15 +3981,14 @@
   (let part (try/result (branch scope form (variant _ None) (variant _ None) true))
     (variant _ Ok (vector/push (get probe errors) part))))
 
-(fn/private record-failure [(scope Scope) (probe Probe) (form reader/Form) (failure signature/Type)]
-  (result/T unit/T signature/Error)
+(fn/private failure-guide [(scope Scope) (form reader/Form) (failure signature/Type)]
+  (result/T signature/Constructor signature/Error)
   (let/* [
     (def (try/result (symbol/lookup (get scope index) "std/result" (variant _ Type) "T")
       :map-error (lambda [_] (error scope form "cannot infer result without std/result"))))
     (type (signature/make (get scope source) form (standard-label scope "std/result" "result/T")
-      (variant _ Named def) (array/literal signature/Type)))
-    (guide (try/result (propagation/partial type failure form (variant _ None))))]
-    (variant _ Ok (set probe failure (variant _ Some guide)))))
+      (variant _ Named def) (array/literal signature/Type)))]
+    (propagation/partial type failure form (variant _ None))))
 
 (fn/private raise-error [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
@@ -4087,7 +4086,8 @@
         (let failure (match mapper
           ((Some callback) (try/result (mapped-failure scope callback (get input failure))))
           (_ (get input failure)))
-          (do (try/result (record-failure scope probe form failure))
+          ; Keep mapped errors in source order alongside raised payloads.
+          (do (vector/push (get probe errors) (variant Branch Ready (new Expr form failure (variant Op Trap))))
             (return (variant _ Ok (new Expr form (get input success) (variant Op Trap)))))))
       (_ (try/result (result-target scope head "try/result")))))
     (translate (try/result (translate-error scope value (get input failure) (get target failure) mapper)))]
@@ -5523,7 +5523,7 @@
 (fn/private probe-result [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor)) (output Output)] (result/T signature/Type signature/Error)
   (let/* [
-    (probe (new Probe (variant _ Some output) guide (variant _ None) (vector/create) (vector/create) false (variant _ None)))
+    (probe (new Probe (variant _ Some output) guide (variant _ None) (vector/create) (vector/create) false))
     (local (probe-scope (with scope {probe (variant _ Some probe)}) params))
     (tail (match guide
       ((Some ctor) (generic-argument local body (inference/of-binders (get ctor variables)) (get ctor type)))
@@ -5534,11 +5534,11 @@
 (fn/private inferred-lambda [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor)) (hint (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
-    (probe (new Probe (variant _ None) guide hint (vector/create) (vector/create) false (variant _ None)))
+    (probe (new Probe (variant _ None) guide hint (vector/create) (vector/create) false))
     (local (with scope {probe (variant _ Some probe)}))
     (tail (parameter-body local params 0 body hint guide))]
     (if (and (= (vector/length (get probe returns)) 0) (= (vector/length (get probe errors)) 0)
-      (! (get probe option)) (match (get probe failure) ((None) true) (_ false)))
+      (! (get probe option)))
       ; The callback can borrow a result type while the body keeps its exit marker.
       ; Replacing the marker would drop the unreachable instruction for a bare trap.
       (match tail
@@ -5582,12 +5582,12 @@
     (_ (vector/push returns tail))
     (parts (array/of-vector returns))
     (errors (array/of-vector (get probe errors)))
-    (_ (match (try/result (sibling-hint errors))
-      ((Some failure) (try/result (record-failure scope probe body failure)))
-      (_ ())))
+    (guide (match (try/result (sibling-hint errors))
+      ((Some failure) (variant (option/T signature/Constructor) Some (try/result (failure-guide scope body failure))))
+      (_ (variant _ None))))
     ; A return operand contributes to the lambda result even when its body exits.
     (site (match (get probe output) ((None) (variant (option/T reader/Form) Some body)) (_ (variant _ None))))
-    (hint (try/result (sibling-hint parts (get probe failure) :site site)
+    (hint (try/result (sibling-hint parts guide :site site)
       :map-error (lambda [problem] (raised-problem errors problem))))]
     (match hint
       ((Some type) (variant _ Ok type))
@@ -5600,7 +5600,7 @@
           (site (match (get probe output)
             ((Some output) (array/get (get (get output plan) variables) 0))
             (_ body)))
-          (demand (match (get probe failure)
+          (demand (match guide
             ((Some ctor) (variant signature/Demand Partial body ctor))
             (_ (variant _ Sibling))))]
           (raise (missing-output scope site demand)))))))))

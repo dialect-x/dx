@@ -8,6 +8,10 @@ The [pipeline tests](compiler/pipeline.test.dx) check code size in modules and c
 
 The standalone checker locates missing type arguments at the alias name and invalid trait modifiers at the declaration head.
 When a constructor input cannot match the expected outer type, the diagnostic identifies the field or payload even if its type arguments are still unknown.
+
+For an inferred result, the first known error type from `raise` or `try/result` guides later exits.
+A mapper contributes its output type and a complete return type takes precedence over inferred error types.
+The [propagation tests](tests/propagation.mjs) check the diagnostic location through both compiler entry points.
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2001,9 +2005,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [diagnostic audit](src/diagnostics_test.mbt) with inferred lambda exits and propagation.
-Check that conflicting errors point to the later incompatible expression when the lambda has no declared result.
-Then check callback arguments, discarded parameters and spelling suggestions in their original scopes.
+Continue the [diagnostic audit](src/diagnostics_test.mbt) with callback arguments.
+In an array of callbacks returning partially known results, report a conflicting success payload before asking for the unrelated error type.
+Preserve useful parameter locations and valid inference from surrounding expressions.
+Then check discarded parameters and spelling suggestions in their original scopes.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

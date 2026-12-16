@@ -1279,6 +1279,63 @@
     ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
     (_ false)))
 
+(fn/private lambda-error [(expression text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(import std/result :as r)\n"
+    "(fn f [] unit/T (let g (lambda [(x (r/T i32/T text/T)) (y (r/T i32/T bool/T))]\n"
+    "  " expression ") ()))") message))
+
+(test "inferred errors follow the first propagation in either order"
+  (and
+    (lambda-error "(do (try/result x) (variant r/T Ok (try/result y)))"
+      "3:50: 'try/result' cannot propagate bool/T because this lambda returns errors of type text/T")
+    (lambda-error "(do (try/result y) (variant r/T Ok (try/result x)))"
+      "3:50: 'try/result' cannot propagate text/T because this lambda returns errors of type bool/T")))
+
+(test "raised and mapped errors participate in the same inference order"
+  (and
+    (lambda-error "(do (try/result x) (if true (raise false) (variant r/T Ok 1)))"
+      "3:38: argument 1 of 'raise' expects text/T, got bool/T")
+    (lambda-error "(do (try/result x :map-error (lambda [e] 0)) (variant r/T Ok (try/result y)))"
+      "3:76: 'try/result' cannot propagate bool/T because this lambda returns errors of type i32/T")))
+
+(test "a complete result overrides earlier propagation evidence"
+  (lambda-error "(do (try/result x) (variant (r/T i32/T bool/T) Ok (try/result y)))"
+    "3:19: 'try/result' cannot propagate text/T because this lambda returns errors of type bool/T"))
+
+(fn/private exit-error [(body text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(import std/result :as r)\n(import std/option :as o)\n"
+    "(fn main [] unit/T (let f (lambda [(bad bool/T)]\n  " body ") ()))") message))
+
+(test "unresolved exits identify the constructor that still needs a type"
+  (and
+    (exit-error "(if bad (raise (variant o/T None)) (variant r/T Ok 42))"
+      "4:27: cannot infer type argument 'A' for 'o/T'")
+    (exit-error "(if bad (raise (variant _ Some 1)) (variant r/T Ok 42))"
+      "4:47: cannot infer type argument 'B' for 'r/T'")
+    (exit-error "(let v (if bad (raise \"stop\") (variant r/T Ok 42)) (variant (r/T i32/T text/T) Ok 1))"
+      "4:42: cannot infer type argument 'B' for 'r/T'")))
+
+(test "raised payloads respect both inferred and explicit return types"
+  (and
+    (exit-error "(if bad (raise 1) (if bad (raise false) (variant r/T Ok 42)))"
+      "4:36: argument 1 of 'raise' expects i32/T, got bool/T")
+    (exit-error "(if bad (raise false) (variant (r/T i32/T text/T) Ok 42))"
+      "4:18: argument 1 of 'raise' expects text/T, got bool/T")
+    (exit-error "(if bad (raise 1) 42)"
+      "4:12: 'raise' requires a function or lambda returning r/T, got i32/T")))
+
+(test "error exits alone cannot establish the successful result"
+  (exit-error "(if bad (raise 1) (raise 2))"
+    "4:3: cannot infer the lambda result type. Write the result type between the parameter list and the body"))
+
+(test "inferred option propagation requires an option return"
+  (program-error (text/format
+    "(import std/option :as o)\n(fn main [] unit/T (let f (lambda [(v (o/T i32/T))]\n"
+    "  (let n (try/option v) n)) ()))")
+    "3:11: 'try/option' requires a function or lambda returning o/T, got i32/T"))
+
 (test "an alias target names the cycle and locates the closing reference"
   (program-error (text/format
     "(type/alias/private (Start X) (A X))\n"
