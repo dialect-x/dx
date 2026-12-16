@@ -527,6 +527,16 @@
         "(fn (first A) [(xs (fixed/T A))] A (fixed/get xs 0)) "
         "(fn value [] i32/T (first (fixed/literal _ 42)))") "")))))
 
+(test "a returned local infers an empty variant only from a matching result type"
+  (let infer (lambda [(type text/T)]
+    (check (text/format "(import std/option) (fn empty [] " type " (let x (variant option/T None) x))") ""))
+    (and
+      (result/is-ok (infer "(option/T bool/T)"))
+      (result/is-ok (infer "(option/T i32/T)"))
+      (match (infer "bool/T")
+        ((Err {message "cannot infer type argument 'A' for 'option/T'"}) true)
+        (_ false)))))
+
 (test "private recursion points at the unresolved result of the original declaration"
   (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
     ((Err {token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)
