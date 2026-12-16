@@ -312,6 +312,9 @@ try {
       '  (+ 1 ' + '(apply f '.repeat(12) + 'x' + ')'.repeat(14),
       '(fn chain [(x i32/T)] i32/T (repeat (ref/func down) x))',
       '(export "chain" chain)',
+      '(fn named [(x i32/T)] i32/T',
+      '  (+ 1 ' + '(apply (ref/func down) '.repeat(12) + 'x' + ')'.repeat(14),
+      '(export "named" named)',
       '(fn move [(count i32/T)] unit/T',
       '  (let xs (array/literal R127)',
       '    (array/copy xs 0 xs 0 count)))',
@@ -340,15 +343,20 @@ try {
     return call
   }
   if (standalone) {
-    const {chain} = instance.exports
-    assert.equal(chain(12), 1)
+    const {chain, named} = instance.exports
     const locations = new SourceMap(wideMap)
-    for (const x of [0, 5, 10, 11]) {
-      const offset = trapOffset(() => chain(x), 1)
-      assert.equal(wideBytes[offset], 0x14)
-      const site = locations.findEntry(0, offset)
-      // The inner loop shares a site and the final application has its own instruction.
-      assert.deepEqual([site.originalLine, site.originalColumn], [chainLine, x === 11 ? 7 : 16])
+    for (const [run, line, prefix] of [
+      [chain, chainLine, '(apply f '],
+      [named, wide.indexOf('(fn named [(x i32/T)] i32/T') + 1, '(apply (ref/func down) '],
+    ]) {
+      assert.equal(run(12), 1)
+      for (const x of [0, 5, 10, 11]) {
+        const offset = trapOffset(() => run(x), 1)
+        assert.equal(wideBytes[offset], 0x14)
+        const site = locations.findEntry(0, offset)
+        // The inner loop shares a site and the final application has its own instruction.
+        assert.deepEqual([site.originalLine, site.originalColumn], [line, x === 11 ? 7 : 7 + prefix.length])
+      }
     }
   }
   const callOffsets = []

@@ -1491,6 +1491,9 @@ The receiver runs once and an early return skips all pending reads.
 Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
 The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
 The standalone checker handles direct calls and explicit `apply` in the same chain and retains the source location of each use.
+Repeated applications of `(ref/func name)` also infer a single generic specialization when the parameter and result share the same unconstrained type variable.
+The emitter shares a saved native reference only when the declaration, type arguments and function type agree.
+The [source map checks](tests/arithmetic-map.mjs) distinguish a trap in the counted loop from a trap in the final call.
 The standalone compiler checks each annotation from the outside in and resolves its holes from the inside out.
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.
@@ -2063,7 +2066,7 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 Extend [deep application checks](tests/depth.mjs) to the remaining cases from the [reference snapshot](#self-hosting).
 At depth 4,000, preserve the innermost type error through alternating inferred and explicitly specialized calls.
-Exercise generic native function references and immediately applied lambdas on the default Wasm stack.
+Exercise immediately applied lambdas on the default Wasm stack.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

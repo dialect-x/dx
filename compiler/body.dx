@@ -4578,44 +4578,56 @@
 
 ; A required A -> A parameter propagates the same expected type through every application.
 (fn/private declared-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
-  (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (native bool/T :default false)]
   (result/T Expr signature/Error)
   (match sig
     ({variables (:array binder) bounds (:array) parameters (:array {presence (Required) type input})
       result output} :when (match (signature/underlying input)
         ({head (Variable id _)} (and (ref/same id binder) (signature/same input output)))
         (_ false))
-      (repeated-generic scope form items name start sig expected guide (list/empty)))
-    (_ (named-call scope form items name start sig expected guide))))
+      (repeated-generic scope form items name start sig expected guide native (list/empty)))
+    (_ (named-call scope form items name start sig expected guide native))))
+
+; Preserve the calling convention and the name resolution rules of the outer invocation.
+(fn/private repeated-target [(items (array/T reader/Form)) (native bool/T)] (option/T reader/Form)
+  (match items
+    ((:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "ref/func")} token))} _)
+      :when native (variant _ Some token))
+    ((:or (:array token _) (:array {value (Symbol "apply")} token _))
+      :when (! native) (variant _ Some token))
+    (_ (variant _ None))))
 
 ; Resolve the innermost call once and retain each outer call's own location.
 (fn/private repeated-generic [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
-  (stack (list/T Application))] (result/T Expr signature/Error)
-  (match (array/get items (- (array/length items) 1))
-    ((:as {value (Group 40 (:as (:or
-      (:array (:as {value (Symbol op)} callee) _)
-      (:array {value (Symbol "apply")} (:as {value (Symbol op)} callee) _)) inner))} arg)
-      :when (and (= (array/length items) (+ start 1)) (text/= name op))
-      (let/* [
-        (token (array/get items (- start 1)))
-        (next (- (array/length inner) 1))]
-        (do
-          ; An interrupted call loses its callee in the typed tree.
-          (match (symbol/cursors-at (get scope index) (get scope source) callee true)
-            ((Some _) (do (try/result (target scope callee name)) ()))
-            (_ ()))
-          (repeated-generic scope arg inner name next sig expected guide (list/prepend (new Application form token name) stack)))))
-    (_
-      (let value (try/result (named-call scope form items name start sig expected guide))
-        (match (get value op)
-          ((Call target _)
-            (variant _ Ok (list/fold stack value (lambda [previous site]
-              (invocation scope (get site form) (with target {form (get site callee)}) (array/literal Expr previous))))))
-          ((Interrupted result _)
-            (variant _ Ok (list/fold stack value (lambda [previous site]
-              (new Expr (get site form) (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))))
-          (_ (trap)))))))
+  (native bool/T) (stack (list/T Application))] (result/T Expr signature/Error)
+  (do
+    (if (= (array/length items) (+ start 1))
+      (let arg (array/get items start)
+        (match (get arg value)
+          ((Group 40 inner)
+            (match (repeated-target inner native)
+              ((Some (:as {value (Symbol op)} callee)) :when (text/= name op)
+                (let token (match (repeated-target items native) ((Some head) head) (_ (trap)))
+                  (do
+                    ; An interrupted call loses its callee in the typed tree.
+                    (match (symbol/cursors-at (get scope index) (get scope source) callee true)
+                      ((Some _) (do (try/result (target scope callee name :declared-only native)) ()))
+                      (_ ()))
+                    (return (repeated-generic scope arg inner name (- (array/length inner) 1) sig expected guide native
+                      (list/prepend (new Application form token name) stack))))))
+              (_ ())))
+          (_ ()))) ())
+    (let value (try/result (named-call scope form items name start sig expected guide native))
+      (match (get value op)
+        ((Call target _)
+          (variant _ Ok (list/fold stack value (lambda [previous site]
+            (invocation scope (get site form) (with target {form (get site callee)}) (array/literal Expr previous))))))
+        ((Interrupted result _)
+          (variant _ Ok (list/fold stack value (lambda [previous site]
+            (new Expr (get site form) (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))))
+        (_ (trap))))))
 
 (fn/private method-type [(scope Scope) (form reader/Form) (inputs (array/T signature/Type))
   (output signature/Type) (offset i32/T)] signature/Type
@@ -4893,7 +4905,8 @@
               (match (try/result (target scope token id :declared-only true))
                 ((Declared sig) :when (and (text/= kind "ref/func") (function/imports-values (get sig definition)))
                   (raise (error scope callee "expected a function, got non-null-funcref")))
-                ((Declared sig) (named-call scope form items id 2 sig expected guide true (text/= kind "ref/values")))
+                ((Declared sig) :when (text/= kind "ref/func") (declared-call scope form items id 2 sig expected guide true))
+                ((Declared sig) (named-call scope form items id 2 sig expected guide true true))
                 (_ (raise (unbound scope token id)))))
             ((Symbol id)
               (match (try/result (target scope callee id))

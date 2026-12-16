@@ -45,7 +45,9 @@ Compare with the WAT emitter’s tail propagation in [compile.mbt](../../../../s
 When changing lambda lowering, exercise a return in an argument and a return in the body separately.
 Run `node tests/command-exports.mjs --compiler FILE.wasm closures discard` for local returns, shadowed captures and calls that must resume in the caller.
 Check `tests/run-wasm.sh --compiler FILE.wasm calls` before changing when callbacks use direct calls.
-A long chain of applications must preserve the counted loop and compile on the default stack.
+Run `tests/run-wasm.sh --compiler FILE.wasm depth` for deep direct, explicit and native generic calls.
+Exercise two different functions with identical signatures before sharing a saved reference.
+Check that the loop and final application retain separate source locations.
 Use `tests/commands.sh --compiler FILE.wasm arithmetic-map` to check that lifted calls retain their source locations.
 The library path can hide command-only regressions.
 

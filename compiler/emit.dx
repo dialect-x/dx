@@ -1683,14 +1683,22 @@
       (binary/unsigned out (if native base (- base 1)))
       (restore state))))
 
-; Repeated calls through an immutable local share a saved reference.
+(fn/private same-reference [(first body/Expr) (second body/Expr)] bool/T
+  (match (get first op)
+    ((Local token) (match (get second op) ((Local other) (ref/same token other)) (_ false)))
+    ((Native target types) (match (get second op)
+      ((Native other args) (and (ref/same target other) (signature/same-types types args) (signature/same (get first type) (get second type))))
+      (_ false)))
+    (_ false)))
+
+; Repeated calls through an immutable local or named native function share a saved reference.
 ; A counted loop shares one source location across its iterations.
 ; The outermost call remains separate to preserve tail position.
-(fn/private applications [(state State) (binder reader/Form) (arg body/Expr) (sites (list/T reader/Form))
+(fn/private applications [(state State) (binder body/Expr) (arg body/Expr) (sites (list/T reader/Form))
   (native bool/T) (local i32/T) (base i32/T) (chain body/Expr)]
   (result/T unit/T signature/Error)
   (match (get arg op)
-    ((Call {op (Local token)} (:array next)) :when (ref/same token binder)
+    ((Call inner (:array next)) :when (same-reference binder inner)
       (applications state binder (get next value) (list/prepend (get arg form) sites) native local base chain))
     (_
       (let/* [
@@ -1737,10 +1745,10 @@
         ((Some index) (load out index))
         ((None)
           (match args
-            ((:array {value (:as {op (Call {op (Local token)} (:array _))} arg)})
+            ((:array {value (:as {op (Call inner (:array _))} arg)})
               :when (and (! multiple) (signature/same (array/get (get type args) 0) (array/get (get type args) 1))
-                (match (get callee op) ((Local binder) (ref/same token binder)) (_ false)))
-              (try/result (applications state token arg (list/empty) native local base arg)))
+                (same-reference callee inner))
+              (try/result (applications state callee arg (list/empty) native local base arg)))
             (_ (try/result (arguments state (get type args) args))))))
       (invoke-saved state site native local base (and tail (bool/= multiple (native-body state))))
       (if (and multiple (! raw))
