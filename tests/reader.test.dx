@@ -79,3 +79,23 @@
         (i64/= (i64/reinterpret-f64 high) (i64/literal "9218868437227405312"))
         (i64/= (i64/reinterpret-f64 low) (i64/literal "-4503599627370496"))))
     (_ false)))
+
+(test "vector errors retain the first invalid form and its source span"
+  (match (reader/read-one "[0 1 2 3 4 5 6 7 32 9 10 11 12 13 14 256]")
+    ((Ok (Some arg))
+      (and
+        (match (reader/lanes arg 32)
+          ((Err {form {start 17 end 19} message "expected a literal lane from 0 to 31"}) true)
+          (_ false))
+        (match (reader/try-wide "v128/literal" arg)
+          ((Err {form {start 37 end 40} message "expected a literal lane from 0 to 255"}) true)
+          (_ false))))
+    (_ false)))
+
+(test "a vector with the wrong lane count points at the entire list"
+  (match (reader/read-one "[0 1 2]")
+    ((Ok (Some arg))
+      (match (reader/lanes arg 256)
+        ((Err {form source}) (ref/same source arg))
+        (_ false)))
+    (_ false)))

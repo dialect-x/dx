@@ -49,45 +49,46 @@
     ((Float64 _) "f64/T")
     ((Vector128 _) "v128/T")))
 
+; Identifies the argument or individual vector lane that failed to decode.
+(struct LiteralError [(form Form) (message text/T)])
+
 ; Reads sixteen literal bytes or shuffle selectors in source order.
-(fn lanes [(arg Form) (limit i32/T)] (result/T (array/T i32/T) text/T)
+(fn lanes [(arg Form) (limit i32/T)] (result/T (array/T i32/T) LiteralError)
   (match (get arg value)
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items)) :when (= (array/length items) 17)
       (array/try-init 16 (lambda [i]
-        (match (get (array/get items (+ i 1)) value)
-          ((Number _ n)
-            (match (maybe-i32 n)
-              ((Some byte) :when (and (>= byte 0) (< byte limit)) (variant _ Ok byte))
-              (_ (raise (text/format "expected a literal lane from 0 to " (- limit 1))))))
-          (_ (raise "expected a literal lane"))))))
-    (_ (raise "expected a list of 16 literal lanes"))))
+        (let lane (array/get items (+ i 1))
+          (match (get lane value)
+            ((Number _ n)
+              (match (maybe-i32 n)
+                ((Some byte) :when (and (>= byte 0) (< byte limit)) (variant _ Ok byte))
+                (_ (raise (new LiteralError lane (text/format "expected a literal lane from 0 to " (- limit 1)))))))
+            (_ (raise (new LiteralError lane "expected a literal lane"))))))))
+    (_ (raise (new LiteralError arg "expected a list of 16 literal lanes")))))
 
-; Decodes an explicit numeric literal without rounding binary32 through binary64.
-; @returns the exact value or a diagnostic for the argument.
-(fn try-wide [(name text/T) (items (array/T Form))] (result/T Wide text/T)
-  (let arg (match items
-    ((:array _ arg) arg)
-    (_ (raise "expected one literal argument")))
-    (match name
-      ("v128/literal" (variant _ Ok (variant Wide Vector128 (try/result (lanes arg 256)))))
-      ("i64/literal"
-        (match (maybe-i64 arg)
-          ((Some n) (variant _ Ok (variant _ Int64 n)))
-          (_ (raise "expected a signed decimal i64/T literal"))))
-      ("f64/literal"
-        (match (get arg value)
-          ((Number _ n) (variant _ Ok (variant _ Float64 (i64/reinterpret-f64 n))))
-          (_ (raise "expected a number literal"))))
-      ("f32/literal"
-        (match (get arg value)
-          ((Text digits) :when (match (json/read-number digits) ((Ok token) (text/= token digits)) (_ false))
-            ; Valid decimal syntax leaves overflow as the only parse failure.
-            (let bits (match (f32/of-text digits)
-              ((Some n) (i32/reinterpret-f32 n))
-              ((None) (if (= (text/code-unit-at digits 0) 45) -8388608 2139095040)))
-              (variant _ Ok (variant _ Float32 bits))))
-          (_ (raise "expected a decimal f32/T string literal"))))
-      (_ (raise "expected a numeric literal")))))
+; Decodes the argument of a numeric literal without rounding binary32 through binary64.
+; @returns the exact value or a diagnostic at the offending form.
+(fn try-wide [(name text/T) (arg Form)] (result/T Wide LiteralError)
+  (match name
+    ("v128/literal" (variant _ Ok (variant Wide Vector128 (try/result (lanes arg 256)))))
+    ("i64/literal"
+      (match (maybe-i64 arg)
+        ((Some n) (variant _ Ok (variant _ Int64 n)))
+        (_ (raise (new LiteralError arg "expected a signed decimal i64/T literal")))))
+    ("f64/literal"
+      (match (get arg value)
+        ((Number _ n) (variant _ Ok (variant _ Float64 (i64/reinterpret-f64 n))))
+        (_ (raise (new LiteralError arg "expected a number literal")))))
+    ("f32/literal"
+      (match (get arg value)
+        ((Text digits) :when (match (json/read-number digits) ((Ok token) (text/= token digits)) (_ false))
+          ; Valid decimal syntax leaves overflow as the only parse failure.
+          (let bits (match (f32/of-text digits)
+            ((Some n) (i32/reinterpret-f32 n))
+            ((None) (if (= (text/code-unit-at digits 0) 45) -8388608 2139095040)))
+            (variant _ Ok (variant _ Float32 bits))))
+        (_ (raise (new LiteralError arg "expected a decimal f32/T string literal")))))
+    (_ (raise (new LiteralError arg "expected a numeric literal")))))
 
 (fn/private separator [(c i32/T)] bool/T
   ; Comma and Unicode White_Space.

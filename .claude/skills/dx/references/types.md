@@ -597,6 +597,7 @@ An integer match needs an unguarded wildcard unless its ranges cover the domain.
 Use `((i64/literal "9007199254740993") body)` for an exact i64 pattern and an ordinary number for i32.
 A bare `0` has type `i32/T` even in an `i64/T` field.
 Write `(i64/literal "0")` there, including inside `:or` alternatives.
+With `(import std/i64 :as w)`, use `(w/literal "0")` for an exact pattern or `(:range (w/literal "-7") (w/literal "7"))` for an inclusive interval.
 
 For a text subject use quoted literal arms and a final unguarded wildcard, as in `(match cmd ("run" :when ready 1) ("run" 2) (_ 0))`.
 Literals match equal UTF-16 contents across allocations.

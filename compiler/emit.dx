@@ -2736,7 +2736,8 @@
         (match (get (get expr form) value)
           ((Text value) (variant _ Ok (literal state value)))
           ((Group 40 (:array)) (variant _ Ok (constant out 0)))
-          ((Group 40 (:array {value (Symbol "array/literal")} _))
+          ; The declaration already resolved the empty array literal in its own namespace.
+          ((Group 40 (:array _ {value (Symbol "_")}))
             (array-operation state expr "array/literal" (array/literal body/Expr)))
           ((Boolean value) (variant _ Ok (constant out (if value 1 0))))
           ((Number _ n) (match (reader/maybe-i32 n)

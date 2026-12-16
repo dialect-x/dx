@@ -1,0 +1,45 @@
+(import std/f64 :as w)
+(import std/i64)
+(import std/array)
+
+(namespace sample
+  (import std/i64 :as w)
+  (import std/f32 :as single)
+  (import std/f64 :as double)
+  (import std/array :as xs)
+  (import std/v128 :as vector)
+
+  ; Classifies an exact integer using a literal or an inclusive interval.
+  (fn classify [(value w/T :default (w/literal "9007199254740993"))] i32/T
+    (match value
+      ((:or (w/literal "9007199254740993") (w/literal "-9223372036854775808")) 1)
+      ((:range (w/literal "-7") (w/literal "7")) 2)
+      (_ 3)))
+
+  ; Keeps omitted fields in their declared types.
+  (struct Reading [
+    (count w/T :default (w/literal "-9223372036854775808"))
+    (ratio single/T :default (single/literal "-0"))
+    (factor double/T :default (double/literal 3.5))
+    (data (xs/T i32/T) :default (xs/literal _))])
+
+  ; Reads the final byte of a default vector.
+  (fn last [(v vector/T :default (vector/literal [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 255]))] i32/T
+    (i8x16/extract-lane-unsigned v 15)))
+
+(test "the declaration resolves aliases in omitted values and wide pattern alternatives"
+  (and
+    (= (sample/classify) 1)
+    (= (sample/classify (i64/literal "9007199254740992")) 3)
+    (= (sample/classify (i64/literal "-7")) 2)
+    (= (sample/classify (i64/literal "7")) 2)
+    (= (sample/classify (i64/literal "8")) 3)
+    (= (sample/last) 255)))
+
+(test "a caller can bind the same alias to another scalar namespace"
+  (let reading (new sample/Reading {})
+    (and
+      (i64/= (get reading count) (i64/literal "-9223372036854775808"))
+      (= (i32/reinterpret-f32 (get reading ratio)) -2147483648)
+      (w/= (get reading factor) (w/literal 3.5))
+      (= (array/length (get reading data)) 0))))

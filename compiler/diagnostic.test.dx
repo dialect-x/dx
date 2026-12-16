@@ -708,6 +708,34 @@
     (rejects "(import std/option) (fn f [(v (option/T i32/T))] i32/T (match v ((Some true) 1) (_ 2)))"
       72 "literal pattern expects i32/T, got bool/T")))
 
+(test "a vector literal or shuffle reports the invalid element at its own column"
+  (and
+    (rejects "(fn f [] v128/T (v128/literal [0 1 2]))"
+      31 "expected a list of 16 literal lanes")
+    (rejects "(fn f [(n i32/T)] v128/T (v128/literal [0 1 2 3 4 5 6 7 n 9 10 11 12 13 14 15]))"
+      57 "expected a literal lane")
+    (rejects "(global v v128/T (v128/literal [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 256]))"
+      68 "expected a literal lane from 0 to 255")
+    (rejects "(fn f [(v v128/T :default (v128/literal [0 1 2 -1 4 5 6 7 8 9 10 11 12 13 14 15]))] v128/T v)"
+      48 "expected a literal lane from 0 to 255")
+    (rejects "(fn f [(v v128/T)] v128/T (i8x16/shuffle v v [0 1 2 3 4 5 6 7 8 9 10 11 12 13 32 15]))"
+      79 "expected a literal lane from 0 to 31")))
+
+(test "vector memory lanes check immediates independently of vector operands"
+  (and
+    (rejects "(memory m 1) (fn f [(v v128/T)] v128/T (memory/load64-lane m 0 v 2))"
+      66 "expected a lane index from 0 to 1")
+    (rejects "(memory m 1) (fn f [(v v128/T) (n i32/T)] v128/T (memory/load32-lane m 0 v n))"
+      76 "expected a literal lane index")
+    (rejects "(memory m 1) (fn f [(v v128/T)] unit/T (memory/store16-lane m 0 v -1))"
+      67 "expected a lane index from 0 to 7")
+    (rejects "(memory m 1) (fn f [(v v128/T)] unit/T (memory/store8-lane m 0 v 0.5))"
+      66 "expected a lane index from 0 to 15")
+    (rejects "(memory m 1) (fn f [] v128/T (memory/load64-lane m 0 1 0))"
+      54 "argument 2 of 'memory/load64-lane' expects v128/T, got i32/T")
+    (rejects "(table t funcref 1) (fn f [] v128/T (table/call t 0 [v128/T] v128/T 1))"
+      69 "argument 1 of 'table/call' expects v128/T, got i32/T")))
+
 (test "vector loads require integer addresses and produce vectors"
   (and
     (rejects "(memory m 1) (fn f [] i32/T (memory/load32-zero m 0))"

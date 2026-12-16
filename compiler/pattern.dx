@@ -4,6 +4,7 @@
 (import reference)
 (import std/reader)
 (import signature)
+(import symbol)
 (import source)
 (import variant)
 (import std/array)
@@ -118,10 +119,17 @@
         (_ (raise (error scope form "expected an i32/T literal")))))
     (_ (raise (error scope form "expected an i32/T literal")))))
 
+(fn/private wide-pattern [(scope Scope) (name text/T)] bool/T
+  (and (text/ends-with name "/literal")
+    (let ctx (get scope ctx)
+      (match (symbol/scalar (signature/index ctx) (signature/owner ctx) name)
+        ((Some "i64/literal") true)
+        (_ false)))))
+
 (fn/private endpoint [(scope Scope) (form reader/Form) (wide bool/T)] (result/T i64/T signature/Error)
   (if wide
     (match (get form value)
-      ((Group 40 (:array {value (Symbol "i64/literal")} arg))
+      ((Group 40 (:array {value (Symbol name)} arg)) :when (wide-pattern scope name)
         (match (reader/maybe-i64 arg)
           ((Some n) (variant _ Ok n))
           (_ (raise (error scope arg "expected a signed decimal i64/T literal")))))
@@ -378,7 +386,7 @@
     ((Number _ _)
       (let value (try/result (endpoint scope form false))
         (literal scope type form "i32/T" (variant _ Interval value value false))))
-    ((Group 40 (:array {value (Symbol "i64/literal")} :rest))
+    ((Group 40 (:array {value (Symbol name)} :rest)) :when (wide-pattern scope name)
       (let value (try/result (endpoint scope form true))
         (literal scope type form "i64/T" (variant _ Interval value value true))))
     ((Group 40 (:array {value (Keyword "range")} start end))

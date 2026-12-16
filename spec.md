@@ -3,6 +3,9 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Literal defaults](.claude/skills/dx/references/language.md#parameter-defaults) resolve aliases where the parameter or field is declared.
+An alias for `std/i64` also works in exact patterns, alternatives and range endpoints.
+Vector literal and shuffle diagnostics point to the first invalid element or to the whole list when its length is wrong.
 A mismatched [literal pattern](.claude/skills/dx/references/types.md#enums-and-matching) reports the expected field type and the type of the literal.
 The subject type distinguishes a nullable presence test from an enum constructor named `non-null`.
 An unguarded match on `true` and `false` lowers to a single conditional in either arm order.
@@ -2117,22 +2120,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Resolve scalar import aliases consistently in patterns and defaults before continuing the SIMD audit.
-With `(import std/i64 :as w)`, `(w/literal "7")` works in expressions and globals but fails in literal patterns, range endpoints and parameter defaults.
-Use the declaring namespace for defaults and test a caller that binds the same alias differently.
-
-Continue with SIMD memory lane indices, literal vector bytes and indirect vector calls.
-The checker rejects invalid vector bytes but highlights the entire list.
-Carry the offending element through `reader/lanes` and `reader/try-wide` so vector constants and shuffle masks point to the bad lane.
-Keep a list-level diagnostic for a wrong lane count.
-Check table initializers against imported globals and forward function declarations.
-Compare Wasm32 memory page limits with the actual emitted memory type.
+Continue with memory access offsets, alignment, growth and bulk operations.
+Check that Memory64 offsets retain all unsigned bits and that mixed-width copies use the narrower length in both directions.
+Verify that an early exit from an address still leaves the stored value subject to type checking.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [literal tests](tests/standalone/literal.test.dx) exercise defaults across namespace boundaries and the [reader tests](tests/reader.test.dx) check vector error spans.
+The [table checks](tests/command-exports.mjs) distinguish a forward function reference from an imported global that holds a function from another instance.
+The [memory checks](tests/signatures.mjs) compare encoded page limits against independently assembled Wasm declarations.
 
 The [pattern tests](tests/standalone/pattern.test.dx) exercise nullable fields, guarded fallthrough, text alternatives and exact signed 64-bit comparisons.
 The [diagnostic tests](compiler/diagnostic.test.dx) verify literal types, redundant products and missing-case witnesses next to both signed minima.

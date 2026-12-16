@@ -4234,9 +4234,9 @@
   (let/* [
     (_ (try/result (check-count scope items 1 name 1)))
     (arg (array/get items 1))]
-    (match (reader/try-wide name items)
+    (match (reader/try-wide name arg)
       ((Ok value) (variant _ Ok (literal scope form (reader/wide-type value) (wide-op value))))
-      ((Err message) (raise (error scope arg message))))))
+      ((Err problem) (raise (error scope (get problem form) (get problem message)))))))
 
 (fn/private tag-type [(ctx signature/Context) (token reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx token))
@@ -4659,7 +4659,8 @@
         (array/literal i32/T (try/result (lane-index scope (array/get items 2) limit))))
       ((Shuffle)
         (let token (array/get items 3)
-          (try/result (reader/lanes token 32) :map-error (lambda [message] (error scope token message)))))))
+          (try/result (reader/lanes token 32) :map-error (lambda [problem]
+            (error scope (get problem form) (get problem message))))))))
     (args (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
         (type (builtin scope form (if (= (+ i 1) count) (get op last) "v128/T")))

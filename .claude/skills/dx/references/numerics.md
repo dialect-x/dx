@@ -335,7 +335,9 @@ Use `add-saturating` or `sub-saturating` under `i8x16/` and `i16x8/` to clamp ea
 Append `-unsigned` for the unsigned range.
 
 Use `v128/literal` with a bracketed list of 16 literal bytes in memory order, each from 0 to 255.
-The same literal initializes a vector global.
+The same literal initializes a vector global or supplies a parameter or field default.
+For a vector literal or shuffle of the right length, the compiler points to the first invalid element.
+A wrong element count highlights the entire list.
 Use `memory/load16-splat` to read a single 16-bit field into every lane, or select width 8, 32 or 64.
 Use `memory/load32-zero` or `memory/load64-zero` to zero the remaining bits.
 

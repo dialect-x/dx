@@ -594,6 +594,8 @@ Keep only evaluated operands in the typed expression so early exits preserve the
 Use `binary/unsigned` for the opcode after the SIMD prefix and append immediate bytes after it.
 
 Use `reader/lanes` with an exclusive bound of 256 for literal bytes and 32 for shuffle selectors.
+Pass the resolved operation and its argument form to `reader/try-wide` after checking arity.
+Use the form in `reader/LiteralError` for vector diagnostics so the location survives decoding and default validation.
 Run `./dx test compiler/program.test.dx` for rejection cases.
 Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed results across both compilers.
 Keep vectors inside Wasm and return scalar lanes to JavaScript.
@@ -975,6 +977,8 @@ Check a standard-library constructor with `./dx run --read-dir . compiler/lookup
 Named construction accepts field shorthand and can use a known result type for `(new {:item})`.
 The checker supports boolean, text, unit, i32, i64, f32, f64 and empty-array defaults.
 Trace explicit numeric defaults through `reader/try-wide`, `default/presence` and `wide-op` in `compiler/body.dx`.
+Resolve literal names with `symbol/scalar` in the declaring context before storing the default.
+Run `./dx test tests/standalone/literal.test.dx` to exercise colliding caller aliases, omitted fields and wide range endpoints.
 Keep exact bits through omission and check a decimal just above a binary32 rounding midpoint with `./dx test tests/numeric-default.test.dx`.
 A named optional field takes a payload and wraps it once.
 Positional construction and `with` updates take the stored option directly.

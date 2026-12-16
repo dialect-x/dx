@@ -1187,6 +1187,22 @@
         ((Err {source {path "dep.dx"} token {value (Keyword "default")} message "invalid literal default for 'x'"}) true)
         (_ false)))))
 
+(test "an ordinary import cannot masquerade as a built-in literal namespace"
+  (and
+    (match (check "(import dep :as i64) (fn f [(x i64/T :default (i64/literal \"7\"))] i64/T x)"
+      "(type/alias T i32/T) (fn literal [(s text/T)] T 7)")
+      ((Err {message "default for 'x' must be a literal"}) true)
+      (_ false))
+    (match (check "(import dep :as i64) (fn f [(x i64/T)] i32/T (match x ((i64/literal \"7\") 1) (_ 0)))"
+      "(type/alias T i32/T) (fn literal [(s text/T)] T 7)")
+      ((Err {message "expected an enum, got i32/T"}) true)
+      (_ false))))
+
+(test "an imported default resolves its alias even when the caller uses it for another type"
+  (result/is-ok (check
+    "(import std/i32 :as w) (import dep) (fn use [] w/T (i64/low-bits (dep/read)))"
+    "(import std/i64 :as w) (fn read [(x w/T :default (w/literal \"7\"))] w/T x)")))
+
 (test "numeric defaults require the declared concrete type"
   (and
     (match (check "(fn f [(x f64/T :default (f32/literal \"1\"))] f64/T x)" "")

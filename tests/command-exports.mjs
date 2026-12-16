@@ -374,18 +374,24 @@ function checkActiveElements() {
     assert.throws(() => load(make(), make(), 0), WebAssembly.RuntimeError)
     if (args.length) assert.deepEqual(build(args, 'resident-active.wasm', true), bytes)
   }
+  // The table reads the second imported global and the local table refers to a later function.
   writeFileSync(entry, `(table slots funcref 2 :init (global/get seed))
+(table local funcref 1 3 :init (ref/func value))
+(import/global count "env" "count" i32/T)
 (import/global seed "env" "seed" funcref)
-(fn value [] i32/T 42)
+(fn value [] i32/T (global/get count))
 (fn main [] unit/T ())
 (export "value" value)
+(export "local" (table local))
 (export "slots" (table slots))`)
   for (const [i, args] of compilers.entries()) {
     const module = new WebAssembly.Module(build(args, `default-${i}.wasm`))
-    const load = seed => new WebAssembly.Instance(module, {env: {seed}}).exports
-    const first = load(null)
+    const load = (seed, count) => new WebAssembly.Instance(module, {env: {seed, count}}).exports
+    const first = load(null, 42)
     assert.equal(first.slots.get(0), null)
-    const second = load(first.value)
+    assert.equal(first.local.get(0), first.value)
+    const second = load(first.value, 17)
+    assert.equal(second.local.get(0)(), 17)
     assert.equal(second.slots.get(0), first.value)
     assert.equal(second.slots.get(1)(), 42)
   }
