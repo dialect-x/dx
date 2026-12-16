@@ -14,6 +14,16 @@
     (and (= (keep (mark 1) (mark 2) :value (mark 3)) 3)
       (= (global/get seen) 123))))
 
+(fn/private combine [(x i32/T) (y i32/T :default 4) (z i32/T :default 5)] i32/T
+  (+ (* x 100) (+ (* y 10) z)))
+
+(test "skipping a default never reorders supplied argument effects"
+  (do (global/set seen 0)
+    (and (= (combine (mark 1) :z (mark 2)) 142)
+      (= (global/get seen) 12)
+      (= (combine :z (mark 3) :x (mark 4)) 443)
+      (= (global/get seen) 1234))))
+
 (fn/private stop [] i32/T
   ((keep i32/T bool/T) (mark 1) (return 42) (mark 3)))
 

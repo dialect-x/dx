@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+When a named argument skips a default, the emitter can fill the gap directly on the Wasm stack if supplied arguments follow parameter order.
+Calls that reorder effectful arguments still evaluate them in written order.
+
 Command builds can remove discarded calls that only construct records with optional fields and literal defaults.
 The compiler checks the supplied payload before removing a call so mutations, traps and early exits keep their behavior.
 
@@ -2198,14 +2201,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with trait implementation signatures and default methods, including overridden defaults.
-Then check library clients for JSON, CSV, streaming I/O, text formatting, JSON-RPC and WebSocket frames.
+Continue with imported optional parameter aliases and partial type arguments on generic calls.
+Then check partial and inferred record and enum constructors through aliases, including inaccessible types and reordered parameters.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [reachability checks](tests/command-reachability.mjs) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
+The [diagnostic tests](compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
+The [pipeline tests](compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.
+The [argument tests](tests/discards.test.dx) check evaluation order across skipped defaults.
 
 The [pipeline tests](compiler/pipeline.test.dx) compare imported record shorthand with explicit option constructors and default values in both modules and commands.
 The [diagnostic tests](compiler/diagnostic.test.dx) check field locations, partial type inference, opaque records and names visible in each failing file.

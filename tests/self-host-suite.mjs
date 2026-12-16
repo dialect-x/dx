@@ -218,6 +218,21 @@ function checkModules(command) {
   assert.equal(property(-2), 1)
   assert.equal(property(2), 0)
 
+  // Both integer spellings share a failure reader while a nested comparison needs none.
+  const bodies = ['(= 1 2)', '(i32/= 3 4)', '(text/= "🙂" "")', '(! (i64/= (i64/literal "5") (i64/literal "6")))']
+  const comparisons = check(bodies.map((body, i) => `(test "case ${i}" ${body} ; ignored\r\n)`).join('\r\n'), bodies)
+  for (const i of [0, 1]) {
+    assert.equal(comparisons[`dx.test:case ${i}`](), 0)
+    assert.deepEqual(comparisons['dx.failure:i32'](), [1, 2 * i + 1, 2 * i + 2])
+  }
+  assert.equal(comparisons['dx.test:case 2'](), 0)
+  const [tag, actual, expected] = comparisons['dx.failure:text']()
+  assert.equal(tag, 1)
+  assert.equal(comparisons['dx.failure:length'](actual), 2)
+  assert.equal(comparisons['dx.failure:length'](expected), 0)
+  assert.equal(comparisons['dx.test:case 3'](), 1)
+  assert.ok(!Object.hasOwn(comparisons, 'dx.failure:i64'))
+
   // Retrying a nested body without new evidence doubles the work at each level.
   let nested = '(array/literal _)'
   for (let i = 0; i < 24; i++) {

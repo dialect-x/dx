@@ -733,6 +733,57 @@
       (match (pipeline/query prepared 6 11 true) ((Ok "sample.dx:5:6") true) (_ false))
       (same-output (editor code) prepared))))
 
+(test "contextual array literals preserve nested layouts and imported private element types"
+  (let program (lambda [(item text/T) (outer text/T) (empty text/T) (private-type text/T)]
+    (client (text/format "(import dep)\n"
+      "(fn (wrap A) [(x A)] (array/T A) (array/literal " item " x))\n"
+      "(fn nested [] (array/T (array/T i32/T))\n"
+      "  (array/literal " outer " (array/literal " empty ") (wrap (dep/answer))))\n"
+      "(export \"result\" nested) (fn main [] unit/T ())")
+      (text/format "(struct/private Item [(id i32/T)])\n"
+        "(fn/private items [] (array/T Item) (array/literal " private-type " (new Item 42)))\n"
+        "(fn answer [] i32/T (get (array/get (items) 0) id))")))
+    (same-output (program "_" "_" "_" "_") (program "A" "(array/T i32/T)" "i32/T" "Item"))))
+
+(test "array literals propagate the first nested element type to an empty sibling"
+  (let program (lambda [(outer text/T) (item text/T)]
+    (editor (text/format "(fn (size A) [(x A)] i32/T\n"
+      "  (let rows (array/literal " outer " (array/literal " item " x) (array/literal " item "))\n"
+      "    (array/length rows)))\n"
+      "(fn answer [] i32/T (size \"ok\")) (export \"result\" answer) (fn main [] unit/T ())")))
+    (same-output (program "_" "_") (program "(array/T A)" "A"))))
+
+(test "ordinary commands and modules ignore tests in both the entry and its imports"
+  (let/* [
+    (entry "(import dep)\r\n(fn main [] unit/T ())")
+    (model "(fn id [(x bool/T)] bool/T x)")
+    (tests "\r\n(test \"🙂\" (dep/id true) ; comment\r\n)\r\n(test \"other\"\n  false)")]
+    (same-output (client entry model)
+      (client (text/format entry tests) (text/format model " (test \"ignored\" false)")))))
+
+(test "direct generic calls lower omitted defaults and optional payloads like explicit arguments"
+  (let/* [
+    (program (lambda [(modifier text/T) (calls text/T)]
+      (client (text/format "(import dep :as l) (import std/option :as o)\n"
+        "(fn answer [] i32/T " calls ") (export \"result\" answer) (fn main [] unit/T ())")
+        (text/format "(import std/option :as o) (type/alias Count i32/T)\n"
+          "(fn (pick A) [(x A) (y (o/T A)" modifier ") (n Count :default 2) (active bool/T :default true)] Count\n"
+          "  (if active (match y ((Some _) n) (_ 0)) 0))"))))
+    (short (program " :optional" "(+ (l/pick true :active false) ((l/pick i32/T) 2 :y 3))"))
+    (full (program "" "(+ (l/pick true (variant o/T None) 2 false) ((l/pick i32/T) 2 (variant o/T Some 3) 2 true))"))]
+    (same-output short full)))
+
+(test "reordered imported arguments preserve tail calls with explicit and inferred type arguments"
+  (let tail (lambda [(target text/T)]
+    (let bytes (output (client
+      (text/format "(import dep :as k) (fn run [] i32/T (" target " :value 42 :flag true))")
+      "(fn (choose A) [(flag bool/T) (value A)] A value)") false)
+      (match (wasm/defined-functions bytes)
+        ((Ok functions) (array/any functions (lambda [item]
+          (array/any (instructions bytes item) (lambda [op] (match op ((ReturnCall _ 1) true) (_ false)))))))
+        (_ false))))
+    (and (tail "k/choose") (tail "(k/choose i32/T)"))))
+
 (test "a fallback specializes both empty array exits without changing their generic type"
   (let/* [
     (program (lambda [(element text/T)]

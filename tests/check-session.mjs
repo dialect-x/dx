@@ -3998,8 +3998,20 @@ ${wrappers.join('\n')}
 
 async function checkDiagnosticNames() {
   if (standalone && !reference) {
+    // A local alias named text must not acquire the standard formatter's special handling.
+    writeFileSync(dep, '(fn format [] i32/T 42)')
+    writeFileSync(file, '(import dep :as text) (fn f [] i32/T (text/format))')
+    await compare(true)
+    writeFileSync(file, '(import std/text :as t) (fn (render (A t/Display)) [(x A)] text/T (t/format "got " x)) (fn answer [] text/T (render 42))')
+    await compare(true)
     // Reuse one session as the standard imports and their inferred types change.
     for (const [source, diagnostic] of [
+      ['(import std/cli) (fn f [] text/T (text/format 1))',
+        ":1:35: unbound name 'text/format'"],
+      ['(import std/text :as t)\n(struct Token []) (fn bad [] text/T\n  (t/format "ok" 1 ; value\r\n    (new Token)))',
+        ":4:5: 't/format' requires Token to implement t/Display"],
+      ['(import std/text :as t)\n(fn (bad A) [(v A)] text/T\n  (t/format "ok" 1 ; value\r\n    v))',
+        ":4:5: 't/format' requires A to implement t/Display"],
       ["(import std/text :as t) (fn inspect [(b t/Builder)] unit/T (do (get b fragments) ()))",
         ":1:71: opaque record 't/Builder'"],
       ["(import std/json :as j) (fn f [] text/T (j/quote 42))",

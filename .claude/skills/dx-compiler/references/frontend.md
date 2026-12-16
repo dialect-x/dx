@@ -39,8 +39,10 @@ Keep modules that depend on standalone-only types in `std/` with executable test
 When adding library functions to an intrinsic namespace, remove its path from `source/intrinsic` so the loader reads the file and keep its built-in aliases in `symbol/scalar`.
 If a new module shares a prefix with instructions, check `symbol/scalar` in the compiler and `package_prefix` in the bootstrap.
 Test a type, a helper and an instruction through the same alias.
-Test an aliased import and check in `tests/command-reachability.mjs` that an unused import leaves the empty command binary unchanged.
-Run `tests/commands.sh --compiler FILE.wasm command-references` with a current standalone compiler to exercise that assertion.
+Run `tests/commands.sh --compiler FILE.wasm command-references` to check all standard imports together.
+The [reachability checks](../../../../tests/command-reachability.mjs) discover modules from `std/` and compare a command importing all of them with an empty command.
+They also check host interfaces on plain modules, where declared imports survive even without a call site.
+Keep pure helpers separate from host adapters and update the expected interfaces when adding a new adapter.
 
 ## Diagnostics and fixtures
 

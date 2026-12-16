@@ -49,6 +49,11 @@
       (f64/= n (f64/from-i32 100)))
     (_ false)))
 
+(test "written ranges include bracket pairs and skip comments and synthetic heads"
+  (match (reader/read "(f [x] ; )\n \"🙂\")")
+    ((Ok {written (:array {start 1 end 2} {start 4 end 5} {start 3 end 6} {start 12 end 16} {start 0 end 17})}) true)
+    (_ false)))
+
 (test "field shorthand keeps one written keyword and two distinct symbol occurrences"
   (match (reader/read "(new Pair {:left})")
     ((Ok {roots (:array root) written (:array _ _ keyword fields call)})

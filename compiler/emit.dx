@@ -423,21 +423,28 @@
   (do (try/result (strict-arguments state types args))
     (variant _ Ok ())))
 
+; The checker appends omitted arguments after all written arguments.
+; Defaults have no user effects and can fill gaps between increasing parameter slots.
+(fn/private written-in-order [(args (array/T body/Argument))] bool/T
+  (>= (array/fold args 0 (lambda [next arg]
+    (if (get arg omitted) next
+      (if (and (>= next 0) (>= (get arg slot) next)) (+ (get arg slot) 1) -1)))) 0))
+
 ; A failed argument skips later operands and the reload of any reordered arguments.
 (fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
   (result/T bool/T signature/Error)
   (let/* [
     (temps (spill-slots args (lambda [arg] (get arg slot))))
-    ; A permutation of local reads has no effects and cannot exit.
-    ; Reuse the spill indices to read each argument directly in parameter order.
+    ; Local reads can also be permuted freely.
+    ; Reuse the spill indices to emit arguments directly in parameter order.
     (_ (if (and (> (array/length temps) 0)
-      (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false)))))
+      (or (written-in-order args)
+        (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false))))))
       (do
         (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
           (array/set temps (get (array/get args i) slot) i)))
-        (try/result (array/try-for-each temps (lambda [i]
-          (expression state (get (array/get args i) value) false))))
-        (return (variant _ Ok false)))
+        (return (array/try-fold temps false (lambda [(done bool/T) (i i32/T)] (result/T bool/T signature/Error)
+          (if done (variant _ Ok true) (strict state (get (array/get args i) value) false))))))
       ()))
     (out (get state out))
     (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)

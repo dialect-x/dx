@@ -664,6 +664,38 @@
     (rejects "(fn f [] bool/T (text/slice (return true) false 1))"
       43 "argument 2 of 'text/slice' expects i32/T, got bool/T")))
 
+(test "imported trait mismatches point at the implementation target after a comment"
+  (let/* [
+    (model (text/format "(struct Key []) (trait Read (read [Self Key] Key)) "
+      "(fn wrong [(x i32/T) (k Key)] bool/T true)"))
+    (fails (lambda [(decl text/T) (receiver text/T) (name text/T) (detail text/T)]
+      (reports (text/format "(import dep :as e)\n" decl "\n(impl e/Read " receiver " (read ; target\r\n  " name "))")
+        (text/format "main.dx:4:3: '" name "' cannot implement 'read' of trait 'e/Read': " detail) model)))]
+    (and
+      (fails "(fn f [] bool/T true)" "i32/T" "f" "expected 2 parameters, got 0")
+      (fails "(fn/private f [(x bool/T) (k e/Key)] e/Key k)" "i32/T" "f" "expected receiver i32/T, got bool/T")
+      (fails "(fn f [(x i32/T) (k bool/T)] bool/T k)" "i32/T" "f" "expected parameter 2 of type e/Key, got bool/T")
+      (fails "" "i32/T" "e/wrong" "expected result e/Key, got bool/T")
+      (fails "(struct (Box A) [(v A)]) (fn (f X) [(x X) (k e/Key)] e/Key k)"
+        "Box" "f" "expected receiver (Box A), got A"))))
+
+(test "an override cannot hide a broken default method or its extra bounds"
+  (let/* [
+    (model (text/format "(struct Key []) (trait Bound (bound [Self] bool/T)) "
+      "(fn (wrong T) [(x T)] bool/T true) (fn (restricted (T Bound)) [(x T)] Key (new Key))"))
+    (fails (lambda [(name text/T) (decl text/T) (detail text/T)]
+      (let/* [
+        (input (text/format "(import dep :as m)\n(trait Read (read [Self] m/Key :default ; fallback\r\n  " name ")) " decl))
+        (override " (fn ok [(x i32/T)] m/Key (new m/Key)) (impl Read i32/T (read ok))")
+        (message (text/format "main.dx:3:3: '" name "' cannot implement 'read' of trait 'Read': " detail))]
+        (and (reports input message model) (reports (text/format input override) message model)))))]
+    (and
+      (fails "missing" "" "unknown function")
+      (fails "mono" "(fn mono [] i32/T 0)" "expected 1 type parameter, got 0")
+      (fails "bad" "(fn/private (bad T) [] i32/T 0)" "expected 1 parameter, got 0")
+      (fails "m/wrong" "" "expected result m/Key, got bool/T")
+      (fails "m/restricted" "" "trait 'Read' does not imply required bound 'm/Bound'"))))
+
 (test "default methods must implement the full trait signature"
   (and
     (rejects "(trait Measure (read [Self] i32/T :default fallback)) "
@@ -2457,6 +2489,43 @@
     (rejects "(memory heap 1) (data heap (as Unknown 1) [42])" 32 "unknown type 'Unknown'")
     (rejects "(memory heap 1) (data heap (as i32/T -1) [42])" 38 "invalid Wasm32 offset")
     (rejects "(table t funcref 1) (elements t (as i32/T) [])" 34 "'as' expects 2 arguments, got 1")))
+
+(test "imported argument labels distinguish missing values and duplicate slots from argument type errors"
+  (let fails (lambda [(call text/T) (detail text/T)]
+    (reports (text/format "(import dep :as k)\n(fn run [] i32/T\n  " call ")")
+      (text/format "main.dx:" detail) "(fn (choose A) [(flag bool/T) (value A)] A value)"))
+    (and
+      (fails "(k/choose true :flag false)" "3:18: 'k/choose': argument :flag supplied twice")
+      (fails "(k/choose :flag :value 1)" "3:13: 'k/choose': missing value for :flag")
+      (fails "(k/choose true :value)" "3:18: 'k/choose': missing value for :value")
+      (fails "(k/choose true)" "3:4: 'k/choose' expects 2 arguments, got 1")
+      (fails "((k/choose i32/T) :value\n    false :flag true)" "4:5: argument :value of 'k/choose' expects i32/T, got bool/T")
+      (fails "((k/choose i32/T) :flag true\n    false)" "4:5: argument 2 of 'k/choose' expects i32/T, got bool/T"))))
+
+(test "defaults allow skipped slots only when calling the declaration directly"
+  (let fails (lambda [(call text/T) (detail text/T)]
+    (reports (text/format "(import dep :as l)\n(fn run [] i32/T\n  " call ")")
+      (text/format "main.dx:" detail)
+      "(fn sample [(a i32/T) (b bool/T :default true) (c i32/T :default 3) (d text/T :default \"\")] i32/T a)"))
+    (and
+      (fails "(l/sample)" "3:4: 'l/sample' expects 1 to 4 arguments, got 0")
+      (fails "(l/sample 1 true 2 \"\" 3)" "3:4: 'l/sample' expects 1 to 4 arguments, got 5")
+      (fails "(l/sample 1 :d\n    false)" "4:5: argument :d of 'l/sample' expects text/T, got bool/T")
+      (fails "(l/sample :c 3)" "3:13: 'l/sample': missing required argument :a")
+      (marked "(fn f [(a i32/T :default 1)] i32/T a) " "(fn bad [] i32/T (let g f (|g)))" "'g' expects 1 argument, got 0")
+      (marked "" "(fn unused [(n i32/T |:default 1.5)] i32/T n)" "invalid literal default for 'n'"))))
+
+(test "array literals need concrete element evidence and check every later item"
+  (let/* [
+    (scalar "(fn f [] i32/T ")
+    (missing "cannot infer array element type, replace '_' with an element type")
+    (mismatch "in array element 2, expected i32/T, got bool/T")]
+    (and
+      (marked scalar "(let xs (array/literal |_) 0))" missing)
+      (marked scalar "(let xs (array/literal |_ (trap)) 0))" missing)
+      (marked scalar "(let xs (array/literal _ 1 |true) 0))" mismatch)
+      (marked scalar "(|array/literal _))" "expected i32/T, got an array literal")
+      (marked "(fn bad [] (array/T i32/T) " "(array/literal _ 1 |true))" mismatch))))
 
 (test "contextual allocations still require concrete defaultable or numeric elements"
   (and

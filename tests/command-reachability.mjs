@@ -10,7 +10,7 @@ import {checkCommandResults} from './command-result.mjs'
 import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -315,10 +315,32 @@ try {
       .filter(item => item.module === 'wasi_snapshot_preview1').map(item => item.name)
     for (const name of ['path_open', 'fd_read', 'fd_close']) assert.ok(imports.includes(name), name)
     for (const name of ['path_rename', 'path_unlink_file']) assert.ok(!imports.includes(name), name)
+    const names = readdirSync(new URL('../std/', import.meta.url))
+      .filter(file => file.endsWith('.dx') && !file.endsWith('.test.dx')).sort().map(file => file.slice(0, -3))
+    const hosts = new Set(['cli', 'clock', 'process', 'tcp'])
+    const pure = names.filter(name => !hosts.has(name))
+    const client = group => group.map((name, i) => `(import std/${name} :as unused${i})`).join('\n') + '\n' + empty
+    // Plain modules keep declared imports even when their callers are dead.
+    // A host dependency anywhere in the combined graph breaks the pure library contract.
+    function interfaces(group) {
+      writeFileSync(source, client(group))
+      execFileSync(dx, ['build', '--module', source, '-o', wasm])
+      const module = new WebAssembly.Module(readFileSync(wasm))
+      return [...new Set(WebAssembly.Module.imports(module).map(item => item.module))].sort()
+    }
+    assert.ok(pure.includes('http') && pure.includes('jsonrpc') && pure.includes('websocket'))
+    assert.deepEqual(interfaces(pure), [])
+    assert.deepEqual(interfaces(names), [
+      'dx_process_v1', 'dx_tcp_v1', 'wasi:clocks/monotonic-clock@0.2.0', 'wasi_snapshot_preview1',
+    ])
+
+    // Commands should drop the entire graph, including host bindings and their memories.
+    // Isolate an offending library only when the combined check fails.
     const baseline = build(empty)
-    for (const name of ['tcp', 'http', 'hex', 'uuid', 'url', 'adler32', 'crc32', 'deflate', 'gzip', 'zlib', 'date', 'timestamp', 'tz-rule', 'tzif', 'datetime', 'zoned', 'rb-tree', 'bag', 'parser', 'sexp', 'reader', 'selector', 'shrink', 'diff', 'range-set', 'range-map', 'sorted-array', 'validation', 'diagnostic', 'channel', 'broadcast', 'serial', 'task-group', 'retry', 'token-bucket', 'random', 'gen', 'iter', 'radix-trie', 'comment',
-      'u16-array', 'utf16', 'i8x16', 'i16x8', 'i32x4', 'i64x2', 'f32x4', 'f64x2']) {
-      assert.deepEqual(build(`(import std/${name} :as unused) ` + empty), baseline, name)
+    const combined = build(client(names))
+    if (!combined.equals(baseline)) {
+      for (const name of names) assert.deepEqual(build(client([name])), baseline, name)
+      assert.deepEqual(combined, baseline, 'combined standard library')
     }
     await checkAliases(build)
   } else {
