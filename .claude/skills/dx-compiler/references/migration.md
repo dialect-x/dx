@@ -671,7 +671,8 @@ For cross-compiler fixtures, load the compiler sources once and import the modul
 See `checkSymbolIndex` in `tests/signatures.mjs` for sharing nominal types across a cycle without maintaining a second dependency list.
 Pass the opaque index between independently emitted dX modules and compare lookup answers with the reference compiler.
 For shared enum inputs, construct each case from its declaration so a new case cannot silently leave a hand-written Wasm type out of date.
-Run `node tests/signatures.mjs --reader --quick` to check the reader and symbol fixtures.
+Run `node tests/frontend.mjs ADAPTER.wasm` to check reader diagnostics and symbol lookup without MoonBit.
+Use `node tests/signatures.mjs --reader --quick` for the independent reference comparison.
 When precompiling the compiler graph checks, use the same Wasmtime heap setting for compilation and execution.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.

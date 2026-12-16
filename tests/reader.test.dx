@@ -19,3 +19,25 @@
     (match (reader/read-one "(f [1 {") ((Err (Unclosed 6 125)) true) (_ false))
     (match (reader/read-one "(f [1 )") ((Err (UnexpectedClose 6 41)) true) (_ false))
     (match (reader/read-one "(f \"") ((Err (UnterminatedString 3)) true) (_ false))))
+
+(test "reader expands list and map heads while retaining source tokens"
+  (match (reader/read "; header\r\n(λ, [true false null] {:name \"a;\\\"b\"}) 1e2 😊")
+    ((Ok {roots (:array
+      {value (Group 40 (:array
+        {value (Symbol "λ")}
+        {value (Group 91 (:array
+          {value (Symbol "list")} {value (Boolean true)} {value (Boolean false)} {value (Null)}))}
+        {value (Group 123 (:array
+          {value (Symbol "map")} {value (Keyword "name")} {value (Text "a;\"b")}))}))}
+      {value (Number "1e2" n)}
+      {value (Symbol "😊")})})
+      (f64/= n (f64/from-i32 100)))
+    (_ false)))
+
+(test "reader errors retain UTF-16 offsets after non-BMP text"
+  (and
+    (match (reader/read "(😊]") ((Err (UnexpectedClose 3 93)) true) (_ false))
+    (match (reader/read "([") ((Err (Unclosed 1 93)) true) (_ false))
+    (match (reader/read " \"a") ((Err (UnterminatedString 1)) true) (_ false))
+    (match (reader/read "😊 \"\\q\"") ((Err (InvalidString 5)) true) (_ false))
+    (match (reader/read "😊 :") ((Err (InvalidKeyword 3)) true) (_ false))))

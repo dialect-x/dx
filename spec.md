@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move reader diagnostics and symbol lookup checks into the clean bootstrap suite.
-Use independent source locations, messages and lookup results as expectations.
-Keep opaque compiler data within a single implementation and exercise public types across separately emitted modules.
+Check partial lambda parameter types with the standalone compiler.
+Compare inferred inputs with explicit annotations in both editor queries and generated modules.
+Preserve diagnostics for conflicting and unresolved components.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [frontend suite](tests/frontend.mjs) checks reader diagnostics and symbol lookup across independently emitted modules during clean bootstrap.
+It checks all six reader errors, scalar columns at UTF-16 offsets, declaration locations, visibility and invalid names.
+The [reader tests](tests/reader.test.dx) also cover synthetic collection heads, escaped strings and numeric spellings.
 
 The [propagation suite](tests/propagation.mjs) runs with the rebuilt command and in-memory compiler during clean bootstrap.
 It checks inferred signatures, emitted bytes, execution, failure identity and four diagnostic locations.

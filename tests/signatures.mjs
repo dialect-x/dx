@@ -10,6 +10,7 @@ import {compilerBinary, createCompilerSession} from '../tools/compiler-session.m
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
 import {bootstrapHeap, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
+import {symbolCases, symbolFixture} from './frontend.mjs'
 import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 import {checkPropagation as checkPropagationCases} from './propagation.mjs'
@@ -524,32 +525,7 @@ function checkSymbolIndex(pack, read, files, sources) {
     modules[file.slice(0, -3)] = contents
     writeFileSync(join(root, file), contents, {flag: 'wx'})
   }
-  const source = `(import source)
-(import symbol)
-(import std/result)
-(import std/text)
-(fn collect [(input source/Program)] (result/T symbol/T symbol/Error)
-  (symbol/collect input))
-(fn lookup [(index symbol/T) (owner text/T) (kind symbol/Kind) (name text/T)] (result/T symbol/Definition symbol/Error)
-  (symbol/lookup index owner kind name))
-(fn program [(entry text/T) (read source/Loader)] source/Program
-  (match (source/load entry read) ((Ok p) p) (_ (trap))))`
-  const fixture = source + `
-(fn unwrap [(r (result/T symbol/T symbol/Error))] symbol/T (match r ((Ok t) t) (_ (trap))))
-(fn category-at [(n i32/T)] symbol/Kind
-  (match n (0 (variant _ Function)) (1 (variant _ Type)) (2 (variant _ Trait)) (_ (variant _ Global))))
-(fn problem [(e symbol/Error)] text/T
-  (match e
-    ((InvalidName s at name) (text/format (source/location s at) " invalid " name))
-    ((Duplicate s at name) (text/format (source/location s at) " duplicate " name))
-    ((Private name) (text/format "private " name))
-    ((Unknown name) (text/format "unknown " name))
-    ((MissingScope name) (text/format "missing " name))))
-(fn status [(r (result/T symbol/T symbol/Error))] text/T (match r ((Ok _) "ok") ((Err e) (problem e))))
-(fn answer [(r (result/T symbol/Definition symbol/Error))] text/T
-  (match r
-    ((Ok d) (source/location (get d source) (get (get d token) start)))
-    ((Err e) (problem e))))`
+  const fixture = symbolFixture
   writeFileSync(join(root, 'index.dx'), fixture, {flag: 'wx'})
   const host = assemble(compiler.compile(fixture, JSON.stringify(modules)))
   function emit(name) {
@@ -578,19 +554,7 @@ function checkSymbolIndex(pack, read, files, sources) {
       assert.match(answer, pattern)
     }
   }
-  compare('compiler/lookup.dx', sources, [
-    ['lookup', 0, 'pipeline/check', /^compiler\/pipeline\.dx:/],
-    ['symbol', 1, 'Kind', /^compiler\/symbol\.dx:/],
-    ['lookup', 1, 'symbol/Key', /^private /],
-    ['lookup', 0, 'no-such-function', /^unknown /],
-  ])
-  compare('main.dx', {'main.dx': '(fn F [] i32/T 1)\n(struct F [])\n(trait F (size [Self] i32/T))\n(global F i32/T 2)'}, [
-    ['main', 0, 'F', /^main\.dx:1:/], ['main', 1, 'F', /^main\.dx:2:/],
-    ['main', 2, 'F', /^main\.dx:3:/], ['main', 3, 'F', /^main\.dx:4:/],
-  ])
-  compare('main.dx', {'main.dx': '(fn (if A) [(x A)] A x)'}, [], 'main.dx:1:6 invalid if')
-  compare('main.dx', {'main.dx': '(import dep)', 'dep.dx': '(fn/private get [] i32/T 1)'}, [], 'dep.dx:1:13 invalid get')
-  compare('main.dx', {'main.dx': '(fn f [] i32/T 1)\n(fn f [] i32/T 2)'}, [], 'main.dx:2:5 duplicate f')
+  symbolCases(compare, sources)
 }
 
 function checkDerivations(pack) {
