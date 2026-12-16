@@ -229,6 +229,79 @@
     "    (do (invoke next (trap)) (invoke next (trap)) 42)))")
     "6:20: cannot infer the type of lambda parameter 'item'. Add an annotation such as '(item i32/T)'"))
 
+(test "each constructor call needs evidence for nested and discarded parameters"
+  (and
+    (program-error (text/format
+      "(struct (Batch A) [(items (array/T A))])\n"
+      "(fn run [] (Batch i32/T)\n"
+      "  (let wrap (lambda [xs] (new Batch xs))\n"
+      "    (let _ (wrap (array/literal _)) (wrap (array/literal i32/T 42)))))")
+      "4:33: cannot infer array element type, replace '_' with an element type")
+    (program-error (text/format
+      "(type/alias (Ignore A B) (array/T A))\n"
+      "(type/alias (Fixed X) (Ignore i32/T X))\n"
+      "(struct (Hidden A) [(items (Fixed A))])\n"
+      "(fn run [] (Hidden bool/T)\n"
+      "  (let wrap (lambda [xs] (new Hidden xs))\n"
+      "    (let _ (wrap (array/literal i32/T 42)) (wrap (array/literal i32/T 1)))))")
+      "5:31: cannot infer type argument 'A' for 'Hidden'")
+    (program-error (text/format
+      "(struct (Box A) [(value A)])\n"
+      "(type/alias (Wrapper A Tag) (Box A))\n"
+      "(fn run [] bool/T\n"
+      "  (let wrap (lambda [x] (new Wrapper x))\n"
+      "    (and (= (get (wrap 42) value) 42) (get (wrap true) value))))")
+      "4:30: cannot infer type argument 'Tag' for 'Wrapper'")))
+
+(test "a constructor distinguishes a missing field from missing optional payload evidence"
+  (let body "\n  (let wrap (lambda [value] (new Entry {:value}))\n    (let _ (wrap 42) (wrap true))))"
+    (and
+      (program-error (text/format
+        "(struct (Entry A) [(value A) (mut visits i32/T) (limit i32/T :default 5)])\n"
+        "(fn run [] (Entry bool/T)" body)
+        "3:40: record 'Entry' requires field 'visits'")
+      (program-error (text/format
+        "(import std/option :as o)\n"
+        "(struct (Entry A B) [(value A) (note (o/T B) :optional)])\n"
+        "(fn run [] (Entry bool/T i32/T)" body)
+        "4:34: cannot infer type argument 'B' for 'Entry'"))))
+
+(test "local constructors preserve nominal results and enforce fixed and repeated parameters"
+  (let nominal (lambda [(want text/T)] (text/format
+    "(enum (Box A) (Put A)) (enum (Other A) (Put A))\n"
+    "(fn run [] " want "\n"
+    "  (let wrap (lambda [x] (variant Box Put x))\n"
+    "    (let _ (wrap true) (wrap 42))))"))
+    (and
+      (program-error (nominal "(Other i32/T)") "3:25: lambda result expects (Other i32/T), got (Box i32/T)")
+      (program-error (nominal "(Box bool/T)") "4:30: argument 1 of 'Put' expects bool/T, got i32/T")
+      (program-error (text/format
+        "(enum (Twice A) (Both A A))\n"
+        "(fn run [] (Twice bool/T)\n"
+        "  (let wrap (lambda [x y] (variant Twice Both y x))\n"
+        "    (let _ (wrap 1 2) (apply wrap 42 true))))")
+        "4:35: argument 2 of 'Both' expects bool/T, got i32/T")
+      (program-error (text/format
+        "(struct (Pair A B) [(first A) (second B)])\n"
+        "(type/alias (Tagged A) (Pair A bool/T))\n"
+        "(fn run [] (Pair i32/T bool/T)\n"
+        "  (let row (lambda [x y] (new Tagged x y))\n"
+        "    (let _ (row true true) (row 42 1))))")
+        "5:36: field 'second' of record '(Pair i32/T bool/T)' expects bool/T, got i32/T")
+      (program-error (text/format
+        "(struct (Pair A) [(left A) (right A)])\n"
+        "(fn run [] (Pair bool/T)\n"
+        "  (let make (lambda [x y] (new Pair x y))\n"
+        "    (let _ (make 1 2) (make true 42))))")
+        "4:34: field 'right' of record '(Pair bool/T)' expects bool/T, got i32/T")
+      (program-error (text/format
+        "(enum (Group A) (Chunk (array/T A) (array/T A)))\n"
+        "(fn run [] (Group bool/T)\n"
+        "  (let wrap (lambda [a b] (variant Group Chunk a b))\n"
+        "    (let _ (wrap (array/literal i32/T 0) (array/literal i32/T 1))\n"
+        "      (wrap (array/literal bool/T true) (array/literal i32/T 1)))))")
+        "5:41: argument 2 of 'Chunk' expects (array/T bool/T), got (array/T i32/T)"))))
+
 (test "call snapshots resolve captured aliases by binder and keep unknown choices indirect"
   (let/* [
     (dep "(fn next [(n i32/T)] i32/T (+ n 1))")

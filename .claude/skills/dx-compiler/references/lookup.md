@@ -197,6 +197,9 @@ The editor pass ends before export lowering, so exercise the export target separ
 Use `tests/editor.mjs` to verify that a dependency edit updates both the signature and the definition location.
 Record inferred annotations with `signature/report` at each written slot before substitution can reorder or erase holes.
 For local projections, report the specialized callee before replacing its call and report the binding after all uses have been checked.
+For named constructor inputs, query the field label and the supplied value separately.
+Use an optional field to distinguish the stored option from its payload and check the positional form with the whole option.
+When redirecting a constructor error to a call, test a wrapper that permutes its parameters so a slot number alone cannot select the right argument.
 Count distinct source calls separately from emitted specializations.
 Test a single call, two calls at different types and two calls at the same type before returning to one call in the same session.
 Derive an array helper’s parameter roles from its written operands because an integer element and an index can have the same concrete type.

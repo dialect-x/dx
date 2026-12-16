@@ -623,10 +623,22 @@
 (test "a constructor binding retains the declaration while its uses keep their specializations"
   (let code "(enum (Box A) (Put A))\n(fn run [] (Box i32/T)\n  (let wrap (lambda [x] (variant Box Put x))\n    (let _ (wrap true) (wrap 42))))"
     (and (at code 3 8 "(-> A (Box A))" false)
+      (at code 3 22 "A" false)
       (at code 3 38 "(-> A (Box A))" false)
       (at code 3 42 "A" false)
       (at code 4 13 "(-> bool/T (Box bool/T))" false)
       (at code 4 25 "(-> i32/T (Box i32/T))" false))))
+
+(test "record constructor queries separate field order from parameter and type order"
+  (let code (text/format
+    "(struct (Row B C A) [(last C) (first A) (middle B)])\n"
+    "(fn run [] (Row bool/T bool/T bool/T)\n"
+    "  (let row (lambda [x y z] (new Row z x y))\n"
+    "    (let _ (row true 42 (i64/from-i32 0)) (row true true true))))")
+    (and (at code 3 8 "(-> A B C (Row B C A))" false)
+      (at code 3 37 "C" false)
+      (at code 3 39 "A" false)
+      (at code 4 13 "(-> bool/T i32/T i64/T (Row i32/T i64/T bool/T))" false))))
 
 (test "generic aliases navigate one step per reference"
   (let code "(fn (id A) [(x A)] A x)\n(fn generic [] i32/T\n  (let/* [(first id) (second first)]\n    (second (second 42))))"
@@ -894,6 +906,26 @@
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
     (lambda [(line i32/T) (column i32/T)] text/T
       (match (position/query input index line column false) ((Ok answer) answer) (_ (trap))))))
+
+(test "optional labels show storage while named constructor inputs take the payload"
+  (let/* [
+    (prefix (text/format
+      "(import std/option :as o)\n"
+      "(struct (Entry A) [(value (o/T A) :optional)])\n"
+      "(fn run [] (Entry i32/T)\n"))
+    (named (option-query (text/format prefix
+      "  (let wrap (lambda [x] (new Entry {value x}))\n"
+      "    (let _ (wrap true) (wrap 42))))")))
+    (positional (option-query (text/format prefix
+      "  (let wrap (lambda [x] (new Entry x))\n"
+      "    (let _ (wrap (variant (o/T bool/T) Some true)) (wrap (variant (o/T i32/T) Some 42)))))")))]
+    (and (text/= (named 4 8) "(-> A (Entry A))")
+      (text/= (named 4 37) "(o/T A)")
+      (text/= (named 4 43) "A")
+      (text/= (named 5 13) "(-> bool/T (Entry bool/T))")
+      (text/= (named 5 25) "(-> i32/T (Entry i32/T))")
+      (text/= (positional 4 8) "(-> (o/T A) (Entry A))")
+      (text/= (positional 4 36) "(o/T A)"))))
 
 (fn/private optional-rows [(marker text/T)] bool/T
   (let/* [

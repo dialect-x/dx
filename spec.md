@@ -10,6 +10,11 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+In a generic record constructor, the label of an optional field shows the stored option type.
+The named value supplies its payload while a positional argument supplies the option itself.
+For a local wrapper around a positional record or enum constructor, a conflicting operand points to the argument at the failing call.
+The message identifies the underlying field or case slot even if the wrapper reorders its parameters.
+
 When a callback input depends on an associated type, a missing implementation is reported at the call that requires it.
 The diagnostic uses the caller's names for the function, receiver and trait.
 If the receiver satisfies the bound, the checker reports errors inside the callback at the conflicting expression.
@@ -1955,9 +1960,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [local specialization audit](src/local-projection_test.mbt) with enum and record constructors.
-Follow the identity callback checks for [declaration and use types](compiler/position.test.dx), [invalid calls](compiler/program.test.dx) and [edits followed by emission](tests/editor.mjs).
-Check nested record and enum constructors, optional fields, opaque types and aliases that discard type parameters.
+Continue the [local specialization audit](src/local-projection_test.mbt) with `variant/fn`, partially annotated constructors and nullary cases.
+Follow the constructor checks for [declaration and use types](compiler/position.test.dx), [invalid calls](compiler/program.test.dx) and [edits followed by emission](tests/editor.mjs).
+Check that each written hole receives independent evidence and that fixed enclosing parameters survive specialization.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.

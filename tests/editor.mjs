@@ -350,6 +350,41 @@ async function checkMethodNames() {
   }
 }
 
+async function checkConstructorVisibility() {
+  for (const [kind, fields, construct, diagnostic] of [
+    ['struct', '[(value A)]', type => `(new ${type} x)`, "30: opaque record '(dep/T A)'"],
+    ['enum', '(Put A)', type => `(variant ${type} Put x)`, "34: opaque enum '(dep/T A)'"],
+  ]) {
+    const make = (name, prefix, type) => `(fn ${name} [] (${prefix}T i32/T)
+  (let wrap (lambda [x] ${construct(prefix + type)})
+    (let _ (wrap true) (wrap 42))))`
+    for (const type of ['T', 'Box']) {
+      const code = '(import dep)\n' + make('run', 'dep/', type)
+      writeFileSync(file, code)
+      for (const visibility of ['', '/opaque', '']) {
+        const library = `(${kind}${visibility} (T A) ${fields})
+(type/alias (Box A) (T A))
+${make('make', '', type)}`
+        writeFileSync(dep, library)
+        if (visibility) {
+          for (const query of ['check', 'type 3 8', 'type 4 25']) {
+            assert.deepEqual(await request(query), {ok: false, diagnostic: 'app.dx:3:' + diagnostic})
+          }
+          continue
+        }
+        const baseline = compiler.snapshot({[entry]: code, 'dep.dx': library}).compile(entry, 'run')
+        assert.ifError(baseline.error)
+        await compare(true)
+        assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> A (dep/T A))'})
+        assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (dep/T i32/T))'})
+        const result = project.compile(entry, 'run')
+        assert.ifError(result.error)
+        assert.deepEqual(result.bytes, baseline.bytes)
+      }
+    }
+  }
+}
+
 // Changing only the visibility of an imported item invalidates the projected result.
 async function checkItemVisibility() {
   writeFileSync(file, '(import dep)\n(fn read [] (type/of dep/Source Item i32/T) (trap))')
@@ -694,6 +729,7 @@ ${use}
   await checkItemHints()
   await checkProjectedOperands()
   await checkItemVisibility()
+  await checkConstructorVisibility()
   await checkConstructorHoles()
   await checkDelayedFields()
   // Only the imported declaration supplies evidence for the earlier callback.

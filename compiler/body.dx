@@ -1012,7 +1012,8 @@
             type))))))))
 
 ; Repeated arguments identify payload slots even when the declaration names them separately.
-(struct/private DisplayInput [(token reader/Form) (label (option/T reader/Form)) (type signature/Type)])
+(struct/private DisplayInput [(token reader/Form) (label (option/T reader/Form))
+  (type signature/Type) (stored signature/Type)])
 
 (fn/private constructor-parts [(scope Scope) (input lambda-type/T)] (result/T (array/T signature/Type) signature/Error)
   (let/* [
@@ -1028,14 +1029,16 @@
     (inputs (if record
       (let fields (try/result (construction-plan scope pattern head label items))
         (array/map (get fields supplied) (lambda [item]
-          (new DisplayInput (get item value) (get item label)
-            (input-type (get (get item field) type) (wraps item false))))))
+          (let stored (get (get item field) type)
+            (new DisplayInput (get item value) (get item label)
+              (input-type stored (wraps item false)) stored)))))
       (let/* [
         (token (array/get items 2))
         (name (match (get token value) ((Symbol name) name) (_ (trap))))
         (payload (get (try/result (case-at scope head token name pattern label)) payload))]
         (array/init (array/length payload) (lambda [i]
-          (new DisplayInput (array/get items (+ 3 i)) (variant _ None) (array/get payload i)))))))
+          (let type (array/get payload i)
+            (new DisplayInput (array/get items (+ 3 i)) (variant _ None) type type)))))))
     (state (inference/of-binders (get plan variables)))
     (args (array/init (array/length inputs) (lambda [i]
       (let/* [
@@ -1053,7 +1056,9 @@
       (let type (inference/substitute state (get item type))
         (do
           (if (case-reference input) () (signature/report ctx (get item token) type))
-          (match (get item label) ((Some token) (signature/report ctx token type)) (_ ()))
+          (match (get item label)
+            ((Some token) (signature/report ctx token (inference/substitute state (get item stored))))
+            (_ ()))
           type)))))
     (params (ordered-inputs input args (lambda [i] (array/get types i))))
     (arity (array/length params))]
@@ -2033,6 +2038,25 @@
         (unresolved scope (get problem demand) hole (missing-annotation binder)))
       (_ problem))))
 
+; A positional constructor can permute or repeat the parameters of its wrapper.
+; Redirect only a failing operand, leaving errors on the constructor and its fields in place.
+(fn/private constructor-problem [(scope Scope) (problem signature/Error) (input lambda-type/T)
+  (args (array/T Expr))] signature/Error
+  (let/* [
+    (site (get problem token))
+    (operands (match (get (get input body) value)
+      ((Group 40 (:array {value (Symbol "new")} _ :rest values)) values)
+      ((Group 40 (:array {value (Symbol "variant")} _ _ :rest values)) values)
+      (_ (return problem))))
+    (_ (if (array/any operands (lambda [value] (ref/same value site))) () (return problem)))
+    (arg (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
+      (if (operand-is (array/get (get input tokens) (+ i 1)) site)
+        (variant option/T Some (get (array/get args i) form))
+        (variant _ None)))))]
+    (match arg
+      ((Some token) (new signature/Error (get scope source) token (get problem message) (get problem demand)))
+      (_ problem))))
+
 (fn/private validate-template [(scope Scope) (name text/T) (state inference/T)
   (template composition/T) (args (array/T Expr))] (result/T unit/T signature/Error)
   (let resolved (array/init (array/length args) (lambda [i]
@@ -2106,6 +2130,7 @@
         ; Keep valid widening and immutable copy sources intact.
         ; Only explain a failed array operation in terms of its supplied arguments.
         (match family
+          ((Some {shape (Constructor)}) (constructor-problem scope problem input args))
           ((Some {shape (ArrayOp op) forward (Some template)}) :when (! (text/= op "array/copy"))
             (let callee (match (get (array/get items (- start 1)) value) ((Symbol id) id) (_ name))
               (match (validate-template scope callee state template args)
