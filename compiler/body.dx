@@ -953,8 +953,10 @@
               (signature/make (get scope source) binder (text/format "T" (text/of-i32 i))
                 (variant _ Variable binder (array/literal signature/Bound)) (array/literal signature/Type)))))
             (array/init (+ arity 1) (lambda [i] (array/get params (if (= i arity) slot i))))))
-        ((Forward _)
-          (match (get group forward)
+        ((:or (Forward _) (Ordinary))
+          (match (match (get group shape)
+            ((Ordinary) (composition/infer (get scope source) input :report (variant _ Some (get scope context))))
+            (_ (get group forward)))
             ((Some plan) (array/init (+ arity 1) (lambda [i]
               (if (= i arity) (get plan result) (array/get (get plan params) i)))))
             (_ (return ()))))
@@ -1843,9 +1845,10 @@
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
   (name text/T) (start i32/T)
   (input lambda-type/T) (ascription (option/T Annotation)) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (forward (option/T composition/T) :default (variant _ None))]
+  (guide (option/T signature/Constructor)) (family (option/T Family) :default (variant _ None))]
   (result/T Applied signature/Error)
   (let/* [
+    (forward (match family ((Some group) (get group forward)) (_ (variant _ None))))
     (tokens (get input tokens))
     (count (- (array/length tokens) 1))
     (_ (try/result (check-count scope items start name count)))
@@ -1878,6 +1881,14 @@
               ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
               (_ ()))
               (variant _ Ok arg)))))))))
+    ; A repeated callback constrains the supplied seed before its body is checked.
+    ; Blame the offending argument at this call instead of a parameter inside the composition.
+    (_ (match family
+      ((Some {shape (Ordinary) forward (Some template)})
+        (let resolved (array/init count (lambda [i]
+          (option/value-or (inference/hint state (array/get (get template params) i)) (get (array/get args i) type))))
+          (try/result (validate scope name resolved args 0))))
+      (_ ())))
     (_ (match forward
       ((Some template) (inference/collect-result state (get template result) expected guide))
       (_ ())))
@@ -1974,8 +1985,7 @@
         (try/result (applied-method scope items name start pending init plan expected guide)))
       ((Lambda input)
         (try/result (applied-lambda scope (get pending scope) items name start
-          input (get pending annotation) output guide
-          (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None))))))))
+          input (get pending annotation) output guide (get pending family))))))
     (_ (note-use pending (array/get items (- start 1))))
     (value (get result target))
     ; Recheck fixed slots after a call fills the holes in a method annotation.

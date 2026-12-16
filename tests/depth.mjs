@@ -3,8 +3,39 @@ import assert from 'node:assert/strict'
 /** Checks nested inference, record writes and control transfers on the default stack. */
 export function checkDepth(compile) {
   checkBindingDepth(compile)
+  checkSiblingDepth(compile)
   checkAnnotations(compile)
   checkRecords(compile)
+}
+
+function checkSiblingDepth(compile) {
+  const aliases = Array.from({length: 1023}, (_, i) => `(v${i + 1} v${i})`)
+  const shared = Array.from({length: 39}, (_, i) => `(v${i + 1} (first v${i} v${i}))`)
+  const bodies = [
+    `(through (let/* [(v0 x) ${aliases.join(' ')}] v1023) step)`,
+  ]
+  for (const [open, close] of [
+    ['(let x ', ' x)'],
+    ['(let/* [(x ', ')] x)'],
+    ['(let (x i32/T) ', ' x)'],
+    ['(let (x i32/T) (do () ', ') x)'],
+  ]) bodies.push(`(through ${open.repeat(1024)}x${close.repeat(1024)} step)`)
+  const program = `(fn/private (first A B) [(x A) (y B)] A x)
+(fn/private (through A B) [(value A) (step (-> A B))] B (step value))
+(fn/private (reverse A B) [(step (-> A B)) (value A)] B (step value))
+(fn shared [(x i32/T)] i32/T
+  (let/* [
+    (step (lambda [n] (+ n 1)))
+    (v0 x)
+    ${shared.join('\n    ')}]
+    (reverse step v39)))
+${bodies.map((body, i) => `(fn run${i} [(x i32/T)] i32/T
+  (let step (lambda [n] (+ n 1)) ${body}))`).join('\n')}`
+  const inferred = compile(program)
+  assert.deepEqual(inferred, compile(program.replaceAll('[n]', '[(n i32/T)]')))
+  const {exports} = new WebAssembly.Instance(new WebAssembly.Module(inferred))
+  assert.equal(exports.shared(41), 42)
+  for (const i of bodies.keys()) assert.equal(exports['run' + i](41), 42)
 }
 
 /** Counts initializer effects on descent and appends digits as bindings complete. */
@@ -41,6 +72,15 @@ export function checkBindingDepth(build) {
   const instance = new WebAssembly.Instance(new WebAssembly.Module(inferred))
   assert.equal(instance.exports.run(0), depth * 100000 + 23442)
   assert.equal(instance.exports.run(1), depth * 100 + 17)
+
+  // Alternate direct and explicit application through a single unannotated callback.
+  const chain = '(f (apply f '.repeat(2000) + 'x' + '))'.repeat(2000)
+  const nested = build(`(module/exports explicit)
+(fn inc [(n i32/T)] i32/T (+ n 1))
+(fn run [] i32/T (let many (lambda [f x] ${chain}) (many inc 0)))
+(export "run" run)
+(fn main [] unit/T ())`)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(nested)).exports.run(), 4000)
 }
 
 function checkAnnotations(compile) {

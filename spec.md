@@ -1052,8 +1052,8 @@ An unannotated passive segment containing such a read defaults to `funcref`.
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions.
 The receiving parameter must declare a function type, possibly through a type alias.
 Plain aliases preserve the projection or receiver they name at binding time.
-For a projection used at one signature, `dx type` shows the concrete function type at its binding.
-When calls require different signatures, the binding shows a generic type such as `(-> T0 T1 T1)` and each call shows its own specialization.
+For a projection with one direct call, `dx type` shows the concrete function type at its binding.
+Multiple direct calls preserve the generic binding type such as `(-> T0 T1 T1)` even when the calls share the same specialization.
 A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures.
 A lambda that escapes as a value still receives a single contextual signature.
 
@@ -1120,6 +1120,8 @@ A forwarding helper can move the callback slot and still accept a local projecti
 [Callback composition](.claude/skills/dx/references/types.md#function-values) shares the type of each intermediate value across nested calls.
 A local helper such as `(lambda [x f g] (g (f x)))` can specialize at several types.
 Each callback parameter has one signature per specialization.
+For multiple direct calls, `dx type` shows the shared type variables in the composition and concrete types at each call.
+An incompatible callback or seed is diagnosed at the conflicting argument.
 Repeated calls execute independently.
 For example, `(lambda [f x] (f (f x)))` requires the input and result types of `f` to agree, while `(lambda [join f x y] (join (f x) (f y)))` only requires the types of `x` and `y` to agree.
 
@@ -1895,9 +1897,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the [local projection tests](src/local-projection_test.mbt) and [lambda input tests](src/lambda-inputs_test.mbt) against standalone coverage.
-Check both abstract binder types and specialized call sites, including edits that change which type can be inferred.
-Preserve observable diagnostics, identity and evaluation order in the dX or host suites.
+Continue the [local projection audit](src/local-projection_test.mbt) with array helpers, then field accessors and partially annotated constructors.
+A local setter used with both integers and booleans currently reports the last specialization at its binding.
+Check the abstract element type at the binder, annotation hole and body while preserving the concrete calls and lexical definitions.
+Continue comparing [lambda input checks](src/lambda-inputs_test.mbt) for missing diagnostic and editor cases.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1906,6 +1909,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [composition planner](compiler/composition.dx) uses an explicit stack for nested arguments and merges repeated callback types after checking their children.
+The [depth suite](tests/depth.mjs) executes 4,000 nested applications and compares inferred and explicit lambda inputs across long chains of aliases and nested initializers.
+[Position checks](compiler/position.test.dx) cover the deepest argument and distinguish captured parameters from delayed ones.
+[Session edits](tests/session-edits.mjs) exercise a switch from a single use to multiple specializations, a bad argument and recovery.
 
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` to exercise all emission cases without MoonBit in a single process.
 Use `--items` for the subset covering declarations, inference, patterns and derived implementations.

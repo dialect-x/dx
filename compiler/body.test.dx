@@ -30,6 +30,32 @@
       ((Err problem) (text/= (if located (signature/format-error problem) (get problem message)) expected))
       (_ false))))
 
+(test "compositions blame the conflicting callback in written argument order"
+  (let check (lambda [(params text/T) (args text/T) (problem text/T)]
+    (reports (text/format
+      "(fn positive [(n i32/T)] bool/T (> n 0))\n"
+      "(fn f [] bool/T\n"
+      "  (let pipe (lambda [" params "] (g (f x)))\n"
+      "    (do (pipe " args ") (pipe " args "))))") problem true))
+    (and
+      (check "x f g" "1 positive positive"
+        "input.dx:4:26: argument 3 of 'pipe' expects (-> bool/T bool/T), got (-> i32/T bool/T)")
+      (check "g f x" "positive positive 1"
+        "input.dx:4:24: argument 2 of 'pipe' expects (-> i32/T i32/T), got (-> i32/T bool/T)"))))
+
+(test "unused generic compositions check repeated and captured callbacks at the call site"
+  (and
+    (reports (text/format
+      "(fn (f T) [(step (-> T bool/T)) (x T)] bool/T\n"
+      "  (let twice (lambda [f x] (f (f x)))\n"
+      "    (twice step x)))")
+      "input.dx:3:12: argument 1 of 'twice' expects (-> T T), got (-> T bool/T)" true)
+    (reports (text/format
+      "(fn (f T) [(g (-> i32/T T)) (h (-> T bool/T))] (-> T T)\n"
+      "  (let compose (lambda [g h] (lambda [x] (g (h x))))\n"
+      "    (compose g h)))")
+      "input.dx:3:16: argument 2 of 'compose' expects (-> T i32/T), got (-> T bool/T)" true)))
+
 (test "an unannotated lambda cannot infer its result from a trap alone"
   (reports "(fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
     "input.dx:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body" true))

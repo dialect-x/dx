@@ -50,6 +50,32 @@ export async function checkCallbackEdits(file, dep, compare, request) {
     ['2 8', '(-> T0 T1 T1)'], ['2 22', 'T0'], ['2 24', 'T1'], ['2 27', 'T1'],
     ['3 10', '(-> i32/T bool/T bool/T)'], ['3 24', '(-> i32/T i32/T i32/T)'],
   ]) assert.deepEqual(await request('type ' + position), {ok: true, type})
+  // The same callback occurs twice, so its input, output and seed share one type.
+  const integer = '(-> (-> i32/T i32/T) i32/T i32/T)'
+  const generic = '(-> (-> T0 T0) T0 T0)'
+  for (const [body, type] of [
+    ['(twice inc 40)', integer],
+    ['(if (twice flip true) (twice inc 40) 0)', generic],
+    ['(if (twice flip 0) (twice inc 40) 0)', null],
+    ['(do (twice inc 1) (twice inc 40))', generic],
+    ['(twice inc 40)', integer],
+  ]) {
+    writeFileSync(file, `(fn inc [(n i32/T)] i32/T (+ n 1))
+(fn flip [(b bool/T)] bool/T (! b))
+(fn answer [] i32/T
+  (let twice (lambda [f x] (f (apply f x)))
+    ${body}))`)
+    await compare(type !== null)
+    if (!type) continue
+    assert.deepEqual(await request('type 4 8'), {ok: true, type})
+    const item = type === generic ? 'T0' : 'i32/T'
+    for (const column of [23, 29, 38]) {
+      assert.deepEqual(await request('type 4 ' + column), {ok: true, type: `(-> ${item} ${item})`})
+    }
+    assert.deepEqual(await request('type 4 40'), {ok: true, type: item})
+    const call = body.lastIndexOf('twice') + 5
+    assert.deepEqual(await request('type 5 ' + call), {ok: true, type: integer})
+  }
   // Alternate a generic target with a concrete function of the same name.
   // The wrapper source and its two calls stay unchanged.
   writeFileSync(file, `(import dep :as d)

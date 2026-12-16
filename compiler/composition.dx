@@ -1,4 +1,5 @@
 (import callback)
+(import std/list)
 (import std/reader)
 (import signature)
 (import source)
@@ -12,7 +13,14 @@
 (struct T [(variables (array/T reader/Form)) (params (array/T signature/Type)) (result signature/Type)])
 
 (enum/private Role (Unused) (Value) (Called (array/T i32/T)))
-(struct/private Plan [(tokens (array/T reader/Form)) (roles (array/T Role)) (parents (array/T i32/T))])
+(struct/private Use [(token reader/Form) (slot i32/T)])
+(struct/private Plan [(tokens (array/T reader/Form)) (roles (array/T Role)) (parents (array/T i32/T))
+  (uses (option/T (vector/T Use)))])
+
+(fn/private note [(plan Plan) (slot i32/T) (token reader/Form)] unit/T
+  (match (get plan uses)
+    ((Some uses) (vector/push uses (new Use token slot)))
+    (_ ())))
 
 ; A slot represents either a plain value or the result of calling a parameter.
 (fn/private root [(parents (array/T i32/T)) (i i32/T)] i32/T
@@ -33,33 +41,60 @@
     (do (array/set parents (root parents (array/get args i)) (root parents (array/get first i)))
       (merge parents first args (+ i 1)))))
 
-(fn/private call [(plan Plan) (name text/T) (items (array/T reader/Form)) (start i32/T)] i32/T
-  (let/* [
-    (roles (get plan roles))
-    (slot (find plan name (- (array/length roles) 1)))
-    (_ (if (< slot 0) (return -1) ()))
-    (args (array/init (- (array/length items) start) (lambda [i]
-      (visit plan (array/get items (+ start i))))))
-    (_ (if (array/any args (lambda [i] (< i 0))) (return -1) ()))]
-    (do (match (array/get roles slot)
-      ((Unused) (array/set roles slot (variant _ Called args)))
-      ((Called first) :when (= (array/length args) (array/length first))
-        (merge (get plan parents) first args 0))
-      (_ (return -1)))
-      slot)))
+(struct/private Frame [(slot i32/T) (items (array/T reader/Form)) (start i32/T)
+  (args (array/T i32/T)) (index i32/T)])
 
-(fn/private visit [(plan Plan) (form reader/Form)] i32/T
+; Finish each call after its arguments so repeated uses merge against the innermost signature.
+(fn/private finish [(plan Plan) (slot i32/T) (token reader/Form) (args (array/T i32/T))
+  (stack (list/T Frame))] i32/T
+  (let roles (get plan roles)
+    (do
+      (match (array/get roles slot)
+        ((Unused) (array/set roles slot (variant _ Called args)))
+        ((Called first) :when (= (array/length args) (array/length first))
+          (merge (get plan parents) first args 0))
+        (_ (return -1)))
+      (note plan slot token)
+      (resume plan slot stack))))
+
+(fn/private resume [(plan Plan) (value i32/T) (stack (list/T Frame))] i32/T
+  (match stack
+    ((Empty) value)
+    ((Link {:slot :items :start :args :index} rest)
+      (let/* [
+        (_ (array/set args index value))
+        (next (+ index 1))]
+        (if (= next (array/length args))
+          (finish plan slot (array/get items (- start 1)) args rest)
+          (visit plan (array/get items (+ start next))
+            (list/prepend (new Frame slot items start args next) rest)))))))
+
+(fn/private call [(plan Plan) (name text/T) (items (array/T reader/Form)) (start i32/T)
+  (stack (list/T Frame))] i32/T
+  (let/* [
+    (slot (find plan name (- (array/length (get plan roles)) 1)))
+    (_ (if (< slot 0) (return -1) ()))
+    (args (array/repeat 0 (- (array/length items) start)))]
+    (if (= start (array/length items))
+      (finish plan slot (array/get items (- start 1)) args stack)
+      (visit plan (array/get items start) (list/prepend (new Frame slot items start args 0) stack)))))
+
+(fn/private visit [(plan Plan) (form reader/Form) (stack (list/T Frame))] i32/T
   (match (get form value)
     ((Symbol name)
       (let/* [
         (roles (get plan roles))
         (slot (find plan name (- (array/length roles) 1)))]
         (match (array/maybe-get roles slot)
-          ((Some (:or (Unused) (Value))) (do (array/set roles slot (variant _ Value)) slot))
+          ((Some (:or (Unused) (Value)))
+            (do
+              (array/set roles slot (variant _ Value))
+              (note plan slot form)
+              (resume plan slot stack)))
           (_ -1))))
     ((Group 40 (:as (:array {value (Symbol "apply")} {value (Symbol name)} :rest) items))
-      (call plan name items 2))
-    ((Group 40 (:as (:array {value (Symbol name)} :rest) items)) (call plan name items 1))
+      (call plan name items 2 stack))
+    ((Group 40 (:as (:array {value (Symbol name)} :rest) items)) (call plan name items 1 stack))
     (_ -1)))
 
 (fn/private arrow [(src source/Source) (token reader/Form) (params (array/T signature/Type))
@@ -70,16 +105,24 @@
 
 ; Rebuild returned arrows from the inside out without changing capture boundaries.
 (fn/private layers [(src source/Source) (input callback/T) (params (array/T signature/Type))
-  (start i32/T) (output signature/Type) (variables (array/T reader/Form))] T
+  (start i32/T) (output signature/Type) (variables (array/T reader/Form))
+  (report (option/T signature/Context))] T
   (let/* [
     (count (- (array/length (get input tokens)) 1))
     (args (array/init count (lambda [i] (array/get params (+ start i)))))
     (result (match (callback/parse (get input body))
       ((Some child)
-        (let inner (layers src child params (+ start count) output variables)
+        (let inner (layers src child params (+ start count) output variables report)
           (arrow src (get child form) (get inner params) (get inner result))))
       (_ output)))]
-    (new T variables args result)))
+    (do
+      (match report
+        ((Some ctx)
+          (match (get (get input form) value)
+            ((Group _ (:array head :rest)) (signature/report ctx head (arrow src head args result)))
+            (_ ())))
+        (_ ()))
+      (new T variables args result))))
 
 (fn/private collect [(input callback/T) (tokens (vector/T reader/Form))] (option/T reader/Form)
   (match (get input result)
@@ -90,9 +133,21 @@
         ((Some child) (collect child tokens))
         (_ (variant _ Some (get input body))))))))
 
+; Name equivalence classes after merging repeated calls, from inputs to results.
+(fn/private labels [(parents (array/T i32/T)) (uses (array/T Use))] (array/T text/T)
+  (let names (array/repeat "_" (array/length parents))
+    (let _ (array/fold uses 0 (lambda [next use]
+      (let slot (root parents (get use slot))
+        (if (text/= (array/get names slot) "_")
+          (do (array/set names slot (text/format "T" (text/of-i32 next))) (+ next 1))
+          next))))
+      names)))
+
 ; Infers capture-free compositions of callback parameters.
 ; Shares a signature across repeated calls while keeping their expressions separate.
-(fn infer [(src source/Source) (input callback/T)] (option/T T)
+; Reports abstract types only after the caller has established multiple uses.
+(fn infer [(src source/Source) (input callback/T)
+  (report (option/T signature/Context) :default (variant _ None))] (option/T T)
   (let/* [
     (all ((vector/create reader/Form)))
     (body (try/option (collect input all)))
@@ -102,21 +157,33 @@
       (match (get token value) ((Symbol name) (! (text/= name "_"))) (_ false)))) () (return (variant _ None))))
     (roles (array/repeat (variant Role Unused) count))
     (parents (array/init count (lambda [i] i)))
-    (index (visit (new Plan tokens roles parents) body))
+    (uses (option/map report (lambda [_] ((vector/create Use)))))
+    (index (visit (new Plan tokens roles parents uses) body (list/empty)))
     (_ (if (or (< index 0) (array/any roles (lambda [role] (match role ((Unused) true) (_ false)))))
       (return (variant _ None)) ()))
     (_ (match (array/get roles index) ((Called _) ()) (_ (return (variant _ None)))))
+    (sites (option/map uses (lambda [trace] (array/of-vector trace))))
+    (names (option/map sites (lambda [trace] (labels parents trace))))
     (variables ((vector/create reader/Form)))
     (types (array/init count (lambda [i]
       (let/* [
         (j (root parents i))
-        (token (array/get tokens j))]
+        (token (array/get tokens j))
+        (name (match names ((Some labels) (array/get labels j)) (_ "_")))]
         (do (if (= i j) (vector/push variables token) ())
-          (signature/make src token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))))
+          (signature/make src token name (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))))
     (params (array/init count (lambda [i]
-      (let output (array/get types i)
-        (match (array/get roles i)
-          ((Called args) (arrow src (array/get tokens i) (array/map args (lambda [j] (array/get types j))) output))
-          (_ output))))))
-    (plan (layers src input params 0 (array/get types index) (array/of-vector variables)))]
+      (let/* [
+        (output (array/get types i))
+        (token (array/get tokens i))
+        (type (match (array/get roles i)
+          ((Called args) (arrow src token (array/map args (lambda [j] (array/get types j))) output))
+          (_ output)))]
+        (do (match report ((Some ctx) (signature/report ctx token type)) (_ ())) type)))))
+    (plan (layers src input params 0 (array/get types index) (array/of-vector variables) report))
+    (_ (match report
+      ((Some ctx)
+        (array/for-each (try/option sites) (lambda [site]
+          (signature/report ctx (get site token) (array/get params (get site slot))))))
+      (_ ())))]
     (variant _ Some plan)))

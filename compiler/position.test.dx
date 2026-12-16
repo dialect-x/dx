@@ -184,6 +184,56 @@
       (at code 2 22 "T0" false)
       (at code 3 25 "(-> i32/T i32/T)" false))))
 
+(test "a composition links the intermediate type and keeps the original callback definitions"
+  (let code (text/format
+    "(fn positive [(n i32/T)] bool/T (> n 0))\n"
+    "(fn score [(b bool/T)] i32/T (if b 42 0))\n"
+    "(fn run [] bool/T\n"
+    "  (let pipe (lambda [x f g] (g (apply f x)))\n"
+    "    (and (= (pipe 1 positive score) 42)\n"
+    "      (pipe true score positive))))")
+    (and (at code 4 8 "(-> T0 (-> T0 T1) (-> T1 T2) T2)" false)
+      (at code 4 24 "(-> T0 T1)" false)
+      (at code 4 30 "(-> T1 T2)" false)
+      (at code 4 39 "(-> T0 T1)" false)
+      (at code 4 41 "T0" false)
+      (at code 4 30 "sample.dx:4:26")
+      (at code 4 39 "sample.dx:4:24")
+      (at code 4 41 "sample.dx:4:22")
+      (at code 5 14 "(-> i32/T (-> i32/T bool/T) (-> bool/T i32/T) i32/T)" false)
+      (at code 6 8 "(-> bool/T (-> bool/T i32/T) (-> i32/T bool/T) bool/T)" false))))
+
+(test "a returned composition distinguishes captured stages from its delayed argument"
+  (let code (text/format
+    "(fn positive [(n i32/T)] bool/T (> n 0))\n"
+    "(fn score [(b bool/T)] i32/T (if b 42 0))\n"
+    "(fn run [] bool/T\n"
+    "  (let/* [\n"
+    "    (compose (lambda [g f] (lambda [x] (g (f x)))))\n"
+    "    (a (compose score positive))\n"
+    "    (b (compose positive score))]\n"
+    "    (and (= (a 7) 42) (b true))))")
+    (and (at code 5 6 "(-> (-> T1 T2) (-> T0 T1) (-> T0 T2))" false)
+      (at code 5 15 "(-> (-> T1 T2) (-> T0 T1) (-> T0 T2))" false)
+      (at code 5 29 "(-> T0 T2)" false)
+      (at code 5 41 "(-> T1 T2)" false)
+      (at code 5 44 "(-> T0 T1)" false)
+      (at code 5 46 "T0" false)
+      (at code 5 41 "sample.dx:5:23")
+      (at code 5 44 "sample.dx:5:25")
+      (at code 5 46 "sample.dx:5:37")
+      (at code 6 9 "(-> (-> bool/T i32/T) (-> i32/T bool/T) (-> i32/T i32/T))" false)
+      (at code 7 9 "(-> (-> i32/T bool/T) (-> bool/T i32/T) (-> bool/T bool/T))" false))))
+
+(test "deep callback chains retain the innermost argument type and definition"
+  (let code (text/format
+    "(fn inc [(n i32/T)] i32/T (+ n 1))\n"
+    "(fn answer [] i32/T\n"
+    "  (let many (lambda [f x] " (text/join (array/repeat "(f (apply f " 2000) "")
+    "\n    x" (text/join (array/repeat "))" 2000) "") ") (many inc 0)))")
+    (and (at code 4 5 "i32/T" false)
+      (at code 4 5 "sample.dx:3:24"))))
+
 (test "a constructor binding retains the declaration while its uses keep their specializations"
   (let code "(enum (Box A) (Put A))\n(fn run [] (Box i32/T)\n  (let wrap (lambda [x] (variant Box Put x))\n    (let _ (wrap true) (wrap 42))))"
     (and (at code 3 8 "(-> A (Box A))" false)
