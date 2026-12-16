@@ -43,6 +43,7 @@ function verify() {
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
+  hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
   hostChecks.add(join(repo, 'app/supervise.mjs'))
   hostChecks.add(join(repo, 'tests/supervise.mjs'))
   mkdirSync(bin)

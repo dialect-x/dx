@@ -10,6 +10,11 @@ const errors = new Map([
   [String.raw`"\uD800"`, '1:2: invalid string literal'],
   [String.raw`"\q"`, '1:3: invalid string literal'],
   ['; comment\r\n🙂 (]', '2:4: unexpected closing delimiter ]'],
+  ['x "🙂', '1:3: invalid string literal'],
+  ['"a\\', '1:1: invalid string literal'],
+  [';a\rfoo;🙂\n"\\q"', '3:3: invalid string literal'],
+  ['(]"', '1:2: unexpected closing delimiter ]'],
+  ['"x\n;"', '1:3: invalid string literal'],
 ])
 
 /** Supplies source examples with exact expected reader diagnostics. */
@@ -29,7 +34,7 @@ function describe(token) {
 }
 
 /** Checks every source span and the correspondence between tree nodes and written occurrences. */
-export function checkDocument(source, snapshot) {
+export function checkDocument(source, snapshot, tokens) {
   if (errors.has(source)) {
     assert.equal(snapshot, 'input:' + errors.get(source), source)
     return
@@ -50,6 +55,7 @@ export function checkDocument(source, snapshot) {
     assert.ok(end > start && end <= source.length, description)
     const token = source.slice(start, end)
     if ('([{'.includes(token[0])) {
+      tokens?.push(['Open', start, start + 1])
       assert.equal(token.at(-1), {'(': ')', '[': ']', '{': '}'}[token[0]], description)
       assert.equal(description, `${start}/${end}/group ${token.charCodeAt(0)}`)
       offset++
@@ -79,7 +85,9 @@ export function checkDocument(source, snapshot) {
         }
       }
       gap(end - 1)
+      tokens?.push(['Close', end - 1, end])
     } else {
+      tokens?.push([token.startsWith('"') ? 'Quoted' : 'Atom', start, end])
       assert.equal(children.length, 0, description)
       assert.equal(description, `${start}/${end}/${describe(token)}`)
     }
@@ -90,4 +98,25 @@ export function checkDocument(source, snapshot) {
   for (const root of roots) visit(root)
   gap(source.length)
   assert.equal(index, written.length)
+  tokens?.push(['End', offset, offset])
+}
+
+/** Compares the reader's written spans and decoded values with the shared fixtures. */
+export function checkReaderCorpora(scan, leaves, parse) {
+  for (const {source, tokens} of scan) {
+    const actual = []
+    checkDocument(source, parse(source), actual)
+    // The reader stops at the first diagnostic and emits no partial document.
+    if (!errors.has(source)) assert.deepEqual(actual, tokens, source)
+  }
+  for (const {source, values} of leaves) {
+    const result = parse(source)
+    checkDocument(source, result)
+    const expected = values.map(([kind, value]) => {
+      if (kind === 'Number') return describe(value)
+      if (kind === 'Null') return 'null'
+      return (kind === 'Quoted' ? 'text' : kind.toLowerCase()) + ' ' + value
+    })
+    assert.deepEqual(result[1].map(form => form.replace(/^\d+\/\d+\//, '')), expected, source)
+  }
 }

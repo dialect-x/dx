@@ -37,6 +37,7 @@ if (comparison) {
   groups.set('component', [process.execPath, 'tests/component.mjs'])
   groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
   groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', process.env.DX_COMPILER])
+  groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
   groups.set('signature-queries', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER])
   for (const name of emissionGroups) {

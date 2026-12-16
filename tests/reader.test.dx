@@ -60,3 +60,22 @@
     (match (reader/read " \"a") ((Err (UnterminatedString 1)) true) (_ false))
     (match (reader/read "😊 \"\\q\"") ((Err (InvalidString 5)) true) (_ false))
     (match (reader/read "😊 :") ((Err (InvalidKeyword 3)) true) (_ false))))
+
+(test "reader distinguishes unfinished strings from invalid escapes and earlier delimiter errors"
+  (and
+    (match (reader/read "x \"🙂") ((Err (UnterminatedString 2)) true) (_ false))
+    (match (reader/read "\"a\\") ((Err (UnterminatedString 0)) true) (_ false))
+    (match (reader/read ";a\rfoo;🙂\n\"\\q\"") ((Err (InvalidString 12)) true) (_ false))
+    (match (reader/read "\"x\n;\"") ((Err (InvalidString 2)) true) (_ false))
+    (match (reader/read "(]\"") ((Err (UnexpectedClose 1 93)) true) (_ false))))
+
+(test "reader retains numeric spellings and binary64 boundary values"
+  (match (reader/read "-0 5e-324 1e99999 -1e99999")
+    ((Ok {roots (:array
+      {value (Number "-0" zero)} {value (Number "5e-324" tiny)}
+      {value (Number "1e99999" high)} {value (Number "-1e99999" low)})})
+      (and (i64/= (i64/reinterpret-f64 zero) (i64/literal "-9223372036854775808"))
+        (i64/= (i64/reinterpret-f64 tiny) (i64/literal "1"))
+        (i64/= (i64/reinterpret-f64 high) (i64/literal "9218868437227405312"))
+        (i64/= (i64/reinterpret-f64 low) (i64/literal "-4503599627370496"))))
+    (_ false)))

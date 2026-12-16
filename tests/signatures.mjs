@@ -1,5 +1,5 @@
 import {localCompiler} from '../tools/local-compiler.mjs'
-import {checkDocument, malformedSources} from './reader-emission.mjs'
+import {checkDocument, checkReaderCorpora, malformedSources} from './reader-emission.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -342,6 +342,13 @@ function checkReader(min, max, pack, read) {
     }
     return [forms(host.forms(result, 0)).map(visit), written.map(x => read(host['describe-form'](x)))]
   }
+  function inspect(source) {
+    const input = pack(source)
+    const result = snapshot(input, parse(input))
+    if (compiler) assert.deepEqual(result, snapshot(input, host.read(input)), source.slice(0, 80))
+    return result
+  }
+  checkReaderCorpora(JSON.parse(readFile('tests/scanner-corpus.json')), JSON.parse(readFile('tests/leaf-corpus.json')), inspect)
   for (const source of [
     '', ' ; comment\r\n(foo [1 2] {a true b null} :label false)', '(new Pair {:left :right})',
     '(with base {:x full value :y}) (new {:z}) {:left :right}',
@@ -350,10 +357,7 @@ function checkReader(min, max, pack, read) {
     '9007199254740993 2.2250738585072014e-308 1.00000000000000011102230246251565404236316680908203125',
     readFile(file),
   ]) {
-    const input = pack(source)
-    const result = snapshot(input, parse(input))
-    checkDocument(source, result)
-    if (compiler) assert.deepEqual(result, snapshot(input, host.read(input)), source.slice(0, 80))
+    checkDocument(source, inspect(source))
   }
   const fields = emit('field-context')
   const group = emit('open-group')

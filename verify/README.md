@@ -748,8 +748,9 @@ It does not establish soundness for arbitrary dX programs, larger call graphs or
 
 ## List constructor laws
 
-Run `moon test --filter 'list head and tail of prepend reduce for arbitrary inputs'` from the repository root.
-The test uses the dX reader to parse the embedded copy of [std/list.dx](../std/list.dx) that the compiler imports.
+Run `./dx run verify/list-law.dx < std/list.dx` from the repository root.
+The [symbolic checker](list-law.dx) uses the public dX reader to parse [std/list.dx](../std/list.dx).
+It assumes the module has already passed type checking.
 It binds one free term to an arbitrary well-typed item and a distinct free term to an arbitrary finite list of that item type.
 It reduces the actual body of `prepend`, then passes the resulting term to the bodies of `head` and `tail`.
 
@@ -763,8 +764,10 @@ It substitutes symbols, constructs tagged values and selects matching arms.
 It cannot inspect a free input.
 Because the reductions need only the newly constructed outer node, the same steps apply to every item and list length.
 An unsupported expression on the reduction path fails the check.
-Changing the nonempty arm of `head` to return `None` in an isolated copy made the head assertion fail with MoonBit 0.1.20261207.
-[Symbolic check](../src/list-law_wbtest.mbt)
+
+Run `tests/commands.sh --compiler lib/dx.wasm list-law` to exercise the [mutation checks](../tests/commands/list-law.sh).
+They make `head` return `None`, make `tail` return the newly constructed list and replace the original tail with a call to `empty`.
+The first two mutations must fail their respective laws and the last must fail because the reducer cannot evaluate arbitrary calls.
 
 The executable check runs the compiled functions at i32 boundaries and on WasmGC records with identical field values and distinct identities.
 It observes both the selected record and the original tail by identity for empty and nonempty tails.

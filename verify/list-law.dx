@@ -1,0 +1,91 @@
+(import std/array)
+(import std/cli)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Checks a constructor law for the typed list module without choosing concrete inputs.
+; The two free terms remain opaque throughout reduction.
+(enum/private Term (Item) (Items) (Link Term Term) (SomeItem Term) (NoItem))
+
+(struct/private Binding [(name text/T) (term Term)])
+
+(fn/private reduce [(expr reader/Form) (scope (array/T Binding))] (result/T Term text/T)
+  (match (get expr value)
+    ((Symbol name)
+      (match (array/find scope (lambda [b] (text/= (get b name) name)))
+        ((Some b) (variant _ Ok (get b term)))
+        (_ (raise (text/format "unbound name " name)))))
+    ((Group 40 (:array {value (Symbol "variant")}
+      {value (Group 40 (:array {value (Symbol "T")} {value (Symbol "Item")}))}
+      {value (Symbol "Link")} first rest))
+      (variant _ Ok (variant Term Link (try/result (reduce first scope)) (try/result (reduce rest scope)))))
+    ((Group 40 (:array {value (Symbol "variant")}
+      {value (Group 40 (:array {value (Symbol "option/T")} {value (Symbol "Item")}))}
+      {value (Symbol "None")})) (variant _ Ok (variant Term NoItem)))
+    ((Group 40 (:array {value (Symbol "variant")}
+      {value (Group 40 (:array {value (Symbol "option/T")} {value (Symbol "Item")}))}
+      {value (Symbol "Some")} item))
+      (variant _ Ok (variant Term SomeItem (try/result (reduce item scope)))))
+    ((Group 40 (:array {value (Symbol "match")} subject :rest arms))
+      (match (try/result (reduce subject scope))
+        ((Link first rest) (select-link arms scope first rest))
+        (_ (raise "cannot inspect an arbitrary input"))))
+    (_ (raise "unsupported expression in list law"))))
+
+(fn/private select-link [(arms (array/T reader/Form)) (scope (array/T Binding)) (first Term) (rest Term)]
+  (result/T Term text/T)
+  (match arms
+    ((:array {value (Group 40 (:array {value (Symbol "_")} body))} :rest)
+      (reduce body scope))
+    ((:array {value (Group 40 (:array {value (Group 40 (:array {value (Symbol "Empty")}))} _))} :rest more)
+      (select-link more scope first rest))
+    ((:array {value (Group 40 (:array
+      {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol a)} {value (Symbol b)}))} body))} :rest)
+      (let inner (array/init (+ 2 (array/length scope)) (lambda [i]
+        (match i
+          (0 (new Binding a first))
+          (1 (new Binding b rest))
+          (_ (array/get scope (- i 2))))))
+        (reduce body (array/filter inner (lambda [x] (! (text/= (get x name) "_")))))))
+    (_ (raise "missing or unsupported match arm"))))
+
+(fn/private invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
+  (match (array/find forms (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "fn")}
+        {value (Group 40 (:array {value (Symbol target)} {value (Symbol "Item")}))} :rest))
+        (text/= name target))
+      (_ false))))
+    ((Some {value (Group 40 (:array _ _ {value (Group 91 (:array _ :rest params))} _ body))})
+      :when (= (array/length params) (array/length args))
+      (let scope (try/result (array/try-init (array/length args)
+        (lambda [(i i32/T)] (result/T Binding text/T)
+          (match (array/get params i)
+            ({value (Group 40 (:array {value (Symbol key)} _))} (variant _ Ok (new Binding key (array/get args i))))
+            (_ (raise "unsupported parameter"))))))
+        (reduce body scope)))
+    (_ (raise (text/format "missing or unsupported function " name)))))
+
+(fn/private prove [(source text/T)] (result/T unit/T text/T)
+  (let/* [
+    (doc (try/result (reader/read source) :map-error (lambda [e] (reader/format-error "list.dx" source e))))
+    (forms (get doc roots))
+    (node (try/result (invoke forms "prepend" (array/literal Term (variant Term Item) (variant Term Items)))))
+    (args (array/literal Term node))
+    (head (try/result (invoke forms "head" args)))
+    (tail (try/result (invoke forms "tail" args)))]
+    (match head
+      ((SomeItem (Item)) (match tail
+        ((Items) (variant _ Ok ()))
+        (_ (raise "tail did not return the original list"))))
+      (_ (raise "head did not return the original item")))))
+
+; Verifies the constructor laws against the list module supplied on standard input.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok source) (match (prove source)
+      ((Ok _) (cli/println "List constructor laws verified"))
+      ((Err reason) (do (cli/eprintln reason) (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read list module") (cli/exit 1)))))

@@ -2056,9 +2056,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the [scanner and reader fixtures](src/scanner_wbtest.mbt) against the standalone reader tests.
-Check decoded values, UTF-16 offsets and malformed input diagnostics through the public reader.
-Distinguish parsing a fixture as JSON from exercising the cases it describes.
+Audit the [diagnostic tests](src/diagnostics_test.mbt) and the expression cases in the [language tests](src/language_test.mbt).
+Compare error locations, empty modules and numeric boundaries through the standalone command and evaluator.
+Keep assertions about WAT formatting with the historical driver.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2066,6 +2066,13 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [reader checks](tests/reader-emission.mjs) replay the shared scanner and leaf fixtures through the generated reader.
+They compare UTF-16 token spans for valid input, decoded leaf values, binary64 bits and the first diagnostic for malformed input.
+The [dX tests](tests/reader.test.dx) distinguish unfinished strings from invalid escapes and check the sign of zero.
+
+The [list constructor proof](verify/README.md#list-constructor-laws) now runs in dX against the current source.
+The standalone `list-law` command group verifies the proof and rejects changes to each of the three functions.
 
 The [resident project checks](tests/check-session.mjs) switch a dependency between two loaded providers by editing only a manifest.
 They compare the resulting direct and inferred type errors with a fresh check and verify recovery after restoring the original binding.
