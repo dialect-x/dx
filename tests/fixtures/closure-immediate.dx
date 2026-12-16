@@ -1,0 +1,57 @@
+(import std/option :as o)
+(import std/result :as r)
+; Records the argument and returns it unchanged.
+(import/fn trace "host" "trace" [i32/T] i32/T)
+
+; Returns from each nested lambda independently.
+(fn nested [(n i32/T)] i32/T
+  (+ 1 (apply (lambda [x]
+    (+ 1 (apply (lambda [y] (return (+ x y))) x))) n)))
+(export "nested" nested)
+
+; Exits the enclosing lambda from an argument.
+(fn exit [(n i32/T)] i32/T
+  (+ 1 (apply (lambda [x]
+    (+ 100 (apply (lambda [(_ i32/T)] (return 5)) (return x)))) n)))
+(export "exit" exit)
+
+; Converts an absent value into a local early return.
+(fn absent [] i32/T
+  (o/value-or (apply (lambda [] (o/T i32/T)
+    (variant _ Some (try/option (variant (o/T i32/T) None))))) 42))
+(export "absent" absent)
+
+; Raises an error inside the immediate lambda.
+(fn fail [] i32/T
+  (r/value-or (apply (lambda [] (r/T i32/T bool/T) (raise false))) 42))
+(export "fail" fail)
+
+; Propagates an error inside the immediate lambda.
+(fn propagate [] i32/T
+  (r/value-or (apply (lambda [] (r/T i32/T bool/T)
+    (variant _ Ok (try/result (variant (r/T i32/T bool/T) Err false))))) 42))
+(export "propagate" propagate)
+
+; Returns a recursive call from a lambda in tail position.
+(fn recur [(n i32/T)] i32/T
+  (apply (lambda [x] (if (= x 0) 42 (return (recur (- x 1))))) n))
+(export "recur" recur)
+
+; Invokes a closure returned by an immediate application.
+(fn escape [(x i32/T)] i32/T
+  (let f (apply (lambda [x] (lambda [(y i32/T)] (+ x y))) (+ x 1))
+    (f 1)))
+(export "escape" escape)
+
+; Reports argument evaluation and the local return value.
+(fn effects [] i32/T
+  (apply (lambda [_ n _] (trace n)) (trace 1) (trace 42) (trace 3)))
+(export "effects" effects)
+
+; Traps during argument evaluation before entering the lambda.
+(fn stop [] i32/T
+  (apply (lambda [_ (_ i32/T) _] (trace 9)) (trace 4) (trap) (trace 5)))
+(export "stop" stop)
+
+; Provides a command entry point for the host checks.
+(fn main [] unit/T ())

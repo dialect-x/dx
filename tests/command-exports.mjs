@@ -4,6 +4,8 @@ import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkLiterals} from './literal.mjs'
 import {checkDiscard} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
+import {checkCommandResults} from './command-result.mjs'
+import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
@@ -1113,6 +1115,8 @@ const checks = new Map([
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(checkKnownBranches)],
+  ['command-results', () => residentBuilds(checkCommandResults)],
+  ['closures', () => residentBuilds(checkClosures)],
   ['literal', () => residentBuilds(checkLiterals)],
   ['discard', () => residentBuilds(checkDiscard)],
   ['conditional-depth', () => residentBuilds(checkConditionalDepth)],

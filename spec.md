@@ -1896,9 +1896,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
-Check compacted multi-value host imports when the caller uses a boolean result or ignores every result.
-Verify that an ignored host call can still trap.
-Then compare inferred function results against explicit annotations for direct calls and generic closures.
+Compare pair constructors with transparent wrappers and check when destructuring observes a mutation in a later initializer.
+Cover nested named fields, two-result exits and traps in discarded values.
 Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1907,6 +1906,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Command result checks](tests/command-result.mjs) verify boolean normalization, import compaction and traps from calls whose results are discarded.
+They compare inferred signatures with explicit annotations for direct calls, generic closures and partially annotated types.
+[Closure checks](tests/closure.mjs) exercise capture order, local returns, escaping function references and deep tail recursion on both compilers.
+Only the reference suite requires inlined closures to match the bytes of equivalent direct calls.
 
 [Propagation checks](tests/known-branch.mjs) run on the standalone and reference compilers.
 They compare `try/option` with an explicit match and `try/result` with a capturing error mapper against a separate mapping call.

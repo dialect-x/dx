@@ -1,0 +1,71 @@
+; Records the argument and returns it unchanged.
+(import/fn trace "host" "trace" [i32/T] i32/T)
+
+; Returns a closure over the difference of two parameters.
+(fn factory [(a i32/T) (b i32/T)] (-> i32/T i32/T)
+  (let f (lambda [(x i32/T)] (let delta (- a b) (+ x delta)))
+    (do (trace (f 0)) f)))
+
+; Selects between two environments for the same function.
+(fn distinct [(flag bool/T)] i32/T
+  (let/* [
+    (first (factory 5 3))
+    (second (factory 12 7))
+    (chosen (if flag first second))]
+    (chosen (first (second 30)))))
+(export "distinct" distinct)
+
+; Retains the original captures after rebinding a local.
+(fn shadow [] i32/T
+  (let/* [
+    (a (trace 5))
+    (b (trace 4))
+    (add (lambda [(x i32/T)] (+ x (- a b))))
+    (alias add)
+    (a 39)]
+    (alias (add (+ (trace a) (trace 1))))))
+(export "shadow" shadow)
+
+; Combines closures over two nested scopes.
+(fn nested [(outer i32/T)] i32/T
+  (let build (lambda [(x i32/T)]
+    (lambda [(y i32/T)] (+ outer (+ x y))))
+    (apply (build 2) (apply (build 3) 35))))
+(export "nested" nested)
+
+; Returns a closure whose inner function uses both offsets.
+(fn enclosing [(base i32/T)] (-> i32/T i32/T)
+  (lambda [(offset i32/T)]
+    (let add (lambda [(x i32/T)] (+ x (+ base offset)))
+      (add (add 30)))))
+
+; Calls a closure built inside another closure.
+(fn inside [] i32/T (apply (enclosing 4) 2))
+(export "inside" inside)
+
+; Reads the same cell before and after mutation.
+(fn mutable [] i32/T
+  (let/* [
+    (cell (array/literal i32/T 1))
+    (read (lambda [] (array/get cell 0)))
+    (before (read))]
+    (do (array/set cell 0 41) (+ before (read)))))
+(export "mutable" mutable)
+
+; Captures a local function in an escaping closure.
+(fn via-closure [(offset i32/T)] (-> i32/T i32/T)
+  (let add (lambda [(x i32/T)] (+ offset x))
+    (do (trace (add 0)) (lambda [(n i32/T)] (add (add n))))))
+
+; Invokes the closure over the captured function.
+(fn via [] i32/T (apply (via-closure 2) 38))
+(export "via" via)
+
+; Stops before evaluating the next argument on an early exit.
+(fn stop [(offset i32/T)] i32/T
+  (let f (lambda [(x i32/T) (y i32/T)] (trace (+ offset (+ x y))))
+    (do (f (trace 1) (trace 2)) (f (return 42) (trace 3)))))
+(export "stop" stop)
+
+; Provides a command entry point for the host checks.
+(fn main [] unit/T ())

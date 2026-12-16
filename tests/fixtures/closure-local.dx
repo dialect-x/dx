@@ -1,0 +1,174 @@
+(import std/option :as o)
+; Records the argument and returns it unchanged.
+(import/fn trace "host" "trace" [i32/T] i32/T)
+; Carries the integer thrown inside a local handler.
+(tag failed [i32/T])
+
+; Throws the supplied integer.
+(fn fail [(n i32/T)] i32/T (throw failed n))
+
+; Catches an exception inside a closure with a captured offset.
+(fn guarded [(offset i32/T)] i32/T
+  (let action (lambda [(n i32/T)] (try (fail n) (catch failed [x] (+ offset x))))
+    (action 41)))
+(export "guarded" guarded)
+
+; Retains the original captures after rebinding a local.
+(fn shadow [(f i32/T)] i32/T
+  (let f (lambda [(x i32/T)] (+ f x)) (f 2)))
+(export "shadow" shadow)
+
+; Returns a closure from a local factory.
+(fn make [(n i32/T)] (-> i32/T i32/T)
+  (let bind (lambda [(x i32/T)] (lambda [(y i32/T)] (+ n (+ x y)))) (bind 1)))
+
+; Invokes the closure returned by the factory.
+(fn run [] i32/T (apply (make 40) 1))
+(export "run" run)
+
+; Calls the supplied function with its argument.
+(fn invoke [(f (-> i32/T i32/T)) (n i32/T)] i32/T (f n))
+
+; Calls one closure directly and through a parameter.
+(fn mixed [] i32/T
+  (let step (lambda [(n i32/T)] (let x (trace n) (+ x 1)))
+    (invoke step (step 40))))
+(export "mixed" mixed)
+
+; Applies a captured offset twice.
+(fn captures [(offset i32/T)] i32/T
+  (let step (lambda [(x i32/T)] (+ offset x)) (step (step 40))))
+(export "captures" captures)
+
+; Calls an alias and the original binding in sequence.
+(fn aliased [] i32/T
+  (let/* [
+    (inc (lambda [(x i32/T)] (+ x 1)))
+    (alias inc)
+    (twice (lambda [(x i32/T)] (alias (inc x))))]
+    (twice (twice 38))))
+(export "aliased" aliased)
+
+; Catches a separate exception on each call.
+(fn handled [] i32/T
+  (let f (lambda [(n i32/T)] (try (fail n) (catch failed [v] (+ v 1))))
+    (f (f 40))))
+(export "handled" handled)
+
+; Evaluates nested arguments in written order.
+(fn ordered [] i32/T
+  (let f (lambda [(x i32/T) (y i32/T)] (+ x y))
+    (f (trace 1) (f (trace 2) (trace 39)))))
+(export "ordered" ordered)
+
+; Calls the same increment function twice.
+(fn multiple [] i32/T
+  (let inc (lambda [(x i32/T)] (+ x 1)) (inc (inc 40))))
+(export "multiple" multiple)
+
+; Converts an absent value into a local early return.
+(fn absent [] i32/T
+  (o/value-or (let f (lambda [] (o/T i32/T)
+    (variant _ Some (try/option (variant (o/T i32/T) None)))) (f)) 42))
+(export "absent" absent)
+
+; Returns a recursive call from a lambda in tail position.
+(fn recur [(n i32/T)] i32/T
+  (let go (lambda [(x i32/T)] (if (= x 0) 42 (return (recur (- x 1))))) (go n)))
+(export "recur" recur)
+
+; Reports argument evaluation and the local return value.
+(fn effects [] i32/T
+  (+ 1 (let f (lambda [(x i32/T) (y i32/T)] (return (trace (+ x y))))
+    (apply f (trace 1) (trace 40)))))
+
+; Captures an offset in a lambda with inferred parameters.
+(fn inferred [] i32/T
+  (let/* [
+    (base (trace 1))
+    (sum (lambda [x y] (return (trace (+ base (+ x y))))))]
+    (sum (trace 2) (trace 39))))
+(export "inferred" inferred)
+
+; Uses the captured value before shadowing and the argument after shadowing.
+(fn delayed [] i32/T
+  (+ 1
+    (let/* [
+      (base (trace 10))
+      (sum (lambda [(n i32/T)] (return (trace (+ base n)))))
+      (base (trace 30))]
+      (apply sum (trace (+ base 1))))))
+(export "delayed" delayed)
+
+; Infers a local signature across a shadowing binding.
+(fn inferred-delay [] i32/T
+  (+ 1
+    (let/* [
+      (base (trace 10))
+      ((sum (-> _ _)) (lambda [n] (return (trace (+ base n)))))
+      (base (trace 30))]
+      (apply sum (trace (+ base 1))))))
+(export "inferred-delay" inferred-delay)
+
+; Passes a captured function through two partially typed aliases.
+(fn via-alias [] i32/T
+  (let/* [
+    (base (trace 40))
+    (add (lambda [n] (return (trace (+ base n)))))
+    ((step (-> _ i32/T)) add)
+    (base (trace 2))
+    ((run (-> i32/T _)) step)]
+    (apply run (trace base))))
+(export "via-alias" via-alias)
+
+; Adds an offset to the callback result.
+(fn invoke-offset [(n i32/T) (f (-> i32/T i32/T)) (extra i32/T)] i32/T
+  (+ extra (f n)))
+
+; Evaluates labeled arguments before invoking the callback.
+(fn via-callback [] i32/T
+  (let/* [
+    (base (trace 39))
+    (add (lambda [x] (trace (+ base x))))
+    (base (trace 2))]
+    (invoke-offset :extra (trace 1) :f add :n (trace base))))
+(export "via-callback" via-callback)
+
+; Exits before calling a function with an inferred parameter.
+(fn inferred-exit [] i32/T
+  (+ 100
+    (let/* [
+      (later (lambda [x] (trace x)))
+      (_ (return (trace 42)))]
+      (later (trace 99)))))
+(export "inferred-exit" inferred-exit)
+
+; Exits before calling the delayed function.
+(fn early [] i32/T
+  (+ 100
+    (let/* [
+      (later (lambda [] (trace 99)))
+      (_ (return (trace 42)))]
+      (later))))
+(export "early" early)
+
+; Calls a shadowed function from the new initializer.
+(fn replaced [] i32/T
+  (let/* [
+    (f (lambda [] (trace 1)))
+    (f (lambda [] (+ 41 (f))))
+    (_ (trace 2))]
+    (f)))
+(export "replaced" replaced)
+
+; Feeds the first call result to the second call.
+(fn repeated [] i32/T
+  (let/* [
+    (add (lambda [(n i32/T)] (trace (+ n 1))))
+    (value (add 40))]
+    (add value)))
+(export "repeated" repeated)
+(export "effects" effects)
+
+; Provides a command entry point for the host checks.
+(fn main [] unit/T ())

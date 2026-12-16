@@ -1,0 +1,43 @@
+; Records the argument and returns it unchanged.
+(import/fn trace "host" "trace" [i32/T] i32/T)
+
+; Increments a number.
+(fn inc [(x i32/T)] i32/T (+ x 1))
+
+; Calls the same local twice after its initializer runs.
+(fn repeated [] i32/T
+  (let f (do (trace 1) (let g inc (do (trace 2) g)))
+    (do (trace 3) (f (apply f (trace 40))))))
+
+; Chooses one of two effectful paths to the same target.
+(fn selected [(flag bool/T)] i32/T
+  (apply (if (do (trace 4) flag)
+    (do (trace 5) inc)
+    (do (trace 6) inc))
+    (trace 41)))
+
+; Exits or traps before calling the selected function.
+(fn stop [(n i32/T)] i32/T
+  (let f (do (trace 7) (if (= n 1) (return 42) (if (= n 0) (trap) ())) inc)
+    (f (trace 0))))
+
+; Returns from an argument after evaluating the target.
+(fn leave-now [] i32/T
+  (apply (do (trace 8) inc) (return (trace 42))))
+
+; Returns a function after observing its first call.
+(fn escape [] (-> i32/T i32/T)
+  (let f (do (trace 9) inc)
+    (do (trace (f 10)) f)))
+
+; Invokes the escaped function.
+(fn use [] i32/T
+  (let g (escape) (g (trace 41))))
+(export "repeated" repeated)
+(export "selected" selected)
+(export "stop" stop)
+(export "leave" leave-now)
+(export "use" use)
+
+; Provides a command entry point for the host checks.
+(fn main [] unit/T ())

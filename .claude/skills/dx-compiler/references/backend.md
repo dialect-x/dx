@@ -71,6 +71,11 @@ A branch on a nonzero value alone cannot detect missing normalization.
 Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
 A temporary pair created by the emitter can introduce a nominal type absent from the input module.
 For a recovered conditional, compare bytes after the first and second rebuilds.
+
+Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closures` for host results, signature inference and closure behavior.
+Use `tests/commands.sh command-reachability` to exercise the same fixtures with the reference compiler.
+When inlining differs, compare return values, host call order and traps on both compilers and keep byte comparisons specific to the optimizer that promises them.
+
 Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
 Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.
 When scheduling an inner condition in `branch-steps`, preserve scalar folding before adding the outer `Open` frame.
