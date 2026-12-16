@@ -1051,7 +1051,7 @@
               (inference/collect state (get item type) (inference/substitute state (get other type))))
             (_ ()))
           (new call/Input i (get item label) token))))))
-    (output (inference/substitute state (get plan type)))
+    (output (constructor-result scope head plan state))
     (types (array/map inputs (lambda [item]
       (let type (inference/substitute state (get item type))
         (do
@@ -3474,22 +3474,44 @@
   (let field (resolved-field state raw)
     (new Initializer field (variant _ None) (default-value (get field type) (get field presence)))))
 
-; An alias can reorder or hide parameters.
-; Find the hole on the written constructor before expanding its underlying type.
-(fn/private missing-type [(scope Scope) (type signature/Type) (head reader/Form) (variable text/T)] signature/Error
+; Walk written arguments before expanding aliases that may discard a hole.
+(fn/private written-slot [(type signature/Type) (binder reader/Form)] bool/T
+  (match (get type head)
+    ((Variable token _) (ref/same token binder))
+    (_ (array/any (get type args) (lambda [arg] (written-slot arg binder))))))
+
+; Nested holes have their own tokens but share the enclosing declaration parameter.
+(fn/private parameter-label [(type signature/Type) (slot (option/T i32/T))] text/T
+  (let/* [
+    (i (match slot ((Some i) i) (_ (return ""))))
+    (item (match (get type head) ((:or (Named item) (Alias item _)) item) (_ (return ""))))
+    (params (match (get (get item form) value)
+      ((Group _ (:array _ {value (Group _ params)} :rest)) params)
+      (_ (return ""))))]
+    (match (array/maybe-get params (+ i 1))
+      ((Some {value (Symbol name)}) (text/format " '" name "'"))
+      (_ ""))))
+
+(fn/private missing-type [(scope Scope) (type signature/Type) (head reader/Form) (binder reader/Form)] signature/Error
   (let/* [
     (label (match (get head value)
       ((Symbol name) name)
       ((Group 40 (:array {value (Symbol name)} :rest)) name)
       (_ (get type name))))
-    ; The hole may also come from a parameter annotation that guides an anonymous case.
-    (token (match (array/find (get type args) (lambda [arg]
-      (match arg
-        ({head (Variable _ _) token {value (Symbol "_")}} (text/= variable (get arg name)))
-        (_ false))))
-      ((Some arg) (get arg token))
-      ((None) head)))]
-    (unresolved scope (variant _ Sibling) token (text/format "cannot infer type argument '" variable "' for '" label "'"))))
+    (args (get type args))
+    (slot (array/find-index args (lambda [arg] (written-slot arg binder))))
+    (variable (match (get binder value)
+      ((Symbol "_") (parameter-label type slot))
+      ((Symbol name) (text/format " '" name "'"))
+      (_ (trap))))
+    (token (match (get binder value)
+      ((Symbol "_") binder)
+      (_ (match slot
+        ((Some i) (match (array/get args i)
+          ({token (:as {value (Symbol "_")} site)} site)
+          (_ head)))
+        (_ head)))))]
+    (unresolved scope (variant _ Sibling) token (text/format "cannot infer type argument" variable " for '" label "'"))))
 
 (fn/private initializers [(scope Scope) (plan record/Plan) (state inference/T) (values (array/T Expr))
   (label text/T) (copy bool/T) (guide (option/T signature/Constructor) :default (variant _ None))]
@@ -3593,6 +3615,20 @@
             (_ (variant _ None)))
           (variant _ None)))))))
 
+; Check only fully resolved fields before blaming an unrelated missing type argument.
+(fn/private field-conflict [(scope Scope) (state inference/T) (label text/T) (plan record/Plan)
+  (values (array/T Expr))] (option/T signature/Error)
+  (iter/find-map (iter/range 0 (array/length values)) (lambda [i]
+    (let/* [
+      (input (array/get (get plan supplied) i))
+      (pattern (input-type (get (get input field) type) (wraps input false)))
+      (value (array/get values i))]
+      (match (inference/hint state pattern)
+        ((Some type) :when (! (signature/accepts type (get value type)))
+          (variant _ Some (field-error scope label input (get value form) type
+            (signature/render-in (get scope index) (get scope owner) (get value type)))))
+        (_ (variant _ None)))))))
+
 ; An open result slot must not obscure a conflicting payload in a fixed slot.
 (fn/private payload-conflict [(scope Scope) (state inference/T) (name text/T)
   (types (array/T signature/Type)) (args (array/T Expr))] (option/T signature/Error)
@@ -3683,8 +3719,10 @@
       ((Record plan label guide)
         (let/* [
           (values (try/result inputs :map-error (lambda [problem] (record-problem scope state label plan false problem))))
-          (_ (try/result (inference/finish state) :map-error (lambda [variable]
-            (missing-type scope (get ctor type) head variable))))
+          (_ (try/result (inference/require-complete state) :map-error (lambda [binder]
+            (match (field-conflict scope state label plan values)
+              ((Some problem) problem)
+              (_ (missing-type scope (get ctor type) head binder))))))
           (fields (try/result (initializers scope plan state values label false guide)))
           (result (constructor-result scope head ctor state))]
           (variant _ Ok (new Expr form result (variant Op New fields)))))
@@ -3695,10 +3733,10 @@
           (types (get item payload))
           (args (try/result inputs :map-error (lambda [problem] (pending-input state pattern form problem))))
           (operation (if (= start 2) "apply" name))
-          (_ (try/result (inference/finish state) :map-error (lambda [variable]
+          (_ (try/result (inference/require-complete state) :map-error (lambda [binder]
             (match (payload-conflict scope state operation types args)
               ((Some problem) problem)
-              (_ (let problem (missing-type scope (get ctor type) head variable)
+              (_ (let problem (missing-type scope (get ctor type) head binder)
                 (match (inference/partial state pattern)
                   ((Some partial) (with problem {demand (variant _ Partial form partial)}))
                   (_ problem))))))))
@@ -3817,8 +3855,8 @@
         (match (array/get hints i)
           ((Some type) (inference/collect state (array/get types i) type))
           (_ ())))) ()))
-    (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (missing-type scope (get ctor type) head variable))))
+    (_ (try/result (inference/require-complete state) :map-error (lambda [binder]
+      (missing-type scope (get ctor type) head binder))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
     (result (constructor-result scope head ctor state))
     (value (constructor-closure scope form token (with item {:payload}) result))]

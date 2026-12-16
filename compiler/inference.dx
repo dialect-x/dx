@@ -124,6 +124,12 @@
           ((Symbol name) (raise name))
           (_ (trap))))))))
 
+; Checks completeness without allocating a result array or losing the identity of a written hole.
+(fn require-complete [(state T)] (result/T unit/T reader/Form)
+  (match (array/find-index (get state values) (lambda [value] (match value ((None) true) (_ false))))
+    ((Some i) (raise (array/get (get state binders) i)))
+    (_ (variant _ Ok ()))))
+
 ; Substitute once.
 ; A recursive call can bind A to a caller type containing A.
 

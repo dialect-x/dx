@@ -253,6 +253,62 @@
       "    (and (= (get (wrap 42) value) 42) (get (wrap true) value))))")
       "4:30: cannot infer type argument 'Tag' for 'Wrapper'")))
 
+(test "discarded nested holes retain the exact occurrence and outer parameter name"
+  (let missing (lambda [(body text/T) (detail text/T)]
+    (program-error (text/format
+      "(type/alias (First A B) A)\n"
+      "(type/alias (Second A B) B)\n"
+      "(enum (Res Item E) (Ok Item) (Err E))\n"
+      "(struct (Box Value) [(v Value)])\n"
+      "(struct (Pair A B) [(v A) (w B)])\n"
+      "(type/alias (Wrapped X Y) (Pair X Y))\n"
+      "(fn run [] unit/T\n"
+      "  (do " body " ()))")
+      (text/format "8:" detail)))
+    (and
+      (missing "(new (Box (First _ _)) 42)" "26: cannot infer type argument 'Value' for 'Box'")
+      (missing "(new (Box (Second _ _)) 42)" "25: cannot infer type argument 'Value' for 'Box'")
+      (missing "(new (Wrapped (First _ _) _) 42 true)" "30: cannot infer type argument 'X' for 'Wrapped'")
+      (missing "(variant (Res (First _ _) text/T) Ok 42)" "30: cannot infer type argument 'Item' for 'Res'")
+      (missing "(let ok (variant/fn (Res (First _ _) text/T) Ok) (ok 42))"
+        "41: cannot infer type argument 'Item' for 'Res'")
+      (missing "(let ok (variant/fn (Res _ _) Ok) (ok 42))" "34: cannot infer type argument 'E' for 'Res'"))))
+
+(test "an expected result supplies evidence only for the current constructor call"
+  (let missing (lambda [(init text/T) (column text/T)]
+    (program-error (text/format
+      "(enum (Res Item E) (Ok Item) (Err E))\n"
+      "(fn run [] unit/T\n"
+      "  (let ok " init "\n"
+      "    (do (as (Res i32/T text/T) (ok 42)) (ok true) ())))")
+      (text/format "3:" column ": cannot infer type argument 'E' for 'Res'")))
+    (and
+      (missing "(variant/fn Res Ok)" "23")
+      (missing "(lambda [x] (variant Res Ok x))" "32")
+      (missing "(lambda [x] (variant (Res _ _) Ok x))" "39"))))
+
+(test "a nullary case needs an owner type even when unused or forwarded"
+  (array/all (array/literal _ "()" "(let _ (empty) ())" "(let alias empty (let _ (apply alias) ()))")
+    (lambda [body]
+      (program-error (text/format
+        "(enum (Maybe Item) (None) (Some Item))\n"
+        "(fn run [] unit/T\n"
+        "  (let empty (variant/fn Maybe None)\n"
+        "    " body "))")
+        "3:26: cannot infer type argument 'Item' for 'Maybe'"))))
+
+(test "a repeated constructor input reports a field conflict before a missing result slot"
+  (let conflict (lambda [(fields text/T) (expected text/T)]
+    (program-error (text/format
+      "(struct (Bad A) [" fields "])\n"
+      "(fn run [] (Bad i32/T)\n"
+      "  (let dup (lambda [x] (new Bad x x))\n"
+      "    (let _ (dup 1) (dup 2))))")
+      (text/format "4:17: field 'right' of record 'Bad' expects " expected ", got i32/T")))
+    (and
+      (conflict "(left i32/T) (right bool/T)" "bool/T")
+      (conflict "(left A) (right (array/T A))" "(array/T i32/T)"))))
+
 (test "a constructor distinguishes a missing field from missing optional payload evidence"
   (let body "\n  (let wrap (lambda [value] (new Entry {:value}))\n    (let _ (wrap 42) (wrap true))))"
     (and

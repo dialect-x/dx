@@ -352,11 +352,12 @@ async function checkMethodNames() {
 
 async function checkConstructorVisibility() {
   for (const [kind, fields, construct, diagnostic] of [
-    ['struct', '[(value A)]', type => `(new ${type} x)`, "30: opaque record '(dep/T A)'"],
-    ['enum', '(Put A)', type => `(variant ${type} Put x)`, "34: opaque enum '(dep/T A)'"],
+    ['struct', '[(value A)]', type => `(lambda [x] (new ${type} x))`, "30: opaque record '(dep/T A)'"],
+    ['enum', '(Put A)', type => `(lambda [x] (variant ${type} Put x))`, "34: opaque enum '(dep/T A)'"],
+    ['enum', '(Put A)', type => `(variant/fn ${type} Put)`, "25: opaque enum '(dep/T A)'"],
   ]) {
     const make = (name, prefix, type) => `(fn ${name} [] (${prefix}T i32/T)
-  (let wrap (lambda [x] ${construct(prefix + type)})
+  (let wrap ${construct(prefix + type)}
     (let _ (wrap true) (wrap 42))))`
     for (const type of ['T', 'Box']) {
       const code = '(import dep)\n' + make('run', 'dep/', type)

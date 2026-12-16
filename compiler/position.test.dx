@@ -554,6 +554,42 @@
       (at code 4 13 "(-> i32/T (Res i32/T E))" false)
       (at code 4 21 "(-> bool/T (Res bool/T E))" false))))
 
+(test "partial record queries keep the enclosing type while reordering holes and labels"
+  (let code (text/format
+    "(struct (Row B C A) [(last C) (first A) (middle B)])\n"
+    "(fn (run E) [(seed E)] bool/T\n"
+    "  (let row (lambda [x y z] (new (Row E _ _) {middle y last z first x}))\n"
+    "    (let a (row 42 seed false)\n"
+    "      (let b (row true seed 42)\n"
+    "        (and (get b first) (= (get a first) (get b last)))))))")
+    (and
+      (at code 3 8 "(-> T1 E T0 (Row E T0 T1))" false)
+      (at code 3 21 "T1" false)
+      (at code 3 23 "E" false)
+      (at code 3 25 "T0" false)
+      (at code 3 40 "T0" false)
+      (at code 3 42 "T1" false)
+      (at code 3 46 "E" false)
+      (at code 3 53 "E" false)
+      (at code 3 55 "T0" false)
+      (at code 3 68 "T1" false))))
+
+(test "a nullary constructor specializes from the result of each call"
+  (let code (text/format
+    "(struct (Buffer A) [(items (array/T A) :default (array/literal _))])\n"
+    "(fn run [] bool/T\n"
+    "  (let/* [\n"
+    "    (make (lambda [] (new Buffer {})))\n"
+    "    ((a (Buffer i32/T)) (make))\n"
+    "    ((b (Buffer i32/T)) (apply make))\n"
+    "    ((c (Buffer bool/T)) (make))]\n"
+    "    (and (! (ref/same (get a items) (get b items))) (= (array/length (get c items)) 0))))")
+    (and
+      (at code 4 6 "(-> (Buffer A))" false)
+      (at code 5 26 "(-> (Buffer i32/T))" false)
+      (at code 6 32 "(-> (Buffer i32/T))" false)
+      (at code 7 27 "(-> (Buffer bool/T))" false))))
+
 (test "a repeated argument links two constructor slots at every occurrence"
   (let code (text/format
     "(enum (Box A B) (Put A B))\n"
@@ -569,6 +605,16 @@
       (at code 4 13 "(-> bool/T (Box bool/T bool/T))" false)
       (at code 4 25 "(-> i32/T (Box i32/T i32/T))" false)
       (at code 3 44 "sample.dx:3:22"))))
+
+(test "a repeated constructor input unifies both written holes with its binder"
+  (let code (text/format
+    "(struct (Duo A B) [(left A) (right B)])\n"
+    "(fn run [] (Duo i32/T i32/T)\n"
+    "  (let dup (lambda [x] (new (Duo _ _) x x))\n"
+    "    (let _ (dup true) (dup 42))))")
+    (and (at code 3 8 "(-> T0 (Duo T0 T0))" false)
+      (array/all (array/literal _ 21 34 36 39 41)
+        (lambda [column] (at code 3 column "T0" false))))))
 
 (test "a composition links the intermediate type and keeps the original callback definitions"
   (let code (text/format
