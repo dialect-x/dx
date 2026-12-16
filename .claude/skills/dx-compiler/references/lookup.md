@@ -146,7 +146,8 @@ Build the adapter with `./dx build --module compiler/adapter.dx -o ADAPTER.wasm`
 Use `project.check(entry)` for whole-program validation even when `project.typeAt(entry, line, column)` or `project.definitionAt(entry, line, column)` succeeds.
 An invalid export can leave the requested symbol resolvable.
 Keep their replies separate while sharing checked bodies through `position/record`.
-Validate explicit exports on every whole-program check even if a position query has already populated the cache.
+Validate explicit exports before saving a whole-program result even if a position query has already populated the cache.
+Keep that result on the prepared graph so a failed check can serve repeated checks without blocking independent cursor queries.
 Run `./dx test compiler/pipeline.test.dx` to check both request orders and failed checks.
 For declarations that bind a host label to a source name, test cursor queries on both tokens in `compiler/position.test.dx`.
 Check an invalid dependency after a successful query and compare emitted bytes with and without an unused dependency export.

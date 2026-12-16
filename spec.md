@@ -318,6 +318,8 @@ With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process o
 Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression as the corresponding standalone command.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
 Checks and queries share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
+The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
+Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
 An edit or read failure discards prepared declarations and replies.
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
@@ -605,10 +607,9 @@ Present values still pass through the decoder and retain their full error paths.
 Combinators retain the field and index path.
 
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
-The [editor benchmark](bench/README.md#editor-check-latency) distinguishes new edits from repeated checks on the payment command and a multi-file project.
-
-[Incremental checking](bench/README.md#edits-that-preserve-generic-specializations) now covers explicitly typed non-generic functions in imported files and edits that preserve each caller’s ordered generic specializations.
-Warm valid and invalid edit medians were below 50 ms on the payment, import-chain and Wasm reader benchmarks.
+The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
+The self-hosted checker reuses unchanged source text and syntax across edits.
+It still checks local function bodies again when the prepared graph changes.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.
 The final `[]` in `(FnRef i32/T [])` or `(cont/T [])` denotes zero native results.
@@ -2193,13 +2194,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend the [editor benchmark](bench/README.md#editor-check-latency) to edit an imported module in a temporary copy of the compiler while checking `lookup.dx`.
-A first probe changing the fallback in `position/offset` took about 15 ms to repeat an unchanged success and 1.6 seconds to repeat an unchanged type error.
-Measure valid edits, invalid edits, repeated checks and recovery against fresh checks.
-Reuse deterministic type diagnostics only while the complete source snapshot remains current.
-Do not retain transient read failures or let a stale diagnostic mask a repaired dependency.
+Profile whole-program validation on the [large editor workload](bench/README.md#editor-check-latency).
+Separate local body checking, generic instantiation, effects and position recording before choosing what to reuse after a body edit.
+Start with a private function whose signature and dependencies stay fixed.
+Compare changed signatures, same-length errors and repairs with fresh checks and preserve diagnostic order.
 
 ### Recent progress
+
+The [large editor benchmark](bench/README.md#editor-check-latency) now edits an imported compiler module while checking `lookup.dx`.
+On Linux x86-64 with Wasmtime 48.0.11, the median repeated type error fell from 1,959 ms at `fc2e596` to 8.6 ms after caching validation on the prepared graph.
+An unchanged success took 7.7 ms.
+Valid edits took 1,780 ms, invalid edits took 1,632 ms and repairs took 1,791 ms at the median.
+Both resident checkers agreed with a fresh command on all revisions.
+These local timings include concurrent test activity.
 
 The [effect verifier](verify/README.md#host-access-through-callbacks) now reuses an in-memory compiler for mutations when starting from a command.
 A focused Linux x86-64 run built two modified commands in 9.2 seconds including adapter construction, down from 55.7 seconds for separate CLI builds in temporary directories.

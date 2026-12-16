@@ -37,7 +37,8 @@ Use `--results` to compare private return annotations across edits to helpers an
 The command suite already runs the session and reachability groups.
 Use `node bench/check-session.mjs` for first, unchanged, valid and invalid edit timings.
 Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with derived decoders.
-Compare invalid edits separately from unchanged diagnostics.
+Use `--large` to edit an imported compiler file while checking `lookup.dx`.
+Compare invalid edits separately from unchanged diagnostics and repairs.
 
 Keep the compiler host target separate from the dX output target.
 When changing host backends, verify stdout, stderr and status for successful and failing commands with `tests/commands.sh launcher`.

@@ -35,7 +35,7 @@
 
 ; Pairs an expanded source graph with its resolved symbols.
 (struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))
-  (positions (option/T position/Cache))])
+  (positions (option/T position/Cache)) (mut validation (option/T (result/T position/Checked text/T)))])
 
 ; Collects headers and rebuilds the index when trait views expand the graph.
 (fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
@@ -46,7 +46,7 @@
     (resolved (if (ref/same expanded input) index
       (try/result (symbol/collect expanded) :map-error report)))]
     (variant _ Ok (new Prepared expanded resolved (variant _ None)
-      (if editor (variant _ Some (position/cache expanded resolved)) (variant _ None))))))
+      (if editor (variant _ Some (position/cache expanded resolved)) (variant _ None)) (variant _ None)))))
 
 ; Resolves a public function that a host can request by name.
 (fn/private export-target [(index symbol/T) (start text/T) (name text/T)]
@@ -308,16 +308,24 @@
     (variant _ Ok (new position/Checked index (get checked functions) tests))))
 
 ; A lookup can populate the cache before export validation has run.
+(fn/private validate [(prepared Prepared) (cache position/Cache)] (result/T position/Checked text/T)
+  (match (position/saved cache)
+    ((None) (position/record cache check-in))
+    ((Some pass)
+      (do
+        (try/result (explicit-exports (get prepared graph) (symbol/without-cursors (get pass index)) false))
+        (variant _ Ok pass)))))
+
+; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)
     ((None) (check-in (get prepared graph) (symbol/for-pass (get prepared index) requests)))
     ((Some cache)
-      (match (position/saved cache)
-        ((None) (position/record cache check-in))
-        ((Some pass)
-          (do
-            (try/result (explicit-exports (get prepared graph) (symbol/without-cursors (get pass index)) false))
-            (variant _ Ok pass)))))))
+      (match (get prepared validation)
+        ((Some answer) answer)
+        ((None)
+          (let answer (validate prepared cache)
+            (do (set prepared validation (variant _ Some answer)) answer)))))))
 
 ; Checks the entire program and resolves local bindings in the same pass.
 (fn local-binders [(prepared Prepared) (offsets (array/T i32/T))] (result/T (array/T i32/T) text/T)

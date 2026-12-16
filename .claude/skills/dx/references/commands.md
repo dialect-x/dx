@@ -325,7 +325,8 @@ Wasmtime keeps the compiler loaded and dX compares the current file bytes before
 The session keeps one prepared graph and up to 16 successful replies across checks, type, definition and effect queries.
 Changing a source, manifest or lockfile invalidates prepared declarations and replies.
 The checker can reuse syntax from unchanged files while resolving imports and checking the new graph.
-The session retries failed reads and never caches a diagnostic as an answer.
+The checker reuses a whole-program diagnostic only after verifying all inputs again.
+It retries failed reads on the next request.
 Adding or removing a manifest beside the entry reopens the compiler with the appropriate workspace.
 Restart the session after replacing the compiler binary.
 

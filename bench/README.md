@@ -105,6 +105,18 @@ Run `node bench/check-session.mjs --wasm` to edit a temporary copy of `tools/was
 After three warmups it measures ten valid body edits, five invalid edits and a repeat of each check.
 Each edit compares the entire session response with a fresh check, including the diagnostic location.
 
+Run `node bench/check-session.mjs --large` to check `lookup.dx` while editing the fallback in `position/offset` in a temporary copy of the compiler.
+Each cycle changes a valid integer, introduces a type error and repairs it.
+The `recovery_edit` medians cover the five repairs included in `valid_edit`.
+Set `DX_BASELINE` to an earlier compiler command to compare both sessions against fresh checks on the same files.
+
+A local Wasmtime probe timed nine warm edits in a temporary instrumented command.
+It wrote markers to standard error around the input scan, source loading, declaration preparation and validation in `compiler/lookup.dx`.
+The median times were 6.5 ms for the scan, 5.8 ms for loading and 8.1 ms for preparation.
+The interval from invoking the prepared check through receiving its reply took 1,712 ms.
+This includes body checking and recording positions for subsequent queries.
+The probe excluded process startup and the initial check.
+
 Run `node bench/rename.mjs ADAPTER.wasm [OTHER.wasm]` from the repository root to measure local rename previews.
 The benchmark checks the full output against explicit edits in a small tool and a compiler module.
 It reports the first request and the median of six further requests in milliseconds.
@@ -222,14 +234,17 @@ They exclude compiler and snapshot generation time.
 
 ### Edits that preserve generic specializations
 
+These historical measurements describe the earlier bootstrap compiler at `63ecbae`.
+The self-hosted checker reuses source syntax across edits and checks local bodies again.
+
 In an instrumented release checker, changing the payment amount inside `array/fold` took about 9.5 ms through declaration and trait preparation and 18.5 ms in concrete body checking.
 A change confined to an independent scalar helper in the same file took about 10 ms overall.
 The fold caused the checker to enqueue a generic function, which previously prevented reuse of the concrete body checks.
 
-The checker now compares the ordered list of specializations added by each edited function, including structural type arguments.
-When a list differs, it retries the full body pass against the same loaded source.
-This preserves the order in which bodies can report errors.
-Edits to explicitly typed functions in imported files use the same rule.
+That compiler compared the ordered list of specializations added by each edited function, including structural type arguments.
+When a list differed, it retried the full body pass against the same loaded source.
+This preserved the order in which bodies could report errors.
+Edits to explicitly typed functions in imported files used the same rule.
 
 For a paired comparison, two release WasmGC compiler instances in one Node process checked the same payment revisions from memory.
 The order alternated after each edit.

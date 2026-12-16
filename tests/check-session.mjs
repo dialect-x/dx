@@ -4945,7 +4945,13 @@ async function checkReuse() {
   assert.notDeepEqual((await revision(true))[0], edited[0])
   for (let i = 1; i <= 20; i++) await request('type 2 ' + i)
   await revision(true)
-  writeFileSync(dep, prefix + body.replace('1)', 'x)'))
+  // Change only the final byte of an identifier in an already invalid dependency.
+  for (const name of ['missingA', 'missingB']) {
+    writeFileSync(dep, prefix + body.replace('1)', name + ')'))
+    await revision(false)
+    assert.ok((await request('check')).diagnostic.includes(name))
+  }
+  rmSync(dep)
   await revision(false)
   writeFileSync(dep, body)
   await revision(true)
