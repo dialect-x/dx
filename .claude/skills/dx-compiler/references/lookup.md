@@ -1016,7 +1016,10 @@ Emit a signed heap index for a cast, including negative indices for abstract hea
 Use both source and destination indices for `array.copy` when element types differ.
 Run `./dx test --compiler FILE.wasm tests/reference-cast.test.dx tests/closure-casts.test.dx tests/checked-patterns.test.dx tests/reference-arrays.test.dx`.
 
+For scalar literals, trace `pattern/literal` and check the innermost field type after alias resolution.
+Run `./dx test compiler/diagnostic.test.dx tests/standalone/pattern.test.dx` to check locations and execute the corresponding valid patterns.
 For nullable patterns, look for the reader’s `Null` value and the `non-null` form in `pattern/check`.
+Resolve a shared spelling against the subject type before checking arity so an enum constructor can still use that name.
 Treat null and presence as two cases in coverage.
 In `layout.dx`, follow the inner reference for heap dependencies and keep nullability on the field or value itself.
 When adding a type constructor, also check its encoding in `identity.dx`.

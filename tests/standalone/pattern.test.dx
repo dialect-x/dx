@@ -62,3 +62,45 @@
       (true 2)
       (false 3)))
     (and (= (read true false) 2) (= (read true true) 1) (= (read false true) 3))))
+
+(struct/private Box [(n i32/T)])
+(enum/private Row (Cells (Nullable Box) (Nullable Box)) (Code text/T i64/T))
+
+(fn/private read-row [(row Row)] i32/T
+  (match row
+    ((Cells (non-null left) (non-null right)) :when (> (get left n) 0)
+      (+ (get left n) (get right n)))
+    ((Cells (non-null box) _) (get box n))
+    ((Cells null (non-null box)) (get box n))
+    ((Cells null null) 0)
+    ((Code (:or "a" "b") (:or (i64/literal "-9223372036854775808") (i64/literal "9007199254740993"))) 1)
+    ((Code "a" _) 2)
+    ((Code _ _) 3)))
+
+(test "nullable payloads narrow independently and a failed guard resumes with the next row"
+  (let/* [
+    (left (ref/nullable (new Box 40)))
+    (right (ref/nullable (new Box 2)))
+    (absent (ref/null Box))]
+    (and
+      (= (read-row (variant _ Cells left right)) 42)
+      (= (read-row (variant _ Cells (ref/nullable (new Box -1)) right)) -1)
+      (= (read-row (variant _ Cells left absent)) 40)
+      (= (read-row (variant _ Cells absent right)) 2)
+      (= (read-row (variant _ Cells absent absent)) 0))))
+
+(test "text alternatives compare decoded contents and wide literals retain the low bit"
+  (and
+    (= (read-row (variant _ Code "\u0061" (i64/literal "9007199254740993"))) 1)
+    (= (read-row (variant _ Code "a" (i64/literal "9007199254740992"))) 2)
+    (= (read-row (variant _ Code "b" (i64/literal "-9223372036854775808"))) 1)
+    (= (read-row (variant _ Code "c" (i64/literal "-9223372036854775808"))) 3)))
+
+(enum/private Flag (non-null bool/T) (Empty))
+
+(test "the subject type distinguishes a presence pattern from a constructor with the same name"
+  (let flag (variant Flag non-null true)
+    (match (ref/nullable flag)
+      ((non-null (non-null value)) value)
+      ((non-null (Empty)) false)
+      (null false))))

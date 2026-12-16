@@ -508,6 +508,58 @@
     (rejects "(fn f [(n i32/T)] i32/T n) (fn bad [] (-> bool/T bool/T) f)"
       58 "function result expects (-> bool/T bool/T), got (-> i32/T i32/T)")))
 
+(test "literal patterns report the field type and the literal type"
+  (let prefix "(type/alias Wide i64/T) (enum E (P Wide i32/T)) (fn f [(v E)] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((P 0 _) 1) (_ 0)))")
+        82 "literal pattern expects i64/T, got i32/T")
+      (rejects (text/format prefix "((P _ (i64/literal \"7\")) 1) (_ 0)))")
+        84 "literal pattern expects i32/T, got i64/T")
+      (rejects (text/format prefix "((P _ \"7\") 1) (_ 0)))")
+        84 "literal pattern expects i32/T, got text/T")
+      (rejects (text/format prefix "((P (:or (i64/literal \"7\") false) _) 1) (_ 0)))")
+        105 "literal pattern expects i64/T, got bool/T")
+      (rejects (text/format prefix "((P (i64/literal \"9223372036854775808\") _) 0) (_ 1)))")
+        95 "expected a signed decimal i64/T literal"))))
+
+(test "a nullable field checks presence, arity and guard coverage"
+  (let prefix "(struct Box [(n i32/T)]) (enum E (P (Nullable Box) (Nullable Box))) (fn f [(v E)] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((P (non-null) _) 1) (_ 2)))")
+        102 "non-null expects one pattern")
+      (rejects (text/format prefix "((P _ (non-null a b)) 1) (_ 2)))")
+        104 "non-null expects one pattern")
+      (rejects (text/format prefix "((P null _) 0) ((P (non-null x) _) :when true (get x n))))")
+        90 "match on (Nullable Box) is missing case non-null")
+      (rejects (text/format prefix "((P (non-null _) _) 0)))")
+        90 "match on (Nullable Box) is missing case null")
+      (rejects (text/format prefix "((P _ null) 1) ((P (non-null _) null) 2) (_ 0)))")
+        114 "unreachable match pattern"))))
+
+(test "text payload coverage distinguishes fields and compares decoded literals"
+  (let prefix "(enum E (P text/T text/T)) (fn f [(v E)] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((P \"x\" _) 1) ((P _ \"y\") 2)))")
+        49 "match on text/T is missing case _")
+      (rejects (text/format prefix "((P \"x\" _) 1) ((P \"\\u0078\" \"y\") 2) (_ 3)))")
+        72 "unreachable match pattern")
+      (rejects (text/format prefix "((P _ \"y\") 1) ((P \"x\" \"y\") :when false 2) (_ 3)))")
+        72 "unreachable match pattern")
+      (rejects (text/format prefix "((P _ (:or \"a\" \"b\" 1)) 1) (_ 3)))")
+        76 "literal pattern expects text/T, got i32/T"))))
+
+(test "integer products retain exact witnesses and normalize equivalent spellings"
+  (let prefix "(enum E (P i32/T i64/T)) (fn f [(v E)] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((P -2147483648 _) 0)))")
+        47 "match on i32/T is missing case -2147483647")
+      (rejects (text/format prefix "((P _ (i64/literal \"-9223372036854775808\")) 0)))")
+        47 "match on i64/T is missing case (i64/literal \"-9223372036854775807\")")
+      (rejects (text/format prefix "((P 1 _) 0) ((P 1e0 (i64/literal \"3\")) 2) (_ 3)))")
+        68 "unreachable match pattern")
+      (rejects (text/format prefix "((P _ (i64/literal \"-0\")) 0) ((P 0 (i64/literal \"+00\")) :when true 2) (_ 3)))")
+        85 "unreachable match pattern"))))
+
 (test "nested coverage distinguishes missing pairs from redundant pairs"
   (let prefix "(enum Bit (A) (B)) (enum P (Pair Bit Bit)) (fn f [(v P)] i32/T (match v "
     (and
@@ -654,7 +706,7 @@
     (rejects "(import std/option) (fn f [(v (option/T bool/T))] i32/T (match v ((Some true) 1) ((Some true) 2) (_ 3)))"
       83 "unreachable match pattern")
     (rejects "(import std/option) (fn f [(v (option/T i32/T))] i32/T (match v ((Some true) 1) (_ 2)))"
-      72 "unsupported match pattern")))
+      72 "literal pattern expects i32/T, got bool/T")))
 
 (test "vector loads require integer addresses and produce vectors"
   (and
@@ -755,8 +807,8 @@
 
 (test "boolean patterns constrain the scrutinee and all arm results"
   (and
-    (rejects "(match true (false 0) (1 1))" 24 "unsupported match pattern")
-    (rejects "(match true (0 1) (_ 0))" 14 "unsupported match pattern")
+    (rejects "(match true (false 0) (1 1))" 24 "literal pattern expects bool/T, got i32/T")
+    (rejects "(match true (0 1) (_ 0))" 14 "literal pattern expects bool/T, got i32/T")
     (rejects "(match true (false 1) (true false))" 29 "match arm 2 expects i32/T, got bool/T")))
 
 (test "integer coverage compares values across spellings and requires a fallback"

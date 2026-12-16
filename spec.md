@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+A mismatched [literal pattern](.claude/skills/dx/references/types.md#enums-and-matching) reports the expected field type and the type of the literal.
+The subject type distinguishes a nullable presence test from an enum constructor named `non-null`.
 An unguarded match on `true` and `false` lowers to a single conditional in either arm order.
 The checker still validates both arms before the command compiler removes unreachable code.
 A block that supplies fresh pairs to `[[a b] [c d]]` can pass all four fields directly to the binding.
@@ -2115,16 +2117,25 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with literal alternatives, nullable payloads and coverage across product fields.
-A bare integer in an `i64/T` payload currently yields “unsupported match pattern”.
-Report the expected and actual types for mismatched literals and distinguish malformed `non-null` patterns from enum constructors.
-Keep missing-case witnesses precise at signed integer boundaries.
+Resolve scalar import aliases consistently in patterns and defaults before continuing the SIMD audit.
+With `(import std/i64 :as w)`, `(w/literal "7")` works in expressions and globals but fails in literal patterns, range endpoints and parameter defaults.
+Use the declaring namespace for defaults and test a caller that binds the same alias differently.
+
+Continue with SIMD memory lane indices, literal vector bytes and indirect vector calls.
+The checker rejects invalid vector bytes but highlights the entire list.
+Carry the offending element through `reader/lanes` and `reader/try-wide` so vector constants and shuffle masks point to the bad lane.
+Keep a list-level diagnostic for a wrong lane count.
+Check table initializers against imported globals and forward function declarations.
+Compare Wasm32 memory page limits with the actual emitted memory type.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pattern tests](tests/standalone/pattern.test.dx) exercise nullable fields, guarded fallthrough, text alternatives and exact signed 64-bit comparisons.
+The [diagnostic tests](compiler/diagnostic.test.dx) verify literal types, redundant products and missing-case witnesses next to both signed minima.
 
 The [boolean match tests](tests/standalone/pattern.test.dx) check subject effects, guarded fallthrough and the selection of exactly one arm.
 The [command checks](tests/known-branch.mjs) compare both orders of a boolean match with the equivalent conditional at the byte level.

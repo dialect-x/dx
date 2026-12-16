@@ -325,6 +325,15 @@
     (test (new T form base (variant Op Narrow part)))]
     (variant _ Ok (if (reference/nullable type) (new T form type (variant Op Present test)) test))))
 
+; Check the literal against the current field after validating its spelling.
+(fn/private literal [(scope Scope) (type signature/Type) (form reader/Form) (actual text/T) (op Op)]
+  (result/T T signature/Error)
+  (match (signature/underlying type)
+    ({head (Builtin) name expected} :when (text/= expected actual)
+      (variant _ Ok (new T form type op)))
+    (_ (raise (error scope form
+      (text/format "literal pattern expects " (signature/render-type type) ", got " actual))))))
+
 (fn/private check [(scope Scope) (type signature/Type) (form reader/Form) (nested bool/T)]
   (result/T T signature/Error)
   (match (get form value)
@@ -347,7 +356,8 @@
       (match (signature/underlying type)
         ({head (Builtin) name (:or "Nullable" "funcref")} (variant _ Ok (new T form type (variant Op Null))))
         (_ (raise (error scope form "null pattern requires a nullable reference")))))
-    ((Group 40 (:array {value (Symbol "non-null")} child))
+    ; A constructor named non-null belongs to the enum regardless of its arity.
+    ((Group 40 (:array {value (Symbol "non-null")} child)) :when (! (variant/is-enum type))
       (match (signature/underlying type)
         ({head (Builtin) name "Nullable"} :when (reference/null-only type)
           (raise (error scope form "unreachable match pattern")))
@@ -358,18 +368,19 @@
         ({head (Builtin) name (:or "any/T" "eq/T" "non-null-funcref")} :when (match (get child value) ((Symbol _) true) (_ false))
           (check scope type child true))
         (_ (raise (error scope form "non-null pattern requires a nullable reference")))))
+    ((Group 40 (:array {value (Symbol "non-null")} :rest)) :when (! (variant/is-enum type))
+      (raise (error scope form "non-null expects one pattern")))
     ((Symbol name) :when nested
       (do (try/result (bind scope form name type))
         (variant _ Ok (new T form type (variant Op Bind)))))
-    ((Text s) :when (text/= (get (signature/underlying type) name) "text/T")
-      (variant _ Ok (new T form type (variant Op Text s))))
-    ((Number _ _) :when (text/= (get (signature/underlying type) name) "i32/T")
+    ((Text s) (literal scope type form "text/T" (variant _ Text s)))
+    ((Boolean b) (literal scope type form "bool/T" (variant _ Bool b)))
+    ((Number _ _)
       (let value (try/result (endpoint scope form false))
-        (variant _ Ok (new T form type (variant Op Interval value value false)))))
+        (literal scope type form "i32/T" (variant _ Interval value value false))))
     ((Group 40 (:array {value (Symbol "i64/literal")} :rest))
-      :when (text/= (get (signature/underlying type) name) "i64/T")
       (let value (try/result (endpoint scope form true))
-        (variant _ Ok (new T form type (variant Op Interval value value true)))))
+        (literal scope type form "i64/T" (variant _ Interval value value true))))
     ((Group 40 (:array {value (Keyword "range")} start end))
       :when (match (signature/underlying type) ({head (Builtin) name (:or "i32/T" "i64/T")} true) (_ false))
       (let/* [
@@ -378,8 +389,6 @@
         (high (try/result (endpoint scope end wide)))]
         (if (i64/> low high) (raise (error scope form "range lower bound exceeds upper bound"))
           (variant _ Ok (new T form type (variant Op Interval low high wide))))))
-    ((Boolean b) :when (text/= (get (signature/underlying type) name) "bool/T")
-      (variant _ Ok (new T form type (variant Op Bool b))))
     ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
       (let child (try/result (check scope type inner nested))
         (do (try/result (bind scope token name type))

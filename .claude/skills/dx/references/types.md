@@ -594,7 +594,9 @@ Use `(pattern :when condition body)` for boolean, i32 and i64 arms.
 A false guard continues to the next arm.
 A repeated literal remains reachable until an unguarded arm covers it.
 An integer match needs an unguarded wildcard unless its ranges cover the domain.
-Use `((i64/literal "9007199254740993") body)` for an exact i64 pattern, and an ordinary number for i32.
+Use `((i64/literal "9007199254740993") body)` for an exact i64 pattern and an ordinary number for i32.
+A bare `0` has type `i32/T` even in an `i64/T` field.
+Write `(i64/literal "0")` there, including inside `:or` alternatives.
 
 For a text subject use quoted literal arms and a final unguarded wildcard, as in `(match cmd ("run" :when ready 1) ("run" 2) (_ 0))`.
 Literals match equal UTF-16 contents across allocations.
@@ -978,6 +980,8 @@ Nested patterns retain ordered checks so a payload cast follows a successful tag
 ## Nullable values and reference patterns
 
 Use `(non-null pattern)` to match the contents of a typed nullable reference.
+Supply exactly one child pattern, using `_` if you only need the presence test.
+When the subject is an enum, `non-null` can instead name one of its constructors.
 dX checks for null before reading fields, testing a tag or accessing an element.
 The inner pattern follows the rules of the underlying type, including field visibility.
 
