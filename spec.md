@@ -4,6 +4,7 @@
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 [Mapped propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) combines the expected success type with the mapper’s input type.
+On a constructor’s type name, [`dx type`](.claude/skills/dx/references/commands.md) shows the instantiated type and `dx definition` follows the written name.
 Record and array initializers can [read immutable boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) when the compiler can trace them to a literal.
 Checks and builds validate explicit exports in each declaring namespace.
 Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language.md#functions-and-expressions).

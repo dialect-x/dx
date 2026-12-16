@@ -490,6 +490,24 @@
       (at code 4 29 "")
       (at code 4 31 "sample.dx:1:16"))))
 
+(test "constructor owners show the instantiated type while definitions follow the written alias"
+  (let/* [
+    (code (text/format
+      "(enum (Entry A) (Value A) (Missing))\n"
+      "(struct (Box T) [(value T)])\n"
+      "(type/alias (Wrapped A) (Entry A))\n"
+      "(fn a [] (Entry i32/T) (variant Entry Missing))\n"
+      "(fn b [] (Box bool/T) (new Box true))\n"
+      "(fn c [] (Entry i32/T) (variant (Wrapped _) Value 42))\n"
+      "(fn d [] (-> i32/T (Entry i32/T)) (variant/fn Entry Value))\n"
+      "(fn e [] (Entry i32/T) (variant (Entry i32/T) Value 42))"))
+    (sites (array/literal i32/T 133 176 220 228 288 335))
+    (entry "(Entry i32/T)")]
+    (and
+      (compare-positions code sites false (array/literal text/T entry "(Box bool/T)" entry "i32/T" entry entry))
+      (at code 6 34 "sample.dx:3:14")
+      (at code 4 33 "sample.dx:1:8"))))
+
 (test "constructor holes follow written alias order and nested record arguments"
   (let code (text/format
     "(enum (Pair A B) (Both A B))\n"

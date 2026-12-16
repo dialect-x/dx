@@ -3849,9 +3849,11 @@
     (do
       (if (symbol/wants-type (get scope index))
         (match (get head value)
-          ((Symbol "_") (signature/report (get scope context) head result))
-          ((Group 40 _) :when (> (array/length (get ctor variables)) 0)
-            (report-constructor-argument (get scope context) state (get ctor type)))
+          ((Symbol _) (signature/report (get scope context) head result))
+          ((Group 40 (:array name :rest))
+            (do (signature/report (get scope context) name result)
+              (if (> (array/length (get ctor variables)) 0)
+                (report-constructor-argument (get scope context) state (get ctor type)) ())))
           (_ ())) ())
       result)))
 

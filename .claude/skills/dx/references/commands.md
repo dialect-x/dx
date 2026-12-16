@@ -859,6 +859,10 @@ A label reports the stored field type.
 A constructor shorthand such as `:item` refers to the supplied local.
 For an optional field, the local can be `bool/T` while the field stores `(option/T bool/T)`.
 
+Use `dx type` on the type name in `new`, `variant` or `variant/fn` to see the constructed type with inferred arguments.
+For example, when `(variant o/T None)` supplies an optional integer, `o/T` reports `(o/T i32/T)` and `None` reports `(-> (o/T i32/T))`.
+Use `dx definition` on a written alias to follow its own declaration.
+
 Query an enum case at its declaration, in a `variant` or `variant/fn` expression, or inside a match pattern.
 The signature lists payload types in order followed by the enum result.
 A case with no payload has a zero-argument signature such as `(-> (o/T i32/T))`.

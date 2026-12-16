@@ -778,6 +778,8 @@ Each written hole has its own token even when an alias reorders or discards argu
 Use `inference/require-complete` when a diagnostic needs the first missing binder.
 Test an alias that keeps its first argument alongside one that keeps its second argument to distinguish identical `_` spellings.
 For constructor queries, follow `constructor-result` in `compiler/body.dx`.
+Check the owner name, case name and each hole separately.
+A definition can resolve through name lookup even when the cursor never received the instantiated type.
 Report local constructor holes again after repeated operands have unified their types.
 The binder can belong to the declaration, so report the type at the original argument token before expanding aliases.
 Check the whole owner and individual arguments separately with `type --select (atom _)` in a checker session.
