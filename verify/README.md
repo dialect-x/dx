@@ -127,6 +127,11 @@ The receiver must account for its declared row even when the supplied lambda ign
 When both calls can read, the report and diagnostic must choose the direct path in either order.
 Replacing the captured helper with an empty target must allow an executable forbidden read.
 
+Run `node verify/effect.mjs --model helperChoices --mutate` for 72 programs that choose between invoking a callback once or twice.
+Compare inline and locally bound choices under `if`, eager `select` and guarded `match`.
+Run both inputs for each program and distinguish reads in the condition or arm from reads made through the callback.
+Skipping callback invocation in the checker must admit a forbidden read at runtime.
+
 Run `node verify/effect.mjs --model localRows --mutate` for 96 programs with two helper arguments.
 Compare the inline form with a local binding, an alias and a chain that shadows the original name.
 Either receiver can supply a reading callback and the initializer can independently read once.

@@ -1875,12 +1875,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check a locally bound callback helper passed through an `if` to a parameter with a [polymorphic host row](#row-polymorphic-host-effects).
-Accept a choice of two helpers that invoke only their supplied callback when the receiver supplies a pure function.
-Reject a captured host call in either arm and keep effects from evaluating the condition.
-Retain conservative checking for a helper that also escapes.
+Check direct invocation of a local alias that chooses between callback helpers.
+When one helper is also passed to a checked receiver, accept a direct call with a pure callback and trace an imported callback to its actual host call.
+Keep unresolved diagnostics for unrelated escaping reads.
 
 ### Recent progress
+
+The self-hosted checker accepts local helper choices passed to parameters with [polymorphic host rows](#row-polymorphic-host-effects).
+The [helperChoices model](verify/README.md#host-access-through-callbacks) checks both inputs of 72 programs against actual host calls.
 
 The self-hosted compiler checks and emits [predicted indirect call targets](.claude/skills/dx/references/wasm-interop.md#predicted-call-targets).
 It assigns weights after reachability and import ordering, so metadata alone never keeps a function alive.
@@ -2887,6 +2889,8 @@ The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
 For a local lambda, inspect every read through aliases and nested closures before deferring the body.
 If every use is a direct call or checked argument, follow direct calls with their actual callbacks and use each receiver’s declared bound for checked arguments.
+For a checked argument, follow each possible helper through choices and immutable aliases.
+Check each helper against the parameter contract and count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
 Escaping uses retain the conservative walk.
 Effects of evaluating the initializer still count in the enclosing function.

@@ -918,7 +918,11 @@ Any host call that initializes the binding still counts even if the receiver ign
 In `mixed`, the checker follows the direct call to `repeat` with `read` bound to `f`.
 The call through `offline` still uses the declared row and needs no host imports.
 The order of the two calls does not matter.
-If the helper escapes through a choice or another unsupported use, the checker can still report an unresolved indirect call.
+
+You can choose a helper with `if`, `select` or `match` before passing it to a checked parameter.
+For example, `(offline (if flag repeat (lambda [(f (-> i32/T))] (f))))` checks both helpers against the same row.
+The caller still accounts for host calls in the condition, guards and expressions that prepare either helper.
+An unrelated escape can still produce an unresolved indirect call.
 
 List each callback the helper may invoke on its outer arrow.
 Count every input from zero, including scalars.

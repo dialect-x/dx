@@ -1689,6 +1689,37 @@ function* mixedRows() {
   }
 }
 
+// Choosing a helper evaluates its setup once and applies the receiver's row only to its body.
+function* helperChoices() {
+  for (const kind of ['if', 'select', 'match']) for (const bind of [false, true]) {
+    for (const setup of ['none', 'condition', 'arm']) for (const host of [true, false]) {
+      const test = setup === 'condition' ? '(do (read) flag)' : 'flag'
+      const once = '(lambda [(f (-> i32/T))] (f))'
+      const no = setup === 'arm' ? `(do (read) ${once})` : once
+      const choice = kind === 'if' ? `(if ${test} twice ${no})`
+        : kind === 'select' ? `(select twice ${no} ${test})` : `(match flag (_ :when ${test} twice) (_ ${no}))`
+      const body = bind ? `(let chosen ${choice} (use chosen))` : `(use ${choice})`
+      const path = setup !== 'none' ? ['root', 'read'] : host ? ['root', 'use', 'read'] : null
+      for (const allow of [false, true]) {
+        const bound = allow ? ' :effects [read]' : ' :effects []'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${host ? 'read' : 'local'}))
+(fn root [(flag bool/T)] i32/T${bound}
+  (let twice (lambda [(f (-> i32/T))] (+ (f) (f))) ${body}))`
+        const runs = [0, 1].map(input => {
+          const eager = setup === 'condition' || (setup === 'arm' && (!input || kind === 'select'))
+          const uses = input + 1
+          return {input, calls: Number(eager) + (host ? uses : 0), result: uses * (host ? 7 : 3)}
+        })
+        const expected = !!path && !allow
+        const unbounded = text.replace(bound, '')
+        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs}
+      }
+    }
+  }
+}
+
 // Compare extraction and aliasing against two independent inline applications.
 function* localRows() {
   for (const readAt of ['', 'first', 'second']) for (const uses of [1, 2]) {
@@ -2959,6 +2990,7 @@ const models = [
     '(add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
   [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
+  [helperChoices, 72, '(invoke search work choices (list/empty))', '()'],
   [localRows, 96, '(list/any items delayed-helper)',
     '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
@@ -3274,7 +3306,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

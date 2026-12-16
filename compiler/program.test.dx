@@ -3661,6 +3661,33 @@
         ((Err {message message}) (text/contains message "loop -> read -> env.read"))
         (_ false)))))
 
+(test "host effects check each chosen helper and charge its setup separately"
+  (let/* [
+    (dep "(fn local [] i32/T 3) (fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T :effects [] (k local))")
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "(let h (lambda [(f (-> i32/T))] (+ (f) (f))) BODY))"))
+    (accept (lambda [(body text/T)] (result/is-ok (check (text/replace code "BODY" body) dep))))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (check (text/replace code "BODY" body) dep)
+        ((Err {message message}) (and (text/contains message reason) (text/contains message "root -> read -> env.read")))
+        (_ false))))
+    (capture "callback argument 'k' exceeds its permitted effects")
+    (setup "cannot verify :effects []")]
+    (and
+      (accept "(dep/use (if flag h (lambda [(f (-> i32/T))] (f))))")
+      (accept "(let g (if flag (let alias h alias) h) (dep/use g))")
+      (accept "(dep/use (match flag (_ :when flag h) (_ (lambda [(f (-> i32/T))] (f)))))")
+      (reject "(dep/use (if flag (lambda [(f (-> i32/T))] (+ (read) (f))) h))" capture)
+      (reject "(let bad (lambda [(f (-> i32/T))] (read)) (dep/use (if flag h bad)))" capture)
+      (reject "(dep/use (if (do (read) flag) h h))" setup)
+      (reject "(dep/use (select h (do (read) h) flag))" setup)
+      (reject "(dep/use (match flag (_ :when (do (read) flag) h) (_ h)))" setup)
+      (reject "(let g (if flag h h) (+ (dep/use g) (g read)))" setup)
+      (match (check (text/replace code "BODY" "(do (dep/use (if flag h h)) h 0)") dep)
+        ((Err {message message}) (text/contains message "root -> indirect call"))
+        (_ false)))))
+
 (test "host effects retain an unresolved use when a local helper escapes through a choice"
   (let code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
     "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "

@@ -278,7 +278,9 @@
             (need operand (local-use uses mapper rest)))
           ((Call target args)
             (let stack (array/fold args rest (lambda [stack arg]
-              (if (and (get uses forwarders) (forward-argument target arg))
+              ; Every result path into a row parameter has its own contract proof.
+              ; Keep condition evaluation and other escaping reads in the ordinary walk.
+              (if (and (get uses forwarders) (or (row-argument arg) (forward-argument target arg)))
                 (forward-use uses (get arg value) stack capture)
                 (if (or (row-argument arg) (match (get (get arg value) op)
                   ((Local _) (apply delay target arg))
