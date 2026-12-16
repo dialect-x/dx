@@ -2,7 +2,7 @@ import './reference.mjs'
 import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkLiterals} from './literal.mjs'
-import {checkDiscard} from './discard.mjs'
+import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkCommandResults} from './command-result.mjs'
 import {checkAggregates} from './aggregate.mjs'
@@ -1148,6 +1148,8 @@ const checks = new Map([
   ['aggregates', () => residentBuilds(checkAggregates)],
   ['closures', () => residentBuilds(checkClosures)],
   ['literal', () => residentBuilds(checkLiterals)],
+  ['trait-reachability', () => residentBuilds(checkTraitReachability)],
+  ['discarded-calls', () => residentBuilds(checkDiscardedCalls)],
   ['discard', () => residentBuilds(checkDiscard)],
   ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
   ['order', () => {

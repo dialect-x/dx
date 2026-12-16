@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {checkBindingDepth} from './depth.mjs'
 import {checkLiterals} from './literal.mjs'
-import {checkDiscard} from './discard.mjs'
+import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkCommandResults} from './command-result.mjs'
 import {checkAggregates} from './aggregate.mjs'
@@ -283,165 +283,15 @@ async function checkOptimizations() {
   await checkKnownBranches(build)
   await checkCommandResults(build)
   await checkAliases(build)
-
   await checkClosures(build, {compareInlining: true})
-
   await checkAggregates(build, {compareInlining: true})
   await checkDiscard(build)
 
-  const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
   await checkLiterals(build)
-  {
-    const empty = build('(fn main [] unit/T ())')
-    // An unused packing specialization must not root its host callback.
-    assert.deepEqual(build(`(trait Source (type Item) (read [Self] Item))
-(trait/view IntSource :of (Source (Item i32/T)) :pack pack)
-(import/fn missing "absent" "read" [i32/T] i32/T)
-(fn read [(x i32/T)] i32/T (missing x))
-(impl Source i32/T (type Item i32/T) (read read))
-(fn unused [] IntSource (pack 42))
-(fn main [] unit/T ())`), empty)
-    // Keep the boolean view live and remove only the integer specialization.
-    const view = `(trait Source (type Item) (read [Self] Item))
-(trait/view (View E) :of (Source (Item E)) :pack pack)
-(fn flag [(x bool/T)] bool/T x)
-(impl Source bool/T (type Item bool/T) (read flag))
-(fn main [] unit/T (if (method Source read (pack true)) () (trap)))`
-    const bytes = build(view)
-    assert.deepEqual(build(view + `
-(import/fn missing "absent" "read" [i32/T] i32/T)
-(fn read [(x i32/T)] i32/T (missing x))
-(impl Source i32/T (type Item i32/T) (read read))
-(fn unused [] (View i32/T) (pack 42))`), bytes)
-    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports._start()
-    // Importing collection traits also loads their implementations and dependencies.
-    assert.deepEqual(build('(import std/default)\n(fn main [] unit/T ())'), empty)
-    assert.deepEqual(build('(import std/fold)\n(fn main [] unit/T ())'), empty)
-    assert.deepEqual(build('(import std/glob :as pattern)\n(fn main [] unit/T ())'), empty)
-    assert.deepEqual(build('(import std/semver :as version)\n(fn main [] unit/T ())'), empty)
-    assert.deepEqual(build('(import std/lookup)\n(fn main [] unit/T ())'), empty)
-    const direct = `(import std/lookup)
-(import std/option)
-(import std/pair)
-(fn main [] unit/T
-  (let entries (array/literal _ (pair/make 1 42))
-    (match (lookup/get entries 1) ((Some 42) ()) (_ (trap)))))`
-    const plain = build(direct)
-    assert.deepEqual(build(direct + `
-(fn unused [(entries (array/T (pair/T i32/T i32/T)))] (option/T i32/T)
-  (lookup/get (array/literal _ (lookup/of entries)) 1))`), plain)
-    new WebAssembly.Instance(new WebAssembly.Module(plain)).exports._start()
-    const inc = '(fn inc [(x i32/T)] i32/T (+ x 1))\n'
-    assert.deepEqual(build(inc + '(fn main [] unit/T (do (inc 41) ()))'), empty)
-    const helpers = inc + `(fn sum [(x i32/T) (y i32/T) (z i32/T)] i32/T
-  (+ (inc x) (+ y z)))
-`
-    const body = `(fn run [(n i32/T)] unit/T
-  (do (sum (inc (observe 1)) (i32/div (observe 2) n) (observe 3)) ()))
-(export "run" run)
-(fn main [] unit/T ())`
-    const actual = build(observe + helpers + body)
-    const expected = build(observe + body.replace('(sum (inc (observe 1))', '(do (observe 1)'))
-    assert.deepEqual(actual, expected)
-    const seen = []
-    const host = {observe: n => { seen.push(n); return n }}
-    const {instance} = await WebAssembly.instantiate(actual, {host})
-    instance.exports.run(1)
-    assert.deepEqual(seen.splice(0), [1, 2, 3])
-    assert.throws(() => instance.exports.run(0), WebAssembly.RuntimeError)
-    assert.deepEqual(seen.splice(0), [1, 2])
+  await checkTraitReachability(build)
+  await checkDiscardedCalls(build, {compareElision: true})
 
-    const live = build(observe + inc + `(global (mut count) i32/T 0)
-(fn tick [(x i32/T)] i32/T (do (global/set count (observe x)) x))
-(fn answer [] i32/T
-  (let n (inc 40)
-    (do (inc 0) (tick n) (inc (global/get count)))))
-(export "answer" answer)
-(export "increment" inc)
-(fn main [] unit/T ())`)
-    const api = (await WebAssembly.instantiate(live, {host})).instance.exports
-    assert.equal(api.answer(), 42)
-    assert.deepEqual(seen, [41])
-    assert.equal(api.increment(6), 7)
-  }
-  {
-    const empty = build('(fn main [] unit/T ())')
-    const twice = '(fn twice [(n i32/T)] i32/T (let t (+ n 1) (+ t t)))\n'
-    assert.deepEqual(build(twice + '(fn main [] unit/T (do (twice 20) ()))'), empty)
-    assert.deepEqual(build(twice + `(fn step [(n i32/T)] i32/T
-  (let/* [(x (twice n)) (y (+ x 1))]
-    (do (twice y) (if (< x 0) (return x) y))))
-(fn main [] unit/T (do (step 20) ()))`), empty)
-    const captured = `(fn main [] unit/T
-  (let offset 2
-    (let add (lambda [(x i32/T)] (+ x offset))
-      (do (add 40) (add 41) ()))))`
-    assert.deepEqual(build(captured), empty)
-    const withEffects = captured.replace('offset 2', 'offset (observe 2)')
-      .replace('(add 40)', '(add (observe 40))')
-    assert.deepEqual(build(observe + withEffects),
-      build(observe + '(fn main [] unit/T (do (observe 2) (observe 40) ()))'))
-
-    // The lambda's frame is private but its captured array is shared.
-    const effects = build(observe + twice + `(global (mut total) i32/T 0)
-(fn update [(n i32/T)] i32/T
-  (let/* [(unused (observe 1)) (q (i32/div 42 n))]
-    (do (global/set total q) (observe 2) (return 0))))
-(fn run [(n i32/T)] i32/T
-  (let/* [(cell (array/literal i32/T 0))
-      (write (lambda [(v i32/T)] (do (array/set cell 0 v) 0)))]
-    (do (update n) (write 1) (write (twice 20))
-      (+ (global/get total) (array/get cell 0)))))
-(export "run" run)
-(fn main [] unit/T ())`)
-    const seen = []
-    const {instance} = await WebAssembly.instantiate(effects, {
-      host: {observe: n => { seen.push(n); return n }}
-    })
-    assert.equal(instance.exports.run(2), 63)
-    assert.deepEqual(seen.splice(0), [1, 2])
-    assert.throws(() => instance.exports.run(0), WebAssembly.RuntimeError)
-    assert.deepEqual(seen, [1])
-  }
-  {
-    const empty = build('(fn main [] unit/T ())')
-    const point = '(struct Point [(x i32/T) (y i32/T)])\n'
-    const choice = '(enum Choice (One i32/T) (Other))\n'
-    assert.deepEqual(build(point + '(fn main [] unit/T (do (new Point 40 2) ()))'), empty)
-    assert.deepEqual(build(choice + '(fn main [] unit/T (do (variant Choice One 42) ()))'), empty)
-    assert.deepEqual(build(point + choice + `(fn box [(x i32/T)] Point (new Point {y 2 x x}))
-(fn main [] unit/T
-  (let unused (box 40)
-    (do (new Point {y 1 x 2}) (variant Choice Other) ())))`), empty)
-    const entry = `(export "run" run)
-(fn main [] unit/T ())`
-    const effects = build(observe + point + choice + `(fn run [(n i32/T)] i32/T
-  (do (new Point {y (observe 1) x (observe 2)})
-    (variant Choice One (i32/div (observe 3) n))
-    (new Point (observe 4) (return 42))
-    (observe 5)))
-` + entry)
-    const expected = build(observe + `(fn run [(n i32/T)] i32/T
-  (do (observe 1) (observe 2) (i32/div (observe 3) n)
-    (observe 4) (return 42)))
-` + entry)
-    assert.deepEqual(effects, expected)
-    const seen = []
-    const {instance} = await WebAssembly.instantiate(effects, {
-      host: {observe: n => { seen.push(n); return n }}
-    })
-    assert.equal(instance.exports.run(1), 42)
-    assert.deepEqual(seen.splice(0), [1, 2, 3, 4])
-    assert.throws(() => instance.exports.run(0), WebAssembly.RuntimeError)
-    assert.deepEqual(seen, [1, 2, 3])
-
-    const identity = build(point + choice + `(fn run [] bool/T
-  (let/* [(a (new Point 1 2)) (b (new Point 1 2))
-      (x (variant Choice Other)) (y (variant Choice Other))]
-    (and (ref/same a a) (! (ref/same a b)) (ref/same x x) (! (ref/same x y)))))
-` + entry)
-    assert.equal((await WebAssembly.instantiate(identity)).instance.exports.run(), 1)
-  }
+  const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
   {
     // Generated segments survive startup and a drop of a user-defined segment.
     const count = 10001

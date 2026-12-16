@@ -1896,8 +1896,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
-Check that unused trait view specializations drop their host imports while live implementations remain callable.
-Compare discarded pure calls with effectful arguments, including traps and writes to captured arrays.
+Exercise large byte literals across startup and explicit data drops.
+Verify fresh allocation, reference identity, evaluation order and early returns across the 10,000-element chunk boundary.
 Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1906,6 +1906,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Trait and discard checks](tests/discard.mjs) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.
+Both compilers check argument effects, traps, captured array writes and constructor identity.
+The standalone compiler still retains some discarded pure calls, captures and constructors.
+Keep the reference byte comparisons as optimization targets while testing observable behavior on both paths.
 
 [Aggregate checks](tests/aggregate.mjs) run on both compilers and cover nested destructuring, field evaluation order, reference identity and traps in discarded results.
 They also check early exits and tail calls through a sequence containing an indirect call.
