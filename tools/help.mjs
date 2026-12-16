@@ -1,0 +1,106 @@
+import {readFileSync, readdirSync} from 'node:fs'
+import {declarations, moduleHeader} from './documentation.mjs'
+
+const commands = {
+  run: 'Run a script, build target or Wasm command.',
+  build: 'Compile a command or library.',
+  check: 'Check types and diagnostics.',
+  eval: 'Evaluate expressions interactively or from the command line.',
+  test: 'Discover and run tests and documentation examples.',
+  deps: 'List dependencies.',
+  fetch: 'Fetch dependencies and check the lockfile.',
+  fmt: 'Format dX source.',
+  search: 'Find literal text in files.',
+  select: 'Query or edit source forms.',
+  fix: 'Preview or apply delimiter repairs.',
+  type: 'Inspect the type at a source location.',
+  definition: 'Locate a declaration.',
+  references: 'Find uses of a binding.',
+  rename: 'Rename a binding and its references.',
+  bindings: 'List bindings in a source file.',
+  calls: 'Inspect calls in a source file.',
+  effects: 'Explain host access for a function.',
+  inspect: 'Inspect a Wasm command and its requested permissions.',
+  locate: 'Map Wasm offsets to source positions.',
+  recover: 'Recover dX declarations from Wasm.',
+  upgrade: 'Update a managed installation to the latest release.',
+  help: 'Browse commands and standard library documentation.',
+}
+const root = new URL('../std/', import.meta.url)
+const usage = readFileSync(0, 'utf8').split('\n')[0].replace(/^Usage: dx /, '').split(' | dx ')
+const topics = process.argv.slice(2)
+const modules = readdirSync(root).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
+  .map(name => name.slice(0, -3)).sort()
+
+function fail(message) {
+  console.error(message)
+  process.exit(2)
+}
+
+function library(name) {
+  const source = readFileSync(new URL(name + '.dx', root), 'utf8')
+  const members = []
+  for (const {head, markdown, tail, fields} of declarations(source, true)) {
+    if (!head || head.split(/[&/]/).includes('private') || ['import', 'impl', 'export'].includes(head)) continue
+    const symbol = fields[1].match(/^[ (]*([^\s()]+)/)[1]
+    const limit = head === 'fn' ? 4 : head.endsWith('/opaque') ? 2 : fields.length
+    const signature = '(' + fields.slice(0, limit).join(' ') + ')'
+    members.push({symbol, signature, doc: markdown || tail})
+  }
+  return {header: moduleHeader(source)?.markdown, members}
+}
+
+function showLibrary(name, symbol) {
+  if (!modules.includes(name)) fail('Unknown module std/' + name + '. Try dx help std.')
+  const {header, members} = library(name)
+  if (symbol) {
+    const found = members.filter(item => item.symbol === symbol)
+    if (!found.length) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
+    for (const item of found) console.log(item.signature + '\n\n' + item.doc)
+    return
+  }
+  console.log('(import std/' + name + ')\n')
+  if (header) console.log(header + '\n')
+  for (const item of members) console.log(item.signature + '\n  ' + item.doc.split('\n')[0])
+}
+
+function help() {
+  const [topic, arg, member] = topics
+  if (!topics.length || (topics.length === 1 && ['-h', '--help'].includes(topic))) {
+    console.log('Usage: dx COMMAND [OPTIONS]\n')
+    for (const [name, summary] of Object.entries(commands)) console.log('  ' + name.padEnd(13) + summary)
+    console.log('\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --search TERM')
+    return
+  }
+  if (topic === '--search' && arg && topics.length === 2) {
+    const term = arg.toLowerCase()
+    let hits = 0
+    for (const name of modules) {
+      for (const {symbol, doc} of library(name).members) {
+        const path = 'std/' + name + '/' + symbol
+        if (!(path + ' ' + doc).toLowerCase().includes(term)) continue
+        console.log(path + '  ' + doc.split('\n')[0])
+        hits++
+      }
+    }
+    if (!hits) fail('No standard library documentation matches ' + arg + '.')
+    return
+  }
+  if (topic === 'std' && topics.length === 1) {
+    console.log('Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n')
+    for (const name of modules) console.log('std/' + name)
+    return
+  }
+  if (topic === 'std' && arg && topics.length <= 3) return showLibrary(arg, member)
+  const path = /^std\/([^/]+)(?:\/(.+))?$/.exec(topic)
+  if (path && topics.length <= (path[2] ? 1 : 2)) return showLibrary(path[1], path[2] ?? arg)
+  if (topics.length !== 1 || !Object.hasOwn(commands, topic)) fail('Unknown help topic. Try dx help.')
+  console.log(commands[topic] + '\n')
+  if (topic === 'upgrade') return console.log('dx upgrade  (quick installs only)')
+  if (topic === 'help') return console.log('dx help [COMMAND | std[/MODULE[/SYMBOL]] | --search TERM]')
+  for (const line of usage) {
+    const [modes] = line.split(' ')
+    if (modes.replace(/[{}]/g, '').split('|').includes(topic)) console.log('dx ' + topic + line.slice(modes.length))
+  }
+}
+help()

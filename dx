@@ -4,14 +4,6 @@ usage() {
   echo 'Usage: dx eval [--compiler FILE.wasm] [--timeout MS] [EXPR | --stdio] | dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--write] QUERY} FILE... | dx fmt [--check] FILE | dx calls [--compiler FILE.wasm [--workspace DIR]] [--bindings] FILE | dx bindings [--compiler FILE.wasm [--workspace DIR]] FILE | dx effects [--compiler FILE.wasm [--workspace DIR]] FILE NAME | dx type [--compiler FILE.wasm [--workspace DIR]] FILE {LINE COLUMN | --offset N | --offsets N ... | --select QUERY} | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE {LINE COLUMN | --offset N | --offsets N ... | --select QUERY} | dx references [--compiler FILE.wasm [--workspace DIR]] FILE {LINE COLUMN | --offset N | --select QUERY} | dx rename [--compiler FILE.wasm [--workspace DIR]] FILE {LINE COLUMN | --offset N | --select QUERY} NAME | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module [--stdio] FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
   echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
-if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
-if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
-  echo 'DX_CACHE_DIR must be an absolute path' >&2
-  exit 2
-fi
-mode=$1
-shift
 case ${BASH_SOURCE[0]} in
   */*) repo=${BASH_SOURCE[0]%/*} ;;
   *) repo=. ;;
@@ -21,6 +13,25 @@ case $repo in
   /*) ;;
   *) repo=$(cd -- "${repo:-/}" && pwd) ;;
 esac
+if [[ ${1-} == upgrade ]]; then
+  if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
+  else
+    echo 'dx upgrade requires a managed installation. Checkouts and unpacked archives are never overwritten.' >&2
+    exit 2
+  fi
+fi
+if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
+  shift
+  usage 2>&1 | node "$repo/tools/help.mjs" "$@"
+  exit $?
+fi
+[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
+if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
+  echo 'DX_CACHE_DIR must be an absolute path' >&2
+  exit 2
+fi
+mode=$1
+shift
 # Keep the build output on a separate pipe.
 # Search and the checker use stdin.
 session_build() {

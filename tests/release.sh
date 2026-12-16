@@ -17,6 +17,7 @@ mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
+node "$(dirname -- "$0")/help.mjs" "$bundle"
 [[ ! -e $bundle/_build && ! -e $bundle/moon.mod ]]
 # Exercise the installed bundle's own cache even when the caller redirects builds.
 unset DX_COMPILER DX_MOONBIT DX_CACHE_DIR

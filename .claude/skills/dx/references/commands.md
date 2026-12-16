@@ -1,5 +1,9 @@
 # Running and distributing scripts
 
+Use `./dx help` to browse commands and `./dx help run` for command syntax.
+List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
+Use `./dx help --search TERM` to search public names and documentation without building the compiler.
+
 To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.

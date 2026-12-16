@@ -14,7 +14,7 @@ export function moduleHeader(source) {
 
 // Keep Markdown intact and leave type information in the declaration.
 /** Collect leading documentation and same-line tail notes on top-level forms. */
-export function declarations(source) {
+export function declarations(source, signatures = false) {
   const forms = []
   let leading = []
   const counts = []
@@ -28,6 +28,14 @@ export function declarations(source) {
     // A quoted delimiter or a comment inside a body cannot end the declaration.
     for (const token of line.matchAll(/"(?:\\.|[^"\\])*"|;.*|[()[\]{}]|[^\s,;()[\]{}"]+/g)) {
       const value = token[0]
+      // Keep the outer fields separate so a signature never needs to parse the body.
+      if (current?.fields && !value.startsWith(';') && !(counts.length === 1 && value === ')')) {
+        if (counts.length === 1) current.fields.push('')
+        const index = current.fields.length - 1
+        const previous = current.fields[index]
+        const space = previous && !'([{'.includes(previous.at(-1)) && !')]}'.includes(value)
+        current.fields[index] += (space ? ' ' : '') + value
+      }
       if (value.startsWith(';')) break
       if (')]}'.includes(value)) {
         counts.pop()
@@ -42,6 +50,7 @@ export function declarations(source) {
       if ('([{'.includes(value)) {
         if (!depth) {
           current = {row, leading, markdown: leading.join('\n').trim(), tail: ''}
+          if (signatures) current.fields = []
           leading = []
         }
         counts.push(0)
