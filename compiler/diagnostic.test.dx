@@ -1971,3 +1971,43 @@
       54 "cannot infer type argument 'V' for 'id'")
     (rejects "(fn id [(x bool/T)] bool/T x) (fn f [] i32/T (+ 1 (ref/func id)))"
       51 "argument 2 of '+' expects i32/T, got (FnRef bool/T bool/T)")))
+
+(test "GC identity checks both operands and leaves unresolved types open"
+  (and
+    (rejects "(enum (R A B) (Ok A) (Err B)) (fn f [] bool/T (ref/same (variant R Ok 1) (variant R Ok 2)))"
+      66 "cannot infer type argument 'B' for 'R'")
+    (rejects "(fn f [] bool/T (ref/same (return true) 42))"
+      41 "expected a GC reference, got i32/T")
+    (rejects "(fn (f T) [(x T)] bool/T (ref/same x x))"
+      36 "expected a GC reference, got T")
+    (rejects "(fn f [] bool/T (ref/same (array/literal bool/T) (array/literal i32/T)))"
+      50 "second operand of 'ref/same' expects (array/T bool/T), got (array/T i32/T)")
+    (rejects "(fn f [(v eq/T)] bool/T (ref/same (ref/nullable v) v))"
+      52 "second operand of 'ref/same' expects (Nullable eq/T), got eq/T")))
+
+(test "equality widening preserves nullability and excludes native functions"
+  (and
+    (rejects "(fn f [(v (Nullable i31/T))] eq/T (eq/of-ref v))"
+      35 "function result expects eq/T, got (Nullable eq/T)")
+    (rejects "(fn f [(v (FnRef i32/T i32/T))] eq/T (eq/of-ref v))"
+      49 "expected a GC reference, got (FnRef i32/T i32/T)")
+    (rejects "(fn f [(a arrayref)] i32/T (array/get a 0))"
+      39 "expected an array, got arrayref")))
+
+(test "nullable coverage reports a pattern for the full subject"
+  (and
+    (rejects "(struct Row [(ok bool/T)]) (fn read [(x (Nullable Row))] i32/T (match x (null 0) ((non-null {ok true}) 1)))"
+      65 "match on (Nullable Row) is missing case (non-null {ok false})")
+    (rejects "(struct Row [(ok bool/T)]) (type/alias Maybe (Nullable Row)) (fn f [(x Maybe)] i32/T (match x (null 0) ((non-null {ok false}) 1)))"
+      87 "match on (Nullable Row) is missing case (non-null {ok true})")
+    (rejects "(fn f [(v (Nullable eq/T))] i32/T (match v ((array _) 1) ((struct _) 2) ((i31 _) 3)))"
+      36 "match on (Nullable eq/T) is missing case null")
+    (rejects "(fn f [(v eq/T)] i32/T (match v ((array _) 1) ((i31 _) 2)))"
+      25 "match on eq/T is missing case struct")))
+
+(test "i31 conversion distinguishes integer widths and nullable references"
+  (and
+    (rejects "(i31/from-i32 (i64/from-i32 1))" 15 "argument 1 of 'i31/from-i32' expects i32/T, got i64/T")
+    (rejects "(i32/from-i31 0)" 15 "argument 1 of 'i32/from-i31' expects i31/T, got i32/T")
+    (rejects "(i32/from-i31-unsigned (ref/null i31/T))"
+      24 "argument 1 of 'i32/from-i31-unsigned' expects i31/T, got (Nullable i31/T)")))

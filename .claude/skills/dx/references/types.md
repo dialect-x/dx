@@ -992,6 +992,9 @@ Supply exactly one child pattern, using `_` if you only need the presence test.
 When the subject is an enum, `non-null` can instead name one of its constructors.
 dX checks for null before reading fields, testing a tag or accessing an element.
 The inner pattern follows the rules of the underlying type, including field visibility.
+If a nullable record match misses a field combination, the diagnostic includes the enclosing `non-null` pattern.
+An unguarded pair of `null` and `(non-null name)` arms uses one Wasm null test in either order.
+The same applies when the binder is `_`.
 
 ```dx
 (struct Reading [(valid bool/T) (value i32/T)])
@@ -1343,6 +1346,9 @@ Read it with `i32/from-i31` (signed) or `i32/from-i31-unsigned`.
 Two i31 references compare equal with `ref/same` when their payload bits match.
 
 Use `(ref/same a b)` for object identity when both operands have the same GC-backed type.
+Either operand can supply missing type arguments for the other.
+For example, `(ref/same (variant result/T Ok 42) (variant result/T Err false))` infers `(result/T i32/T bool/T)` for both operands.
+Evaluation still proceeds from left to right.
 Compare text contents with `text/=` or `equal/text` from `std/equal`.
 dX closures are heap objects.
 Raw `funcref` values cannot be operands of Wasm `ref.eq`.

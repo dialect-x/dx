@@ -1,0 +1,112 @@
+(import std/option)
+(import std/result)
+
+(namespace model
+  (struct (Box A) [(item A)])
+
+  (fn (empty A) [] (Nullable (Box A))
+    (ref/null (Box A))))
+
+(fn/private (read A) [(box (Nullable (model/Box A)))] (option/T A)
+  (match box
+    ((non-null row) (variant option/T Some (get row item)))
+    (null (variant option/T None))))
+
+(fn/private missing [] (Nullable (model/Box i32/T))
+  (model/empty))
+
+(test "a nullable generic record keeps its identity and payload through widening"
+  (let/* [
+    (row (new model/Box 42))
+    (present (ref/nullable row))
+    (wide (eq/of-ref present))
+    (absent (eq/of-ref (missing)))]
+    (and
+      (= (option/value-or (read present) 0) 42)
+      (= (option/value-or (read (missing)) 0) 0)
+      (ref/same row (ref/cast (model/Box i32/T) wide))
+      (! (ref/test (model/Box bool/T) wide))
+      (ref/is-null (ref/cast (Nullable (model/Box i32/T)) absent))
+      (! (ref/test structref absent))
+      (ref/test (Nullable structref) absent))))
+
+(fn/private (none A) [] (option/T A)
+  (variant option/T None))
+
+(test "either reference operand can specialize a generic constructor or factory"
+  (let item (variant option/T Some 42)
+    (and
+      (! (ref/same (variant option/T None) item))
+      (! (ref/same item (variant option/T None)))
+      (! (ref/same (none) item))
+      (! (ref/same item (none)))
+      (! (ref/same (ref/nullable (none)) (ref/nullable item))))))
+
+(struct/private Log [(mut digits i32/T)])
+
+(fn/private record [(log Log) (digit i32/T)] i32/T
+  (do (set log digits (+ (* 10 (get log digits)) digit)) digit))
+
+(test "complementary reference payloads run once in source order"
+  (let log (new Log 0)
+    (and
+      (! (ref/same (variant result/T Ok (record log 1)) (variant result/T Err (record log 2))))
+      (! (ref/same (variant result/T Err (record log 3)) (variant result/T Ok (record log 4))))
+      (= (get log digits) 1234))))
+
+(fn/private interrupt [(log Log)] bool/T
+  (ref/same (return true) (new model/Box (record log 1))))
+
+(test "an exiting operand skips the remaining allocation"
+  (let log (new Log 0)
+    (and (interrupt log) (= (get log digits) 0))))
+
+(enum/private Sample (Pair (Nullable eq/T) eq/T))
+
+(fn/private classify [(sample Sample)] i32/T
+  (match sample
+    ((Pair null _) 0)
+    ((Pair (i31 n) _) :when (> (i32/from-i31 n) 0) (i32/from-i31 n))
+    ((Pair (non-null _) (array xs)) (array/length xs))
+    ((Pair (non-null _) (struct _)) -1)
+    ((Pair (non-null _) (i31 _)) -2)))
+
+(test "nested equality patterns distinguish absence, heap kinds and guarded integers"
+  (let/* [
+    (row (eq/of-ref (new model/Box true)))
+    (number (eq/of-ref (i31/from-i32 42)))
+    (items (eq/of-ref (array/literal i32/T 1 2 3)))]
+    (and
+      (= (classify (variant Sample Pair (ref/null eq/T) row)) 0)
+      (= (classify (variant Sample Pair (ref/nullable number) row)) 42)
+      (= (classify (variant Sample Pair (ref/nullable row) items)) 3)
+      (= (classify (variant Sample Pair (ref/nullable items) row)) -1)
+      (= (classify (variant Sample Pair (ref/nullable row) number)) -2))))
+
+(fn/private escape [(value (Nullable i31/T))] i32/T
+  (block :done
+    (+ 1 (match value
+      ((non-null n) (leave :done (i32/from-i31 n)))
+      (null 0)))))
+
+(test "a present binder can exit the surrounding block"
+  (and (= (escape (ref/null i31/T)) 1)
+    (= (escape (ref/nullable (i31/from-i32 42))) 42)))
+
+(fn/private guarded [(value (Nullable i31/T))] i32/T
+  (match value
+    ((non-null n) :when (< (i32/from-i31 n) 0) 0)
+    ((non-null n) (i32/from-i31 n))
+    (null -1)))
+
+(test "a failed guard can fall through to another present arm"
+  (and (= (guarded (ref/null i31/T)) -1)
+    (= (guarded (ref/nullable (i31/from-i32 -1))) 0)
+    (= (guarded (ref/nullable (i31/from-i32 42))) 42)))
+
+(test "i31 identity compares payload bits and both widening operations preserve their interpretation"
+  (let bits (i31/from-i32 -1)
+    (and (ref/same bits (i31/from-i32 2147483647))
+      (! (ref/same bits (i31/from-i32 0)))
+      (= (i32/from-i31 bits) -1)
+      (= (i32/from-i31-unsigned bits) 2147483647))))

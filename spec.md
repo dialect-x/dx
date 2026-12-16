@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+[Reference identity](.claude/skills/dx/references/types.md#nullable-values-and-reference-patterns) infers missing generic arguments from either operand of `ref/same` while preserving evaluation order.
+Simple unguarded matches on presence emit one Wasm null test.
+Nullable record coverage reports the full missing pattern, including `non-null`.
+
 [Native reference inference](.claude/skills/dx/references/types.md) uses later operands and constructor fields to specialize generic callbacks.
 Missing type arguments point to the referenced function name even when it appears inside `ref/func` or `ref/values`.
 
@@ -2142,15 +2146,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with GC reference widening, casts and identity.
-Check heap hierarchies and nullability across imported aliases, generic containers and patterns.
-Verify that exiting operands do not suppress checks on other operands.
+Continue with packed i64 loads and stores, then trait evidence for ordering and equality.
+Check each packed width and signed extension through the emitted module.
+Exercise missing bounds, conditional implementations, overlap and evidence for absent enum payloads.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [reference tests](tests/standalone/reference.test.dx) cover identity, nullable generic records, narrowing, equality patterns and signed and unsigned i31 reads.
+The [emission checks](tests/signatures.mjs) count null tests in both arm orders and check that a wildcard needs none.
 
 The [inference suite](tests/standalone/inference.test.dx) executes complementary enum payloads, guarded matches, phantom record arguments and generic callbacks specialized by other branches or fields.
 The [diagnostic suite](compiler/diagnostic.test.dx) checks callback ambiguity and invalid `select` operands after early returns.

@@ -2980,6 +2980,16 @@ function checkReferenceCasts() {
 }
 
 function checkNullableValues() {
+  for (const [arms, count] of [
+    ['(null 0) ((non-null _) 1)', 1],
+    ['((non-null _) 1) (null 0)', 1],
+    ['((non-null n) (i32/from-i31 n)) (null 0)', 1],
+    ['(_ 42)', 0],
+  ]) {
+    const input = query(`(fn f [(x (Nullable i31/T))] i32/T (match x ${arms}))`, 0, {kind: 'emit'})
+    const wat = execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+    assert.equal(wat.match(/\bref\.is_null\b/g)?.length ?? 0, count, wat)
+  }
   compareEmission(`
 (struct/private Row [(value i32/T)])
 (fn f [(flag bool/T)] i32/T

@@ -2586,20 +2586,15 @@
         (_ (raise (error scope arg (text/format "expected a nullable reference, got " (signature/render-type type)))))))))]
     (variant _ Ok (new Expr form result (variant Op Primitive name (array/literal Expr value))))))
 
-(fn/private reference-operand [(scope Scope) (form reader/Form) (hint (option/T signature/Type))
+(fn/private reference-operand [(scope Scope) (form reader/Form) (arg Expr)
   (allow-any bool/T :default false)]
   (result/T Expr signature/Error)
-  (let/* [
-    (arg (try/result (infer scope form hint)))
-    (type (get arg type))]
+  (let type (get arg type)
     (do
       (if (or (signature/exits type) (reference/equality type)) ()
         (if (text/= (reference/kind type) "any/T")
           (if allow-any () (raise (error scope form "narrow any/T to eq/T before comparing references")))
           (raise (error scope form (text/format "expected a GC reference, got " (signature/render-type type))))))
-      (match hint
-        ((Some expected) (try/result (require-type scope expected arg "second operand of 'ref/same'")))
-        (_ ()))
       (variant _ Ok arg))))
 
 (fn/private external-operand [(scope Scope) (site reader/Form)] (result/T Expr signature/Error)
@@ -2615,7 +2610,7 @@
     (site (array/get items 1))
     (arg (if (text/= name "any/of-extern")
       (try/result (external-operand scope site))
-      (try/result (reference-operand scope site (variant _ None) :allow-any (! (text/= name "eq/of-ref"))))))
+      (try/result (reference-operand scope site (try/result (infer scope site)) :allow-any (! (text/= name "eq/of-ref"))))))
     (target (builtin scope form (match name
       ("extern/of-any" "extern/T")
       ("eq/of-ref" "eq/T")
@@ -2644,7 +2639,7 @@
           value (raise (error scope site (if (text/= kind "exception")
             "expected an exception reference" "expected a function reference")))))
       (if (reference/external heap) (try/result (external-operand scope site))
-        (try/result (reference-operand scope site (variant _ None) :allow-any true)))))
+        (try/result (reference-operand scope site (try/result (infer scope site)) :allow-any true)))))
     (test-only (text/= name "ref/test"))
     (result (if test-only (builtin scope form "bool/T") target))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
@@ -2654,13 +2649,31 @@
   (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 "ref/same" 2)))
-    (left (try/result (reference-operand scope (array/get items 1) (variant _ None))))
-    (hint (if (signature/exits (get left type)) (variant (option/T signature/Type) None)
-      (variant _ Some (get left type))))
-    (right (try/result (reference-operand scope (array/get items 2) hint)))
-    (result (if (or (signature/exits (get left type)) (signature/exits (get right type)))
-      (exit-type scope form) (builtin scope form "bool/T")))]
-    (variant _ Ok (new Expr form result (variant Op Primitive "ref/same" (array/literal Expr left right))))))
+    (a (array/get items 1))
+    (b (array/get items 2))
+    (first (try/result (branch scope a (variant _ None) (variant _ None))))]
+    (match first
+      ((Ready value)
+        (let/* [
+          (left (try/result (reference-operand scope a value)))
+          (other (try/result (infer scope b (evidence first))))
+          (right (try/result (reference-operand scope b other)))]
+          (same-values scope form left right)))
+      ((Pending _ _ _)
+        ; The operands share a type but their partial result cannot describe the boolean result.
+        (let/* [
+          (second (try/result (branch scope b (variant _ None) (variant _ None))))
+          (hint (try/result (sibling-hint (array/literal Branch first second))))
+          (left (try/result (reference-operand scope a (try/result (resolve-branch first hint)))))
+          (right (try/result (reference-operand scope b (try/result (resolve-branch second hint)))))]
+          (same-values scope form left right))))))
+
+(fn/private same-values [(scope Scope) (form reader/Form) (left Expr) (right Expr)]
+  (result/T Expr signature/Error)
+  (do
+    (if (signature/exits (get left type)) ()
+      (try/result (require-type scope (get left type) right "second operand of 'ref/same'")))
+    (variant _ Ok (strict form (builtin scope form "bool/T") "ref/same" (array/literal Expr left right)))))
 
 (fn/private wide-arithmetic [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (code i32/T) (count i32/T)] (result/T Expr signature/Error)

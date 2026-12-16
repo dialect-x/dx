@@ -1220,6 +1220,25 @@
                 (vector/push out 12)
                 (variant _ Ok (binary/unsigned out depth)))))))))))
 
+(struct/private Presence [(absent body/Expr) (present body/Expr) (child pattern/T)])
+
+; A single null test decides both arms only when the present payload cannot fail.
+(fn/private presence [(arms (array/T body/Arm))] (option/T Presence)
+  (match arms
+    ((:array (:as {guard (None)} a) (:as {guard (None)} b))
+      (let/* [
+        (reverse (match (get (get b pattern) op) ((Null) true) (_ false)))
+        (absent (if reverse b a))
+        (present (if reverse a b))]
+        (match (get (get absent pattern) op)
+          ((Null)
+            (match (get (get present pattern) op)
+              ((Present (:as {op (:or (Wildcard) (Bind))} child))
+                (variant _ Some (new Presence (get absent body) (get present body) child)))
+              (_ (variant _ None))))
+          (_ (variant _ None)))))
+    (_ (variant _ None))))
+
 (fn/private branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
   (results Results)]
   (result/T unit/T signature/Error)
@@ -1228,11 +1247,25 @@
     (arms (if (get (get state plan) command) (fold/candidates subject cases) cases))
     (_ (if (try/result (direct-results state subject arms tail results)) (return (variant _ Ok ())) ()))
     (_ (try/result (expression state subject false)))
-    (index (try/result (store state (get subject type))))]
-    (do (vector/push out 2)
+    (index (try/result (store state (get subject type))))
+    (choice (presence arms))]
+    (do (match choice
+      ((Some _) (do (load out index) (vector/push out 209) (vector/push out 4)))
+      ((None) (vector/push out 2)))
       (if (> (array/length (get results slots)) 1)
         (binary/block-results (get (get state plan) heap) out (get results slots))
         (binary/value out (try/result (layout state type))))
+      (match choice
+        ((Some {absent absent present present child child})
+          (let inner (nested state)
+            (do (try/result (emit-results inner absent results :tail tail))
+              (vector/push out 5)
+              (match (get child op)
+                ((Bind) (vector/push (get state slots) (new Binding (get child form) index)))
+                (_ ()))
+              (try/result (emit-results inner present results :tail tail))
+              (return (variant _ Ok (vector/push out 11))))))
+        ((None) ()))
       (try/result (match (jump-table arms)
         ((Some table) (dispatch (nested state) index arms tail results table))
         ((None) (array/try-for-each arms (lambda [item] (arm (nested state) index item tail results))))))
