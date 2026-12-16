@@ -17,6 +17,10 @@ When siblings supply incompatible partial results, the checker revisits the conf
 For example, callbacks returning `Ok 1` and `Ok false` in the same array point to `false` even if neither callback specifies the error type.
 The [checker tests](compiler/program.test.dx) also cover reordered fields, discarded arguments and the locations of lambda annotations.
 
+Case suggestions for `variant/fn` show the specialized enum when the callback result fixes its arguments.
+For example, a callback returning `(option/T i32/T)` reports that full type while a standalone constructor with unresolved arguments reports `option/T`.
+Opaque types keep their cases and fields hidden.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2010,9 +2014,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Finish the [diagnostic audit](src/diagnostics_test.mbt) with spelling suggestions.
-Check Unicode edits, shadowed call targets and ties between equally close names.
-Verify that suggestions respect field mutability, labels already used and opaque declarations.
+Compare [local lambda inference](src/lambda-inputs_test.mbt) with the standalone checker and [executable examples](tests/lambda-inputs.test.dx).
+Start with partially annotated inputs, phantom alias parameters and calls across intervening bindings.
+Check that querying a partially inferred signature preserves emitted code and that conflicts point to the supplied argument.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

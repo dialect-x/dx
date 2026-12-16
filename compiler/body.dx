@@ -3541,6 +3541,11 @@
         (provided scope state label (array/get (get plan supplied) i) (array/get values i) copy guide)
         (variant _ Ok (omitted state (array/get (get plan omitted) (- i count)))))))))
 
+(fn/private constructor-label [(state inference/T) (pattern signature/Type)] text/T
+  (match (inference/hint state pattern)
+    ((Some known) (signature/render-type known))
+    ((None) (get pattern name))))
+
 (fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
   (items (array/T reader/Form))] (result/T record/Plan signature/Error)
   (let/* [
@@ -3569,9 +3574,7 @@
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (inference/collect-result state pattern expected guide))
-    (label (match (inference/hint state pattern)
-      ((Some known) (signature/render-type known))
-      ((None) (get pattern name))))
+    (label (constructor-label state pattern))
     (plan (try/result (construction-plan scope pattern head label items)))
     (kind (variant Construction Record plan label guide))]
     (variant _ Ok (new ConstructorFrame form head ctor state kind
@@ -3693,9 +3696,7 @@
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (inference/collect-result state pattern expected guide))
-    (label (match (inference/hint state pattern)
-      ((Some known) (signature/render-type known))
-      ((None) (get pattern name))))
+    (label (constructor-label state pattern))
     (item (try/result (case-at scope head token name pattern label)))
     (types (get item payload))
     (count (array/length types))
@@ -3883,7 +3884,7 @@
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (match output ((Some type) (inference/collect state pattern type)) (_ ())))
-    (item (try/result (case-at scope head token name pattern (get pattern name))))
+    (item (try/result (case-at scope head token name pattern (constructor-label state pattern))))
     (types (get item payload))
     (count (array/length types))
     (_ (if (= count last)

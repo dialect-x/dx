@@ -1274,10 +1274,55 @@
     "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
     (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
 
-(fn/private program-error [(code text/T) (message text/T)] bool/T
-  (match (check code "")
+(fn/private program-error [(code text/T) (message text/T) (dependency text/T :default "")] bool/T
+  (match (check code dependency)
     ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
     (_ false)))
+
+(test "suggestions count Unicode edits and suppress ties"
+  (and
+    (program-error "(fn f [(a𐐀b i32/T)] i32/T\n  a🙂b)"
+      "2:3: unbound name 'a🙂b'. Did you mean 'a𐐀b'?")
+    (program-error "(fn f [(ab🙂c i32/T)] i32/T\n  abc)"
+      "2:3: unbound name 'abc'. Did you mean 'ab🙂c'?")
+    (program-error "(fn f [(count i32/T) (court i32/T)] i32/T\n  coust)"
+      "2:3: unbound name 'coust'")))
+
+(test "a shadowed function and an unfinished binding are unavailable as suggestions"
+  (and
+    (program-error "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (\n  cont)))"
+      "2:3: unbound name 'cont'")
+    (program-error "(fn f [] i32/T (let/* [\n  (total 1)\n  (count cont)]\n  count))"
+      "3:10: unbound name 'cont'")
+    (program-error "(fn f [] i32/T (let/* [\n  (total 1)\n  (count ttoal)]\n  count))"
+      "3:10: unbound name 'ttoal'. Did you mean 'total'?")))
+
+(test "field suggestions exclude immutable writes and labels already supplied"
+  (let/* [
+    (row "(struct (Box A) [(mut count A) (court A)])")
+    (prefix "(import dep :as d)\n(fn f [(box (d/Box i32/T))] unit/T (do ")
+    (missing "3:3: record '(d/Box i32/T)' has no field 'coust'")]
+    (and
+      (program-error (text/format prefix "(get box\n  coust) ()))") missing row)
+      (program-error (text/format prefix "(set box\n  coust 1) ()))")
+        (text/format missing ". Did you mean 'count'?") row)
+      (program-error (text/format prefix "(with box {\n  coust 1 count 2}) ()))")
+        (text/format missing ". Did you mean 'court'?") row)
+      (program-error "(import dep :as d)\n(fn f [(box (d/Box i32/T))] i32/T (get box coust))"
+        "2:44: opaque record '(d/Box i32/T)'" "(struct/opaque (Box A) [(mut count A) (court A)])"))))
+
+(test "constructor references keep known type arguments without exposing opaque cases"
+  (let/* [
+    (type "(enum (T A) (Item A) (Count) (Court) (Ready))")
+    (prefix "(import dep :as d)\n")
+    (make (text/format prefix "(fn make [] (-> i32/T (d/T i32/T)) (variant/fn _ Itme))"))]
+    (and
+      (program-error make "2:50: unknown case 'Itme' for (d/T i32/T). Did you mean 'Item'?" type)
+      (program-error (text/format prefix "(fn make [] unit/T (let x (variant/fn d/T\n  Itme) ()))")
+        "3:3: unknown case 'Itme' for d/T. Did you mean 'Item'?" type)
+      (program-error (text/format prefix "(fn read [(v (d/T i32/T))] i32/T (match v ((:or (Count) (\n  Raedy)) 1) (_ 0)))")
+        "3:3: unknown case 'Raedy' for (d/T i32/T). Did you mean 'Ready'?" type)
+      (program-error make "2:48: opaque enum '(d/T i32/T)'" "(enum/opaque (T A) (Item A))"))))
 
 (fn/private lambda-error [(expression text/T) (message text/T)] bool/T
   (program-error (text/format
