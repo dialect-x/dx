@@ -12,6 +12,11 @@ When a constructor input cannot match the expected outer type, the diagnostic id
 For an inferred result, the first known error type from `raise` or `try/result` guides later exits.
 A mapper contributes its output type and a complete return type takes precedence over inferred error types.
 The [propagation tests](tests/propagation.mjs) check the diagnostic location through both compiler entry points.
+
+When siblings supply incompatible partial results, the checker revisits the conflicting expression with the earlier type information.
+For example, callbacks returning `Ok 1` and `Ok false` in the same array point to `false` even if neither callback specifies the error type.
+The [checker tests](compiler/program.test.dx) also cover reordered fields, discarded arguments and the locations of lambda annotations.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2005,10 +2010,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [diagnostic audit](src/diagnostics_test.mbt) with callback arguments.
-In an array of callbacks returning partially known results, report a conflicting success payload before asking for the unrelated error type.
-Preserve useful parameter locations and valid inference from surrounding expressions.
-Then check discarded parameters and spelling suggestions in their original scopes.
+Finish the [diagnostic audit](src/diagnostics_test.mbt) with spelling suggestions.
+Check Unicode edits, shadowed call targets and ties between equally close names.
+Verify that suggestions respect field mutability, labels already used and opaque declarations.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

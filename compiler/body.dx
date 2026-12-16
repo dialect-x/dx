@@ -6,6 +6,7 @@
 (import coverage)
 (import inference)
 (import derive-form)
+(import overlap)
 (import pattern)
 (import propagation)
 (import std/reader)
@@ -227,9 +228,10 @@
     ((Pending _ form {demand (Partial site ctor)}) :when (ref/same form site) (variant _ Some ctor))
     (_ (variant _ None))))
 
-; Retry a partially known result only when a sibling fills a missing slot.
+; Retry when a sibling fills a missing slot or contradicts a known part of the result.
+; Rechecking a conflict locates the bad payload even if another slot stays open.
 ; Contextual forms can also need a guide before their result has a shape.
-(fn/private gains-evidence [(part Branch) (guide signature/Constructor)] bool/T
+(fn/private needs-retry [(part Branch) (guide signature/Constructor)] bool/T
   (match (partial-result part)
     ((None)
       (match part
@@ -241,14 +243,15 @@
     ((Some previous)
       (let state (inference/of-binders (get previous variables))
         (do (inference/collect-result state (get previous type) (variant _ None) (variant _ Some guide))
-          (> (inference/progress state) 0))))))
+          (or (> (inference/progress state) 0)
+            (! (overlap/matches (get previous type) (get guide type)))))))))
 
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
   (result/T Branch signature/Error)
   (match part
     ((Pending scope form _)
       (match (inference/partial state pattern)
-        ((Some guide) :when (gains-evidence part guide)
+        ((Some guide) :when (needs-retry part guide)
           (let retry (try/result (branch scope form (variant _ None) (variant _ Some guide)))
             (do (inference/collect-result state pattern (evidence retry) (partial-result retry))
               (variant _ Ok retry))))

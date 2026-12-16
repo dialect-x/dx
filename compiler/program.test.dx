@@ -1336,6 +1336,74 @@
     "  (let n (try/option v) n)) ()))")
     "3:11: 'try/option' requires a function or lambda returning o/T, got i32/T"))
 
+(fn/private callback-array-error [(body text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(import std/result :as r)\n(fn run [] unit/T\n"
+    "  (let actions (array/literal (-> i32/T (r/T _ _))\n"
+    "    (lambda [n] (variant r/T Ok n))\n"
+    "    (lambda " body ")) ()))") message))
+
+(test "callback arrays distinguish a conflicting payload from a missing error type"
+  (and
+    (callback-array-error "[n] (variant r/T Ok false)"
+      "5:33: argument 1 of 'Ok' expects i32/T, got bool/T")
+    (callback-array-error "[n] (variant r/T Ok 42)"
+      "4:26: cannot infer type argument 'B' for 'r/T'")
+    (callback-array-error "[(n bool/T)] (variant r/T Err \"bad\")"
+      "5:17: expected i32/T for lambda parameter 1, got bool/T")))
+
+(test "immutable array elements locate conflicting values before unrelated holes"
+  (program-error (text/format
+    "(import std/result :as r)\n(fn run [] unit/T\n"
+    "  (let xs (immutable-array/literal (r/T _ _)\n"
+    "    (variant r/T Ok 1)\n    (variant r/T Ok false)) ()))")
+    "5:21: argument 1 of 'Ok' expects i32/T, got bool/T"))
+
+(test "reordered callback fields retain the first error type in source order"
+  (let prefix (text/format
+    "(import std/result :as r)\n"
+    "(struct (Cases A E) [(ok (-> i32/T (r/T A E))) (bad (-> text/T (r/T A E)))])\n"
+    "(fn run [] unit/T\n  (let cases (new Cases {\n"
+    "    bad (lambda [s] (variant r/T Err s))\n")
+    (and
+      (program-error (text/format prefix "    ok (lambda [n] (variant r/T Err n))}) ()))")
+        "6:37: argument 1 of 'Err' expects text/T, got i32/T")
+      (program-error (text/format prefix "    ok (lambda [n] (variant r/T Err \"also\"))}) ()))")
+        "5:30: cannot infer type argument 'A' for 'r/T'"))))
+
+(test "discarded positions have no local name or argument label"
+  (let prefix "(fn keep [(_ i32/T) (x i32/T)] i32/T x)\n"
+    (and
+      (program-error (text/format prefix "(fn run [(_ i32/T)] (-> i32/T) (lambda [] _))")
+        "2:43: unbound name '_'")
+      (program-error (text/format prefix "(fn run [] i32/T (let _ 42 _))")
+        "2:28: unbound name '_'")
+      (program-error (text/format prefix "(fn run [] i32/T (keep :_ 1 :x 2))")
+        "2:24: 'keep': unknown argument label :_")
+      (program-error (text/format prefix "(fn run [] i32/T (keep :x 2))")
+        "2:24: 'keep': missing required argument 1")
+      (program-error (text/format prefix "(fn run [] i32/T (keep false :x 2))")
+        "2:24: argument 1 of 'keep' expects i32/T, got bool/T"))))
+
+(test "lambda diagnostics count Unicode columns and locate the innermost missing result"
+  (and
+    (program-error "(fn run [] unit/T\n  (do \"🌱\" (lambda [(_ i32/T) x] x) ()))"
+      "2:30: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'")
+    (program-error "(fn run [] unit/T\n  (let f (lambda [(x i32/T)]\n    (lambda []\n      (trap))) ()))"
+      "4:7: cannot infer the lambda result type. Write the result type between the parameter list and the body")))
+
+(test "lambda signature errors locate the list or annotation before checking the body"
+  (and
+    (program-error "(fn make [] (-> i32/T i32/T)\n  (lambda\n    [(x i32/T) (_ bool/T)] i32/T 42))"
+      "3:5: expected 1 lambda parameter, got 2")
+    (program-error "(fn make [] (-> i32/T i32/T)\n  (lambda [n]\n    bool/T true))"
+      "3:5: lambda result expects i32/T, got bool/T")
+    (program-error (text/format
+      "(import std/pair :as p)\n"
+      "(fn run [(f (-> bool/T (p/T i32/T i32/T) i32/T))] i32/T 42)\n"
+      "(fn demo [] i32/T\n  (run (lambda [_ ([x y] ; skip\n    (p/T bool/T i32/T))] y)))")
+      "5:5: expected (p/T i32/T i32/T) for lambda parameter 2, got (p/T bool/T i32/T)")))
+
 (test "an alias target names the cycle and locates the closing reference"
   (program-error (text/format
     "(type/alias/private (Start X) (A X))\n"

@@ -3,14 +3,21 @@ import {join} from 'node:path'
 import {root, file, run, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
-// Earlier occurrences include a valid local and a string.
-// The final symbol is unbound.
 const visitor = '(import std/iter)\n(fn visit [] unit/T (iter/for-each (iter/range 0 1) (lambda [n]\n  n)))'
 const visitorDiagnostic = ':3:3: lambda result expects unit/T, got i32/T'
 const visitorPath = file('visitor.dx', visitor)
 rejected(['--file', visitorPath], visitorPath + visitorDiagnostic)
 rejected(['--check-file', file('use-visitor.dx', '(import visitor) (fn run [] unit/T (visitor/visit))')],
   visitorPath + visitorDiagnostic)
+const callbacks = file('callback.dx', `(import std/result :as r)
+(fn run [] unit/T
+  (let actions (array/literal (-> i32/T (r/T _ _))
+    (lambda [n] (variant r/T Ok n))
+    (lambda [n] (variant r/T Ok false))) ()))`)
+rejected(['--check-file', callbacks], callbacks + ":5:33: argument 1 of 'Ok' expects i32/T, got bool/T")
+
+// Earlier occurrences include a valid local and a string.
+// The final symbol is unbound.
 const typo = file('one/math.dx', '(fn n [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))')
 rejected(['--file', entry, '--root', root], typo + ":2:32: unbound name 'amout'. Did you mean 'amount'?")
 file('shape.dx', '(struct (Box A) [(mut count A) (court A)])')
