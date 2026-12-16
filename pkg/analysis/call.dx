@@ -247,7 +247,8 @@
 (fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
     (match (get value value)
-      ((:or (Group 40 (:array {value (Symbol "if")} _ yes no))
+      ((:or (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} _ yes no))
+        (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} _ _ yes no))
         (Group 40 (:array {value (Symbol "if/let")} _ _ yes no))
         (Group 40 (:array {value (Symbol "if/let")} _ _ {value (Keyword "when")} _ yes no)))
         (do

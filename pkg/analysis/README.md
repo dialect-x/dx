@@ -88,9 +88,10 @@ For a direct nested call the list is empty.
 A captured alias keeps the original binding ID even if a later declaration shadows its name.
 Projections, mutable field reads and arithmetic stop the trace.
 
-The search follows both branches of `if` and `if/let`, every `match` arm body, the final expression of `do` and the result body of `let` or `let/*`.
+The search follows both branches of `if`, `if/likely`, `if/unlikely` and `if/let`, every `match` arm body, the final expression of `do` and the result body of `let` or `let/*`.
 An `Arm` step spans the entire written arm so diagnostics can identify the pattern and optional guard.
 Only the body forwards a result.
+Direction and frequency annotations never exclude a possible result or influence the order of the search.
 A read of a pattern variable stays unknown even when it shadows a local with a known initializer.
 Breadth-first traversal visits each distinct form once per argument and retains one shortest path per producer.
 On equal-length paths the first arm wins.

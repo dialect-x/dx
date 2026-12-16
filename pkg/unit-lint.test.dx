@@ -149,6 +149,35 @@
       (map/put sources path code)
       (unit-lint/try-check (try/result (call/try-parse sources report)) (call/default-budget)))))
 
+(test "conditional hints preserve each possible unit source"
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "(fn now [] i32/T 1000)\n"
+      "; @param-unit delay s\n"
+      "(fn wait [(delay i32/T)] i32/T delay)\n"
+      "(fn demo [(p bool/T)] i32/T\n"
+      "  (wait (if/likely :frequency 32 p (now) (if/unlikely p (now) (if :frequency 0 p (now) (now))))))\n"))
+    (report (text/format
+      "(calls 1"
+      " (file 0 \"flow.dx\" \"sha256:dfd2d661ba9b87c0c54d0e09de16c96366f074fee7e0bca9e475450f88aad746\")"
+      " (decl 0 0 64 101 68 72)"
+      " (decl 1 0 19 41 23 26)"
+      " (call 0 132 226"
+      " (direct 0)"
+      " (arg 0 138 225))"
+      " (call 1 165 170"
+      " (direct 1))"
+      " (call 2 186 191"
+      " (direct 1))"
+      " (call 3 211 216"
+      " (direct 1))"
+      " (call 4 217 222"
+      " (direct 1)))"))]
+    (match (analyze "flow.dx" source report)
+      ((Ok {checked 4 unknown 0 exhausted 0 warnings (:array _ _ _ _)}) true)
+      (_ false))))
+
 (test "a captured alias and a shadowed local keep independent call results and ordered read paths"
   (match (analyze "alias.dx" (alias-source) (alias-report))
     ((Ok {checked 2 unknown 0 indirect 1 warnings (:array

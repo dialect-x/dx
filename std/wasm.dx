@@ -2491,7 +2491,8 @@
 (struct/private ControlJoin [(parent Reconstructor) (loop-target bool/T) (results ResultLayout) (position i32/T)
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
-(struct/private BodyInfo [(hints (map/T i32/T i32/T)) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))])
+(struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
+(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
 
@@ -2813,9 +2814,7 @@
       (open-binding ctx position))))
 
 (fn/private instruction-frequency [(ctx Reconstructor) (offset i32/T)] (option/T i32/T)
-  (match (get ctx bindings)
-    ((Some bindings) (map/get (get bindings frequencies) offset))
-    ((None) (variant _ None))))
+  (map/get (get (get (get ctx branches) hints) frequencies) offset))
 
 (fn/private open-scope [(join ControlJoin) (op Instruction)] unit/T
   (let/* [
@@ -5497,10 +5496,13 @@
           (variant result/T Err (variant ExpressionError BranchTypeMismatch depth)))))))
 
 (fn/private conditional-opening [(ctx Reconstructor) (offset i32/T)] text/T
-  (match (map/get (get (get ctx branches) hints) offset)
+  (let opening (match (map/get (get (get (get ctx branches) hints) directions) offset)
     ((Some 0) "(if/unlikely ")
-    ((Some _) "(if/likely ")
-    ((None) "(if ")))
+    ((Some 1) "(if/likely ")
+    (_ "(if "))
+    (match (instruction-frequency ctx offset)
+      ((Some n) (text/format opening ":frequency " n " "))
+      ((None) opening))))
 
 ; A null receiver traps.
 ; A null stored element is a value whose validity depends on its declared slot type, including in a fixed literal.
@@ -6654,7 +6656,7 @@
       (length (get size value))
       (start (get size end))]
       (if (or (i32/<= relative previous) (i32/greater-equal-unsigned relative (get body length))
-        (= length 0) (i32/greater-unsigned length (- end start)))
+        (!= length 1) (>= start end))
         (variant result/T Err (variant ReadError PayloadOutOfBounds at))
         (do (map/put hints (+ (get body offset) relative) (byte-array/get bytes start))
           (read-instruction-hints bytes (+ start length) end (- count 1) body relative hints))))))
@@ -6725,25 +6727,32 @@
           (_ out)))
       (_ out))))
 
-(fn/private expression-hints [(bytes byte-array/T)] (map/T i32/T i32/T)
+(fn/private empty-hints [] InstructionHints
+  (new InstructionHints (map/create) (map/create)))
+
+(fn/private expression-hints [(bytes byte-array/T)] InstructionHints
   (let/* [
     (directory (match (sections bytes)
-      ((Ok items) items) (_ (return ((map/create i32/T i32/T))))))
-    (payload (match (hint-payload bytes directory "metadata.code.branch_hint")
-      ((Some bounds) bounds) (_ (return ((map/create i32/T i32/T))))))
+      ((Ok items) items) (_ (return (empty-hints)))))
+    (directions (hint-payload bytes directory "metadata.code.branch_hint"))
+    (frequencies (hint-payload bytes directory "metadata.code.instr_freq"))
+    (_ (match directions
+      ((None) (match frequencies ((None) (return (empty-hints))) (_ ())))
+      (_ ())))
     (groups (match (import-groups-in bytes directory)
-      ((Ok items) items) (_ (return ((map/create i32/T i32/T))))))
+      ((Ok items) items) (_ (return (empty-hints)))))
     (entries (match (function-entries bytes directory 10)
-      ((Ok code) code) (_ (return ((map/create i32/T i32/T))))))
+      ((Ok code) code) (_ (return (empty-hints)))))
     (bodies (match (index-bodies bytes entries)
-      ((Ok items) items) (_ (return ((map/create i32/T i32/T))))))]
-    (decode-instruction-hints bytes (variant option/T Some payload)
-      (vector/length (function-imports (flatten-imports groups))) bodies)))
+      ((Ok items) items) (_ (return (empty-hints)))))
+    (imports (vector/length (function-imports (flatten-imports groups))))]
+    (new InstructionHints (decode-instruction-hints bytes directions imports bodies)
+      (decode-instruction-hints bytes frequencies imports bodies))))
 
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
 
-(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T)) (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
+(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints) (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
   (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
 
@@ -7767,10 +7776,12 @@
           (local-memories (try/result (local-memory-types bytes (get mem-section start) (get mem-section end) (get mem-section count) ((vector/create MemoryType)))))
           (data-section (try/result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try/result (declared-data-count bytes directory (get data-section count))))
-          (bindings (new DeclarationBindings (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types)) (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.branch_hint")
-            (vector/length (get interface imports)) bodies)
-            (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.instr_freq")
-              (vector/length (get interface imports)) bodies)
+          (bindings (new DeclarationBindings (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
+            (new InstructionHints
+              (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.branch_hint")
+                (vector/length (get interface imports)) bodies)
+              (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.instr_freq")
+                (vector/length (get interface imports)) bodies))
             (decode-priorities bytes directory (vector/length (get interface imports)) (array/length bodies))
             (variant option/T None) (set/create) (list/empty)
             (new TableDirectory directory false (vector/create) (set/create) table-section (get table-section start) (vector/create) (map/create)) data-count ((map/create text/T AddressType)) local-memories interface ((map/create text/T CallSignature)) (set/create) local-tags (map/create) out

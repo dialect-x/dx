@@ -80,7 +80,7 @@ The rule reads leading top-level documentation and skips fenced examples and tai
 Only named parameters on ordinary functions can carry input labels.
 Omitted inputs are skipped.
 Pass `--bindings` to follow simple immutable aliases through `let`, `let/*` and closure captures.
-With or without bindings, the checker follows the branches of `if` and `if/let`, each `match` arm body, the last expression of `do` and the body of a local binding.
+With or without bindings, the checker follows the branches of `if`, `if/likely`, `if/unlikely` and `if/let`, each `match` arm body, the last expression of `do` and the body of a local binding.
 A warning shows the range of each enclosing `match` arm from the innermost outward.
 Calls used only to select an arm or evaluate its guard do not supply the result.
 It does not try to prove which branches execute.

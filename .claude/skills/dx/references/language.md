@@ -1750,6 +1750,7 @@ The compiler also removes local slots and closure fields needed only by the disc
 
 Use `(if/likely condition consequent alternative)` or `if/unlikely` when the condition is expected to be true or false, respectively.
 Both have the typing and evaluation rules of `if`.
+The self-hosted compiler accepts an optional [frequency byte](wasm-interop.md#conditional-frequency) before the condition on all three forms.
 The portable Wasm binary carries a `metadata.code.branch_hint` entry at each surviving hinted `if` opcode.
 Runtimes may ignore this metadata.
 

@@ -1099,7 +1099,9 @@ A hint on the immediate following an opcode must never attach to that call.
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`.
 The opcode offset is absolute within the original module.
 Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints.
-An absent or malformed hint payload leaves ordinary conditionals.
+Both paths also restore `:frequency` at the same opcode from `metadata.code.instr_freq`.
+The decoder reads the sections independently so a truncated section leaves the other hint intact.
+Each payload must be a single byte and a direction must be zero or one.
 Its block type can be empty, a single value type, or a type index.
 The optional else arm distinguishes an absent else from an explicitly empty arm.
 Only the outer function terminator appears as `End`.

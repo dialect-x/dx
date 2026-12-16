@@ -1320,6 +1320,7 @@
   (match (get form value)
     ((Group 40 (:or
       (:array {value (Symbol "call/frequency")} {value (Number _ n)} _)
+      (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} {value (Number _ n)} _ _ _)
       (:array {value (Symbol "while")} {value (Keyword "frequency")} {value (Number _ n)} _ _)
       (:array {value (Symbol "while")} _ {value (Keyword "frequency")} {value (Number _ n)} _ _)))
       (binary/frequency (get state out) (i32/truncate-saturating-f64-unsigned n)))
@@ -1928,6 +1929,7 @@
                 ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
                 ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
                 (_ ()))
+                (frequency state (get expr form))
                 (vector/push out 4)
                 (if (> (array/length results) 1)
                   (binary/block-results (get (get state plan) heap) out results)

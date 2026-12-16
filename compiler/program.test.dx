@@ -122,6 +122,22 @@
       (! (accept "(fn run [(f (-> i32/T))] i32/T :effects [] (call/frequency 0 (f)))"))
       (! (accept "(import/fn read \"env\" \"read\" [] i32/T) (fn run [] i32/T :effects [] (call/frequency 0 (read)))")))))
 
+(test "conditional frequencies retain branch inference and effect checks"
+  (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
+    (and
+      (accept (text/format
+        "(struct (Box A B) [(x A) (y B)]) "
+        "(fn (left A B) [(x A)] (Box A B) (trap)) "
+        "(fn (right A B) [(y B)] (Box A B) (trap)) "
+        "(fn f [(b bool/T)] i32/T (let item (if/likely :frequency 0 b (left 42) (right true)) (get item x)))"))
+      (accept "(fn f [(b bool/T)] i32/T (if/unlikely :frequency 255 b 1 2))")
+      (! (accept "(fn f [] i32/T (if :frequency 256 true 1 2))"))
+      (! (accept "(fn f [] i32/T (if/likely :frequency -1 true 1 2))"))
+      (! (accept "(fn f [] i32/T (if :frequency 1 :frequency 2 true 1 2))"))
+      (! (accept "(fn f [] i32/T (if :frequency 1 0 1 2))"))
+      (! (accept "(fn f [] i32/T (if :frequency 1 true 1 false))"))
+      (! (accept "(fn f [(b bool/T) (g (-> i32/T))] i32/T :effects [] (if :frequency 0 b (g) 2))")))))
+
 (test "loop frequencies preserve labels and reject invalid bytes"
   (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
     (and

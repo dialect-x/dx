@@ -57,6 +57,14 @@ For example, `(call/frequency 16 (apply callback x))` marks the invocation after
 Each annotated invocation keeps its own hint even in a long chain of callback applications.
 Primitive operators cannot carry this annotation.
 
+## Conditional frequency
+
+Use `(if :frequency 16 condition yes no)` to estimate how often the conditional executes.
+Use `(if/likely :frequency 16 condition yes no)` when the condition is usually true on those visits.
+Use `if/unlikely` when it is usually false.
+The [frequency byte](#call-frequency) and the branch direction occupy separate sections at the same instruction offset.
+A folded conditional leaves neither hint.
+
 ## Loop frequency
 
 Use `(while :frequency 32 condition body)` to attach a raw frequency byte to the Wasm loop instruction.

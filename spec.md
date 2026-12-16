@@ -1875,11 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve instruction frequency and branch direction independently on a single Wasm `if`.
-Check both section offsets after local spills and remove both hints when a constant condition eliminates the instruction.
-Keep the unannotated form and its type inference unchanged.
+Preserve weighted targets for indirect calls in `metadata.code.call_targets`.
+Resolve names against the call signature and recompute function indices after selection.
+Keep the targets advisory so an unused function cannot become reachable through metadata alone.
+Test paired target and frequency hints on the same invocation.
 
 ### Recent progress
+
+The self-hosted compiler accepts [conditional frequencies](.claude/skills/dx/references/wasm-interop.md#conditional-frequency) independently of branch direction.
+Both hints follow the final opcode through local insertion and disappear together when a literal condition folds.
+Expression recovery, declaration recovery and value flow analysis recognize the annotated forms.
 
 The self-hosted compiler emits and recovers [loop frequencies](.claude/skills/dx/references/wasm-interop.md#loop-frequency) on `while`.
 Nested loops retain separate hints and transfers still resolve to the intended label.

@@ -2157,6 +2157,12 @@ export function checkFunctionSections(compile) {
   const hintedExpression = compile('(fn value [(x i32/T)] i32/T (if/unlikely (= x 0) 7 9))')
   assert.equal(api.expression(input(hintedExpression), 0), 0)
   assert.match(emittedText(), /\(if\/unlikely /)
+  const pairedHints = execFileSync('wasm-tools', ['parse'], {input: String.raw`(module
+    (func (param i32) (result i32)
+      local.get 0 (@metadata.code.branch_hint "\01") if (result i32) i32.const 42 else i32.const 7 end)
+    (@custom "metadata.code.instr_freq" (before code) "\01\00\01\03\01\10"))`})
+  assert.equal(api.expression(input(pairedHints), 0), 0)
+  assert.match(emittedText(), /\(if\/likely :frequency 16 /)
   const trap = Symbol('expected Wasm trap')
   function roundTrip(body, expectedSource, evaluate) {
     const original = compile(`(fn value [(x i32/T) (y i32/T)] i32/T ${body})`)
@@ -3056,9 +3062,9 @@ export function interfaceFixture(compile) {
 }
 
 // Read the final opcodes independently of the dX instruction decoder.
-function instructionFrequencies(bytes) {
+function instructionHints(bytes, label) {
   const module = new WebAssembly.Module(bytes)
-  const [section] = WebAssembly.Module.customSections(module, 'metadata.code.instr_freq')
+  const [section] = WebAssembly.Module.customSections(module, label)
   const imports = WebAssembly.Module.imports(module).filter(entry => entry.kind === 'function').length
   const [, , start] = knownSections(bytes).find(([id]) => id === 10)
   const reader = (input, at) => ({
@@ -3084,15 +3090,40 @@ function instructionFrequencies(bytes) {
   const hints = reader(new Uint8Array(section), 0)
   const entries = []
   for (let n = hints.word(); n > 0; n--) {
-    const body = bodies[hints.word() - imports]
+    const index = hints.word()
+    const body = bodies[index - imports]
     for (let left = hints.word(); left > 0; left--) {
       const offset = hints.word()
       assert.equal(hints.word(), 1)
-      entries.push([body[offset], hints.byte()])
+      entries.push([body[offset], hints.byte(), index, offset])
     }
   }
   assert.equal(hints.position(), section.byteLength)
   return entries
+}
+
+function instructionFrequencies(bytes) {
+  return instructionHints(bytes, 'metadata.code.instr_freq').map(([op, value]) => [op, value])
+}
+
+function checkConditionalFrequencies(compile, {recoverAll}) {
+  const direction = 'metadata.code.branch_hint'
+  const frequency = 'metadata.code.instr_freq'
+  const raw = compile(`(fn run [(x i32/T)] i32/T
+    (if/likely :frequency 255 (= x 0) 42
+      (if/unlikely :frequency 0 (= x 1) 7
+        (if :frequency 32 (= x 2) 9 3))))`)
+  for (const bytes of [raw, compile(recoverAll(raw))]) {
+    const entries = instructionHints(bytes, frequency)
+    assert.deepEqual(instructionFrequencies(bytes), [[4, 255], [4, 0], [4, 32]])
+    assert.deepEqual(instructionHints(bytes, direction),
+      entries.slice(0, 2).map(([op, , index, offset], i) => [op, 1 - i, index, offset]))
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.deepEqual([run(0), run(1), run(2), run(3)], [42, 7, 9, 3])
+  }
+  const folded = new WebAssembly.Module(compile('(fn run [] i32/T (if/likely :frequency 32 true 42 (trap)))'))
+  for (const label of [direction, frequency]) assert.deepEqual(WebAssembly.Module.customSections(folded, label), [])
+  assert.equal(new WebAssembly.Instance(folded).exports.run(), 42)
 }
 
 function checkLoopFrequencies(compile, {assemble, recoverAll}) {
@@ -3740,6 +3771,16 @@ export function checkFunctionInterface(compile, work, standalone) {
     ...section(10, [2, conditionalBody.length, ...conditionalBody, conditionalBody.length, ...conditionalBody])])
   const withHints = payload => hintModule(section(0, [...name('metadata.code.branch_hint'), ...payload]))
   const hints = [1, 2, 2, 3, 1, 0, 11, 1, 1]
+  const combinedHints = (branch, frequency) => recover(hintModule([
+    ...section(0, [...name('metadata.code.branch_hint'), ...branch]),
+    ...section(0, [...name('metadata.code.instr_freq'), ...frequency]),
+  ]), 'run')
+  const oneFrequency = [1, 2, 1, 3, 1, 255]
+  assert.match(combinedHints(hints, oneFrequency), /if\/unlikely :frequency 255 /)
+  assert.match(combinedHints(hints, [1, 2, 1, 3, 2, 255, 0]), /if\/unlikely \(!=/)
+  for (const invalid of [[1, 2, 1, 3, 1, 2], hints.slice(0, -1)]) {
+    assert.match(combinedHints(invalid, oneFrequency), /\(if :frequency 255 /)
+  }
   const hinted = recover(withHints(hints), 'run')
   assert.deepEqual(hinted.match(/if\/(?:likely|unlikely)/g), ['if/unlikely', 'if/likely'])
   assert.doesNotMatch(recover(withHints(hints), 'plain'), /if\//)
@@ -3792,6 +3833,7 @@ export function checkFunctionInterface(compile, work, standalone) {
   }
 
   if (standalone) {
+    checkConditionalFrequencies(compile, fixture)
     checkLoopFrequencies(compile, fixture)
     checkIndirectFrequencies(compile, fixture)
     const label = 'metadata.code.instr_freq'
