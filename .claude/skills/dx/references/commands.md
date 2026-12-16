@@ -4,6 +4,10 @@ Use `./dx help` to browse commands and `./dx help run` for command syntax.
 List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
 
+Run `dx upgrade` only through the [managed launcher](../../../../README.md#quick-install).
+Use a temporary home and `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives.
+Check the installed command from outside the checkout so a local launcher cannot mask missing files.
+
 To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.

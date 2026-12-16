@@ -10,6 +10,7 @@ release=$(cd -- "$1" && pwd)
   sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
 )
 node "$(dirname -- "$0")/release.mjs" "$release"
+bash "$(dirname -- "$0")/install.sh" "$release"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd)

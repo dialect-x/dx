@@ -10,6 +10,10 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+The [Linux installer](install.sh) manages a complete release under the user’s home directory.
+Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
+Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
+
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `calls`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.

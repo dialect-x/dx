@@ -33,7 +33,7 @@ const standard = readdirSync(join(root, 'std'), {withFileTypes: true})
 mkdirSync(destination)
 try {
   for (const dir of ['std', 'tools', 'compiler', 'lib']) mkdirSync(join(destination, dir))
-  for (const file of ['dx', 'LICENSE', 'AUTHORS.md', 'compiler/span.dx', ...standard, ...tools.map(name => join('tools', name))]) {
+  for (const file of ['dx', 'install.sh', 'LICENSE', 'AUTHORS.md', 'compiler/span.dx', ...standard, ...tools.map(name => join('tools', name))]) {
     copyFileSync(join(root, file), join(destination, file), constants.COPYFILE_EXCL)
   }
   writeFileSync(join(destination, 'lib/dx.wasm'), bytes, {flag: 'wx'})

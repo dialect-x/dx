@@ -5,6 +5,22 @@
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
 
+## Quick install
+
+On Linux with Bash, Node.js 26 and Wasmtime 48, install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+dx help
+```
+
+Browse the standard library offline with `dx help std` or try `dx help std/array/map`.
+Run `dx upgrade` to update the compiler, launcher and standard library together.
+[Review the installer](install.sh) or [install manually](#use-dx-outside-the-checkout).
+
+## Why dX
+
 **WebAssembly is the foundation.**
 Our goal is to run the same dX code wherever a host supports the Wasm features it needs, from browsers to servers.
 For example, you could write a game’s simulation once, run it on the client and server and let players extend it with sandboxed mods.
@@ -58,7 +74,7 @@ See the [language reference and roadmap](spec.md) for details.
 
 ## Quick start
 
-To run dX outside the repository, [download the toolchain](#use-dx-outside-the-checkout).
+To run dX outside the repository, use the [quick install](#quick-install).
 To work from a fresh checkout, use Bash, Node.js 26 and Wasmtime 48 on Linux.
 Run these commands from the repository root.
 
@@ -1051,6 +1067,28 @@ The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
 
 ### Use dX outside the checkout
+
+The [quick installer](#quick-install) requires curl, tar, gzip, sha256sum and flock in addition to the runtime prerequisites.
+It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
+Add `~/.local/bin` to your shell’s search path for future sessions.
+Unset `DX_COMPILER` and `DX_MOONBIT` to use the bundled compiler.
+
+```sh
+dx help run
+dx help std
+dx help std/array
+dx help std/array/maybe-get
+dx help --search truncate
+dx upgrade
+```
+
+Help reads signatures and Markdown from the installed library without starting the compiler.
+The installer and updater download the archive and its SHA-256 checksum from the same GitHub release channel.
+They check the archive and compile a small example before switching the launcher.
+Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
+Source checkouts and manually unpacked bundles are managed separately.
+
+#### Manual installation
 
 Download `dx-tools.tar.gz` and `dx-tools.tar.gz.sha256` from the same [toolchain release](https://github.com/dialect-x/dx/releases/latest).
 In a fresh directory on Linux, check the archive and try a short script.
