@@ -702,7 +702,14 @@ Reject set, fill, copy destinations and segment initializations that write to im
 Self-referential array types remain unsupported.
 
 Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
+A callback stored in a field or element can refer to an earlier standalone record or array.
+For example, selecting a function that takes `(struct Holder [(read (FnRef Point i32/T))])` also retains the declaration of `Point`.
+The same dependency is visible through `(array/T (FnRef Point i32/T))`.
+
 Resolve dependencies with an explicit work list.
+Inspect each signature index once per traversal and follow its parameter and result references before emitting the parent.
+A named record ends inline expansion, so a long chain of records connected by callbacks can exceed 16 records.
+The [callback tests](../../../../tests/callback-recovery.mjs) check that each inline signature still has a depth limit of 16 and an expansion limit of 4,096 units.
 Compare parent layouts using the canonical names of their children.
 Equivalent child indices share one declaration.
 Keep the containing storage invariant even when individual entries can widen.
@@ -722,7 +729,7 @@ See the [record fixtures](../../../../tests/gc-recovery.mjs) for object identity
 Local functions can take records and arrays of records as parameters and return one such value.
 Function imports, direct multi-result exports and concrete cast or test targets require package identity for records.
 Standalone recovery cannot supply that identity.
-Reject unsupported signatures and cast targets, including arrays nested around records.
+Reject unsupported signatures and cast targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
 Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value after a cast.
 Test both directions by linking original and rebuilt providers and consumers.

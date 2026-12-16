@@ -344,6 +344,8 @@ Handwritten dX types are independent of these recovery limits.
 The [execution tests](tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
 The reader resolves [concrete callback arguments and results](tests/gc-recovery.mjs) against the same declarations as direct function arguments.
 A supported final record or array in an earlier singleton recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
+The reader follows the same dependencies through callback fields and elements of mutable arrays.
+Named aggregate declarations separate inline signature expansions and preserve their individual limits.
 Import boundaries still require package identity for records.
 Selecting an exported typed callback global retains the functions and globals needed by its initializer.
 The reader also retains earlier records used only in the callback signature.
@@ -1886,12 +1888,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a record whose field holds an earlier standalone callback that accepts a different record.
-Start with `(struct Holder [(read (FnRef Point i32/T))])` and a separate `Point` declaration.
-Check that selecting only an identity function on `Holder` retains both record types and that the recovered field can be called.
-Cover the same dependency in a mutable array and preserve the limits on nested signatures.
+Extend [row-polymorphic host effects](#row-polymorphic-host-effects) to the error callback of a required standard result when its success type contains no callbacks.
+Start with `(result/T i32/T (-> i32/T :effects [(row E)]))`, which the checker currently rejects.
+A known `Ok` should contribute no invocation effects and a possible `Err` must include the fallback callback’s permissions.
+Check argument evaluation separately, keep existing success rows working and reject ambiguous or unrelated payloads.
 
 ### Recent progress
+
+[Callback fields and array elements](tests/callback-recovery.mjs) now retain records referenced only through a stored function signature.
+The tests call selected and complete providers from an independent client, check 128 successive record boundaries and reject imports that require unavailable package identity.
 
 [Typed function globals](tests/callback-recovery.mjs) preserve record arguments across module boundaries.
 The tests link original and rebuilt clients against selected and complete providers, replace a named or null callback and reject incompatible record layouts.

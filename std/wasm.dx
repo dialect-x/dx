@@ -2873,7 +2873,23 @@
 
 ; Resolve earlier groups first.
 ; References inside a group use relative positions until the entire ordered group has been compared.
-(enum/private AggregateTask (Visit i32/T bool/T) (Emit RecGroup i32/T i32/T))
+(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T i32/T))
+
+(fn/private dependency [(types TypeSection) (index i32/T) (pending (list/T AggregateTask))] (list/T AggregateTask)
+  (match (indexed-heap-kind types index)
+    ((Some (Array)) (list/prepend (variant AggregateTask Visit index true) pending))
+    ((Some (Struct)) (list/prepend (variant AggregateTask Visit index false) pending))
+    ((Some (:or (Func) (Cont))) (list/prepend (variant AggregateTask Inspect index) pending))
+    (_ pending)))
+
+; Stop at each aggregate boundary so alternating records and signatures stay on the work list.
+(fn/private signature-dependencies [(types TypeSection) (before i32/T) (sig FunctionType) (pending (list/T AggregateTask))]
+  (list/T AggregateTask)
+  (let visit (lambda [(tasks (list/T AggregateTask)) (value ValueType)]
+    (match value
+      ((Reference {heap (TypeIndex i)}) :when (i32/less-unsigned i before) (dependency types i tasks))
+      (_ tasks)))
+    (list/fold (get sig results) (list/fold (get sig parameters) pending visit) visit)))
 
 (fn/private in-group [(group RecGroup) (index i32/T)] bool/T
   (i32/less-unsigned (- index (get group first)) (get group count)))
@@ -2895,10 +2911,7 @@
                   (_ (return (variant _ Err fail)))))))
             ((TypeIndex child)
               (if (! (i32/less-unsigned child (get group first))) (return (variant _ Err fail))
-                (match (indexed-heap-kind types child)
-                  ((Some (Array)) (list/prepend (variant AggregateTask Visit child true) pending))
-                  ((Some (Struct)) (list/prepend (variant AggregateTask Visit child false) pending))
-                  (_ pending))))
+                (dependency types child pending)))
             (_ pending)))
         (_ pending))
         (aggregate-dependencies types group index graph more next fail)))))
@@ -2980,16 +2993,7 @@
     (emit (list/prepend (variant AggregateTask Emit group array-start members) rest))
     ; Resolve earlier aggregates mentioned only by callback slots before constructing the record.
     (dependencies (match callback
-      ((Some sig)
-        (let visit (lambda [(tasks (list/T AggregateTask)) (value ValueType)]
-          (match value
-            ((Reference {heap (TypeIndex i)}) :when (i32/less-unsigned i first)
-              (match (indexed-heap-kind types i)
-                ((Some (Array)) (list/prepend (variant AggregateTask Visit i true) tasks))
-                ((Some (Struct)) (list/prepend (variant AggregateTask Visit i false) tasks))
-                (_ tasks)))
-            (_ tasks)))
-          (list/fold (get sig results) (list/fold (get sig parameters) emit visit) visit)))
+      ((Some sig) (signature-dependencies types first sig emit))
       (_ emit)))
     (pending (try/result (iter/try-fold (iter/range first end)
       dependencies
@@ -3084,7 +3088,8 @@
     (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings (get group first) (signature-budget)))))]
     (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
 
-(fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask)) (fail ExpressionError)]
+(fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask))
+  (seen (set/T i32/T)) (fail ExpressionError)]
   (result/T unit/T ExpressionError)
   (match pending
     ((Empty) (variant _ Ok ()))
@@ -3092,19 +3097,28 @@
       (let next (match task
         ((Emit group array-start members)
           (do (try/result (resolve-group bindings group array-start members fail)) rest))
+        ((Inspect index)
+          (if (set/insert seen index)
+            (let types (get (get bindings interface) types)
+              (match (get (array/get (get types types) index) composite)
+                ((Function sig) (signature-dependencies types index sig rest))
+                ((Continuation target) :when (i32/less-unsigned target index)
+                  (list/prepend (variant AggregateTask Inspect target) rest))
+                (_ (return (raise fail)))))
+            rest))
         ((Visit index is-array)
           (match (map/get (get bindings aggregates) index)
             ((Some layout)
               (if (bool/= is-array (get layout is-array)) rest (return (variant _ Err fail))))
             ((None) (try/result (visit-group (get (get bindings interface) types) index is-array rest fail))))))
-        (resolve-aggregates bindings next fail)))))
+        (resolve-aggregates bindings next seen fail)))))
 
 (fn/private declare-aggregate [(bindings DeclarationBindings) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
   (match (map/get (get bindings aggregates) index)
     ((Some layout) (if (bool/= is-array (get layout is-array)) (variant _ Ok layout) (variant _ Err fail)))
     ((None)
-      (do (try/result (resolve-aggregates bindings (list/prepend (variant AggregateTask Visit index is-array) (list/empty)) fail))
+      (do (try/result (resolve-aggregates bindings (list/prepend (variant AggregateTask Visit index is-array) (list/empty)) (set/create) fail))
         (result/of-option (map/get (get bindings aggregates) index) fail)))))
 
 (fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup) (array-start i32/T)
@@ -3168,8 +3182,24 @@
                 (return (variant _ Err fail))
                 (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
-        (_ true))))]
+        (_ (stable-slot bindings (parameter-type params 0))))))]
     (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array storage shape abi-stable visibility slots writable widths))))
+
+; Wrapping a record in a callback array cannot supply the missing package identity.
+(fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
+  (match slot
+    ((Gc {heap (TypeIndex child)} _)
+      (match (map/get (get bindings aggregates) child)
+        ((Some layout) (get layout abi-stable))
+        (_ false)))
+    ((:or (Callback {shape {parameters params result results}})
+      (Continuation {shape {parameters params result results}}))
+      (and
+        (iter/all (iter/range 0 (get params count)) (lambda [i]
+          (stable-slot bindings (parameter-type params i))))
+        (iter/all (iter/range 0 (get results count)) (lambda [i]
+          (stable-slot bindings (result-slot results i))))))
+    (_ true)))
 
 ; A later signature can expose a layout seen earlier in a body.
 ; Propagate visibility from parents to children before writing declarations in reverse.
@@ -3230,11 +3260,7 @@
                 (match (indexed-heap-kind types child)
                   ((Some (Func)) (try/result (record-callback-slot bindings group ref)))
                   (_ (variant SlotType Gc ref (source-aggregate bindings child)))))
-              ((TypeIndex child)
-                (match (map/get (get bindings aggregates) child)
-                  ((Some layout) (aggregate-slot layout (get ref nullable)))
-                  (_ (try/result (entry-slot types ref fail)))))
-              (_ (try/result (entry-slot types ref fail)))))))
+              (_ (try/result (reference-slot bindings ref (variant _ Body bindings) fail)))))))
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
           (if (get field mutable) (do (set/insert writable i) ()) ())
           (aggregate-fields bindings group more is-array (+ i 1) slots writable widths fail))))))
@@ -3644,19 +3670,16 @@
 ; Tables, segments and globals need visible names even for records nested inside signatures.
 (fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (result/map-error (signature-slot (variant _ Reference ref) (direct-scope bindings false))
-    (lambda [error]
-      (match error
-        ((:or (CallbackDepthLimit _) (CallbackSizeLimit _)) error)
-        (_ fail)))))
+  (reference-slot bindings ref (variant _ Exposed bindings false) fail))
 
-(fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
+(fn/private reference-slot [(bindings DeclarationBindings) (ref RefType) (use AggregateUse) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (match (get ref heap)
-    ((TypeIndex i) :when (continuation-ref types ref)
-      (continuation-slot (module-scope types) types i ref fail))
-    (_ :when (gc-slot-type ref) (variant _ Ok (gc-slot ref)))
-    (_ (function-slot (variant _ Unavailable) types ref fail))))
+  (let scope (variant SignatureScope Direct (get (get bindings interface) types) use (signature-budget))
+    (result/map-error (signature-slot (variant _ Reference ref) scope)
+      (lambda [error]
+        (match error
+          ((:or (CallbackDepthLimit _) (CallbackSizeLimit _)) error)
+          (_ fail))))))
 
 (fn/private function-slot [(use AggregateUse) (types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
@@ -4908,11 +4931,6 @@
 (fn/private indexed-storage [(types TypeSection) (ref RefType)] bool/T
   (match (get ref heap)
     ((TypeIndex i) (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Cont))) true) (_ false)))
-    (_ false)))
-
-(fn/private continuation-ref [(types TypeSection) (ref RefType)] bool/T
-  (match (get ref heap)
-    ((TypeIndex i) (match (indexed-heap-kind types i) ((Some (Cont)) true) (_ false)))
     (_ false)))
 
 (fn/private continuation-callback [(ctx Reconstructor) (index i32/T) (failure ExpressionError)]

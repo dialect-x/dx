@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process'
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
+  checkCallbackFields(compile, assemble, recover, recoverAll)
   const types = `
     (type $step (func (param i64 i32) (result i64)))
     (type $relay (func (param (ref null $step) i32) (result (ref null $step))))
@@ -318,4 +319,72 @@ function checkCallbackGlobals(compile, assemble, recover, recoverAll) {
     assert.equal(recover(invalid, 'bad'), 'unsupported global type', decl)
     assert.equal(recoverAll(invalid), 'unsupported global type', decl)
   }
+}
+
+function checkCallbackFields(compile, assemble, recover, recoverAll) {
+  for (const array of [false, true]) {
+    const types = `
+      (type $point (struct (field i32)))
+      (type $step (func (param (ref $point)) (result i32)))
+      (type $holder (${array ? 'array (mut (ref $step))' : 'struct (field (ref $step))'}))`
+    const create = array ? 'array.new_fixed $holder 1' : 'struct.new $holder'
+    const read = array ? 'i32.const 0 array.get $holder' : 'struct.get $holder 0'
+    const original = assemble(`(module ${types}
+      (func $read (type $step) local.get 0 struct.get $point 0)
+      (elem declare func $read)
+      (func (export "id") (param (ref $holder)) (result (ref $holder)) local.get 0)
+      (func (export "run") (result i32)
+        i32.const 42 struct.new $point ref.func $read ${create} ${read} call_ref $step))`)
+    const selected = recover(original, 'id')
+    assert.match(selected, /\(struct point /)
+    assert.match(selected, /\(FnRef point i32\/T\)/)
+    assert.doesNotMatch(selected, /"run"/)
+    const client = new WebAssembly.Module(assemble(`(module ${types}
+      (import "host" "id" (func $id (param (ref $holder)) (result (ref $holder))))
+      (func $inc (type $step) local.get 0 struct.get $point 0 i32.const 1 i32.add)
+      (elem declare func $inc)
+      (func (export "invoke") (result i32)
+        i32.const 41 struct.new $point ref.func $inc ${create} call $id ${read} call_ref $step))`))
+    for (const bytes of [original, compile(selected), compile(recoverAll(original))]) {
+      const host = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(new WebAssembly.Instance(client, {host}).exports.invoke(), 42)
+      if (host.run) assert.equal(host.run(), 42)
+    }
+    const imported = assemble(`(module ${types}
+      (import "host" "make" (func $make (result (ref $holder))))
+      (func (export "run") call $make drop))`)
+    assert.equal(recover(imported, 'run'), 'signature')
+  }
+
+  // A record boundary ends inline expansion, even when every field is another callback.
+  const links = Array.from({length: 128}, (_, i) => `
+    (type $f${i} (func (result (ref $r${i}))))
+    (type $r${i + 1} (struct (field (ref $f${i}))))`).join('')
+  const chain = assemble(`(module (type $r0 (struct)) ${links}
+    (func (export "run") (param (ref $r128)) (result i32) i32.const 0))`)
+  assert.ok(WebAssembly.validate(chain))
+  const source = recover(chain, 'run')
+  assert.equal(source.match(/\(struct /g)?.length, 129)
+  assert.ok(WebAssembly.validate(compile(source)))
+
+  const nested = Array.from({length: 17}, (_, i) =>
+    `(type $f${i} (func (result (ref $${i ? 'f' + (i - 1) : 'point'}))))`).join('')
+  const field = i => assemble(`(module (type $point (struct)) ${nested}
+    (type $holder (struct (field (ref $f${i}))))
+    (func (export "run") (param (ref $holder)) (result i32) i32.const 0))`)
+  assert.ok(WebAssembly.validate(compile(recover(field(15), 'run'))))
+  assert.equal(recover(field(16), 'run'), 'depth 16')
+
+  // Count each occurrence of the same nested signature when expanding a field.
+  const wide = extra => assemble(`(module
+    (type $point (struct))
+    (type $leaf (func (param ${'i32 '.repeat(509)}) (result (ref $point))))
+    (type $callback (func (param ${'(ref $leaf) '.repeat(7)}${'i32 '.repeat(511 + extra)})))
+    (type $holder (struct (field (ref $callback))))
+    (func (export "run") (param (ref $holder)) (result i32) i32.const 0))`)
+  const limit = wide(0)
+  const overflow = wide(1)
+  assert.ok(WebAssembly.validate(limit) && WebAssembly.validate(overflow))
+  assert.equal(recover(limit, 'run').match(/\(FnRef /g)?.length, 8)
+  assert.equal(recover(overflow, 'run'), 'size 4096')
 }
