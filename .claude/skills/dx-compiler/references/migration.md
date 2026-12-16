@@ -576,6 +576,26 @@ For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compile
 Use `node tests/GROUP.mjs --compiler dx.wasm --cross` to include the independent bootstrap comparisons.
 Put any export group names after `--cross`.
 
+## Reproducing the reference checks
+
+Use a separate checkout of `5b85825` on `bootstrap/moonbit`.
+Keep the entire tree together because the reference embeds library sources and its tests also use the launcher, tools, examples and documentation from that revision.
+The verified Linux environment used MoonBit CLI `454d7df`, moonc `ca74ebe6d`, Node.js 26, Wasmtime 48.0.11 and wasm-tools 1.264.0.
+Run `moon update` if the package index is missing.
+
+```sh
+unset DX_COMPILER DX_MOONBIT
+moon check
+moon test
+moon info
+git diff --exit-code
+tests/run-wasm.sh
+```
+
+Expect 1,181 passing MoonBit tests and no generated interface changes.
+For the independent comparison, install the pinned seed with `node tools/seed.mjs` in that checkout and run `node tests/self-host.mjs` with the matching Wasmtime C API as in the [reference job](https://github.com/dialect-x/dx/blob/5b85825/.github/workflows/compiler-release.yml).
+Keep compiler edits in a different checkout until the suite finishes.
+
 ## Reading forms
 
 When matching checked locals to source, test both construction and destructuring with record shorthand.

@@ -4577,20 +4577,37 @@
       (variant Op Simd (get op code) bytes args) args))))
 
 ; A required A -> A parameter propagates the same expected type through every application.
+(fn/private declared-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (result/T Expr signature/Error)
+  (match sig
+    ({variables (:array binder) bounds (:array) parameters (:array {presence (Required) type input})
+      result output} :when (match (signature/underlying input)
+        ({head (Variable id _)} (and (ref/same id binder) (signature/same input output)))
+        (_ false))
+      (repeated-generic scope form items name start sig expected guide (list/empty)))
+    (_ (named-call scope form items name start sig expected guide))))
+
 ; Resolve the innermost call once and retain each outer call's own location.
 (fn/private repeated-generic [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
-  (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
   (stack (list/T Application))] (result/T Expr signature/Error)
-  (match items
-    ((:array token (:as {value (Group 40 (:as (:array {value (Symbol op)} _) inner))} arg)) :when (text/= name op)
-      (do
-        ; An interrupted call loses its callee in the typed tree.
-        (match (symbol/cursors-at (get scope index) (get scope source) (array/get inner 0) true)
-          ((Some _) (do (try/result (target scope (array/get inner 0) name)) ()))
-          (_ ()))
-        (repeated-generic scope arg inner name sig expected guide (list/prepend (new Application form token name) stack))))
+  (match (array/get items (- (array/length items) 1))
+    ((:as {value (Group 40 (:as (:or
+      (:array (:as {value (Symbol op)} callee) _)
+      (:array {value (Symbol "apply")} (:as {value (Symbol op)} callee) _)) inner))} arg)
+      :when (and (= (array/length items) (+ start 1)) (text/= name op))
+      (let/* [
+        (token (array/get items (- start 1)))
+        (next (- (array/length inner) 1))]
+        (do
+          ; An interrupted call loses its callee in the typed tree.
+          (match (symbol/cursors-at (get scope index) (get scope source) callee true)
+            ((Some _) (do (try/result (target scope callee name)) ()))
+            (_ ()))
+          (repeated-generic scope arg inner name next sig expected guide (list/prepend (new Application form token name) stack)))))
     (_
-      (let value (try/result (named-call scope form items name 1 sig expected guide))
+      (let value (try/result (named-call scope form items name start sig expected guide))
         (match (get value op)
           ((Call target _)
             (variant _ Ok (list/fold stack value (lambda [previous site]
@@ -4635,12 +4652,7 @@
     (match (try/result (target scope token name))
       ((DelayedLocal token pending) (delayed-call scope form items name 1 token pending expected guide))
       ((Bound expr) (call scope form items name 1 expr))
-      ((Declared (:as {variables (:array binder) bounds (:array) parameters (:array {presence (Required) type input})
-        result output} sig)) :when (match (signature/underlying input)
-          ({head (Variable id _)} (and (ref/same id binder) (signature/same input output)))
-          (_ false))
-        (repeated-generic scope form items name sig expected guide (list/empty)))
-      ((Declared sig) (named-call scope form items name 1 sig expected guide))
+      ((Declared sig) (declared-call scope form items name 1 sig expected guide))
       ((Missing)
         (match name
           ((:or "+" "-" "*") (binary-expression scope form items name name "i32/T"))
@@ -4887,7 +4899,7 @@
               (match (try/result (target scope callee id))
                 ((DelayedLocal token pending) (delayed-call scope form items name 2 token pending expected guide))
                 ((Bound expr) (call scope form items name 2 expr))
-                ((Declared sig) (named-call scope form items id 2 sig expected guide))
+                ((Declared sig) (declared-call scope form items id 2 sig expected guide))
                 ((Missing) (raise (unbound-local scope callee id (variant _ Value))))))
             (_ (let/* [
               (annotation (match (get callee value)

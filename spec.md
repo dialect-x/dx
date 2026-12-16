@@ -1490,6 +1490,7 @@ The receiver runs once and an early return skips all pending reads.
 
 Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
 The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
+The standalone checker handles direct calls and explicit `apply` in the same chain and retains the source location of each use.
 The standalone compiler checks each annotation from the outside in and resolves its holes from the inside out.
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.
@@ -2060,8 +2061,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare the [bootstrap branch](#self-hosting) with the current reference implementation and identify the source and test inputs needed to reproduce the final reference checks.
-Verify those checks in an isolated checkout before moving reference-only tooling off the main development path.
+Extend [deep application checks](tests/depth.mjs) to the remaining cases from the [reference snapshot](#self-hosting).
+At depth 4,000, preserve the innermost type error through alternating inferred and explicitly specialized calls.
+Exercise generic native function references and immediately applied lambdas on the default Wasm stack.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -3956,7 +3958,8 @@ A missing, private or duplicate name fails the entire request.
 The loader receives paths and returns source text or a diagnostic.
 It determines which inputs are available to the compiler.
 
-The bootstrap baseline is commit `3a70758` on `bootstrap/moonbit`.
+The original bootstrap baseline was `3a70758`.
+The [reference snapshot](.claude/skills/dx-compiler/references/migration.md#reproducing-the-reference-checks) at `5b85825` on `bootstrap/moonbit` preserves the compiler, standard library and checks together.
 Keep that branch available for independent bootstrap fixes.
 Develop on `main` and check that a fresh checkout can build with a compatible seed.
 When changing the compiler’s own syntax, verify a working bootstrap path before adopting it throughout the compiler.

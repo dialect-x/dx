@@ -50,6 +50,8 @@ Keep compiler sources stable during the full Wasm suite.
 For a new language construct, implement typing, lowering and target validation.
 Test successful lowering and rejected input in the affected compiler stage.
 When a construct exceeds the reference parser, pass the new syntax as source text in a compiler test and exercise the standalone launcher.
+Run tests under `compiler/` and `tests/standalone/` with the self-hosted compiler.
+The frozen parser cannot read the compiler sources imported by the compiler tests.
 The self-host comparison runs named tests in the README and dX guides with both compilers.
 For standalone-only syntax or inference, show a function in the guide and exercise the example in `tests/standalone/*.test.dx`.
 After unsetting `DX_COMPILER`, run `DX_MOONBIT=1 ./dx test --list FILE` on each changed shared suite before integration.

@@ -475,6 +475,18 @@
     (local (program "(let/* [(f (lambda [(n i32/T)] (+ n offset))) (g f)] (g (f 40)))"))]
     (same-output direct local)))
 
+(test "mixed generic applications retain callee locations and emit direct calls"
+  (let/* [
+    (program (lambda [(body text/T)] (editor (text/format
+      "(fn (id A) [(x A)] A x)\n"
+      "(fn answer [] i32/T " body ")\n(fn main [] unit/T ())"))))
+    (mixed (program "(apply id (id (apply id 42)))"))]
+    (and
+      (match (pipeline/query mixed 2 28 true) ((Ok "sample.dx:1:6") true) (_ false))
+      (match (pipeline/query mixed 2 32 true) ((Ok "sample.dx:1:6") true) (_ false))
+      (match (pipeline/query mixed 2 42 true) ((Ok "sample.dx:1:6") true) (_ false))
+      (same-output (program "(id (id (id 42)))") mixed))))
+
 (test "a computed call evaluates its target before the argument"
   (let/* [
     (program (lambda [(body text/T)] (editor (text/format

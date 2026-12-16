@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {root, file, run, rejected, project} from './cli-fixture.mjs'
+import {root, file, run, rejected, project, selected} from './cli-fixture.mjs'
 
 const {entry} = project()
+
+// Keep the innermost error even when direct and explicit calls alternate.
+for (const [operand, diagnostic] of [
+  ['(as i32/T false)', selected ? ':2:13: ascription expects i32/T, got bool/T' : 'TypeMismatch("i32/T", "bool/T")'],
+  ['(apply id)', ":2:4: 'apply' expects 1 argument, got 0"],
+  ['(apply id 3 4)', ":2:4: 'apply' expects 1 argument, got 2"],
+]) {
+  const path = file('nested.dx', '(fn (id A) [(x A)] A x) (fn run [] i32/T ' +
+    '(id (apply id '.repeat(2000) + '\n  ' + operand + ')'.repeat(4001))
+  rejected(['--file', path], diagnostic.startsWith(':') ? path + diagnostic : diagnostic)
+}
+
 // Compile the same call in two files, with the first module loaded successfully.
 file('lib/key.dx', '(fn (choose T) [(flag bool/T) (fallback T)] T fallback)')
 const keyImport = '(import lib/key :as k)'
