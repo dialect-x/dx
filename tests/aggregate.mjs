@@ -9,6 +9,7 @@ function fixture(name) {
 function assertScalarized(input) {
   const printed = execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
   assert.doesNotMatch(printed, /struct\.(get|new)/)
+  return printed
 }
 
 async function marked(bytes, events) {
@@ -21,6 +22,7 @@ async function marked(bytes, events) {
 /** Checks destructuring order, block exits and native result slots. */
 export async function checkAggregates(build) {
   await checkConstruction(build)
+  await checkTree(build)
   await checkExits(build)
   await checkSlots(build)
   await checkFieldReads(build)
@@ -87,6 +89,34 @@ async function checkConstruction(build) {
     assert.equal(instance.exports.delayed(), 42)
     assert.equal(instance.exports.copy(), 42)
   }
+}
+
+async function checkTree(build) {
+  const tree = await build(fixture('tree'))
+  assert.match(assertScalarized(tree), /block .*\(result i32 i64 i32 i32\)/)
+  const trace = []
+  const branches = await marked(tree, trace)
+  assert.equal(branches.nested(1), 124)
+  assert.deepEqual(trace.splice(0), [1, 3, 4])
+  assert.equal(branches.nested(0), 568)
+  assert.deepEqual(trace, [5, 7, 8])
+
+  // Both layouts have three slots but only the public entry starts with a reference.
+  const layout = await build(`(import std/pair)
+(fn tree [] (pair/T (pair/T i32/T i32/T) (pair/T i32/T i32/T))
+  (pair/make (pair/make 1 2) (pair/make 3 4)))
+(fn read [] i32/T
+  (let [[a b] keep] (tree)
+    (+ (* 100 a) (+ (* 10 b) (get keep second)))))
+(export/values "native" tree)
+(export "read" read)
+(fn main [] unit/T ())`)
+  const {instance: {exports: api}} = await WebAssembly.instantiate(layout)
+  const values = api.native()
+  assert.equal(values.length, 3)
+  assert.ok(values[0] && typeof values[0] === 'object')
+  assert.deepEqual(values.slice(1), [3, 4])
+  assert.equal(api.read(), 124)
 }
 
 async function checkExits(build) {

@@ -1090,6 +1090,10 @@
     (rejects "(import std/pair) (import/values split \"p\" \"split\" [bool/T] (pair/T i32/T i32/T)) (fn bad [] (pair/T i32/T i32/T) (split 1))"
       122 "argument 1 of 'split' expects bool/T, got i32/T")))
 
+(test "a nested pair binding reports the scalar field at the inner pattern"
+  (rejects "(import std/pair) (fn bad [] i32/T (let [a [b c]] (block :done (leave :done (new pair/T 1 2))) a))"
+    44 "pattern expects pair/T, got i32/T"))
+
 (test "host functions check names, arity and argument types"
   (and
     (rejects "(import/fn)" 1 "expected a function name")

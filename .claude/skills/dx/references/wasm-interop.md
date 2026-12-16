@@ -486,6 +486,11 @@ JavaScript receives an array in declaration order.
 An i64 element is a BigInt, and a funcref element is a Wasm function or null.
 Inside dX the target still returns its pair object.
 
+A native entry follows the right side of each pair.
+For a pair of pairs, JavaScript receives `[leftPair, c, d]`.
+Inside dX, a block feeding `[[a b] [c d]]` can pass four separate values when both pairs are fresh.
+Binding `[[a b] keep]` preserves the identity of the right pair.
+
 A native entry can return the fields of fresh right-nested pairs directly.
 Use positional `new pair/T` or `pair/make` for each level.
 The standalone compiler can carry the separate results through `let`, `let/*`, `do`, explicit returns and final conditionals.

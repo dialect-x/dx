@@ -1,0 +1,20 @@
+(import std/pair)
+; Records the order of field evaluation.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+(fn/private wrap [(x i32/T) (y i32/T)] (pair/T i32/T i32/T) (new pair/T x y))
+
+; Splits both halves across a labeled exit or a fallthrough.
+(fn nested [(early bool/T)] i32/T
+  (let [[a b] [_ d]]
+    (block :done
+      (if early
+        (leave :done
+          (new pair/T (new pair/T (mark 1) (i64/literal "2")) (wrap (mark 3) (mark 4))))
+        (pair/make (pair/make (mark 5) (i64/literal "6")) (pair/make (mark 7) (mark 8)))))
+    (+ (* a 100) (+ (* (i64/low-bits b) 10) d))))
+
+(export "nested" nested)
+
+; Starts the command.
+(fn main [] unit/T ())

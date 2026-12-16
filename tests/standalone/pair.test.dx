@@ -1,0 +1,30 @@
+(import std/pair)
+
+(fn/private (preserves A) [(value A)] A
+  (let [[_ _] kept] (block :done (leave :done (pair/make (pair/make 1 2) value)))
+    kept))
+
+(test "a generic binding preserves the whole right pair by identity"
+  (let p (pair/make 3 4)
+    (ref/same p (preserves p))))
+
+(test "a stored pair and a fresh pair share one block layout"
+  (let/* [
+    (p (pair/make 3 4))
+    (stored (pair/make (pair/make 1 2) p))
+    (read (lambda [(early bool/T)] bool/T
+      (let [[a b] kept]
+        (block :done
+          (if early
+            (leave :done stored)
+            (new pair/T (new pair/T 1 2) p)))
+        (and (= a 1) (= b 2) (ref/same kept p)))))]
+    (and (read true) (read false))))
+
+(test "an early return in a nested operand skips the remaining operands"
+  (let read (lambda [(stop bool/T)] i32/T
+    (let [[a b] [c d]]
+      (pair/make (pair/make 1 (if stop (return 42) 2))
+        (pair/make (if stop (trap) 3) 4))
+      (+ (+ a b) (+ c d))))
+    (and (= (read true) 42) (= (read false) 10))))

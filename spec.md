@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+A block that supplies fresh pairs to `[[a b] [c d]]` can pass all four fields directly to the binding.
+[Native exports](.claude/skills/dx/references/wasm-interop.md) still expose the left pair as one reference followed by the two right fields.
 [Mapped propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) combines the expected success type with the mapper’s input type.
 On a constructor’s type name, [`dx type`](.claude/skills/dx/references/commands.md) shows the instantiated type and `dx definition` follows the written name.
 Commands omit [unreachable boolean operands](.claude/skills/dx/references/language.md#functions-and-expressions) and loop bodies with a known false condition.
@@ -2111,16 +2113,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with native pair imports and exports, destructuring across block exits and nested pair layouts.
-A block returning fresh pairs to `[a [b c]]` already uses three native results.
-For `[[a b] [c d]]` the same path still allocates three records and reads six fields.
-Use the binding pattern to guide internal block results while preserving the public Wasm calling convention.
+Continue with the Wasm reader, starting with custom sections, section descriptors and continuation instructions.
+Check the decoded operands and their order against the original module.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pair tests](tests/standalone/pair.test.dx) cover stored values, generic bindings and early returns inside nested constructors.
+The [host checks](tests/aggregate.mjs) verify that fresh pairs cross both exits without record allocations or field reads and that the public signature stays unchanged.
 
 The [control tests](tests/standalone/control.test.dx) exercise nested loops, labeled transfers, generic calls and early exits across numeric widths.
 The [host tests](tests/known-branch.mjs) verify evaluation order, traps and skipped imports in short-circuit expressions.

@@ -817,6 +817,11 @@ Trace `export-slot` to see how `export/values` shares a native entry with `ref/v
 Compare the actual function references in the host and call the ordinary export separately to verify the boxed result.
 Keep a bare result variable distinct from an entire result vector when collecting evidence.
 Check the right spine again after specialization because a generic final field may become a pair and change the native arity.
+For internal joins, trace `binding-results`, `emit-results` and `unpack-results` in `compiler/emit.dx`.
+Check the positions of references before forwarding a native result vector.
+The binding `[[a b] keep]` and the native result `[left c d]` both have three slots but place the pair reference at opposite ends.
+Run `node tests/command-exports.mjs --compiler FILE.wasm aggregates` to exercise both layouts.
+
 For named elements, trace `table-entry` and `named-reference` in `compiler/body.dx`.
 Exercise both a named element and a `ref/func` initializer because the two positions use different syntax.
 Trace `table-signature` in `compiler/body.dx` and `indirect` in `compiler/emit.dx`.
