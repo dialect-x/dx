@@ -4139,31 +4139,40 @@
         (do (try/result (require-type scope arrow callback "argument :map-error of 'try/result'"))
           (variant _ Ok (variant _ Some callback)))))))
 
+; Give the operand all known payload types and keep an unknown slot open.
+(fn/private result-input [(scope Scope) (form reader/Form) (base signature/Type)
+  (success (option/T signature/Type)) (failure signature/Type)] (result/T Expr signature/Error)
+  (match success
+    ((Some ok)
+      (infer scope form (variant _ Some (with base {args (array/literal signature/Type ok failure)}))))
+    ((None)
+      (let guide (try/result (propagation/partial base failure form (variant _ None)))
+        (infer scope form :guide (variant _ Some guide))))))
+
 (fn/private propagated-input [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
   (mapper (option/T reader/Form))] (result/T Expr signature/Error)
   (match (option/and-then (get scope output) propagation/parts)
     ((None) (infer scope form))
     ((Some target)
-      (match expected
-        ((Some ok) :when (match mapper ((None) true) (_ false))
-          (let args (array/literal signature/Type ok (get target failure))
-            (infer scope form (variant _ Some (with (get target type) {:args})))))
-        ((None) :when (match mapper ((Some _) true) (_ false)) (infer scope form))
-        (_ (let ctor (try/result (propagation/partial (get target type) (get target failure) form expected))
-          (infer scope form :guide (variant _ Some ctor))))))))
+      (match mapper
+        ((None) (result-input scope form (get target type) expected (get target failure)))
+        ((Some _)
+          (match expected
+            ((None) (infer scope form))
+            (_ (let ctor (try/result (propagation/partial (get target type) (get target failure) form expected))
+              (infer scope form :guide (variant _ Some ctor))))))))))
 
-; The propagated failure is the input to the mapper, whose result belongs to the enclosing function.
-(fn/private mapped-failure [(scope Scope) (mapper reader/Form) (failure signature/Type)]
+; A known operand error constrains the mapper input during return inference.
+; A known return error constrains its output when the operand needs more context.
+(fn/private error-mapper [(scope Scope) (mapper reader/Form) (known signature/Type) (input-known bool/T)]
   (result/T signature/Type signature/Error)
   (let/* [
     (slot (signature/make (get scope source) mapper "_" (variant _ Variable mapper (array/literal signature/Bound)) (array/literal signature/Type)))
     (arrow (signature/make (get scope source) mapper "->" (variant _ Builtin)
-      (array/literal signature/Type failure slot)))
+      (if input-known (array/literal signature/Type known slot) (array/literal signature/Type slot known))))
     (state (inference/of-binders (array/literal reader/Form mapper)))
     (value (try/result (generic-argument scope mapper state arrow)))]
-    (match (signature/underlying (get value type))
-      ({head (Builtin) name "->" args (:array _ output)} (variant _ Ok output))
-      (_ (raise (error scope mapper "expected a unary error mapper"))))))
+    (variant _ Ok (signature/underlying (get value type)))))
 
 (fn/private try-value [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type))] (result/T Expr signature/Error)
@@ -4181,15 +4190,15 @@
         (match mapper
           ((Some callback)
             (let/* [
-              (handler (try/result (infer scope callback)))
-              (type (signature/underlying (get handler type)))
-              (failure (match type
-                ({head (Builtin) name "->" args (:array input _)} input)
-                (_ (raise problem))))
               (base (signature/underlying (get ctor type)))
               (_ (match (propagation/parts base) ((Some _) ()) (_ (raise problem))))
-              (hint (try/result (propagation/partial base failure operand (variant _ None))))]
-              (try/result (infer scope operand :guide (variant _ Some hint)))))
+              (type (match (option/and-then (get scope output) propagation/parts)
+                ((Some target) (try/result (error-mapper scope callback (get target failure) false)))
+                (_ (signature/underlying (get (try/result (infer scope callback)) type)))))
+              (failure (match type
+                ({head (Builtin) name "->" args (:array input _)} input)
+                (_ (raise problem))))]
+              (try/result (result-input scope operand base expected failure))))
           (_ (raise problem))))
       ((Err problem) (raise problem))))
     (input (match (propagation/parts (get value type))
@@ -4199,7 +4208,10 @@
     (target (match (get scope probe)
       ((Some probe)
         (let failure (match mapper
-          ((Some callback) (try/result (mapped-failure scope callback (get input failure))))
+          ((Some callback)
+            (match (try/result (error-mapper scope callback (get input failure) true))
+              ({head (Builtin) name "->" args (:array _ output)} output)
+              (_ (raise (error scope callback "expected a unary error mapper")))))
           (_ (get input failure)))
           ; Keep mapped errors in source order alongside raised payloads.
           (do (vector/push (get probe errors) (variant Branch Ready (new Expr form failure (variant Op Trap))))

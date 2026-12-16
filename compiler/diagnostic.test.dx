@@ -13,7 +13,7 @@
         ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
         ((:or "std/array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-        ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
+        ("std/result.dx" (variant _ Ok "(enum (T Item E) (Ok Item) (Err E))"))
         ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
         (_ (variant _ Err "not found")))) :standard true))
     (expected (text/format "main.dx:1:" column ": " message))]
@@ -930,6 +930,83 @@
       115 "'try/option' requires a function or lambda returning option/T, got i32/T")
     (rejects "(import std/option) (fn f [(v (option/T i32/T))] (option/T bool/T) (variant option/T Some (try/option v)))"
       91 "argument 1 of 'Some' expects bool/T, got i32/T")))
+
+(test "unreachable successes and initializer values cannot guide a propagated branch"
+  (let prefix "(import std/result :as r) (fn (fail A E) [(err E)] (r/T A E) (variant r/T Err err)) (fn run [(b bool/T)] (r/T bool/T i32/T) (let n (try/result (if b "
+    (and
+      (rejects (text/format prefix "(let x (variant r/T Ok 1) (fail 1)) (variant r/T Ok 2))) (variant r/T Ok (> n 0))))")
+        166 "cannot infer type argument 'E' for 'r/T'")
+      (rejects (text/format prefix "(do (return (variant r/T Ok false)) (variant r/T Ok 1)) (fail 2))) (variant r/T Ok (> n 0))))")
+        207 "cannot infer type argument 'A' for 'fail'")
+      (rejects (text/format prefix "(let/* [(x 1)] (do () (fail x))) (fail 2))) (variant r/T Ok (> n 0))))")
+        173 "cannot infer type argument 'A' for 'fail'"))))
+
+(test "only sequence tails receive a propagated failure type"
+  (let prefix "(import std/result :as r) (fn run [(b bool/T)] (r/T bool/T i32/T) (let n (try/result "
+    (and
+      (rejects (text/format prefix "(do (variant r/T Ok 1) (variant r/T Ok 41))) (variant r/T Ok (> n 0))))")
+        99 "cannot infer type argument 'E' for 'r/T'")
+      (rejects (text/format prefix "(let n (variant r/T Ok 1) (variant r/T Ok 41))) (variant r/T Ok (> n 0))))")
+        102 "cannot infer type argument 'E' for 'r/T'")
+      (rejects (text/format prefix "(let/* [(n (variant r/T Ok 1))] (variant r/T Ok 41))) (variant r/T Ok (> n 0))))")
+        106 "cannot infer type argument 'E' for 'r/T'"))))
+
+(test "generic result calls still need evidence for the success slot"
+  (let prefix "(import std/result :as r) (type/alias (Outcome E A) (r/T A E)) (fn (fail A E) [(err E)] (Outcome E A) (variant r/T Err err)) (fn run [(b bool/T)] (r/T bool/T i32/T) (let n (try/result "
+    (and
+      (rejects (text/format prefix "(if b (match b (true (fail 0)) (_ (fail 0))) (fail 0))) (variant r/T Ok (> n 0))))")
+        207 "cannot infer type argument 'A' for 'fail'")
+      (rejects (text/format prefix "(match b (true (fail 0)) (_ (fail 0)))) (variant r/T Ok (> n 0))))")
+        201 "cannot infer type argument 'A' for 'fail'")
+      (rejects (text/format prefix "(if b (fail true) (variant r/T Ok 42))) (variant r/T Ok (> n 0))))")
+        203 "argument 3 of 'if' expects (r/T i32/T bool/T), got (r/T i32/T i32/T)"))))
+
+(test "propagated matches check coverage and guards before filling a missing payload"
+  (let prefix "(import std/result :as r) (fn run [(b bool/T)] (r/T bool/T i32/T) (let n (try/result (match b "
+    (and
+      (rejects (text/format prefix "(false (variant r/T Err 1)))) (variant r/T Ok (> n 0))))")
+        87 "match on bool/T is missing case true")
+      (rejects (text/format prefix "(_ :when true (variant r/T Err 0)))) (variant r/T Ok (> n 0))))")
+        87 "match on bool/T is missing case false")
+      (rejects (text/format prefix "(_ :when 0 (variant r/T Err 1)) (_ (variant r/T Ok 1)))) (variant r/T Ok (> n 0))))")
+        104 ":when guard expects bool/T, got i32/T")
+      (rejects (text/format prefix "(true (variant r/T Err true)) (_ (variant r/T Ok 2)))) (variant r/T Ok (> n 0))))")
+        118 "argument 1 of 'Err' expects i32/T, got bool/T")
+      (rejects (text/format prefix "(true (variant r/T Ok 1)) (_ (variant r/T Ok true)))) (variant r/T Ok (> n 0))))")
+        124 "match arm 2 expects (r/T i32/T i32/T), got (r/T bool/T i32/T)")
+      (rejects (text/format prefix "(true (variant r/T Err 1)) (_ (variant r/T Err 0)))) (variant r/T Ok (> n 0))))")
+        110 "cannot infer type argument 'Item' for 'r/T'"))))
+
+(test "direct and conditional propagation distinguish the two result slots"
+  (let prefix "(import std/result :as r) (fn run [(b bool/T)] (r/T bool/T i32/T) (let n (try/result "
+    (and
+      (rejects (text/format prefix "(if b (variant r/T Err 0) (variant r/T Err 1))) (variant r/T Ok (> n 0))))")
+        101 "cannot infer type argument 'Item' for 'r/T'")
+      (rejects (text/format prefix "(if b (variant r/T Err true) (variant r/T Ok 1))) (variant r/T Ok (> n 0))))")
+        109 "argument 1 of 'Err' expects i32/T, got bool/T")
+      (rejects (text/format prefix "(if b (variant r/T Ok 1) (variant r/T Ok false))) (variant r/T Ok (> n 0))))")
+        111 "argument 3 of 'if' expects (r/T i32/T i32/T), got (r/T bool/T i32/T)")
+      (rejects (text/format prefix "(variant r/T Err 1)) (variant r/T Ok (> n 0))))")
+        95 "cannot infer type argument 'Item' for 'r/T'")
+      (rejects (text/format prefix "(variant r/T Err true)) (variant r/T Ok (> n 0))))")
+        103 "argument 1 of 'Err' expects i32/T, got bool/T"))))
+
+(test "an early exit still checks subsequent expressions"
+  (let prefix "(fn run [] i32/T "
+    (and
+      (rejects (text/format prefix "(do (return 5) 12345 (+ true 1)))")
+        42 "argument 1 of '+' expects i32/T, got bool/T")
+      (rejects (text/format prefix "(let/* [(x (return 5)) (y 12345)] (+ true 1)))")
+        55 "argument 1 of '+' expects i32/T, got bool/T"))))
+
+(test "mapper and callback constraints survive partial result inference"
+  (and
+    (rejects "(import std/result :as r) (import std/option :as o) (fn wrong [(e bool/T)] i32/T 42) (fn run [] (r/T (o/T i32/T) text/T) (variant _ Ok (try/result (variant r/T Ok (variant o/T None)) :map-error wrong)))"
+      195 "argument :map-error of 'try/result' expects (-> bool/T text/T), got (-> bool/T i32/T)")
+    (rejects "(import std/result :as r) (fn (visit A E) [(x A) (f (-> A (r/T A E)))] (r/T A E) (f x)) (fn run [(x i32/T)] (r/T text/T bool/T) (let _ (try/result (visit x (lambda [n] (if (< n 0) (variant r/T Err false) (variant r/T Ok true))))) (variant r/T Ok \"done\")))"
+      221 "argument 1 of 'Ok' expects i32/T, got bool/T")
+    (rejects "(import std/result :as r) (fn (visit A E) [(x A) (f (-> A (r/T A E)))] (r/T A E) (f x)) (fn run [(x i32/T)] (r/T text/T bool/T) (let _ (try/result (visit x (lambda [n] (if (< n 0) (variant r/T Err 42) (variant r/T Ok (+ n 1)))))) (variant r/T Ok \"done\")))"
+      198 "argument 1 of 'Err' expects bool/T, got i32/T")))
 
 (test "result propagation checks the error slot and the nearest return scope"
   (and

@@ -1073,6 +1073,8 @@ The expected success type can guide the operand even when the mapper changes the
 See `json/read-as` for a call to `decode` that needs this evidence.
 When the operand itself has a partial result type, `try-value` can recover its missing error type from a typed mapper input.
 Check the origin of the partial type before retrying so a nested argument cannot supply the operand’s type.
+Keep every known slot on a retry.
+Test a nested nullary constructor that needs the expected success type while the mapper determines the error in [the standalone result tests](../../../../tests/standalone/result.test.dx).
 Use [the propagation tests](../../../../tests/propagation.test.dx) to check that deferred errors retain their lexical scope.
 Join the branches in `probe.errors` separately from successful returns before checking the lambda again.
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.

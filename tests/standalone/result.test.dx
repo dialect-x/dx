@@ -1,3 +1,4 @@
+(import std/option)
 (import std/result)
 
 (fn/private value-or-recover [(task (result/T i32/T (-> i32/T :effects [(row E)])))] i32/T
@@ -10,3 +11,65 @@
   (and
     (= (value-or-recover (variant _ Ok 7)) 7)
     (= (value-or-recover (variant _ Err (lambda [] 42))) 42)))
+
+(fn/private describe [(flag bool/T)] text/T
+  (if flag "retry" "stop"))
+
+(fn/private (identity T) [(value T)] T value)
+
+(fn/private optional [(b bool/T)] (result/T (option/T i32/T) text/T)
+  (variant _ Ok
+    (try/result
+      (if b
+        (variant _ Ok (variant _ None))
+        (variant _ Ok (variant option/T None)))
+      :map-error describe)))
+
+(fn/private empty [] (result/T (option/T i32/T) text/T)
+  (variant _ Ok
+    (try/result (variant result/T Ok (variant option/T None)) :map-error identity)))
+
+(test "mapped propagation combines a contextual success with the mapper input"
+  (and
+    (match (optional true) ((Ok (None)) true) (_ false))
+    (match (optional false) ((Ok (None)) true) (_ false))
+    (match (empty) ((Ok (None)) true) (_ false))))
+
+(type/alias (Outcome E A) (result/T A E))
+
+(fn/private (absent A E) [(e E)] (Outcome E A)
+  (variant _ Err e))
+
+(fn/private choose [(n i32/T)] (result/T bool/T i32/T)
+  (let value
+    (try/result
+      (match n
+        (0 (let/* [
+          (x 6)
+          (y (+ x 1))]
+          (do () (absent y))))
+        (1 (if/likely (= n 1) (absent n) (absent 2)))
+        (2 (do (return (variant _ Ok false)) (variant result/T Ok true)))
+        (_ (variant result/T Ok n))))
+    (variant _ Ok (> value 0))))
+
+(test "a reachable sibling supplies the success type across aliases and nested scopes"
+  (and
+    (match (choose 0) ((Err 7) true) (_ false))
+    (match (choose 1) ((Err 1) true) (_ false))
+    (match (choose 2) ((Ok false) true) (_ false))
+    (match (choose 3) ((Ok true) true) (_ false))))
+
+(fn/private read [(input (option/T i32/T))] (result/T bool/T text/T)
+  (let n (try/result
+    (match input
+      ((None) (variant result/T Err "missing"))
+      ((Some x) :when (> x 0) (variant result/T Ok x))
+      (_ (variant result/T Ok 0))))
+    (variant _ Ok (> n 0))))
+
+(test "propagated matches infer sibling payloads after checking the guard"
+  (and
+    (match (read (variant _ None)) ((Err "missing") true) (_ false))
+    (match (read (variant _ Some 7)) ((Ok true) true) (_ false))
+    (match (read (variant _ Some -1)) ((Ok false) true) (_ false))))

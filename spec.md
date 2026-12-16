@@ -3,6 +3,7 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Mapped propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) combines the expected success type with the mapper’s input type.
 Record and array initializers can [read immutable boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) when the compiler can trace them to a literal.
 Checks and builds validate explicit exports in each declaring namespace.
 Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language.md#functions-and-expressions).
@@ -946,7 +947,9 @@ Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](tests/aggregate.mjs) cover reference identity, traps, effects and early returns.
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its inputs from other arguments or the expected call result.
-Inside `try/result`, propagation supplies only the error type.
+Without a mapper, `try/result` uses the surrounding return type for errors and the expression context for successes.
+With `:map-error`, the surrounding error type guides the mapper’s output.
+The mapper’s input can then supply a missing error type for the operand.
 The callback body can determine an independent result type.
 Plain aliases and later bindings in the same `let/*` chain preserve the lambda’s original captures.
 
@@ -2103,13 +2106,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with result propagation, inference across branches and early exits in sequences.
+Continue with numeric conversions, loop targets, explicit returns and short-circuit operands.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [result tests](tests/standalone/result.test.dx) combine contextual success types, generic error mappers, guarded matches and nested branches.
+The [diagnostic tests](compiler/diagnostic.test.dx) reject unreachable evidence, incomplete matches and incompatible mapper signatures.
+The [pipeline tests](compiler/pipeline.test.dx) inspect the instructions emitted for early returns in `do` and `let/*`.
 
 The [session checks](tests/check-session.mjs) validate the callback signature of `list/zip-with` even when both lists are empty.
 The [numeric checks](tests/signatures.mjs) exercise signed and unsigned widening, bit counts and comparison results at both integer widths.

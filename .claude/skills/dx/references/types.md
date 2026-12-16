@@ -4466,6 +4466,12 @@ The expression evaluates `value` once.
 On success it yields the payload of type `A` and skips the mapper expression entirely.
 On failure it evaluates the mapper and calls it once, even if `E` and `F` coincide.
 Use `result/map-error` when the transformed result itself is needed.
+
+The expected type of the `try/result` expression can supply `A` while the mapper’s parameter supplies `E`.
+For example, if the expression must produce `(option/T i32/T)`, its operand can be `(variant result/T Ok (variant option/T None))` with a mapper that accepts `bool/T`.
+The operand then has type `(result/T (option/T i32/T) bool/T)`.
+For a generic mapper such as an identity function, the enclosing error type can determine both its output and its input.
+
 When migrating a nested call, check whether constructing the mapper has side effects.
 Ordinary function arguments run eagerly.
 Bind the mapper first if construction must also run on success.

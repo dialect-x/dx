@@ -257,6 +257,18 @@
     ((Ok items) (array/of-list items))
     (_ (trap))))
 
+(test "sequences emit no operands after an unconditional return"
+  (let bytes (output (editor (text/format
+    "(fn direct [] i32/T (do (return 5) 12345 67890))\n"
+    "(fn named [] i32/T (let/* [(x (return 5)) (y 12345)] 67890))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:as (:array _ _) functions))
+        (array/all functions (lambda [item]
+          (match (instructions bytes item)
+            ((:array (I32Const 5) (Return) (Unreachable) (End)) true)
+            (_ false)))))
+      (_ false))))
+
 (test "a public generic template shares repeated specializations without becoming an export"
   (let bytes (output (editor (text/format
     "(fn (id T) [(x T)] T x)\n"
