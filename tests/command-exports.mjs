@@ -5,6 +5,7 @@ import {checkLiterals} from './literal.mjs'
 import {checkDiscard} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkCommandResults} from './command-result.mjs'
+import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkExternReferences} from './extern-references.mjs'
@@ -990,6 +991,31 @@ function checkHostBindings(indirect) {
   }
 }
 
+async function checkProcedureEntries(build) {
+  const procedures = await build(`
+(import/fn log "host" "log" [i32/T] unit/T)
+(table entries funcref 3)
+(passive-elements erased [log])
+(passive-elements native (FnRef i32/T []) [log])
+(passive-elements boxed (FnRef i32/T unit/T) [log])
+(fn install [] unit/T
+  (do (table/init entries erased 0 0 1)
+    (table/init entries native 1 0 1)
+    (table/init entries boxed 2 0 1)))
+(export "entries" (table entries))
+(export "install" install)
+(fn main [] unit/T ())`)
+  const events = []
+  const {install, entries} = new WebAssembly.Instance(new WebAssembly.Module(procedures), {
+    host: {log: n => events.push(n)},
+  }).exports
+  install()
+  assert.equal(entries.get(0)(1), undefined)
+  assert.equal(entries.get(1)(2), undefined)
+  assert.equal(entries.get(2)(3), 0)
+  assert.deepEqual(events, [1, 2, 3])
+}
+
 function checkIndirect(compile) {
   const bytes = compile(`
 (import std/pair)
@@ -1103,7 +1129,10 @@ const checks = new Map([
   })],
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
-  ['indirect', () => checkSegments(checkIndirect)],
+  ['indirect', async () => {
+    checkSegments(checkIndirect)
+    await residentBuilds(checkProcedureEntries)
+  }],
   ['match-results', checkMatchResults],
   ['fresh-results', checkFreshResults],
   ['native-bindings', checkNativeBindings],
@@ -1116,6 +1145,7 @@ const checks = new Map([
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(checkKnownBranches)],
   ['command-results', () => residentBuilds(checkCommandResults)],
+  ['aggregates', () => residentBuilds(checkAggregates)],
   ['closures', () => residentBuilds(checkClosures)],
   ['literal', () => residentBuilds(checkLiterals)],
   ['discard', () => residentBuilds(checkDiscard)],

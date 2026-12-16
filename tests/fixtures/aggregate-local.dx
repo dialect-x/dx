@@ -1,0 +1,31 @@
+(import std/pair)
+
+; Carries both operands into a handler.
+(tag failure [i32/T i32/T])
+
+; Captures a local after a dead binding.
+(fn capture [(n i32/T)] i32/T
+  (if false (let dead "unused" 0)
+    (let/* [
+      (base (+ n 1))
+      (f (lambda [(x i32/T)] i32/T
+        (if false (let dead "unused" 0)
+          (let y (+ base x) y))))]
+      (f 1))))
+
+; Recovers two arguments after a dead binding.
+(fn recover [(n i32/T)] i32/T
+  (if false (let dead "unused" 0)
+    (try (throw failure n 2)
+      (catch failure [a b] (+ a b)))))
+
+; Returns adjacent values after a dead binding.
+(fn split [(n i32/T)] (pair/T i32/T i32/T)
+  (if false (let dead "unused" (pair/make 0 0))
+    (let next (+ n 1) (pair/make n next))))
+
+; Starts the command.
+(fn main [] unit/T ())
+(export "capture" capture)
+(export "recover" recover)
+(export/values "split" split)

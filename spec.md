@@ -1896,8 +1896,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
-Compare pair constructors with transparent wrappers and check when destructuring observes a mutation in a later initializer.
-Cover nested named fields, two-result exits and traps in discarded values.
+Check that unused trait view specializations drop their host imports while live implementations remain callable.
+Compare discarded pure calls with effectful arguments, including traps and writes to captured arrays.
 Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1906,6 +1906,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Aggregate checks](tests/aggregate.mjs) run on both compilers and cover nested destructuring, field evaluation order, reference identity and traps in discarded results.
+They also check early exits and tail calls through a sequence containing an indirect call.
+The [host procedure regression](tests/fixtures/aggregate-sequence.dx) checks that a named imported procedure can be called through an erased table.
 
 [Command result checks](tests/command-result.mjs) verify boolean normalization, import compaction and traps from calls whose results are discarded.
 They compare inferred signatures with explicit annotations for direct calls, generic closures and partially annotated types.
@@ -4065,6 +4069,8 @@ A typed table checks the written call signature at compile time even when the en
 For `funcref` and `non-null-funcref`, the written signature determines the Wasm dispatch type.
 Null, out-of-bounds and mismatched entries trap at dispatch.
 An erased call with result `unit/T` expects zero Wasm results.
+In an active or passive element segment, a bare `import/fn` name with result `unit/T` keeps that zero-result signature in an erased table or an explicitly zero-result slot.
+A typed slot such as `(FnRef i32/T unit/T)` requests the dX adapter that returns a unit value.
 Use `ref/values` for a dX procedure or a function that returns multiple native results.
 The slot expression runs before the arguments and the indirect call reads the entry after they run.
 Local tables support nullable reference slots, constant reference initializers and active element segments.

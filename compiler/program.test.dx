@@ -883,6 +883,15 @@
       (! (result/is-ok (check (text/format header "(fn bad [] i32/T 0) (elements t 0 [bad])") "")))
       (! (result/is-ok (check (text/format header "(elements t 0 [(ref/func id)])") ""))))))
 
+(test "named host procedures follow the table result convention"
+  (let/* [
+    (header "(import/fn log \"host\" \"log\" [i32/T] unit/T) ")
+    (accepts (lambda [(type text/T)]
+      (result/is-ok (check (text/format header "(passive-elements p (FnRef i32/T " type ") [log])") ""))))]
+    (and (accepts "[]") (accepts "unit/T") (! (accepts "i32/T"))
+      (! (result/is-ok (check (text/format header
+        "(passive-elements p (FnRef i32/T []) [(ref/func log)])") ""))))))
+
 (test "tag imports check payloads in their defining namespace"
   (and (result/is-ok (check "(import dep) (fn send [] unit/T (throw dep/problem 2))"
     "(type/alias Code i32/T) (import/tag problem \"p\" \"problem\" [Code])"))

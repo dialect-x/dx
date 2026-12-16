@@ -2400,6 +2400,17 @@
           (_ (literal scope form output (variant Op Primitive name args)))))
       (_ (strict form (builtin scope form output) name args))))))
 
+; A bare host procedure in an erased segment keeps its zero-result Wasm signature.
+; An explicitly typed table can request the ordinary dX unit adapter instead.
+(fn/private void-entry [(sig function/T) (table signature/Type)] bool/T
+  (and (match (get sig body) ((None) true) (_ false))
+    (text/= (get (signature/underlying (get sig result)) name) "unit/T")
+    (match (reference/heap table)
+      ({name "non-null-funcref"} true)
+      ({name "FnRef" args parts}
+        (text/= (get (array/get parts (- (array/length parts) 1)) name) "[values]"))
+      (_ false))))
+
 (fn/private named-reference [(scope Scope) (form reader/Form) (token reader/Form) (id text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (values bool/T)]
   (result/T Expr signature/Error)
@@ -2407,7 +2418,11 @@
     ((Declared sig) :when (and (! values) (function/imports-values (get sig definition)))
       (variant _ Ok (literal scope form "non-null-funcref"
         (variant Op Native (get sig definition) (array/literal signature/Type)))))
-    ((Declared sig) (reference scope form id sig expected guide true values))
+    ((Declared sig)
+      (let native (match (get form value)
+        ((Symbol _) (match expected ((Some table) (void-entry sig table)) (_ false)))
+        (_ values))
+        (reference scope form id sig expected guide true native)))
     (_ (raise (unbound scope token id)))))
 
 (fn/private table-entry [(scope Scope) (form reader/Form) (type signature/Type)]

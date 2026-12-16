@@ -1,0 +1,51 @@
+(import std/pair)
+
+; Records an initializer and returns its value.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Stores a mutable integer.
+(struct Cell [(mut x i32/T)])
+
+; Reads the first field after the second initializer mutates it.
+(fn delayed [] i32/T
+  (let cell (new Cell 1)
+    (let [[{:x} _] _]
+      (pair/make (new pair/T cell 2) (do (set cell x 42) 0))
+      x)))
+(export "delayed" delayed)
+
+; Swaps the two inputs.
+(fn reverse [(a i32/T) (b i32/T)] (pair/T i32/T i32/T) (new pair/T b a))
+
+; Records the call before returning the pair.
+(fn effect [(a i32/T) (b i32/T)] (pair/T i32/T i32/T)
+  (do (mark 9) (new pair/T a b)))
+
+; Checks identity after nested destructuring.
+(fn nested [(n i32/T)] i32/T
+  (let/* [
+    (p (pair/make 40 2))
+    ([[a _] [alias b]]
+      (pair/make (new pair/T (mark 5) (i32/div (mark 6) n))
+        (pair/make p (mark 7))))]
+    (if (ref/same p alias) (+ (* a 10) b) 0)))
+
+; Initializes fields in reverse order.
+(fn named [] i32/T
+  (let [a b] (new pair/T {second (mark 2) first (mark 4)}) (+ (* a 10) b)))
+
+; Evaluates both discarded fields.
+(fn ignored [] i32/T
+  (let [_ _] (pair/make (mark 1) (pair/make (mark 2) (mark 3))) 42))
+
+; Composes a permutation and an effectful wrapper.
+(fn wrappers [] i32/T
+  (let [a b] (reverse (mark 2) (mark 4))
+    (let [x y] (effect a b) (+ (* x 10) y))))
+(export "nested" nested)
+(export "named" named)
+(export "ignored" ignored)
+(export "wrappers" wrappers)
+
+; Starts the command.
+(fn main [] unit/T ())

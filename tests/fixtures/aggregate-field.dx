@@ -1,0 +1,43 @@
+(import std/pair)
+
+; Records a field and returns its value.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Places a scalar between two byte array references.
+(type/alias Reply (pair/T byte-array/T (pair/T i32/T byte-array/T)))
+
+; Mutates the first result while evaluating the last.
+(fn fresh [(data byte-array/T) (n i32/T)] Reply
+  (let a (mark 1)
+    (pair/make (do (mark 2) data)
+      (let b (mark 3)
+        (new pair/T (i32/div (+ a b) n) (do (byte-array/set data 0 (mark 4)) data))))))
+
+; Returns a replacement pair from the second initializer.
+(fn early [(stop bool/T)] (pair/T i32/T i32/T)
+  (pair/make (mark 5)
+    (if stop (return (pair/make 7 8)) (mark 6))))
+
+; Chooses a result path with observable effects.
+(fn choose [(data byte-array/T) (flag i32/T) (n i32/T)] Reply
+  (let base (mark 10)
+    (if/likely (> (mark flag) 0)
+      (pair/make data (pair/make (+ base (mark 11)) data))
+      (if/unlikely (= (mark flag) 0)
+        (let x (mark 12)
+          (new pair/T data (new pair/T (i32/div x n) (do (mark 13) data))))
+        (fresh data n)))))
+(export/values "choose" choose)
+
+; Creates a mutable byte for identity checks.
+(fn buffer [] byte-array/T (byte-array/literal 0))
+
+; Reads the mutated byte.
+(fn first [(b byte-array/T)] i32/T (byte-array/get b 0))
+
+; Starts the command.
+(fn main [] unit/T ())
+(export/values "fresh" fresh)
+(export/values "early" early)
+(export "buffer" buffer)
+(export "first" first)

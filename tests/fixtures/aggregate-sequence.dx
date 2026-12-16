@@ -1,0 +1,39 @@
+; Records an operand.
+(import/fn trace "host" "trace" [i32/T] unit/T)
+
+; Stores an erased host procedure.
+(table calls funcref 1)
+(elements calls 0 [trace])
+
+; Tracks the last assignment.
+(global (mut total) i32/T 0)
+
+; Carries the value handled by guarded.
+(tag stop [i32/T])
+
+; Throws the test payload.
+(fn fail [] i32/T (throw stop 41))
+
+; Keeps a returning call inside its handler.
+(fn guarded [] i32/T
+  (try (let x 1 (do (trace x) (return (fail))))
+    (catch stop [n] (let result (+ n 1) result))))
+
+; Leaves an addition early after calling the imported procedure indirectly.
+(fn ordered [(early bool/T)] i32/T
+  (block :done
+    (+ (do (trace 2) (global/set total 20) (global/get total))
+      (let n (do (table/call calls 0 [i32/T] unit/T 3) 22)
+        (if early (leave :done n) (do (trace 4) n))))))
+
+; Updates the global through a tail call.
+(fn countdown [(n i32/T)] i32/T
+  (let next (- n 1)
+    (if (= n 0) (global/get total)
+      (do (global/set total n) (countdown next)))))
+
+; Starts the command.
+(fn main [] unit/T ())
+(export "ordered" ordered)
+(export "guarded" guarded)
+(export "countdown" countdown)

@@ -1,0 +1,55 @@
+(import std/pair)
+
+; Records an operand and returns its value.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Leaves a block with the selected pair.
+(fn route [(early bool/T)] i32/T
+  (let [a b]
+    (block :done (pair/T i32/T i32/T)
+      (if early
+        (leave :done (new pair/T (mark 4) (mark 2)))
+        (leave :done (new pair/T (mark 1) (mark 3)))))
+    (+ (* 10 a) b)))
+
+; Divides in the discarded result slot.
+(fn unused [(n i32/T)] i32/T
+  (let [a _]
+    (block :done (pair/T i32/T i32/T)
+      (leave :done (new pair/T (mark 8) (i32/div 1 n))))
+    a))
+
+; Leaves a block inside a capturing lambda.
+(fn inline [(offset i32/T)] i32/T
+  (let add (lambda [(n i32/T)] i32/T
+    (let [a b]
+      (block :done (pair/T i32/T i32/T)
+        (leave :done (new pair/T offset n)))
+      (+ a b)))
+    (add 2)))
+
+; Preserves identity across a nested block exit.
+(fn nested [(n i32/T)] i32/T
+  (let/* [
+    (p (new pair/T 4 2))
+    ([[a _] [alias b]]
+      (block :done
+        (leave :done
+          (new pair/T (new pair/T (mark 5) (i32/div (mark 6) n))
+            (new pair/T p (mark 7))))))]
+    (if (ref/same alias p) (+ (* 10 a) b) 0)))
+
+; Checks identity after leaving with an existing pair.
+(fn keep [] bool/T
+  (let/* [
+    (p (new pair/T 4 2))
+    (alias (block :done (leave :done p)))]
+    (ref/same p alias)))
+
+; Starts the command.
+(fn main [] unit/T ())
+(export "route" route)
+(export "nested" nested)
+(export "inline" inline)
+(export "unused" unused)
+(export "keep" keep)

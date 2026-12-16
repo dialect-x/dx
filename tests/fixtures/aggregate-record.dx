@@ -1,0 +1,32 @@
+; Records an initializer and returns its value.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+
+; Stores three integers in declaration order.
+(struct Row [(x i32/T) (y i32/T) (z i32/T)])
+
+; Truncates two fields to different widths.
+(struct Bits [(lo i32/T :packed 8) (hi i32/T :packed 16 :default 65538)])
+
+; Reads named fields in pattern order.
+(fn ordered [] i32/T
+  (let {z tens x ones} (new Row {y (mark 9) x (mark 2) z (mark 4)})
+    (+ (* 10 tens) ones)))
+
+; Divides in an unread field before evaluating the last field.
+(fn trapped [(n i32/T)] i32/T
+  (let {:x} (new Row (mark 5) (i32/div (mark 6) n) (mark 7)) x))
+
+; Discards every field.
+(fn empty [] i32/T
+  (let {} (new Row (mark 1) (mark 2) (mark 3)) 42))
+
+; Combines a truncated argument with a truncated default.
+(fn packed [(n i32/T)] i32/T
+  (let {:hi :lo} (new Bits {lo n}) (+ lo hi)))
+(export "ordered" ordered)
+(export "trapped" trapped)
+(export "empty" empty)
+(export "packed" packed)
+
+; Starts the command.
+(fn main [] unit/T ())
