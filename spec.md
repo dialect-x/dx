@@ -1875,11 +1875,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check direct invocation of a local alias that chooses between callback helpers.
-When one helper is also passed to a checked receiver, accept a direct call with a pure callback and trace an imported callback to its actual host call.
-Keep unresolved diagnostics for unrelated escaping reads.
+Distinguish creating a callback from invoking it when a directly called local helper ignores the parameter.
+Passing `(lambda [] (read))` should require the same permissions as passing `read` when every possible helper ignores its argument.
+Still charge the caller for argument setup, any helper that invokes the callback and unresolved escapes.
 
 ### Recent progress
+
+Direct calls through local helper choices now use the actual callback at each invocation.
+The [directChoices model](verify/README.md#host-access-through-callbacks) checks both branches and both call orders when the same helper also reaches a checked receiver.
 
 The self-hosted checker accepts local helper choices passed to parameters with [polymorphic host rows](#row-polymorphic-host-effects).
 The [helperChoices model](verify/README.md#host-access-through-callbacks) checks both inputs of 72 programs against actual host calls.
@@ -2889,8 +2892,9 @@ The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
 For a local lambda, inspect every read through aliases and nested closures before deferring the body.
 If every use is a direct call or checked argument, follow direct calls with their actual callbacks and use each receiver’s declared bound for checked arguments.
-For a checked argument, follow each possible helper through choices and immutable aliases.
-Check each helper against the parameter contract and count condition, guard and arm setup effects in the caller.
+For a checked argument or a direct call target, follow each possible helper through choices and immutable aliases.
+Check each argument against the parameter contract and inspect each direct target with the supplied callbacks.
+Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
 Escaping uses retain the conservative walk.
 Effects of evaluating the initializer still count in the enclosing function.

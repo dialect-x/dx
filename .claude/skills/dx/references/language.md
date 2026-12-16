@@ -922,6 +922,9 @@ The order of the two calls does not matter.
 You can choose a helper with `if`, `select` or `match` before passing it to a checked parameter.
 For example, `(offline (if flag repeat (lambda [(f (-> i32/T))] (f))))` checks both helpers against the same row.
 The caller still accounts for host calls in the condition, guards and expressions that prepare either helper.
+You can also call the chosen helper directly.
+In `(let g (if flag repeat once) (g read))`, the checker follows both possible calls with `read` as the callback.
+Passing `repeat` to `offline` elsewhere does not change the callback at this call site.
 An unrelated escape can still produce an unresolved indirect call.
 
 List each callback the helper may invoke on its outer arrow.

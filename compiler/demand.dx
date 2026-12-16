@@ -288,7 +288,8 @@
                   (local-use uses (get arg value) stack)
                   (need (get arg value) stack)))))
               (if (function/row-helper (signature/underlying (get target type)))
-                (local-use uses target stack) (need target stack))))
+                (if (get uses forwarders) (forward-use uses target stack capture) (local-use uses target stack))
+                (need target stack))))
           (_ (children uses expr true (lambda [_] false) rest true))) capture delay))))
 
 ; Only the final lambda is delayed.

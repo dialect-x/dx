@@ -3688,14 +3688,24 @@
         ((Err {message message}) (text/contains message "root -> indirect call"))
         (_ false)))))
 
-(test "host effects retain an unresolved use when a local helper escapes through a choice"
-  (let code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
-    "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
-    "(fn root [(flag bool/T)] i32/T :effects [] (let h (lambda [(f (-> i32/T))] (f)) "
-    "(+ (use h) (let g (if flag h h) (g read)))))")
-    (match (check code "")
-      ((Err {message message}) (text/contains message "root -> indirect call"))
-      (_ false))))
+(test "host effects specialize a chosen helper at each direct call and retain unrelated escapes"
+  (let/* [
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (lambda [(f (-> i32/T))] (f)) "
+      "(+ (use h) BODY)))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" body) "")))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(let g (if flag h (lambda [(f (-> i32/T))] (f))) (g local))"))
+      (result/is-ok (run "(let g (match flag (_ :when flag h) (_ h)) (let alias g (alias local)))"))
+      (reject "(let g (if flag h h) (g read))" "root -> read -> env.read")
+      (reject "(let g (if flag h (lambda [(f (-> i32/T))] (read))) (g local))" "root -> read -> env.read")
+      (reject "(let g (select h (do (read) h) flag) (g local))" "root -> read -> env.read")
+      (reject "(let g (if flag h h) (do h (g local)))" "root -> indirect call"))))
 
 (test "host effects keep separate callback positions across an imported receiver"
   (let/* [
