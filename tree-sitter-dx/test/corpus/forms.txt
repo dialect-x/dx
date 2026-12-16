@@ -15,6 +15,16 @@ Reader boundaries
   (list (symbol) (symbol) (braces (symbol) (string (escape_sequence) (escape_sequence)))))
 
 ==================
+Only an initial shebang is skipped
+==================
+ #!dx
+#!other
+
+---
+
+(source_file (symbol) (symbol))
+
+==================
 Unfinished declaration
 ==================
 (fn missing [] i32/T 42
