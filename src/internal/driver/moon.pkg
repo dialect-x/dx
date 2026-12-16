@@ -1,8 +1,0 @@
-import {
-  "dialect-x/dx" @language,
-  "moonbitlang/core/debug",
-  "moonbitlang/core/json",
-  "moonbitlang/core/encoding/utf8",
-  "moonbitlang/x/crypto",
-  "moonbitlang/core/path",
-}

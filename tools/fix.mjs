@@ -1,4 +1,4 @@
-import {referenceCompiler, takeCompiler} from './standalone.mjs'
+import {takeCompiler} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {standaloneReader} from './reader.mjs'
 import {repair} from './indent-dx.mjs'
@@ -12,7 +12,7 @@ try {
   if (args.length !== 1 || args[0].startsWith('--')) throw new Error('Usage: dx fix [--compiler FILE.wasm] [--write] FILE')
   const path = args[0]
   const source = sourceText(path)
-  const session = compiler ? standaloneReader(compiler) : referenceCompiler().createCompilerSession(sourceText)
+  const session = standaloneReader(compiler)
   let fixed = source
   try {
     session.form_ranges(path, source)

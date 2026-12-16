@@ -61,7 +61,7 @@ function checkExamples() {
     const path = join(work, 'example.dx')
     writeFileSync(path, samples.join('\n'), {flag: 'wx'})
     execFileSync(join(root, 'dx'), ['check', path], {
-      env: {...process.env, DX_COMPILER: '', DX_MOONBIT: '', DX_CACHE_DIR: work},
+      env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work},
     })
   } finally {
     rmSync(work, {recursive: true, force: true})

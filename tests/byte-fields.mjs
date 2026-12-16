@@ -2,8 +2,8 @@ import {checkLeb128} from './leb128.mjs'
 import assert from 'node:assert/strict'
 
 /** Checks packed patterns, byte encodings and field access. */
-export function checkByteFields(compile, standalone) {
-  if (standalone) checkByteSuffixes(compile)
+export function checkByteFields(compile) {
+  checkByteSuffixes(compile)
   checkBytePatterns(compile)
   checkPackedPatterns(compile)
   checkLeb128(compile)

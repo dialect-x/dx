@@ -1,4 +1,3 @@
-import './reference.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -9,17 +8,13 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-import {referenceCompiler} from '../tools/standalone.mjs'
-import {readFile} from '../tools/check-source.mjs'
-
 const repo = fileURLToPath(new URL('../', import.meta.url))
-const [, , flag, seed, option] = process.argv
-const cross = option === '--cross'
-if (flag && (flag !== '--compiler' || !seed || process.argv.length !== (cross ? 5 : 4))) {
-  throw new Error('Usage: node tests/type-query.mjs [--compiler FILE.wasm [--cross]]')
+const [, , flag, seed] = process.argv
+if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
+  throw new Error('Usage: node tests/type-query.mjs --compiler FILE.wasm')
 }
-const standalone = seed && resolve(seed)
-if (standalone && !cross) process.env.DX_COMPILER = standalone
+const standalone = resolve(seed)
+process.env.DX_COMPILER = standalone
 let compared = 0
 const cwd = mkdtempSync(join(tmpdir(), 'dx types '))
 function runAt(root, status, ...args) {
@@ -69,12 +64,8 @@ try {
   ].join('\n')
   writeFileSync(join(cwd, file), source)
   const query = (status, line, column) => run(status, 'type', file, String(line), String(column))
-  const compiler = standalone && !cross ? null : referenceCompiler().createCompilerSession(readFile)
-  // Reuse the same edited files, expected answers and coordinate assertions for both compilers.
   async function position(path, mode, line, column) {
-    if (!standalone) return referenceCompiler().queryPosition(compiler, path, mode, line, column)
     const answer = await request(path, mode, line, column)
-    if (cross) assert.equal(answer, referenceCompiler().queryPosition(compiler, path, mode, line, column), path + ':' + line + ':' + column)
     compared++
     return answer
   }
@@ -96,7 +87,7 @@ try {
   ].join('\r\n'), {flag: 'wx'})
   const callColumn = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
   const imported = callColumn('h/value')
-  if (standalone) {
+  {
     const args = ['--compiler', standalone]
     const timer = join(cwd, 'timer.dx')
     const program = join(cwd, 'schedule.dx')
@@ -329,7 +320,7 @@ try {
   mkdirSync(join(cwd, 'std'))
   writeFileSync(edited, '(fn get [] i32/T missing)')
   // Only the installed standard library grants its files a standard namespace.
-  if (standalone) {
+  {
     assert.match(run(1, 'type', '--compiler', standalone, edited, '1', '5').stderr, /invalid declaration name 'get'/)
     for (const name of ['dx', 'tools']) cpSync(join(repo, name), join(cwd, name), {recursive: true, force: false, errorOnExist: true})
     const queryMap = (status, mode, ...args) => runAt(cwd, status, mode, '--compiler', standalone, edited, ...args)
@@ -338,20 +329,8 @@ try {
     assert.equal(queryMap(1, 'type', '1', '5').stderr, diagnostic)
     assert.equal(queryMap(1, 'definition', '1', '5').stderr, diagnostic)
   }
-  if (compiler) {
-    assert.ok(run(1, 'type', edited, '1', '5').stderr.includes(edited + ":1:18: unbound name 'missing'"))
-    const error = compiler.check_fresh(edited)
-    assert.ok(error.includes(edited + ":1:18: unbound name 'missing'"))
-    assert.equal(compiler.check(edited), error)
-  }
   writeFileSync(edited, '(fn get [] i32/T 1)')
-  if (compiler) {
-    assert.equal(compiler.check(edited), '')
-    assert.equal(compiler.check_fresh(edited), '')
-    run(0, 'check', edited)
-    assert.equal(compiler.type_at(edited, 1, 5), '(-> i32/T)')
-  }
-  if (standalone) {
+  {
     runAt(cwd, 0, 'check', '--compiler', standalone, edited)
     assert.equal(runAt(cwd, 0, 'type', '--compiler', standalone, edited, '1', '5').stdout, '(-> i32/T)\n')
   }
@@ -390,10 +369,7 @@ try {
     [12, 47, '(-> bool/T bool/T)'],
   ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
   // The self-hosted checker infers a row for the invoked parameter shadowing inc.
-  if (compiler) {
-    assert.equal(referenceCompiler().queryPosition(compiler, join(cwd, file), 'type', 12, 5), '(-> (-> bool/T bool/T) bool/T)')
-  }
-  if (standalone) {
+  {
     assert.equal(run(0, 'type', '--compiler', standalone, file, '12', '5').stdout,
       '(-> (-> bool/T bool/T :effects [(row 0)]) bool/T :effects [(row 0)])\n')
   }
@@ -578,10 +554,7 @@ try {
   }
   // Compare declaration tokens, including a generic head and a sibling alias used before its target.
   // The dX lookup command has no filesystem grant.
-  const lookupWasm = standalone ?? join(cwd, 'lookup.wasm')
-  if (!standalone) {
-    run(0, 'build', '--compiler', join(repo, 'lib/dx.wasm'), join(repo, 'compiler/lookup.dx'), '-o', lookupWasm)
-  }
+  const lookupWasm = standalone
   function runLookup(status, input, grants, args) {
     const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', ...grants, lookupWasm, ...args],
       {cwd, encoding: 'utf8', input})
@@ -616,7 +589,6 @@ try {
   assert.equal(lookup(1, program, 'fn', 'x/id'), 'unknown function x/id')
   assert.equal(lookup(1, '(import other)', 'fn', 'other/id'), 'namespace unavailable in input: other')
   const duplicate = '(fn f [] i32/T 0)\n(fn/private f [] i32/T 1)'
-  if (compiler) assert.throws(() => compiler.compile(duplicate, '{}'), /DuplicateName/)
   assert.equal(lookup(1, duplicate, 'fn', 'f'), '<stdin>:2:13: duplicate name f')
   // Grant only the fixture directory.
   // Nested imports still resolve from the entry's directory, not the importing file's directory.
@@ -642,8 +614,7 @@ try {
   await checkProject('b/go')
   assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'l/id'), 'src/leaf.dx:2:8')
   writeFileSync(app, '(import leaf :as x)\n(fn use [] i32/T (x/secret))')
-  if (compiler) assert.throws(() => compiler.definition_at(app, 2, 19), /unbound name 'x\/secret'/)
-  if (standalone) assert.match(run(1, 'definition', '--compiler', standalone, app, '2', '19').stderr, /x\/secret/)
+  assert.match(run(1, 'definition', '--compiler', standalone, app, '2', '19').stderr, /x\/secret/)
   assert.equal(projectLookup(1, 'fn', 'x/secret'), 'private function x/secret')
   assert.match(lookup(1, '', '--entry', 'src/app.dx', 'fn', 'x/id'), /cannot read file/)
   writeFileSync(app, '(import other :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
@@ -653,8 +624,7 @@ try {
   writeFileSync(branch, '(import leaf)\n(namespace n (fn inside [] i32/T 7))')
   assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'n/inside'), 'src/pkg/branch.dx:2:18')
   writeFileSync(branch, '(import leaf)\n(import absent)')
-  if (compiler) assert.throws(() => compiler.definition_at(app, 2, 20), /absent.dx/)
-  if (standalone) assert.match(run(1, 'definition', '--compiler', standalone, app, '2', '20').stderr, /absent\.dx/)
+  assert.match(run(1, 'definition', '--compiler', standalone, app, '2', '20').stderr, /absent\.dx/)
   assert.equal(projectLookup(1, 'fn', 'x/id'), 'src/pkg/branch.dx:2:1: src/absent.dx: not found')
   writeFileSync(branch, '(import leaf)\n(')
   assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx:2:1: unclosed delimiter/)
@@ -669,7 +639,7 @@ try {
   assert.equal(query(1, 2, 14).stderr, diagnostic)
   assert.equal(run(1, 'definition', file, '4', '13').stderr, diagnostic)
   assert.match(run(1, 'type', 'missing.dx', '1', '1').stderr, /missing.dx/)
-  if (standalone) console.log(`Checked ${compared} standalone position queries${cross ? ' against the bootstrap compiler' : ''}`)
+  console.log(`Checked ${compared} standalone position queries`)
 } finally {
   try { await closeChecker() } finally { rmSync(cwd, {recursive: true, force: true}) }
 }

@@ -64,14 +64,14 @@ for (const [result, produce, consume] of [
     (table (export "slots") 1 funcref)
     (func (export "run") (result i32)
       i32.const 0 call_indirect (type $f) ${consume} i32.add))`})
-  for (let pass = 0; pass <= (compiler ? 2 : 1); pass++) {
+  for (let pass = 0; pass <= (2); pass++) {
     if (pass) {
       writeFileSync(binaryPath, bytes)
       const recovered = pass === 1 ? reverse() : reverse('slots', 'run')
       assert.equal(recovered.status, 0, recovered.stderr)
       if (result !== 'i64') assert.match(recovered.stdout, /\(type\/alias\/private \S+ \(array\/T i32\/T\)\)/)
       bytes = compileFile('--file', file('table-binding.dx', recovered.stdout))
-      if (compiler) assert.doesNotMatch(execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'}), /struct\.new/)
+      assert.doesNotMatch(execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'}), /struct\.new/)
     }
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.throws(() => api.run(), WebAssembly.RuntimeError)
@@ -91,7 +91,7 @@ for (const [result, produce, consume] of [
     status: 1, stdout: '', stderr: 'unsupported call target or signature at index 1\n',
   })
 }
-if (compiler) {
+{
   // Repeated recovery must preserve the result vector without growing a chain of i32 comparisons.
   let choice = execFileSync('wasm-tools', ['parse'], {input: `(module
     (func (export "choose") (param i32) (result i32 i64)
@@ -300,7 +300,7 @@ if (compiler) {
   assert.equal(recovered.status, 0, recovered.stderr)
   assert.equal(recovered.stdout.match(/u16-array\/T/g)?.length, 1, recovered.stdout)
   assert.match(recovered.stdout, /byte-array\/T/)
-  if (compiler) {
+  {
     const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
       new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
     for (const [make, use] of [instances, instances.toReversed()]) {
@@ -319,7 +319,7 @@ if (compiler) {
   }
 }
 // Keep exception references inside Wasm and observe the trap from throwing null.
-if (compiler) {
+{
   const providers = recoveredModules(`(module
     (global (export "seed") nullexnref (ref.null noexn))
     (table (export "items") 1 nullexnref)
@@ -349,7 +349,7 @@ if (compiler) {
   }
 }
 // Link each recovered half against the original module on the other side.
-if (compiler) {
+{
   const providers = recoveredModules(`(module
     (global (export "seed") nullfuncref (ref.null nofunc))
     (table (export "items") 1 nullfuncref)
@@ -416,7 +416,7 @@ if (compiler) {
   }
 }
 // An external null is the only value shared across these host boundaries.
-if (compiler) {
+{
   const providers = recoveredModules(`(module
     (global (export "seed") nullexternref (ref.null noextern))
     (table (export "items") 1 nullexternref))`)
@@ -461,7 +461,7 @@ if (compiler) {
   }
 }
 // Internal bottom references keep their declared heap at module boundaries.
-if (compiler) {
+{
   const modules = recoveredModules(`(module
     (type $a (array (mut nullref)))
     (type $s (struct (field nullref)))
@@ -525,7 +525,7 @@ if (compiler) {
   assert.match(recovered.stdout, /extern\/of-any/)
   const selected = reverse('outside')
   assert.equal(selected.status, 0, selected.stderr)
-  if (compiler) {
+  {
     const seed = {}
     const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {seed}}).exports
     assert.equal(load(compile(selected.stdout)).outside(), seed)
@@ -587,7 +587,7 @@ if (compiler) {
   assert.equal(recovered.status, 0, recovered.stderr)
   assert.match(recovered.stdout, /any\/of-ref/)
   assert.match(recovered.stdout, /Nullable any\/T/)
-  if (compiler) {
+  {
     const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
       new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {echo: x => x}}).exports)
     for (const [make, use] of [instances, instances.toReversed()]) {
@@ -643,7 +643,7 @@ for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
   for (const op of ['T', 'literal', 'from-data', 'repeat', 'get', 'get-signed', 'length']) {
     assert.ok(recovered.stdout.includes(`immutable-${name}/${op}`), recovered.stdout)
   }
-  if (compiler) {
+  {
     const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
       new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
     const max = 2 ** bits - 1
@@ -700,7 +700,7 @@ for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
     assert.ok(recovered.stdout.includes('immutable-array/' + op), recovered.stdout)
   }
   // The standalone compiler supports both array layouts in a single module.
-  if (compiler) {
+  {
     const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
       new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
     for (const [make, use] of [instances, instances.toReversed()]) {

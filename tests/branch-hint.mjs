@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 
 /** Checks nested branch predictions against the actual conditional opcodes. */
-export function checkBranchHints(compile, standalone = false) {
+export function checkBranchHints(compile) {
   const plain = '(fn choose [(b bool/T)] i32/T (if (if b false true) 1 2))'
   const hinted = '(fn choose [(b bool/T)] i32/T (if/likely (if/unlikely b false true) 1 2))'
   const base = new WebAssembly.Module(compile(plain))
@@ -20,7 +20,7 @@ export function checkBranchHints(compile, standalone = false) {
   const annotations = WebAssembly.Module.customSections(mod, section)
   assert.equal(annotations.length, 1)
   // The standalone compiler normalizes its exported bool parameter before the first condition.
-  const first = standalone ? 9 : 3
+  const first = 9
   assert.deepEqual([...new Uint8Array(annotations[0])], [1, 0, 2, first, 1, 0, first + 8, 1, 1])
   const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
   assert.deepEqual([...wat.matchAll(/@metadata\.code\.branch_hint "(.*?)"\)\s+if\b/g)].map(m => m[1]), ['\\00', '\\01'])

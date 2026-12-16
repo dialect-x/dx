@@ -408,9 +408,6 @@ Type `build` and press Enter after each save.
 Restart the session after changing the compiler itself.
 The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
-With jq and GNU sha256sum available, the MoonBit paths for `./dx run` and `./dx build` can verify an unchanged command without starting Node.
-Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools.
-
 The standalone launcher reuses compiled Wasm across runs and builds without source maps.
 It checks the compiler, workspace and source contents before each reuse.
 Arguments, input and runtime permissions still apply separately to each run.
@@ -571,7 +568,7 @@ For a recursive search by filename, run `./dx run --read-dir . tools/find-files.
 For a [path pattern](.claude/skills/dx/references/standard-library.md#path-patterns), try `./dx run --read-dir . tools/find-files.dx --glob 'std/**/g*.dx' std`.
 Quote the pattern so the shell passes it through unchanged.
 Add `--first` to stop after the first matching file.
-The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.
+The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, and `_build`.
 
 To select the highest [semantic version](.claude/skills/dx/references/standard-library.md#semantic-versions) from a stream, pass one version per line to [latest](app/latest.dx).
 
@@ -865,7 +862,7 @@ On Linux x86-64, `./dx build app/hello.dx --format native -o hello` produces an 
 Run `./hello "hello 🙂"` on a compatible Linux system.
 Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
 Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
-The recipient can run this executable without installing dX, MoonBit or Wasmtime.
+The recipient can run this executable without installing dX or Wasmtime.
 It uses system libraries such as glibc.
 To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine.
 Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too.
@@ -902,11 +899,11 @@ See the [extension contract and limits](.claude/skills/dx/references/wasm-intero
 
 ## Compiler usage
 
-Run `tests/commands.sh --reference self-host` to verify the [self-hosting milestone](spec.md#self-hosting).
+Run `node tests/bootstrap.mjs lib/dx.wasm` to verify the [self-hosting milestone](spec.md#self-hosting).
 The bootstrap builds a compiler command that rebuilds itself byte for byte in Wasmtime.
 The rebuilt command then emits a single WasmGC module containing the compiler and its in-memory host interface.
 The test supplies that module with a snapshot of the compiler and standard library sources.
-A fresh Node process with an empty `PATH` rebuilds the compiler twice from these files and checks that each generation produces identical WasmGC bytes.
+The clean bootstrap checks that the in-memory compiler reproduces its own WasmGC bytes.
 The final in-memory generation rebuilds the original WASI command byte for byte.
 The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
 The test uses the rebuilt compiler to build the JSON command used by `./dx select` and the scanner used by `./dx search`.
@@ -995,14 +992,14 @@ For a single request, pass the sources first as in `compiler.check(files, 'math.
 
 ### Bootstrap the standalone compiler
 
-With a compatible local Wasm seed you can rebuild the compiler and run its dX tests without MoonBit.
+With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
 Run these commands from the repository root with Bash, Node.js and Wasmtime available.
 For a fresh checkout, `node tools/seed.mjs` installs the pinned command directly at `lib/dx.wasm`.
 It refuses to replace an existing file.
 For an offline build from a trusted local command or in-memory compiler, use the following commands instead.
 
 ```sh
-unset DX_COMPILER DX_MOONBIT
+unset DX_COMPILER
 mkdir -p lib
 node tools/bootstrap.mjs lib/dx.wasm /path/to/seed.wasm
 ./dx run app/hello.dx "Hello from dX!"
@@ -1023,7 +1020,7 @@ node tools/bootstrap.mjs next-command.wasm next-adapter.wasm
 
 Install only a command with `build-inputs` support at `lib/dx.wasm` and keep the adapter for JavaScript hosts.
 The launcher still uses Wasmtime for standalone compilation and script execution.
-On first use, `./dx` compiles `compiler/lookup.dx` with that seed even if MoonBit is installed.
+On first use, `./dx` compiles `compiler/lookup.dx` with that seed.
 Later invocations reuse the build until the seed or an input changes, including imported standard library sources.
 A failed rebuild reports the error and stops.
 Restart a running session to pick up a new compiler.
@@ -1045,7 +1042,7 @@ printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio app/hello.dx
 ./dx test
 ```
 
-To verify a local seed against the checkout without installing MoonBit, run `node tests/bootstrap.mjs /path/to/seed.wasm`.
+To verify a local seed against the checkout, run `node tests/bootstrap.mjs /path/to/seed.wasm`.
 It compares successive compiler builds, runs the dX tests and documentation examples and executes a mapped script in a temporary workspace.
 Add `--save-command FILE.wasm` to save the verified standalone compiler or `--keep-adapter FILE.wasm` to save the in-memory compiler.
 Both options can be used together with distinct new paths outside the checkout.
@@ -1058,28 +1055,12 @@ This also requires the [native build tools](#native-build-tools), wasm-tools, Py
 
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
-An invalid selection fails without falling back to MoonBit.
+An invalid compiler selection stops the command.
 To inspect the generated module as text, run `./dx build app/hello.dx --format wat`.
 Standalone WAT output requires `wasm-tools` on your path.
-Standalone builds and runs support `--source-map` without MoonBit or a WAT assembler.
-Run `unset DX_COMPILER DX_MOONBIT` to restore automatic selection.
+Standalone builds and runs support `--source-map` without a WAT assembler.
+Run `unset DX_COMPILER` to restore automatic selection.
 If the seed is missing, run `node tools/seed.mjs` from the checkout root or supply a trusted compiler explicitly.
-With `DX_COMPILER` unset, use `DX_MOONBIT=1 ./dx check app/hello.dx` to run the reference compiler even with a seed installed.
-
-To bootstrap from the independent [MoonBit reference](src), build a seed and try the resulting compiler on an example.
-
-```sh
-work=$(mktemp -d)
-unset DX_COMPILER
-DX_MOONBIT=1 ./dx build compiler/lookup.dx -o "$work/seed.wasm"
-node tools/bootstrap.mjs "$work/dx.wasm" "$work/seed.wasm"
-./dx build --compiler "$work/dx.wasm" app/measure.dx -o "$work/measure.wasm"
-wasmtime "$work/measure.wasm" --unit bytes '🙂'
-```
-
-The example prints `4`.
-For automatic rebuilds, use `"$work/seed.wasm"` as the input to the installation step above.
-To run selected tests, run `./dx test --compiler "$work/dx.wasm" tests/enum-values.test.dx tests/random.test.dx` from the same shell.
 Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.
 Scripts receive their own runtime grants separately.
 The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.
@@ -1099,8 +1080,6 @@ On Apple Silicon, use the quick installer for v0.1.0 so it can adapt that releas
 It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
 Unset `DX_COMPILER` to use the bundled compiler.
-The reference compiler and its adapters stay in the source checkout.
-The installed launcher ignores `DX_MOONBIT`.
 
 ```sh
 dx help run
@@ -1144,7 +1123,7 @@ unset DX_COMPILER
 dx run app/hello.dx "Hello from the bundle!"
 ```
 
-The bundle uses its own `lib/dx.wasm` even on a machine with MoonBit installed.
+The bundle uses its own `lib/dx.wasm`.
 It includes the standard library, source tools, parser and launcher.
 Keep the directory writable for caches and put your programs elsewhere.
 To store dX caches elsewhere, set `DX_CACHE_DIR` to an absolute directory that only you control.
@@ -1165,16 +1144,12 @@ Supply a trusted local seed as the second argument for an offline build or an ol
 For a reproducible build, use the pinned seed from the [quick start](#quick-start).
 
 Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
-Run `node tests/signatures.mjs --emit` to compare the dX command with the rebuilt in-memory compiler across the emission suite without MoonBit.
+Run `node tests/signatures.mjs --emit` to compare the dX command with the rebuilt in-memory compiler across the emission suite.
 Run `tests/run-wasm.sh` from the checkout for the standalone module, CLI, runtime and ABI suites.
-Add `--cross` to compare the ABI with the MoonBit compiler.
 
 For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.
 An exported function returning i64 delivers a BigInt to a JavaScript caller.
 For binary32, `(f32/literal "0.1")` rounds the decimal directly to f32.
-
-To inspect the reference reader’s output with MoonBit, run `moon run src/cmd/dx -- --read '[a {:b 1}]'`.
-It prints each form in source order and shows the expansion of brackets and braces.
 
 The [standard library](std) is written in dX.
 For example, `(import std/list) (import std/option) (option/value-or (list/head (list/prepend 42 (list/empty))) 0)` compiles a program that returns 42.
@@ -1188,21 +1163,15 @@ Pass one or more groups to focus on a change, for example `tests/commands.sh che
 Use `tests/commands.sh --native --timings` for the full suite with native packaging and per-group timings.
 Both runners use the current dX sources and reuse the compiler until its inputs change.
 Pass `--compiler FILE.wasm` to select a particular build.
-Use `tests/commands.sh --reference --list` for MoonBit checks.
 Use `--jobs 1` to run serially.
 [Command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests)
 
-For the independent reference compiler, run `moon test` for reader and compiler tests and `tests/run-wasm.sh --reference` for runtime checks with Node, Wasmtime, wasm-tools and MoonBit’s bundled moon-wasm-opt.
 The `csv` test group uses Python 3’s standard CSV reader as an independent check.
-The runtime suite uses wasm-tools to assemble native table initializers and moon-wasm-opt for its Binaryen byte fixtures.
-The reference CLI reads files with `moonbitlang/x/fs`.
-The project was tested with MoonBit CLI 0.1.20261207.
 
 ## Building a Wasm module
 
 Build a function for a Wasm host, call it from Node and recover its source.
 The original and rebuilt functions each return `42`.
-With the standalone compiler this example needs neither MoonBit nor wasm-tools.
 The subshell removes its temporary files on exit.
 Recovery and checking use the same compiler selection as the launcher.
 
@@ -1229,7 +1198,6 @@ For example, selecting both a function and its exported memory lets the host ins
 It writes a diagnostic to stderr and exits with a nonzero status when recovery fails.
 See the [Wasm reader reference](.claude/skills/dx/references/wasm-reader.md) for supported signatures and instructions.
 
-The MoonBit reference compiler can also compile a file and its imports with `--file`.
 This example creates a project whose exported `answer` returns 42.
 
 ```sh
@@ -1237,25 +1205,17 @@ project=$(mktemp -d)
 mkdir -p "$project/app"
 echo '(fn twice [(x i32/T)] i32/T (+ x x))' > "$project/app/math.dx"
 echo '(import app/math) (fn answer [] i32/T (math/twice 21))' > "$project/main.dx"
-moon run src/cmd/dx -- --file "$project/main.dx" > "$project/main.wat"
+./dx build --module "$project/main.dx" -o "$project/main.wasm"
 ```
 
 Imports resolve from the entry file’s directory.
-Pass `--root DIR` after the entry path to choose a different project root.
 With [local libraries](.claude/skills/dx/references/language.md#local-libraries), each library resolves its own imports.
 Two libraries can use different nicknames for one dependency and exchange values of its types.
 A reader error points to the failing file, line and column.
 Bundled standard-library modules are available automatically when imported.
 
-Supply source dependencies with `--module-source`.
-A module declares functions under local names, and its clients choose the import qualifier.
-
-```sh
-moon run src/cmd/dx -- --module-source app/math '(fn twice [(x i32/T)] i32/T (+ x x))' '(import app/math) (math/twice 21)'
-```
-
 The [live spec](spec.md) tracks implemented behavior, [design goals](spec.md#design-goals) and the next milestone.
-The [benchmark guide](bench/README.md) describes the MoonBit CLI workloads.
+The [benchmark guide](bench/README.md) describes compiler and runtime workloads.
 
 ## License
 

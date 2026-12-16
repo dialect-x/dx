@@ -107,10 +107,10 @@ function checkOrderedBounds(compile) {
 }
 
 /** Checks storage identity and specialization for projected array values. */
-export function checkProjectedArrays(compile, standalone) {
+export function checkProjectedArrays(compile) {
   checkPrefixLoads(compile)
   checkOrderedBounds(compile)
-  if (standalone) checkSuffixes(compile)
+  checkSuffixes(compile)
   // Only the last forwarder has multiple written calls.
   // Each call must allocate its own array even when the specialization is shared.
   {

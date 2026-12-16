@@ -1,7 +1,7 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx search cache '))
 const dx = join(work, 'dx')
 const compiler = process.env.DX_COMPILER
-const cache = join(work, '_build', compiler ? 'dx-modules-v1' : 'dx-search')
+const cache = join(work, '_build', 'dx-modules-v1')
 const args = ['search', 'needle', 'tree']
 const options = {cwd: work, encoding: 'utf8'}
 const expected = 'tree/file:1:needle\n'
@@ -77,11 +77,10 @@ function edit(file, before, after, check) {
   assert.equal(run(), expected)
 }
 try {
-  const inputs = compiler ? ['dx', 'std', 'tools', 'compiler'] : ['dx', 'moon.mod', 'src', 'std', 'tools', 'tests']
+  const inputs = ['dx', 'std', 'tools', 'compiler']
   for (const name of inputs) {
     cpSync(join(root, name), join(work, name), {recursive: true})
   }
-  if (!compiler && existsSync(join(root, '.mooncakes'))) cpSync(join(root, '.mooncakes'), join(work, '.mooncakes'), {recursive: true})
   mkdirSync(join(work, 'tree'))
   for (const name of ['file', '.hidden', '_build']) writeFileSync(join(work, 'tree', name), 'needle')
   assert.equal(run(), expected)
@@ -94,33 +93,19 @@ try {
   edit('std/text.dx', '(matches-units source 0 prefix 0)', 'false', () => {
     assert.equal(run(), 'tree/.hidden:1:needle\n' + expected)
   })
-  if (compiler) {
-    const bin = join(work, 'bin')
-    mkdirSync(bin)
-    writeFileSync(join(bin, 'wasmtime'), '#!/bin/sh\necho "compiler invoked" >&2\nexit 1\n', {flag: 'wx', mode: 0o755})
-    const warm = {...options, env: {...process.env, PATH: bin + ':' + process.env.PATH}}
-    edit('tree/file', 'needle', 'another needle', () => {
-      assert.equal(execFileSync(dx, args, warm), 'tree/file:1:another needle\n')
-    })
-    const other = join(work, 'other.wasm')
-    writeFileSync(other, 'different compiler', {flag: 'wx'})
-    const result = spawnSync(dx, args, {...warm, env: {...warm.env, DX_COMPILER: other}})
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /compiler invoked/)
-    await checkModules(warm)
-  } else {
-    edit('src/cmd/check_session/check.mbt', '    source,\n    "<input>"', '    source + fail("compiler changed"),\n    "<input>"', () => {
-      const result = spawnSync(dx, args, options)
-      assert.equal(result.status, 2, result.stderr)
-      assert.match(result.stderr, /compiler changed/)
-    })
-    edit('src/cmd/check_session/check.mbt', 'pub fn compile(', 'pub fn compile(???', () => {
-      const result = spawnSync(dx, args, options)
-      assert.ok(result.status > 0)
-      assert.equal(result.stdout, '')
-      assert.match(result.stderr, /check.mbt/)
-    })
-  }
+  const bin = join(work, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'wasmtime'), '#!/bin/sh\necho "compiler invoked" >&2\nexit 1\n', {flag: 'wx', mode: 0o755})
+  const warm = {...options, env: {...process.env, PATH: bin + ':' + process.env.PATH}}
+  edit('tree/file', 'needle', 'another needle', () => {
+    assert.equal(execFileSync(dx, args, warm), 'tree/file:1:another needle\n')
+  })
+  const other = join(work, 'other.wasm')
+  writeFileSync(other, 'different compiler', {flag: 'wx'})
+  const result = spawnSync(dx, args, {...warm, env: {...warm.env, DX_COMPILER: other}})
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /compiler invoked/)
+  await checkModules(warm)
   rmSync(join(work, '_build'), {recursive: true})
   const launches = await Promise.all(Array.from({length: 3}, () => promisify(execFile)(dx, args, options)))
   for (const {stdout} of launches) assert.equal(stdout, expected)

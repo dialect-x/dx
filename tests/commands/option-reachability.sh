@@ -34,7 +34,7 @@ DX
     echo "$kind retained the decimal parser" >&2
     exit 1
   fi
-  # The signed parser accumulates negative digits in the bootstrap and magnitudes in dX.
+  # Only the duration parser needs the signed 64-bit cutoff.
   if [[ $kind == *duration* ]]; then
     grep -Eq '(^|[ (])i64[.]const -?922337203685477580([ )]|$)' "$kind.wat"
     if grep -Fq 'i64.div_s' "$kind.wat"; then exit 1; fi

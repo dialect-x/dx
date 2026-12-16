@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {root, file, dx, run, rejected, project, launch, selected} from './cli-fixture.mjs'
+import {root, file, dx, run, rejected, project, launch} from './cli-fixture.mjs'
 
 const {main, entry} = project()
 assert.equal(run('--file', entry, '--root', root), 42)
@@ -22,9 +22,9 @@ assert.equal(check('main.dx', 'extra').status, 2)
 
 for (const [source, expected] of [
   ['(fn unused [] i32/T missing)', 'missing'],
-  ['(fn f [] i32/T 0) (export "other" missing)', selected ? 'unknown function missing' : 'UnknownExportTarget'],
-  ['(memory heap 1) (data heap 0 [(:i16 65536)])', selected ? 'integer data outside the literal range' : 'InvalidData'],
-  ['(passive-data bytes [256])', selected ? 'expected a byte in 0 through 255' : 'InvalidData'],
+  ['(fn f [] i32/T 0) (export "other" missing)', 'unknown function missing'],
+  ['(memory heap 1) (data heap 0 [(:i16 65536)])', 'integer data outside the literal range'],
+  ['(passive-data bytes [256])', 'expected a byte in 0 through 255'],
 ]) {
   const invalidPath = file('invalid-check.dx', source)
   const compiled = dx('--file', invalidPath)
@@ -38,10 +38,10 @@ for (const [source, expected] of [
 }
 
 file('one/math.dx', '(import absent/target) (fn n [] i32/T 0)')
-rejected(['--file', entry, '--root', root], selected ? 'one/math.dx:1:1: absent/target.dx: not found' : join(root, 'absent/target.dx'))
-rejected(['--file', join(root, 'missing.dx')], selected ? 'missing.dx: not found' : 'missing.dx')
+rejected(['--file', entry, '--root', root], 'one/math.dx:1:1: absent/target.dx: not found')
+rejected(['--file', join(root, 'missing.dx')], 'missing.dx: not found')
 file('one/math.dx', Buffer.from([0xff]))
-rejected(['--file', entry, '--root', root], selected ? 'main.dx:1:1: one/math.dx: invalid UTF-8 at byte 0' : 'invalid UTF-8')
+rejected(['--file', entry, '--root', root], 'main.dx:1:1: one/math.dx: invalid UTF-8 at byte 0')
 const broken = file('one/math.dx', '; heading\r\n"🙂" )')
 rejected(['--file', entry, '--root', root], broken + ':2:5: unexpected closing delimiter )')
 const invalid = check('main.dx')
@@ -55,4 +55,4 @@ const open = file('open.dx', '\n  (fn')
 rejected(['--file', open], open + ':2:3: unclosed delimiter, expected )')
 rejected(['--module-source', 'one/math', '\n:', '--file', entry, '--root', root],
   "one/math:2:1: expected a name after ':'")
-rejected(['--file', file('invalid.dx', '(import ../outside)')], selected ? 'invalid.dx:1:1: invalid import' : 'InvalidImport')
+rejected(['--file', file('invalid.dx', '(import ../outside)')], 'invalid.dx:1:1: invalid import')

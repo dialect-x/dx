@@ -9,73 +9,38 @@ Restart the checker when changing compiler binaries.
 Compare the full diagnostic including its path and position with a fresh `./dx check --compiler FILE.wasm ENTRY.dx` when investigating a discrepancy.
 See the [session helper](../../../../tests/check-session.mjs) and run `node tests/check-session.mjs --compiler FILE.wasm --names` for standard library diagnostics.
 
-For repeated source compilations in one MoonBit process, create a `CompileSession` instance per active entry and pass it as `session` to `compile_source_with_loader`.
-Every call reloads reachable import contents and reuses parsed forms and source locations for exact matches.
-The checker revalidates symbolic bodies when an import, signature, generic body or other declaration changes.
-See [generic check reuse](../../../../src/generic-checks.mbt).
-
 Keep concrete body reuse separate from symbolic success.
 A later body or data declaration can still fail.
 Check edits to same-named private functions across imports, multiple bodies and broken dependencies followed by repairs.
 Compare specialization order and structural type arguments per caller.
 Moving a request between callers can change its parent even when the combined queue looks identical.
 The retry must read the same source snapshot exactly once from the loader.
-See `moon test --filter '*concrete body reuse*'`.
 
-Run `node tests/check-session.mjs` to compare a resident checker against the uncached driver across edits.
+Run `node tests/check-session.mjs --compiler FILE.wasm` to compare resident and one-shot checks across edits.
 Use `--suggestions` for name suggestions across dependency edits.
 Use `--callbacks` during edits to lambda exits and callback inference.
 Use `--annotations` for partial locals, nested ascriptions and imported aliases.
 Use `--calls` for direct and indirect calls, constructor arguments and generic references across edits.
-For binding diagnostics, run `node tests/check-session.mjs --patterns --verify-cli` to check moved, repeated and repaired patterns quickly.
-Use `--propagation --verify-cli` for option, result and raise diagnostics.
-Use `--items --verify-cli` for associated type constraints and edits to imported implementations.
+For binding diagnostics, run `node tests/check-session.mjs --patterns` to check moved, repeated and repaired patterns quickly.
+Use `--propagation` for option, result and raise diagnostics.
+Use `--items` for associated type constraints and edits to imported implementations.
 
-Use `tests/commands.sh --compare dx.wasm --timings` for the five independent comparisons run during self-hosting.
-Select `type-query`, `command-exports`, `deps`, `check-session` or `acceptance` to rerun a subset.
-Only the first four groups run fresh cross-checks.
 Add repeated position assertions to the resident checker in `tests/type-query.mjs` so edits also test cache invalidation.
 Keep one-shot commands for output formatting, exit codes and launcher diagnostics.
-The acceptance replay compares resident compilers and keeps exact diagnostic assertions for selected cases.
-Select the MoonBit reference explicitly when adding a comparison and reuse the parent runner's Moon lock when nesting suites.
-
-Run `tests/commands.sh --compiler dx.wasm check-edits callback-edits pattern-edits project-edits` to compare resident checks with fresh launcher calls in parallel.
-The project group closes standard input to test a final unterminated request, so run it last when sharing a process.
-Run `node tests/check-session.mjs --compiler dx.wasm --cross` for the subset that requires identical diagnostics from the bootstrap checker.
-When a declaration has different types in the two compilers, assert both expected replies and compare the type at the call separately.
-Use `--exits` to isolate nested lambda input and result diagnostics after an edit.
-Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm --diagnostic-diff` to check locations across edits to raised payloads.
-Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compare both arm orders across `if`, `match` and `select`.
-The generated callback pairs require identical replies, including diagnostics, and run in the two resident checkers to avoid per-case startup.
-Keep representative failures and repairs in the `--exits --cross` checks to exercise fresh compiler processes too.
 Use `--growth` when changing specialization through trait defaults.
 Use `--derivations` for inherited requirements on derived implementations, including unused declarations and partially specialized receivers.
-Run `node tests/command-exports.mjs --compiler dx.wasm --cross table-limits` to validate unsigned Wasm32 limits without allocating large tables.
+Run `node tests/command-exports.mjs --compiler dx.wasm table-limits` to validate unsigned Wasm32 limits without allocating large tables.
 Use `--constructors` for generic binding and call queries after edits.
 Use `--bindings` for initializer diagnostics and the first malformed entry in a sequential binding list.
 With `--compiler dx.wasm --bindings`, renaming a shadowing local must change both the inferred callback parameter type and the selected definition in fresh and resident queries.
 Use `--results` to compare private return annotations across edits to helpers and their callers.
-Run `node tests/check-session.mjs --compare-acceptance dx.wasm` to replay the full edit sequence through a second resident compiler.
-This preserves bootstrap assertions and compares acceptance on each checked revision.
-It also checks query success and compares successful type and definition answers exactly.
-Add `--diagnostic-diff` to report each differing rejection as one JSON line on stderr with the revision number and both messages.
-For example, run `node tests/check-session.mjs --callbacks --compare-acceptance dx.wasm --diagnostic-diff`.
-The report counts rejected revisions, so repeated edits may exercise the same underlying difference.
-Move resolved cases into a focused `--cross` group to enforce exact diagnostics.
-Use a focused group with `--compiler dx.wasm --cross` to compare diagnostics as well.
-The full bootstrap run includes the focused groups.
 The command suite already runs the session and reachability groups.
-Add `--verify-cli` to a focused group to check each revision against a separate CLI invocation.
-Run the full CLI comparison for driver, launcher or cross-cutting diagnostic changes.
 Use `node bench/check-session.mjs` for first, unchanged, valid and invalid edit timings.
 Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with derived decoders.
 Compare invalid edits separately from unchanged diagnostics.
 
-After changing exports in `src/cmd/check_session`, run `moon info --target wasm-gc src/cmd/check_session` and copy `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` to `src/cmd/check_session/pkg.generated.mbti` if it differs.
-Plain `moon info` skips that WasmGC-only package, and `moon check` can leave a stale interface.
-Verify the exported name in the copied file.
 Keep the compiler host target separate from the dX output target.
-When changing host backends, verify stdout, stderr and status on both success and failure with `tests/command-cache.mjs` and `tests/cli-files.mjs` through the integration suites.
+When changing host backends, verify stdout, stderr and status for successful and failing commands with `tests/commands.sh launcher`.
 
 When measuring script startup, include `node bench/warm-run.mjs --runs-only --grants 9` on Linux with the C SDK.
 Plain scripts and granted scripts use different hosts.
@@ -120,7 +85,7 @@ Keep `memory/access` and `memory/bulk` limited to one Wasm instruction so the em
 Include a nonzero memory index, a multibyte offset and a lane immediate when checking memory instruction boundaries.
 Inspect the bytes at the runtime offset because printed WAT can substitute a symbolic name.
 Check every encoded byte and the next instruction with `dx locate`.
-Run `tests/commands.sh --reference --native arithmetic-map source-map run-map run-cache` and keep unmapped builds byte-identical.
+Run `tests/commands.sh --native arithmetic-map source-map run-map launcher` and keep unmapped builds byte-identical.
 When changing function order, check a module containing a zero-result or multi-result export, an argument adapter and a lambda.
 Count each emitted body once, leave generated adapters unmapped and verify the lambda still resolves to its own source.
 The Wasm name section uses absolute function indices including imports, while source maps use defined body ordinals.
@@ -135,7 +100,7 @@ Verify the final unmapped segment directly as one field.
 Node 26.15 can return the preceding source for the last segment of `AAAA,C` even when it reports the correct byte offset.
 Give the independent Node reader a line terminator and pass the original mappings to dX.
 
-For runtime annotations, run `tests/commands.sh --reference --native run-map run-cache`.
+For runtime annotations, run `tests/commands.sh --native run-map launcher`.
 Compare a real trap with an ordinary run on each host and separately check a valid, intentional nonzero exit.
 Keep caller arguments, stdin and guest stderr intact, including output that resembles a backtrace.
 
@@ -155,28 +120,22 @@ For incremental input, check each split and verify the state passed to the next 
 For immutable protocol state, branch from one checkpoint to test interleaved events, rejection without mutation and reset at completion.
 For malformed text supplied by a Wasm host, use `foreignText(work)` from [the UTF-8 tests](../../../../tests/utf8.mjs).
 dX text constructors validate the input before a consumer can see it.
-For [LEB128](../../dx/references/standard-library.md#leb128), run `tests/run-wasm.sh bytes wasm-bodies wasm-interface` and `node tests/source-map.mjs`.
+For [LEB128](../../dx/references/standard-library.md#leb128), run `tests/run-wasm.sh bytes wasm-bodies wasm-interface` and `tests/commands.sh source-map`.
 See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](../../../../tests/websocket.mjs).
 
 ## Command integration tests
 
-Keep reference-only shell functions in `tools/reference.sh` and load the JavaScript adapters through `referenceCompiler()` only on the reference path.
 After changing compiler selection, test the packaged archive with `tests/release.sh RELEASE_DIRECTORY` and the affected checkout groups with `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP ...`.
-Both checks omit the reference adapters so static imports fail even when the host has MoonBit installed.
-Run the matching `tests/commands.sh --reference` groups separately in the full checkout.
 
-Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites" --standalone` from the checkout with a fresh directory name inside your temporary workspace.
+Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites"` from the checkout with a fresh directory name inside your temporary workspace.
 The [suite checks](../../../../tests/self-host-suite.mjs) inspect the generated module, match discovered names against execution and exercise failing tests.
 They also pass absolute test roots in reverse order and verify that the listing keeps the supplied paths, argument order and source locations.
 Run the full suite before listing it to reuse the compiled test bodies and source locations.
 Keep a separate cold listing check for the path that skips code generation.
-The release workflow uses `--standalone`.
-Use `--reference` for optional comparisons of shared suites and named guide tests with both compilers.
-For syntax supported only by the self-hosted compiler, show a callable function in the guide and execute it with the standalone compiler.
 Keep a regression test in the compiler suite or a standalone runtime group.
 When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.
 
-Run `node tests/application.mjs FILE.wasm` to build and exercise the selected applications without MoonBit.
+Run `node tests/application.mjs FILE.wasm` to build and exercise the selected applications.
 The clean bootstrap passes its existing output directory as the second argument.
 Register top-level module examples in `moduleExamples` in [application.mjs](../../../../tests/application.mjs).
 Use Wasmtime for ordinary command checks and the Node WASI host with `returnOnExit` when checking exit codes above 125.
@@ -188,7 +147,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 Both runners select the checkout compiler before assigning each suite a private `DX_CACHE_DIR` under the system temporary directory.
-Use `--reference` to opt into MoonBit or `--compiler FILE.wasm` to bypass the checkout build.
+Use `--compiler FILE.wasm` to select a specific compiler.
 The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
 Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
@@ -197,27 +156,23 @@ Then block compiler invocation while allowing the guest to run so an accidental 
 When adding cache checks, use the shared cache location from `tools/cache-dir.mjs` unless the check creates an isolated checkout to test the default path.
 Test both a cold and warm run under a `TMPDIR` containing spaces and check that the directory is empty after exit.
 
-Import `./reference.mjs` in test entry points that require MoonBit as an independent control.
-Clearing `DX_COMPILER` alone still selects a local build when a seed exists.
-Run the comparison with a seed installed and an invalid ambient `DX_COMPILER` to verify isolation.
 Use `tests/commands.sh --compiler FILE.wasm --list` to list the groups available for a standalone compiler.
 Replace `--list` with `--timings` to run them.
-Provide the Wasmtime C API SDK to both release jobs.
-The self-hosting script runs a command with `--allow-clock`, which exercises the native host before the standalone archive exists.
+Provide the Wasmtime C API SDK for native release checks.
 In a clean environment use `WASMTIME_C_API` rather than relying on an SDK in the developer’s home directory.
-Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.
+Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands on Linux x86-64.
 To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
 When changing distribution inputs, run this check to catch files missing from the clean checkout before publishing.
 Omit group names to replay all native command groups.
 This skips the compiler rebuild, example builds and runtime checks.
 When distribution inputs change, include them in the clean checkout and verify the installed files with the launcher group.
 Keep the Wasmtime CLI cache separate from the embedded runner's cache when counting guest modules.
-Check grants on every invocation even when only one compiler supports the cache shortcut under test.
-For a new command host import, update standalone import inspection, fresh WAT detection and the cached WAT header together.
+Check grants on every invocation, including cache hits.
+For a new command host import, update import inspection and the runtime adapter together.
 Verify that a warm run loses the permission after the grant is removed and that the distribution includes the adapter.
 For stateful host resources, retry in one Wasm instance so process exit cannot mask a leak.
 Keep request handling separate from CLI and listener imports so pure tests can instantiate the module without WASI or TCP bindings.
-Check the handler with `dx effects` and run its `*.test.dx` file under both compilers when it belongs to the shared suite.
+Check the handler with `dx effects` and run its `*.test.dx` file.
 Synchronize network tests on the listener’s ready callback instead of a fixed delay.
 For reset and deadline tests, wait for an acknowledgement from the handler before disconnecting or holding the handler past its deadline.
 Verify the next request and port reuse in the same instance.
@@ -234,7 +189,6 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
 | Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
-| Reference compiler cache and diagnostics | `tests/commands.sh --reference check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
@@ -250,11 +204,8 @@ When adding a command group, check the clean bootstrap copy for every script the
 Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional shells available to exercise their completion adapters.
 
 The default uses up to four available workers.
-Reference runs fall back to one when `flock` is unavailable.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
-Use `tests/commands.sh --reference --timings self-host` to see phase durations after the group exits.
-Use `--jobs 1 self-host` to serialize the phases while retaining each nested suite’s own worker settings.
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run.
 Without `--timings`, results print in the order requested.
@@ -269,8 +220,4 @@ Compare the candidate sources or compiler bytes with the main checkout before re
 
 Keep tests that consume one another’s files in the same group.
 Each [shell group](../../../../tests/commands) creates a fresh working directory.
-Parallel runs use a suite-local `flock` for `moon run` and `moon build` so lock messages cannot change stderr assertions.
-Leave recursive `moon tool embed` invocations outside that lock.
-The `search-cache` group works on an isolated checkout and bypasses the suite lock so it can test concurrent cold builds.
 Verify driver changes in a checkout with no `_build` directory as well as with cached artifacts.
-Compiler execution through `moonrun`, Wasm validation and native packaging can overlap.

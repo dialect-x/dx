@@ -1,6 +1,6 @@
 ---
 name: dx-compiler
-description: Develop the dX compiler, migrate compiler stages to dX and test the MoonBit bootstrap, WasmGC backend, compiler sessions and developer tools. Use for compiler changes or self-hosting work in this repository.
+description: Develop and test the self-hosted dX compiler, WasmGC backend, compiler sessions and developer tools. Use for compiler changes or self-hosting work in this repository.
 ---
 
 # Developing the dX compiler
@@ -19,14 +19,13 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
   Run `node tests/bootstrap.mjs lib/dx.wasm` after changes affecting compiler behavior.
   Add `--native` on Linux x86-64 for the standalone command and Wasm suites.
   Use the [reference checkout](references/migration.md#reproducing-the-reference-checks) for independent comparisons.
-  Unset `DX_COMPILER` and `DX_MOONBIT` to exercise automatic rebuilds from `lib/dx.wasm`.
+  Unset `DX_COMPILER` to exercise automatic rebuilds from `lib/dx.wasm`.
   Restart resident sessions after editing the compiler.
   [Migration](references/migration.md) maps each stage to its files, query commands and tests.
 - **New language behavior.**
   Implement it once in `compiler/*.dx`.
   Keep the compiler itself buildable with the supported seed before adopting new syntax in its sources.
   To check a newer local compiler against the release pin, install the seed at a fresh temporary path with `node tools/seed.mjs FILE.wasm` and run `node tests/bootstrap.mjs FILE.wasm`.
-  Use `src/compile.mbt` to trace the MoonBit reference pipeline.
   For a syntax change migrate the library, examples, tests and docs together.
 - **Library and tooling.**
   Keep library logic in `std/*.dx`.
@@ -51,14 +50,8 @@ Keep compiler sources stable during the full Wasm suite.
 
 For a new language construct, implement typing, lowering and target validation.
 Test successful lowering and rejected input in the affected compiler stage.
-When a construct exceeds the reference parser, pass the new syntax as source text in a compiler test and exercise the standalone launcher.
+When new syntax exceeds the supported seed, test it as source text and exercise the rebuilt launcher.
 Run tests under `compiler/` and `tests/standalone/` with the self-hosted compiler.
-The frozen parser cannot read the compiler sources imported by the compiler tests.
-The self-host comparison runs named tests in the README and dX guides with both compilers.
-For standalone-only syntax or inference, show a function in the guide and exercise the example in `tests/standalone/*.test.dx`.
-After unsetting `DX_COMPILER`, run `DX_MOONBIT=1 ./dx test --list FILE` on each changed shared suite before integration.
-Use `./dx test --compiler FILE.wasm --list` for full discovery because the frozen compiler cannot check standalone suites.
-For a port of existing behavior, test the migrated stage against the bootstrap.
 Keep the relevant reference and the milestone in the live spec current.
 
 For parallel work, give each agent a bounded task, owned paths and a shared interface.

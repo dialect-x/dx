@@ -13,6 +13,8 @@ const run = (program, ...args) => execFileSync(program, args, {cwd, encoding: 'u
 const greeting = '(import std/cli)\n(fn main [] unit/T (cli/println "Hello, world!"))\n'
 const kept = ['_start', 'memory']
 const results = []
+const optimizations = process.argv.includes('--optimize')
+  ? [['pruned', '--remove-unused-module-elements'], ['size', '-Oz']] : []
 function measure(name, stage, path, expected) {
   assert.equal(run('wasmtime', 'run', '-W', 'gc=y,function-references=y', path), expected)
   const module = new WebAssembly.Module(readFileSync(path))
@@ -55,9 +57,9 @@ try {
     writeFileSync(command, '(module/exports explicit)\n' + source)
     run('./dx', 'build', command, '-o', file('command.wasm'))
     assert.deepEqual(readFileSync(file('command.wasm')), readFileSync(wasm))
-    for (const [stage, flag] of [['pruned', '--remove-unused-module-elements'], ['size', '-Oz']]) {
+    for (const [stage, flag] of optimizations) {
       const output = file(stage + '.wasm')
-      run('moon-wasm-opt', '--all-features', '--disable-custom-descriptors', flag, wasm, '-o', output)
+      run('wasm-opt', '--all-features', flag, wasm, '-o', output)
       measure(name, stage, output, expected)
     }
     if (name === 'hello' && process.argv.includes('--native')) {
@@ -68,7 +70,7 @@ try {
     }
   }
   console.table(results)
-  for (const stage of ['default', 'pruned', 'size']) {
+  for (const stage of ['default', ...optimizations.map(([stage]) => stage)]) {
     const [hello, globals, unused] = results.filter(result => result.name !== 'empty' && result.stage === stage)
     assert.equal(globals.bytes, hello.bytes, stage + ' retained overhead from unused globals')
     assert.equal(unused.bytes, hello.bytes, stage + ' retained overhead from unused imports')

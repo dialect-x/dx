@@ -23,15 +23,9 @@ tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 node "$(dirname -- "$0")/help.mjs" "$bundle"
-[[ ! -e $bundle/_build && ! -e $bundle/moon.mod && ! -e $bundle/src ]]
-for helper in reference.sh reference.mjs compiler-session.mjs moonbit.mjs trap-markers.mjs compile-command.mjs build-session.sh assemble-command.sh cached-run.jq; do
-  if [[ -e $bundle/tools/$helper ]]; then
-    echo "Unexpected reference tool in release: $helper" >&2
-    exit 1
-  fi
-done
-# Exercise the installed bundle's own cache even when the caller redirects builds.
-unset DX_COMPILER DX_MOONBIT DX_CACHE_DIR
+[[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx ]]
+# Exercise the installed bundle’s own cache even when the caller redirects builds.
+unset DX_COMPILER DX_CACHE_DIR
 export WASMTIME_C_API=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
@@ -78,7 +72,7 @@ expect 42 node -e '
   const wasm = new WebAssembly.Module(require("node:fs").readFileSync("answer.wasm"))
   console.log(new WebAssembly.Instance(wasm).exports.value())
 '
-DX_MOONBIT=1 dx recover answer.wasm value > recovered.dx
+dx recover answer.wasm value > recovered.dx
 dx build --module recovered.dx
 cmp answer.wasm recovered.wasm
 dx test

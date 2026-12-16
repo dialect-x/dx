@@ -4,7 +4,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {referenceCompiler, compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
+import {compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
 import {Worker} from 'node:worker_threads'
 import {readFile} from './check-source.mjs'
 
@@ -17,14 +17,14 @@ function cached(path, entry, compiler, list, block, layout) {
     const {digest, suite} = JSON.parse(readFileSync(path, 'utf8'))
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
         (!list && suite.wasm === null) || hash(JSON.stringify(suite)) !== digest) return
-    if (suite.workspace !== (layout?.library ? layout.root : undefined)) return
+    if (suite.workspace !== (layout.library ? layout.root : undefined)) return
     for (const [file, expected] of Object.entries(suite.inputs)) {
       if (expected === null) {
         if (lstatSync(file, {throwIfNoEntry: false})) return
         continue
       }
       // A symlink can now point outside the compiler's WASI grants even if the bytes match.
-      if (layout && realpathSync(file) !== file) return
+      if (realpathSync(file) !== file) return
       if (hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
     }
     const module = list ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
@@ -98,10 +98,9 @@ function standaloneSuite({compiler, digest}, {file, block, entry, list, path, la
 /**
  * Creates a test compiler that tracks input hashes for cache validation.
  */
-export function suiteCompiler({binary, compiler, standalone}) {
-  const compile = standalone ? null : referenceCompiler().suiteCompiler(binary, compiler, save)
+export function suiteCompiler(standalone) {
   return job => {
-    try { return standalone ? standaloneSuite(standalone, job) : compile(job) }
+    try { return standaloneSuite(standalone, job) }
     catch (error) { return {error: error.message} }
   }
 }
@@ -157,11 +156,10 @@ function startWorker(data) {
  * @yields Individual results in input order.
  */
 export async function* compileTests(entries, list, jobs, standalone) {
-  const binary = standalone ? null : referenceCompiler().compilerBinary()
-  const compiler = hash(standalone ? readFileSync(standalone.compiler) : binary)
-  if (standalone) standalone = {...standalone, digest: compiler}
+  const compiler = hash(readFileSync(standalone.compiler))
+  standalone = {...standalone, digest: compiler}
   const workers = []
-  let shared, serial
+  let serial
   try {
     for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
       const queue = []
@@ -170,12 +168,10 @@ export async function* compileTests(entries, list, jobs, standalone) {
         const {file, block} = item
         const entry = resolve(file)
         let layout
-        if (standalone) {
-          try { layout = sourceLayout(entry, standalone.workspace) }
-          catch (error) { item.error = error.message; continue }
-        }
+        try { layout = sourceLayout(entry, standalone.workspace) }
+        catch (error) { item.error = error.message; continue }
         const key = block ? entry + '\0' + block.index : entry
-        const path = join(cacheDir, hash(standalone ? 'standalone\0' + key : key) + '.json')
+        const path = join(cacheDir, hash('standalone\0' + key) + '.json')
         item.result = cached(path, entry, compiler, list, block, layout)
         if (!item.result) {
           Object.assign(item, {entry, path, list, layout})
@@ -183,11 +179,10 @@ export async function* compileTests(entries, list, jobs, standalone) {
         }
       }
       if (queue.length === 1 && !workers.length) {
-        serial ??= suiteCompiler({binary, compiler, standalone})
+        serial ??= suiteCompiler(standalone)
         queue[0].result = serial(queue[0])
       } else if (queue.length) {
-        shared ??= standalone ? {standalone} : {binary: referenceCompiler().compilerModule(binary), compiler}
-        while (workers.length < Math.min(jobs, queue.length)) workers.push(startWorker(shared))
+        while (workers.length < Math.min(jobs, queue.length)) workers.push(startWorker(standalone))
         const tasks = []
         for (const item of queue) {
           const job = {...item}

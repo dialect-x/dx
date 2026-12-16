@@ -1,8 +1,8 @@
-# Inspecting the dX compiler during migration
+# Inspecting the dX compiler
 
 Use `compiler/lookup.dx` to exercise one migrated stage at a time.
 For ordinary program queries use [type and definition](../../dx/references/commands.md#querying-types).
-See [migration checks](migration.md) for comparisons with the bootstrap.
+See [self-hosting checks](migration.md) for stage-specific tests.
 
 ## Building a WASI command
 
@@ -23,14 +23,13 @@ Check the boundary with `tests/local-compiler.mjs` and include the memory cost o
 Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
-Check selection with MoonBit present and absent, including a caller with its own `lib/dx.wasm`.
+Check selection for a caller with its own `lib/dx.wasm`.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.
 In a source checkout, [localCompiler](../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.
 Keep one-shot checks, builds and runs in the same Node process as compiler selection.
 Check output and source-map aliases against the rebuilt compiler once its path is known.
 Use the local compiler test to catch extra process launches and the [payment benchmark](../../../../bench/README.md#structured-text-and-dependency-edits) to measure edit latency.
 Clearing `_build` keeps the seed intact.
-The command and self-hosting suites clear the inherited selection and set `DX_MOONBIT=1` for reference runs.
 
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
@@ -61,7 +60,7 @@ Redirect stdout to a new Wasm file and check the exit status before using it.
 The `build` query accepts no names or `--from`.
 It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
-Use `tests/commands.sh --reference self-host` to exercise the command and the in-memory compiler together.
+Use `node tests/bootstrap.mjs lib/dx.wasm` to exercise the command and the in-memory compiler together.
 
 The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
 Use `emit-inputs` with an ordered list of function names or `module-inputs` without names for the same report on a tool module.
@@ -84,13 +83,13 @@ A two-field `[ordinal, offset]` row restores the default.
 All coordinates start at zero and source columns count UTF-16 code units.
 Resolve equal offsets in emission order and keep the last position.
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the MoonBit compiler.
+Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports.
 Append one or more group names for a focused run.
 Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `boolean-globals`, `text`, `declarations`, `errors` and `startup`.
 Exercise both `declarations` and `errors` after changing `lookup/explicit-exports`.
 Plain checks reserve implicit functions and test names while command builds reserve the generated entry point.
 Pass resolved global, table and tag targets into the emitter so validation and lowering use the same declaration.
-Use `bindings` to link providers and consumers across both compilers.
+Use `bindings` to link providers and consumers across separate modules.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
 The wrapper calls the slot for `main` even when an earlier explicit export already selected that function.
@@ -100,7 +99,6 @@ Check alias identity and host calls in addition to inspecting export names.
 
 Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
-Both commands also run without the flag against the MoonBit compiler.
 
 The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through shared memory.
 The adapter returns written forms in closing order for syntax inspection and patch validation.
@@ -109,7 +107,7 @@ Only matches cross the host callback in source order, with optional head and nam
 The patch adapter reports matches after validation and copies edited text to shared memory only for writes.
 Size the buffer for the output before copying and reacquire its view after memory growth.
 The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
-Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to compare complete records with the range-only matcher and check cache invalidation.
+Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
 When timing repeated queries, alternate requests between two resident processes on the same files and compare the replies byte for byte.
 Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
 Use [range.dx](../../../../compiler/range.dx) for the separate stdin inspection command.
@@ -182,8 +180,7 @@ Use `symbol/for-pass` for unrelated checks that need fresh inference state.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.
 
 Use `./dx test compiler/position.test.dx` for the focused checks.
-Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source locations and missing answers without MoonBit.
-Run `node tests/type-query.mjs --compiler dx.wasm --cross` to compare those answers with the bootstrap compiler.
+Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source locations and missing answers.
 For an edited standard module, copy the launcher and tools beside the test library so the standalone launcher recognizes it as installed.
 An unrelated project directory named `std` must remain local.
 Compare `./dx definition --compiler dx.wasm app/hello.dx 6 6` with the same command without the compiler flag.
@@ -235,7 +232,7 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy-defaults.test.dx`
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
-Use `node tests/signatures.mjs --cross --globals` for the shared reference cases and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
+Use `node tests/signatures.mjs --globals` for the global declarations and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
 Keep raw constant reads in `emit/read-global` separate from function reads that normalize booleans.
 A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
 When folding a global read, validate each link before replacing it with a literal.
@@ -244,7 +241,7 @@ Register host bindings in `program/Checked` and trace `emit/retain-import` befor
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
 Run `tests/run-wasm.sh extern-refs` and the `extern` group of `tests/command-exports.mjs` against the same host reference tests.
 Keep `extern/T` outside GC equality and casts.
-Run the `constants` group to check reference globals and table initializers on both compilers.
+Run the `constants` group to check reference globals and table initializers.
 Check the origin and mutability of each global read through nullable wrappers and nested arithmetic.
 Reject table reads before inferring an initializer so a table cannot recursively resolve itself.
 Verify the resolved operations again before emitting the constant expression.
@@ -267,7 +264,6 @@ Group calls by their emitted signature when testing type reuse so unrelated chan
 Use the written type for a call-site diagnostic and its underlying type for comparison through aliases.
 Use `node tests/command-exports.mjs --compiler FILE.wasm passive-elements` for table and array identity, alias resolution, multibyte indices and per-instance drops.
 Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
-Test all four pairings of bootstrap and standalone providers and consumers so a shared encoding error cannot hide behind matching output.
 Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.
 Queue exported globals and tables before draining reachable functions because an initializer or segment can be the only reference to a function.
 Test a table alias by setting an entry through one label and invoking it through another.
@@ -278,7 +274,6 @@ Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
 The `program/Checked` record carries the optional start target into the reachability queue.
 In `binary.dx`, literal globals allocate non-null arrays in their constant expressions.
 Mutable cells can copy the reference before the initializer fills the arrays and calls the dX start target.
-Check text sharing in both directions between the bootstrap and standalone compilers.
 Keep the data count and data section conditional on literals because an initializer can run without text.
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to exercise both cases and a startup trap.
 Run `node tests/signatures.mjs --items` to exercise aliased declarations, interleaved text literals and unreachable globals.
@@ -293,7 +288,7 @@ Rerun the original file to verify the fix.
 Run `./dx test --compiler FILE.wasm tests/enum-values.test.dx tests/random.test.dx` from the repository root with a freshly rebuilt compiler.
 Compare against the same command without `--compiler FILE.wasm`.
 For a full migration sweep, omit the file names and count passed tests separately from files that fail to compile.
-The self-hosting check uses default discovery for both compilers.
+The self-hosting check compares default discovery with the files on disk.
 Keep future source suites in that comparison automatically by naming them `*.test.dx`.
 A file error prevents all its tests from running.
 
@@ -327,7 +322,7 @@ Keep `emit/failure-tag` aligned with `comparison` in `tools/test.mjs`.
 Run `tests/commands.sh --compiler FILE.wasm dx-test` to exercise full JSON paths, aliased calls and lookalike comparisons with the standalone compiler.
 Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
 Assert expected output independently so a shared failure in both runners cannot pass as agreement.
-Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh --reference self-host`.
+Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `node tests/bootstrap.mjs lib/dx.wasm`.
 
 ## Looking up declarations
 
@@ -446,7 +441,7 @@ A constructor or call in the test can mask missing checks by resolving the decla
 Imported standard modules supply declarations without checking their bodies.
 Set a standard module as the entry to check its own functions.
 Run `./dx check --compiler FILE.wasm std/result.dx` to exercise the launcher’s namespace selection.
-The release check in `tests/self-host.mjs` checks every standard module through this path.
+The [release workflow](../../../../.github/workflows/compiler-release.yml) checks every standard module through this path.
 A successful program using an import only proves that its reachable definitions compiled.
 
 Use `./dx check FILE` for full program validation.
@@ -465,7 +460,6 @@ printf '%s\n' '(fn answer [] i32/T 42)' | wasmtime run dx.wasm module | wasm-too
 ```
 
 Run `tests/run-wasm.sh --modules --compiler dx.wasm` to exercise module linking, aliases and exports without functions.
-Use `tests/run-wasm.sh --modules --reference` for the same checks against MoonBit.
 
 ### Emitting an executable function
 
@@ -504,7 +498,7 @@ To compile the reader and its diagnostics together, run the following command.
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx emit read location diagnostic format-error | wasm-tools print -
 ```
 
-Use `checkReader` in the comparison suite to pass packed UTF-16 input and inspect the result through bootstrap accessors.
+Use `checkReader` in the comparison suite to pass packed UTF-16 input and inspect the result through exported accessors.
 The fixture exposes selected private helpers and their signature types in a test copy.
 Inspect `separator`, `atom-end` and `comment-end` there for text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
@@ -523,7 +517,6 @@ See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.m
 
 To inspect the recursive layout of a syntax tree, emit `read` from `std/reader.dx`.
 The record, enum cases and array of children share a recursion group.
-See `checkTypeParams` for interop with the bootstrap parser.
 
 To follow a callback across a generic call, emit `valid-path` from `compiler/module.dx`.
 Look for the declared function reference, the closure struct and the call through the predicate in `array/any`.
@@ -539,7 +532,7 @@ See [migration tests](migration.md#executable-output) for coverage.
 Resolve the namespace with `symbol/scalar` before translating named operators to symbols in `body/scalar-operator`.
 Test the same call through the default numeric prefix, an aliased standard import and a user namespace that owns that prefix.
 Keep only namespaces without source files such as `std/eq` in `source/intrinsic`.
-When adding a standard file to a previously intrinsic namespace, move scalar alias handling into `symbol/scalar` and register the file in the bootstrap’s `src/moon.pkg` and `src/imports.mbt`.
+When adding a standard file to a previously intrinsic namespace, keep scalar aliases in `symbol/scalar` and update `source/intrinsic`.
 Verify a type, an operator and a library function through the same alias.
 Run test discovery with both loaders to catch missing files in either path.
 An ordinary import can hide an intrinsic even when it supplies no matching member.
@@ -548,7 +541,7 @@ For collection and text aliases, run `./dx test tests/standalone/import.test.dx`
 Check a local namespace both with and without its own `T`.
 Use the written name for ordinary lookup after resolving an operation because the canonical prefix can refer to another import in the caller.
 
-Use `node tests/signatures.mjs --cross --numeric` to compare execution with the bootstrap and check that named and symbolic forms produce identical binaries.
+Use `node tests/signatures.mjs --numeric` to check that named and symbolic forms produce identical binaries.
 Group related operators into a single module with several exports to share compiler setup.
 When testing exact float payloads, convert the result to integer bits inside Wasm before it crosses the host boundary.
 
@@ -600,7 +593,7 @@ Use `reader/lanes` with an exclusive bound of 256 for literal bytes and 32 for s
 Pass the resolved operation and its argument form to `reader/try-wide` after checking arity.
 Use the form in `reader/LiteralError` for vector diagnostics so the location survives decoding and default validation.
 Run `./dx test compiler/program.test.dx` for rejection cases.
-Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed results across both compilers.
+Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed results with expected values.
 Keep vectors inside Wasm and return scalar lanes to JavaScript.
 Inspect both 64-bit halves for operations that change lane width and use integer bitmasks for comparisons.
 Use `checkVectorMemory` for Wasm32 vector loads and stores and `checkMemory64` for 64-bit addressing.
@@ -660,7 +653,7 @@ The nested `byte-array/length` case in `tests/array-data.mjs` checks this path.
 
 The module imports `search.hit` and exports the scratch memory.
 Replace `pattern scan` with `walk add-entry` to check that only the traversal imports remain.
-Run `tests/commands.sh --reference self-host` to exercise both modules with the rebuilt compiler.
+Run `node tests/bootstrap.mjs lib/dx.wasm` to exercise both modules with the rebuilt compiler.
 Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmtime and test multiple memories.
 
 ### Checking one function body
@@ -741,7 +734,6 @@ Check `iter/of-cursor` for an associated result and `lookup/get` on a map for an
 
 Keep concrete projection lookup behind `signature/Resolver` so the parser can load without importing the trait checker.
 After changing imports, run `./dx check` on the affected files as entry points as well as on `compiler/lookup.dx`.
-A cycle back to the entry file can give a nominal type two identities in the bootstrap.
 For `type/of` follow `signature/project`, `inference/substitute` and `trait/concrete-item`.
 When forwarding a projection, look up equalities on the replacement binder before retaining a symbolic projection.
 Use `tests/projections.test.dx` for delayed callbacks and source order and `tests/transfer.test.dx` for constraints across receivers.
@@ -851,12 +843,12 @@ When a probe needs an unresolved helper, let `complete-results` queue that helpe
 Keep the pending request when entering a lambda but give the lambda its own return evidence.
 Cache only completed generic results by defining namespace and name in the index from `symbol/collect`.
 Keep the fresh result table in `symbol/watch` so a previous check cannot skip the probe that answers a query at `_`.
-The `--results --cross` checks below exercise shared dependencies, a cycle and its repair and same-named helpers in different namespaces.
+The `--results` checks below exercise shared dependencies, a cycle and its repair and same-named helpers in different namespaces.
 Discard provisional exits before emission and validate the completed result against every return and fallthrough.
 For unresolved annotations, match the pending expression to the result site before attributing evidence to a hole.
 Use `result-problem` to follow the remaining slots through reordered aliases.
 A pending initializer or operand keeps its own diagnostic.
-Check a conflicting fixed payload as well as a missing payload with `node tests/check-session.mjs --compiler FILE.wasm --results --cross`.
+Check a conflicting fixed payload as well as a missing payload with `node tests/check-session.mjs --compiler FILE.wasm --results`.
 Run `./dx test --compiler FILE.wasm tests/private-results.test.dx tests/array-traversal.test.dx` for executable coverage.
 
 For `do` after an unconditional exit, try the tail without a hint first.
@@ -890,7 +882,7 @@ Use `node tests/command-exports.mjs --compiler FILE.wasm literal` for byte compa
 For an unused local, follow the reverse binding traversal in `compiler/demand.dx` and forward evaluation in `emit/local-steps`.
 Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.
 Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.
-Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh --reference command-reachability` for byte comparisons and effect traces.
+Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh command-exports` for byte comparisons and effect traces.
 
 For a call through a local, follow `demand/callee` in both the read analysis and the emitter.
 Resolve immutable targets in binding order before walking reads backwards.
@@ -949,7 +941,6 @@ Keep direct projections allocation-free and exercise argument effects on both si
 Check reference identity separately with aliases of one binding and distinct declarations at the same signature.
 Run `./dx test --compiler FILE.wasm tests/immediate-apply.test.dx tests/partial-ascriptions.test.dx tests/namespace.test.dx tests/array-defaults.test.dx tests/optional-fields.test.dx` and `node tests/signatures.mjs --items`.
 The comparison checks circular evidence, incompatible uses and discarded arguments.
-Run `node tests/signatures.mjs --cross --types` after changing diagnostics to compare source locations and wording with the MoonBit compiler.
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry tools/test-report.dx body print-row` for a destructured function parameter.
 The header retains one argument with a checked projection plan.
@@ -968,7 +959,7 @@ Use `./dx test --compiler FILE.wasm tests/array-literals.test.dx tests/contextua
 Use `signature/open-type` for nested holes in literal annotations.
 `reference/can-copy` checks widening of individual elements while the mutable arrays remain invariant.
 
-Use `node tests/signatures.mjs --cross --arrays --quick` to compare array effects and results with the bootstrap.
+Use `node tests/signatures.mjs --arrays --quick` to compare array effects and results.
 An `Exit` carries the result type that a strict operation would have produced.
 Use `as-result` when a receiver or repeated value needs that type and preserve the inner exit for Wasm validation after nested blocks.
 Test a declared element mismatch after an exit as well as a successful return so an unreachable read cannot hide a type error.
@@ -1040,7 +1031,7 @@ Resolve a shared spelling against the subject type before checking arity so an e
 Treat null and presence as two cases in coverage.
 In `layout.dx`, follow the inner reference for heap dependencies and keep nullability on the field or value itself.
 When adding a type constructor, also check its encoding in `identity.dx`.
-Pass a generic record with a phantom argument between the bootstrap and rebuilt modules in `checkNominalTypes`.
+Pass a generic record with a phantom argument between independently built modules in `checkNominalTypes`.
 An ordinary round trip inside one module can hide an incompatible marker.
 
 In `emit.dx`, a nullable local can represent a source value or temporary storage for a non-null pattern binding.
@@ -1115,7 +1106,7 @@ Use `expression` at a conditional arm or callback boundary so a local exit canno
 When pruning branches, use the same decision in `fold/control` for local reads, direct lambda captures and emission.
 Keep pre-optimization checks on the full expression.
 Compare a command with its minimal equivalent and run a dynamic prefix with a host callback and a trapping operand.
-Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches aggregates errors` and `tests/commands.sh --reference command-reachability` after changing shared branch or aggregate fixtures.
+Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches aggregates errors` and `tests/commands.sh command-exports` after changing shared branch or aggregate fixtures.
 Keep runtime assertions on both paths and scope exact instruction or byte comparisons to the compiler that promises that layout.
 A reversed conditional can have the same behavior with a different instruction sequence.
 Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.
@@ -1148,7 +1139,7 @@ For missing bounds, follow `derive/through` and `derive/explain`.
 Keep the first path for each parameter and trait and substitute concrete types only when rendering a failure.
 A finite proof can still produce exponentially many lines when two applications share a nested requirement.
 Reserve space for the outer field before expanding children and test the omission marker with the repeated-layer case.
-Run `node tests/check-session.mjs --compiler FILE.wasm --cross --derivations` to verify field edits in an imported record while the caller stays unchanged.
+Run `node tests/check-session.mjs --compiler FILE.wasm --derivations` to verify field edits in an imported record while the caller stays unchanged.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` for defaults, set equality, nested maps and missing bounds.
 For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.
@@ -1162,7 +1153,7 @@ The record decoder resolves helpers inside `std/json`.
 Generated forms that access opaque fields or cases use the declaration's import alias.
 When adding a second method for the same type, test both methods in a single export to catch collisions in the work queue.
 Run `node tests/signatures.mjs --items` for round trips, recursive payloads, error paths and opaque records.
-Use `tests/commands.sh --reference self-host` to compare the rebuilt location command with the production version.
+Use `node tests/bootstrap.mjs lib/dx.wasm` to compare the rebuilt location command with the production version.
 
 The `check` query validates local functions and entry-file tests without executing them.
 Keep test validation out of ordinary builds and imported files.

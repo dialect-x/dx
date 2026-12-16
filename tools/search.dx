@@ -11,10 +11,6 @@
 ; Schedules a file for scanning.
 ; Passes its path to the host.
 (import/fn visit "search" "visit" [text/T] unit/T)
-; Recognizes generated files selected by the caller.
-; Asks the host whether the path was explicitly requested.
-(import/fn requested "search" "requested" [text/T] bool/T)
-
 ; The host copies the UTF-8 pattern and then one file into linear memory.
 
 ; Forwards a matching line to the host.
@@ -103,7 +99,7 @@
 ; Discovers files under a search root.
 ; Visits each eligible path through the host and traps on traversal errors.
 (fn walk [(root text/T)] unit/T
-  (iter/for-each (repository/files root read :explicit requested)
+  (iter/for-each (repository/files root read)
     (lambda [step]
       (match step
         ((Ok item) (visit (get item path)))

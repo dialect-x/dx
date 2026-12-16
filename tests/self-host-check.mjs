@@ -102,11 +102,11 @@ assert.equal(memory.toString('utf16le', 63, 63 + file.length * 2), file)
 const traversal = rebuilt.compile(scanner, searchPath, ['walk', 'add-entry'], true)
 assert.ifError(traversal.error)
 const walk = new WebAssembly.Module(traversal.bytes)
-assert.deepEqual(WebAssembly.Module.imports(walk).map(i => i.name).sort(), ['list', 'requested', 'visit'])
+assert.deepEqual(WebAssembly.Module.imports(walk).map(i => i.name).sort(), ['list', 'visit'])
 const visited = []
 const tree = {
   '.': [['z.dx', false], ['_build', true], ['dir', true], ['a.dx', false], ['.hidden', false]],
-  dir: [['skip_source.mbt', false], ['🙂.dx', false], ['keep_source.mbt', false]],
+  dir: [['.skip', false], ['🙂.dx', false], ['keep.txt', false]],
 }
 const directory = new WebAssembly.Instance(walk, {search: {
   list(path, items) {
@@ -114,8 +114,7 @@ const directory = new WebAssembly.Instance(walk, {search: {
       directory['add-entry'](items, rebuilt.pack(name), Number(folder))
     }
   },
-  requested(path) { return rebuilt.unpack(path) === 'dir/keep_source.mbt' ? -1 : 0 },
   visit(path) { visited.push(rebuilt.unpack(path)) },
 }}).exports
 directory.walk(rebuilt.pack('.'))
-assert.deepEqual(visited, ['a.dx', 'dir/keep_source.mbt', 'dir/🙂.dx', 'z.dx'])
+assert.deepEqual(visited, ['a.dx', 'dir/keep.txt', 'dir/🙂.dx', 'z.dx'])

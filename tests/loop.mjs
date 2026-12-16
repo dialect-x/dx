@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 /** Checks nested loop transfers, label scope and exits during operand evaluation. */
-export function checkLoops(compile, standalone) {
-  if (standalone) checkPatternLoops(compile)
+export function checkLoops(compile) {
+  checkPatternLoops(compile)
   for (const expr of [
     '(break)', '(continue :missing)', '(while true (break 1))',
     '(while :out (do (break :out) true) ())',

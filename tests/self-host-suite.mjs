@@ -1,18 +1,15 @@
-// Run the same test protocol checks with or without the reference compiler.
 import {compilerFeatures} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {globSync, mkdirSync, readdirSync, writeFileSync} from 'node:fs'
+import {globSync, mkdirSync, writeFileSync} from 'node:fs'
 import {join, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const [input, cwd, mode, ...extra] = process.argv.slice(2)
-if (!cwd || extra.length || !['--standalone', '--reference'].includes(mode)) {
-  throw new Error('Usage: node tests/self-host-suite.mjs COMMAND.wasm NEW_DIRECTORY --standalone|--reference')
+const [input, cwd, ...extra] = process.argv.slice(2)
+if (!cwd || extra.length) {
+  throw new Error('Usage: node tests/self-host-suite.mjs COMMAND.wasm NEW_DIRECTORY')
 }
 const command = resolve(input)
-const compareReference = mode === '--reference'
-if (compareReference) await import('./reference.mjs')
 mkdirSync(cwd)
 checkModules(command)
 checkSuites(command, cwd)
@@ -24,19 +21,9 @@ function checkSuites(command, cwd) {
     const actual = spawnSync(launcher, ['test', '--compiler', command, ...args], options)
     assert.ifError(actual.error)
     assert.equal(actual.status, status, actual.stderr)
-    if (compareReference) {
-      const reference = spawnSync(launcher, ['test', ...args], options)
-      assert.equal(reference.status, status, reference.stderr)
-      assert.equal(actual.stdout, reference.stdout)
-      assert.equal(actual.stderr, reference.stderr)
-    }
     return status === 0 ? actual.stdout : actual.stderr
   }
   // Discover and run the entire checkout with the candidate.
-  // The frozen reference can only parse the shared suites.
-  // Compiler tests import the current implementation, which uses newer dX syntax.
-  const candidateOnly = ['compiler' + sep, join('tests', 'standalone') + sep]
-  const sharedFile = file => !candidateOnly.some(prefix => file.startsWith(prefix))
   const files = globSync('**/*.test.dx', {exclude: ['**/node_modules/**', '**/_build/**']})
   function output(args) {
     const run = spawnSync(launcher, ['test', ...args], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024})
@@ -46,9 +33,8 @@ function checkSuites(command, cwd) {
     return run.stdout.trimEnd().split('\n')
   }
   // Execution caches the test bodies and their locations together for listing.
-  const options = ['--jobs', '2', '--seed', '-2', '--cases', '5']
   const candidate = ['--compiler', command]
-  const actual = output([...candidate, ...(compareReference ? options : [])])
+  const actual = output(candidate)
   const listed = output([...candidate, '--list'])
   const discovered = [...new Set(listed.map(line => line.split(':')[0]))]
   assert.deepEqual(discovered.toSorted(), files.toSorted())
@@ -60,20 +46,12 @@ function checkSuites(command, cwd) {
   const summary = actual.pop()
   assert.equal(summary, `${listed.length} passed, 0 failed, 0 file errors`)
   assert.equal(actual.length, listed.length)
-  const suffix = compareReference ? ' (5 cases)' : ' (100 cases)'
+  const suffix = ' (100 cases)'
   for (const [i, line] of listed.entries()) {
     const name = 'ok ' + line.replace(/:(\d+):(\d+) /, ' · ')
     assert.ok(actual[i] === name || actual[i] === name + suffix, line + ' vs ' + actual[i])
   }
   console.log(summary + ' across ' + files.length + ' files in discovery order')
-  if (compareReference) {
-    const shared = discovered.filter(sharedFile)
-    const reference = output([...options, ...shared])
-    assert.deepEqual(listed.filter(sharedFile), output(['--list', ...shared]))
-    const common = actual.filter(line => sharedFile(line.slice('ok '.length)))
-    assert.equal(reference.pop(), `${common.length} passed, 0 failed, 0 file errors`)
-    assert.deepEqual(common, reference)
-  }
   writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
   writeFileSync(join(cwd, 'suite.dx'), `(import helper)
 (memory scratch 1)
@@ -179,9 +157,6 @@ suite.dx:14:3 replay
   assert.ok(equality.includes('both values display as "key"'))
   assert.doesNotMatch(equality, /unreachable|FAIL pass/)
   assert.equal(equality.match(/expected:/g).length, 7)
-  if (!compareReference) return
-  const guides = '.claude/skills/dx/references'
-  compare(['README.md', ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name))], 0)
 }
 
 function checkModules(command) {

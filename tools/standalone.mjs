@@ -1,4 +1,3 @@
-import {createRequire} from 'node:module'
 import {execFileSync} from 'node:child_process'
 import {realpathSync, statSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve} from 'node:path'
@@ -6,14 +5,6 @@ import {fileURLToPath} from 'node:url'
 import {cachedWasm} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
-
-// Several tool entry points are synchronous, including the test worker and structural editor.
-let reference
-
-/** Loads the independent compiler only for checkout comparisons. */
-export function referenceCompiler() {
-  return reference ??= createRequire(import.meta.url)('./reference.mjs')
-}
 
 /** Extracts the optional compiler argument before a tool parses its own flags. */
 export function takeCompiler(args) {

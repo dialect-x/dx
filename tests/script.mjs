@@ -4,19 +4,18 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler} from '../tools/standalone.mjs'
 
 /** Exercises scripts in an external project with the selected compiler. */
-export function checkScripts(command, reference) {
+export function checkScripts(command) {
   const script = mkdtempSync(join(tmpdir(), 'dx external script '))
   try {
-    exercise(resolve(command), script, reference)
+    exercise(resolve(command), script)
   } finally {
     rmSync(script, {recursive: true, force: true})
   }
 }
 
-function exercise(command, script, reference) {
+function exercise(command, script) {
   const launcher = fileURLToPath(new URL('../dx', import.meta.url))
   const write = (name, source) => writeFileSync(join(script, name), source, {flag: 'wx'})
   write('local.dx', '(fn code [] i32/T 17)')
@@ -633,7 +632,6 @@ ${ordered}
   ]) {
     const column = [...source.slice(0, source.lastIndexOf(name))].length + 1
     for (const [mode, expected] of Object.entries({definition, type})) {
-      if (reference) assert.equal(referenceCompiler().queryPosition(reference, query, mode, line, column), expected)
       assert.equal(invoke(mode, ['query.dx', String(line), String(column)], 0).stdout, expected + '\n')
     }
   }

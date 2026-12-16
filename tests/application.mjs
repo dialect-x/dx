@@ -135,7 +135,7 @@ function checkExtension(file) {
 }
 
 /** Checks application behavior using prebuilt examples or a fresh build of each selected program. */
-export function checkApplications(command, {directory, reference = false} = {}) {
+export function checkApplications(command, {directory} = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'dx application '))
   const checked = new Set()
   function example(name) {
@@ -157,23 +157,11 @@ export function checkApplications(command, {directory, reference = false} = {}) 
         assert.equal(actual.status, status, label + '\n' + actual.stderr)
         checkOutput(actual.stdout, out, label)
         checkOutput(actual.stderr, err, label)
-        if (reference) {
-          const expected = spawnSync('./dx', ['run', 'app/' + name + '.dx', ...args], {input})
-          assert.equal(expected.status, status, expected.stderr.toString())
-          assert.deepEqual(actual.stdout, expected.stdout)
-          assert.deepEqual(actual.stderr, expected.stderr)
-        }
       }
     }
     assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'app/http-server.dx', 'router/route'],
       {encoding: 'utf8'}), '(effects)\n')
-    const clocks = [example('time')]
-    if (reference) {
-      const file = join(cwd, 'reference.wasm')
-      execFileSync('./dx', ['build', 'app/time.dx', '-o', file])
-      clocks.push(file)
-    }
-    checkClock(clocks, cwd)
+    checkClock([example('time')], cwd)
     checkExtension(example('extension'))
     console.log('Checked application output, routing effects, simulated time and extension memory')
     return checked

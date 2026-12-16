@@ -1,6 +1,5 @@
 (import std/directory)
 (import std/iter)
-(import std/option)
 (import std/text)
 
 (fn/private visible [(item directory/Visit)] bool/T
@@ -12,13 +11,9 @@
     (if (text/ends-with name (array/get items i)) true
       (matches name items (+ i 1)))))
 
-; Keep listing errors in the stream.
-; An explicitly requested generated file is eligible even when encountered while scanning another argument.
-
 ; Shares file selection across repository tools.
 ; Streams visible files matching the optional suffixes and retains traversal errors.
-(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
-  (explicit (option/T (-> text/T bool/T)) :optional)] (iter/T directory/Step)
+(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))] (iter/T directory/Step)
   (let steps (directory/walk root read :descend visible)
     (iter/filter steps (lambda [step]
       (match step
@@ -27,9 +22,5 @@
           (match (get item kind)
             ((File)
               (and (visible item)
-                (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))
-                (or (! (text/ends-with (get item name) "_source.mbt"))
-                  (match explicit
-                    ((None) false)
-                    ((Some requested) (apply requested (get item path)))))))
+                (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
             (_ false))))))))

@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {resolve} from 'node:path'
-import {compilerBinary, createCompilerSession} from '../tools/compiler-session.mjs'
+import {adapter} from './compiler.mjs'
+import {createCompiler} from '../tools/in-memory.mjs'
 
 const samples = Number(process.argv[2] ?? 15)
 assert.ok(Number.isInteger(samples) && samples > 0 && samples % 2 === 1)
-const entry = resolve('_build/callback-inputs.dx')
-let source
-const binaries = [compilerBinary()]
-if (process.argv[3]) binaries.unshift(readFileSync(process.argv[3]))
+const entry = 'callback-inputs.dx'
+const binaries = [adapter()]
+if (process.argv[3]) binaries.unshift(new WebAssembly.Module(readFileSync(process.argv[3])))
 const shapes = {
   calls: [1, 32, 128],
   local: [16, 64, 128],
@@ -95,44 +94,45 @@ for (const [shape, sizes] of Object.entries(shapes)) {
   for (const size of sizes) {
     // Separate resident sessions so each edit changes only the input literal.
     const runs = binaries.flatMap(binary => [false, true].map(annotated => ({
-      compiler: createCompilerSession(() => source, binary), annotated, times: [],
+      binary, compiler: createCompiler(binary), annotated, times: [],
     })))
     const order = runs.slice()
     for (let i = 0; i < samples + 5; i++) {
       for (const {compiler, annotated, times} of order) {
-        source = program(shape, size, annotated, 100 + i)
+        const source = program(shape, size, annotated, 100 + i)
         const start = performance.now()
-        const diagnostic = compiler.check(entry)
+        const {diagnostic} = compiler.check({[entry]: source}, entry)
         const time = performance.now() - start
-        assert.equal(diagnostic, '')
+        assert.equal(diagnostic, undefined)
         if (i >= 5) times.push(time)
       }
       order.reverse()
     }
     // Verify the same edit outside the timed loop, including the query position in each spelling and an error after a successful check.
-    let wat
+    let expected
     const errors = new Map()
-    for (const {compiler, annotated} of runs) {
-      source = program(shape, size, annotated, 41)
-      assert.equal(compiler.check(entry), '')
+    for (const {compiler, annotated, binary} of runs) {
+      let source = program(shape, size, annotated, 41)
+      assert.deepEqual(compiler.check({[entry]: source}, entry), {ok: true})
       const column = source.split('\n')[2].indexOf(annotated || shape === 'results' ? '(n i32/T)' : '[n]') + 2
-      assert.equal(compiler.type_at(entry, 3, column), 'i32/T')
+      assert.equal(compiler.typeAt({[entry]: source}, entry, 3, column).type, 'i32/T')
       if (shape === 'local' || shape === 'named' || shape === 'generic') {
         const lastType = shape === 'generic' ? 'bool/T' : 'i32/T'
         const last = size + 2
         const lastColumn = column + String(size - 1).length - 1
-        assert.equal(compiler.type_at(entry, last, lastColumn), lastType)
+        assert.equal(compiler.typeAt({[entry]: source}, entry, last, lastColumn).type, lastType)
         source = program(shape, size, annotated, 42)
-        assert.equal(compiler.check(entry), '')
-        assert.equal(compiler.type_at(entry, last, lastColumn), lastType)
+        assert.deepEqual(compiler.check({[entry]: source}, entry), {ok: true})
+        assert.equal(compiler.typeAt({[entry]: source}, entry, last, lastColumn).type, lastType)
       }
-      const output = compiler.compile_command(entry, source)
-      wat ??= output
-      assert.ok(output === wat, 'command output changed')
+      const {bytes, error} = compiler.buildCommand({[entry]: source}, entry)
+      assert.ok(bytes, error)
+      expected ??= bytes
+      assert.deepEqual(bytes, expected, 'command output changed')
       source = source.replace('(+ n 1)', '(+ n false)')
-      const diagnostic = compiler.check(entry)
+      const {diagnostic} = compiler.check({[entry]: source}, entry)
       assert.ok(diagnostic)
-      assert.equal(diagnostic, compiler.check_fresh(entry))
+      assert.equal(diagnostic, createCompiler(binary).check({[entry]: source}, entry).diagnostic)
       if (errors.has(annotated)) assert.equal(diagnostic, errors.get(annotated))
       errors.set(annotated, diagnostic)
     }

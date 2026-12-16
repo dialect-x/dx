@@ -32,7 +32,7 @@ import {checkArgs} from './args.mjs'
 import {checkRandom} from './random.mjs'
 
 /**
- * Lists the runtime checks shared by both compilers.
+ * Lists the runtime checks shared by the command and in-memory compiler.
  * Run tests/commands.sh test-report to check agreement with tools/test-group.dx.
  */
 export const moduleGroups = {
@@ -40,19 +40,19 @@ export const moduleGroups = {
   constants: (work, compile) => checkConstants(compile),
   'function-refs': (work, compile) => checkFunctionReferences(compile),
   depth: (work, compile) => checkDepth(compile),
-  calls: (work, compile, standalone) => checkCalls(compile, standalone),
+  calls: (work, compile) => checkCalls(compile),
   arithmetic: (work, compile) => checkArithmetic(compile),
-  exceptions: (work, compile, standalone) => checkExceptions(compile, standalone),
-  loops: (work, compile, standalone) => checkLoops(compile, standalone),
-  'branch-hints': (work, compile, standalone) => checkBranchHints(compile, standalone),
-  booleans: (work, compile, standalone) => checkBooleans(compile, standalone),
+  exceptions: (work, compile) => checkExceptions(compile),
+  loops: (work, compile) => checkLoops(compile),
+  'branch-hints': (work, compile) => checkBranchHints(compile),
+  booleans: (work, compile) => checkBooleans(compile),
   'trait-objects': (work, compile) => checkTraitObjects(compile),
   'module-name': (work, compile) => checkModuleName(compile),
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
-  bytes: (work, compile, standalone) => checkByteFields(compile, standalone),
-  arrays: (work, compile, standalone) => {
-    checkProjectedArrays(compile, standalone)
+  bytes: (work, compile) => checkByteFields(compile),
+  arrays: (work, compile) => {
+    checkProjectedArrays(compile)
     checkReferenceArrays(compile)
   },
   base64: (work, compile) => checkBase64(compile),
@@ -65,7 +65,7 @@ export const moduleGroups = {
   websocket: (work, compile) => checkWebSocket(compile, work),
   json: (work, compile) => checkJson(compile, work),
   text: (work, compile) => checkTextFields(compile, work),
-  iterators: (work, compile, standalone) => checkIterators(compile, standalone),
+  iterators: (work, compile) => checkIterators(compile),
   trees: (work, compile) => checkTrees(compile),
   process: (work, compile) => checkProcess(compile, work),
   args: (work, compile) => checkArgs(compile, work),

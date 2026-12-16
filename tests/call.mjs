@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 
 /** Exercises deep local applications and evaluation order at the call boundary. */
-export function checkCalls(compile, standalone = false) {
-  if (standalone) checkBindingAliases(compile)
+export function checkCalls(compile) {
+  checkBindingAliases(compile)
   const depth = 4000
   const layers = (call, leaf) => call.repeat(depth) + leaf + ')'.repeat(depth)
-  if (standalone) {
+  {
     const local = compile(`(fn run [(delta i32/T)] i32/T
   (let f (lambda [(x i32/T)] (+ x delta)) ${layers('(f ', '1')}))`)
     assert.ok(local.length < 512, 'deep local calls should share the counted loop')
@@ -36,7 +36,7 @@ export function checkCalls(compile, standalone = false) {
   seen.length = 0
   assert.equal(api['callee-exit'](), 1)
   assert.deepEqual(seen, [])
-  if (standalone) assert.ok(binary.length < 1024, 'repeated applications should share a counted loop')
+  assert.ok(binary.length < 1024, 'repeated applications should share a counted loop')
 
   for (const count of [2, 9, 10, 11]) {
     const chain = '(f '.repeat(count) + '(mark 0)' + ')'.repeat(count)

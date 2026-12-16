@@ -103,7 +103,7 @@ fi
 
 # Compare traversal on a directory where every file contains the search term.
 mkdir -p tree/{a/sub,.hidden,node_modules,_build,empty}
-for name in 'a/sub/β.dx' 'a/z.dx' 'a/α.txt' 'b c.dx' 'gen_source.mbt' '.skip' \
+for name in 'a/sub/β.dx' 'a/z.dx' 'a/α.txt' 'b c.dx' '.skip' \
   '.hidden/test.dx' 'node_modules/test.dx' '_build/test.dx'; do
   printf 'marker\n' > "tree/$name"
 done

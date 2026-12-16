@@ -9,7 +9,7 @@ import {commandBytes, runStandalone} from './standalone.mjs'
 export function localCompiler() {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const seed = join(root, 'lib/dx.wasm')
-  if (process.env.DX_MOONBIT === '1' || !existsSync(seed)) return
+  if (!existsSync(seed)) return
   if (!existsSync(join(root, 'tools/bootstrap.mjs'))) return seed
   const bytes = commandBytes(seed, join(root, 'compiler/lookup.dx'))
   // Keep a session on one generation even if another command rebuilds after an edit.

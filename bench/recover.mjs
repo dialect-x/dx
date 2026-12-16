@@ -1,3 +1,4 @@
+import {command} from './compiler.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -20,7 +21,7 @@ try {
   const file = join(work, 'input.wasm')
   execFileSync('wasm-tools', ['parse', '-', '-o', file], {input: '(module ' + functions.join('\n') + ')'})
   const wasm = readFileSync(file)
-  const api = new WebAssembly.Instance(buildReader()).exports
+  const api = new WebAssembly.Instance(buildReader(command())).exports
   const input = api.buffer(wasm.length)
   wasm.forEach((byte, index) => api.put(input, index, byte))
   const names = api.labels(0)

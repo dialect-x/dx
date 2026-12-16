@@ -1,20 +1,19 @@
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {root, file, run, rejected, project, selected} from './cli-fixture.mjs'
+import {root, file, run, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
 
 // Keep the innermost error even when direct and explicit calls alternate.
-function nested(source, diagnostic, reference) {
+function nested(source, diagnostic) {
   const path = file('nested.dx', source)
-  rejected(['--file', path], !selected && reference ? reference : path + diagnostic)
+  rejected(['--file', path], path + diagnostic)
 }
-const mismatch = 'TypeMismatch("i32/T", "bool/T")'
 const header = '(fn (id A) [(x A)] A x) (fn run [] i32/T '
 const close = ')'.repeat(4001)
 const alternating = '(id (apply id '.repeat(2000)
 for (const prefix of [alternating, '(id ((id i32/T) '.repeat(2000), '(apply (lambda [x] x) '.repeat(4000)]) {
-  nested(header + prefix + '\n  (as i32/T false)' + close, ':2:13: ascription expects i32/T, got bool/T', mismatch)
+  nested(header + prefix + '\n  (as i32/T false)' + close, ':2:13: ascription expects i32/T, got bool/T')
 }
 nested(header + alternating + '\n  (apply id)' + close, ":2:4: 'apply' expects 1 argument, got 0")
 nested(header + alternating + '\n  (apply id 3 4)' + close, ":2:4: 'apply' expects 1 argument, got 2")
@@ -29,7 +28,7 @@ nested('(enum Box (Leaf bool/T) (Wrap Box)) (fn bad [] Box ' + '(variant Box Wra
 nested('(struct Node [(child Node)]) (fn bad [(n Node)] Node (get ' + '(get '.repeat(4000) +
   'n' + ' child)'.repeat(4000) + '\n  missing))', ":2:3: record 'Node' has no field 'missing'")
 nested('(struct C [(mut n i32/T)]) (fn stop [] bool/T (set (as C (return true)) n false))',
-  ":1:75: field 'n' expects i32/T, got bool/T", mismatch)
+  ":1:75: field 'n' expects i32/T, got bool/T")
 
 // Compile the same call in two files, with the first module loaded successfully.
 file('lib/key.dx', '(fn (choose T) [(flag bool/T) (fallback T)] T fallback)')

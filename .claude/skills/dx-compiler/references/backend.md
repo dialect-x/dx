@@ -16,12 +16,6 @@ Run [the enum benchmark](../../../../bench/README.md#derived-enum-operations) wi
 For a fixture compiled as both a command and a module, use a distinct export label or explicit module exports to avoid duplicating a public function name.
 Check the single-case result separately because it can avoid comparison entirely.
 
-For direct binary emission, run `tests/run-wasm.sh wasm-sections` and [measure warm fixtures](../../../../bench/README.md#direct-binary-emission-for-fixtures).
-Assert that `compile_fixture` returns a `wasm:` payload before comparing its bytes with `compile(source, modules, 'wasm-tools')`.
-Otherwise an accidental fallback can compare the assembler with itself.
-Test fallback with a supported function before and after an unsupported expression.
-Put the unsupported operation in the right operand after several successful writes and compare the complete WAT with ordinary compilation.
-When extending signatures, keep the [index boundary cases](../../../../tests/binary-emission.mjs) and vary types at equal arity.
 For callback groups count every member in the type index space, including anonymous markers.
 Exercise 127 and 128 parameters because the result also occupies a marker position.
 Check the type names as well as execution.
@@ -34,10 +28,10 @@ When a WIT lift rejects two apparently identical core signatures, inspect their 
 A dX boolean signature can have a marker sibling that makes it distinct from the canonical scalar signature.
 For WIT `bool`, expose an ordinary `i32/T` adapter returning zero or one and verify the lifted boolean with [the component host](../../../../tests/component-string.c).
 
-For direct command emission, compare `compile_command_fixture` bytes against `compile_command` piped through `wasm-tools strip -d '^name$' -`.
+For direct command emission, compare compiled bytes with an equivalent program stripped of unused declarations.
 Place a dead function before a live target and an unread binding before a live local.
 Check both a discarded pure call and a discarded trapping call.
-Request `command_body` separately to verify mapped WAT and body offsets survive fallback.
+Run `tests/commands.sh source-map` separately to verify source locations.
 
 For local bindings, test both unused names and `_` with a trapping initializer.
 They lower to different instructions and both must evaluate the initializer.
@@ -47,7 +41,6 @@ When adding a binary expression, check the same local call in result position, i
 For branching, alternate recursive calls between the first and second arms of two functions and use different base results.
 Run even and odd depths beyond the ordinary call stack.
 A call in the wrong tail position can skip the rest of its caller.
-Compare with the WAT emitter’s tail propagation in [compile.mbt](../../../../src/compile.mbt) and use distinct argument values with a noncommutative operator to expose reordering.
 
 When changing lambda lowering, exercise a return in an argument and a return in the body separately.
 Run `node tests/command-exports.mjs --compiler FILE.wasm closures discard` for local returns, shadowed captures and calls that must resume in the caller.
@@ -64,14 +57,11 @@ For labeled exits, check tail position at the destination and handler protection
 Keep at least one reachable `leave` in the fixture so simplification cannot remove the block before emission.
 Run `node tests/command-exports.mjs --compiler dx.wasm fresh-results` to check scalar exits and native result vectors through direct, table and reference calls.
 Use `tests/commands.sh --compiler dx.wasm command-exports` for the broader standalone group.
-The `command-reachability` group is available without the `--compiler` flag.
 
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
-Follow these edges in [command reachability](../../../../src/command-reachability.mbt).
-For a new heap symbol, include it in [type roots](../../../../src/heap-groups.mbt).
 Test a use reachable only through that edge and a dead sibling.
-Run `tests/commands.sh --reference command-reachability proposals source-map` and `node bench/command-size.mjs`.
+Run `tests/commands.sh command-exports proposals source-map` and `node bench/command-size.mjs`.
 
 ## Aggregates and multiple results
 
@@ -91,8 +81,6 @@ A temporary pair created by the emitter can introduce a nominal type absent from
 For a recovered conditional, compare bytes after the first and second rebuilds.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closures` for host results, signature inference and closure behavior.
-Use `tests/commands.sh --reference command-reachability` to exercise the same fixtures with the reference compiler.
-When inlining differs, compare return values, host call order and traps on both compilers and keep byte comparisons specific to the optimizer that promises them.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
 Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.
@@ -107,7 +95,6 @@ Compare a fresh constructor with an existing pair and verify that only the latte
 For a scalar-only fixture, also check that the type section omits the pair.
 Computing a layout before choosing the native entry can register an unused nominal type even when the body contains no allocation.
 Inspect the exported function body when checking for pair allocation.
-The reference compiler can emit unrelated `struct.new` instructions in runtime helpers.
 
 When lowering a multi-result block into locals, emit the stores in the enclosing frame, consuming the last result first.
 Test with a non-null reference read after the block.
@@ -117,7 +104,6 @@ Check an unread field with a trapping initializer in a command build.
 When lowering array literals, compare 10,000 and 10,001 elements in Node as well as Wasmtime.
 V8 rejects longer `array.new_fixed` instructions even when wasm-tools validates them.
 Run `node tests/command-exports.mjs --compiler FILE.wasm literal-arrays derivations aggregates binding-depth` for chunk boundaries, large enum tags, field access and nested binding effects.
-Use `tests/commands.sh --reference command-reachability` for the reference path.
 When optimizing an immediate literal read, compare against the constant command before requesting an array layout.
 Test a later operand that mutates the selected input and another that traps.
 
@@ -140,7 +126,7 @@ Verify the earlier value survives and that a trap in the later initializer still
 
 When changing Wasm import or export types, link each rebuilt module with its original counterpart.
 Rebuilding both ends together can hide a shared signature error.
-For tests asserting source positions in call diagnostics, use `compile_source_with_loader` so the checker has the original tokens.
+For tests asserting source positions in call diagnostics, use `marked` in [the diagnostic suite](../../../../compiler/diagnostic.test.dx) to identify the offending token.
 
 For changes to recovered GC types, start with `tests/run-wasm.sh gc-recovery` and run `tests/run-wasm.sh wasm-interface` at integration.
 The latter includes GC, callback, atomic and SIMD recovery.
@@ -180,7 +166,6 @@ It validates with wasm-tools and executes on V8 builds with WasmFX.
 Report validation separately when execution is unavailable.
 
 For changes to Wasm function signatures or host entries, run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs`.
-Repeat both commands with `--compiler FILE.wasm` and add `--cross` to the generic record check to link against the bootstrap compiler in both directions.
 Include a provider that never takes a local reference to its exported function.
 Taking a reference can mask a missing signature marker by registering the type before export.
 Check mismatched providers in both directions for zero, one and two Wasm results.
@@ -189,9 +174,7 @@ Check that direct dX calls still use the original body and that result counts ma
 
 ## Command size and reachability
 
-Run `tests/commands.sh --reference command-reachability --timings` for command optimization changes.
-The repeated binary fixtures share a compiler session.
-After changing command assembly or the session driver, use `node tests/command-reachability.mjs --verify-cli` to compare each binary byte for byte with `dx build`.
+Run `tests/commands.sh --timings command-exports command-references` for reachability and command size checks.
 The source-map fixtures always use the launcher.
 
 When changing which expressions a command can discard, keep reachability and emission on the same rule.
@@ -208,6 +191,4 @@ For source mappings, make the result observable and check that discarding the sa
 
 For changes confined to command size, measure the affected fixture with `./dx build` before and after, then run `node bench/command-size.mjs`.
 The general benchmark builds libraries and skips command tree shaking.
-For compiler timing or collection performance work, run `node bench/run.mjs > /tmp/dx-bench.json` before and after a change on the same machine.
-Compare the matching workload and inspect the raw sample spread.
 The [benchmark guide](../../../../bench/README.md) defines what each timer includes.

@@ -1,4 +1,3 @@
-import './reference.mjs'
 import {checkCallbackEdits, checkImportEdits, standaloneEditGroups} from './session-edits.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
@@ -11,22 +10,13 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
 import {codeBlocks} from '../tools/markdown.mjs'
-import {readFile, SourceError} from '../tools/check-source.mjs'
-import {referenceCompiler} from '../tools/standalone.mjs'
 
 const {values: options} = parseArgs({options: {
-  compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
-  'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
+  compiler: {type: 'string'},
   ...Object.fromEntries(['reuse', 'names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results', 'project']
     .map(name => [name, {type: 'boolean'}])),
 }})
-const standalone = options.compiler !== undefined
-const peer = options['compare-acceptance']
-if (options['diagnostic-diff'] && !peer) throw new Error('--diagnostic-diff requires --compare-acceptance FILE.wasm')
-if (peer !== undefined && (!peer || standalone)) throw new Error('Use --compare-acceptance FILE.wasm with the bootstrap checker')
-if (options.cross && !standalone) throw new Error('--cross requires --compiler FILE.wasm')
-const selected = standalone ? ['--compiler', options.compiler] : []
-const reference = !standalone || options.cross ? referenceCompiler().createCompilerSession(readFile) : null
+const selected = options.compiler ? ['--compiler', options.compiler] : []
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx check '))
 const file = join(dir, 'main.dx')
@@ -43,68 +33,21 @@ function session(args) {
   }
   return {proc, closed, lines, request}
 }
-const {proc, closed, lines, request: primary} = session(selected)
-const secondary = peer && session(['--compiler', peer])
-let compared = 0
-let queries = 0
-let rejected = 0
-let differences = 0
-async function request(command) {
-  const reply = await primary(command)
-  if (secondary && /^(type|definition) /.test(command)) {
-    const other = await secondary.request(command)
-    if (reply.ok) assert.deepEqual(other, reply)
-    else assert.equal(other.ok, false)
-    queries++
-  }
-  return reply
-}
+const {proc, closed, lines, request} = session(selected)
 const source = '(import dep :as d) (fn run [] i32/T (d/value))'
-// Share only the loaded Wasm code.
-// The reference bypasses CompileSession and reads the whole dependency graph again, even for unchanged revisions.
-async function compare(ok, launcher = false, expected) {
-  let diagnostic
-  if (reference) {
-    try {
-      diagnostic = reference.check_fresh(file)
-    } catch (error) {
-      if (!(error instanceof SourceError)) throw error
-      diagnostic = error.message
-      launcher = true
-    }
-    assert.equal(!diagnostic, ok, diagnostic)
-    if (expected) assert.equal(diagnostic, expected.bootstrap)
-  }
-  if (standalone || launcher || options['verify-cli']) {
-    const result = spawnSync(dx, ['check', ...selected, file], {encoding: 'utf8'})
-    if (result.error) throw result.error
-    assert.equal(result.status, ok ? 0 : 1, result.stderr)
-    assert.equal(result.stdout, '')
-    const stderr = result.stderr.replace(/^Blocking waiting for file lock [^\n]*\n/gm, '').trimEnd()
-    if (standalone && expected) assert.equal(stderr, expected.standalone)
-    else if (reference) assert.equal(stderr, diagnostic)
-    if (!ok) assert.ok(stderr)
-    else assert.equal(stderr, '')
-    diagnostic = stderr
-  }
+// Compare the resident answer with an independent invocation for each revision.
+async function compare(ok, expected) {
+  const result = spawnSync(dx, ['check', ...selected, file], {encoding: 'utf8'})
+  if (result.error) throw result.error
+  assert.equal(result.status, ok ? 0 : 1, result.stderr)
+  assert.equal(result.stdout, '')
+  const diagnostic = result.stderr.trimEnd()
+  if (expected) assert.equal(diagnostic, expected)
+  if (!ok) assert.ok(diagnostic)
+  else assert.equal(diagnostic, '')
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
-  if (secondary) {
-    const reply = await secondary.request()
-    assert.equal(reply.ok, ok, reply.diagnostic || diagnostic)
-    if (!ok) {
-      assert.ok(reply.diagnostic)
-      rejected++
-      if (diagnostic !== reply.diagnostic) {
-        differences++
-        if (options['diagnostic-diff']) {
-          const relative = text => text.replaceAll(dir + '/', '<root>/')
-          console.error(JSON.stringify({revision: compared + 1, bootstrap: relative(diagnostic), standalone: relative(reply.diagnostic)}))
-        }
-      }
-    }
-    compared++
-  }
 }
+
 async function checkNameSuggestions() {
   writeFileSync(file, source)
   for (const [bindings, expected] of [
@@ -115,7 +58,7 @@ async function checkNameSuggestions() {
     ['(other 4)', "unbound name 'coust'"],
   ]) {
     writeFileSync(dep, `(fn value [] i32/T\n  (let/* [${bindings}]\n    coust))`)
-    await compare(expected === null, true)
+    await compare(expected === null)
     if (expected) assert.equal((await request()).diagnostic, `${dep}:3:5: ${expected}`)
   }
   // Only the dependency changes.
@@ -130,7 +73,7 @@ async function checkNameSuggestions() {
     ['(mut coust A)', null],
   ]) {
     writeFileSync(dep, `(struct (Box A) [${fields}])`)
-    await compare(expected === null, true)
+    await compare(expected === null)
     if (expected) assert.equal((await request()).diagnostic, expected)
   }
   writeFileSync(file, '(import dep :as d)\n(fn read [(v (d/T i32/T))] i32/T\n  (match v ((Coust x) x) (_ 0)))')
@@ -143,12 +86,12 @@ async function checkNameSuggestions() {
     ['(Other A)', unknown],
   ]) {
     writeFileSync(dep, `(enum (T A) (Empty) ${cases})`)
-    await compare(expected === null, true)
+    await compare(expected === null)
     assert.deepEqual(await request('type 3 14'), expected
       ? {ok: false, diagnostic: expected}
       : {ok: true, type: '(-> i32/T (d/T i32/T))'})
   }
-  if (standalone) {
+  {
     const call = '(fn main [] i32/T (dep/value))'
     const column = call.indexOf('dep/value') + 1
     const missing = `${file}:2:${column}: unbound name 'dep/value'`
@@ -171,24 +114,29 @@ async function checkNameSuggestions() {
 // Compare both arm orders while the parameter, result or body changes.
 // Keep the combinatorial pass resident so it does not launch a fresh compiler per case.
 async function checkBranchPairs() {
-  const bodies = ['x', 'false', '(return true)', '(trap)', '(return (trap))',
-    '(array/literal _)', '(array/literal _ x)', '(return (array/literal _ x))',
-    '(let y (array/literal _) x)', '(+ x false)', '(lambda [] x)',
-    '(if true x false)', '(if true (return x) (trap))']
-  const callbacks = [...bodies.map(body => `(lambda [x] ${body})`),
-    '(lambda [x] bool/T false)', '(lambda [x] _ false)', '(lambda [(x _)] false)',
-    '(lambda [(x i32/T)] false)', '(lambda [(x bool/T)] x)']
+  // Classify the sibling independently of arm order and the choice operator.
+  // A trap can inhabit any result and an invalid body fits none of them.
+  const callbacks = [
+    ['i32', 'x'], ['bool', 'false'], ['bool', '(return true)'],
+    ['never', '(trap)'], ['never', '(return (trap))'],
+    ['array', '(array/literal _)'], ['array', '(array/literal _ x)'], ['array', '(return (array/literal _ x))'],
+    ['invalid', '(let y (array/literal _) x)'], ['invalid', '(+ x false)'], ['function', '(lambda [] x)'],
+    ['invalid', '(if true x false)'], ['i32', '(if true (return x) (trap))'],
+    ['bool', 'bool/T false'], ['bool', '_ false'], ['bool', 'false', '(x _)'],
+    ['bool', 'false', '(x i32/T)'], ['invalid', 'x', '(x bool/T)'],
+  ]
   const accepted = new Set()
   let checks = 0
-  for (const body of ['n', 'true', '(array/literal _ n)', '(lambda [] n)']) {
+  for (const [result, body] of [['i32', 'n'], ['bool', 'true'], ['array', '(array/literal _ n)'], ['function', '(lambda [] n)']]) {
     const known = `(lambda [(n i32/T)] ${body})`
-    for (const other of callbacks) {
+    for (const [kind, expression, input = 'x'] of callbacks) {
+      const other = `(lambda [${input}] ${expression})`
       for (const [a, b] of [[known, other], [other, known]]) {
         for (const choice of [`(if flag ${a} ${b})`, `(match flag (true ${a}) (_ ${b}))`, `(select ${a} ${b} flag)`]) {
           writeFileSync(file, `(fn test [(flag bool/T)] unit/T (let f ${choice} ()))`)
-          const expected = await request()
-          assert.deepEqual(await secondary.request(), expected, choice)
-          if (expected.ok) accepted.add(choice)
+          const reply = await request()
+          assert.equal(reply.ok, kind === 'never' || kind === result, choice)
+          if (reply.ok) accepted.add(choice)
           checks++
         }
       }
@@ -211,7 +159,6 @@ async function checkBranchPairs() {
         const line = `(fn test [(flag bool/T)] unit/T (let f ${choice} ()))`
         writeFileSync(file, '(import std/result)\n' + line)
         assert.deepEqual(await request(), {ok: true}, line)
-        assert.deepEqual(await secondary.request(), {ok: true}, line)
         accepted.add(choice)
         assert.deepEqual(await request('type 2 ' + (line.indexOf('f (') + 1)),
           {ok: true, type: '(-> i32/T (result/T i32/T bool/T))'})
@@ -226,7 +173,6 @@ async function checkBranchPairs() {
           ? {ok: false, diagnostic: `${file}:2:${line.indexOf('result/T') + 1}: cannot infer type argument 'E' for 'result/T'`}
           : {ok: true}
         assert.deepEqual(await request(), expected, line)
-        assert.deepEqual(await secondary.request(), expected, line)
         if (expected.ok) {
           accepted.add(choice)
           const error = payload === 'Err false' ? 'bool/T' : 'i32/T'
@@ -244,18 +190,18 @@ async function checkBranchPairs() {
     `(fn case${i} [(flag bool/T)] unit/T (let f ${choice} (do (f 42) ())))\n(export "case${i}" case${i})`)
   writeFileSync(file, ['(import std/result)', ...functions, '(fn main [] unit/T ())'].join('\n'))
   const output = join(dir, 'callbacks.wasm')
-  const built = spawnSync(dx, ['build', '--compiler', peer, file, '-o', output])
+  const built = spawnSync(dx, ['build', ...selected, file, '-o', output])
   if (built.error) throw built.error
   assert.equal(built.status, 0, built.stderr.toString())
   const module = new WebAssembly.Module(readFileSync(output))
   const names = new Set(WebAssembly.Module.exports(module).filter(item => item.kind === 'function').map(item => item.name))
   for (let i = 0; i < accepted.size; i++) assert.ok(names.has(`case${i}`))
   console.log(`Validated ${accepted.size} callback choices in one Wasm module`)
-  console.log(`Matched ${checks} callback branch checks including exact diagnostics`)
+  console.log(`Checked ${checks} callback branches`)
 }
 
 async function checkExits() {
-  if (standalone) {
+  {
     // Rechecking the entire prefix at each level makes either order exponential.
     for (const [exit, tail] of [['None', 'Some 42'], ['Some 42', 'None']]) {
       let prefix = '0'
@@ -266,7 +212,7 @@ async function checkExits() {
       assert.deepEqual(await request(), {ok: true})
     }
   }
-  if (secondary) await checkBranchPairs()
+  await checkBranchPairs()
   {
     const raised = ['(import std/result :as r)', '(import std/option :as o)',
       '(fn run [] unit/T',
@@ -387,14 +333,7 @@ async function checkExits() {
   }
 }
 async function checkCallbacks() {
-  await checkCallbackEdits(file, dep, compare, request, async (position, type, bootstrap) => {
-    const command = 'type ' + position
-    assert.deepEqual(await primary(command), {ok: true, type: standalone ? type : bootstrap})
-    if (secondary) {
-      assert.deepEqual(await secondary.request(command), {ok: true, type})
-      queries++
-    }
-  })
+  await checkCallbackEdits(file, dep, compare, request)
   // Force a second lookup in the same chain.
   // The indexed receiver must follow annotation edits and hide the unchanged top-level declaration.
   for (const input of ['bool/T', 'text/T', null, 'i32/T']) {
@@ -404,7 +343,7 @@ async function checkCallbacks() {
     (step (lambda [n] 42))
     (invoke (lambda [(f ${input ? `(-> ${input} i32/T)` : 'i32/T'})] 42))]
     (do (first false) (invoke step))))`)
-    await compare(input !== null, true)
+    await compare(input !== null)
     if (input) {
       assert.deepEqual(await request('type 4 6'), {ok: true, type: `(-> ${input} i32/T)`})
     } else {
@@ -424,7 +363,7 @@ async function checkCallbacks() {
       writeFileSync(dep, type
         ? `(fn invoke [(f (-> ${type} i32/T))] i32/T (f ${value}))`
         : '(fn invoke [(f i32/T)] i32/T f)')
-      await compare(type !== null, true)
+      await compare(type !== null)
       if (type) {
         for (const position of ['3 12', '4 6']) {
           assert.deepEqual(await request('type ' + position), {ok: true, type: `(-> ${type} i32/T)`})
@@ -486,7 +425,7 @@ async function checkCallbacks() {
     writeFileSync(file, `(fn answer [] i32/T
   (let step (lambda [n] 42)
     (let run (lambda [] (apply step ${arg})) (run))))`)
-    await compare(type !== null, true)
+    await compare(type !== null)
     if (type) {
       assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${type} i32/T)`})
     } else {
@@ -499,7 +438,7 @@ async function checkCallbacks() {
   (let step (lambda [n] (do n))
     (let run (lambda [] (do (step ${first})
       (apply step ${last}))) (do (run) ()))))`)
-    await compare(type !== null, true)
+    await compare(type !== null)
     if (type) {
       assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${type} ${type})`})
     } else {
@@ -543,7 +482,7 @@ ${declaration}
 }
 
 async function checkBindings() {
-  if (standalone) await checkShadowedInput()
+  await checkShadowedInput()
   // The argument to keep determines its result even when pick supplies an expected type.
   for (const [left, right, mismatch] of [
     ['(keep false)', '42', 'bool/T, got i32/T'],
@@ -1368,7 +1307,6 @@ async function checkPartialPayloads() {
       if (message) {
         const diagnostic = `${file}:4:${line.indexOf('|') + 1}: ${message}`
         assert.equal((await request()).diagnostic, diagnostic)
-        if (secondary) assert.equal((await secondary.request()).diagnostic, diagnostic)
       } else {
         assert.deepEqual(await request('type 4 8'), {ok: true, type: '(r/T bool/T text/T)'})
       }
@@ -1649,7 +1587,7 @@ ${binding}
     const inferredType = {ok: true, type: '(-> bool/T (r/T i32/T text/T))'}
     assert.deepEqual(await request('type 3 8'), inferredType)
     writeFileSync(file, inferredRaise.replace('"stop"', 'false'))
-    await compare(false, true)
+    await compare(false)
     assert.equal((await request()).diagnostic,
       `${file}:4:22: argument 1 of 'raise' expects text/T, got bool/T`)
     const bareRaise = inferredRaise.replace('(variant (r/T i32/T text/T)', '(variant r/T')
@@ -1687,7 +1625,7 @@ ${binding}
         {ok: true, type: `(r/T bool/T ${error})`})
     }
     writeFileSync(file, chain.replace('Ok (> n 0)', 'Err false'))
-    await compare(false, true)
+    await compare(false)
     assert.equal((await request()).diagnostic,
       `${file}:4:34: argument 1 of 'Err' expects text/T, got bool/T`)
   }
@@ -1796,11 +1734,7 @@ async function checkPatterns() {
     writeFileSync(file, `(import dep :as d)\n(fn read [(x ${subject})] i32/T\n  (match x\n    (null 0)\n` + arm)
     for (const opaque of [false, true, false]) {
       writeFileSync(dep, opaque ? row.replace('struct', 'struct/opaque') : row)
-      // The bootstrap reports the declaration identity and the standalone checker locates the pattern.
-      await compare(!opaque, false, opaque ? {
-        bootstrap: 'OpaqueRecord("dep/Row")',
-        standalone: `${file}:5:${arm.indexOf('{') + 1}: opaque record '(d/Row i32/T)'`,
-      } : undefined)
+      await compare(!opaque, opaque ? `${file}:5:${arm.indexOf('{') + 1}: opaque record '(d/Row i32/T)'` : undefined)
       if (opaque) {
         assert.match((await request()).diagnostic, /opaque/i)
         continue
@@ -2033,7 +1967,7 @@ async function checkPropagation() {
   ].join('\n')
   writeFileSync(file, '(import std/option :as other) (import dep)')
   writeFileSync(dep, forward)
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic,
     `${dep}:5:31: 'try/result' cannot propagate (maybe/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
   writeFileSync(dep, forward.replace('(p/T i32/T text/T)', '(maybe/T bool/T)'))
@@ -2159,7 +2093,7 @@ async function checkAliasChain() {
 }
 
 async function checkItems() {
-  if (standalone) await checkAliasChain()
+  await checkAliasChain()
   await checkLibraryItems()
   // Change the shape and element independently while retaining the caller.
   const call = '(fn/private run [] _ (forward 0))'
@@ -2422,7 +2356,7 @@ async function checkItems() {
 }
 async function checkDerivations() {
   // A private implementation behind an opaque type can change without changing the public signature.
-  if (standalone && !reference) {
+  {
     writeFileSync(file, `(import dep :as m)
 (import std/equal)
 (fn same [(a m/T)] bool/T :effects [] (equal/same a a))`)
@@ -2462,10 +2396,7 @@ async function checkDerivations() {
       const line = `${head} :derive [${rules}])`
       writeFileSync(file, [imports, unrelated, line, impl].join('\n'))
       const valid = rules.includes('e/Eq') || !!impl
-      await compare(valid, false, valid ? undefined : {
-        bootstrap: 'MissingImpl("equal/Eq", "Key")',
-        standalone: `${file}:3:${line.indexOf(trait) + 1}: deriving ${trait} requires Key to implement e/Eq`,
-      })
+      await compare(valid, valid ? undefined : `${file}:3:${line.indexOf(trait) + 1}: deriving ${trait} requires Key to implement e/Eq`)
     }
   }
   // Keep the call unchanged while the field responsible for its bound moves.
@@ -2483,10 +2414,7 @@ async function checkDerivations() {
       `(struct (Inner A) [${field ? '(' + field + ' A)' : ''}] :derive [eq/Eq])`,
       '(struct (Outer A) [(nested (Inner A))] :derive [eq/Eq])',
     ].join('\n'))
-    await compare(!field, false, field ? {
-      bootstrap: [cause, outer].join('\n'),
-      standalone: [cause, `  required by e/Eq for (r/Inner Key) (field ${field})`, outer + ' (field nested)'].join('\n'),
-    } : undefined)
+    await compare(!field, field ? [cause, `  required by e/Eq for (r/Inner Key) (field ${field})`, outer + ' (field nested)'].join('\n') : undefined)
   }
   // A single specialization cannot supply the parent for every receiver.
   const key = '(struct (Key A) [(id A)] :derive [h/Hash])'
@@ -2495,10 +2423,7 @@ async function checkDerivations() {
       ? '(fn (same (A e/Eq)) [(x (Key A)) (y (Key A))] bool/T true) (impl e/Eq Key :params [A] (equal same))'
       : '(fn same [(x (Key i32/T)) (y (Key i32/T))] bool/T true) (impl e/Eq (Key i32/T) (equal same))'
     writeFileSync(file, [imports, key, impl].join('\n'))
-    await compare(generic, false, generic ? undefined : {
-      bootstrap: 'MissingImpl("equal/Eq", "Key")',
-      standalone: `${file}:2:35: deriving h/Hash requires (Key A) to implement e/Eq`,
-    })
+    await compare(generic, generic ? undefined : `${file}:2:35: deriving h/Hash requires (Key A) to implement e/Eq`)
   }
 }
 async function checkGrowth() {
@@ -2507,7 +2432,7 @@ async function checkGrowth() {
   for (const bounded of [false, true, false]) {
     writeFileSync(dep, `(import std/equal) (fn (id ${bounded ? '(A equal/Eq)' : 'A'}) [(x A)] A x)`)
     await compare(!bounded)
-    if (standalone && bounded) {
+    if (bounded) {
       assert.equal((await request()).diagnostic, `${file}:1:38: 'dep/id' requires B to implement equal/Eq`)
     }
   }
@@ -2521,24 +2446,18 @@ async function checkGrowth() {
     ['(fn value [] i32/T false)', false],
     [valid, true],
     [valid + ' (fn (unused A) [(x A)] A 0)', false],
-    [valid + ' (fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', false, {
-      bootstrap: 'ExpandingType("dep/grow")',
-      standalone: `${dep}:1:105: expanding generic call is unsupported`,
-    }],
+    [valid + ' (fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', false, `${dep}:1:105: expanding generic call is unsupported`],
     [valid, true],
   ]) {
     writeFileSync(dep, helper + body)
-    await compare(ok, false, expected)
+    await compare(ok, expected)
   }
   // Changing an alias can turn a finite recursive layout into an unbounded one.
   // Detect it even when no function instantiates the declaration.
   for (const item of ['T', '(array/T T)', 'i32/T', 'T']) {
     writeFileSync(file, `(type/alias (Wrap T) ${item})\n(enum (Tree A) (Next (Tree (Wrap A))))`)
     const growing = item === '(array/T T)'
-    await compare(!growing, false, growing ? {
-      bootstrap: 'ExpandingType("Tree")',
-      standalone: `${file}:2:23: expanding generic layout for 'Tree'`,
-    } : undefined)
+    await compare(!growing, growing ? `${file}:2:23: expanding generic layout for 'Tree'` : undefined)
   }
   // A change in the other namespace can complete or break a cycle at the same use site.
   const left = join(dir, 'left.dx')
@@ -2547,10 +2466,7 @@ async function checkGrowth() {
   writeFileSync(left, '(import right :as r) (struct (A T) [(b (r/B (array/T T)))])', {flag: 'wx'})
   for (const arg of ['i32/T', 'U', 'bool/T']) {
     writeFileSync(right, `(import left :as l) (enum (B U) (Next (l/A ${arg})))`)
-    await compare(arg !== 'U', false, arg === 'U' ? {
-      bootstrap: 'ExpandingType("left/A")',
-      standalone: `${left}:1:41: expanding generic layout for 'r/B'`,
-    } : undefined)
+    await compare(arg !== 'U', arg === 'U' ? `${left}:1:41: expanding generic layout for 'r/B'` : undefined)
   }
   // Keep the caller unchanged while an imported private body selects different instances of the same generic.
   // The boolean instance triggers a growing default that cannot be detected by a symbolic check alone.
@@ -2568,14 +2484,11 @@ async function checkGrowth() {
   ].join('\n')
   for (const [arg, ok] of [['1', true], ['2', true], ['true', false], ['3', true]]) {
     writeFileSync(dep, dispatch + `\n(fn/private local [] i32/T (use ${arg}))`)
-    await compare(ok, true, ok ? undefined : {
-      bootstrap: 'ExpandingType("dep/fallback")',
-      standalone: `${dep}:7:42: expanding generic method is unsupported`,
-    })
+    await compare(ok, ok ? undefined : `${dep}:7:42: expanding generic method is unsupported`)
   }
 }
 async function checkAnnotations() {
-  if (standalone && !reference) {
+  {
     // These examples use self-hosted syntax and have no named tests for dx test to discover.
     const guide = new URL('../.claude/skills/dx/references/language.md', import.meta.url)
     const source = readFileSync(guide, 'utf8')
@@ -3910,7 +3823,7 @@ ${wrappers.join('\n')}
     assert.match((await request()).diagnostic, /opaque record '\(iter\/T i32\/T\)'$/)
   }
   // Reuse a checked caller while the dependency switches between identically typed imports.
-  if (standalone && !reference) {
+  {
     writeFileSync(file, `(import dep :as api)
 (fn run [] i32/T :effects [api/read] (api/helper))`)
     for (const name of ['read', 'tick', 'read']) {
@@ -3999,36 +3912,36 @@ ${wrappers.join('\n')}
   ].join('\n')
   writeFileSync(dep, slots)
   writeFileSync(file, nested)
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
   writeFileSync(dep, slots.replace('bool/T', 'text/T'))
   await compare(true)
   writeFileSync(file, nested.replace('    d/Flag', '      d/Flag'))
   writeFileSync(dep, slots)
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:4:7: type argument 'd/Flag' expects bool/T, got text/T`)
   const binding = '(import dep :as d)\n(fn run [] i32/T\n  (let (x (d/Reverse\n    d/Flag _)) (new d/Entry 1 "oops") 0))'
   writeFileSync(file, binding)
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
   writeFileSync(dep, slots.replace('bool/T', 'text/T'))
   await compare(true)
   writeFileSync(file, '(fn run [] i32/T (let (xs (array/T\n    _)) (array/literal _) 0))')
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in the type of local 'xs'`)
   const ascribed = '(import dep :as d)\n(fn run [] i32/T\n  (let x (as (d/Reverse\n    d/Flag _) (new d/Entry 1 "oops")) 0))'
   writeFileSync(file, ascribed)
   await compare(true)
   writeFileSync(dep, slots)
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
   writeFileSync(file, '(fn run [] i32/T (array/length (as (array/T\n    _) (array/literal _))))')
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in type ascription`)
 }
 
 async function checkDiagnosticNames() {
-  if (standalone && !reference) {
+  {
     // A local alias named text must not acquire the standard formatter's special handling.
     writeFileSync(dep, '(fn format [] i32/T 42)')
     writeFileSync(file, '(import dep :as text) (fn f [] i32/T (text/format))')
@@ -4256,8 +4169,7 @@ async function checkDiagnosticNames() {
       ]) {
         writeFileSync(file, `(import dep :as d)\n${imports}\n${line}`)
         const diagnostic = `${file}:3:${line.indexOf(anchor) + 1}: ${message}`
-        // The bootstrap shortens even when a different import owns the short name.
-        await compare(false, true, {bootstrap: diagnostic.replace('std/option/T', 'option/T'), standalone: diagnostic})
+        await compare(false, diagnostic)
       }
     }
   } finally {
@@ -4349,7 +4261,7 @@ async function checkProjectEdits() {
   await compare(false)
   writeFileSync(file, source)
   writeFileSync(dep, '(fn value [] i32/T 42)')
-  await compare(true, true)
+  await compare(true)
   await compare(true)
   writeFileSync(file, '(import dep :as d)\n(fn main [] unit/T (let x (d/value) ()))')
   const query = () => request('type 2 25')
@@ -4532,7 +4444,7 @@ async function checkProjectEdits() {
   writeFileSync(dep, '(fn (value A) [(item A)] A item)')
   await compare(true)
   writeFileSync(dep, '(fn (value A) [(data A)] A data)')
-  await compare(false, true)
+  await compare(false)
   assert.match((await request()).diagnostic, /unknown argument label :item/)
   writeFileSync(dep, '(fn (value A) [(item A)] A item)')
   await compare(true)
@@ -4629,11 +4541,11 @@ async function checkProjectEdits() {
   writeFileSync(dep, batches)
   await compare(true)
   writeFileSync(dep, batches.replace('(array/T A)', 'A'))
-  await compare(false, true)
+  await compare(false)
   assert.match((await request()).diagnostic, /dep.dx:3:5: empty array default for 'values' needs an array type/)
   writeFileSync(dep, batches)
   writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (array/length (d/fresh)))')
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:2:33: cannot infer type argument 'A' for 'd/fresh'`)
   writeFileSync(file, '(import dep :as d)\n(fn run [] (array/T i32/T) (d/fresh))')
   await compare(true)
@@ -4705,7 +4617,7 @@ async function checkProjectEdits() {
   writeFileSync(dep, '(struct Row [(id i32/T)])')
   await compare(true)
   writeFileSync(dep, '(struct Row [(key i32/T)])')
-  await compare(false, true)
+  await compare(false)
   assert.match((await request()).diagnostic, /main.dx:3:9: .*id/)
   writeFileSync(dep, '(struct/opaque Row [(id i32/T)])')
   await compare(false)
@@ -4744,7 +4656,7 @@ async function checkProjectEdits() {
   writeFileSync(dep, entry.replace(' :optional', ''))
   await compare(false)
   writeFileSync(dep, entry.replace('(o/T A)', 'i32/T'))
-  await compare(false, true)
+  await compare(false)
   assert.match((await request()).diagnostic, /dep.dx:2:33: optional field 'value' expects/)
   writeFileSync(dep, entry)
   await compare(true)
@@ -4822,7 +4734,7 @@ async function checkProjectEdits() {
   writeFileSync(file, items)
   await compare(true)
   writeFileSync(dep, rows.replace('bool/T', 'text/T'))
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:3:26: argument 1 of 'Err' expects text/T, got bool/T`)
   writeFileSync(file, items.replace('Err true', 'Err "changed"'))
   await compare(true)
@@ -4831,7 +4743,7 @@ async function checkProjectEdits() {
   writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (d/measure (array/literal\n    _) 42))')
   await compare(true)
   writeFileSync(dep, measure.replace('seed A', 'seed i32/T'))
-  await compare(false, true)
+  await compare(false)
   assert.equal((await request()).diagnostic, `${file}:3:5: cannot infer array element type, replace '_' with an element type`)
   writeFileSync(dep, measure)
   await compare(true)
@@ -4920,8 +4832,8 @@ async function checkProjectEdits() {
       `  required by ${eq}/Eq for (p/T i32/T ${model}/Key)${suffix}`,
       `  required by ${eq}/Eq for (xs/T (p/T i32/T ${model}/Key))`,
     ].join('\n')
-    await compare(false, false, {bootstrap: failure(''), standalone: failure(' (field second)')})
-    assert.deepEqual(await request(), {ok: false, diagnostic: failure(standalone ? ' (field second)' : '')})
+    await compare(false, failure(' (field second)'))
+    assert.deepEqual(await request(), {ok: false, diagnostic: failure(' (field second)')})
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
@@ -4972,9 +4884,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: standalone
-    ? 'expected check, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'
-    : 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 // Compare mixed resident requests with an independent process for each revision.
 async function checkReuse() {
@@ -5046,14 +4956,8 @@ try {
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
     bindings: checkBindings, annotations: checkAnnotations, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
-  if (reference && options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
   if (!names.length && !options.project) {
-    if (standalone && reference) {
-      // Cross checks require identical diagnostics in both implementations.
-      names.push('names', 'suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
-    } else {
-      names.push(...Object.values(standaloneEditGroups).flat().filter(name => standalone || name !== 'reuse'))
-    }
+    names.push(...Object.values(standaloneEditGroups).flat())
   }
   for (const name of names) {
     if (name !== 'project') await groups[name]()
@@ -5062,14 +4966,7 @@ try {
   if (options.project || names.includes('project')) await checkProjectEdits()
   else proc.stdin.end()
   assert.deepEqual(await closed, [0, null])
-  if (secondary) {
-    secondary.proc.stdin.end()
-    assert.deepEqual(await secondary.closed, [0, null])
-    console.log(`Matched acceptance on ${compared} resident checks and compared ${queries} editor queries`)
-    if (options['diagnostic-diff']) console.log(`Diagnostics differed on ${differences} of ${rejected} rejected revisions`)
-  }
 } finally {
-  secondary?.proc.kill()
   proc.kill()
   rmSync(dir, {recursive: true, force: true})
 }

@@ -19,15 +19,15 @@ try {
   mkdirSync(join(cwd, '.local'))
   mkdirSync(join(cwd, '.claude/skills'), {recursive: true})
   mkdirSync(join(cwd, '_build'))
-  for (const path of ['.local/test.dx', '_build/file.dx', 'x_source.mbt', '.claude/skills/help.md']) {
+  for (const path of ['.local/test.dx', '_build/file.dx', 'x.txt', '.claude/skills/help.md']) {
     writeFileSync(join(cwd, path), 'aaaab')
   }
   writeFileSync(join(cwd, 'a b.dx'), 'aaab\r\naaaaab aaaab\r🙂 aaaab\n\naaaab')
   writeFileSync(join(cwd, 'binary'), 'aaaab\x00')
   symlinkSync(cwd, join(cwd, 'cycle'))
-  check(['aaaab'], 0, 'a b.dx:2:aaaaab aaaab\na b.dx:3:🙂 aaaab\na b.dx:5:aaaab\n.claude/skills/help.md:1:aaaab\n')
-  check(['-l', 'aaaab', '.'], 0, 'a b.dx\n')
-  check(['aaaab', 'x_source.mbt'], 0, 'x_source.mbt:1:aaaab\n')
+  check(['aaaab'], 0, 'a b.dx:2:aaaaab aaaab\na b.dx:3:🙂 aaaab\na b.dx:5:aaaab\nx.txt:1:aaaab\n.claude/skills/help.md:1:aaaab\n')
+  check(['-l', 'aaaab', '.'], 0, 'a b.dx\nx.txt\n')
+  check(['aaaab', 'x.txt'], 0, 'x.txt:1:aaaab\n')
   check(['🙂', '-'], 0, '-:2:🙂🙂\n', 'a\n🙂🙂')
   check(['.*', '-'], 0, '-:1:.*\n', '.*\nother')
   check(['-l', 'a'.repeat(66000), '-'], 0, '-\n', 'a'.repeat(100000))
@@ -38,8 +38,8 @@ try {
   check(['-l', 'aaaab', './tree//', 'tree/link', '-'], 0,
     'tree/z\ntree/🙂 folder/β\ntree/link\n-\n', 'aaaab')
   check(['-l', 'a'.repeat(65535), 'tree'], 0, 'tree/🙂 folder/β\n')
-  check(['-l', 'aaaab', '.', 'x_source.mbt'], 0,
-    'a b.dx\ntree/z\ntree/🙂 folder/β\nx_source.mbt\nx_source.mbt\n')
+  check(['-l', 'aaaab', '.', 'x.txt'], 0,
+    'a b.dx\ntree/z\ntree/🙂 folder/β\nx.txt\nx.txt\n')
   check(['no results'], 1, '')
   check(['missing', 'absent'], 2, '')
   check([''], 2, '')

@@ -1,4 +1,3 @@
-import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -7,8 +6,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const standalone = process.argv[2] === '--compiler'
-if (standalone) process.env.DX_COMPILER = resolve(process.argv[3])
+if (process.argv[2] === '--compiler') process.env.DX_COMPILER = resolve(process.argv[3])
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-source-map-'))
 try {
@@ -20,7 +18,7 @@ try {
   checkBodies(file, helper, wasm, map)
   checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
-  if (standalone) checkSpecializations(file, helper, wasm, map)
+  checkSpecializations(file, helper, wasm, map)
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
@@ -46,7 +44,7 @@ function checkBodies(file, helper, wasm, map) {
     const payload = JSON.parse(readFileSync(map))
     assert.equal(payload.file, 'out #.wasm')
     const paths = ['../support.dx', '../src%20%23.dx']
-    assert.deepEqual(payload.sources, standalone ? paths.reverse() : paths)
+    assert.deepEqual(payload.sources, paths.reverse())
     assert.ok(!WebAssembly.Module.imports(compiled).some(item => item.module === 'unused'))
     const listing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
     const lines = listing.split('\n')
@@ -86,9 +84,7 @@ function checkBodies(file, helper, wasm, map) {
     verifyBody(called[0][1], depPath, 1 + helperShift, 2)
     verifyBody(called[1][1], depPath, 3 + helperShift, 2)
     const segments = payload.mappings.split(',')
-    const fields = standalone
-      ? [4,4,4,1,4,1,4,4,4,1,4,1,4,1]
-      : [4,1,4,4,1,4,1,4,4,1,4,1]
+    const fields = [4,4,4,1,4,1,4,4,4,1,4,1,4,1]
     // Every unmapped marker encodes just the generated delta (one VLQ field).
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     assert.deepEqual(segments.map(segment =>
@@ -152,7 +148,7 @@ function checkClosures(file, helper, wasm, map) {
   const definitions = [...wat.matchAll(/^\(;@[\da-f]+\s+;\)  \(func (?:([$][^ ]+) )?\(;(\d+);\)[^\n]*\n([\s\S]*?)^\(;@([\da-f]+)\s+;\)  \)$/gm)]
   const firstInstruction = body => Number.parseInt(/^\(;@([\da-f]+)\s+;\)    (?!\(local )/m.exec(body)[1], 16)
   // The standalone native entry includes both normalization and the mapped function body.
-  if (standalone) {
+  {
     const names = definitions.map(def => def[1])
     for (const name of ['$main', '$support/plus', '$support/plus/adapter', '$initialize', '$_start']) {
       assert.ok(names.includes(name), name)
@@ -163,19 +159,19 @@ function checkClosures(file, helper, wasm, map) {
       assert.ok(names.includes(factory + '/lambda@' + captureSource.join('\n').indexOf('(lambda')), factory)
     }
   }
-  const adapter = definitions.find(def => standalone ? def[1] === '$check/values' : /^\$hostValues\d+$/.test(def[1]))
+  const adapter = definitions.find(def => def[1] === '$check/values')
   const adapterStart = firstInstruction(adapter[3])
   assert.notEqual(decoded.findEntry(0, adapterStart).generatedColumn, adapterStart)
-  const callback = standalone ? adapter : definitions.find(def => def[1] === adapter[1].replace('hostValues', 'values'))
+  const callback = adapter
   assert.match(callback[3], /@metadata\.code\.branch_hint "\\01"\)\s+\(;@[\da-f]+\s+;\)\s+if\b/)
-  const body = standalone ? callback[3].split(/local\.set 0\n/)[1] : callback[3]
+  const body = callback[3].split(/local\.set 0\n/)[1]
   assert.ok(body)
   const callbackStart = firstInstruction(body)
   const checked = decoded.findEntry(0, callbackStart)
   assert.deepEqual([checked.generatedColumn, checked.originalSource, checked.originalLine, checked.originalColumn],
     [callbackStart, '../src%20%23.dx', factorySource.indexOf('  (if/likely flag (trap) ()))'), 2])
   const closures = []
-  for (const [, , index, body] of definitions) {
+  for (const [, , , body] of definitions) {
     const pos = decoded.findEntry(0, firstInstruction(body))
     if (pos.generatedColumn !== firstInstruction(body)) continue
     const target = /ref\.func (\$(?:lambda\d+|[^\s]+\/lambda@\d+|support\/plus\/adapter))$/m.exec(body)
@@ -183,7 +179,7 @@ function checkClosures(file, helper, wasm, map) {
     const [, , , code, last] = definitions.find(def => def[1] === target[1])
     const start = firstInstruction(code)
     const loc = decoded.findEntry(0, start)
-    if (standalone ? target[1] === '$support/plus/adapter' : wat.includes('(export "adapter" (func ' + index + '))')) {
+    if (target[1] === '$support/plus/adapter') {
       assert.notEqual(loc.generatedColumn, start)
       closures.push('adapter')
     } else {

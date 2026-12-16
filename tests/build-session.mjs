@@ -1,4 +1,3 @@
-import './reference.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {compileStandalone, definitionPath, sourceLayout} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
@@ -11,13 +10,13 @@ import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 
 const [, , flag, seed] = process.argv
-if (flag && (flag !== '--compiler' || !seed)) throw new Error('Expected --compiler FILE.wasm')
+if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx build session-'))
 // Hard links require the compiler and its output to share a filesystem.
-const standalone = seed && join(cwd, 'compiler.wasm')
-if (standalone) process.env.DX_COMPILER = standalone
+const standalone = join(cwd, 'compiler.wasm')
+process.env.DX_COMPILER = standalone
 const entry = join(cwd, 'main.dx')
 const leaf = join(cwd, 'leaf.dx')
 const output = join(cwd, 'session.wasm')
@@ -83,7 +82,7 @@ async function mixedBuilds() {
 }
 
 try {
-  if (standalone) writeFileSync(standalone, readFileSync(seed), {flag: 'wx'})
+  writeFileSync(standalone, readFileSync(seed), {flag: 'wx'})
   writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
   const simple = '(fn go [] unit/T ())'
   writeFileSync(leaf, simple)
@@ -100,7 +99,6 @@ try {
     const block = name => writeFileSync(join(cwd, name), '#!/bin/sh\necho blocked\nexit 1\n',
       {flag: 'wx', mode: 0o755})
     block('wasm-tools')
-    if (standalone) block('moon')
     assert.deepEqual(await request(), {ok: true})
     const first = fresh('wasm')
     assert.deepEqual(readFileSync(output), first)
@@ -112,25 +110,21 @@ try {
     assert.ok(invalid.stderr.trimEnd().endsWith(reply.diagnostic), invalid.stderr)
     writeFileSync(leaf, Buffer.from([255]))
     const utf8 = await request()
-    if (standalone) {
+    {
       assert.equal(utf8.ok, false)
       assert.match(utf8.diagnostic, /leaf\.dx.*invalid UTF-8/)
-    } else assert.deepEqual(utf8, {ok: false, diagnostic: leaf + ': invalid UTF-8'})
+    }
     unlinkSync(leaf)
     assert.match((await request()).diagnostic, /leaf\.dx/)
     assert.deepEqual(readFileSync(output), first)
     writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "hello"))')
-    if (!standalone) {
-      assert.equal((await request()).ok, false)
-      assert.deepEqual(readFileSync(output), first)
-      unlinkSync(join(cwd, 'wasm-tools'))
-    }
+
     assert.deepEqual(await request(), {ok: true})
     const second = fresh('wasm')
     assert.notDeepEqual(second, first)
     assert.deepEqual(readFileSync(output), second)
     writeFileSync(leaf, simple)
-    if (standalone) {
+    {
       for (const target of [entry, leaf, standalone]) {
         unlinkSync(output)
         linkSync(target, output)
@@ -143,11 +137,6 @@ try {
       symlinkSync(leaf, output)
       assert.match((await request()).diagnostic, /Invalid output path/)
       unlinkSync(output)
-    } else {
-      block('moon')
-      assert.deepEqual(await request(), {ok: false, diagnostic: 'blocked'})
-      assert.deepEqual(readFileSync(output), second)
-      unlinkSync(join(cwd, 'moon'))
     }
     proc.stdin.write('build\nbuild\n')
     for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true})
@@ -161,7 +150,7 @@ try {
   const reply = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(reply), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat'))
-  if (standalone) {
+  {
     assert.equal(spawnSync(dx, ['build', '--stdio', entry, '-o', standalone], {cwd}).status, 2)
     execFileSync('wasm-tools', ['parse', wat, '-o', output])
     const printed = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', output])
@@ -228,7 +217,7 @@ try {
   const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
-  if (standalone) await mixedBuilds()
+  await mixedBuilds()
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

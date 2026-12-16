@@ -33,7 +33,7 @@ Follow the links relevant to the task.
 If a launcher unexpectedly loses execute permission, inspect its contents and compare it with a known working copy before changing permissions or running it.
 Preserve any replacement content separately.
 
-Prefer `./dx search TERM [PATH ...]` for literal searches across repository files, including MoonBit, scripts and documentation.
+Prefer `./dx search TERM [PATH ...]` for literal searches across repository files, including scripts and documentation.
 Use `-l` to list matching paths.
 Use another tool for regular expressions or when the dX compiler cannot build.
 
@@ -50,27 +50,23 @@ Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.
 Standard-library function names must never start with `to-`.
 
-Develop the self-hosted compiler under `compiler/` and keep the MoonBit bootstrap in `src/` for independent checks.
+Develop the self-hosted compiler under `compiler/`.
 Implement each feature once and keep the compiler sources buildable by the supported seed.
 Follow the [self-hosting plan](spec.md#self-hosting) and the [compiler skill](.claude/skills/dx-compiler/SKILL.md).
 On a fresh checkout use `node tools/seed.mjs` to install the pinned release command if `lib/dx.wasm` is absent.
-With a trusted `lib/dx.wasm`, leave `DX_COMPILER` and `DX_MOONBIT` unset to test local compiler edits.
+With a trusted `lib/dx.wasm`, leave `DX_COMPILER` unset to test local compiler edits.
 An explicit compiler path skips the rebuild.
 Keep the standard library in dX under `std/`.
 Follow the [standard library policy](spec.md#standard-library-policy) when adding or revising APIs.
 Prefer clear contracts over pre-release compatibility aliases and migrate callers in the same change.
-Measure tree shaking on a standalone dX build because the reference compiler can retain unused library code.
+Measure tree shaking on a standalone dX build.
 Run `tests/run-wasm.sh` for executable WasmGC checks.
 Both `tests/run-wasm.sh` and `tests/commands.sh` build the current dX compiler from the checkout seed by default.
-Pass `--compiler FILE.wasm` to test a specific build or `--reference` for MoonBit.
+Pass `--compiler FILE.wasm` to test a specific build.
 Put the selection after `--modules`, `--runtime` or `--abi` when using those Wasm modes.
-Use `moon fmt`, `moon check`, `moon test` and `moon info` from the repository root.
-Keep the generated package interface in sync with public API changes.
-For the WasmGC-only session package, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`.
-Copy the generated interface after reviewing differences because the default backend skips this package.
 
 Treat developer feedback time as a standing engineering goal.
-Start with the affected test group and use `moon test --filter '…'` for reference changes.
+Start with the affected test group.
 For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/run-wasm.sh float-recovery` for float round trips.
 Use `base64` for canonical Base64, `arrays` for array identity, sorting and binary search, `packed-refs` for text and byte reference interop, `bytes` for packed fields, `websocket` for frames, `jsonrpc` for protocol messages, `stdin` for stream and line reads, `directory` for directory pages, `utf8` for incremental decoding, `csv` for CSV streams, `text` for text operations, `wasm-sections` for module metadata and debug names, `gc-recovery` for GC references, records, arrays and function tables, `callback-recovery` for nested typed function references, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector round trips and `wasm-bodies` or `wasm-interface` for function reader changes.
 Pass several groups to run them together.
@@ -82,7 +78,7 @@ When a step repeatedly dominates iteration time, measure it, share setup or isol
 
 For scalar arithmetic and conversions, run `tests/commands.sh --compiler FILE.wasm scalar-emission` with a current compiler.
 Use `simd-emission` for vector and wide arithmetic, `memory-emission` for linear memory, `tables-emission` for indirect calls and `globals-emission` for global state.
-Run `node tests/signatures.mjs --numeric --quick` to compare scalar, SIMD and memory checks with the reference compiler.
+Run `tests/commands.sh scalar-emission simd-emission memory-emission` for numeric checks.
 Use `arrays-emission` for array operations, `text-emission` for text and formatting and `propagation-emission` for option and result propagation.
 Use `forms-emission` for reader forms and type parameters, `callbacks-emission` for closure exchange and `source-emission` for compiler source loading and symbol lookup.
 Use `native-emission` for native callbacks and multi-value results, `host-emission` for host interfaces, `bindings-emission` for destructuring and `continuations-emission` for stack switching.
@@ -90,18 +86,16 @@ Use `views-emission` for trait views, `implementations-emission` for method decl
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for all standalone emission checks in one process.
 Register focused standalone emission checks in [the emission group list](tests/emission-group.mjs) and run `tests/commands.sh --compiler FILE.wasm command-runner` alongside the new group.
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
-Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter without MoonBit.
-For an independent MoonBit comparison, add `--cross` before the group flag or run `tests/commands.sh --reference signatures` at integration.
+Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter.
 
-For standalone module changes, reuse the bootstrap host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
+For standalone module changes, reuse the shared host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
 Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
 For fast runtime feedback after emitter edits, rebuild `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
 Keep the command run for filesystem, CLI and ABI coverage.
-Use `tests/run-wasm.sh --compiler FILE.wasm` for full standalone Wasm checks or add `--cross` for ABI comparisons with MoonBit.
+Use `tests/run-wasm.sh --compiler FILE.wasm` for the full Wasm checks.
 
-Register shared Wasm checks in `tests/module-group.mjs` so the focused runner and both runtime suites exercise them.
-Register bootstrap-only groups in `tests/focused.mjs`.
+Register shared Wasm checks in `tests/module-group.mjs` so the focused runner and the runtime suite exercise them.
 List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 
@@ -114,8 +108,6 @@ See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#co
 Write pure library examples as named boolean tests in `tests/*.test.dx` where practical.
 Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery.
 Run `./dx test FILE.md` explicitly after editing documentation examples with named tests.
-For shared guides, also run `DX_MOONBIT=1 ./dx test FILE.md` with `DX_COMPILER` unset.
-Keep named tests for syntax the reference compiler cannot parse in `tests/standalone/` and check the guide examples with the self-built compiler.
 Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 

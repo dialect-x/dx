@@ -14,14 +14,13 @@ To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-co
 For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.
 The path must be absolute and readable.
-Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER DX_MOONBIT` to restore the default.
+Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
 The [standalone distribution](../../../../README.md#use-dx-outside-the-checkout) defaults to its bundled compiler.
 A source checkout builds the current compiler from its own `lib/dx.wasm` when present.
 Explicit compiler paths bypass this rebuild.
 The launcher checks the seed and imported sources before reusing a cached build.
 Restart resident sessions after compiler edits.
 If the seed is missing, run `node tools/seed.mjs` in the checkout root.
-To select the MoonBit reference compiler for comparisons, unset `DX_COMPILER` and set `DX_MOONBIT=1`.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.
@@ -29,7 +28,6 @@ Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v1/`.
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
 It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
-Text layout and generated names may differ from the MoonBit compiler’s WAT.
 The standalone compiler supports `--source-map` for portable builds and script runs.
 It maps instructions directly from the binary and requires no WAT assembler for source maps.
 
@@ -49,7 +47,7 @@ The standalone launcher keeps plain modules in `_build/dx-modules-v1/` separatel
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.
-Both compilers retain function names for `--source-map`.
+The compiler retains function names for `--source-map`.
 Standalone traces use local names in the entry file and the defining namespace for imported functions.
 For example, `support/capture<i32/T>/lambda@39` identifies a closure in the integer specialization of `support/capture`.
 The suffix counts UTF-16 units from the beginning of the defining file to the opening parenthesis of the lambda.
@@ -60,10 +58,9 @@ Generated WAT identifiers can change when a dead declaration shifts the original
 For local or capture pruning, pair a byte comparison with an execution test that leaves a live binding after a removed one.
 Include ignored handler payloads and a side effect or trap in an unread binding.
 
-The MoonBit launcher caches compiler output in `_build/dx-commands-v1/`.
 Set `DX_CACHE_DIR` to an absolute private directory to relocate dX command, compiler, module, test and tooling caches.
 The launcher and Node workers use the same directory across working directories.
-Project dependency snapshots stay in `_build/dx-deps` and Moon manages its own build tree.
+Project dependency snapshots stay in `_build/dx-deps`.
 For disposable jobs, keep the cache inside a unique temporary directory and remove it when the last child exits.
 
 ```sh
@@ -75,47 +72,11 @@ For disposable jobs, keep the cache inside a unique temporary directory and remo
 )
 ```
 
-Ordinary Wasm builds use `.build.json` with either direct base64 Wasm or fallback WAT.
-Runs, native packages, source maps and WAT builds share a separate `.json` record with WAT and mapping data.
-Both readers validate the requested output kind and hash the stored payload before use.
-The shell uses `base64 --decode` for binary hits and falls back to Node when unavailable.
 The launcher checks the compiler binary and the contents of the entry and every file import read by the compiler.
 [Local library](language.md#local-libraries) manifests are compiler inputs too.
 Cached commands, tests and resident checks track creation and deletion of the optional entry manifest as well as edits to existing manifests.
-If only a monomorphic body with an explicit result type changes, the launcher can reuse the previous generic-body and recursion checks.
-A different compiler or a change to a signature, generic body, trait or resolved import invalidates those checks.
 Redirecting a nickname to another library already in the graph counts as an import change even if all source files are unchanged.
 Changes to a command’s arguments or its directory grants take effect at launch.
-
-For a cached run or build with jq and GNU sha256sum, the shell reads the record once and verifies the module and source hashes against the compiler selected by Moon.
-The reader also detects clock and process imports from that same WAT.
-Only use those flags after verifying the module digest.
-Test changes with `tests/commands.sh --reference --native clock process-host run-cache`.
-The clock group exercises both imports together with Node fallback disabled and grants changing between launches.
-
-Source checks and hashing a private copy of the previous compiler overlap Moon's build.
-Moon selects the release compiler on every invocation.
-Keep the build flags and predicted path in `dx` aligned with `tools/compile-command.mjs`, the test wrappers and `bench/warm-run.mjs`.
-When [comparing compiler profiles](../../../../bench/README.md#release-compiler-for-scripts), give each profile its own warmed command records.
-The launcher compares the copy byte for byte with that selection before reusing its hash.
-Run `tests/commands.sh --reference run-compiler run-cache` to exercise edits during the build, failed builds, alternate compiler paths and differently formatted build replies.
-Compare launchers with [alternating warm runs](../../../../bench/README.md#verified-warm-runs) on an idle checkout.
-Use `node bench/warm-run.mjs --runs-only 11` for a quick comparison and append a baseline launcher path for paired measurements.
-Timed shell launches reject Node fallback after warmup.
-On a verified WAT hit, both script hosts can reuse a `.json.wasm` cache file containing a checksum header and the assembled module.
-The launcher checks the WAT digest and the private copy of the binary before execution.
-It can regenerate missing or damaged bytes with wasm-tools and falls back to WAT if assembly is unavailable.
-On a command record miss it passes that same compiler selection to Node.
-Direct Wasm hits skip assembly.
-For fallback Wasm builds, assembly can begin once the cached WAT and its inputs pass their digest checks.
-Keep the binary, diagnostics and assembler status private until Moon succeeds and the selected compiler matches.
-When testing overlap, have the Moon wrapper wait for an assembler marker with a timeout.
-Check that a failed selection leaves an existing output untouched.
-Source maps use Node for the mapping data.
-Cached WAT builds strip source markers outside quoted strings and restore the final newline.
-Keep the shell and Node paths byte-identical.
-Binary builds can assemble the validated WAT directly because source annotations are comments.
-Use `node tests/run-cache.mjs` for executable cache checks, `node tests/command-cache.mjs` for build checks and `node bench/warm-run.mjs` to measure both scripts.
 
 Directory grants and reachable clock or process imports select a temporary C runner on Linux x86-64.
 It links the SDK’s `libwasmtime.so` when present and falls back to `libwasmtime.a`.
@@ -368,12 +329,6 @@ The session retries failed reads and never caches a diagnostic as an answer.
 Adding or removing a manifest beside the entry reopens the compiler with the appropriate workspace.
 Restart the session after replacing the compiler binary.
 
-The MoonBit checker can reuse the last success or diagnostic after verifying file contents and optional manifest and lockfile presence.
-File read and UTF-8 failures are retried.
-After edits to explicitly typed non-generic functions in the entry or an imported file, the checker can reuse unchanged body checks when each edited function adds the same generic specializations in the same order.
-A change to the queue triggers a full body check against the same input snapshot.
-The MoonBit session host uses Node.js with WasmGC and WebAssembly JS string builtins (tested on Node 26).
-
 ## Build sessions
 
 Use `./dx build --stdio FILE [-o OUTPUT] [--format wasm|wat]` for repeated edits to a command.
@@ -392,10 +347,7 @@ Each build checks and emits the program afresh.
 The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.
 Restart the session to use a different compiler binary.
 
-The MoonBit session rechecks Moon’s compiler selection on each request and replaces its Wasm instance when the bytes change.
-It rereads source dependencies and uses the same assembler rules as one-shot builds.
-
-Both sessions stage output beside the destination and rename it into place.
+The session stages output beside the destination and renames it into place.
 Choose a regular file in a writable directory.
 Run `tests/commands.sh build-session` to verify dependency edits, compiler and assembler failures, repair and output parity.
 
@@ -411,7 +363,7 @@ The reader skips the interpreter line without renumbering source positions.
 
 Write a command as `(fn main [] unit/T ...)`.
 Run it with `./dx run FILE [ARG ...]`.
-Both compilers export a zero-argument, zero-result Wasm `_start` that calls main after module initialization.
+The compiler exports a zero-argument, zero-result Wasm `_start` that calls main after module initialization.
 Use [`(start initialize)`](wasm-interop.md#module-startup) to run a separate initializer once per instance before the host can call `_start`.
 If the initializer traps, instantiation fails.
 Command programs reserve the Wasm entry point and require a locally defined main.
@@ -425,11 +377,11 @@ Command export names must be nonempty, unique and distinct from `_start`.
 It permits `_start` and empty labels but rejects duplicates across export kinds.
 To reuse a public function’s name as an explicit export, add `(module/exports explicit)` to disable implicit function exports.
 Use [`export/values`](wasm-interop.md#native-results) for zero or multiple Wasm results with either compiler.
-Both compilers accept `import/values` for host functions that return multiple values.
+The compiler accepts `import/values` for host functions that return multiple values.
 Use `(export "count" (global count))` to expose a local or imported global to the host.
 Use `(export "handlers" (table callbacks))` and `(export "problem" (tag problem))` for local tables and exception tags.
 The standalone builder accepts qualified names for both.
-Both compilers accept host tables and exception tags through `import/table` and `import/tag`.
+The compiler accepts host tables and exception tags through `import/table` and `import/tag`.
 Re-exporting a host binding preserves its identity.
 The default source checker recognizes a local zero-argument `main` returning `unit/T` as a script when checking export labels.
 
@@ -519,7 +471,7 @@ If the calculator and its dependencies are siblings under the current directory,
 
 Choose the smallest shared workspace containing the root library and all of its dependencies.
 Paths in the report stay relative to the root library.
-Both compiler paths verify pinned libraries against the root lockfile.
+The compiler verifies pinned libraries against the root lockfile.
 
 Standalone `check`, `build`, `run`, `type`, `definition` and `test` discover `dx.lib` in the entry file’s directory.
 For tests, each source file or Markdown document is its own entry.
@@ -579,7 +531,7 @@ A missing manifest, a dependency cycle or a name conflict fails with a diagnosti
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `dx.lib` and its Git dependencies.
 The directory defaults to the current directory.
 Git is required for this command.
-Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch without MoonBit.
+Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch.
 The compiler reads the manifests and validates the proposed lockfile.
 The Node.js host retrieves Git objects and installs snapshots.
 If the project also includes editable siblings, pass their shared parent as the compiler workspace.
@@ -979,9 +931,6 @@ Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":nu
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.
 The self-hosted session retains checked bodies and source reports across checks and position requests until the entry or a dependency changes.
 A failed pass leaves no partial answers for later queries.
-The MoonBit checker rereads the entry and dependencies before reusing any of the 64 most recent queries.
-This includes misses.
-Edits invalidate the whole set.
 A subsequent edit can recover in the same process.
 Test with `tests/commands.sh type-query check-edits project-edits`.
 
@@ -1068,16 +1017,15 @@ Use `--` before a path starting with a dash.
   (= (+ 20 22) 42))
 ```
 
-For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
-This mode caches suites and Markdown blocks separately from the MoonBit compiler.
+Put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
 Changing the granted workspace, a manifest, the lockfile or a verified Git snapshot invalidates the affected library suites.
 With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
 Rebuild the local compiler from this checkout if an older seed lacks test input metadata.
 A type error in an unselected test still prevents listing that file.
 Pass Markdown files explicitly to exercise their named tests.
-Both compilers report the operands of failed primitive numeric and text equalities and support the `equal/same` diagnostics below.
+The test runner reports the operands of failed primitive numeric and text equalities and supports the `equal/same` diagnostics below.
 
-Both compilers can compile uncached files and Markdown blocks in parallel.
+The compiler can compile uncached files and Markdown blocks in parallel.
 The default limit is four workers or the available CPU count, whichever is lower.
 Use `--jobs 1` for serial compilation or `--jobs N` for a positive limit.
 The runner prepares at most 32 suites at a time.
@@ -1091,7 +1039,7 @@ Each body is one expression of type `bool/T`.
 Use a `let` or a helper for setup.
 Tests can call private definitions and import modules.
 Only entry-file tests run.
-Both compilers check entry-file test bodies with `./dx check FILE` and omit them from regular builds.
+The compiler checks entry-file test bodies with `./dx check FILE` and omits them from regular builds.
 Use `./dx type` and `./dx definition` inside tests to inspect expressions or follow references to a seed or helper.
 
 When the result is a direct `=`, `i32/=`, `i64/=`, `f32/=`, `f64/=` or `text/=` comparison, put the actual expression on the left and the expected expression on the right.
@@ -1161,7 +1109,7 @@ A false result or a trap prints the original expression and its location.
 Remaining tests continue.
 Exit status is 0 on success, 1 on test or file errors or no matches and 2 for invalid options.
 
-The runner uses the MoonBit compiler session, wasm-tools and Node's WasmGC engine.
+The runner compiles each suite with dX and executes it with Node's WasmGC engine.
 Each test gets a fresh module instance, including fresh globals and memory.
 A module start function runs on each instantiation.
 A function called `main` is not invoked automatically.
@@ -2057,7 +2005,7 @@ Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--w
 The compiler reader parses both the query and the files.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
-Use `./dx fix --compiler dx.wasm FILE` for a repair preview without MoonBit.
+Use `./dx fix --compiler dx.wasm FILE` for a repair preview.
 Queries are data.
 Names match source spellings, including import aliases and modifiers.
 The matcher has no knowledge of binding identity or shadowing.
@@ -2341,13 +2289,11 @@ Exit codes are 0 for matches, 1 for none and 2 for errors.
 
 With no paths the command searches the current directory and its `.claude/skills` if present.
 Search and the file finder share `tools/repository.dx`.
-The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules`, symlinks and generated `*_source.mbt` files.
+The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules`, and symlinks.
 Explicit files bypass traversal filters.
 The host supplies one directory listing at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 The host loads one file at a time.
-The MoonBit launcher caches the compiled matcher by compiler, matcher and repository module content under `_build/dx-search`.
-The MoonBit search needs a buildable compiler, Node and `wasm-tools`.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.

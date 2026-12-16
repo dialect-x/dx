@@ -1,4 +1,3 @@
-import {localCompiler} from '../tools/local-compiler.mjs'
 import {declarations, moduleHeader, problem} from '../tools/documentation.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
@@ -9,7 +8,6 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const standalone = process.env.DX_COMPILER || localCompiler()
 assert.equal(moduleHeader('; @module\n; Attached.\n(x)'), undefined)
 assert.equal(moduleHeader('; Ordinary.\n\n(x)'), undefined)
 assert.equal(moduleHeader('; @module\r; Title.\r;\r;   More.').markdown, 'Title.\n\n  More.')
@@ -69,7 +67,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
 const file = 'guide/notes.md'
 const entry = join(cwd, file)
 function cache(index, path = entry) {
-  const key = createHash('sha256').update((standalone ? 'standalone\0' : '') + path + '\0' + index).digest('hex')
+  const key = createHash('sha256').update('standalone\0' + path + '\0' + index).digest('hex')
   return join(cacheDir, 'dx-tests-v1', key + '.json')
 }
 function run(status, ...args) {

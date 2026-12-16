@@ -1,7 +1,7 @@
 // Compare identical suites without touching the checkout's sources or cache.
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -10,6 +10,8 @@ const samples = Number(process.argv[2] ?? 3)
 assert.ok(Number.isSafeInteger(samples) && samples > 0 && samples % 2 === 1)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-test-bench-'))
+const env = {...process.env, DX_CACHE_DIR: join(work, '.cache')}
+delete env.DX_COMPILER
 const configurations = [1, 4]
 const rows = new Map(configurations.map(jobs => [jobs, [[], [], []]]))
 let expected
@@ -17,7 +19,7 @@ let expected
 function measure(jobs) {
   const start = performance.now()
   const {status, stdout, stderr} = spawnSync('./dx', ['test', '--jobs', String(jobs)], {
-    cwd: work, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+    cwd: work, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
   })
   const elapsed = performance.now() - start
   assert.equal(status, 0, stderr)
@@ -28,13 +30,12 @@ function measure(jobs) {
 }
 
 try {
-  for (const item of ['dx', 'moon.mod', 'src', 'std', 'tools', 'tests', '.mooncakes']) {
-    if (item === '.mooncakes' && !existsSync(join(root, item))) continue
+  for (const item of ['dx', 'lib/dx.wasm', 'std', 'tools', 'tests', 'compiler', 'pkg', 'app']) {
     cpSync(join(root, item), join(work, item), {recursive: true})
   }
-  const checker = join(work, 'src/cmd/check_session/check.mbt')
+  const checker = join(work, 'compiler/lookup.dx')
   const source = readFileSync(checker, 'utf8')
-  const marker = 'invalid dependencies'
+  const marker = 'expected at least one name'
   assert.ok(source.includes(marker))
   // Build once before timing.
   // Vary a diagnostic outside the tests' path to change the checker binary without changing the expected output.

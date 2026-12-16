@@ -1,4 +1,3 @@
-import './reference.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
@@ -6,10 +5,9 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const [, , flag, seed, option] = process.argv
-const cross = option === '--cross'
-if (flag !== '--compiler' || !seed || process.argv.length !== (cross ? 5 : 4)) {
-  throw new Error('Usage: node tests/deps.mjs --compiler FILE.wasm [--cross]')
+const [, , flag, seed] = process.argv
+if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
+  throw new Error('Usage: node tests/deps.mjs --compiler FILE.wasm')
 }
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const workspace = mkdtempSync(join(tmpdir(), 'dx deps '))
@@ -35,7 +33,6 @@ try {
     (source "src")
     (expose "a/b" "z")))
 `)
-  if (cross) assert.equal(sample, deps(0))
   symlinkSync('../left', join(app, 'external'))
   assert.match(deps(1, ...compiler, '--workspace', '.', 'external'), /inside the granted workspace/)
   // A shell search path must never redirect an explicit directory grant.
@@ -63,10 +60,6 @@ try {
   ]})
   assert.deepEqual([...report.matchAll(/\(library "([^"]+)"/g)].map(m => m[1]), ['app', 'common', 'left', 'right'])
   assert.deepEqual([...report.matchAll(/\(depend "([^"]+)" "common"\)/g)].map(m => m[1]), ['data', 'model'])
-  if (cross) {
-    assert.equal(report, deps(0))
-    assert.equal(json, deps(0, '--json'))
-  }
   // Each arm imports the same opaque type through a different local nickname.
   put('left', '(library "left" (expose api) (depend data (path "../shared")))')
   put('right', '(library "right" (expose api) (depend model (path "../shared")))')
@@ -112,7 +105,6 @@ try {
     const args = ['main.dx', '2', String(call.indexOf('q/read') + 1)]
     const answer = invoke(0, mode, ...granted, ...args)
     assert.equal(answer, mode === 'type' ? '(-> common/item/T text/T)\n' : join(workspace, 'right/api.dx') + ':1:65\n')
-    if (cross) assert.equal(answer, invoke(0, mode, ...args))
   }
   write('app/grant.dx', [
     '(import std/cli)',
@@ -131,9 +123,7 @@ try {
     assert.match(invoke(1, 'check', ...granted, file), /not exposed by library 'left'/)
   }
   put('shared', '(library "common" (depend parent (path "../app")))')
-  for (const args of cross ? [[], granted] : [granted]) {
-    assert.match(deps(1, ...args), /library dependency cycle: app -> right -> common -> app/)
-  }
+  assert.match(deps(1, ...granted), /library dependency cycle: app -> right -> common -> app/)
   const repeated = 'invalid or repeated library field (expected source, expose, depend or allow-git)'
   const diagnostic = message => message.slice(message.indexOf('dx.lib:'))
   for (const [text, reason] of [
@@ -147,7 +137,6 @@ try {
     put('app', text)
     const actual = diagnostic(deps(1, ...compiler))
     assert.equal(actual, 'dx.lib: ' + reason + '\n')
-    if (cross) assert.equal(actual, diagnostic(deps(1)))
   }
   put('app', '(library "app" (depend x (git "repo" "commit")))')
   assert.match(deps(1, ...compiler), /full lowercase commit ID/)

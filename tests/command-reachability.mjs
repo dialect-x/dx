@@ -1,22 +1,10 @@
 // Execute remapped references independently of the compiler's WAT names.
 import assert from 'node:assert/strict'
-import {checkBindingDepth} from './depth.mjs'
-import {checkDerivations} from './derivation.mjs'
-import {checkLiteralArrays} from './literal-array.mjs'
-import {checkLiterals} from './literal.mjs'
-import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
-import {checkKnownBranches} from './known-branch.mjs'
-import {checkCommandResults} from './command-result.mjs'
-import {checkAggregates} from './aggregate.mjs'
-import {checkClosures} from './closure.mjs'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-
-import {readFile} from '../tools/check-source.mjs'
-import {referenceCompiler} from '../tools/standalone.mjs'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx compact '))
@@ -265,87 +253,52 @@ async function checkAliases(build) {
   }
 }
 
-async function checkOptimizations() {
-  // These fixtures change one command repeatedly.
-  // Keep the compiler warm and compare against the launcher on demand.
-  // Source maps use the CLI above.
-  const compiler = referenceCompiler().createCompilerSession(readFile)
-  const verifyCLI = process.argv.includes('--verify-cli')
-  function build(program) {
-    const input = compiler.compile_command(source, program)
-    const binary = execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input})
-    if (verifyCLI) {
-      writeFileSync(source, program)
-      execFileSync(dx, ['build', source, '-o', wasm])
-      assert.deepEqual(binary, readFileSync(wasm), program)
-    }
-    return binary
-  }
-  checkBindingDepth(build)
-  await checkKnownBranches(build, {standalone: false})
-  await checkCommandResults(build)
-  await checkAliases(build)
-  await checkClosures(build)
-  await checkAggregates(build, {standalone: false})
-  await checkDiscard(build)
-
-  await checkLiterals(build)
-  await checkTraitReachability(build)
-  await checkDiscardedCalls(build)
-
-  await checkLiteralArrays(build)
-  await checkDerivations(build)
-}
 
 try {
   await checkReferences()
-  if (process.argv.includes('--references')) {
-    const build = program => {
-      writeFileSync(source, program)
-      execFileSync(dx, ['build', source, '-o', wasm])
-      return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
-    }
-    const empty = '(fn main [] unit/T ())'
-    const reader = build(`(import std/cli)
+  const build = program => {
+    writeFileSync(source, program)
+    execFileSync(dx, ['build', source, '-o', wasm])
+    return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
+  }
+  const empty = '(fn main [] unit/T ())'
+  const reader = build(`(import std/cli)
 (fn main [] unit/T
   (match (cli/read-file-text "input" :follow false)
-    ((Ok value) (cli/print value))
-    (_ (cli/exit 1))))`)
-    const imports = WebAssembly.Module.imports(new WebAssembly.Module(reader))
-      .filter(item => item.module === 'wasi_snapshot_preview1').map(item => item.name)
-    for (const name of ['path_open', 'fd_read', 'fd_close']) assert.ok(imports.includes(name), name)
-    for (const name of ['path_rename', 'path_unlink_file']) assert.ok(!imports.includes(name), name)
-    const names = readdirSync(new URL('../std/', import.meta.url))
-      .filter(file => file.endsWith('.dx') && !file.endsWith('.test.dx')).sort().map(file => file.slice(0, -3))
-    const hosts = new Set(['cli', 'clock', 'process', 'tcp'])
-    const pure = names.filter(name => !hosts.has(name))
-    const client = group => group.map((name, i) => `(import std/${name} :as unused${i})`).join('\n') + '\n' + empty
-    // Plain modules keep declared imports even when their callers are dead.
-    // A host dependency anywhere in the combined graph breaks the pure library contract.
-    function interfaces(group) {
-      writeFileSync(source, client(group))
-      execFileSync(dx, ['build', '--module', source, '-o', wasm])
-      const module = new WebAssembly.Module(readFileSync(wasm))
-      return [...new Set(WebAssembly.Module.imports(module).map(item => item.module))].sort()
-    }
-    assert.ok(pure.includes('http') && pure.includes('jsonrpc') && pure.includes('websocket'))
-    assert.deepEqual(interfaces(pure), [])
-    assert.deepEqual(interfaces(names), [
-      'dx_process_v1', 'dx_tcp_v1', 'wasi:clocks/monotonic-clock@0.2.0', 'wasi_snapshot_preview1',
-    ])
-
-    // Commands should drop the entire graph, including host bindings and their memories.
-    // Isolate an offending library only when the combined check fails.
-    const baseline = build(empty)
-    const combined = build(client(names))
-    if (!combined.equals(baseline)) {
-      for (const name of names) assert.deepEqual(build(client([name])), baseline, name)
-      assert.deepEqual(combined, baseline, 'combined standard library')
-    }
-    await checkAliases(build)
-  } else {
-    await checkOptimizations()
+  ((Ok value) (cli/print value))
+  (_ (cli/exit 1))))`)
+  const imports = WebAssembly.Module.imports(new WebAssembly.Module(reader))
+    .filter(item => item.module === 'wasi_snapshot_preview1').map(item => item.name)
+  for (const name of ['path_open', 'fd_read', 'fd_close']) assert.ok(imports.includes(name), name)
+  for (const name of ['path_rename', 'path_unlink_file']) assert.ok(!imports.includes(name), name)
+  const names = readdirSync(new URL('../std/', import.meta.url))
+    .filter(file => file.endsWith('.dx') && !file.endsWith('.test.dx')).sort().map(file => file.slice(0, -3))
+  const hosts = new Set(['cli', 'clock', 'process', 'tcp'])
+  const pure = names.filter(name => !hosts.has(name))
+  const client = group => group.map((name, i) => `(import std/${name} :as unused${i})`).join('\n') + '\n' + empty
+  // Plain modules keep declared imports even when their callers are dead.
+  // A host dependency anywhere in the combined graph breaks the pure library contract.
+  function interfaces(group) {
+    writeFileSync(source, client(group))
+    execFileSync(dx, ['build', '--module', source, '-o', wasm])
+    const module = new WebAssembly.Module(readFileSync(wasm))
+    return [...new Set(WebAssembly.Module.imports(module).map(item => item.module))].sort()
   }
+  assert.ok(pure.includes('http') && pure.includes('jsonrpc') && pure.includes('websocket'))
+  assert.deepEqual(interfaces(pure), [])
+  assert.deepEqual(interfaces(names), [
+    'dx_process_v1', 'dx_tcp_v1', 'wasi:clocks/monotonic-clock@0.2.0', 'wasi_snapshot_preview1',
+  ])
+
+  // Commands should drop the entire graph, including host bindings and their memories.
+  // Isolate an offending library only when the combined check fails.
+  const baseline = build(empty)
+  const combined = build(client(names))
+  if (!combined.equals(baseline)) {
+    for (const name of names) assert.deepEqual(build(client([name])), baseline, name)
+    assert.deepEqual(combined, baseline, 'combined standard library')
+  }
+  await checkAliases(build)
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {compileFile, file, run, rejected, selected} from './cli-fixture.mjs'
+import {compileFile, file, run, rejected} from './cli-fixture.mjs'
 
 const mutated = file('mutated.dx', `(enum E (A) (B) (C (array/T bool/T)))
 (fn run [(e E)] i32/T
@@ -21,7 +21,7 @@ const patternModel = file('patterns/model.dx', `(enum Kind (A) (B))
       (A))} 1)))`)
 rejected(['--check-file', patternEntry], patternModel + ':7:7: unreachable match pattern')
 
-if (selected) {
+{
   const program = compileFile(`
     (import/fn next "host" "next" [] (Nullable any/T))
     (fn classify [] i32/T

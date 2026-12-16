@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {root, file, run, rejected, project, selected} from './cli-fixture.mjs'
+import {root, file, run, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
 for (const [parameters, body, column] of [
@@ -20,7 +20,7 @@ for (const [parameters, body, column] of [
 for (const name of ['iter/to-list', 'iter/to-array']) {
   rejected(['(import std/iter)\n(' + name + ' (iter/range 0 3))'], "<input>:2:2: unbound name '" + name + "'")
 }
-if (selected) {
+{
   for (const name of ['i64', 'bool', 'unit', 'Bytes', 'Array']) {
     const array = name === 'Array'
     rejected(['(fn f [(x ' + (array ? '(Array i32/T)' : name) + ')] unit/T ())'],

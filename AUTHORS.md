@@ -11,4 +11,4 @@ By doing so you confirm that you have the right to dedicate your contribution un
 
 Third-party material retains its own terms.
 The WebAssembly specification test inputs in the source repository are covered by [Apache 2.0](https://github.com/dialect-x/dx/blob/main/tests/fixtures/wasm-spec/LICENSE).
-External dependencies such as MoonBit libraries and Wasmtime retain their own licenses.
+External dependencies such as Wasmtime retain their own licenses.

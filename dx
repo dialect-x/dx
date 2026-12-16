@@ -40,15 +40,6 @@ if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
 fi
 mode=$1
 shift
-# A packaged compiler always uses its bundled toolchain.
-if [[ ${DX_MOONBIT-} == 1 ]]; then
-  if [[ -f $repo/tools/reference.sh ]]; then
-    source "$repo/tools/reference.sh"
-  else
-    unset DX_MOONBIT
-  fi
-fi
-# Select the compiler before any command can start a MoonBit session.
 # A prebuilt module goes directly to the restricted linker.
 prebuilt=0
 local_seed=
@@ -63,7 +54,7 @@ case $mode in
         exit 2
       fi
       set -- --compiler "$DX_COMPILER" "$@"
-    elif [[ $prebuilt == 0 && ${1-} != --compiler && ${DX_MOONBIT-} != 1 ]]; then
+    elif [[ $prebuilt == 0 && ${1-} != --compiler ]]; then
       # Only commands with dedicated help can skip compiler selection.
       # For example, "dx search --help" searches for a literal string.
       help=0
@@ -111,43 +102,34 @@ if [[ $mode == deps ]]; then
     echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
     exit 0
   fi
-  if [[ ${1-} == --compiler ]]; then
+  [[ -n ${2-} ]] || { usage; exit 2; }
+  case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
+  shift 2
+  workspace=
+  if [[ ${1-} == --workspace ]]; then
     [[ -n ${2-} ]] || { usage; exit 2; }
-    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
+    workspace=$2
     shift 2
-    workspace=
-    if [[ ${1-} == --workspace ]]; then
-      [[ -n ${2-} ]] || { usage; exit 2; }
-      workspace=$2
-      shift 2
-    fi
-    query=deps
-    if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
-    [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-    # Resolve explicit grants from the caller without searching CDPATH.
-    unset CDPATH
-    dir=$(cd -P -- "${1-.}" && pwd -P)
-    root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
-    if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
-      echo 'Expected a library inside the granted workspace without :: in its path.' >&2
-      exit 1
-    fi
-    entry=.
-    if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
-    exec wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
-      --dir "$root::." "$compiler" --entry "$entry" "$query"
   fi
-  reference_deps "$@"
+  query=deps
+  if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
+  [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+  # Resolve explicit grants from the caller without searching CDPATH.
+  unset CDPATH
+  dir=$(cd -P -- "${1-.}" && pwd -P)
+  root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
+  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
+    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+    exit 1
+  fi
+  entry=.
+  if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+  exec wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    --dir "$root::." "$compiler" --entry "$entry" "$query"
 fi
-if [[ $mode == test ]]; then
-  if [[ ${1-} == -h || ${1-} == --help || ${1-} == --compiler ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
-  run_session_tool "$repo/tools/test.mjs" "$@"
-fi
+if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
+if [[ $mode == search ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then exec node "$repo/tools/type.mjs" "$mode" "$@"; fi
-if [[ $mode == search ]]; then
-  if [[ ${1-} == --compiler ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
-  run_session_tool "$repo/tools/search.mjs" "$@"
-fi
 if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
 if [[ $mode == select ]]; then exec node "$repo/tools/select.mjs" "$@"; fi
 if [[ $mode == fmt ]]; then
@@ -261,10 +243,6 @@ done
 component=()
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 && ${#module_flags[@]} == 0 ]] || { usage; exit 2; }
-  if [[ -z $standalone ]]; then
-    echo 'Named targets require a standalone dX compiler.' >&2
-    exit 2
-  fi
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
   plan=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
@@ -301,12 +279,11 @@ if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
     exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}"
   fi
-  if [[ -n $standalone && $stdio == 1 ]]; then
+  if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
   if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=(""); fi
-  if [[ -n $standalone ]]; then exec node "${runner[@]}" "$workspace" "$entry"; fi
-  reference_check
+  exec node "${runner[@]}" "$workspace" "$entry"
 fi
 format=wasm
 output=
@@ -343,7 +320,7 @@ case $mode in
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
       exit 2
     fi
-    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || $local_seed -ef $output.map || ( -n $standalone && $standalone -ef $output.map ) ]]; then
+    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || $local_seed -ef $output.map || $standalone -ef $output.map ]]; then
       echo 'Source maps require Wasm output and a writable sidecar path.' >&2
       exit 2
     fi
@@ -351,7 +328,7 @@ case $mode in
       echo 'Build sessions support wasm and wat output without source maps.' >&2
       exit 2
     fi
-    if [[ $entry -ef $output || -d $output || $local_seed -ef $output || ( -n $standalone && $standalone -ef $output ) ]]; then
+    if [[ $entry -ef $output || -d $output || $local_seed -ef $output || $standalone -ef $output ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
@@ -360,17 +337,12 @@ esac
 if (( ${#component[@]} )); then
   exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}" "$output"
 fi
-if [[ -n $standalone ]]; then
-  if [[ $entry != *.dx ]] && { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then
-    echo 'Expected a .dx file or an extensionless script with a shebang.' >&2
-    exit 2
-  fi
+if [[ $entry != *.dx ]] && { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then
+  echo 'Expected a .dx file or an extensionless script with a shebang.' >&2
+  exit 2
 fi
 if (( stdio )); then
   exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" ${module_flags[@]+"${module_flags[@]}"}
-fi
-if [[ -z $standalone && ${#map_flags[@]} == 0 && ${#module_flags[@]} == 0 ]]; then
-  start_reference_build
 fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -384,16 +356,11 @@ set_host_flags() {
   if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
   if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port" "-DDX_LISTEN_PORT=$listen_port"); fi
 }
-assembler=
-if [[ -n $standalone ]]; then
-  run_module=$work/command.wasm
-  if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=("$output"); fi
-  imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
-  read -r clock process tcp <<< "$imports"
-  set_host_flags "$clock" "$process" "$tcp"
-else
-  compile_reference
-fi
+run_module=$work/command.wasm
+if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=("$output"); fi
+imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
+read -r clock process tcp <<< "$imports"
+set_host_flags "$clock" "$process" "$tcp"
 # Check the selected artifact only after confirming the compiler cache key.
 if [[ $mode == run || $format == native ]] && (( needs_clock && !allow_clock )); then
   echo 'Monotonic clock access requires --allow-clock' >&2
@@ -416,7 +383,6 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   esac
   runtime=(wasmtime run -W "$features" ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( ${#map_flags[@]} )); then
-    if [[ -z $standalone ]]; then assemble_command; fi
     # Preserve stdout on fd 4 while forwarding stderr through the reader.
     # Collect the engine status even when the calling shell exported pipefail.
     {
@@ -431,7 +397,6 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
 elif [[ $format == wat ]]; then
   cp -- "$work/command.wat" "$output"
 else
-  if [[ -z $assembler && ${run_module-} != "$work/command.wasm" ]]; then assemble_command; fi
   if [[ $format == native || $mode == run ]]; then
     [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
     # The pinned C SDK can compile continuation opcodes but aborts on execution.

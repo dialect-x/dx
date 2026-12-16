@@ -962,18 +962,18 @@ function checkExternRecovery(compile, recover, recoverAll) {
   }
 }
 
-export function checkGcRecovery(compile, recover, recoverAll, standalone) {
-  checkCallbackReferences(compile, recover, recoverAll, standalone)
+export function checkGcRecovery(compile, recover, recoverAll) {
+  checkCallbackReferences(compile, recover, recoverAll)
   checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackDependencies(compile, recover, recoverAll)
-  checkCallbackArity(compile, recover, recoverAll, standalone)
+  checkCallbackArity(compile, recover, recoverAll)
   for (const body of ['local.get 0 local.get 0 ref.eq', 'ref.null any ref.null any ref.eq',
     'local.get 0 i31.get_s', 'local.get 0 array.len']) {
     const invalid = assemble(`(module (func (export "bad") (param anyref) (result i32) ${body}))`)
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.equal(recover(invalid, 'bad'), 'invalid', body)
   }
-  if (standalone) {
+  {
     checkAggregateTables(compile, recover, recoverAll)
     checkAggregateGlobals(compile, recover, recoverAll)
   }
@@ -1866,7 +1866,7 @@ function checkCallbackInputs(compile, recover, recoverAll) {
   assert.ok(WebAssembly.validate(compile(recover(separate, 'swapped'))))
 }
 
-function checkCallbackReferences(compile, recover, recoverAll, standalone) {
+function checkCallbackReferences(compile, recover, recoverAll) {
   const group = (id, type) => `(rec
     (type $node_${id} (struct (field (ref $cb_${id}))))
     (type $cb_${id} (func (param (ref $node_${id}) ${type}) (result ${type}))))`
@@ -1874,7 +1874,7 @@ function checkCallbackReferences(compile, recover, recoverAll, standalone) {
     ['host', 'externref'], ['required', '(ref extern)'], ['callable', 'funcref'],
     ['peer', '(ref null $node_peer)'],
   ]
-  if (standalone) cases.push(['object', 'anyref'])
+  cases.push(['object', 'anyref'])
   const raw = assemble(`(module ${cases.map(args => group(...args)).join(' ')}
     ${cases.map(([id]) => `
       (func (export "keep_${id}") (type $cb_${id}) local.get 1)
@@ -2031,7 +2031,7 @@ function checkCallbackDependencies(compile, recover, recoverAll) {
   }
 }
 
-function checkCallbackArity(compile, recover, recoverAll, standalone) {
+function checkCallbackArity(compile, recover, recoverAll) {
   // The empty result layout has an unused i32 slot and both pairs start with externref.
   const cases = [
     ['empty', '', '', undefined],
@@ -2050,8 +2050,7 @@ function checkCallbackArity(compile, recover, recoverAll, standalone) {
   const source = recoverAll(raw)
   assert.equal(source.match(/\(struct /g).length, cases.length)
   const rebuilt = compile(source)
-  // The bootstrap emits separate export/values wrappers outside the recursive group.
-  // Only the self-hosted emitter can link those exports as members of the original group.
+  // The exported callbacks must link as members of the original recursive group.
   const providers = [raw, rebuilt].map(bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
   for (const [id, results, body, expected] of cases) {
     const client = new WebAssembly.Module(assemble(`(module ${group(id, results)}
@@ -2073,7 +2072,7 @@ function checkCallbackArity(compile, recover, recoverAll, standalone) {
     for (const [i, provider] of providers.entries()) {
       check(provider['apply_' + id](node, value))
       check(provider['visit_' + id](node, value))
-      if (standalone || id === 'single') {
+      {
         const lib = {visit: provider['visit_' + id], apply: providers[1 - i]['apply_' + id]}
         check(new WebAssembly.Instance(client, {lib}).exports.run(value))
       }

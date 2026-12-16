@@ -1,4 +1,3 @@
-import './reference.mjs'
 import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkBindingDepth} from './depth.mjs'
@@ -29,9 +28,6 @@ const [, , flag, seed, ...groups] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const selected = ['--compiler', resolve(seed)]
-const cross = groups[0] === '--cross'
-if (cross) groups.shift()
-const compilers = cross ? [[], selected] : [selected]
 const cwd = mkdtempSync(join(tmpdir(), 'dx exports '))
 process.env.DX_CACHE_DIR ||= join(cwd, '.cache')
 const entry = join(cwd, 'main.dx')
@@ -171,22 +167,18 @@ function build(args, output, resident = false) {
 
 function checkSegments(check) {
   let index = 0
-  for (const args of compilers) {
-    check((input, modules, names) => {
-      if (args === compilers[0]) {
-        for (const [name, contents] of modules) {
-          const path = join(cwd, name + '.dx')
-          mkdirSync(dirname(path), {recursive: true})
-          writeFileSync(path, contents, {flag: 'wx'})
-        }
-      }
-      const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
-      writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
-      const bytes = build(args, `arrays-${++index}.wasm`)
-      if (args.length) assert.deepEqual(build(args, `resident-arrays-${index}.wasm`, true), bytes)
-      return bytes
-    }, args === selected)
-  }
+  check((input, modules, names) => {
+    for (const [name, contents] of modules) {
+      const path = join(cwd, name + '.dx')
+      mkdirSync(dirname(path), {recursive: true})
+      writeFileSync(path, contents, {flag: 'wx'})
+    }
+    const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
+    writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
+    const bytes = build(selected, `arrays-${++index}.wasm`)
+    assert.deepEqual(build(selected, `resident-arrays-${index}.wasm`, true), bytes)
+    return bytes
+  }, true)
 }
 
 let memoryIndex = 0
@@ -194,7 +186,7 @@ function memoryBinaries(input, names) {
   const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
   writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
   memoryIndex++
-  return compilers.map((args, i) => build(args, `data-${memoryIndex}-${i}.wasm`))
+  return [build(selected, `data-${memoryIndex}.wasm`)]
 }
 
 async function checkAtomics() {
@@ -270,8 +262,8 @@ ${live}`)
 (export "copy" copy)
 (export "fill" fill)
 (export "bytes" (memory target))`)
-  for (const [i, args] of compilers.entries()) {
-    const bytes = build(args, `bulk-${i}.wasm`)
+  {
+    const bytes = build(selected, 'bulk.wasm')
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     api._start()
     const view = new Uint8Array(api.bytes.buffer)
@@ -282,7 +274,7 @@ ${live}`)
     assert.throws(() => api.fill(2), WebAssembly.RuntimeError)
     assert.equal(view[65535], 0)
     assert.throws(() => api._start(), WebAssembly.RuntimeError)
-    if (args.length) assert.deepEqual(build(args, 'bulk-session.wasm', true), bytes)
+    assert.deepEqual(build(selected, 'bulk-session.wasm', true), bytes)
   }
 }
 
@@ -307,8 +299,8 @@ function checkMemory() {
 (export "alias" (memory s/heap))
 (export "scratch" (memory scratch))
 (export "grow" grow)`)
-  for (const [i, args] of compilers.entries()) {
-    const bytes = build(args, `memory-${i}.wasm`)
+  {
+    const bytes = build(selected, 'memory.wasm')
     const module = new WebAssembly.Module(bytes)
     const host = {spare: new WebAssembly.Memory({initial: 0}), base: 18}
     const link = memory => new WebAssembly.Instance(module, {host: {...host, 共有: memory}}).exports
@@ -328,13 +320,11 @@ function checkMemory() {
     assert.equal(new Uint8Array(memory.buffer)[21], 7)
     assert.equal(api.grow(), -1)
     assert.ok(WebAssembly.Module.imports(module).some(item => item.name === 'spare' && item.kind === 'memory'))
-    if (args.length) assert.deepEqual(build(args, 'memory-session.wasm', true), bytes)
+    assert.deepEqual(build(selected, 'memory-session.wasm', true), bytes)
   }
   writeFileSync(entry, '(memory m 1) (data m 4294967295 []) (fn main [] unit/T ())')
-  for (const [i, args] of compilers.entries()) {
-    const module = new WebAssembly.Module(build(args, `overflow-${i}.wasm`))
-    assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
-  }
+  const module = new WebAssembly.Module(build(selected, 'overflow.wasm'))
+  assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
 }
 
 function shareBindings(provider, client) {
@@ -365,13 +355,11 @@ function checkTableLimits() {
 (export "external" (table external))
 (export "slots" (table slots))
 (fn main [] unit/T ())`)
-  for (const [i, args] of compilers.entries()) {
-    const input = build(args, `limits-${i}.wasm`)
-    execFileSync('wasm-tools', ['validate', '--features', 'all'], {input})
-    const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
-    assert.match(wat, /\(import "env" "slots" \(table .*2147483648 4294967295 funcref/)
-    assert.match(wat, /^\s*\(table .* 2 4294967295 funcref/m)
-  }
+  const input = build(selected, 'limits.wasm')
+  execFileSync('wasm-tools', ['validate', '--features', 'all'], {input})
+  const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
+  assert.match(wat, /\(import "env" "slots" \(table .*2147483648 4294967295 funcref/)
+  assert.match(wat, /^\s*\(table .* 2 4294967295 funcref/m)
 }
 
 function checkActiveElements() {
@@ -388,8 +376,8 @@ function checkActiveElements() {
 (export "copy" copy)
 (export "size" size)
 (fn main [] unit/T ())`)
-  for (const [i, args] of compilers.entries()) {
-    const module = new WebAssembly.Module(build(args, `copy-tables-${i}.wasm`))
+  {
+    const module = new WebAssembly.Module(build(selected, 'copy-tables.wasm'))
     const slots = new WebAssembly.Table({element: 'anyfunc', initial: 4, maximum: 5})
     const api = new WebAssembly.Instance(module, {env: {slots}}).exports
     assert.equal(api.shared, slots)
@@ -422,8 +410,8 @@ function checkActiveElements() {
 (start ready)
 (export "initialized" (global initialized))
 (fn main [] unit/T ())`)
-  for (const [i, args] of compilers.entries()) {
-    const bytes = build(args, `active-${i}.wasm`)
+  {
+    const bytes = build(selected, 'active.wasm')
     const module = new WebAssembly.Module(bytes)
     const make = () => new WebAssembly.Table({initial: 3, element: 'anyfunc'})
     const load = (left, right, base) => new WebAssembly.Instance(module, {env: {left, right, base}}).exports
@@ -439,7 +427,7 @@ function checkActiveElements() {
     assert.equal(shared.get(2)(), 11)
     assert.throws(() => load(make(), make(), 2), WebAssembly.RuntimeError)
     assert.throws(() => load(make(), make(), 0), WebAssembly.RuntimeError)
-    if (args.length) assert.deepEqual(build(args, 'resident-active.wasm', true), bytes)
+    assert.deepEqual(build(selected, 'resident-active.wasm', true), bytes)
   }
   // The table reads the second imported global and the local table refers to a later function.
   writeFileSync(entry, `(table slots funcref 2 :init (global/get seed))
@@ -451,8 +439,8 @@ function checkActiveElements() {
 (export "value" value)
 (export "local" (table local))
 (export "slots" (table slots))`)
-  for (const [i, args] of compilers.entries()) {
-    const module = new WebAssembly.Module(build(args, `default-${i}.wasm`))
+  {
+    const module = new WebAssembly.Module(build(selected, 'default.wasm'))
     const load = (seed, count) => new WebAssembly.Instance(module, {env: {seed, count}}).exports
     const first = load(null, 42)
     assert.equal(first.slots.get(0), null)
@@ -466,10 +454,8 @@ function checkActiveElements() {
   writeFileSync(entry, `(table dead funcref 1)
 (elements dead 4294967295 [])
 (fn main [] unit/T ())`)
-  for (const [i, args] of compilers.entries()) {
-    const module = new WebAssembly.Module(build(args, `trap-${i}.wasm`))
-    assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
-  }
+  const module = new WebAssembly.Module(build(selected, 'trap.wasm'))
+  assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
 }
 
 function checkBindings() {
@@ -487,7 +473,7 @@ function checkBindings() {
 (export "problem" (tag problem))
 (export "slots" (table slots))
 (export "spare" (table spare))`)
-  const providers = compilers.map((args, i) => new WebAssembly.Module(build(args, `host-${i}.wasm`)))
+  const provider = new WebAssembly.Module(build(selected, 'host.wasm'))
   writeFileSync(join(cwd, 'binding.dx'), `(type/alias Code i32/T)
 (type/alias Step (FnRef i32/T i32/T))
 (import/tag unused "env" "unused" [])
@@ -515,12 +501,10 @@ function checkBindings() {
 (export "forward" (tag b/problem))
 (export "own" (table own))
 (export "shared" (table b/slots))`)
-  for (const [i, args] of compilers.entries()) {
-    const bytes = build(args, `consumer-${i}.wasm`)
-    const client = new WebAssembly.Module(bytes)
-    for (const provider of providers) shareBindings(provider, client)
-    if (args.length) assert.deepEqual(build(args, 'consumer-session.wasm', true), bytes)
-  }
+  const bytes = build(selected, 'consumer.wasm')
+  const client = new WebAssembly.Module(bytes)
+  shareBindings(provider, client)
+  assert.deepEqual(build(selected, 'consumer-session.wasm', true), bytes)
 }
 
 function shareText(provider, client) {
@@ -583,10 +567,6 @@ function checkExports() {
     memory: ['buffer'],
   }
   assert.deepEqual(exports, Object.entries(expected).flatMap(([kind, names]) => names.map(name => [name, kind])).sort())
-  if (cross) {
-    assert.deepEqual(exercise(build([], 'reference.wasm')), exports)
-    assert.deepEqual(exercise(build([], 'reference-session.wasm', true)), exports)
-  }
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
 }
 
@@ -673,9 +653,9 @@ function checkGlobals() {
 (export "empty" (global empty))
 (fn/private hidden [] i32/T 42)
 (fn main [] unit/T ())`
-  for (const [i, args] of compilers.entries()) {
+  {
     writeFileSync(entry, initializers)
-    const bytes = build(args, `initializers-${i}.wasm`)
+    const bytes = build(selected, 'initializers.wasm')
     const module = new WebAssembly.Module(bytes)
     for (const seed of [0n, -2n, 9007199254740993n, 2n ** 63n - 1n, -(2n ** 63n)]) {
       const host = {seed, offset: 2, small: -0, big: 1 + 2 ** -52}
@@ -690,16 +670,14 @@ function checkGlobals() {
       assert.equal(api.slots.get(3), api.callback.value)
       assert.equal(new Uint8Array(api.heap.buffer)[11], 17)
     }
-    if (args === selected) {
-      writeFileSync(entry, initializers.replaceAll('i64/*', 'i64/mul'))
-      assert.deepEqual(build(args, 'named-multiply.wasm'), bytes)
-      const annotated = initializers
-        .replace('(memory heap 1)', '(type/alias/private Index i32/T)\n(memory heap 1)')
-        .replace('(* (global/get base) 4)', '(as Index (* (global/get base) (as Index 4)))')
-        .replace('(elements slots (global/get base)', '(elements slots (as Index (global/get base))')
-      writeFileSync(entry, annotated)
-      assert.deepEqual(build(args, 'annotated-offsets.wasm'), bytes)
-    }
+    writeFileSync(entry, initializers.replaceAll('i64/*', 'i64/mul'))
+    assert.deepEqual(build(selected, 'named-multiply.wasm'), bytes)
+    const annotated = initializers
+      .replace('(memory heap 1)', '(type/alias/private Index i32/T)\n(memory heap 1)')
+      .replace('(* (global/get base) 4)', '(as Index (* (global/get base) (as Index 4)))')
+      .replace('(elements slots (global/get base)', '(elements slots (as Index (global/get base))')
+    writeFileSync(entry, annotated)
+    assert.deepEqual(build(selected, 'annotated-offsets.wasm'), bytes)
   }
 
   writeFileSync(entry, `(global title text/T "abc")
@@ -712,7 +690,6 @@ function checkGlobals() {
 (fn init [] unit/T (global/set count (+ (global/get count) (text/code-unit-length (global/get title)))))
 (start init)
 (fn main [] unit/T (global/set count (+ (global/get sum) (global/get count))))`)
-  if (cross) linked(build([], 'linked-reference.wasm'))
   const client = build(selected, 'linked.wasm')
   linked(client)
   assert.deepEqual(build(selected, 'linked-session.wasm', true), client)
@@ -756,7 +733,7 @@ function checkText() {
 (export "length" length)
 (export "current" (global current))
 (export "title" (global title))`)
-  const providers = compilers.map((args, i) => new WebAssembly.Module(build(args, `provider-${i}.wasm`)))
+  const provider = new WebAssembly.Module(build(selected, 'provider.wasm'))
   writeFileSync(entry, `(import/global title "env" "title" text/T)
 (import/global (mut current) "env" "current" text/T)
 (global (mut copy) text/T (global/get title))
@@ -772,10 +749,8 @@ function checkText() {
 (export "shared" shared)
 (export "title" (global title))
 (export "current" (global current))`)
-  for (const [i, args] of compilers.entries()) {
-    const client = new WebAssembly.Module(build(args, `client-${i}.wasm`))
-    for (const provider of providers) shareText(provider, client)
-  }
+  const client = new WebAssembly.Module(build(selected, 'client.wasm'))
+  shareText(provider, client)
 }
 
 function checkDeclarations() {
@@ -806,11 +781,9 @@ function checkDeclarations() {
     ['(export/values "x" value)', /export\/values requires unit/],
   ]) {
     writeFileSync(entry, forms + '\n' + extra)
-    for (const args of compilers) {
-      const result = spawnSync(dx, ['check', ...args, entry], {cwd, encoding: 'utf8'})
-      assert.equal(result.status, problem ? 1 : 0, extra + '\n' + result.stderr)
-      if (problem && args.length) assert.match(result.stderr, problem)
-    }
+    const result = spawnSync(dx, ['check', ...selected, entry], {cwd, encoding: 'utf8'})
+    assert.equal(result.status, problem ? 1 : 0, extra + '\n' + result.stderr)
+    if (problem) assert.match(result.stderr, problem)
   }
 }
 
@@ -845,11 +818,9 @@ function checkErrors() {
     ['(export "new" (fn twice))', /:15: invalid export/],
   ]) {
     writeFileSync(entry, source + '\n' + extra)
-    for (const args of compilers) {
-      const result = spawnSync(dx, ['build', ...args, entry, '-o', 'invalid.wasm'], {cwd, encoding: 'utf8'})
-      assert.equal(result.status, 1, result.stderr)
-      if (args.length) assert.match(result.stderr, problem)
-    }
+    const result = spawnSync(dx, ['build', ...selected, entry, '-o', 'invalid.wasm'], {cwd, encoding: 'utf8'})
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, problem)
   }
 }
 
@@ -895,7 +866,6 @@ function checkStartup() {
     ['host', '(import/fn initialize "host" "initialize" [] unit/T) (start initialize)', 'init'],
   ]) {
     writeFileSync(entry, setup + '\n' + main)
-    if (cross) startup(build([], name + '-reference.wasm'), expected)
     const bytes = build(selected, name + '.wasm')
     startup(bytes, expected)
     assert.deepEqual(build(selected, name + '-session.wasm', true), bytes)
@@ -1205,7 +1175,7 @@ async function checkProcedureEntries(build) {
   assert.deepEqual(events, [1, 2, 3])
 }
 
-function checkIndirectResults(compile, standalone) {
+function checkIndirectResults(compile) {
   const callbacks = compile(`(import std/pair)
 (import/fn choose "host" "choose" [i32/T funcref] funcref)
 (import/values lookup "host" "lookup" [] (pair/T i32/T funcref))
@@ -1266,7 +1236,6 @@ function checkIndirectResults(compile, standalone) {
   assert.equal(calls.notify(42), undefined)
   assert.equal(calls.value(), 42)
 
-  if (!standalone) return
   // Group by the emitted signature so type numbering and function order can change.
   function dispatches(bytes) {
     const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
@@ -1408,9 +1377,9 @@ const checks = new Map([
   ['table-limits', checkTableLimits],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
-  ['known-branches', () => residentBuilds(build => checkKnownBranches(build, {standalone: true}))],
+  ['known-branches', () => residentBuilds(build => checkKnownBranches(build))],
   ['command-results', () => residentBuilds(checkCommandResults)],
-  ['aggregates', () => residentBuilds(build => checkAggregates(build, {standalone: true}))],
+  ['aggregates', () => residentBuilds(build => checkAggregates(build))],
   ['closures', () => residentBuilds(checkClosures)],
   ['literal', () => residentBuilds(checkLiterals)],
   ['literal-arrays', () => residentBuilds(checkLiteralArrays)],
@@ -1424,12 +1393,10 @@ const checks = new Map([
   ['discard', () => residentBuilds(checkDiscard)],
   ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
   ['order', () => {
-    for (const args of compilers) {
-      checkImportOrder(source => {
-        writeFileSync(entry, source)
-        return build(args, args.length ? 'order.wasm' : 'reference-order.wasm')
-      }, true)
-    }
+    checkImportOrder(source => {
+      writeFileSync(entry, source)
+      return build(selected, 'order.wasm')
+    }, true)
   }],
   ['exports', checkExports],
   ['globals', checkGlobals],

@@ -1,15 +1,13 @@
 import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler, toolModule} from './standalone.mjs'
+import {toolModule} from './standalone.mjs'
 
 const [work, output, frames] = process.argv.slice(2)
 const binary = readFileSync(join(work, 'command.wasm'))
-const {mapping, compiler, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
+const {compiler, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
 
-const reader = positions
-  ? toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
-  : referenceCompiler().mapReader(work, compiler)
+const reader = toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
 const api = new WebAssembly.Instance(reader).exports
 function input(data) {
   const bytes = api.buffer(data.length)
@@ -64,8 +62,7 @@ function mapInstructions() {
   }
 }
 
-if (positions) mapInstructions()
-else referenceCompiler().mapTraps({work, binary, mapping, sourceIndex, api, bytes, bodies, mapped, segments})
+mapInstructions()
 if (frames) {
   const index = api.index(segments)
   const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)

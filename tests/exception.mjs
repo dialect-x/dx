@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 /** Checks ordered catches, payload binding and the identity of rethrown exceptions. */
-export function checkExceptions(compile, standalone) {
-  if (standalone) checkHandlerPatterns(compile)
+export function checkExceptions(compile) {
+  checkHandlerPatterns(compile)
   for (const expr of [
     '(try 0)',
     '(try 0 (catch/all 1) (catch stop [] 2))',

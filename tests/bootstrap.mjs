@@ -39,10 +39,6 @@ function verify() {
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
-  // Exclude the adapters as well as the executables to catch static dependencies.
-  const referenceTools = new Set([
-    'reference.mjs', 'moonbit.mjs', 'compiler-session.mjs', 'trap-markers.mjs', 'compile-command.mjs',
-  ])
   const hostChecks = new Set([
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
@@ -60,7 +56,7 @@ function verify() {
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
         (['pkg', 'app', 'bench'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
         file.endsWith('.md') || hostChecks.has(file) ||
-        (path === 'tools' && file.endsWith('.mjs') && !referenceTools.has(basename(file))) ||
+        (path === 'tools' && file.endsWith('.mjs')) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
@@ -102,7 +98,7 @@ function verify() {
   const previous = candidate ? resolve(seed) : rebuild(first, 'second')
   const compiler = candidate ? first : rebuild(previous, 'third')
   assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
-  console.log('Compiler reproduced byte for byte without MoonBit')
+  console.log('Compiler reproduced byte for byte')
   install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
   const examples = readdirSync(join(cwd, 'app'))
@@ -122,7 +118,7 @@ function verify() {
   }
   assert.ok(examples.includes('hello.dx'))
   run('node', 'tests/application.mjs', compiler, directory)
-  console.log(`Built ${examples.length} examples without MoonBit`)
+  console.log(`Built ${examples.length} examples`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
     cwd: join(cwd, 'app/outline'), env, encoding: 'utf8',
     input: '(fn/private hidden [] i32/T 0)\n(fn size [] i32/T 1)',
@@ -178,7 +174,7 @@ function verify() {
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
-  run('node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites'), '--standalone')
+  run('node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites'))
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx')
   if (native) checkNative(compiler)
@@ -197,7 +193,6 @@ function verify() {
     env.PATH += ':/usr/bin:/bin'
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
-    run('bash', '-c', '! command -v moon && ! command -v moonrun')
     if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler)
     run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', ...groups)
   }

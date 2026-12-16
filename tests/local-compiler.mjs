@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -44,19 +44,14 @@ function check(status, pattern, extra = {}, flags = []) {
 try {
   for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
   for (const name of ['dx', 'std', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
-  writeFileSync(join(root, 'moon.mod'), '', {flag: 'wx'})
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
-  shim('moon', 'echo reference >&2; exit 42')
   shim('wasmtime', `if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
   echo "unexpected rebuild" >&2
   exit 1
 fi
 exec "$ENGINE" "$@"`)
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
-  const hasReference = existsSync(join(root, 'tools/reference.sh'))
-  if (hasReference) check(42, /reference/, {DX_MOONBIT: '1'})
-  else check(2, /Missing lib\/dx\.wasm/, {DX_MOONBIT: '1'})
   check(0, /^$/, {DX_COMPILER: resolve(seed)})
   check(0, /^$/, {}, ['--compiler', resolve(seed)])
   for (const args of [['test'], ['run', 'app.dx'], ['select', '(form fn)', 'app.dx'], ['fix', 'app.dx'], ['search', '--help']]) {
@@ -87,9 +82,7 @@ exec "$ENGINE" "$@"`)
   shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
   check(1, /^first\n$/)
   assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
-  if (hasReference) check(42, /reference/, {DX_MOONBIT: '1'})
-  else check(1, /^first\n$/, {DX_MOONBIT: '1'})
-  check(0, /^$/, {DX_MOONBIT: '1', DX_COMPILER: local})
+  check(0, /^$/, {DX_COMPILER: local})
   check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
   check(2, /DX_COMPILER/, {DX_COMPILER: 'missing'})
   const hit = {NO_REBUILD: '1'}

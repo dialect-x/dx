@@ -20,9 +20,9 @@ async function marked(bytes, events) {
 }
 
 /** Checks destructuring order, block exits and native result slots. */
-export async function checkAggregates(build, {standalone}) {
+export async function checkAggregates(build) {
   await checkConstruction(build)
-  await checkTree(build, standalone)
+  await checkTree(build)
   await checkExits(build)
   await checkSlots(build)
   await checkFieldReads(build)
@@ -106,9 +106,9 @@ async function checkConstruction(build) {
   }
 }
 
-async function checkTree(build, standalone) {
+async function checkTree(build) {
   const tree = await build(fixture('tree'))
-  if (standalone) assert.match(assertScalarized(tree), /block .*\(result i32 i64 i32 i32\)/)
+  assert.match(assertScalarized(tree), /block .*\(result i32 i64 i32 i32\)/)
   const trace = []
   const branches = await marked(tree, trace)
   assert.equal(branches.nested(1), 124)

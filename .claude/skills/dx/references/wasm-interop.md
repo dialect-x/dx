@@ -459,7 +459,6 @@ Within dX, calls still use the original function name.
 ```
 
 After instantiation, `instance.exports["倍"](21)` returns 42.
-[MoonBit lowering](../../../../src/exports.mbt)
 
 ### Boolean and unit arguments
 
@@ -536,7 +535,6 @@ Module and field names are UTF-8 strings.
 Each instantiation must supply a matching function.
 Use `(export "sample" observe)` to expose an imported function to a module's clients.
 An imported binding has no implicit export.
-[MoonBit import lowering](../../../../src/imports.mbt)
 
 Declare a host predicate as `(import/fn requested "search" "requested" [text/T] bool/T)`.
 Use the result directly in a condition or pass the predicate to a higher-order function, as in [search](../../../../tools/search.dx).
@@ -574,7 +572,7 @@ They accept bool, i32, i64, f32, f64, v128, erased and typed functions, abstract
 A result field cannot be unit.
 Calling `(split n)` evaluates the provider once.
 Use `(let [a b] (split n) body)` to bind the two native results.
-Both compilers skip allocating the pair when an immediate positional pattern binds or ignores every slot of a named import call.
+The compiler skips allocating the pair when an immediate positional pattern binds or ignores every slot of a named import call.
 The standalone compiler keeps the ordinary pair representation when a caller retains the result or a nested pair.
 A wildcard drops that result.
 Even `[_ _]` preserves the call and any trap.
@@ -622,7 +620,6 @@ For example, a consumer can receive a numeric pair from a predicate-controlled o
 (fn first [(active bool/T)] i32/T
   (get (pick active 17) first))
 ```
-
 
 ### Internal references
 
@@ -845,7 +842,7 @@ Use `(import/global limit "env" "limit" i32/T)` to read an external constant.
 Use `(import/global (mut count) "state" "count" i32/T)` to read and write the provider's cell.
 A client can re-export either binding with the usual global export form.
 Module and field labels accept Unicode.
-Both compilers assign global imports indices before local globals and retain unused imports.
+The compiler assigns global imports indices before local globals and retains unused imports.
 A local initializer can read an immutable import even when the import appears later in the file.
 
 For an i64 global, initialize it with the exact literal form, for example `(global (mut count) i64/T (i64/literal "9007199254740993"))`.
@@ -877,7 +874,6 @@ Multiple labels can expose the same cell.
 An export preserves its mutability and can satisfy a matching global import in another Wasm module.
 Explicit global labels must be unique among all Wasm exports.
 The compiler places user globals before its text-literal globals.
-[MoonBit lowering](../../../../src/globals.mbt)
 
 ### Module startup
 
@@ -887,7 +883,6 @@ Reachable modules may collectively declare one start function.
 Initialization materializes text literals first, then calls the target.
 A zero-argument host import returning unit can also serve as the start function.
 A startup trap prevents instantiation.
-[MoonBit initializer](../../../../src/text.mbt)
 
 ## Typed callbacks
 
@@ -954,7 +949,7 @@ dX checks the full source signature, evaluates the callee once before the argume
 A text global accepts a literal, an immutable import or an earlier immutable global of the same type.
 Import a mutable text global to share the cell, or re-export an immutable global to preserve its identity.
 Literal contents are available to the user start function.
-Both compilers use non-null text references and preserve the declared mutability across module boundaries.
+The compiler uses non-null text references and preserves the declared mutability across module boundaries.
 
 An `import/fn` can take or return arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
 Use `(immutable-array/T i32/T)` for Wasm `(array i32)` and `(array/T i32/T)` for `(array (mut i32))`.
@@ -1190,7 +1185,7 @@ Use `table/size`, `table/grow`, `table/fill` and `table/copy` as for function ta
 A failed grow returns −1.
 Neither indirect calls nor function entries are valid on an external table.
 
-Both compilers require an initial handle for a local non-null table.
+The compiler requires an initial handle for a local non-null table.
 A global used as a table default must be immutable and imported.
 An element segment runs later and can also read an immutable local global.
 For example, given `(import/global seed "host" "seed" extern/T)`, declare `(table fixed extern/T 2 :init (global/get seed))`.
@@ -1222,7 +1217,7 @@ To share a table across Wasm instances, use `(import/table callbacks "env" "hand
 The import accepts a matching function table with at least two current entries and a maximum of at most eight.
 Omitting the maximum accepts unbounded tables as well.
 An imported table can be exported under another label.
-Both compilers apply active segments to imported tables before user startup.
+The compiler applies active segments to imported tables before user startup.
 An importer can overwrite slots initialized by a dependency.
 Changes to a shared table are visible to every instance that imports it.
 
@@ -1232,17 +1227,17 @@ In `(table/copy dst/slots src/slots 0 0 1)` both names refer to tables.
 In `(table/init dst/slots src/initial 0 0 1)` the second name refers to a passive element segment.
 
 Populate a table before the start function with `(elements callbacks 1 [first second])`.
-Both compilers accept a literal slot, an immutable i32 global or arithmetic such as `(+ (global/get base) 4)`.
+The compiler accepts a literal slot, an immutable i32 global or arithmetic such as `(+ (global/get base) 4)`.
 For example, `(elements cb/slots (global/get base) [handler])` uses the caller’s global and callback with the imported table.
 When two imports share a host table, a later segment can overwrite entries installed through either import.
 List named functions in slot order.
 Write `(elements callbacks 1 [first])` for a named entry and `:init (ref/func first)` for a table initializer.
-Both compilers keep the initial entries of a table exported only to the host.
+The compiler keeps the initial entries of a table exported only to the host.
 A typed table or typed passive segment supplies the signature for generic entries.
 Imports and private functions visible in the declaring module can be used.
 An empty list at the table’s end is valid.
 To install entries later, declare `(passive-elements handlers [first second])` and use `(table/init callbacks handlers dst src count)`.
-Both compilers can reuse the segment to fill tables and arrays.
+The compiler can reuse the segment to fill tables and arrays.
 For example, `(array/from-elements funcref handlers 0 2)` copies two entries into a fresh array that also accepts nulls.
 Omitting the element type preserves the segment’s declared or inferred element type.
 A list of named functions defaults to `non-null-funcref` while a null entry or global read defaults to `funcref`.
@@ -1299,7 +1294,7 @@ Invoke a table entry with `(table/call callbacks slot [i32/T i64/T] i64/T x y)`.
 Use `[]` for zero parameters.
 Boolean, numeric, vector, text and funcref types each denote one Wasm value.
 For example, `(table/call callbacks slot [i32/T bool/T] bool/T n active)` calls a predicate.
-Both compilers check the written signature against a typed table, including a nullable `FnRef`.
+The compiler checks the written signature against a typed table, including a nullable `FnRef`.
 The self-hosted checker locates an incorrect parameter count at the parameter list.
 For equal counts it reports the first mismatched parameter or result at the call site, even when a type comes from an alias.
 For `funcref` or `non-null-funcref`, each call supplies its own signature.
@@ -1398,7 +1393,7 @@ The default page size is 64 KiB, with up to 65,536 pages.
 A module can use several memories.
 Import package memories and passive data segments under the same source qualifier as other members.
 `(memory/size heap)` returns its current size in pages as an i32.
-Both compilers accept explicit `i32/T` and `i64/T` address types.
+The compiler accepts explicit `i32/T` and `i64/T` address types.
 
 Use `:page-size 1` for one-byte pages or `:page-size 65536` for explicit 64 KiB pages on a declaration or import.
 For example, `(memory heap 1 2 :page-size 1)` has one addressable byte before growth and two after growing by one page.
@@ -1416,13 +1411,13 @@ Supply a JavaScript `WebAssembly.Memory` as `env.bytes` when instantiating.
 Its current size must meet the minimum.
 If the import specifies a maximum, the supplied memory needs a maximum no larger than that bound.
 Re-exporting `heap` returns the same object.
-Both compilers support memory imports and re-exports through a namespace alias.
+The compiler supports memory imports and re-exports through a namespace alias.
 
 Use `(data heap 16 [0 127 255])` for initial bytes.
 A dependency initializes its bytes before the importing namespace writes to the same memory.
 The declaration may precede `heap`.
 The offset is an unsigned Wasm32 byte address computed from literals and immutable i32 globals.
-Both compilers accept byte values and UTF-8 text in active and passive segments, including mixed lists such as `[0 "é" 255]`.
+The compiler accepts byte values and UTF-8 text in active and passive segments, including mixed lists such as `[0 "é" 255]`.
 Use binary `+`, `-` or `*` for offsets such as `(+ (* (global/get index) 4) 8)`.
 Wasm wraps each operation to 32 bits before checking the final range.
 A bare literal offset must be nonnegative.
@@ -1450,7 +1445,7 @@ Both widths accept `inf`, `-inf`, `nan` and signed NaNs with an explicit nonzero
 Plain `nan` sets the quiet bit.
 Explicit fractions retain every bit, including the quiet bit as supplied.
 
-Both compilers support all six scalar runs and their corresponding lane groups.
+The compiler supports all six scalar runs and their corresponding lane groups.
 A lane group always occupies 16 bytes and needs no vector operations in the consuming code.
 A SIMD group uses a lane shape as its keyword.
 The supported shapes are `:i8x16`, `:i16x8`, `:i32x4`, `:i64x2`, `:f32x4` and `:f64x2`.
@@ -1468,7 +1463,7 @@ The self-hosted compiler checks every declaration and omits passive segments tha
 Dropping a segment through one namespace alias empties it for every alias in that instance.
 Other segments with the same bytes and byte-array literals remain available.
 A named active segment such as `(data used heap 0 [70])` has already been dropped when the start function runs.
-Both compilers accept namespace aliases for memory and segment operands.
+The compiler accepts namespace aliases for memory and segment operands.
 
 `(memory/grow heap delta)` returns the previous page count or −1 if the memory cannot grow.
 The delta counts pages as unsigned and matches the declared address width.
@@ -1528,7 +1523,7 @@ For i32 loads and stores the alignment can be 1, 2 or 4 bytes.
 The default offset is zero and the default alignment is four bytes.
 Wasm checks the effective address including the static offset.
 
-Both compilers accept these options for all scalar Wasm32 loads and stores.
+The compiler accepts these options for all scalar Wasm32 loads and stores.
 Supply each option at most once between the memory name and the address.
 Full-width i64, f32 and f64 loads and stores default to their natural alignment.
 Allowed alignments are powers of two up to the number of bytes accessed.
@@ -1635,7 +1630,7 @@ Use `(tag problem [i32/T i64/T])`, `(throw problem code detail)` and `(export "p
 Use `(import/tag problem "provider" "event" [i32/T i64/T])` for a tag supplied by the Wasm host.
 Re-exporting or throwing the imported tag preserves its identity.
 A new tag with the same payload types will not catch that exception.
-Both compilers reject `bool/T`, `unit/T` and dX closure types as exception payloads.
+The compiler rejects `bool/T`, `unit/T` and dX closure types as exception payloads.
 Tags use module aliases in other files.
 Catch a native tag with `(try body (catch problem [code detail] handler))`.
 Bindings follow the tag signature and exist only in the handler.

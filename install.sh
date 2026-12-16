@@ -101,7 +101,7 @@ LAUNCH
   chmod 755 "$stage/launch"
   "$stage/launch" help std/array/map >/dev/null
   (
-    unset DX_COMPILER DX_MOONBIT
+    unset DX_COMPILER
     cd "$work"
     printf '%s\n' '(import std/array)' '(fn main [] unit/T ())' > smoke.dx
     DX_CACHE_DIR="$PWD/cache" "$stage/launch" run smoke.dx

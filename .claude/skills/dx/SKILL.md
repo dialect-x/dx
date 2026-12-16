@@ -32,7 +32,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   With a trusted command at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
   Without a seed, supply a trusted standalone compiler explicitly or install the pinned release.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.
-  Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER DX_MOONBIT`.
+  Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER`.
 - For queries inside dX programs, reuse a [selector document](references/commands.md#structural-queries-in-dx) for each source text.
 - To inspect context at a zero-based UTF-16 offset, run `./dx select --spans '(path N)' FILE`.
   This keeps deeply nested results compact by emitting only file names and ranges.
@@ -44,7 +44,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).
   Use [pkg/](../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.
-  Before integration, [register new standard library modules](../dx-compiler/references/frontend.md#libraries-and-resolution) and run their tests with `DX_MOONBIT=1 ./dx test tests/NAME.test.dx` with `DX_COMPILER` unset.
+  Before integration, run `./dx check std/NAME.dx` and `./dx test tests/NAME.test.dx`.
   A standalone import only checks the checkout.
 
 For example, save this as `map.test.dx` and run `./dx test map.test.dx`.

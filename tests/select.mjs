@@ -7,15 +7,14 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'nod
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler} from '../tools/standalone.mjs'
-import {run, sourceText} from '../tools/select.mjs'
+import {run} from '../tools/select.mjs'
 import {repair} from '../tools/indent-dx.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const path = join(dir, 'code.dx')
 const flags = process.argv.slice(2)
-const session = flags.length ? standaloneReader(flags[1]) : referenceCompiler().createCompilerSession(sourceText)
+const session = standaloneReader(flags[1])
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
   if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
@@ -30,13 +29,12 @@ function query(...args) {
 const spans = join(dir, 'select-span.wasm')
 function compareSpans(...expressions) {
   const input = read()
+  const ranges = new Set(session.form_ranges(path, input).map(([start, end]) => start + ':' + end))
   for (const expr of expressions) {
     const rows = query(expr)
-    if (session.compileSelector) {
-      // A range-only session exercises the independent bootstrap matcher on the same syntax.
-      const reference = []
-      run(['--json', expr, path], {form_ranges: session.form_ranges}, line => reference.push(JSON.parse(line)))
-      assert.deepEqual(rows, reference, expr)
+    for (const {start, end, text} of rows) {
+      assert.ok(ranges.has(start + ':' + end), expr)
+      assert.equal(text, input.slice(start, end), expr)
     }
     const expected = rows.map(({start, end}) => start + ':' + end + '\n').join('')
     const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y', spans, expr],
@@ -47,28 +45,25 @@ function compareSpans(...expressions) {
 }
 
 function comparePatch(input, expr, expected) {
-  // Compare the standalone edit with the independent range-only implementation.
-  let previous
-  for (const reader of session.compileSelector ? [session, {form_ranges: session.form_ranges}] : [session]) {
-    writeFileSync(path, input)
-    const apply = flags => {
-      const rows = []
-      run(['--json', ...flags, expr, path], reader, line => rows.push(JSON.parse(line)))
-      return rows
-    }
-    if (expected instanceof RegExp) {
-      assert.throws(() => apply([]), expected)
-      assert.throws(() => apply(['--write']), expected)
-      assert.equal(read(), input)
-      continue
-    }
-    const preview = apply([])
-    if (previous) assert.deepEqual(preview, previous)
-    previous = preview
-    assert.equal(read(), input)
-    assert.deepEqual(apply(['--write']), preview)
-    assert.equal(read(), expected)
+  writeFileSync(path, input)
+  const apply = flags => {
+    const rows = []
+    run(['--json', ...flags, expr, path], session, line => rows.push(JSON.parse(line)))
+    return rows
   }
+  if (expected instanceof RegExp) {
+    assert.throws(() => apply([]), expected)
+    assert.throws(() => apply(['--write']), expected)
+    assert.equal(read(), input)
+    return
+  }
+  const preview = apply([])
+  assert.equal(read(), input)
+  const edited = preview.reduceRight((source, {start, end, replacement}) =>
+    source.slice(0, start) + replacement + source.slice(end), input)
+  assert.equal(edited, expected)
+  assert.deepEqual(apply(['--write']), preview)
+  assert.equal(read(), expected)
 }
 
 function compareRpc() {
@@ -226,7 +221,7 @@ try {
     {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
   assert.equal(build.status, 0, build.stderr)
   await checkSession()
-  if (flags.length) {
+  {
     writeFileSync(path, `(import std/selector)
 (import std/result)
 (fn change [(source text/T)] (result/T selector/Patch text/T) :effects []
@@ -265,7 +260,7 @@ try {
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
   compareSpans('(form)', '(form f g)', '(form f k)', '(form f 🙂)', '(form f "g")')
-  if (session.compileSelector) {
+  {
     const calls = []
     const traced = {...session, document(label, source) {
       calls.push(label)

@@ -1,3 +1,4 @@
+import {command} from './compiler.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -12,9 +13,8 @@ const workloads = [
   {name: 'repository', args: ['-l', '(fn']},
 ]
 const {values} = parseArgs({options: {profile: {type: 'boolean'}, compiler: {type: 'string'}}})
-const compiler = values.compiler === undefined ? process.env.DX_COMPILER : resolve(values.compiler)
-if (!compiler) process.env.DX_MOONBIT = '1'
-const flags = compiler ? ['--compiler', compiler] : []
+const compiler = values.compiler === undefined ? command() : resolve(values.compiler)
+const flags = ['--compiler', compiler]
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b)
   const mid = sorted.length / 2
@@ -67,5 +67,5 @@ const results = workloads.map(({name, args, expected, samples}) => ({
 }))
 console.log(JSON.stringify({
   cpu: cpus()[0].model, node: process.version,
-  ...(compiler ? {compiler} : {moon: execFileSync('moon', ['version'], {encoding: 'utf8'}).trim()}), results,
+  compiler, results,
 }, null, 2))

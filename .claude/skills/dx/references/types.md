@@ -227,7 +227,6 @@ A lambda in the body can capture either.
 The initializer runs once, even for `[_ _]`.
 Names must be distinct except for `_`, which discards the corresponding field.
 
-
 Use a typed pair pattern in a named function to unpack an argument at entry.
 For example, `(fn (first A B) [([item _] (pair/T A B))] A item)` infers both type arguments when called with a pair.
 Each pattern takes one Wasm parameter.
@@ -549,7 +548,6 @@ Use `(:or (North) (South))` to share an enum match arm.
 The self-hosted compiler accepts adjacent groups such as `(:or (:or 1 2) (:or 3 4))`.
 This matches the same values in the same order as `(:or 1 2 3 4)`.
 Each group needs at least two choices and all choices share the arm's bindings and guard.
-Use the flat spelling in sources that must build with the MoonBit bootstrap.
 An enum payload can also contain its own alternatives.
 For example, `((Numeric (:or (I32) (I64))) true)` recognizes two numeric kinds.
 In `(Pair (:or (Left x) (Right x)) (:or (Left y) (Right y)))`, each field selects its binding independently.
@@ -856,7 +854,6 @@ In this example the first branch supplies the payload type and the second suppli
 
 When the body returns the local directly, the standalone checker can use the enclosing return type.
 For example, a function returning `(o/T i32/T)` can use `(let v (variant _ None) v)`.
-The MoonBit bootstrap needs an explicit `(variant (o/T i32/T) None)` in that initializer.
 
 If the body uses the local in another expression, keep the enum name in the initializer as in `(let v (variant o/T Some 42) (o/value-or v 0))`.
 A case name alone cannot select an enum.
@@ -3532,7 +3529,7 @@ The packed type itself implements the trait, so generic callers can use ordinary
 The method can take additional fixed-type arguments after `Self` and return a fixed type, including a record.
 Using `Self` in an additional argument or inside a larger result type such as `(array/T Self)` is a compile-time error.
 Packing also resolves ordinary defaults and conditional implementations, including bounds on generic record arguments.
-Both compilers lower each bound method to a typed closure that captures the shared receiver.
+The compiler lowers each bound method to a typed closure that captures the shared receiver.
 The Wasm call uses a signature-checked reference call.
 
 ### Packing an existing trait
@@ -3724,7 +3721,7 @@ Every receiver implementing Ordered must also implement Equal.
 A generic function bounded by Ordered can call a function bounded by Equal or call an Equal method directly.
 A whole-constructor implementation must guarantee the parent for every type argument its own bounds admit.
 A bound on a method’s own type parameter applies only at calls to that method.
-Both compilers check parents after collecting implementations, so an implementation of Equal can follow one of Ordered even if no code uses either trait.
+The compiler checks parents after collecting implementations, so an implementation of Equal can follow one of Ordered even if no code uses either trait.
 If Equal is missing, the diagnostic points to Ordered in the `impl` declaration.
 If the Equal implementation requires a stronger bound, the diagnostic names the unsatisfied bound and its type parameter first, then the parent requirement.
 
@@ -3735,13 +3732,12 @@ If one parent redeclares a method inherited from another, the more specific decl
 If unrelated parents declare the same label, name the intended trait in the call, for example `(method Hashable code key)`.
 
 In `(impl s/Score Counter (score current))`, the compiler checks `current` against the signature of `score` with `Self` bound to `Counter`.
-Both compilers check the target even if no method call uses it.
+The compiler checks the target even if no method call uses it.
 A signature mismatch points at `current`.
 A closed alias such as `(type/alias Row (array/T i32/T))` names one receiver.
 An implementation for `Row` applies to integer arrays and leaves other element types available for separate implementations.
 Parameter numbering starts at one for the receiver.
 A whole-constructor implementation is checked with the constructor’s parameter names.
-Source-aware MoonBit clients receive `ImplSignatureAt(module, line, column, trait_name, label, target, detail)`.
 The same diagnostic points at a written `:default` function, including imported names.
 The detail is `UnknownTarget`, `TypeParameterCount(expected, actual)`, `UnsatisfiedBound(trait_name)` for a default requiring a stronger bound, `ParameterCount(expected, actual)`, `ParameterType(index, expected, actual)` or `ReturnType(expected, actual)`.
 
@@ -3777,7 +3773,7 @@ To cover all applications of a generic type, give `impl` the bare constructor.
 The target function’s leading type parameters correspond positionally to the constructor arguments.
 Bounds on those parameters apply to the whole implementation.
 Bounds on method parameters apply at the call.
-See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution.
+See [pair.dx](../../../../std/pair.dx) for structural equality and [trait.dx](../../../../compiler/trait.dx) for resolution.
 A concrete application of an already covered constructor cannot supply an overlapping implementation.
 An overlap diagnostic shows both receiver types and points to both declarations.
 When an explicit implementation in the entry namespace overlaps one in an import, the diagnostic points first to the entry declaration and uses its import aliases.
@@ -3886,7 +3882,7 @@ A flat `(array/T i32/T)` cannot use this implementation.
 In a generic function, `(array/T X)` alone also gives no guarantee that `X` is an array.
 A three-dimensional array matches with an array as the cell type.
 
-Both compilers check for a finite type that could satisfy both receiver patterns, even when no method is called.
+The compiler checks for a finite type that could satisfy both receiver patterns, even when no method is called.
 For example, `(pair/T A A)` and `(pair/T X (array/T X))` can coexist.
 Matching both would require `X` to equal an array of itself.
 `(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
@@ -4489,7 +4485,6 @@ See [the executable propagation examples](../../../../tests/propagation.test.dx)
 The one-argument form of `try/result` forwards errors unchanged.
 Its operand and the enclosing function or lambda must have the same error type.
 The checker points at the operand and names both error types using the current file’s imports.
-MoonBit clients receive `PropagationErrorTypeAt(module, line, column, expected, actual, lambda~)` when source positions are available.
 Compiling parsed forms directly keeps `TypeMismatch(expected, actual)`.
 A `raise` payload must also match the enclosing error type.
 

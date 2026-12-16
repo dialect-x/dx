@@ -4,8 +4,6 @@ import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler} from '../tools/standalone.mjs'
-import {readFile} from '../tools/check-source.mjs'
 
 const [, , flag, seed] = process.argv
 if (flag && (flag !== '--compiler' || !seed || process.argv.length !== 4)) {
@@ -74,8 +72,6 @@ try {
   command(0, 'fetch', '--locked')
   assert.equal(readFileSync(lock, 'utf8'), original)
   renameSync(repos, repos + '.offline')
-  const session = compiler ? null : referenceCompiler().createCompilerSession(readFile)
-  if (session) assert.equal(session.check(entry), '')
   assert.equal(command(0, 'run', entry), 'shared\n')
   const report = JSON.parse(command(0, 'deps', '--json'))
   assert.deepEqual(report.libraries.map(lib => lib.name), ['app', 'common', 'left', 'right'])
@@ -85,7 +81,6 @@ try {
   renameSync(snapshot + '.missing', snapshot)
   plan(right, '')
   assert.match(command(1, 'deps'), /not allowed by root/)
-  if (session) assert.match(session.check(entry), /not allowed by root/)
   plan(right)
   graph.libraries.left.dependencies.model = 'right'
   const altered = JSON.stringify(graph)

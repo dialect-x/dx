@@ -1,14 +1,13 @@
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler, toolModule, takeCompiler} from './standalone.mjs'
+import {toolModule, takeCompiler} from './standalone.mjs'
 
 /**
- * Builds a reusable Wasm reader and removes the temporary build directory.
+ * Builds a reusable Wasm reader.
  */
 export function buildReader(compiler) {
   const source = fileURLToPath(new URL('./wasm-to-dx.dx', import.meta.url))
-  if (compiler) return toolModule(compiler, source)
-  return referenceCompiler().recoveryReader(source)
+  return toolModule(compiler, source)
 }
 
 function recover(module, binary, names) {

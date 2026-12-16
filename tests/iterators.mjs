@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 /** Checks inferred item types and iteration order through host callbacks. */
-export function checkIterators(compile, standalone) {
-  if (standalone) {
+export function checkIterators(compile) {
+  {
     assert.throws(() => compile(`(import std/iter :as i)
 (import std/lookahead :as l)
 (fn wrap [] (i/T bool/T)

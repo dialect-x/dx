@@ -112,13 +112,8 @@ function checkDirectory(command, cwd) {
 }
 
 /** Compares the import-free adapter with the launcher and executable Wasm commands. */
-export function checkCompilerTools(command, adapter, standardLibrary, {sources, reference} = {}) {
-  const flags = reference ? [] : ['--compiler', command]
-  if (reference) {
-    for (const [source, diagnostic] of diagnostics) {
-      assert.throws(() => reference.compile(source, '{}'), {message: '<input>:' + diagnostic})
-    }
-  }
+export function checkCompilerTools(command, adapter, standardLibrary, {sources} = {}) {
+  const flags = ['--compiler', command]
   const conversion = readFile('tools/json-sexp.dx')
   const cases = conversionCases(flags)
   const path = 'tools/search.dx'

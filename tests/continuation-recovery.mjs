@@ -13,7 +13,7 @@ export const boundContinuationWat = `(module
 
 // Use Wasmtime for stack switching.
 // The Node engine hosting the reader need not implement the instructions in the input or recovered module.
-export function checkContinuations(path, reverse, compile, standalone) {
+export function checkContinuations(path, reverse, compile) {
   // Execute the exact standalone bytes and print them only for instruction assertions.
   const inspect = input => typeof input === 'string' ? input :
     execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
@@ -98,7 +98,7 @@ export function checkContinuations(path, reverse, compile, standalone) {
   validate()
   assemble(compile(withPoint.stdout))
   checkWithGC('run', '42')
-  if (standalone) {
+  {
     assemble(compile(`(struct Request [(value i32/T)])
       (tag ask [Request] i32/T)
       (fn/private work [] i32/T (+ 1 (cont/suspend ask (new Request 40))))
@@ -108,14 +108,14 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     assert.equal(run('run'), '42')
   }
-  if (standalone) {
+  {
     assemble(compile(`(fn/private work [] i32/T 1)
       (fn run [] i32/T
         (cont/resume-throw-ref (cont/new (ref/func work)) (ref/null noexn/T)))`))
     validate()
     checkTrap('run', /wasm trap: null reference/)
   }
-  if (standalone) {
+  {
     const empty = `(module
       (type $f (func (result i32)))
       (type $k (cont $f))
@@ -170,7 +170,7 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     assert.equal(run('run'), '42')
   }
-  if (standalone) {
+  {
     // Erasing a continuation keeps the value alive and leaves the typed alias usable.
     assemble(compile(`(import std/contref :as erased)
     (type/alias Slot (Nullable erased/T))
@@ -234,7 +234,7 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     assert.equal(run('read', '--preload', 'host=' + host), '2')
   }
-  if (standalone) {
+  {
     // Growth, filling and copying store aliases of the same one-shot continuation.
     function checkAliases() {
       validate()
@@ -843,8 +843,7 @@ export function checkContinuations(path, reverse, compile, standalone) {
       ref.func $read cont.new $k global.set $slot
       i32.const 41 struct.new $point global.get $slot resume $k i32.add))`)
 
-  // Both compilers handle array results in globals and the standalone compiler also supports typed continuation tables.
-  for (const table of standalone ? [false, true] : [false]) {
+  for (const table of [false, true]) {
     const load = table ? 'i32.const 0 global.get $slot table.set $pending i32.const 0 table.get $pending' : 'global.get $slot'
     assemble(`(module
       (type $rows (array (mut i32)))

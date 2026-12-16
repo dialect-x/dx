@@ -17,19 +17,18 @@ import {checkElementSegments} from './wasm-elements.mjs'
 const [work, ...args] = process.argv.slice(2)
 const command = takeCompiler(args)
 const adapter = !command && args[0] === '--adapter' && args[1] ? args.splice(0, 2)[1] : null
-if (!work || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm | --adapter FILE.wasm]')
-const selected = command || adapter
+if (!work || (!command && !adapter) || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm | --adapter FILE.wasm]')
 const memory = adapter && memoryFixtures(adapter)
 const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
-for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(selected))
+for (const check of Object.values(moduleGroups)) check(work, compile)
 
 {
   const source = '(import example :as e) (fn run [] i32/T (e/read))'
   const inputs = body => new Map([['example', body]])
   const run = body => new WebAssembly.Instance(new WebAssembly.Module(compile(source, inputs(body)))).exports.run()
   assert.equal(run('(fn read [] i32/T 10)'), 10)
-  if (selected) assert.throws(() => compile(source), /example\.dx: not found/)
-  const file = selected ? 'example.dx' : 'example'
+  assert.throws(() => compile(source), /example\.dx: not found/)
+  const file = 'example.dx'
   assert.throws(() => run('(fn read [] i32/T false)'), error =>
     error.message.includes(file + ':1:19: function result expects i32/T, got bool/T'))
   assert.equal(run('(fn read [] i32/T 11)'), 11)
@@ -2263,7 +2262,7 @@ assert.equal(rows.choose(false, 7, true, 9), 9)
 assert.equal(rows.choose(false, 7, false, 9), -1)
 assert.equal(rows.count(), 3)
 
-if (selected) {
+{
   const grouped = compile(`
 (import/fn visit "host" "visit" [i32/T] i32/T)
 (enum Row (Entry bool/T i32/T bool/T i32/T) (Other i32/T) (Last i32/T))
@@ -4445,8 +4444,8 @@ ${types}
 
 checkFunctionSections(compile)
 checkTypeSection(compile)
-checkWasmSections(compile, Boolean(selected), work)
-checkFunctionInterface(compile, work, Boolean(selected))
+checkWasmSections(compile, work)
+checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
 checkWide(compile)
@@ -4456,4 +4455,4 @@ checkUtf8(source => {
   const module = new WebAssembly.Module(compile(source))
   return [new WebAssembly.Instance(module).exports, new WebAssembly.Instance(module).exports]
 }, work)
-console.log((adapter ? 'In-memory' : command ? 'Standalone' : 'Bootstrap') + ' WasmGC runtime checks passed')
+console.log((adapter ? 'In-memory' : 'Standalone') + ' WasmGC runtime checks passed')

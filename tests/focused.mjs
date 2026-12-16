@@ -23,14 +23,14 @@ const groups = {
   ...moduleGroups,
   ...recoveryGroups,
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
-    name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile), Boolean(selected)),
+    name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
   ])),
   'wasm-bodies': (work, compile) => checkFunctionSections(compile),
-  'wasm-interface': (work, compile) => checkFunctionInterface(compile, work, Boolean(selected)),
-  'wasm-sections': (work, compile, standalone) => {
+  'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
+  'wasm-sections': (work, compile) => {
     checkBinaryEmission(compile, selected, work)
     checkTypeSection(compile)
-    checkWasmSections(compile, standalone, work)
+    checkWasmSections(compile, work)
   },
 }
 
@@ -59,7 +59,7 @@ if (names.length === 1 && names[0] === '--list') {
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
       }
-      groups[name](work, compile, Boolean(selected))
+      groups[name](work, compile)
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))

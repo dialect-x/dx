@@ -4,13 +4,10 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {referenceCompiler} from '../tools/standalone.mjs'
 import {rangesOf, standaloneReader} from '../tools/reader.mjs'
 
 const seed = process.env.DX_COMPILER || localCompiler()
-const compiler = seed ? standaloneReader(seed) : referenceCompiler().createCompilerSession(() => { throw new Error('unexpected import') })
-const driver = seed ? null : JSON.parse(execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
-  '--release', '--build-only', '--quiet'], {encoding: 'utf8'})).artifacts_path[0]
+const compiler = standaloneReader(seed)
 
 const dir = mkdtempSync(join(tmpdir(), 'dx-ranges-'))
 const wasm = join(dir, 'ranges.wasm')
@@ -19,34 +16,6 @@ function run(input, ...args) {
     {input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024})
   if (result.error) throw result.error
   return result
-}
-
-// Keep complete top-level forms together when batching the bootstrap CLI's source argument.
-// Walk child-first ranges backwards to skip descendants.
-function* events(source, ranges) {
-  const roots = []
-  let boundary = source.length
-  for (let i = ranges.length - 1; i >= 0; i--) {
-    const [start, end] = ranges[i]
-    if (end > boundary) continue
-    roots.push(source.slice(start, end))
-    boundary = start
-  }
-  let batch = ''
-  for (const root of roots.reverse()) {
-    if (batch && batch.length + root.length > 30000) {
-      yield* read(batch)
-      batch = ''
-    }
-    batch += root + '\n'
-  }
-  if (batch) yield* read(batch)
-}
-
-function* read(source) {
-  const output = execFileSync('moonrun', [driver, '--', '--read', source],
-    {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024})
-  for (const line of output.trimEnd().split('\n')) yield JSON.parse(line)
 }
 
 function inspect(source, ...args) {
@@ -62,32 +31,6 @@ function compare(label, source) {
   for (const [index, range] of expected.entries()) {
     assert.deepEqual(ranges[index], range, label + ' range ' + index)
   }
-
-  // The bootstrap CLI additionally provides an independent expanded event stream.
-  if (seed) return ranges.length
-  const rows = inspect(source, '--values')
-  const eventsFromCompiler = events(source, expected)
-  const remaining = []
-  const check = (event, at) => assert.deepEqual(event, eventsFromCompiler.next().value, label + ' at ' + at)
-  for (const [start, end, kind, value, extra] of rows) {
-    if (remaining.length) remaining[remaining.length - 1]--
-    if (kind === 'group') {
-      assert.equal(source.charCodeAt(start), value)
-      check(['list'], start)
-      remaining.push(extra)
-    } else if (kind === 'number') {
-      assert.equal(source.slice(start, end), value)
-      check(['number', BigInt.asUintN(64, BigInt(extra)).toString(16)], start)
-    } else {
-      check(kind === 'null' ? [kind] : [kind, value], start)
-    }
-    while (remaining.at(-1) === 0) {
-      remaining.pop()
-      check(['end'], end)
-    }
-  }
-  assert.equal(remaining.length, 0)
-  assert.ok(eventsFromCompiler.next().done)
   return ranges.length
 }
 
@@ -140,7 +83,6 @@ try {
   }
 
   const folders = ['compiler', 'std', 'tools', 'app', 'tests', 'tests/fixtures']
-  if (!seed) folders.push('bench')
   for (const folder of folders) {
     const files = readdirSync(folder).filter(file => file.endsWith('.dx')).sort()
     // Batch Wasmtime launches by directory, keeping each file independently readable.

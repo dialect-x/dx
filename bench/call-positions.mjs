@@ -1,14 +1,14 @@
 // Compare the same command compiler workload with and without a baseline binary.
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {command} from './compiler.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 import {constants, copyFileSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
 const samples = Number(process.argv[2] ?? 7)
 assert.ok(Number.isInteger(samples) && samples > 0 && samples % 2 === 1)
-const current = JSON.parse(execFileSync('moon',
-  ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet'])).artifacts_path[0]
+const current = command()
 const compilers = process.argv[3] ? [process.argv[3], current] : [current]
 const work = mkdtempSync(join(tmpdir(), 'dx-positions-'))
 const rows = []
@@ -31,14 +31,14 @@ try {
       if (round % 2) order.reverse()
       for (const i of order) {
         const start = performance.now()
-        const result = execFileSync('moonrun', [snapshots[i], '--', '--command-inputs', file],
-          {maxBuffer: 16 * 1024 * 1024})
+        const result = compileStandalone(snapshots[i], file, 'mapped-build')
         if (round) timings[i].push(performance.now() - start)
         if (expected) {
           assert.ok(result.equals(expected), 'command output changed')
         } else {
-          const [wat] = JSON.parse(result)
-          const lines = [...wat.matchAll(/\(call \(;dx\.trap (\d+) 4;\)/g)].map(m => Number(m[1]))
+          const {positions, wasm} = JSON.parse(result)
+          assert.ok(WebAssembly.validate(Buffer.from(wasm, 'base64')))
+          const lines = positions.filter(row => row[4] === 4).map(row => row[3])
           assert.deepEqual(lines, Array.from({length: count}, (_, index) => index + 3))
           expected = result
         }

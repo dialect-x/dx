@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {isModuleFile, moduleSnapshot, readFile} from '../tools/check-source.mjs'
 import {declarations} from '../tools/documentation.mjs'
-import {bootstrapHeap, takeCompiler, validateWithWasmtime, referenceCompiler} from '../tools/standalone.mjs'
+import {bootstrapHeap, takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
 import {scalarResult, unary64, conversionCases} from './scalar.mjs'
@@ -116,8 +116,6 @@ const focused = new Map([
 ])
 const args = process.argv.slice(2)
 const selected = takeCompiler(args)
-const cross = args[0] === '--cross'
-if (cross) args.shift()
 const group = args.shift() ?? (selected ? '--types' : '--all')
 const quick = args[0] === '--quick'
 if (quick) args.shift()
@@ -126,18 +124,15 @@ if (adapter) args.splice(0, 2)
 const full = group === '--emit' || group === '--all'
 const checks = new Set(['--types', '--items', '--exports', '--emit', '--all', ...focused.keys()])
 if (args.length || !checks.has(group) || (quick && !focused.has(group)) ||
-    (adapter && (!selected || quick || cross || !emissionGroups.includes(group.slice(2))))) {
-  throw new Error('Usage: node tests/signatures.mjs [--compiler FILE.wasm] [--cross] [' +
+    (adapter && (!selected || quick || !emissionGroups.includes(group.slice(2))))) {
+  throw new Error('Usage: node tests/signatures.mjs [--compiler FILE.wasm] [' +
     [...checks].join('|') + '] [--quick | --adapter FILE.wasm]')
 }
 const individual = [...focused.keys()].filter(name => name !== '--reader' && name !== '--numeric')
 assert.deepEqual([...emissionGroups].sort(), individual.map(name => name.slice(2)).sort())
 
-// Only an explicit comparison needs the historical compiler.
-delete process.env.DX_MOONBIT
 const wasm = selected ?? localCompiler()
 if (!wasm) throw new Error('Run node tools/seed.mjs to install the compiler seed')
-const compiler = cross ? referenceCompiler().createCompilerSession(readFile) : null
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
 const compiled = join(work, 'lookup.cwasm')
@@ -204,8 +199,7 @@ function assemble(wat) {
 function compareEmission(input, cases, {
   name = 'f', standard = false, fromFile = standard, traps = [], rejected = [], read = x => x, results,
 } = {}) {
-  const expected = compiler && assemble(compiler.compile(input, '{}'))[name]
-  if (!expected || results) assert.equal(results?.length, cases.length, input)
+  assert.equal(results?.length, cases.length, input)
   if (fromFile) writeFileSync(entry, input)
   const source = fromFile ? {root: dir, file: 'main.dx'} : {}
   const bytes = query(fromFile ? '' : input, 0, {...source, standard, kind: 'emit', name})
@@ -214,19 +208,16 @@ function compareEmission(input, cases, {
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   assert.deepEqual(WebAssembly.Module.exports(module), [{name, kind: 'function'}])
   const actual = new WebAssembly.Instance(module).exports[name]
-  assert.equal(actual.length, expected?.length ?? (cases[0] ?? traps[0] ?? rejected[0]).length)
+  assert.equal(actual.length, (cases[0] ?? traps[0] ?? rejected[0]).length)
   for (const [i, args] of cases.entries()) {
     // WasmGC references have no implicit string conversion.
     const value = read(actual(...args))
-    if (results) assert.equal(value, results[i], input + ' case ' + i)
-    if (expected) assert.equal(value, read(expected(...args)), input + ' case ' + i)
+    assert.equal(value, results[i], input + ' case ' + i)
   }
   for (const args of traps) {
-    if (expected) assert.throws(() => expected(...args), WebAssembly.RuntimeError)
     assert.throws(() => actual(...args), WebAssembly.RuntimeError)
   }
   for (const args of rejected) {
-    if (expected) assert.throws(() => expected(...args), TypeError)
     assert.throws(() => actual(...args), TypeError)
   }
   return bytes
@@ -325,8 +316,7 @@ function checkReader(min, max, pack, read) {
 (fn row [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) line))
 (fn col [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) column))
 (fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`
-  const host = compiler ? assemble(compiler.compile(source + inspectors, '{}')) :
-    compileInspector(source + inspectors, ['read', 'maybe-i32', 'format-error', 'location', 'diagnostic',
+  const host = compileInspector(source + inspectors, ['read', 'maybe-i32', 'format-error', 'location', 'diagnostic',
       ...Array.from(inspectors.matchAll(/^\(fn ([^ ]+) /gm), match => match[1])])
   const names = ['read', 'field-context', 'open-group', 'maybe-i32', 'separator', 'delimiter',
     'format-error', 'location', 'diagnostic', 'advance', 'atom-end', 'comment-end']
@@ -353,7 +343,6 @@ function checkReader(min, max, pack, read) {
   function inspect(source) {
     const input = pack(source)
     const result = snapshot(input, parse(input))
-    if (compiler) assert.deepEqual(result, snapshot(input, host.read(input)), source.slice(0, 80))
     return result
   }
   checkReaderCorpora(JSON.parse(readFile('tests/scanner-corpus.json')), JSON.parse(readFile('tests/leaf-corpus.json')), inspect)
@@ -373,7 +362,6 @@ function checkReader(min, max, pack, read) {
     const frame = host.parent(pack(input))
     const fieldContext = ['new', 'new Pair', 'with base'].includes(input)
     assert.equal(fields(host.items(frame)), Number(fieldContext), input)
-    if (compiler) assert.equal(fields(host.items(frame)), host.fields(frame), input)
     for (const c of [40, 91, 123]) {
       const at = input.length + 1
       const result = read(host.describe(group(frame, at, c)))
@@ -381,7 +369,6 @@ function checkReader(min, max, pack, read) {
       const head = c === 91 ? 'list' : shorthand ? ':fields' : 'map'
       const first = c === 40 ? '0/' : `1/${at}/${at + 1}/${head}`
       assert.equal(result, `${at}/${c === 40 ? 41 : c + 2}/${shorthand}/${first}`, input)
-      if (compiler) assert.equal(result, read(host.describe(host.group(frame, at, c))), input + ' opener ' + c)
     }
   }
   const integer = emit('maybe-i32')
@@ -405,17 +392,14 @@ function checkReader(min, max, pack, read) {
   for (let c = 0; c <= 0xffff; c++) {
     const result = separator(c)
     assert.equal(result, Number(/[,\p{White_Space}]/u.test(String.fromCharCode(c))), 'separator ' + c)
-    if (compiler) assert.equal(result, host.probe(c), 'separator ' + c)
   }
   for (const c of [min, -1, 0x10000, max]) {
     assert.equal(separator(c), 0, 'separator ' + c)
-    if (compiler) assert.equal(separator(c), host.probe(c), 'separator ' + c)
   }
 
   const delimiter = emit('delimiter')
   for (const code of [0, 34, 40, 41, 91, 93, 123, 125, 0xd7ff, 0xe000, 0xffff]) {
     assert.equal(read(delimiter(code)), String.fromCharCode(code), 'delimiter ' + code)
-    if (compiler) assert.equal(read(delimiter(code)), read(host.mark(code)), 'delimiter ' + code)
   }
   for (const code of [min, -1, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0x10000, max]) {
     assert.throws(() => host.mark(code), WebAssembly.RuntimeError)
@@ -436,7 +420,6 @@ function checkReader(min, max, pack, read) {
     const error = host.failure(i)
     const rendered = read(format(filename, input, error))
     assert.equal(rendered, '🙂.dx:' + message)
-    if (compiler) assert.equal(rendered, read(host['format-error'](filename, input, error)))
   }
   const location = emit('location')
   const diagnostic = emit('diagnostic')
@@ -462,12 +445,6 @@ function checkReader(min, max, pack, read) {
       const result = advance(value, end, 0, 1, 1)
       assert.equal(position.row(result), lines.length)
       assert.equal(position.col(result), column)
-      if (compiler) {
-        assert.equal(located, read(host.location(label, value, end)))
-        assert.equal(rendered, read(host.diagnostic(label, value, end, message)))
-        assert.equal(position.row(result), host.row(value, end))
-        assert.equal(position.col(result), host.col(value, end))
-      }
     }
   }
   for (const kind of ['atom', 'comment']) {
@@ -481,7 +458,6 @@ function checkReader(min, max, pack, read) {
         const relative = s.slice(at).search(stop)
         const result = actual(value, at)
         assert.equal(result, relative < 0 ? s.length : at + relative, kind + ' at ' + at + ' of ' + s.length)
-        if (compiler) assert.equal(result, reference(value, at))
       }
       for (const at of [-1, s.length + 1, max]) {
         assert.throws(() => reference(value, at), WebAssembly.RuntimeError)
@@ -575,9 +551,7 @@ function checkSource(pack, read) {
       (3 (variant _ Unavailable path "missing"))
       (_ (variant _ Import s 3 "dep" "unavailable")))))`
   let host
-  if (compiler) {
-    host = assemble(compiler.compile(fixture, JSON.stringify(modules)))
-  } else {
+  {
     const root = mkdtempSync(join(work, 'loader-'))
     cpSync('std', join(root, 'std'), {recursive: true})
     writeFileSync(join(root, 'module.dx'), modules.module, {flag: 'wx'})
@@ -595,7 +569,6 @@ function checkSource(pack, read) {
     for (const [name, source] of Object.entries(files)) host.put(table, pack(name), pack(source))
     const args = [pack(path), host.loader(table), Number(standard)]
     const result = read(host.describe(load(...args)))
-    if (compiler) assert.equal(result, read(host.describe(host.load(...args))), path)
     return result
   }
   const sources = Object.fromEntries(readdirSync('compiler')
@@ -637,7 +610,6 @@ function checkSource(pack, read) {
   ].entries()) {
     const error = host.failure(i, pack('项目.dx'), pack('🙂\nx'))
     assert.equal(read(actual(error)), message)
-    if (compiler) assert.equal(read(host['format-error'](error)), message)
   }
 }
 
@@ -707,15 +679,13 @@ function checkSymbolIndex(pack, read, files, sources) {
   }
   const fixture = symbolFixture
   writeFileSync(join(root, 'index.dx'), fixture, {flag: 'wx'})
-  const reference = compiler && assemble(compiler.compile(fixture, JSON.stringify(modules)))
   function emit(name) {
     const bytes = query('', 0, {root, file: 'index.dx', standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
   }
-  const host = reference ?? {answer: emit('answer'), 'category-at': emit('category-at')}
+  const host = {answer: emit('answer'), 'category-at': emit('category-at')}
   const program = emit('program')
   // Pass the opaque index between separately emitted modules from the same compiler.
-  // Compare the observable results against the independent reference implementation.
   const statusOf = emit('status')
   const unwrap = emit('unwrap')
   const collect = emit('collect')
@@ -725,13 +695,10 @@ function checkSymbolIndex(pack, read, files, sources) {
     for (const [name, input] of Object.entries(inputs)) files.put(table, pack(name), pack(input))
     const args = [pack(entry), files.loader(table)]
     const actual = collect(program(...args))
-    const expected = reference && reference.collect(reference.program(...args))
-    if (reference) assert.equal(read(statusOf(actual)), read(reference.status(expected)))
     assert.equal(read(statusOf(actual)), status)
     for (const [owner, kind, name, pattern] of queries) {
       const key = [pack(owner), host['category-at'](kind), pack(name)]
       const answer = read(host.answer(lookup(unwrap(actual), ...key)))
-      if (reference) assert.equal(answer, read(reference.answer(reference.lookup(reference.unwrap(expected), ...key))), name)
       assert.match(answer, pattern)
     }
   }
@@ -802,8 +769,7 @@ function checkNominalTypes() {
     (fn other [] (m/Box bool/T) (new (m/Box bool/T) 42))
     (fn read [(e (m/Event (m/Box i32/T)))] i32/T (match e ((Item b) (get b n)) (_ 0)))
     (fn status [] m/Status (variant _ D))`
-  const host = compiler ? assemble(compiler.compile(fixture, '{}')) :
-    compileInspector(fixture, ['box', 'optional', 'external', 'plain', 'other', 'read', 'status'])
+  const host = compileInspector(fixture, ['box', 'optional', 'external', 'plain', 'other', 'read', 'status'])
   const compile = source => new WebAssembly.Instance(new WebAssembly.Module(query(source, 0, {kind: 'emit'}))).exports.f
   const make = compile(input)
   assert.equal(host.read(make(host.box())), 42)
@@ -818,7 +784,7 @@ function checkNominalTypes() {
   assert.equal(flag(host.status()), 1)
   const long = '(namespace example/really-long-namespace-for-chunking :as m (struct T [(n i32/T)])) '
   const producer = long + '(fn make [] m/T (new m/T 42))'
-  const value = (compiler ? assemble(compiler.compile(producer, '{}')) : compileInspector(producer, ['make'])).make()
+  const value = (compileInspector(producer, ['make'])).make()
   assert.equal(compile(long + '(fn f [(x m/T)] i32/T (get x n))')(value), 42)
 }
 
@@ -934,7 +900,6 @@ function checkCallbacks(pack, read) {
     (text/join (text/split s "/") "|"))`, cases, {...library, read, results: strings.map(s => s.replaceAll('/', '|'))})
 
   const file = 'compiler/module.dx'
-  const expected = compiler && assemble(compiler.compile(readFile(file), '{}'))
   const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'valid-path'})
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -944,7 +909,6 @@ function checkCallbacks(pack, read) {
     const path = strings[i]
     const accepted = !/[:\\\0]/.test(path) && path.split('/').every(part => !['', '.', '..'].includes(part))
     assert.equal(result, Number(accepted), path)
-    if (expected) assert.equal(result, expected['valid-path'](input), path)
   }
   assert.equal(valid(pack('x/'.repeat(10000) + 'a')), 1)
 
@@ -994,7 +958,6 @@ function checkCallbacks(pack, read) {
       ref.func $less local.get 0 struct.new $bound)
     (func (export "invoke") (param (ref $predicate) i32) (result i32)
       local.get 0 local.get 1 local.get 0 struct.get $predicate 0 call_ref $test))`)
-  const reference = compiler && assemble(compiler.compile(source, '{}'))
   function emit(name) {
     const bytes = query(source, 0, {kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
@@ -1002,7 +965,7 @@ function checkCallbacks(pack, read) {
   const make = emit('make')
   const invoke = emit('invoke')
   const wrong = emit('wrong')()
-  for (const peer of reference ? [host, reference] : [host]) {
+  for (const peer of [host]) {
     for (const n of [-1, 0, 1]) {
       const local = make(n)
       const foreign = peer.make(n)
@@ -1015,20 +978,15 @@ function checkCallbacks(pack, read) {
     assert.throws(() => peer.invoke(wrong, 0), TypeError)
   }
   assert.throws(() => invoke(wrong, 0), TypeError)
-  if (reference) assert.throws(() => invoke(reference.wrong(), 0), TypeError)
 }
 
 function checkTypeParams(pack) {
-  // Load the same module graph for both compilers without maintaining a separate import list.
   const modules = Object.fromEntries(readdirSync('compiler')
     .filter(isModuleFile)
     .map(name => [name.slice(0, -3), readFile('compiler/' + name)]))
   modules.signature = modules.signature.replace('(fn/private type-params ', '(fn type-params ')
   const fixture = readFile('tests/fixtures/reader-form.dx')
-  const host = compiler ? assemble(compiler.compile(`(import signature)
-${fixture}
-(fn expected [(head reader/Form)] (array/T reader/Form) (signature/type-params head))`, JSON.stringify(modules))) :
-    compileInspector(fixture, ['parse', 'items', 'count', 'child'])
+  const host = compileInspector(fixture, ['parse', 'items', 'count', 'child'])
   const root = mkdtempSync(join(work, 'params-'))
   cpSync('std', join(root, 'std'), {recursive: true})
   for (const [name, input] of Object.entries(modules)) writeFileSync(join(root, name + '.dx'), input, {flag: 'wx'})
@@ -1043,12 +1001,6 @@ ${fixture}
     assert.equal(host.count(children), count, input)
     if (input.startsWith('(')) assert.equal(children, host.items(form), input)
     else assert.equal(host.child(children, 0), form, input)
-    if (compiler) {
-      const expected = host.expected(form)
-      assert.equal(host.count(expected), count, input)
-      if (input.startsWith('(')) assert.equal(children, expected, input)
-      for (let i = 0; i < count; i++) assert.equal(host.child(children, i), host.child(expected, i), input)
-    }
   }
 }
 
@@ -1111,8 +1063,7 @@ function checkArrayWrites(pack, read) {
   (array/fill dst i -7 n))`
   const bytes = query(source, 0, {kind: 'emit', name: ['copy', 'fill']})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  const reference = compiler && assemble(compiler.compile(source, '{}'))
-  for (const api of reference ? [actual, reference] : [actual]) {
+  for (const api of [actual]) {
     const initial = [1, 2, 3, 4]
     const other = [5, 6, 7]
     const edges = [-1, 0, 1, 2, 3, 4, 5, 2147483647]
@@ -1250,7 +1201,6 @@ function checkIntArrays(min, max, readText) {
 }
 
 function textAdapter() {
-  // Use the same independent packed array with both compiler outputs.
   const text = assemble(`(module
     (type $t (array (mut i16)))
     (func (export "make") (param i32) (result (ref $t)) (array.new_default $t (local.get 0)))
@@ -1356,7 +1306,6 @@ function checkScalarOperators() {
   }
   const options = {kind: 'emit', name: [...cases.keys()]}
   const input = functions.join('\n')
-  const expected = compiler && assemble(compiler.compile(input, '{}'))
   const bytes = query(input, 0, options)
   assert.deepEqual(bytes, query(symbols.join('\n'), 0, options))
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -1364,7 +1313,6 @@ function checkScalarOperators() {
     for (const args of inputs) {
       const value = actual[name](...args)
       assert.equal(value, scalarResult(type, op, ...args), name + ' ' + args)
-      if (expected) assert.equal(value, expected[name](...args), name)
     }
   }
   compareEmission(`(namespace math :as i64 (fn mul [] i32/T 20) (fn * [] i32/T 22))
@@ -1387,10 +1335,9 @@ function checkVectors() {
       (i32x4/extract-lane (global/get lanes) 3))))`, [[0], [5], [-1]],
     {results: [0xfe0e0d0c | 0, 0x050e0d0c, 0xff0e0d0c | 0]})
   checkVectorEmission((source, name) => {
-    const reference = compiler && assemble(compiler.compile(source, '{}'))
     const bytes = query(source, 0, {kind: 'emit', name})
     const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    return {actual, reference}
+    return {actual}
   }, assemble)
 }
 
@@ -1480,17 +1427,14 @@ function checkScalarEmission() {
   }
   conversionCases(add)
   const input = functions.join('\n')
-  const expected = compiler && assemble(compiler.compile(input, '{}'))
   const bytes = query(input, 0, {kind: 'emit', name: [...cases.keys()]})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   for (const [name, {inputs, result, traps}] of cases) {
     for (const x of inputs) {
       const value = actual[name](x)
       assert.equal(value, result(x), name + ' ' + x)
-      if (expected) assert.equal(value, expected[name](x), name)
     }
     for (const x of traps) {
-      if (expected) assert.throws(() => expected[name](x), WebAssembly.RuntimeError, name)
       assert.throws(() => actual[name](x), WebAssembly.RuntimeError, name + ' ' + x)
     }
   }
@@ -1584,7 +1528,6 @@ function checkConstructors() {
   for (const expr of ['(apply (variant/fn Choice One))', '(apply (variant/fn _ Empty) 42)',
     '(apply (variant/fn Choice One) :item 42)']) {
     const input = source + '(fn f [] (Choice i32/T) ' + expr + ')'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), /'apply' expects/)
   }
   compareEmission(`
@@ -1662,7 +1605,6 @@ function checkParameterPatterns() {
     ['(namespace n (struct/opaque R [(x i32/T)])) (fn f [({:x} n/R)] i32/T x)', /opaque record/],
     ['(fn f [([x y] i32/T)] i32/T x)', /pattern expects pair/],
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
   compareEmission(`
@@ -1728,7 +1670,6 @@ function checkExceptionHandlers() {
   const bytes = query(source, 0, {kind: 'emit', name})
   const error = new WebAssembly.Exception(new WebAssembly.Tag({parameters: ['i32']}), [7])
   const binaries = [bytes]
-  if (compiler) binaries.push(execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(source, '{}')}))
   for (const binary of binaries) {
     let fail = false
     let closed = 0
@@ -1833,7 +1774,6 @@ ${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
       (v128.store (i32.const 0) (v128.const i32x4 42 42 42 42))
       (v128.store (i32.const 131) (i32x4.replace_lane 3 (i32x4.splat (local.get 0)) (i32.const 45))))
     ${instructions.join('\n')})`)
-  const reference = compiler && assemble(compiler.compile(source, '{}'))
   const bytes = query(source, 0, {kind: 'emit', name: [...functions.keys()]})
   const printed = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.match(printed, /v128\.store 1 offset=130 align=1/)
@@ -1844,7 +1784,6 @@ ${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
     for (const value of [-1, 0x12345678, -2147483648]) {
       const result = actual[name](value)
       assert.equal(result, expected[name](value), name)
-      if (reference) assert.equal(result, reference[name](value), name)
     }
   }
 }
@@ -1926,10 +1865,6 @@ function checkMemoryLimits() {
       .split('\n').filter(line => line.includes('(memory '))
   }
   const expected = memories(execFileSync('wasm-tools', ['parse', '-'], {input: limits}))
-  if (compiler) {
-    const reference = execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(source, '{}')})
-    assert.deepEqual(memories(reference), expected)
-  }
   assert.equal(expected.length, 6)
   assert.deepEqual(memories(bytes), expected)
 
@@ -2085,14 +2020,12 @@ function checkGenericAliases() {
     ['(let pass id (apply (ref/func pass) 42))', /unbound name/],
   ]) {
     const input = id + '\n(fn f [] i32/T ' + body + ')'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
   const bound = `
 (trait Key (key [Self] i32/T))
 (fn (read (A Key)) [(x A)] i32/T (method Key key x))
 (fn f [] i32/T (let score read (score true)))`
-  if (compiler) assert.throws(() => compiler.compile(bound, '{}'))
   assert.match(query(bound, 1, {kind: 'emit'}), /requires bool\/T to implement Key/)
 }
 
@@ -2106,7 +2039,6 @@ function checkNativeReferences() {
   const refs = query(generic, 0, {kind: 'emit', name: ['flag', 'unit', 'number']})
   const exports = new WebAssembly.Instance(new WebAssembly.Module(refs)).exports
   const implementations = [exports]
-  if (compiler) implementations.push(assemble(compiler.compile(generic, '{}')))
   for (const api of implementations) {
     assert.equal(api.flag()(7), 1)
     assert.equal(api.unit()(7), 0)
@@ -2146,7 +2078,6 @@ function checkNativeReferences() {
     assert.throws(() => consumer['test-flag'](producer.number()), TypeError)
   }
   const peers = [peer]
-  if (compiler) peers.push(assemble(compiler.compile(source, '{}')))
   for (const other of peers) {
     exchange(actual, other)
     exchange(other, actual)
@@ -2219,7 +2150,6 @@ function checkStaticMethods() {
     ['(method/static Make zero bool/T)', /to implement Make/],
   ]) {
     const bad = source.replace('(method/static Make zero Box)', expr)
-    if (compiler) assert.throws(() => compiler.compile(bad, '{}'))
     assert.match(query(bad, 1, {kind: 'emit'}), diagnostic)
   }
   const {pack} = textAdapter()
@@ -2317,7 +2247,6 @@ function checkWidePatterns() {
     ['(:range (i64/literal "1") (i64/literal "-1"))', /lower bound exceeds/],
   ]) {
     const input = `(fn f [(x i64/T)] i32/T (match x (${pattern} 1) (_ 2)))`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2344,7 +2273,6 @@ function checkPackedFields() {
   ]) {
     const input = `(struct Row [(x ${type})])
 (fn f [(row Row)] i32/T (match row ({x ${pattern}} 1) (_ 0)))`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), diagnostic)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2449,7 +2377,6 @@ function checkReferenceTables() {
     ['(table slots i31/T 1) (fn f [] i32/T 0)', /needs an initializer/],
     ['(table t (Nullable i31/T) 1) (elements t 0 [1]) (fn f [] i32/T 0)', /constant table initializer/]
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
 }
@@ -2457,7 +2384,6 @@ function checkReferenceTables() {
 function checkNativeExchange() {
   const source = readFile('tests/fixtures/native-reference.dx')
   const modules = [compileInspector(source, ['supply', 'consume', 'count'])]
-  if (compiler) modules.push(assemble(compiler.compile(source, '{}')))
   const peer = assemble(`(module
     (rec
       (type $split (func (param i32) (result i32 i64 i32)))
@@ -2530,7 +2456,6 @@ function checkNativeResults() {
 (fn f [] i32/T
   (let p (pair/make 1 2)
     (let [a b] (apply (factory p) p) (get b first))))`
-  if (compiler) assert.throws(() => compiler.compile(changing, '{}'), /function result expects/)
   writeFileSync(entry, changing)
   assert.match(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}),
     /specialization changed the native result slots/)
@@ -2541,7 +2466,6 @@ function checkNativeResults() {
 (table slots (FnRef i32/T i32/T) 1 :init (ref/func id))
 (fn f [] i32/T (table/call slots 0 [bool/T] i32/T true))`, /table parameter 1 expects i32\/T, got bool\/T/]
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
 }
@@ -2667,7 +2591,6 @@ function checkViews() {
     const input = `(trait Read ${trait})
 (trait/view Reader :of Read :pack pack)
 (fn f [] i32/T 42)`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
 }
@@ -2695,7 +2618,6 @@ function checkDerivedDisplay() {
 (struct Hidden [])
 (struct Wrap [(data Hidden)] :derive [t/Display])
 (fn f [] text/T (t/of (new Wrap (new Hidden))))`
-  if (compiler) assert.throws(() => compiler.compile(missing, '{}'), /Display/)
   writeFileSync(entry, missing)
   assert.match(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}),
     /data requires .*implement .*Display/)
@@ -2788,7 +2710,6 @@ function checkEnumValues() {
     const input = `(import std/enum :as e)
 ${definition}
 (fn f [] i32/T (array/length ((e/values Mode))))`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     writeFileSync(entry, input)
     assert.equal(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}), 'main.dx:' + diagnostic)
   }
@@ -2848,7 +2769,6 @@ function checkAppliedLambdas() {
     ['(apply (as (-> bool/T i32/T) (lambda [x] 42)) 1)', /expects bool/],
   ]) {
     const input = '(fn f0 [] i32/T ' + expression + ')'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit', name: 'f0'}), diagnostic)
   }
 }
@@ -2888,7 +2808,6 @@ function checkLocalProjections() {
     ['(let read (lambda [x] n) (do (read true) (read 1)))', /expects bool/],
   ]) {
     const input = '(fn f [(n i32/T)] i32/T ' + expression + ')'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -2916,7 +2835,6 @@ function checkProjections() {
 (fn (take (A Mark)) [(xs (array/T A))] A (array/get xs 0))
 (impl Read array/T :params [E] (type Item E) (read take))
 (fn f [] (type/of Read Item (array/T i32/T)) 42)`
-  if (compiler) assert.throws(() => compiler.compile(conditional, '{}'), /requires i32\/T to implement Mark/)
   assert.match(query(conditional, 1, {kind: 'emit'}), /requires .* to implement Read/)
 }
 
@@ -2969,7 +2887,6 @@ function checkReceiverPatterns() {
 (fn f [] i32/T (method Pick pick (new Box true 42)))`,
       /receiver parameters must first appear in :params order/],
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3007,7 +2924,6 @@ function checkReferenceCasts() {
     ['(fn f [(a (array/T text/T)) (b (array/T (Nullable text/T)))] unit/T (array/copy a 0 b 0 1))', /destination of 'array\/copy' expects text\/T, got \(Nullable text\/T\)/],
     ['(fn f [(a (array/T arrayref)) (b (array/T structref))] unit/T (array/copy a 0 b 0 1))', /destination of 'array\/copy' expects arrayref, got structref/],
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3041,7 +2957,6 @@ function checkNullableValues() {
     ['(match (ref/null text/T) (null 1) (null 2) (_ 3))', /unreachable match pattern/],
   ]) {
     const input = `(fn f [] i32/T ${expression})`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3070,7 +2985,6 @@ function checkNamedBlocks() {
     ['(block :done (leave :done))', /expects 2 arguments/],
   ]) {
     const input = `(fn f [] i32/T ${expr})`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3124,7 +3038,6 @@ function checkSiblingInference() {
     `(array/literal _ ${prior} (do (lambda [(v i32/T)] v) (let/* [(a 1) (b a)]\n  ${conflict})))`,
   ]) {
     const input = `(fn f [] i32/T (let make ${choice} 0))`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), /:2:15: expected i32\/T for lambda parameter 1, got bool\/T/)
   }
   for (const [input, diagnostic] of [
@@ -3140,7 +3053,6 @@ function checkSiblingInference() {
     ['(fn/private a [(b bool/T)] _ (if b (return 1) true)) (fn f [] i32/T (a true))',
       /function result expects i32/],
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
   for (const [expr, results] of [
@@ -3160,7 +3072,6 @@ function checkSiblingInference() {
     ['(select 1 2)', /expects 3 arguments/],
   ]) {
     const input = '(fn f [] i32/T ' + expr + ')'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
   const identity = '(fn f [(x i32/T)] i32/T x)'
@@ -3201,7 +3112,6 @@ function checkSiblingInference() {
     ['(type/alias (Lost A B) (array/T A)) (fn f [] i32/T ' +
       '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /1:69: cannot infer '_' in the type of local 'xs'/],
   ]) {
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3231,7 +3141,6 @@ function checkBytePatterns() {
       '((:bytes (:or 0 (:range 2 255)) :rest) 1)', /missing case/],
   ]) {
     const input = prefix + arms + '))'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3295,7 +3204,6 @@ function checkGlobals() {
     ['(global g f32/T (f32/from-bits (+ 1 2)))', /signed i32/],
   ]) {
     const input = declaration + ' (fn f [] i32/T 42)'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }
@@ -3337,7 +3245,6 @@ function checkFloatingPoint() {
   }
   for (const [type, arg] of [['f32', '1'], ['f32', '" 1"'], ['f32', '"01"'], ['f64', '"1"']]) {
     const input = `(fn f [] ${type}/T (${type}/literal ${arg}))`
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), /expected .*literal/)
   }
   const {read} = textAdapter()
@@ -3358,8 +3265,6 @@ function checkFloatingPoint() {
 
 function checkTraitError(input, expected) {
   assert.equal(query(input, 1, {kind: 'emit'}), '<stdin>:' + expected, input)
-  if (compiler) assert.throws(() => compiler.compile(input, '{}'),
-    {message: '<input>:' + expected}, input)
 }
 
 function checkDefaultMethods() {
@@ -3382,7 +3287,6 @@ function checkDefaultMethods() {
   }
 
   const missing = header.replace('(read number)', '').replace(' :default fallback', '')
-  if (compiler) assert.throws(() => compiler.compile(missing, '{}'))
   assert.match(query(missing, 1, {kind: 'emit'}), /missing method 'read'/)
 
   const ambiguous = `
@@ -3482,7 +3386,6 @@ function checkTraitDeclarations() {
     ['(trait A (type Item)) (trait B (type Item)) (trait C :extends A B (read [Self] Item))', /ambiguous associated type 'Item'/],
   ]) {
     const input = decl + '\n(fn f [] i32/T 42)'
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic, input)
   }
 }
@@ -3502,7 +3405,6 @@ function checkUnusedImplementations() {
     for (const pair of [[generic, other], [other, generic]]) {
       const input = [prefix, ...pair].join('\n')
       if (conflict) {
-        if (compiler) assert.throws(() => compiler.compile(input, '{}'), /DuplicateImpl/)
         assert.match(query(input, 1, {kind: 'emit'}), /:5:12: overlapping implementations of Read/)
       } else {
         compareEmission(input, [[]], {results: [42]})
@@ -3579,7 +3481,6 @@ function checkAssociatedTypes() {
     checkTraitError(input, reason)
   }
   const ambiguous = base + '\n(impl Source i32/T (type Item i32/T) (read first))'
-  if (compiler) assert.throws(() => compiler.compile(ambiguous, '{}'), /DuplicateImpl/)
   assert.match(query(ambiguous, 1, {kind: 'emit'}), /overlapping implementations of Source/)
 }
 
@@ -3604,7 +3505,6 @@ function checkContinuations() {
     const bytes = query('', 0, {kind: 'emit', name: 'f', standard: true, root: dir, file: 'main.dx'})
     for (const name of Object.keys(modules)) rmSync(join(dir, name + '.dx'))
     const binaries = [bytes]
-    if (compiler) binaries.push(execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(input, JSON.stringify(modules))}))
     for (const binary of binaries) {
       execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: binary})
       writeFileSync(file, binary)
@@ -3994,15 +3894,13 @@ function declaration(input, status = 0) {
   assert.notEqual(row, -1, input)
   const prefix = lines[row].match(/^(.*\(fn(?:\/private)? \(?)f /)[1]
   const column = [...prefix].length + 1
-  if (compiler) return compiler.type_at(entry, row + 1, column)
   const result = query('', status, {root: dir, file: 'main.dx', standard: true,
     kind: 'type-at', name: [String(row + 1), String(column)]})
   return status ? result.replace(/^main\.dx:/, entry + ':') : editorShape(result)
 }
 
 function rejectDeclaration(input, message) {
-  if (compiler) assert.throws(() => declaration(input), {message}, input)
-  else assert.equal(declaration(input, 1), message, input)
+  assert.equal(declaration(input, 1), message, input)
 }
 
 const checkTypes = group === '--types' || group === '--all'
@@ -4114,18 +4012,17 @@ function checkSignatures() {
     const message = query(input, 1).replace('<stdin>', entry)
     rejectDeclaration(input, message)
   }
-  for (const [input, expected, diagnostic] of [
-    ['(fn (f T T) [(x T)] T x)', /DuplicateName/, /duplicate type parameter 'T'/],
-    ['(trait A (a [Self] bool/T)) (fn (f (X A A)) [(x X)] X x)', /DuplicateName/, /duplicate trait bound 'A'/],
-    ['(trait/private A (a [Self] bool/T)) (fn (f (X A)) [(x X)] X x)', /PrivateTraitInInterface/, /private trait in public signature/],
-    ['(fn (f (A Missing)) [(x A)] A x)', /UnknownTrait/, /unknown trait 'Missing'/],
-    ['(struct (Box A) [(v A)]) (fn f [(x Box)] unit/T ())', /WrongArity/, /expects 1 type argument, got 0/],
-    ['(fn f [(x (array/T bool/T i32/T))] unit/T ())', /WrongArity/, /expects 1 type argument, got 2/],
-    ['(struct/private T []) (fn f [(x T)] T x)', /PrivateTypeInInterface/, /private type in public signature/],
-    ['(type/alias A B) (type/alias B A) (fn f [(x A)] A x)', /cyclic type alias/, /cyclic type alias/],
+  for (const [input, diagnostic] of [
+    ['(fn (f T T) [(x T)] T x)', /duplicate type parameter 'T'/],
+    ['(trait A (a [Self] bool/T)) (fn (f (X A A)) [(x X)] X x)', /duplicate trait bound 'A'/],
+    ['(trait/private A (a [Self] bool/T)) (fn (f (X A)) [(x X)] X x)', /private trait in public signature/],
+    ['(fn (f (A Missing)) [(x A)] A x)', /unknown trait 'Missing'/],
+    ['(struct (Box A) [(v A)]) (fn f [(x Box)] unit/T ())', /expects 1 type argument, got 0/],
+    ['(fn f [(x (array/T bool/T i32/T))] unit/T ())', /expects 1 type argument, got 2/],
+    ['(struct/private T []) (fn f [(x T)] T x)', /private type in public signature/],
+    ['(type/alias A B) (type/alias B A) (fn f [(x A)] A x)', /cyclic type alias/],
   ]) {
-    if (compiler) assert.throws(() => declaration(input), expected)
-    else assert.match(declaration(input, 1), diagnostic)
+    assert.match(declaration(input, 1), diagnostic)
     assert.match(query(input, 1), diagnostic)
   }
 
@@ -4183,7 +4080,6 @@ function checkSignatures() {
   ]) {
     writeFileSync(entry, input)
     const message = query('', 1, {...standardBody, kind: 'check', name: []}).replace('main.dx', '<input>')
-    if (compiler) assert.throws(() => compiler.compile(input, '{}'), {message}, input)
     assert.equal(message, '<input>:' + reason)
   }
   const traits = '(import std/equal :as e)\n(import std/hash :as h)\n'
@@ -4286,20 +4182,17 @@ function checkSignatures() {
     [traits + box + '(fn (f T) [(x (Box T))] i32/T (h/of x))',
       ":4:32: 'h/of' requires T to implement h/Hash\n  required by h/Hash for (Box T)"],
   ]) {
-    if (compiler) assert.throws(() => declaration(input), {message: entry + reason})
-    else assert.equal(declaration(input, 1), entry + reason + ' (field x)')
+    assert.equal(declaration(input, 1), entry + reason + ' (field x)')
     assert.equal(query('', 1, standardBody), 'main.dx' + reason + ' (field x)')
   }
 
-  // These bootstrap failures do not carry source locations.
-  for (const [input, expected, diagnostic] of [
-    [hashKey('(struct K [(x text/T)] :derive [h/Hash])'), /MissingImpl\("equal\/Eq", "K"\)/,
+  for (const [input, diagnostic] of [
+    [hashKey('(struct K [(x text/T)] :derive [h/Hash])'),
       /requires K to implement e\/Eq/],
-    [hashKey('(struct K [(mut x text/T)] :derive [e/Eq h/Hash])'), /cannot derive hashing for K: mutable field x/,
+    [hashKey('(struct K [(mut x text/T)] :derive [e/Eq h/Hash])'),
       /cannot derive hashing for K: mutable field x/],
   ]) {
-    if (compiler) assert.throws(() => declaration(input), expected)
-    else assert.match(declaration(input, 1), diagnostic)
+    assert.match(declaration(input, 1), diagnostic)
     assert.match(query('', 1, standardBody), diagnostic)
   }
 
@@ -4336,7 +4229,7 @@ function checkSignatures() {
       const row = lines.findIndex(line => /^\(fn(?:\/private)? \(?([^ ]+) /.exec(line)?.[1] === name)
       assert.notEqual(row, -1, name)
       const column = lines[row].indexOf(name) + 1
-      if (compiler && !file.startsWith('compiler/')) return compiler.type_at(path, row + 1, column)
+
       return editorShape(query('', 0, {root: '.', file, standard: true,
         kind: 'type-at', name: [String(row + 1), String(column)]}))
     })
@@ -4762,72 +4655,65 @@ function checkSignatures() {
     const message = body(input, 1).replace('<stdin>', entry)
     rejectDeclaration(input, message)
   }
-  // dX checks these arguments in written order while the reference checks parameter order.
-  for (const [input, written, reference] of [
+  // Check labeled arguments in written order.
+  for (const [input, written] of [
     ['(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g :y true :x 1))',
-      ":1:60: argument :x of 'g' expects bool/T, got i32/T",
-      ":1:52: argument :y of 'g' expects i32/T, got bool/T"],
+      ":1:60: argument :x of 'g' expects bool/T, got i32/T"],
     ['(fn g [(x i32/T) (y bool/T)] i32/T x) (fn f [] i32/T (g :y 1 :x true))',
-      ":1:60: argument :y of 'g' expects bool/T, got i32/T",
-      ":1:65: argument :x of 'g' expects i32/T, got bool/T"],
+      ":1:60: argument :y of 'g' expects bool/T, got i32/T"],
   ]) {
     assert.equal(body(input, 1), '<stdin>' + written)
-    rejectDeclaration(input, entry + (compiler ? reference : written))
+    rejectDeclaration(input, entry + written)
   }
-  // The bootstrap reports these errors without source positions.
-  for (const [input, expected, diagnostic] of [
-    ['(fn f [] i32/T (text/code-unit-at "abc" true))', /TypeMismatch/, /argument 2 .* expects i32\/T, got bool\/T/],
-    ['(fn f [] text/T (text/slice 1 0 1))', /TypeMismatch/, /argument 1 .* expects text\/T, got i32\/T/],
-    ['(fn f [] text/T (text/from-code-units (array/literal bool/T true) 0 1))', /TypeMismatch/, /expects .*i32\/T.*got .*bool\/T/],
-    ['(fn f [] i32/T (text/code-unit-length))', /WrongArity/, /expects 1 argument, got 0/],
-    ['(fn f [] i64/T (i64/literal "9223372036854775808"))', /InvalidI64Literal/, /signed decimal/],
-    ['(fn f [] i64/T (i64/literal "+-2"))', /InvalidI64Literal/, /signed decimal/],
-    ['(fn f [] i64/T (i64/literal 1))', /InvalidI64Literal/, /signed decimal/],
-    ['(struct S [(mut x i32/T)]) (fn f [(s S)] unit/T (set s x false))', /TypeMismatch/, /field 'x' expects i32\/T, got bool\/T/],
-    ['(fn f [] unit/T (set 1 x 1))', /ExpectedRecord/, /expected a record, got i32\/T/],
-    [integer('((:range 2 1) 1) (_ 0)'), /InvalidPattern/, /lower bound exceeds upper bound/],
-    [integer('((:range 0 1.5) 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
-    [integer('(-2147483649 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
-    [integer('(2147483648 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
-    ['(struct S [(x i32/T :default 0)]) (fn f [] S (new S))', /WrongArity/, /expects 1 field, got 0/],
-    ['(struct S []) (fn f [] S (new S 1))', /WrongArity/, /expects 0 fields, got 1/],
-    ['(fn f [] bool/T (variant bool/T X))', /ExpectedEnum/, /expected an enum.*bool\/T/i],
-    ['(namespace n (enum/opaque E (X))) (fn f [] n/E (variant n/E X))', /OpaqueEnum/, /opaque.*n\/E/i],
-    ['(namespace n (enum/opaque E (X))) (fn f [(e n/E)] i32/T (match e ((X) 0)))', /OpaqueEnum/, /opaque.*n\/E/i],
-    ['(namespace n (enum/opaque E (X))) (struct S [(e n/E :default (variant _ X))]) (fn f [] S (new {}))',
-      /OpaqueEnum/, /opaque.*n\/E/i],
-    ['(namespace m (struct/opaque T [])) (fn f [] m/T (new m/T))', /OpaqueRecord/, /opaque record 'm\/T'/],
-    ['(fn f [] i32/T (with 1 {}))', /ExpectedRecord/, /expected a record, got i32\/T/],
-    ['(namespace m (struct/opaque T [])) (fn f [(s m/T)] m/T (with s {}))', /OpaqueRecord/, /opaque record 'm\/T'/],
-    ['(fn f [] i32/T (get 1 x))', /ExpectedRecord/, /expected a record, got i32\/T/],
-    ['(enum E (X)) (fn f [(e E)] i32/T (get e x))', /ExpectedRecord/, /expected a record, got E/],
-    ['(namespace n (struct/opaque S [(x i32/T)])) (fn f [(s n/S)] i32/T (get s x))',
-      /OpaqueRecord/, /opaque.*n\/S|n\/S.*opaque/i],
-    ['(fn f [] (array/T i32/T) (array/repeat 1 true))', /TypeMismatch/, /argument 2 of 'array\/repeat' expects i32\/T, got bool\/T/],
-    ['(fn f [] (array/T i32/T) (array/repeat 1))', /WrongArity/, /expects 2 arguments, got 1/],
-    ['(fn f [] unit/T (array/set 1 0 true))', /ExpectedArray/, /expected an array, got i32\/T/],
-    ['(fn f [(a (array/T bool/T))] unit/T (array/set a false true))', /TypeMismatch/, /argument 2 .* expects i32\/T, got bool\/T/],
-    ['(fn f [(a (array/T bool/T))] unit/T (array/set a 0 1))', /TypeMismatch/, /argument 3 .* expects bool\/T, got i32\/T/],
-    ['(fn f [(a (array/T bool/T))] unit/T (array/fill a 0 true false))', /TypeMismatch/, /argument 4 .* expects i32\/T, got bool\/T/],
-    ['(fn f [(a (array/T bool/T))] unit/T (array/copy a 0 1 0 0))', /ExpectedArray/, /expected an array, got i32\/T/],
-    ['(fn f [(a (array/T bool/T)) (b (array/T i32/T))] unit/T (array/copy a 0 b 0 0))', /TypeMismatch/, /destination of 'array\/copy' expects bool\/T, got i32\/T/],
-    ['(fn f [] i32/T (array/length true))', /ExpectedArray/, /expected an array, got bool\/T/],
-    ['(fn f [] i32/T (array/get false 0))', /ExpectedArray/, /expected an array, got bool\/T/],
-    ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs true))', /TypeMismatch/, /argument 2 of 'array\/get' expects i32\/T, got bool\/T/],
-    ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs))', /WrongArity/, /'array\/get' expects 2 arguments, got 1/],
-    ['(fn f [] bool/T (ref/same 1 1))', /ExpectedGCReference/, /expected a GC reference, got i32\/T/],
-    ['(fn (f A) [(x A)] bool/T (ref/same x x))', /ExpectedGCReference/, /expected a GC reference, got A/],
-    ['(struct A []) (struct B []) (fn f [(x A) (y B)] bool/T (ref/same x y))', /TypeMismatch/, /expects A, got B/],
-    ['(fn f [] i32/T (array/length))', /WrongArity/, /'array\/length' expects 1 argument, got 0/],
+  for (const [input, diagnostic] of [
+    ['(fn f [] i32/T (text/code-unit-at "abc" true))', /argument 2 .* expects i32\/T, got bool\/T/],
+    ['(fn f [] text/T (text/slice 1 0 1))', /argument 1 .* expects text\/T, got i32\/T/],
+    ['(fn f [] text/T (text/from-code-units (array/literal bool/T true) 0 1))', /expects .*i32\/T.*got .*bool\/T/],
+    ['(fn f [] i32/T (text/code-unit-length))', /expects 1 argument, got 0/],
+    ['(fn f [] i64/T (i64/literal "9223372036854775808"))', /signed decimal/],
+    ['(fn f [] i64/T (i64/literal "+-2"))', /signed decimal/],
+    ['(fn f [] i64/T (i64/literal 1))', /signed decimal/],
+    ['(struct S [(mut x i32/T)]) (fn f [(s S)] unit/T (set s x false))', /field 'x' expects i32\/T, got bool\/T/],
+    ['(fn f [] unit/T (set 1 x 1))', /expected a record, got i32\/T/],
+    [integer('((:range 2 1) 1) (_ 0)'), /lower bound exceeds upper bound/],
+    [integer('((:range 0 1.5) 1) (_ 0)'), /expected an i32\/T literal/],
+    [integer('(-2147483649 1) (_ 0)'), /expected an i32\/T literal/],
+    [integer('(2147483648 1) (_ 0)'), /expected an i32\/T literal/],
+    ['(struct S [(x i32/T :default 0)]) (fn f [] S (new S))', /expects 1 field, got 0/],
+    ['(struct S []) (fn f [] S (new S 1))', /expects 0 fields, got 1/],
+    ['(fn f [] bool/T (variant bool/T X))', /expected an enum.*bool\/T/i],
+    ['(namespace n (enum/opaque E (X))) (fn f [] n/E (variant n/E X))', /opaque.*n\/E/i],
+    ['(namespace n (enum/opaque E (X))) (fn f [(e n/E)] i32/T (match e ((X) 0)))', /opaque.*n\/E/i],
+    ['(namespace n (enum/opaque E (X))) (struct S [(e n/E :default (variant _ X))]) (fn f [] S (new {}))', /opaque.*n\/E/i],
+    ['(namespace m (struct/opaque T [])) (fn f [] m/T (new m/T))', /opaque record 'm\/T'/],
+    ['(fn f [] i32/T (with 1 {}))', /expected a record, got i32\/T/],
+    ['(namespace m (struct/opaque T [])) (fn f [(s m/T)] m/T (with s {}))', /opaque record 'm\/T'/],
+    ['(fn f [] i32/T (get 1 x))', /expected a record, got i32\/T/],
+    ['(enum E (X)) (fn f [(e E)] i32/T (get e x))', /expected a record, got E/],
+    ['(namespace n (struct/opaque S [(x i32/T)])) (fn f [(s n/S)] i32/T (get s x))', /opaque.*n\/S|n\/S.*opaque/i],
+    ['(fn f [] (array/T i32/T) (array/repeat 1 true))', /argument 2 of 'array\/repeat' expects i32\/T, got bool\/T/],
+    ['(fn f [] (array/T i32/T) (array/repeat 1))', /expects 2 arguments, got 1/],
+    ['(fn f [] unit/T (array/set 1 0 true))', /expected an array, got i32\/T/],
+    ['(fn f [(a (array/T bool/T))] unit/T (array/set a false true))', /argument 2 .* expects i32\/T, got bool\/T/],
+    ['(fn f [(a (array/T bool/T))] unit/T (array/set a 0 1))', /argument 3 .* expects bool\/T, got i32\/T/],
+    ['(fn f [(a (array/T bool/T))] unit/T (array/fill a 0 true false))', /argument 4 .* expects i32\/T, got bool\/T/],
+    ['(fn f [(a (array/T bool/T))] unit/T (array/copy a 0 1 0 0))', /expected an array, got i32\/T/],
+    ['(fn f [(a (array/T bool/T)) (b (array/T i32/T))] unit/T (array/copy a 0 b 0 0))', /destination of 'array\/copy' expects bool\/T, got i32\/T/],
+    ['(fn f [] i32/T (array/length true))', /expected an array, got bool\/T/],
+    ['(fn f [] i32/T (array/get false 0))', /expected an array, got bool\/T/],
+    ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs true))', /argument 2 of 'array\/get' expects i32\/T, got bool\/T/],
+    ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs))', /'array\/get' expects 2 arguments, got 1/],
+    ['(fn f [] bool/T (ref/same 1 1))', /expected a GC reference, got i32\/T/],
+    ['(fn (f A) [(x A)] bool/T (ref/same x x))', /expected a GC reference, got A/],
+    ['(struct A []) (struct B []) (fn f [(x A) (y B)] bool/T (ref/same x y))', /expects A, got B/],
+    ['(fn f [] i32/T (array/length))', /'array\/length' expects 1 argument, got 0/],
   ]) {
-    if (compiler) assert.throws(() => declaration(input), expected)
-    else assert.match(declaration(input, 1), diagnostic)
+    assert.match(declaration(input, 1), diagnostic)
     assert.match(body(input, 1), diagnostic)
   }
   for (const number of ['1.5', '-2147483649', '2147483648', '1e400']) {
     const input = '(fn f [] i32/T ' + number + ')'
-    if (compiler) assert.throws(() => declaration(input), /ExpectedI32/)
-    else assert.match(declaration(input, 1), /expected an i32\/T literal/)
+    assert.match(declaration(input, 1), /expected an i32\/T literal/)
     assert.match(body(input, 1), /expected an i32\/T literal/)
   }
   assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')

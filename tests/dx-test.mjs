@@ -1,4 +1,3 @@
-import {localCompiler} from '../tools/local-compiler.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -8,11 +7,10 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const standalone = process.env.DX_COMPILER || localCompiler()
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx tests '))
 function cache(file) {
-  const key = createHash('sha256').update((standalone ? 'standalone\0' : '') + join(cwd, file)).digest('hex')
+  const key = createHash('sha256').update('standalone\0' + join(cwd, file)).digest('hex')
   return join(cacheDir, 'dx-tests-v1', key + '.json')
 }
 const write = (file, source) => writeFileSync(join(cwd, file), source)
@@ -101,7 +99,7 @@ try {
   assert.match(comparisons.stderr, /expected: "a🙃"\n    actual: "a🙂"\n  first difference at UTF-16 offset 1/)
   assert.equal(comparisons.stderr.match(/expected:/g).length, 8)
   assert.equal(run(1, 'a.test.dx').stderr, comparisons.stderr)
-  if (standalone) {
+  {
     const key = 'left"\\\n🙂' + 'k'.repeat(180)
     write('diagnostics.dx', `(import std/validation :as check)
 (import std/text :as t)

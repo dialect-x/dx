@@ -10,7 +10,7 @@ export const standaloneEditGroups = {
   'project-edits': ['project'],
 }
 
-/** Exercises import changes and recovery against each compiler's one-shot checker. */
+/** Exercises import changes and recovery against a fresh checker process. */
 export async function checkImportEdits(file, dep, compare) {
   // Dropping an import makes its deleted file irrelevant in the same revision.
   writeFileSync(file, '(fn run [] i32/T 7)')
@@ -64,10 +64,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     writeFileSync(file, `(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T
   (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))
     ${body}))`)
-    await compare(type !== null, false, type ? undefined : {
-      bootstrap: 'TypeMismatch("i32/T", "bool/T")',
-      standalone: `${file}:3:15: argument 2 of 'put' expects (array/T bool/T), got (array/T i32/T)`,
-    })
+    await compare(type !== null, type ? undefined : `${file}:3:15: argument 2 of 'put' expects (array/T bool/T), got (array/T i32/T)`)
     if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
   }
   // An unused generic body must still reject a bad specialization at the call.
@@ -79,7 +76,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
   (let ${helper}
     (do ${calls} ())))`)
     const diagnostic = `${file}:3:${expected} expects i32/T, got bool/T`
-    await compare(false, false, {bootstrap: diagnostic, standalone: diagnostic})
+    await compare(false, diagnostic)
   }
   for (const arg of ['(if flag 41 0)', '(if/likely flag (return 7) 41)', '(if/unlikely flag 41 (trap))',
     '(select 41 0 flag)', '(do () (let step 41 step))', '(let/* [(n 41) (saved n) (n false)] (do n saved))',
@@ -118,14 +115,12 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     ${body}))`)
     await compare(type !== null)
     if (!type) continue
-    // The bootstrap keeps the declaration generic even for a single use.
-    // Both compilers specialize the call below.
-    await checkType('4 8', type, generic)
+    await checkType('4 8', type)
     const item = type === generic ? 'T0' : 'i32/T'
     for (const column of [23, 29, 38]) {
-      await checkType('4 ' + column, `(-> ${item} ${item})`, '(-> T0 T0)')
+      await checkType('4 ' + column, `(-> ${item} ${item})`)
     }
-    await checkType('4 40', item, 'T0')
+    await checkType('4 40', item)
     const call = body.lastIndexOf('twice') + 5
     assert.deepEqual(await request('type 5 ' + call), {ok: true, type: integer})
   }

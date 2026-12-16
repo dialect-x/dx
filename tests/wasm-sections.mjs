@@ -685,10 +685,9 @@ function checkDefinedMemories(moduleBinaries) {
   }
 }
 
-// Test the reader against executable modules from either compiler.
-// Only the bootstrap has a separate WAT assembly path.
-export function checkWasmSections(compile, standalone, work) {
-  const moduleBinaries = (source, modules) => [compile(source, modules, standalone ? undefined : 'moon-wasm-opt')]
+/** Checks recovered sections against compiled modules and runtime behavior. */
+export function checkWasmSections(compile, work) {
+  const moduleBinaries = (source, modules) => [compile(source, modules)]
   const mixed = compile(`(module/exports explicit)
     (memory heap 1) (table slots funcref 1) (global n i32/T 42) (tag pause [])
     (fn answer [] i32/T (global/get n))
@@ -3295,7 +3294,7 @@ function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
   }
 }
 
-function checkReferenceInputs(compile, {assemble, recover, recoverAll}, standalone) {
+function checkReferenceInputs(compile, {assemble, recover, recoverAll}) {
   const original = assemble(`(module
     (type $produce (func (result externref)))
     (import "env" "source" (func $source (result externref)))
@@ -3351,8 +3350,7 @@ function checkReferenceInputs(compile, {assemble, recover, recoverAll}, standalo
       if (param anyref) (result anyref) drop ref.null any end))`)
   const source = recoverAll(gc)
   assert.match(source, /any\/of-ref/)
-  // Both readers recover this signature, but only the self-hosted compiler accepts any/T.
-  for (const bytes of standalone ? [gc, compile(source)] : [gc]) {
+  for (const bytes of [gc, compile(source)]) {
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     const value = {}
     for (const flag of [0, 1]) {
@@ -3372,8 +3370,8 @@ function checkReferenceInputs(compile, {assemble, recover, recoverAll}, standalo
   }
 }
 
-function checkGc(compile, fixture, standalone) {
-  checkReferenceInputs(compile, fixture, standalone)
+function checkGc(compile, fixture) {
+  checkReferenceInputs(compile, fixture)
   checkNumericRecords(compile, fixture)
   checkNumericArrays(compile, fixture)
   checkByteArrays(compile, fixture)
@@ -3384,7 +3382,7 @@ function checkGc(compile, fixture, standalone) {
   checkReferenceFields(compile, fixture)
   checkNestedArrays(compile, fixture)
   checkTypedTables(compile, fixture)
-  checkGcRecovery(compile, fixture.recover, fixture.recoverAll, standalone)
+  checkGcRecovery(compile, fixture.recover, fixture.recoverAll)
 }
 
 // Focused runs and the complete interface suite share the same checks.
@@ -3395,7 +3393,7 @@ export const interfaceChecks = {
   'simd-recovery': checkSimdRecovery,
 }
 
-export function checkFunctionInterface(compile, work, standalone) {
+export function checkFunctionInterface(compile, work) {
   const fixture = interfaceFixture(compile)
   const {api, input, encoder, assemble, recover} = fixture
   const header = [0, 97, 115, 109, 1, 0, 0, 0]
@@ -3554,7 +3552,7 @@ export function checkFunctionInterface(compile, work, standalone) {
     assert.equal(present(42), 42)
     assert.throws(() => present(null), WebAssembly.RuntimeError)
   }
-  for (const check of Object.values(interfaceChecks)) check(compile, fixture, standalone)
+  for (const check of Object.values(interfaceChecks)) check(compile, fixture)
   checkRecoveredWide(compile, recover, work)
   assert.equal(recover(bytes, 'absent'), 'missing')
   const reexported = new WebAssembly.Module(compile(recover(bytes, '広')))
@@ -3948,7 +3946,7 @@ export function checkFunctionInterface(compile, work, standalone) {
   const {run: hintedRun} = new WebAssembly.Instance(new WebAssembly.Module(reassembled)).exports
   assert.deepEqual([hintedRun(0), hintedRun(1)], [22, 33])
 
-  if (standalone) {
+  {
     const label = 'metadata.code.compilation_priority'
     const priority = payload => section(0, [...name(label), ...payload])
     const decode = bytes => WebAssembly.Module.customSections(new WebAssembly.Module(bytes), label)
@@ -3986,7 +3984,7 @@ export function checkFunctionInterface(compile, work, standalone) {
     }
   }
 
-  if (standalone) {
+  {
     checkCallTargets(compile, fixture)
     checkConditionalFrequencies(compile, fixture)
     checkLoopFrequencies(compile, fixture)
@@ -5260,7 +5258,7 @@ export function checkFunctionInterface(compile, work, standalone) {
     (func (export "size") (result i32) table.size 0))`)
   const recoveredSize = recover(emptyRecord, 'size')
   assert.ok(recoveredSize.includes('(table t0 (Nullable s) 1)'), recoveredSize)
-  if (standalone) {
+  {
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(recoveredSize))).exports.size(), 1)
   }
   for (const [declaration, index] of [
@@ -6251,9 +6249,7 @@ export function checkFunctionInterface(compile, work, standalone) {
     return [...binary.subarray(start, start + size)]
   }
   // Recovery keeps every declaration while standalone emission drops the unreachable one.
-  const retained = standalone
-    ? assemble('(module (memory 1) (data (i32.const 0) "A") (data "wxyz"))')
-    : bulkData
+  const retained = assemble('(module (memory 1) (data (i32.const 0) "A") (data "wxyz"))')
   assert.deepEqual(dataPayload(restoredData), dataPayload(retained))
   for (const binary of [bulkData, restoredData]) {
     const mod = new WebAssembly.Module(binary)

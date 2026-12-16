@@ -1,4 +1,3 @@
-import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -7,8 +6,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const standalone = process.argv[2] === '--compiler'
-if (standalone) process.env.DX_COMPILER = resolve(process.argv[3])
+if (process.argv[2] === '--compiler') process.env.DX_COMPILER = resolve(process.argv[3])
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-arithmetic-map-'))
@@ -76,7 +74,7 @@ try {
   const nestedStore = '  (do "🙂" (memory/store-i32 dst i (memory/load-i32 src j))))'
   const nestedCast = '  (do "🙂" (ref/require-non-null (ref/cast (Nullable arrayref) x))))'
   const textRead = '  (do "🙂" (text/code-unit-at "abc" i)))'
-  if (standalone) {
+  {
     source.push('(passive-data raw [1 2 3 4])', '(passive-elements callbacks [nested])',
       '(fn reads [(n i32/T) (i i32/T)] i32/T', nestedRead, '(export "reads" reads)')
     for (const [kind, literal] of [['array', '(array/literal _ 7)'], ['byte-array', '(byte-array/literal 7)']]) {
@@ -210,7 +208,7 @@ try {
   assert.equal(api.nested(42, 4, 2), 21)
   trap('apply-rem', [0], 2, closure[2].indexOf('(i32/rem'), 'math.dx')
   assert.equal(api['apply-rem'](3), 3)
-  if (standalone) {
+  {
     const line = source.indexOf(nestedRead)
     const inner = trap('reads', [0, 1], line, nestedRead.indexOf('(byte-array/get'))
     assert.equal(trap('reads', [1, 0], line, nestedRead.indexOf('(array/get')), inner + 3)
@@ -306,7 +304,7 @@ try {
     '  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))',
     '(export/values "split" split)', '(fn main [] unit/T ())')
   const chainLine = wide.length + 2
-  if (standalone) {
+  {
     wide.push('(fn/private down [(x i32/T)] i32/T (if (= x 0) (trap) (- x 1)))',
       '(fn/private repeat [(f (FnRef i32/T i32/T)) (x i32/T)] i32/T',
       '  (+ 1 ' + '(apply f '.repeat(12) + 'x' + ')'.repeat(14),
@@ -342,7 +340,7 @@ try {
     })
     return call
   }
-  if (standalone) {
+  {
     const {chain, named} = instance.exports
     const locations = new SourceMap(wideMap)
     for (const [run, line, prefix] of [
@@ -361,7 +359,7 @@ try {
   }
   const callOffsets = []
   const locations = []
-  if (standalone) {
+  {
     const {move} = instance.exports
     move(0)
     const copy = trapOffset(() => move(1), 0)
@@ -377,11 +375,11 @@ try {
   function checkCall(call, opcode, body, expression, column) {
     assert.equal(wideBytes[call], opcode)
     // The standalone writer interns callback types and tables in order of first use.
-    const first = standalone && wideBytes[call + 1] < 128 ? 1 : 2
+    const first = wideBytes[call + 1] < 128 ? 1 : 2
     if (first === 2) assert.ok(wideBytes[call + 1] >= 128 && wideBytes[call + 2] < 128)
     const site = `main.dx:${expression}:${column}`
     const indirect = opcode === 0x11 || opcode === 0x13
-    const table = standalone ? [0] : [0x80, 1]
+    const table = [0]
     const width = 1 + first + (indirect ? table.length : 0)
     if (indirect) assert.deepEqual([...wideBytes.subarray(call + 1 + first, call + width)], table)
     for (let i = 0; i < width; i++) {

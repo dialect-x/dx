@@ -8,7 +8,8 @@ import {cpus, release, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {performance} from 'node:perf_hooks'
 import {fileURLToPath} from 'node:url'
-import {compileMoonBit} from '../tools/moonbit.mjs'
+import {command} from './compiler.mjs'
+import {moduleCompiler} from '../tests/fixture.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const warmups = 10, iterations = 9, keyCount = 4096
@@ -19,7 +20,7 @@ const graph = new Map([['part/0', '(fn step0 [] i32/T 1)']])
 for (let i = 1; i < graphSize; i++) {
   graph.set(`part/${i}`, `(import part/${i - 1}) (import part/0) (fn step${i} [] i32/T (+ 1 (${i - 1}/step${i - 1})))`)
 }
-const graphRoot = `(import part/${graphSize - 1}) (${graphSize - 1}/step${graphSize - 1})`
+const graphRoot = `(import part/${graphSize - 1}) (fn main [] i32/T (${graphSize - 1}/step${graphSize - 1}))`
 const samples = new Map()
 const binaries = {}
 const sha256 = data => createHash('sha256').update(data).digest('hex')
@@ -56,12 +57,14 @@ function checkMap(api, n) {
 
 const dir = mkdtempSync(join(tmpdir(), 'dx-bench-'))
 try {
+  const compiler = command()
+  const compile = moduleCompiler(dir, compiler)
   let mapApi
   for (const [name, source, modules] of [
     ['small', small], ['collection', collection], ['import_graph', graphRoot, graph],
   ]) {
     rounds(record => {
-      const bytes = timed('compile_' + name, record, () => compileMoonBit(dir, source, modules, 'moon-wasm-opt'))
+      const bytes = timed('compile_' + name, record, () => compile(source, modules))
       const api = instance(bytes)
       if (name === 'small') assert.equal(api.main(), 42)
       else if (name === 'import_graph') assert.equal(api.main(), graphSize)
@@ -95,8 +98,8 @@ try {
   const version = (cmd, flag) => run(cmd, [flag]).toString().trim()
   console.log(JSON.stringify({
     platform: {os: process.platform, release: release(), arch: process.arch, cpu: cpus()[0].model},
-    tools: {node: process.version, v8: process.versions.v8, moon: version('moon', 'version'),
-      moonc: version('moonc', '-v'), wasm_opt: version('moon-wasm-opt', '--version')},
+    tools: {node: process.version, v8: process.versions.v8, wasmtime: version('wasmtime', '--version')},
+    compiler: fingerprint(readFileSync(compiler)),
     warmups, iterations, keys: keyCount, graph_modules: graphSize,
     harness_sha256: sha256(readFileSync(fileURLToPath(import.meta.url))),
     map_source_sha256: sha256(collection), binaries, timings,

@@ -4,8 +4,6 @@ import {mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, u
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler} from '../tools/standalone.mjs'
-import {readFile} from '../tools/check-source.mjs'
 
 const [, , flag, seed] = process.argv
 if (flag && (flag !== '--compiler' || !seed || process.argv.length !== 4)) {
@@ -17,7 +15,6 @@ const work = mkdtempSync(join(tmpdir(), 'dx pinned libraries '))
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Tests',
   '-c', 'user.email=tests@example.invalid', '-c', 'commit.gpgsign=false',
   '-c', 'core.hooksPath=/dev/null', ...args], {cwd, encoding: 'utf8'}).trim()
-const session = compiler ? null : referenceCompiler().createCompilerSession(readFile)
 function exercise(format) {
   const app = join(work, 'app-' + format)
   const name = 'provider ' + format
@@ -76,7 +73,6 @@ function exercise(format) {
   cmd(0, 'fetch', '--locked', '.')
   assert.equal(readFileSync(lock, 'utf8'), bytes)
   renameSync(lib, lib + '.offline')
-  if (session) assert.equal(session.check(entry), '')
   cmd(0, 'check', entry)
   cmd(0, 'build', entry, '-o', 'app.wasm', '--source-map')
   const map = JSON.parse(readFileSync(join(app, 'app.wasm.map')))
@@ -97,17 +93,14 @@ function exercise(format) {
   assert.deepEqual(JSON.parse(cmd(0, 'deps', '--json')).libraries[1].git,
     {repository: pin.repository, commit: first, digest: pin.digest})
   writeFileSync(cachedFile, 'broken')
-  if (session) assert.match(session.check(entry), /differs from dx.lock/)
   for (const args of [['deps'], ['run', entry], ['check', entry], ['test', 'app.test.dx']]) {
     assert.match(cmd(1, ...args), /differs from dx.lock/)
   }
   unlinkSync(cachedFile)
   assert.match(cmd(1, 'run', entry), /value.dx/)
   writeFileSync(cachedFile, source)
-  if (session) assert.equal(session.check(entry), '')
   plan(second)
   assert.match(cmd(1, 'run', entry), /stale Git dependency/)
-  if (session) assert.match(session.check(entry), /stale Git dependency/)
   cmd(1, 'fetch')
   assert.equal(readFileSync(lock, 'utf8'), bytes)
   renameSync(lib + '.offline', lib)
@@ -118,11 +111,9 @@ function exercise(format) {
   writeFileSync(manifest, valid)
   cmd(0, 'fetch')
   assert.equal(cmd(0, 'run', entry), 'new\n')
-  if (session) assert.equal(session.check(entry), '')
   const updated = readFileSync(lock, 'utf8')
   writeFileSync(manifest, '(library "app")')
   assert.match(cmd(1, 'deps'), /stale dx.lock/)
-  if (session) assert.match(session.check(entry), /stale dx.lock/)
   symlinkSync('value.dx', join(lib, 'src/alias.dx'))
   plan(commit())
   assert.match(cmd(1, 'fetch'), /Unsupported Git source entry/)

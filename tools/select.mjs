@@ -1,4 +1,4 @@
-import {referenceCompiler, takeCompiler} from './standalone.mjs'
+import {takeCompiler} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {rangesOf, standaloneReader} from './reader.mjs'
 import {spawnSync} from 'node:child_process'
@@ -78,52 +78,8 @@ function parse(session, query) {
   }
   const table = parseTable(selector, query)
   if (table) return {table, replacement, file}
-  if (session.compileSelector) {
-    const expression = scoped ?? query.slice(selector.start, selector.end)
-    return {replacement, file, ...session.compileSelector(expression)}
-  }
-  return {replacement, file, ...bootstrapSelector(selector, query)}
-}
-
-// The reference compiler exposes ranges only.
-function bootstrapSelector(selector, query) {
-  let required = ''
-  const parts = []
-  function visit(expr, direct) {
-    const [, ...args] = expr.children
-    if (expr.head === 'child' || expr.head === 'inside') {
-      if (args.length < 2) throw new Error(expr.head + ' needs at least two selectors')
-      args.forEach((arg, i) => visit(arg, i === 0 ? direct : expr.head === 'child'))
-    } else if (expr.head === 'form' && args.length <= 2 && (!args.length || args[0].atom !== null) && !args[1]?.group) {
-      const [head, name] = args.map(arg => arg.atom)
-      // Only unquoted tokens must occur verbatim in the source.
-      for (const token of [head, name]) if (token?.length > required.length) required = token
-      parts.push({direct, match: node => node.group && (head === undefined || node.head === head) &&
-        (name === undefined || (name === null ? node.children[1]?.literal === args[1].literal : node.name === name))})
-    } else if ((expr.head === 'at' || expr.head === 'path') && args.length === 1) {
-      const offset = Number(args[0].atom)
-      if (!/^\d+$/.test(args[0].atom) || offset > 2147483647) throw new Error('Expected a nonnegative decimal i32 offset')
-      const covers = node => node.start <= offset && offset < node.end
-      parts.push({direct, match: expr.head === 'path' ? covers : node => covers(node) && !node.children.some(covers)})
-    } else if (expr.head === 'atom' && args.length === 1 && args[0].atom !== null) {
-      if (args[0].atom.length > required.length) required = args[0].atom
-      parts.push({direct, match: node => node.atom === args[0].atom})
-    } else {
-      throw new Error('Invalid selector: ' + query.slice(expr.start, expr.end))
-    }
-  }
-  let enclosing
-  if (selector.head === 'enclosing') {
-    const [, scope, target] = selector.children
-    if (selector.children.length !== 3 || scope.head !== 'form') {
-      throw new Error('Expected (enclosing (form ...) SELECTOR)')
-    }
-    visit(scope, false)
-    enclosing = parts.pop().match
-    selector = target
-  }
-  visit(selector, false)
-  return {parts, enclosing, required}
+  const expression = scoped ?? query.slice(selector.start, selector.end)
+  return {replacement, file, ...session.compileSelector(expression)}
 }
 
 function fileName(expr) {
@@ -213,9 +169,12 @@ function selectRows(roots, source, table) {
   }
   const conditions = filters.map(({field, value}) => ({at: index(field), value}))
   const output = column && index(column)
-  const rows = select(roots, [{match: n => n.head === 'new' && n.children[1]?.atom === name}])
+  const pending = roots.slice().reverse()
   const hits = []
-  for (const row of rows) {
+  while (pending.length) {
+    const row = pending.pop()
+    for (let i = row.children.length - 1; i >= 0; i--) pending.push(row.children[i])
+    if (row.head !== 'new' || row.children[1]?.atom !== name) continue
     const cells = row.children
     if (cells.length !== names.length + 2 || source[cells[2]?.start] === '{') {
       throw new Error('Expected ' + names.length + ' positional fields for ' + name)
@@ -225,37 +184,6 @@ function selectRows(roots, source, table) {
     }
   }
   return hits.sort((a, b) => a.start - b.start)
-}
-
-function select(roots, parts, enclosing) {
-  const pending = roots.slice().reverse()
-  const chain = parts.length > 1
-  const stack = []
-  const hits = []
-  const owners = new Set()
-  while (pending.length) {
-    const node = pending.pop()
-    // The dX reader gives nested, non-overlapping sibling ranges in source order.
-    // Keep one frame per open group, even for very deeply nested input.
-    while (stack.length && stack.at(-1).end <= node.start) stack.pop()
-    const outer = stack.at(-1)
-    const matches = chain && parts.map(({match, direct}, i) =>
-      (i === 0 || (direct ? outer?.matches : outer?.seen)?.[i - 1]) && match(node))
-    if (chain ? matches.at(-1) : parts[0].match(node)) {
-      if (!enclosing) hits.push(node)
-      else if (outer?.owner) owners.add(outer.owner)
-    }
-    if (node.children.length) {
-      if (chain || enclosing) {
-        const seen = chain && matches.map((value, i) => value || outer?.seen[i])
-        const owner = enclosing && enclosing(node) ? node : outer?.owner
-        stack.push({end: node.end, matches, seen, owner})
-      }
-      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i])
-    }
-  }
-  // An inner match can precede the first direct hit in its outer scope.
-  return enclosing ? [...owners].sort((a, b) => a.start - b.start) : hits
 }
 
 function records(path, source, hits) {
@@ -329,7 +257,7 @@ export function run(args, session, print = console.log) {
   })
 }
 
-// Table views and the bootstrap matcher supply ranges without a dX document.
+// Table views supply ranges without a dX document.
 function patchRanges(session, path, source, hits, replacement) {
   let end = 0, updated = ''
   const expected = new Set()
@@ -348,7 +276,7 @@ function patchRanges(session, path, source, hits, replacement) {
 }
 
 function execute(session, query, paths, {forms, spans, write, cached}, emit) {
-  const {parts, table, replacement, file, metadata, enclosing, required, plan} = parse(session, query)
+  const {table, replacement, file, metadata, required, plan} = parse(session, query)
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
@@ -369,7 +297,7 @@ function execute(session, query, paths, {forms, spans, write, cached}, emit) {
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
     const {nodes, updated} = plan ? session.matches(plan, roots, source, replacement, write)
-      : {nodes: table ? selectRows(roots, source, table) : select(roots, parts, enclosing)}
+      : {nodes: selectRows(roots, source, table)}
     if (forms || spans) {
       const file = spans ? JSON.stringify(label) : null
       for (const {start, end} of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
@@ -408,7 +336,7 @@ if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
     const compiler = takeCompiler(args) ?? localCompiler()
-    const session = compiler ? standaloneReader(compiler) : referenceCompiler().createCompilerSession(sourceText)
+    const session = standaloneReader(compiler)
     if (args[0] === '--stdio') await serve(session, args.slice(1))
     else if (!run(args, session)) process.exitCode = 1
   } catch (error) {

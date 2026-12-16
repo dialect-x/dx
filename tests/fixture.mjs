@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
-import {compileStandalone, compilerArgs, compilerFeatures, sourceLayout, referenceCompiler} from '../tools/standalone.mjs'
+import {compileStandalone, compilerArgs, compilerFeatures, sourceLayout} from '../tools/standalone.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 
@@ -18,8 +18,7 @@ export function memoryFixtures(adapter) {
     return Buffer.from(bytes)
   }
   return {
-    compile(source, modules = new Map(), assembler) {
-      if (assembler) throw new Error('An assembler comparison requires the bootstrap compiler')
+    compile(source, modules = new Map()) {
       const files = {'entry.dx': source}
       for (const [name, body] of modules) {
         const path = modulePath(name)
@@ -52,10 +51,9 @@ function prepareModules(work, compiler) {
 
 /** Compiles independent module graphs with the selected compiler. */
 export function moduleCompiler(work, compiler, {precompile = false} = {}) {
-  if (!compiler) return referenceCompiler().fixtureCompiler(work)
+  if (!compiler) throw new Error('Expected a dX compiler path')
   const compile = precompile ? prepareModules(work, compiler) : entry => compileStandalone(compiler, entry, 'module')
-  return (source, modules = new Map(), assembler) => {
-    if (assembler) throw new Error('An assembler comparison requires the bootstrap compiler')
+  return (source, modules = new Map()) => {
     // Each fixture needs a fresh import tree so a previous dependency cannot mask a missing file.
     const dir = mkdtempSync(join(work, 'module-'))
     const entry = join(dir, 'entry.dx')

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset DX_COMPILER DX_MOONBIT
+unset DX_COMPILER
 mode=full
 case ${1-} in
   --abi|--runtime|--modules) mode=${1#--}; shift ;;
@@ -9,11 +9,10 @@ esac
 compiler=
 selection=()
 usage() {
-  echo 'Usage: tests/run-wasm.sh [--modules | --runtime | --abi] [--reference | --compiler FILE.wasm] [--list | GROUP ... | --cross]' >&2
+  echo 'Usage: tests/run-wasm.sh [--modules | --runtime | --abi] [--compiler FILE.wasm] [--list | GROUP ...]' >&2
   exit 2
 }
 case ${1-} in
-  --reference) export DX_MOONBIT=1; shift ;;
   --compiler)
     [[ -n ${2-} && -f $2 ]] || usage
     compiler=$2
@@ -30,8 +29,7 @@ case ${1-} in
 esac
 if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
 case ${1-} in
-  --reference|--compiler|--adapter) usage ;;
-  --cross) [[ -n $compiler && $# == 1 && ( $mode == full || $mode == abi ) ]] || usage ;;
+  --*) usage ;;
 esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -47,29 +45,19 @@ case $mode in
   runtime) node tests/runtime.mjs "$work" "${selection[@]}" "$@"; exit 0 ;;
   modules) (( $# == 0 )) || usage ;;
   full)
-    if (( $# )) && [[ $1 != --cross ]]; then
+    if (( $# )); then
       node tests/focused.mjs "${selection[@]}" "$@"
       exit 0
     fi
     node tools/indent-dx.mjs --check
     node tools/check-docs.mjs ;;
 esac
-# Run identical module sources and host assertions against either compiler.
 compile_fixture_module() {
   local name=$1 source=$2
-  if [[ -n $compiler ]]; then
-    printf '%s' "$source" > "$work/$name.dx"
-    wasmtime run -W gc=y,function-references=y,tail-call=y \
-      --dir "$work::." --dir "$PWD/std::std" "$compiler" --std-preopen --entry "$name.dx" module > "$work/$name.wasm"
-    wasm-tools validate --features all "$work/$name.wasm"
-  else
-    moon run src/cmd/dx -- "$source" > "$work/$name.wat"
-    if [[ $name == test ]]; then
-      moon-wasm-opt --all-features --disable-custom-descriptors "$work/$name.wat" -o "$work/$name.wasm"
-    else
-      wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
-    fi
-  fi
+  printf '%s' "$source" > "$work/$name.dx"
+  wasmtime run -W gc=y,function-references=y,tail-call=y \
+    --dir "$work::." --dir "$PWD/std::std" "$compiler" --std-preopen --entry "$name.dx" module > "$work/$name.wasm"
+  wasm-tools validate --features all "$work/$name.wasm"
 }
 
 # A library may expose only data and may reserve its full public interface explicitly.

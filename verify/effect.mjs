@@ -3722,7 +3722,6 @@ assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mu
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 // A model keeps its own source path across checks, replays and mutation comparisons.
 const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
-delete process.env.DX_MOONBIT
 
 // A launcher can exit before reading its first request.
 // Collect pipe errors until close so every worker can finish cleanup.

@@ -3,17 +3,14 @@
 ## WasmGC module boundaries
 
 Run `tests/run-wasm.sh --abi` to check the local dX compiler.
-Use `tests/run-wasm.sh --abi --reference` for the MoonBit checks, including optimized providers.
 Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Node.js, Wasmtime and wasm-tools.
-Append `--cross` to test both directions between compilers in addition to standalone pairs.
-Alternatively, run `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132's `wasm-opt` on the search path.
+Run `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132's `wasm-opt` on the search path.
 This checks raw and optimized modules together in both directions and repeats the checks with both sides optimized.
-The ordinary standalone run needs neither Binaryen nor MoonBit.
+The ordinary standalone run does not need Binaryen.
 Each verifier accepts the same options for a focused run.
 
 The mixed pairs cover record factories, recursive enum values, generic type arguments, native callbacks and scalar arrays.
 Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
-The clean native bootstrap runs the standalone checks without a MoonBit installation.
 
 ## Host access through callbacks
 
@@ -839,7 +836,7 @@ For each proof the checker replays the witness against that binary and its mutat
 
 Two entry-local records with one i32 field provide the structural baseline.
 
-The MoonBit compiler’s encoding joins the UTF-8 package path and type name with byte 0xff, which cannot occur in either encoded component.
+The [identity encoder](../compiler/identity.dx) joins the UTF-8 package path and type name with byte 0xff, which cannot occur in either encoded component.
 Each byte maps to four parameter types using two bits per parameter.
 Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group.
 This preserves every input byte and bounds each marker signature at 128 parameters.
@@ -847,7 +844,7 @@ It adds no instance field.
 
 In the probe, separately compiled copies of `app/a`’s `Point` link under both import orders.
 `app/b`’s `Point` has the same fields and fails the import type check.
-The reference tests also distinguish different component boundaries, different Unicode spellings and long names differing only in the final chunk.
+The tests also distinguish different component boundaries, different Unicode spellings and long names differing only in the final chunk.
 The matching group accepts values after Binaryen `-O3`.
 The one-record producer module grows by 49 bytes for `app/a` and `Point`.
 A host declaring just the structural layout fails to match the marked group.
@@ -886,7 +883,6 @@ A single phantom scalar parameter takes it to 93 bytes.
 
 Run `node verify/generic-records.mjs` to check package records with scalar type arguments.
 Pass `--compiler FILE.wasm` to use the standalone compiler.
-Append `--cross` to also link against the bootstrap compiler in both directions and reject swapped boolean positions.
 It exercises reordered and phantom arguments and checks the caller observes mutation of the original record.
 The pair fixture links a one-object import and a two-result import, rejects swapped providers and checks ordinary calls, typed references, indirect calls, tail calls and re-exports.
 It uses an i64 above the exact JavaScript Number range so a width or field-order error is observable.
@@ -910,7 +906,7 @@ The fixture distinguishes nested signatures with different arities, calls a boxe
 Run `node verify/native-callbacks.mjs` to compare boolean, unit and integer positions across independent dX compilations.
 It checks inferred references, direct function exports, typed factory and table imports and captured closure state.
 The default matrix runs against original and optimized providers.
-Pass `--compiler FILE.wasm` to check standalone output directly without invoking the bootstrap optimizer.
+Pass `--compiler FILE.wasm` to check standalone output directly.
 For one exported identity function, the i32 module uses 6 type-section bytes and the boolean module uses 13.
 The verifier reports total sizes separately because names and other sections vary by compiler.
 The casts exercise erased references, null, recovery of the original exported function and a trap on a different signature.

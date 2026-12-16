@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 /** Checks short-circuit evaluation, conditional bindings and aliased boolean operators. */
-export function checkBooleans(compile, standalone) {
-  if (standalone) checkConditionalBindings(compile)
+export function checkBooleans(compile) {
+  checkConditionalBindings(compile)
   for (const expr of ['(b/&& false 1)', '(b/|| true 1)', '(b/! 0)']) {
     assert.throws(() => compile(`(import std/bool :as b) (fn f [] b/T ${expr})`), /bool\/T.*i32\/T/)
   }

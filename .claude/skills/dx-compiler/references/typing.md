@@ -2,29 +2,29 @@
 
 ## Traits and associated types
 
-After changing trait diagnostics, run `node tests/signatures.mjs --cross --types` to catch differences from the bootstrap before the full emission comparison.
-When a diagnostic intentionally gains detail, assert the exact dX message and location and compare rejection with the reference where its wording differs.
+After changing trait diagnostics, run `tests/commands.sh signature-queries implementations-emission`.
+When a diagnostic intentionally gains detail, assert the exact dX message and location.
 Give method and implementation parameters different names and import the required trait through an alias.
 Rename just the declaration binder in a resident session and check that the diagnostic changes before restoring the bound.
 
 For [associated types](../../dx/references/types.md#associated-types), check a method with its own type parameter and one whose signature depends only on the receiver.
 Query both labels in an imported implementation.
 In an unused generic function, try passing an item between two independently bounded receivers and require a type error.
-Run `moon test --filter '*associated types*'` and `./dx test tests/associated-types.test.dx`.
+Run `./dx test tests/associated-types.test.dx`.
 
 For associated type inference, make the first argument of a function type match and its result conflict with the same variable.
 Check both receiver positions with an untyped callback and repair only the imported implementation.
 Compare a call in result position with the same call discarded by `do`.
 In `infer-inputs`, learn from earlier receivers before `inference/with-result` copies the bindings for a contextual hint.
 Only the copy may learn from a receiver supplied by the expected result.
-Run `node tests/check-session.mjs --compiler dx.wasm --cross --items` for those edits and `node tests/signatures.mjs --associated --quick` for execution and rejection checks.
+Run `node tests/check-session.mjs --compiler dx.wasm --items` for those edits and `node tests/signatures.mjs --associated --quick` for execution and rejection checks.
 Omit `--quick` to check the self-built emitter too.
 For an existing candidate, run `node tests/signatures.mjs --compiler FILE.wasm --associated` without `--quick`.
 
 For [packed views](../../dx/references/types.md#packing-a-view-with-fixed-associated-types), substitute only the associated types visible to the trait that declares each method.
 Test a parent whose method returns a nominal type with the same spelling as a child's item.
 Also shadow a closed method argument with a generic view parameter.
-Run `./dx test tests/trait-views.test.dx` and `moon test --filter '*trait views*'`.
+Run `./dx test tests/trait-views.test.dx`.
 
 For direct `Self` results, [view expansion](../../../../compiler/view.dx) calls the pack function with the enclosing view parameters and the hidden concrete type.
 Use the child packer even for methods declared on a parent.
@@ -63,9 +63,9 @@ Require a mismatched callback input to fail after substitution and check source 
 
 For [generic trait methods](../../dx/references/types.md#generic-trait-methods), reuse the same parameter spelling on the receiver constructor and method, then instantiate them with different types.
 Include an unused target that swaps the two.
-Check both directions of bound enforcement with `moon test --filter '*generic trait methods*'` and `./dx test tests/generic-methods.test.dx`.
+Check both directions of bound enforcement with `./dx test tests/generic-methods.test.dx`.
 
-For [receiver patterns](../../dx/references/types.md#array-patterns-in-trait-implementations), compare overlap decisions with [independently enumerated substitutions](../../../../src/receiver-patterns_wbtest.mbt).
+Check [receiver patterns](../../dx/references/types.md#array-patterns-in-trait-implementations) with `./dx test compiler/overlap.test.dx`.
 Test both declaration orders and a cycle through more than one parameter.
 For variable-arity constructors, test both matching and overlap with shorter and longer signatures that share a prefix.
 Identically named parameters in separate implementations are independent.
@@ -80,16 +80,15 @@ This keeps the test valid when a primitive gains a standard implementation.
 When a trait supplies a callback input through an associated type, test a receiver that lacks the implementation with both inferred and annotated lambda inputs.
 Both calls should identify the missing implementation.
 Check obligations against known receiver types only after inference stalls.
-See [receiver diagnostics](../../../../src/repeated-impl_test.mbt).
 
 ## Patterns and fields
 
 For [checked type patterns](../../dx/references/types.md#reference-patterns-and-checked-casts), track uncovered values of the tested type separately from all other types of its heap kind.
-Run `./dx test tests/checked-patterns.test.dx` for same-layout records and `node tests/check-session.mjs --patterns --verify-cli` for imported field visibility and locations.
+Run `./dx test tests/checked-patterns.test.dx` for same-layout records and `node tests/check-session.mjs --patterns` for imported field visibility and locations.
 
 For [nullable matches](../../dx/references/types.md#nullable-values-and-reference-patterns), reuse a presence check only for the saved subject.
 Run `./dx test tests/nullable-patterns.test.dx` with a null element inside a present array.
-Use `moon test --filter '*nullable*'` to check both arm orders and the emitted null tests.
+Check both arm orders and the emitted null tests.
 
 For [array patterns](../../dx/references/types.md#array-patterns), test shorter and longer subjects, including an empty nested array.
 Establish the length before projecting elements.
@@ -102,7 +101,7 @@ Check both a guard that replaces a reference and one that falls through after mu
 
 For [packed record fields](../../dx/references/types.md#packed-fields), use `RecordDef::packed_max` for both the truncation mask and pattern bounds.
 Reapply the bounds after a failed guard clears a mutable field’s value constraints.
-Test a width-only edit on an imported generic record with `node tests/check-session.mjs --patterns --verify-cli` and run `tests/run-wasm.sh bytes` for every stored value.
+Test a width-only edit on an imported generic record with `node tests/check-session.mjs --patterns` and run `tests/run-wasm.sh bytes` for every stored value.
 
 For [byte patterns](../../dx/references/types.md#byte-patterns), check the storage range separately from the type of a binding.
 Switch a warm match between `byte-array/T` and `(array/T i32/T)` with identical bounds.
@@ -113,14 +112,14 @@ When replacing a binary parser’s length checks, mutate each byte of each trunc
 
 When widening concrete cast eligibility, check `TypeEnv::is_abi_value` too.
 It also governs function imports, indirect calls, both result fields, globals and tags.
-For changes to array element identity, run `moon test --filter '*array*'` alongside the element-specific tests.
+For changes to array element identity, run `tests/run-wasm.sh arrays` alongside the element-specific tests.
 Test both result positions with independent modules.
 Change only one result in negative link tests so a parameter mismatch cannot mask a missing check.
 Run `tests/run-wasm.sh packed-refs` for the packed types.
 In a dX provider, use `export/values` for a zero-result host import.
 An ordinary `unit/T` function returns an i32.
 
-For callback casts and patterns, keep `ref/test`, `ref/cast` and `:is` on the same eligibility rule in `src/nullable.mbt`.
+For callback casts and patterns, keep `ref/test`, `ref/cast` and `:is` on the same eligibility rule in `compiler/reference.dx`.
 Verify the match across independently compiled modules with different type declaration orders.
 Include a mismatch confined to an inner argument or its nullability.
 For a recursive signature, also test a direct export and import without a local typed reference.
@@ -138,7 +137,7 @@ Use boolean and integer specializations to detect accidental sharing of a Wasm s
 Use the resolved declaration and binder position so import aliases and repeated names cannot change parameter identity.
 A wrapping edge requires a return path to the same parameter before it can imply infinite specialization.
 Test a parameter swap, a constant replacement and an array on either side of a recursive type application.
-Run `./dx test compiler/program.test.dx` and `node tests/check-session.mjs --compiler FILE.wasm --cross --growth` to cover declaration checks and edits across files.
+Run `./dx test compiler/program.test.dx` and `node tests/check-session.mjs --compiler FILE.wasm --growth` to cover declaration checks and edits across files.
 
 ## Private functions and partial types
 
@@ -154,25 +153,24 @@ An empty literal used as the initializer can point to the binding’s missing el
 Preserve the inner diagnostic when an unrelated nested literal fails.
 For alias conflicts, trace the failing type through substitutions to the caller’s written argument before falling back to the alias name.
 Test a reordered argument and a component fixed by an imported alias so an error cannot silently move into the dependency.
-Run `node tests/check-session.mjs --annotations --compare-acceptance dx.wasm --diagnostic-diff` to compare locations and inferred types across repairs.
-Run `moon test --filter '*partial locals*'` and `moon test --filter '*ascription*'`.
+Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` across repairs.
 Keep nested ascriptions on the checker work stack.
 The Wasm suite checks 12,000 nested annotations around one observable call.
 
 When testing inference from a partial result, compare a function whose return type spells out a nested record with one that forwards the entire record through a single type parameter.
 Use an empty array inside the record so a lost hint is observable.
-Run `./dx test tests/partial-locals.test.dx` and `moon test --filter '*forwarded partial results*'`.
+Run `./dx test tests/partial-locals.test.dx`.
 Also test a compound operand such as `(pair/T A B)` with only `A` known.
 
 When changing result inference, run the same body with a bare hole and a partially written result.
 Move the only concrete evidence between an early return and the final expression.
 Check that removing it points back to the written result hole.
-See `moon test --filter '*private array exits*'` and `tests/partial-locals.test.dx`.
+See `tests/partial-locals.test.dx`.
 
 For branch inference, collect evidence from checked results.
 A typed expression after an unconditional exit can look like a valid sibling when inspecting syntax alone.
 Test a sequence that returns before an incompatible tail and verify that the surviving arm keeps its own type.
-Run `moon test --filter '*array branch hints*'` and `./dx test tests/partial-locals.test.dx`.
+Run `./dx test tests/partial-locals.test.dx`.
 
 For partial annotations, preserve the reader’s underscore tokens through module resolution with `NominalScope::expression_type`.
 Test a missing payload through the CLI and query two distinct holes in a generic body after multiple specializations.
@@ -186,11 +184,10 @@ Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the 
 
 When a sibling supplies a missing input, use the retried branch for any remaining diagnostic.
 Keep an exiting body's control flow separate from the inferred result in its callback signature.
-Run `node tests/check-session.mjs --compare-acceptance FILE.wasm --exits` to compare edits and validate accepted callback choices together in one module.
+Run `node tests/check-session.mjs --compiler FILE.wasm --exits` to compare edits.
 Keep both arms reachable through an exported function parameter.
 Exercise the normal path and the mapped trap in `tests/script.mjs` when changing exit handling.
 
-The MoonBit checker uses an explicit work stack for nested named function calls and type ascriptions.
 Each call checks operands in source order and uses evidence from earlier operands to infer later ones.
 Regression tests execute 100 nested type-ascribed `pair/make` calls and exercise 4,000 nested generic calls, including early return and a diagnostic for an invalid innermost operand.
 
@@ -203,9 +200,8 @@ Keep the decision about which uses refer to a binding independent of whether the
 For a lambda that returns a parameter directly, check the call in both arms of a conditional with an incompatible sibling.
 The conflict belongs to the conditional even when the enclosing function fixes the result type.
 
-When changing constructor diagnostics, run `node tests/check-session.mjs --compiler dx.wasm --cross --constructors --exits --bindings`.
+When changing constructor diagnostics, run `node tests/check-session.mjs --compiler dx.wasm --constructors --exits --bindings`.
 Check both a written alias with reordered parameters and an anonymous case guided by a hole in a lambda parameter.
-Compare individual diagnostics with `--compare-acceptance dx.wasm --diagnostic-diff` because a lower total can hide a new regression.
 
 When a lambda reuses a parameter, test with more destination positions than inputs.
 Check the last occurrence with a type query, compare the lambda and target arities and use a side effect to confirm one evaluation per argument.
@@ -232,7 +228,7 @@ For [callback inference benchmarks](../../../../bench/README.md#callback-inputs-
 Optimized execution can hide stack growth.
 Test a flat chain of bodies and a chain nested in initializer position.
 Interleave bindings with effectful `do` prefixes to expose recursion between checker paths.
-Run `tests/commands.sh --reference command-reachability` to verify order and early exit.
+Run `tests/commands.sh command-exports` to verify order and early exit.
 
 When inferring callback dependencies, collect evidence from checked arms in their lexical scopes.
 Test a pattern variable shadowing a global and verify that checking order preserves runtime argument order.
@@ -245,7 +241,6 @@ For deferred calls, test two nested calls that each supply a missing type for th
 Compare runtime behavior with explicitly typed code.
 Inference order can change internal Wasm type numbering.
 To check that editor queries preserve emitted code, compare the same source with and without the query.
-Run `moon test --filter '*deferred calls*'`.
 
 ## Local functions and specialization
 
@@ -254,9 +249,8 @@ For aliases, also shadow the original function and call a surviving alias.
 Test reserved names with matching arity so an arity mismatch cannot mask a mistaken call target.
 Check both a standalone file and one with imports.
 The checker can see either a written `let/*` or its expansion into nested `let` forms.
-See [lambda input tests](../../../../src/lambda-inputs_test.mbt).
 
-For local projections, run `moon test --filter '*local projection*'` and `./dx test tests/lambda-inputs.test.dx`.
+For local projections, run `./dx test tests/lambda-inputs.test.dx`.
 Include a call without enough type evidence after another projection of the same shape.
 Shared code must still report the current parameter’s name and location.
 Test closure identity by returning the callback twice and comparing the results with `ref/same`.
@@ -281,18 +275,18 @@ Check that shorthand navigates to the field and explicit values to the input.
 Test two fields or payloads of the same type parameter so incompatible arguments fail at the call.
 For missing evidence, check both the arguments and the expected result.
 Remove the annotation from just one call and verify the other call cannot fill its gap.
-Run `moon test src/local-projection_test.mbt` and `./dx test tests/lambda-inputs.test.dx`.
+Run `./dx test tests/lambda-inputs.test.dx`.
 
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
-Check library and command queries in `src/local-projection_test.mbt` and edits with `tests/commands.sh callback-edits`.
+Check edits with `tests/commands.sh callback-edits`.
 
 When specializing named record construction, test two constructors of the same type and arity that omit different fields.
 Include a positional constructor in the same module.
 Their specializations must distinguish both the field selection and the optional payload convention.
 Check `tests/optional-fields.test.dx`, `tests/array-defaults.test.dx` and `tests/enum-defaults.test.dx`.
 
-For forwarding lambdas, compare labeled and positional bodies in library and command mode with `moon test --filter '*forwarding*'`.
+For forwarding lambdas, compare labeled and positional bodies in library and command mode.
 Compare generated code against a named alias with the same binding structure so grouping blocks match.
 Check direct calls and `apply` independently inside and outside the lambda.
 Even an in-order call may need to wrap optional payloads.
@@ -314,6 +308,5 @@ For warm inference measurements, edit the function that contains the bindings in
 Changing only a callee body can leave the caller cached.
 Check the first and last inferred types and compare a failing edit with a fresh check.
 
-For local call inference and closure optimizations run `moon test src/command-reachability_test.mbt` before integration.
 It covers call diagnostics, captures and handlers that a lambda name filter misses.
 If an optimization removes an environment read, test the direct path and retain a separate escaping case that exercises the field layout.

@@ -6,18 +6,17 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {standaloneReader} from '../tools/reader.mjs'
-import {compileStandalone, referenceCompiler} from '../tools/standalone.mjs'
-import {run, sourceText} from '../tools/select.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
+import {run} from '../tools/select.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx trees '))
 const compiler = process.env.DX_COMPILER || localCompiler()
 const cmd = (args, input) => execFileSync('./dx', args, {cwd, encoding: 'utf8', input})
 try {
-  const session = compiler ? standaloneReader(compiler) : referenceCompiler().createCompilerSession(sourceText)
+  const session = standaloneReader(compiler)
   const fixture = join(dir, 'fixture.dx')
   function compile(source) {
-    if (!compiler) return session.compile(source, '{}')
     writeFileSync(fixture, source)
     return new WebAssembly.Module(compileStandalone(compiler, fixture, 'module'))
   }
@@ -124,13 +123,11 @@ try {
   const named = '(module/name "entry") (namespace n (module/name "inner") ' +
     '(module/exports explicit) (import std/text)) (fn ok [] i32/T 1)'
   const mod = compile(named)
-  if (compiler) {
+  {
     const [names] = WebAssembly.Module.customSections(mod, 'name')
     // The first subsection names the module and contains a length-prefixed UTF-8 string.
     assert.deepEqual(Buffer.from(names).subarray(0, 8), Buffer.from([0, 6, 5, ...Buffer.from('entry')]))
     assert.deepEqual(WebAssembly.Module.exports(mod), [{name: 'ok', kind: 'function'}])
-  } else {
-    assert.ok(mod.startsWith('(module $"entry"') && mod.includes('(export "ok")'))
   }
   writeFileSync(entry, named)
   assert.deepEqual(report(root, 'app'), ['app', 'n', 'std/text'])
@@ -156,7 +153,7 @@ try {
     ['(import std/text :as t)\n(import std/json :as t)', /DuplicateName/, '2:1: duplicate name t'],
   ]) {
     assert.throws(() => compile(source + ' (fn ok [] i32/T 1)'),
-      compiler ? error => error.message.endsWith(diagnostic) : expected)
+      error => error.message.endsWith(diagnostic))
     writeFileSync(entry, source)
     const result = graph(root, 'app')
     assert.equal(result.status, 1, source)

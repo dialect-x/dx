@@ -2,19 +2,19 @@ import {execFileSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {moduleCompiler} from '../tests/fixture.mjs'
+import {localCompiler} from '../tools/local-compiler.mjs'
 import {takeCompiler} from '../tools/standalone.mjs'
 
-/** Selects the compiler and checks links across compilers or optimization levels. */
+/** Selects the compiler and checks links across optimization levels. */
 export function fixture(work) {
   const args = process.argv.slice(2)
-  const selected = takeCompiler(args)
-  const cross = selected && args.length === 1 && args[0] === '--cross'
+  const selected = takeCompiler(args) ?? localCompiler()
   const optimized = selected && args.length === 1 && args[0] === '--optimized'
-  if (args.length && !cross && !optimized) {
-    throw new Error(`Usage: node verify/${basename(process.argv[1])} [--compiler FILE.wasm [--cross|--optimized]]`)
+  if (args.length && !optimized) {
+    throw new Error(`Usage: node verify/${basename(process.argv[1])} [--compiler FILE.wasm ] [--optimized]`)
   }
   const build = moduleCompiler(work, selected, {precompile: Boolean(optimized)})
-  const peer = cross ? moduleCompiler(work, null) : optimized ? (...args) => optimize(build(...args)) : null
+  const peer = optimized ? (...args) => optimize(build(...args)) : null
 
   // A provider may also occur in a cross-link matrix or as an independent cast fixture.
   const copies = new Map()
@@ -45,10 +45,7 @@ export function fixture(work) {
       const other = optimize(bytes)
       return other.equals(bytes) ? [bytes] : [bytes, other]
     }
-    if (selected) return [bytes]
-    const output = execFileSync('moon-wasm-opt',
-      ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: bytes})
-    return [bytes, output]
+    return [bytes]
   }
 
   function directions(create) {

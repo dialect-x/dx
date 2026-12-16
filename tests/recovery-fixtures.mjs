@@ -3,15 +3,12 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {referenceCompiler} from '../tools/standalone.mjs'
 import {buildReader, runRecovery} from '../tools/wasm-to-dx.mjs'
 
 export function recoveryFixtures(root, selectedCompiler, compileModule) {
   const binaryPath = join(root, 'out.wasm')
   const selected = join(root, 'selected.dx')
   const reader = buildReader(selectedCompiler)
-  const compiler = selectedCompiler ? null : referenceCompiler().createCompilerSession(path => { throw new Error('Unexpected file import: ' + path) })
-  let comparedFile = false
   const reverse = (...names) => runRecovery([binaryPath, ...names], () => reader)
   function recoveredModules(wat, names = []) {
     execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
@@ -19,25 +16,14 @@ export function recoveryFixtures(root, selectedCompiler, compileModule) {
     const recovered = reverse(...names)
     assert.equal(recovered.status, 0, recovered.stderr)
     writeFileSync(selected, recovered.stdout)
-    const rebuilt = new WebAssembly.Module(selectedCompiler ? compileModule(recovered.stdout) : assemble(recovered.stdout))
+    const rebuilt = new WebAssembly.Module(compileModule(recovered.stdout))
     if (names.length === 0) {
       assert.deepEqual(WebAssembly.Module.exports(rebuilt), WebAssembly.Module.exports(original))
     }
     return [original, rebuilt]
   }
-  function assemble(source) {
-    const compiled = compiler.compile(source, '{}')
-    if (!comparedFile) {
-      const fresh = execFileSync('moon', ['run', 'src/cmd/dx', '--', '--file', selected], {encoding: 'utf8'})
-      assert.equal(compiled, fresh.trimEnd())
-      comparedFile = true
-    }
-    execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: compiled})
-    return readFileSync(binaryPath)
-  }
   return {reverse, recoveredModules, checkContinuations: () =>
-    checkContinuations(binaryPath, reverse, selectedCompiler ? compileModule : source => compiler.compile(source, '{}'),
-      Boolean(selectedCompiler))}
+    checkContinuations(binaryPath, reverse, compileModule)}
 }
 
 // Round the integer significand once and pack IEEE bits without converting through Number.

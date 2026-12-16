@@ -2,7 +2,7 @@
 
 Use full, familiar names such as `head` and `tail`.
 Keep portable operations in pure dX where the language can express them.
-Edit the source in [std](../../../../std), which MoonBit embeds at build time.
+Edit the source in [std](../../../../std).
 
 ```lisp
 (import std/list)
@@ -2673,7 +2673,7 @@ For checked input, the [UTF-8 decoder](../../../../app/utf8-decode.dx) uses `cli
 `byte-array/maybe-get` returns `None` for an invalid index.
 `(byte-array/slice data start end)` copies the half-open range and returns `None` for an invalid range.
 `byte-array/clone` copies the whole buffer.
-[dX library](../../../../std/byte-array.dx) · [MoonBit lowering](../../../../src/bytes.mbt)
+[dX library](../../../../std/byte-array.dx)
 
 Use the `-le` suffix for little-endian fields or `-be` for big-endian fields in network byte order.
 All the following field operations support both suffixes with the same types and bounds checks.
@@ -3111,7 +3111,6 @@ Here the caller receives a text error even though the input carries a numeric co
       (_ false))))
 ```
 
-
 Use `(raise error)` to exit the nearest function or lambda with an `Err`.
 The declared return type supplies the success and error types.
 For example, `(fn fail [] (result/T i32/T text/T) (raise "missing"))` returns an error that a caller can match.
@@ -3131,7 +3130,7 @@ The success types can differ, as in this function that decodes bytes and returns
 ```
 
 The compiler lowers propagation to an ordinary Wasm return on the error branch.
-[MoonBit lowering](../../../../src/try-result.mbt)
+[Propagation](../../../../compiler/propagation.dx)
 
 ## POSIX paths
 

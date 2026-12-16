@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 /** Checks that unreachable handlers and conditional arms add no command imports. */
-export async function checkKnownBranches(build, {standalone}) {
+export async function checkKnownBranches(build) {
   const folded = await build(`(import/fn missing "absent" "missing" [] unit/T)
 (fn main [] unit/T (if/likely false (missing) (if true () (trap))))`)
   assert.deepEqual(folded, await build('(fn main [] unit/T ())'))
@@ -21,7 +21,7 @@ export async function checkKnownBranches(build, {standalone}) {
     assert.equal(selected(-1), 42)
     assert.equal(selected(0), 13)
   }
-  if (standalone) {
+  {
     const direct = await choose(`(if flag ${yes} ${no})`)
     for (const bytes of matches) assert.deepEqual(bytes, direct)
     assert.deepEqual(await build(`(import/fn missing "absent" "missing" [] unit/T)

@@ -42,7 +42,6 @@ def compile_module(work, source):
     with entry.open("x", encoding="utf-8") as file:
         file.write(source)
     env = dict(os.environ, DX_CACHE_DIR=str(work.parent / "cache"))
-    env.pop("DX_MOONBIT", None)
     subprocess.run([ROOT / "dx", "build", "--module", entry, "-o", wasm],
                    cwd=ROOT, env=env, check=True)
     return wasm

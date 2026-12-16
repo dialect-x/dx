@@ -116,7 +116,7 @@ jobs:
           path: release
       - name: Check the downloaded toolchain on an external project
         run: tests/release.sh release --native
-      - name: Rebuild the downloaded candidate without MoonBit
+      - name: Rebuild the downloaded candidate and compare its bytes
         run: node tests/bootstrap.mjs release/dx.wasm --candidate --native
 
   publish:

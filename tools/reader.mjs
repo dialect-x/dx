@@ -80,8 +80,7 @@ export function standaloneReader(compiler) {
   }
 }
 
-/** Reads closing-order ranges directly or decodes a bootstrap session response. */
+/** Reads written form ranges in closing order. */
 export function rangesOf(session, path, source) {
-  const ranges = session.form_ranges(path, source)
-  return typeof ranges === 'string' ? JSON.parse(ranges) : ranges
+  return session.form_ranges(path, source)
 }

@@ -1,9 +1,10 @@
-# Migrating the compiler to dX
+# Testing the self-hosted compiler
 
 A source checkout with a trusted `lib/dx.wasm` builds the current dX command on demand.
-To select the MoonBit bootstrap explicitly, unset `DX_COMPILER` and prefix the command with `DX_MOONBIT=1`.
-Run these commands on real inputs and compare their answers with the bootstrap on the same source.
 Start with the relevant stage.
+
+When replacing a comparison against another compiler, give each case an explicit expected outcome and build the accepted cases.
+Compare the test runners’ group lists before and after the change to catch missing coverage.
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
@@ -148,7 +149,7 @@ Use `optionalHelperRows` to compare inline and named helpers with and without a 
 For `resultHelperRows`, keep concrete cases intact until invocation and check the opposite payload with `function/row-data` before delegating a result callback.
 Use `effect/result-input-targets` for input rows and keep `try/result` on `success-targets`.
 Check the marked payload in `dx type` after moving a binder between `Ok` and `Err` in the same session.
-Run `tests/commands.sh --compiler FILE.wasm check-edits callback-edits pattern-edits project-edits` for standalone session checks or `tests/commands.sh --reference check-session` for MoonBit.
+Run `tests/commands.sh --compiler FILE.wasm check-edits callback-edits pattern-edits project-edits` for standalone session checks.
 For native callbacks, use `function/callback-data` for written and inferred rows so every native result slot is checked.
 Compare `dx type` with valid source for empty and multiple results because the internal result marker has no children in the empty case.
 Use `callback-input` in `function.dx` for both named and individual result dependencies.
@@ -283,13 +284,11 @@ Run `--model rowChoices --mutate` to check both branch orders and eager evaluati
 Fall back to traversal for unknown dependencies, unsupported signatures and any failed subset check.
 When multiple forbidden calls are equally close, accept any shortest path in the independent model and compare the exact diagnostic against the concrete checker.
 Use explicit `runs` entries for replay cases with more than one host counter.
-Run `tests/commands.sh --compare FILE.wasm type-query` before full integration when changing displayed types.
+Run `tests/commands.sh --compiler FILE.wasm type-query` before full integration when changing displayed types.
 For a deliberate difference, assert both complete answers at the affected position and keep exact comparisons elsewhere.
 
 Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` after editing the host-access guide.
 It checks every dX block containing `:effects [` in the language guide, including examples without named tests.
-Keep these blocks free of named tests because the shared documentation suite also runs them through the reference compiler.
-Run `DX_MOONBIT=1 ./dx test .claude/skills/dx/references/language.md` with `DX_COMPILER` unset to catch accidental inclusion before the full comparison.
 
 Run `effect/contracts` at `program/check-definition` so test bodies and lazily loaded functions receive the same checks.
 Use `resolve-body` within an argument proof to avoid starting the same proof recursively.
@@ -449,7 +448,7 @@ Use `node verify/effect.mjs --model returns --mutate` for direct callback result
 Keep direct and optional callback resolution in `targets`.
 For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
 Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to check sharing and invalidation after an edit.
-Pass the rebuilt compiler explicitly because the reference session skips the standalone effect assertions.
+Pass the rebuilt compiler explicitly when checking new effect assertions.
 Run `node verify/effect.mjs --model branches --mutate` and repeat with `--model arms` to catch lost targets on either control path.
 Guard active expansions by declaration so a recursive call that swaps arguments still stops.
 Reuse completed field summaries only when concrete types and callback slots agree.
@@ -477,11 +476,9 @@ When adding an operation that can call a function implicitly, inspect the target
 Test an unresolved target and an imported target reached through a helper.
 
 Run `./dx test compiler` across stages.
-The self-host check runs recursive `*.test.dx` discovery and execution with the candidate, then compares the shared suites against the MoonBit bootstrap.
+The self-host check runs recursive `*.test.dx` discovery and execution with the candidate.
 Keep compiler-internal suites in `compiler/` on the candidate because they import the evolving implementation.
-Put tests requiring new language features in [tests/standalone](../../../../tests/standalone) so ordinary discovery still exercises them.
-Keep syntax accepted by both compilers in the shared suites.
-For host operations or diagnostic checks, run a fixture in a command group called from [self-host.mjs](../../../../tests/self-host.mjs).
+For host operations or diagnostic checks, run a fixture in a [command group](../../../../tests/commands.mjs).
 For example, `tests/commands.sh --compiler FILE.wasm derived-traits` runs [the fixture and rejection cases](../../../../tests/derived-traits.mjs) before the full runtime checks.
 Use `./dx test tests/fixtures/default.dx` for a focused run.
 
@@ -513,7 +510,6 @@ Keep compiler and library inputs stable until the run reports the declaration co
 To test coverage, add an unreferenced file containing only a private function in a disposable checkout and verify that the error names it.
 
 Use the checkout’s rebuilt command for queries on the compiler itself.
-Keep the independent reference for fixtures it can parse.
 Run `node tests/signatures.mjs --types` for signature checks and `node tests/signatures.mjs --source` to include the adapter rebuild and byte comparison.
 
 For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
@@ -523,10 +519,7 @@ Exercise both a leaf and a nested value in `checkStaticMethods` in the compariso
 
 ## Replaying Wasm tests
 
-When a Wasm instruction changes shape, check the dX snippets embedded in `src/language_test.mbt` and run `moon test`.
-The standalone Wasm suite does not compile these clients.
-
-Run the same host assertions with each compiler before writing a new comparison.
+Use the same host assertions with the checkout compiler or an explicit build.
 
 ```sh
 tests/run-wasm.sh packed-refs text
@@ -536,7 +529,6 @@ tests/run-wasm.sh --compiler dx.wasm packed-refs text
 Use `--compiler dx.wasm --list` to list supported module and diagnostic groups.
 Omit group names to exercise the complete module, CLI, runtime and ABI suites with that compiler.
 The CLI and runtime jobs run concurrently and each uses its own temporary directory.
-Add `--cross` only when the bootstrap compiler is available for ABI comparisons.
 The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
 The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
@@ -549,11 +541,9 @@ For fast local iterations, build `compiler/adapter.dx` as a module and run `test
 Rebuild the adapter after compiler edits.
 Keep a fresh source table per fixture and verify a missing import immediately after a fixture that supplied it.
 Use the standalone command for file loading and permission checks.
-Use `tests/run-wasm.sh --runtime --reference` for MoonBit and its additional encoding checks.
 Use `wasm-tools parse` for shared WAT fixtures.
 Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
 Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
-Check observable results on both compilers even when table indices or instruction offsets differ.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.
@@ -563,25 +553,16 @@ Rounding a 64-bit integer through a JavaScript number can erase the deciding bit
 Use disassembly for structural checks and allow numeric indices where debug names are optional.
 Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, section spans and error offsets from fixed bytes.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
-To compare selected groups, run them once with `--compiler dx.wasm` and once with `--reference`.
-The `--cross` flag selects a complete suite and cannot be combined with group names.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 When testing an exact index, assemble a fixed input and check the execution of the compiler's output separately.
 Tree shaking can remove earlier entries without changing the result.
 Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.
 Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
-The standalone runner executes the emitted bytes and the bootstrap also compares its encoders.
-Run `tests/commands.sh --reference self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
-Use `tests/run-wasm.sh --abi --compiler dx.wasm --cross` for a focused check of module boundaries in both directions.
-Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links without MoonBit.
+Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.
+Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links.
 Enable only the Wasm features the test host accepts in `verify/fixture.mjs`.
 With Binaryen 132, `--all-features` can produce compact imports that Node.js 26 rejects.
-Before adding a group to `tests/commands.sh --compiler`, run it with MoonBit absent from `PATH` and `DX_COMPILER` set.
-An unqualified launcher call in a comparison can silently select the same compiler twice.
-Run comparisons that need the bootstrap separately with `DX_COMPILER` unset.
-For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compiler dx.wasm GROUP` without MoonBit.
-Use `node tests/GROUP.mjs --compiler dx.wasm --cross` to include the independent bootstrap comparisons.
-Put any export group names after `--cross`.
+For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compiler dx.wasm GROUP`.
 
 ## Reproducing the reference checks
 
@@ -589,13 +570,13 @@ Reconstruct each table entry with its shared declarations, imports and enclosing
 A duplicate declaration can compile in isolation and a generic target can pass until an implementation selects it.
 Check the complete message and location because a rejection alone can hide a misleading type name or a lost import alias.
 
-Use a separate checkout of `5b85825` on `bootstrap/moonbit`.
+Use a separate checkout of [the archived compiler](https://github.com/dialect-x/dx/tree/5b85825) from `origin/bootstrap/moonbit`.
 Keep the entire tree together because the reference embeds library sources and its tests also use the launcher, tools, examples and documentation from that revision.
 The verified Linux environment used MoonBit CLI `454d7df`, moonc `ca74ebe6d`, Node.js 26, Wasmtime 48.0.11 and wasm-tools 1.264.0.
 Run `moon update` if the package index is missing.
 
 ```sh
-unset DX_COMPILER DX_MOONBIT
+unset DX_COMPILER
 moon check
 moon test
 moon info
@@ -628,15 +609,15 @@ Use a dX script with `./dx run --read-dir` for a command that reads the snapshot
 To time an already built command with the same input, pass a private directory to the runtime explicitly.
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
-Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.
+Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command.
 Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
 Run `tests/commands.sh --compiler FILE.wasm forms-emission` for the reader, source positions and type parameter identity.
 Check both the written sequence and the expanded tree because one shorthand keyword yields two distinct symbols with the same span.
 Compare references directly when an operation must return an existing form or group array.
 Use `source-emission` for graph loading, symbol lookup and the generated checker.
-Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks or `node tests/signatures.mjs --cross --reader --quick` for the reference comparison.
+Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks.
 Compare both views of the [dX reader](../../../../std/reader.dx).
-Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees.
+Use `form_ranges` for child-first written spans and check whole top-level forms for expanded trees.
 Testing atoms separately misses context-dependent field shorthand.
 Compare numeric bits including signed zero.
 Keep synthetic heads out of the range stream.
@@ -647,7 +628,6 @@ Check the failure status and empty stdout as well as the error.
 
 For a declaration by name, use [dX lookup](lookup.md#looking-up-declarations) on stdin or with a local entry and read grant.
 Test the source loader with a counting callback, a diamond that closes a cycle and an inline namespace whose imports need a first visit after registration.
-Compare the original name token with the bootstrap compiler’s `definition_at` on a use site.
 Include generic heads and a forward import in a sibling namespace.
 
 For dependency impact, use `./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/MODULE`.
@@ -665,19 +645,18 @@ Put one `|` immediately before the offending token in the example.
 The helper removes the marker and computes the line and Unicode scalar column after the prefix.
 Use explicit coordinates when testing the location calculation itself.
 
-For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh --reference signatures`.
+For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signature-queries`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
 Compare declaration identity separately from rendered text.
 For a type mismatch, use `signature/render-in` with the caller’s namespace on both sides.
 Render the resolved definition through `symbol/display-name` so a local alias named `std` survives and a shadowed standard prefix stays qualified.
-Run `node tests/check-session.mjs --compiler FILE.wasm --cross --names` to check fresh and resident answers after changing only imports.
+Run `node tests/check-session.mjs --compiler FILE.wasm --names` to check fresh and resident answers after changing only imports.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for the full emission suite with one precompiled command.
 Use `--items` for declaration checks and `--exports` for export boundaries.
 When adding a case, run the focused group and check that the full suite includes it.
-Standalone checks can compile additional peer modules that the reference suite obtains from MoonBit, so their request counts can differ.
 
 Use `derive-emission` for display, JSON, hashing, equality and enum values.
 Use `inference-emission` for applied lambdas, local projections and receiver patterns and `siblings-emission` for inference across expressions.
@@ -687,7 +666,6 @@ Use `float-emission` for floating-point operations and formatting and `core-emis
 For standalone scalar emission, run `tests/commands.sh --compiler FILE.wasm scalar-emission`.
 Use [the scalar fixtures](../../../../tests/scalar.mjs) to check returned words and traps independently of compiler output.
 Keep integers in BigInt until rounding to the target precision because an intermediate binary64 conversion can round onto a binary32 midpoint.
-Run `node tests/signatures.mjs --cross --scalar --quick` to include the independent compiler.
 
 Run `tests/commands.sh --compiler FILE.wasm simd-emission memory-emission` for vector operations and linear memory.
 Use `node tests/signatures.mjs --compiler FILE.wasm --numeric` to include scalar checks in one compiler setup.
@@ -714,8 +692,7 @@ Run `node tests/signatures.mjs --compiler FILE.wasm --exports` for the combined 
 
 Use `views-emission` for packed receivers, `implementations-emission` for method targets and trait requirements and `associated-emission` for projections and associated type inference.
 Run `./dx test tests/trait-views.test.dx` for stored receivers and dispatch order.
-For errors shared by both compilers, pass the exact location and message after the source name to `checkTraitError`.
-This checks the standalone diagnostic even when the reference is absent.
+For declaration errors, pass the exact location and message after the source name to `checkTraitError`.
 
 Use `nominal-emission` for records, enums and generic type identity across modules.
 In `compareEmission`, put invalid host arguments under `rejected` for a JavaScript `TypeError` and valid arguments that trap inside Wasm under `traps`.
@@ -730,16 +707,11 @@ Without an explicit compiler, omit `--quick` to compare each emitted binary or d
 With an explicit compiler, request `--emit` or `--all` to run that comparison.
 The full parallel run builds one adapter for all emission workers and verifies two more generations in the core group.
 Keep the full run and focused checks on the same group list so new assertions reach both paths.
-Place `--cross` before the group flag to include MoonBit comparisons.
-Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` without the reference compiler.
+Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query`.
 The signature checks compare declaration and body queries with the same compiler’s file-based editor answers.
 They omit inferred callback rows when comparing unannotated types, so keep the separate editor checks for exact effects.
 For conflicting labeled arguments, test both written orders and pin the diagnostic to the offending token.
-The reference checks parameter order in these cases.
 
-Run `node tests/signatures.mjs --cross --types` for independent diagnostic comparisons and signature and body queries.
-This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
-Run `tests/commands.sh --reference signatures` for all of those checks before integration.
 Include shadowed names and a call through an import alias.
 Check binder identity directly because a wrong reference can still produce the expected result type.
 For generic calls, compare resolved types with `signature/same` and inspect the ordered type arguments on the `Function` node.
@@ -753,7 +725,7 @@ Keep an unresolved nested call chain in the comparison suite to catch repeated w
 
 Keep the complete written result form alongside its inference plan in `body/Probe`.
 The type token alone may cover only the head of a compound annotation and miss a conflicting payload.
-Run `node tests/check-session.mjs --compiler FILE.wasm --cross --exits --results` after changing this path.
+Run `node tests/check-session.mjs --compiler FILE.wasm --exits --results` after changing this path.
 Compare nested callbacks, private helpers and a pending expression inside a local initializer.
 When a raised payload and the successful result both need context, repair them independently.
 Keep the outer result shape when reporting the inner hole so a later hint can still complete the call.
@@ -777,10 +749,9 @@ After changing compiler imports, check each affected module as an entry file as 
 A cycle back to the entry can give one declaration two identities.
 For cross-compiler fixtures, load the compiler sources once and import the module under test from a separate adapter.
 See `checkSymbolIndex` in `tests/signatures.mjs` for sharing nominal types across a cycle without maintaining a second dependency list.
-Pass the opaque index between independently emitted dX modules and compare lookup answers with the reference compiler.
+Pass the opaque index between independently emitted dX modules and check lookup answers.
 For shared enum inputs, construct each case from its declaration so a new case cannot silently leave a hand-written Wasm type out of date.
-Run `node tests/frontend.mjs ADAPTER.wasm` to check reader diagnostics and symbol lookup without MoonBit.
-Use `node tests/signatures.mjs --cross --reader --quick` for the independent reference comparison.
+Run `node tests/frontend.mjs ADAPTER.wasm` to check reader diagnostics and symbol lookup.
 When precompiling the compiler graph checks, use the same Wasmtime heap setting for compilation and execution.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
@@ -847,7 +818,6 @@ Use an enum payload with a second field to check that a literal and a wildcard c
 
 For integer coverage, exercise both signed endpoints and a gap of one value.
 Compare missing cases at the top level and inside a payload.
-The bootstrap reports `_` for the former and a concrete uncovered integer for the latter.
 Keep a test where overlapping ranges cover different values of a sibling field.
 
 For record and array patterns, distinguish binding order from coverage order.
@@ -891,7 +861,7 @@ When trying new syntax in a standard library module used by the compiler, preser
 A loose copy can introduce a second nominal type when dependencies import the original module.
 Check the edited module and a consumer with the rebuilt compiler and verify the supported seed can still load them before adopting the syntax there.
 
-Use `node tests/bootstrap.mjs lib/dx.wasm --save-command OUTPUT.wasm` to rebuild the release compiler and build every example without MoonBit.
+Use `node tests/bootstrap.mjs lib/dx.wasm --save-command OUTPUT.wasm` to rebuild the release compiler and build every example.
 Check each standard module directly with `for file in std/*.dx; do ./dx check --compiler OUTPUT.wasm "$file" || exit 1; done` to include private helpers that imports can skip.
 Compare a failing standard module with the same code reached through an import.
 If only the direct check fails, inspect its namespace in `tools/standalone.mjs` and check for unused bodies before changing the library.
@@ -905,19 +875,11 @@ Keep routine commits untagged.
 Use manual dispatch of [Compiler milestone](../../../../.github/workflows/compiler-release.yml) to rehearse a release without publishing.
 Reserve version tags for explicitly selected milestones.
 
-Run `tests/commands.sh --reference self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
 Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.
-When running just this group with multiple workers and `flock`, overlap the runtime checks with the command checks against the same verified compiler.
-With three or more workers the [test runner comparison](../../../../tests/self-host-suite.mjs) also runs alongside those checks.
-Once both the test runner and launcher checks finish, reuse the test runner worker for the in-memory seed and session checks.
-Start the command comparisons before synchronous session work so the two can overlap.
-Use the total from `tests/commands.sh --reference --jobs 3 --timings self-host` when measuring wall time because overlapping phase timings cannot be added.
 Give each check its own fixtures outside the checkout so recursive discovery sees only the project’s suites.
 Wait for every started check before removing the compiler, including on failure.
-Use `tests/commands.sh --reference --jobs 2 --timings self-host` to measure the cost of running the test runner comparison separately.
 Run `tests/commands.sh command-runner` after changing phase ordering or failure handling.
-Run `node tests/self-host.mjs` separately for comparisons with the MoonBit reference compiler.
 The full runtime suite uses Wasmtime to prepare the selected compiler once in the suite’s temporary directory.
 Keep each fixture in its own process and import tree.
 Only the compiler image generated by that run is eligible for precompiled execution.
@@ -947,7 +909,7 @@ This catches stale state that isolated compiler runs miss.
 Run `node tests/compiler-tools.mjs ADAPTER.wasm COMMAND.wasm` to exercise the tool checks without rebuilding the compiler.
 Pass the matching adapter and command from the same checkout.
 Use the pinned seed to rebuild first because running a newer test corpus directly on the seed can reject valid programs.
-Compare diagnostics with explicit expectations in both jobs so the clean bootstrap can detect drift independently.
+Compare diagnostics with explicit expectations so the clean bootstrap can detect drift independently.
 When adding a test input outside the usual source extensions, include it in the clean copy in `tests/bootstrap.mjs`.
 
 For command migration, separate the pure transformation from host I/O as in [the JSON adapter](../../../../tools/json-sexp.dx).
@@ -977,8 +939,6 @@ An entry’s local declarations and the same declarations imported from elsewher
 
 Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend.
 Run `node tests/signatures.mjs --emit` during lowering edits.
-It compares execution and traps with independently assembled bootstrap WAT.
-Run `tests/commands.sh --reference signatures` at integration to check the emitter’s own source as well.
 
 Reserve function indices on discovery so recursive calls see a stable target.
 Test both a deep tail cycle and a non-tail recursive call with pending arithmetic.
@@ -993,7 +953,6 @@ When checking recursive growth, pass the same generic argument to several slots 
 Compare against the depth simulation in `compiler/program.test.dx` and run `tests/standalone/specialization.test.dx` to exercise both call and layout emission.
 For a standard import, compare bytes with and without the unused import.
 Then exercise a call that reaches a private helper in the imported namespace.
-Use `checkReader` to verify that the bootstrap can both supply and inspect values containing a specialized vector.
 Probe exported booleans with raw host values such as `-1` and `2`.
 
 For floating-point reinterpretation, pass integer bits into Wasm and return integer bits after both conversions.
@@ -1026,7 +985,7 @@ Run `./dx test --compiler FILE.wasm compiler/position.test.dx` before a full reb
 That test compiles the current query implementation even when the seed predates the edit.
 Pass the chain directly to a helper under `:effects []` to exercise `effect/descend` as well.
 An unannotated entry can pass every other depth check without reaching that walk.
-Check both chains in `tests/script.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --cross --constructors` for dependency edits and delayed generic payloads.
+Check both chains in `tests/script.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --constructors` for dependency edits and delayed generic payloads.
 Group cursor assertions on the same deep input with `checkPositions` so they share one checker session.
 
 For conditionals, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` on a self-built compiler.
@@ -1045,7 +1004,7 @@ Use `function-refs` to exercise native signature widening and test both operand 
 Check the alias inside a nullable wrapper as well as the outer alias.
 A closure cannot join a native function reference.
 
-For exception handlers, run the `exceptions` group on both compilers.
+For exception handlers, run the `exceptions` group.
 Keep the first handler’s payload block innermost and emit table entries in source order.
 Check both the normal branch past the handlers and a transfer from an early arm to an enclosing label.
 
@@ -1066,7 +1025,7 @@ A trapping expression has no normal value but Wasm still checks the types of loc
 Preserve unreachable control flow after a nested block whose arms all exit.
 Check validation as well as the runtime trap.
 
-Pass the same foreign GC reference to the bootstrap and migrated functions to check interoperability and identity.
+Pass the same foreign GC reference to independently compiled functions to check interoperability and identity.
 Compare freshly allocated text results by reading code units.
 Include malformed input from a foreign array when testing UTF-16 validation.
 For formatted output, check a surrogate pair split across two fragments and a single argument that must retain its identity.
@@ -1087,24 +1046,22 @@ Read that field before running the replacement.
 When alternatives bind references from different fields, give each shared local the correct nullable heap type and narrow on read after the successful branch initializes it.
 See `checkRecords` in [the comparison suite](../../../../tests/signatures.mjs).
 
-For enum interop, pass one foreign value to both compilers’ exports.
+For enum interop, pass one foreign value to both modules’ exports.
 Preserve the entire recursion group, including the order of cases with equal payloads.
 Count a group once in the type section and count every subtype when assigning heap indices.
 Use a case index above 63 to catch unsigned encodings of signed `ref.cast` immediates.
 
-Run `node tests/propagation.mjs ADAPTER.wasm COMMAND.wasm` to check standalone signatures, emission, diagnostics and execution without MoonBit.
-Use `node tests/signatures.mjs --cross --propagation` for the independent reference comparison on the shared programs.
+Run `node tests/propagation.mjs ADAPTER.wasm COMMAND.wasm` to check standalone signatures, emission, diagnostics and execution.
 For propagation, check failure identity when the operand matches the destination and change the success layout in a second test.
 Put an observable mutation in the operand and another in the mapper or fallback.
 An inlined mapper needs its own return boundary.
 Use `nested` for expression lowering inside a new Wasm control block and test an early exit inside a nested match.
 
-For imported types, test both directions of interop with a bootstrap producer and consumer.
+For imported types, test both directions of interop with independently built producers and consumers.
 Include a phantom type argument, a tag-only enum and an identity longer than 32 bytes.
-Check the marker encoding against `src/heap-groups.mbt` and `src/generic-enums.mbt`.
 Use the defining namespace for the marker even when the caller imports it under an alias.
 
-For callbacks, exchange closures and native references between the bootstrap and generated modules in both directions.
+For callbacks, exchange closures and native references between independently built modules in both directions.
 Use `node tests/signatures.mjs --exports` to check the native boundary.
 Call a private identity function through a returned reference with a raw boolean argument of 7 and expect 1.
 A predicate that only tests for zero would hide a missing normalization step.
@@ -1116,6 +1073,6 @@ Use the `calls` group for long application chains and the cutoff between unrolle
 When changing call lowering, run `node tests/arithmetic-map.mjs --compiler FILE.wasm` to check call locations and compare the stripped mapped binary with the ordinary build.
 
 For recursive layouts, reserve all member indices before writing fields and keep the nominal markers after all members.
-Sort by UTF-16 length and then by code unit to match the bootstrap.
+Sort by UTF-16 length and then by code unit.
 Test arrays nested through records separately from unbounded generic expansion.
 Check that the original parsed children cross the module boundary by reference.

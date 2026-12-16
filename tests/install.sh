@@ -5,7 +5,7 @@ export RELEASE=$(cd -- "$1" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export HOME="$work/home with spaces" DX_CACHE_DIR="$work/cache"
-unset DX_COMPILER DX_MOONBIT
+unset DX_COMPILER
 mkdir -p "$HOME/.local/bin" "$work/bin"
 export PATH="$HOME/.local/bin:$work/bin:$PATH"
 cd "$work"

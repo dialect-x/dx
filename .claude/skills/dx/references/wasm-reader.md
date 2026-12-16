@@ -1,7 +1,7 @@
 # Reading and writing Wasm binaries in dX
 
 Run `./dx recover FILE` to recover every supported export in binary order, or add export names to recover a subset.
-Use `./dx recover --compiler dx.wasm FILE [EXPORT ...]` to build the reader without MoonBit.
+Use `./dx recover --compiler dx.wasm FILE [EXPORT ...]` to build the reader.
 An explicit compiler takes precedence over the absolute path in `DX_COMPILER`.
 An unsupported export in the selection fails the command before it writes source.
 To inspect a module from dX, import `std/wasm` and pass its bytes to the reader.
@@ -669,7 +669,7 @@ Resolve references to earlier groups first.
 Compare the entire ordered group using relative positions for internal references, then reuse equivalent groups by member position.
 Exposing one member in a signature exposes the whole group.
 
-The [heap emitter](../../../../src/heap-groups.mbt) sorts a recursive component by expanded type name length and then by spelling.
+The [heap emitter](../../../../compiler/layout.dx) sorts a recursive component by expanded type name length and then by spelling.
 Generated record names have equal width.
 Their fixed-width decimal indices preserve member order.
 A mixed group begins with records followed by one or more arrays.

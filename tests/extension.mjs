@@ -25,7 +25,6 @@ try {
   execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror', '-I' + join(sdk, 'include'),
     'app/extension-host.c', join(sdk, 'lib/libwasmtime.so'), '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
   const env = {...process.env}
-  delete env.DX_MOONBIT
   if (!env.DX_COMPILER && !existsSync('lib/dx.wasm')) {
     const seed = join(work, 'compiler.wasm')
     execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', seed])

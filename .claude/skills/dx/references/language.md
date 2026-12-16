@@ -72,7 +72,7 @@ Use [`@example`](commands.md#testing-source-examples) for a fenced example that 
 
 ## Reader
 
-[read](../../../../src/reader.mbt) returns all top-level forms in source order.
+[The reader](../../../../std/reader.dx) returns all top-level forms in source order.
 The seven form kinds are null (`null`), boolean (`true`, `false`), number (`-2.5`, `1e3`), string (`"Ada"`), keyword (`:name`), symbol (`+`, `http/get`) and list (`(f a b)`).
 
 - Parentheses group forms.
@@ -95,9 +95,8 @@ The seven form kinds are null (`null`), boolean (`true`, `false`), number (`-2.5
   An unexpected closing delimiter points to the closer.
   An unclosed group points to its opener.
 
-The [MoonBit reader](../../../../src/reader.mbt) recognizes JSON numbers.
+The reader recognizes JSON numbers.
 Tokens such as `01`, `1e+` and `0x10` are symbols.
-Inspect the reader with `moon run src/cmd/dx -- --read '[a {:b 1}]'`.
 Each output line is a JSON event.
 A list starts with `["list"]` and finishes with `["end"]`.
 Number events carry the hexadecimal binary64 bit pattern so signed zero and overflow compare exactly.
@@ -2244,7 +2243,6 @@ A duplicate binding points to the second occurrence in written order, including 
 In `{x n :n}` the shorthand binds `n` again.
 In `{n x :n}` the same field is selected twice.
 The first reports `duplicate binding 'n'` and the second reports `duplicate field 'n' in record pattern`.
-Source-aware MoonBit clients receive `DuplicateBindingAt` and `DuplicatePatternFieldAt` respectively.
 
 Malformed destructuring patterns report `InvalidPatternAt` with the module, line, column and a suggested correction.
 For `[a b c]`, the diagnostic points to `[` and shows the two-entry form `[left right]`.
@@ -2256,7 +2254,6 @@ A pattern shape mismatch points to the opening delimiter of the failing pattern.
 For example, if `Row.x` has type `i32/T`, then `(let {x [a b]} (new Row 2) a)` reports `pattern expects pair/T, got i32/T` at `[`.
 A record pattern on the same integer reports `pattern expects a record, got i32/T` at `{`.
 This applies to bindings, parameters and match arms.
-Source-aware MoonBit clients receive `PatternShapeAt` with the module, one-based line and Unicode scalar column, expected shape and actual type.
 When checking parsed forms without source locations, bindings still report `ExpectedPair` or `ExpectedRecord`.
 
 A non-exhaustive match points to its `match` keyword and reports the type and an uncovered case.
@@ -2305,7 +2302,7 @@ A type from a transitive dependency with no direct import keeps its resolved nam
 
 A malformed escape in a closed string literal points to the offending character.
 An unterminated string points to its opening quote.
-The MoonBit reader returns UTF-16 offsets in `InvalidString`, and the CLI renders one-based Unicode scalar columns.
+The CLI renders string errors with one-based Unicode scalar columns.
 
 When a generic call lacks a trait implementation, the compiler points to the callee and names the type and required trait.
 For nested requirements, read the failure from the innermost type out to the call’s argument type.
@@ -2541,20 +2538,17 @@ Multiple clients can give one namespace different aliases.
 Its implicit Wasm library exports keep canonical names such as `app/math/twice`.
 Two namespaces can each have a private function with the same name.
 Conflicting local import labels and duplicate function names within one namespace are errors.
-See [namespace resolution](../../../../src/imports.mbt) and [private names](../../../../src/private-functions.mbt).
+See [namespace resolution](../../../../compiler/module.dx) and [private names](../../../../compiler/symbol.dx).
 
-The CLI accepts `--module-source app/math source` for inline source.
 Bundled standard-library names take precedence.
 Unreachable sources are skipped.
 Imported files accept declarations and imports.
-A malformed source reports `ModuleReadError` with the module name and the reader's UTF-16 offset.
 
 ### Local libraries
 
 Place a data-only `dx.lib` next to the entry file.
 A script without one keeps its ordinary file imports.
 The compiler checks this directory only.
-The low-level driver uses the directory specified by `--root` if supplied.
 
 For example, start with two sibling checkouts.
 In `numbers/dx.lib`, expose one namespace.
@@ -2651,7 +2645,6 @@ Aliases for specialized records and enums can be used directly with `new` and `v
 For an alias cycle, the CLI prints the file, one-based line and column of the closing reference, followed by the cycle in dependency order.
 Module aliases in the source resolve to their declaring module paths in the cycle.
 For example, a closing reference spelled `r/B` can report `pkg/right/B -> pkg/left/A -> pkg/right/B`.
-The MoonBit source API returns `CyclicTypeAliasAt(module, line, column, path)`.
 Compiling parsed forms returns `CyclicTypeAlias(path)`.
 A recursive nominal type may use an alias for itself in its fields or payloads.
 

@@ -178,7 +178,8 @@ The emitter can bind fields of a fresh record directly to locals and read one fi
 Initializers still run in written order, including unused fields that can trap or change state.
 The [aggregate checks](tests/aggregate.mjs) compare a pair factory with direct construction and verify that nested projections observe later mutations.
 
-The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
+The compiler is self-hosted.
+The checkout, release tools and tests use the same dX sources under `compiler/`.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
 The installer verifies the release command against the SHA-256 digest recorded in this checkout and refuses to overwrite a file.
@@ -193,7 +194,7 @@ The [application checks](tests/application.mjs) reuse the binaries built by the 
 They verify command output and exit status, the router’s empty effect set and the extension’s fixed memory boundary.
 The time command runs with simulated clock and process imports.
 
-The clean bootstrap also checks the [test runner](tests/self-host-suite.mjs) without MoonBit.
+The clean bootstrap also checks the [test runner](tests/self-host-suite.mjs).
 It verifies the generated test module directly and compares every discovered test name with the execution log in order.
 Explicit directory arguments preserve their order and absolute paths while listing the same test names and locations.
 Cold listings of compiler suites use the same initial WasmGC heap as test builds because both check the compiler graph.
@@ -293,7 +294,6 @@ Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the c
 The build cache checks the seed and compiler input graph including standard library imports.
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 If the seed is missing, commands that need a compiler stop with setup instructions.
-Only an explicit `DX_MOONBIT=1` selects the MoonBit reference compiler when neither standalone override is set.
 
 `dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
 It uses the launcher’s compiler selection to build the reader and treats the input module as data.
@@ -330,10 +330,10 @@ For a transitive standard type without a direct import, the standalone checker s
 It keeps `std/option/T` when another namespace owns `option`.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
-Both compilers support [scalar operators](.claude/skills/dx/references/numerics.md), integer bit counts and zero tests.
+The compiler supports [scalar operators](.claude/skills/dx/references/numerics.md), integer bit counts and zero tests.
 The standalone compiler lowers named and symbolic forms such as `i64/mul` and `i64/*` to the same operation.
 It supports `f32/from-f64`, `f64/from-f32` and exact binary64 word construction and extraction.
-Both compilers support native wide arithmetic with `std/pair`.
+The compiler supports native wide arithmetic with `std/pair`.
 Use `i64/mul-wide`, `i64/mul-wide-unsigned`, `i64/add128` or `i64/sub128` for a pair of low and high words.
 The standalone launcher validates instructions outside Node’s feature set with Wasmtime before publishing a build.
 Use `std/wide` for portable operations in Node-hosted tests.
@@ -345,11 +345,11 @@ A standard lane import brings its built-in operations under the same alias as it
 The [technical analysis package](pkg/technical-analysis) processes two independent time series with standard binary64 SIMD and exposes an import-free Wasm module.
 Use `v128/literal` with sixteen bytes in memory order.
 The [SIMD instruction table](compiler/simd.dx) covers whole-vector bit operations, lane splats, extraction and replacement for all six shapes, byte shuffles and swizzles.
-Both compilers support lane comparisons, integer reductions, shifts, arithmetic, widening, narrowing and vector conversions.
+The compiler supports lane comparisons, integer reductions, shifts, arithmetic, widening, narrowing and vector conversions.
 Comparisons produce vector masks.
 Use an integer shape’s `bitmask` to read lane sign bits or `all-true` to check that every lane is nonzero.
 [Relaxed SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) requires runtime support.
-Both compilers accept [wide numeric defaults](tests/numeric-default.test.dx) for parameters and record fields.
+The compiler accepts [wide numeric defaults](tests/numeric-default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
 The standalone compiler checks function names and named Wasm bindings during symbol collection, including unused imports and private declarations.
 Public namespace functions reserve their qualified names, so `get` and `+` can be exported as `math/get` and `math/+`.
@@ -358,7 +358,7 @@ Type declarations cannot shadow built-in names such as `array/T` or `Nullable`.
 Type aliases and private traits take unqualified names.
 Public records, enums and traits in imported and inline namespaces also take unqualified names.
 
-Both compilers accept a single `i32/T` expression after optional imports in the entry file.
+The compiler accepts a single `i32/T` expression after optional imports in the entry file.
 Raw Wasm emission exposes its value through a zero-argument `main`.
 The expression cannot call this generated function by name.
 Imported files and files containing declarations reject stray expressions.
@@ -381,28 +381,28 @@ Compatible direct calls, calls through references and table calls can forward th
 An imported function returning a single pair still needs a conversion when the caller exposes its fields as native results.
 Use `import/values` for a host function with at least two results.
 Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
-Both compilers accept `import/global` and `(export "count" (global count))` for numeric cells, text and supported function references.
+The compiler accepts `import/global` and `(export "count" (global count))` for numeric cells, text and supported function references.
 An exported global and its initializer dependencies stay live even when no function reads the cell.
-Both compilers support local table and exception tag exports, including declarations reached through a namespace alias.
+The compiler supports local table and exception tag exports, including declarations reached through a namespace alias.
 An exported table retains its initializer and active element segments even when no function reads it.
 Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
-Both compilers retain these bindings even when no function uses them.
-Both compilers support `table/call` and `table/call-values` on typed and erased function tables.
+The compiler retains these bindings even when no function uses them.
+The compiler supports `table/call` and `table/call-values` on typed and erased function tables.
 An erased table can hold different signatures in different slots, as in the [native result tests](tests/native-results.test.dx).
 Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
-Both compilers support `exception`, `structref` and `arrayref` globals.
+The compiler supports `exception`, `structref` and `arrayref` globals.
 A table default can read an immutable imported global while a segment can also read an immutable local global.
 [Constant initializer tests](tests/constant.mjs) cover reference identity and signed 31-bit wrapping after integer arithmetic.
 The compiler checks every nested global read in `i31/from-i32`, including operands of addition, subtraction and multiplication.
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
-Both compilers apply [data and element segments](tests/constant.mjs) from dependencies before their importers.
+The compiler applies [data and element segments](tests/constant.mjs) from dependencies before their importers.
 If writes overlap, the last write wins.
 The self-hosted compiler validates all passive data but emits only segments referenced by reachable instructions.
 A named segment has one lifetime across namespace aliases, independent of other segments and byte literals with the same contents.
 Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
-Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
+The compiler supports passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
-Both compilers support local and imported [linear memory](.claude/skills/dx/references/wasm-interop.md#memory-and-data-segments).
+The compiler supports local and imported [linear memory](.claude/skills/dx/references/wasm-interop.md#memory-and-data-segments).
 The address type defaults to `i32/T`.
 Use `i64/T` for Memory64 and `:page-size 1` for one-byte pages.
 Shared memories require a maximum.
@@ -413,8 +413,8 @@ A lane load returns the updated vector.
 A lane store returns `unit/T`.
 Active `data` segments apply in declaration order before startup.
 Active and passive data can mix bytes, UTF-8 text, packed integer and floating-point runs and fixed-width lane groups.
-Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
-Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
+The compiler accepts named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
+The compiler can construct and update packed byte arrays and numeric arrays from those segments.
 The standalone compiler supports i32, i64, f32, f64 and v128 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
 Import `std/i32` or `std/i64` for [checked truncation](.claude/skills/dx/references/numerics.md#checked-truncation) returning an option.
@@ -429,7 +429,7 @@ Instantiation creates text literals and initializes local text globals before ca
 Calling `_start` runs `main` without repeating module initialization.
 
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
-It bypasses the MoonBit build and cache.
+
 Standalone runs and builds without source maps share compiled commands in `_build/dx-standalone-v1/`.
 The `build-inputs` query returns the executable and the hashes of the source snapshots checked in that compilation.
 The launcher verifies the compiler bytes, workspace, command record and every input before reuse.
@@ -528,7 +528,7 @@ Run `tests/commands.sh git-libraries git-graph` to exercise both Git object form
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns-in-trait-implementations) bind parameters beneath one or more array layers.
 [Struct and enum patterns](.claude/skills/dx/references/types.md#struct-and-enum-patterns-in-trait-implementations) preserve nominal identity through imports and expand type aliases.
 Disjoint implementations can coexist, including when a shared receiver would require an infinite type.
-Both compilers reject overlapping receiver patterns regardless of bounds or declaration order.
+The compiler rejects overlapping receiver patterns regardless of bounds or declaration order.
 The check runs even when no call selects either implementation.
 [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
 
@@ -586,7 +586,7 @@ Written defaults and optional omissions take precedence over trait calls.
 The checker rejects eager construction cycles, including cycles through generic parameters.
 For a record containing `(map/T K V)`, deriving `default/T` requires `hash/Hash` for `K` and imposes no constraint on `V`.
 If another field stores a required `K` directly, the key also needs `default/T`.
-Run `./dx test tests/fixtures/default.dx` to exercise this extension independently of the MoonBit bootstrap.
+Run `./dx test tests/fixtures/default.dx` to exercise this extension.
 
 [Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations.
 The payments command decodes an entire batch before calculating its total.
@@ -808,11 +808,11 @@ This works when the signature names the entire array with a type parameter or sp
 
 [Generic trait methods](.claude/skills/dx/references/types.md#generic-trait-methods) infer their own type arguments at each call.
 Receiver arguments precede method arguments when specializing the implementation.
-Both compilers check method targets even when no call selects the implementation.
+The compiler checks method targets even when no call selects the implementation.
 A target can require fewer bounds on a method parameter than the trait declares.
 It cannot require stronger bounds.
 Packed trait objects require fixed signatures.
-Both compilers support `trait/object` and `trait/view`.
+The compiler supports `trait/object` and `trait/view`.
 An object introduces ordinary functions for its own method labels.
 Inherited methods and methods on a view remain accessible through `method`.
 Packing evaluates the receiver once and shares it across the stored closures.
@@ -954,22 +954,21 @@ Use `option/or-else` to try another optional lookup.
 It preserves a present option by identity and invokes the fallback once on absence.
 Use `result/or-else` for fallible recovery, including a change of error type.
 Success wraps the original payload in a fresh `Ok` of the output type.
-Both compilers omit an unused callback literal for a fresh `Some` or `Ok` in command builds.
+The compiler omits an unused callback literal for a fresh `Some` or `Ok` in command builds.
 Both argument expressions still run in order.
 For example, in `(option/value-or-else (variant option/T Some (read)) (do (log) (lambda [] (retry))))`, the command calls `read` and then `log`.
 It can omit the import for `retry`.
-For a runtime input the bootstrap can call a literal lambda directly on failure, passing its captures without a closure allocation.
 
-Both compilers eliminate the failure branch of [immediate successful propagation](tests/known-branch.mjs) through `try/option` and `try/result`.
+The compiler eliminates the failure branch of [immediate successful propagation](tests/known-branch.mjs) through `try/option` and `try/result`.
 The payload of a fresh `Some` or `Ok` still runs once, including any side effects or trap.
-Both compilers also omit the unused arm of a literal `if` after checking both paths.
+The compiler also omits the unused arm of a literal `if` after checking both paths.
 [Literal command tests](tests/literal.mjs) compare signed and unsigned i32 comparisons, UTF-16 code unit lookups and text matches with their constant results.
 The standalone compiler bounds evaluation of closed expressions and emits ordinary code when it cannot prove a result.
 An out-of-bounds lookup still traps at runtime.
 A text match omits guards for impossible patterns and evaluates remaining guards in order.
 A command can omit imports used only on these unreachable paths.
 The operands of `select` remain eager even with a constant condition.
-Both compilers can omit later arguments, calls and their imports after an immediate `None` or `Err` in a strict expression.
+The compiler can omit later arguments, calls and their imports after an immediate `None` or `Err` in a strict expression.
 Earlier operands still run in source order, including calls with reordered arguments.
 [Executable tests](tests/known-branch.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 The compiler still checks the types of expressions following a known failure.
@@ -990,9 +989,8 @@ This also works for inherited items, default methods and the whole receiver thro
 A later argument can determine an earlier callback's input.
 Declaration checks also cover unused traits and projections on `Self` through a parent.
 
-The bootstrap versions of `dx check` and `dx type` recognize registered standard library files by their `std/NAME.dx` path.
+`dx check` and `dx type` recognize standard library files by their `std/NAME.dx` path.
 They check the edited file in its own namespace, so a name such as `get` can coexist with field access.
-Imports continue to use embedded sources.
 
 [Trait member queries](.claude/skills/dx/references/commands.md#querying-types) show symbolic method signatures and associated types at their declaration.
 On an implementation label, `dx type` substitutes the receiver and its item definitions while keeping method parameters distinct.
@@ -1056,49 +1054,26 @@ Guards and exiting arms supply no callback input type.
 For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input.
 [Callback tests](tests/callback-results.test.dx) cover type inference and evaluation order.
 
-[Direct binary emission for fixtures](bench/README.md#direct-binary-emission-for-fixtures) handles plain libraries whose functions take zero or more `i32/T` parameters and return `i32/T`, `bool/T` or `unit/T`.
-Supported expressions include constants, parameters, binary arithmetic, bitwise operations, shifts, rotations, direct local calls and plain `if` with integer comparisons.
-Local `let` and `let/*` bindings can hold any of these three types.
-Initializers run in order, including discarded values.
-Only the final expression inherits the block’s tail position.
+The [WasmGC emitter](compiler/emit.dx) lowers checked expressions directly into Wasm bytes.
+
 The encoder uses an explicit stack to emit operands in source order.
 Both arms of a tail-position `if` inherit tail position.
 Calls there use `return_call`, while calls in conditions, arguments and arithmetic use `call`.
 Functions with the same signature share one Wasm type.
 Boolean and unit results use distinct named recursive groups before the inline integer signatures.
-Both emitters share the callback type and marker rules.
-Boolean and unit parameters still require host adapters and use WAT.
-
-The resident compiler offers `compile_fixture` for libraries and `compile_command_fixture` for plain commands.
-Both opt into the MoonBit compiler’s `prefer_binary` callback.
-Commands reuse reachability and discard analysis, compact function and local indices, omit generated names and export a single `_start` wrapper.
-An empty command with 129 unused integer functions produces the same 55 bytes as an empty command alone.
-
-The MoonBit compiler uses WAT for unsupported live expressions, additional layouts, explicit command exports, named modules and source maps.
-This preserves branch metadata for `if/likely` and `if/unlikely`.
-Ordinary [`dx build --format wasm`](bench/README.md#direct-command-builds) uses the direct path when supported.
-It caches either the binary payload or fallback WAT separately from the mapped WAT used by `run`, native builds, WAT output and source maps.
 
 Use [`./dx build --module FILE.dx`](README.md#building-a-wasm-module) for a plain Wasm module with no generated command wrapper.
 The entry namespace supplies public monomorphic functions alongside explicit exports unless `(module/exports explicit)` disables implicit exports.
 The standalone compiler builds these through `module-inputs` and caches them independently of commands.
-Both compilers support Wasm and WAT output for one-shot and resident module builds.
+The compiler supports Wasm and WAT output for one-shot and resident module builds.
 
 [Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits.
 Start `./dx build --stdio FILE` and send `build` on its own line after each save.
 A successful reply follows replacement of the Wasm or WAT output.
-The MoonBit session reselects the compiler and rereads the sources on each request.
+
 The standalone session validates the Wasm bytes and checks the destination against the compiler and loaded source files before replacing it.
 Failures leave the last successful output intact.
-[Paired edit timings](bench/README.md#build-sessions) compare both emission paths with one-shot builds.
-
-[Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation.
-Moon selects the [release compiler](bench/README.md#release-compiler-for-scripts) on every invocation.
-Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection.
-Only a successful match releases the candidate bytes or diagnostics.
-In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms.
-Runs took 87.8 and 102.9 ms.
-The 50 ms startup target remains open.
+[Paired edit timings](bench/README.md#build-sessions) compare build sessions with one-shot builds.
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`.
 Callback inference shares the unconditional exit scan across nested initializers.
@@ -1217,7 +1192,7 @@ Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone 
 The same runner handles filtering, ordered reporting and property replay.
 Pass a Markdown file explicitly to compile its named examples independently.
 The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.
-It caches compiled suites and checked listings separately from the MoonBit compiler.
+The runner caches compiled suites and checked listings.
 The compiler hashes each source snapshot before returning the suite.
 The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
 Each Markdown block has its own record keyed by document path and block number.
@@ -1431,8 +1406,7 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 [Scripts with host grants](bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code.
 Each invocation rebuilds the host with fresh permissions.
 Nine paired samples reduced median directory listing from 444 to 281 ms and process capture from 476 to 333 ms.
-[Checking host imports during cache validation](bench/README.md#checking-imports-during-cache-validation) saved about 2–3 ms in a paired run.
-Hello and completion still took 91 and 105 ms.
+
 Keep the 50 ms goal open and preserve compiler and source invalidation.
 
 [Packed integer tables](.claude/skills/dx/references/wasm-interop.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries.
@@ -1503,7 +1477,7 @@ Plain modules retain declared host functions even when no call reaches them.
 Command builds omit unused host functions.
 When a live WASI Preview 1 import comes from a namespace that exports its memory as `memory`, standalone commands retain that export.
 Wasmtime needs it even when the only call is `cli/exit`.
-Both compilers can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
+The compiler can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.
 Command builds can also remove discarded calls to generic and monomorphic helpers whose bodies contain only nontrapping operations without observable effects.
@@ -1512,20 +1486,19 @@ Discarding a record, enum or array length still evaluates any observable operand
 Arguments still run in source order.
 Integer division, checked float truncation and non-null assertions can still trap even when no one reads the result.
 
-Both compilers emit retained host imports in dependency order and preserve declaration order within each namespace.
+The compiler emits retained host imports in dependency order and preserves declaration order within each namespace.
 A shared dependency contributes its imports once.
 Two declarations that request the same host field perform separate lookups, even when the signatures match.
 When the native signature needs no conversion, re-exports and function references preserve the imported function's identity.
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
-Run `tests/run-wasm.sh --modules` with the checkout compiler or `tests/run-wasm.sh --modules --reference` for MoonBit.
-Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compiled records, enums, arrays and callbacks without MoonBit.
-Append `--cross` to also link against bootstrap modules in both directions and check rejection of incompatible providers.
+Run `tests/run-wasm.sh --modules` to check module exports and imports.
+Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compiled records, enums, arrays and callbacks.
 
 Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
 Use `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` with a module built from `compiler/adapter.dx` for faster local checks.
 The adapter shares one compiler instance and standard library across the suite and gives each fixture its own files.
-Use `tests/run-wasm.sh --runtime --reference` for MoonBit and its additional binary encoding checks.
+
 The self-hosting check runs CLI imports, diagnostics and Wasm recovery separately.
 All focused groups in `tests/run-wasm.sh --list` accept `--compiler FILE.wasm`.
 Use `wasm-interface` for cross-module calls and `cli-recovery` for file and command round trips.
@@ -1534,7 +1507,7 @@ An early exit during `text/format` preserves preceding display effects and skips
 
 The standalone compiler writes the entry file's `module/name` into the Wasm name section.
 An anonymous entry stays anonymous even when it imports a named dependency.
-Run `tests/run-wasm.sh module-name` and `tests/run-wasm.sh --compiler FILE.wasm module-name` to check both compilers.
+Run `tests/run-wasm.sh module-name` to check the name section.
 
 Standalone diagnostics now suggest a unique visible local after a one-character edit or an adjacent swap.
 A direct call considers callable bindings and a call with explicit type arguments considers only generic aliases.
@@ -1553,9 +1526,9 @@ Successful programs retain loader order.
 
 Trait diagnostics use the caller's import aliases and the usual namespace for indirect standard traits.
 Default method errors identify the target, method and trait and explain the failed requirement.
-The shared `cli-diagnostics` fixtures compare file locations, spelling suggestions and method diagnostics on both compilers.
+The `cli-diagnostics` fixtures check file locations, spelling suggestions and method diagnostics.
 
-Both compilers check nested binding syntax before resolving a let initializer.
+The compiler checks nested binding syntax before resolving a let initializer.
 A duplicate binding points to the repeated name even when the initializer also contains an error.
 An alias cycle reports the chain from the first repeated declaration back to itself.
 
@@ -1566,7 +1539,7 @@ The launcher maps compiler diagnostic locations back to host paths in both modes
 
 The standalone compiler supports `dx build FILE --source-map` and `dx run --source-map FILE`.
 [Instruction markers](compiler/line-map.dx) survive closure capture insertion and resolve after function index encoding.
-The launcher uses the selected compiler to build the [source map reader](tools/source-map.dx) without MoonBit.
+The launcher uses the selected compiler to build the [source map reader](tools/source-map.dx).
 Ordinary builds omit markers and mapped builds append a sidecar URL without changing the instruction bytes.
 
 Mapped standalone builds add function names to the same Wasm name section as an explicit module name.
@@ -1582,7 +1555,6 @@ When two callbacks construct `Ok`, the standalone checker uses their shared inpu
 An [explicit return](tests/callback-results.test.dx) can supply the enum name and success type while the other callback supplies the error type.
 The inferred signature survives a local alias and a call through a generic function.
 The standalone compiler also accepts a callback whose only action is `trap` when the other callback can infer a result after learning its input.
-The bootstrap checker can require an explicit result annotation in this last case.
 
 An open type argument does not hide a conflict in a known enum payload.
 For example, when `result/and-then` fixes the error type to `text/T`, the checker points at the boolean in `(variant result/T Err false)` even if the success type remains open.
@@ -1597,7 +1569,7 @@ The same analysis removes unreachable imports and closure captures in a discarde
 The standalone writer emits `metadata.code.branch_hint` before the code section when at least one hinted conditional survives.
 Ordinary conditionals add no metadata.
 
-Both compilers support [labeled loops](tests/loop.mjs).
+The compiler supports [labeled loops](tests/loop.mjs).
 The standalone compiler resolves `break` and `continue` to the enclosing loop even when a value block shares its name.
 A typed block that always exits keeps its declared type for checking later bindings without making those bindings reachable.
 
@@ -1605,7 +1577,7 @@ The standalone compiler supports [ordered exception handlers](tests/exception.mj
 The first matching tag wins even when two imports share a tag instance.
 Exceptions raised by a handler propagate to the enclosing `try`.
 
-Both compilers handle [12,000 nested binary arithmetic operations](tests/arithmetic.mjs) on the default stack.
+The compiler handles [12,000 nested binary arithmetic operations](tests/arithmetic.mjs) on the default stack.
 The standalone checker tracks pending operands explicitly and the emitter evaluates each left operand before its right sibling.
 An early exit skips the remaining runtime work while the checker still validates both operands.
 
@@ -1619,7 +1591,7 @@ The same instructions run with and without a source map.
 The [standalone compiler](tests/script.mjs) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
 The receiver runs once and an early return skips all pending reads.
 
-Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
+The compiler handles [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
 The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
 The standalone checker handles direct calls and explicit `apply` in the same chain and retains the source location of each use.
 A written specialization such as `((id i32/T) value)` guides the inner call and checks the resulting argument against its own signature.
@@ -1636,35 +1608,34 @@ The standalone compiler checks each annotation from the outside in and resolves 
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.
 
-Both compilers run [512 nested conditionals](tests/runtime.mjs) with the deep expression in either arm.
+The compiler runs [512 nested conditionals](tests/runtime.mjs) with the deep expression in either arm.
 The standalone emitter uses an explicit work list for the two arms and the end of each block.
 The [standalone command](tests/script.mjs) also executes 1,024 nested conditionals and resolves the innermost local by type and definition.
 
-Both compilers handle [1,024 nested initializers](tests/depth.mjs) with `let`, `let/*` and `do` on the default Wasm stack.
+The compiler handles [1,024 nested initializers](tests/depth.mjs) with `let`, `let/*` and `do` on the default Wasm stack.
 The initializer sees the surrounding bindings and a new local becomes visible only after its value is computed.
 The standalone compiler also handles deeply nested binding bodies and later initializers in a binding list.
 The [editor checks](tests/script.mjs) query the innermost shadowed local by type and definition.
 
-Both compilers infer a [common native function reference type](tests/function-reference.mjs) across `if`, `select`, `match` and `try`.
+The compiler infers a [common native function reference type](tests/function-reference.mjs) across `if`, `select`, `match` and `try`.
 A nullable reference and a non-null reference with the same signature keep the signature and allow null.
 Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
 An arm that exits contributes no value to the result.
 
-Both compilers accept Wasm32 table bounds from zero through 4,294,967,295 and compare the bounds as unsigned integers.
+The compiler accepts Wasm32 table bounds from zero through 4,294,967,295 and compares the bounds as unsigned integers.
 The [table tests](tests/command-exports.mjs) inspect the emitted limits without allocating the tables.
 
 The standalone checker follows aliases when checking host imports.
 An entry-local record lacks a cross-module identity even inside an array of callbacks.
 Each result of `import/values` must independently satisfy the host interface rules.
 
-Both compilers can infer a [callback payload](tests/callback-results.test.dx) from a sibling enum case even when the constructor names the enum explicitly.
+The compiler can infer a [callback payload](tests/callback-results.test.dx) from a sibling enum case even when the constructor names the enum explicitly.
 For example, a case carrying a seed of type `A` can supply the input to a callback of type `(-> A B)` in another arm.
 An inferred output can supply the next callback’s input across several match arms in either order.
 
 The standalone checker also follows the declared result of a named factory in either arm.
 For a factory returning `(Step A B)`, a sibling seed can determine `A` before the callback supplies `B`.
 This works even when the factory declares its parameters in the order `B A`.
-The MoonBit checker may need an explicit callback input here.
 
 The standalone checker can also share a partial type across arguments of a generic function.
 For example, `(choose flag (next (lambda [x] x)) (variant Step Seed 42))` works when both alternatives have type `T` and `choose` returns `T`.
@@ -1698,7 +1669,7 @@ The initializer still runs once in its original scope.
 A generic function alias remains available at different types before its final use.
 
 The standalone compiler can infer an earlier callback’s input from a later local function that shadows a top-level declaration.
-The MoonBit checker may need a parameter annotation here.
+
 After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
 
 When a local lambda simply returns a parameter, the selected argument determines the call’s result type.
@@ -2202,12 +2173,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the remaining reference-only launcher paths, test groups and MoonBit sources off the development branch.
-Keep the [reference checkout](.claude/skills/dx-compiler/references/migration.md#reproducing-the-reference-checks) available for independent comparisons.
-Check the standalone command and Wasm group inventories before and after removing reference adapters.
-Run the clean bootstrap, native host tests and release archive checks from a fresh checkout before tagging a compiler milestone.
+Measure cold startup, repeated execution and emitted bytes for the existing [CSV column selector](app/csv-columns.dx) and [JSON Lines field selector](app/json-field.dx).
+Extend the [format checks](tests/commands/formats.sh) to exercise empty input and JSON records split across read boundaries.
+Use the measurements to choose the next improvement to script startup or streaming throughput.
+Keep output and diagnostics identical for source scripts and compiled commands.
 
 ### Recent progress
+
+The dX compiler builds from a pinned Wasm command.
+The Bash launcher and JavaScript tools use that compiler for scripts and compilation.
+The command and in-memory adapter build each other and compare generated bytes and diagnostics.
+The [bootstrap instructions](#self-hosting) describe how to verify a fresh checkout.
 
 The review covered all 705 tests in the [reference language suite](https://github.com/dialect-x/dx/blob/5b85825/src/language_test.mbt).
 The [pipeline tests](compiler/pipeline.test.dx) check constructor sharing and direct application of generic native functions.
@@ -2405,18 +2381,15 @@ The [checker session](tests/check-session.mjs) exercises cases that need the ins
 Together with the [initializer tests](compiler/program.test.dx), these cover the first table of reference diagnostics.
 Three historical rejections are valid boolean global declarations in dX.
 
-The release bundle and clean bootstrap omit the MoonBit compiler, assembler and session adapters.
 The [release checks](tests/release.sh) recover a module with the installed launcher and rebuild it byte for byte.
-The source checkout loads [shell](tools/reference.sh) and [JavaScript](tools/reference.mjs) adapters on demand for independent comparisons.
 
-Every reference Wasm group has a standalone counterpart.
-The standalone command runner splits the reference reachability checks between `command-references` and `command-exports`.
+Run `command-references` and `command-exports` to check reachability and exported adapters.
 The latter runs the shared optimization cases through the resident dX compiler.
 
 The [command runner](tests/commands.mjs) and [Wasm runner](tests/run-wasm.sh) build the self-hosted compiler from the checkout seed by default.
 Both reuse the compiled command across runs and isolate each suite’s test artifacts in a private temporary directory.
 Use `--list` without a seed to see the default groups.
-Pass `--compiler FILE.wasm` for a particular build or `--reference` for MoonBit.
+Pass `--compiler FILE.wasm` to select a particular build.
 
 The [integer proofs](verify/README.md#integer-widening-proof) check the standalone compiler's Wasm directly.
 The two-word proof also supports an optional optimized run with `wasm-opt`.
@@ -2506,7 +2479,7 @@ The [depth suite](tests/depth.mjs) executes 4,000 nested applications and compar
 [Position checks](compiler/position.test.dx) cover the deepest argument and distinguish captured parameters from delayed ones.
 [Session edits](tests/session-edits.mjs) exercise a switch from a single use to multiple specializations, a bad argument and recovery.
 
-Run `node tests/signatures.mjs --compiler FILE.wasm --emit` to exercise all emission cases without MoonBit in a single process.
+Run `node tests/signatures.mjs --compiler FILE.wasm --emit` to exercise all emission cases in a single process.
 Use `--items` for the subset covering declarations, inference, patterns and derived implementations.
 The [focused groups](tests/emission-group.mjs) also cover the full set in parallel.
 Both full runs compare emitted bytes and diagnostics with a rebuilt in-memory dX compiler.
@@ -2516,9 +2489,9 @@ Floating-point checks compare the generated functions with direct Wasm instructi
 
 The standalone compiler checks trait views, default and static methods, parent requirements, overlapping implementations and associated types.
 The [trait view suite](tests/trait-views.test.dx) packs two receiver types together and distinguishes methods with identical signatures even when an implementation reverses their declaration order.
-The [signature checks](tests/signatures.mjs) verify trait diagnostics against expected locations and messages and include the MoonBit comparison with `--cross`.
+The [signature checks](tests/signatures.mjs) verify trait diagnostics against expected locations and messages.
 
-Run `node tests/signatures.mjs --compiler FILE.wasm --exports` to check export boundaries without MoonBit.
+Run `node tests/signatures.mjs --compiler FILE.wasm --exports` to check export boundaries.
 The `native-emission` group exchanges callbacks with an independent Wasm module and checks each result slot and the number of calls.
 The `host-emission`, `bindings-emission` and `continuations-emission` groups cover host interfaces, destructuring and stack switching.
 Wasmtime 48 cannot execute a switch that replies with a typed function reference, so that case uses binary validation.
@@ -2546,11 +2519,10 @@ The [vector fixtures](tests/vector-emission.mjs) compare both halves of each vec
 The memory fixtures cover Memory64, shared memory, custom page sizes, vector lanes and unaligned access.
 Use `tables-emission` and `globals-emission` to check indirect calls, exceptions and state changes across repeated calls.
 
-Run `tests/commands.sh --compiler FILE.wasm scalar-emission` to check scalar arithmetic, operator aliases, bit patterns and numeric conversions without MoonBit.
+Run `tests/commands.sh --compiler FILE.wasm scalar-emission` to check scalar arithmetic, operator aliases, bit patterns and numeric conversions.
 The [host checks](tests/scalar.mjs) cover trapping and saturating conversions around integer limits and direct rounding from 64-bit integers to binary32.
-The reference suite runs the same cases against both compilers.
 
-Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` to check signatures, function bodies and editor queries without MoonBit.
+Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` to check signatures, function bodies and editor queries.
 The first group compares declared types with editor answers and the second checks inferred effects.
 When labeled arguments conflict, dX checks them in written order and reports the first mismatch at its source location.
 
@@ -2563,26 +2535,25 @@ Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for a focused check.
 The launcher tests synchronize two cache misses after repairing an invalid transitive dependency.
 Both outputs must match a fresh compilation.
 With further compilation disabled, `build` and `run` must reuse the result while arguments and environment permissions change on each launch.
-Keep speculative MoonBit selection, WAT assembly fallback and their cache formats with the reference driver.
 
 The behavior exercised by [command reachability](tests/command-reachability.mjs) now runs under the standalone `command-references` and `command-exports` groups.
 The latter covers [large literals](tests/literal-array.mjs), [enum derivations](tests/derivation.mjs), [fresh field reads](tests/aggregate.mjs) and [deep bindings](tests/depth.mjs).
-Both compilers compare unused length calls, field reads and discarded iterator construction with commands that omit them.
+The compiler compares unused length calls, field reads and discarded iterator construction with commands that omit them.
 
 [Trait and discard checks](tests/discard.mjs) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.
-Both compilers check argument effects, traps, captured array writes and constructor identity.
+The compiler checks argument effects, traps, captured array writes and constructor identity.
 The shared byte comparisons check that discarded constructors and helper calls leave only observable operands.
 
-[Aggregate checks](tests/aggregate.mjs) run on both compilers and cover nested destructuring, field evaluation order, reference identity and traps in discarded results.
+[Aggregate checks](tests/aggregate.mjs) cover nested destructuring, field evaluation order, reference identity and traps in discarded results.
 They also check early exits and tail calls through a sequence containing an indirect call.
 The [host procedure regression](tests/fixtures/aggregate-sequence.dx) checks that a named imported procedure can be called through an erased table.
 
 [Command result checks](tests/command-result.mjs) verify boolean normalization, import compaction and traps from calls whose results are discarded.
 They compare inferred signatures with explicit annotations for direct calls, generic closures and partially annotated types.
-[Closure checks](tests/closure.mjs) exercise capture order, local returns, escaping function references and deep tail recursion on both compilers.
+[Closure checks](tests/closure.mjs) exercise capture order, local returns, escaping function references and deep tail recursion.
 Both suites compare the bytes of inlined closures with equivalent direct calls.
 
-[Propagation checks](tests/known-branch.mjs) run on the standalone and reference compilers.
+[Propagation checks](tests/known-branch.mjs) exercise the resident command compiler.
 They compare `try/option` with an explicit match and `try/result` with a capturing error mapper against a separate mapping call.
 Both alternatives run success and failure paths before the tests compare command sizes.
 
@@ -3302,7 +3273,7 @@ Both operations preserve blank lines and exact line endings.
 The [text tests](tests/text.test.dx) cover mixed spaces and tabs, non-ASCII content and a final unterminated line.
 
 The first standalone release rehearsal passed at `ff0c137`.
-The downloaded compiler reproduced itself from a clean checkout without MoonBit and the installed archive passed external project and native tests.
+The downloaded compiler reproduced itself from a clean checkout and the installed archive passed external project and native tests.
 The [organization transition](#organization-and-website) still needs a public release location before changing the download URLs.
 Verify anonymous access to the repository and update the seed and archive links together before tagging.
 Keep the current public repository authoritative until then.
@@ -3599,7 +3570,7 @@ Use WebAssembly as the common foundation across browsers, servers and embedded h
 Keep portable logic independent of the host and document the Wasm features and imports each deployment requires.
 Let hosts limit what plugins and AI-generated scripts can access and bound the resources they can consume.
 Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout.
-Develop the self-hosted compiler under conformance tests and keep the bootstrap usable for independent comparisons.
+Develop the self-hosted compiler under conformance tests and keep the pinned seed usable.
 Use the [compiler coverage milestones](#milestones) to identify gaps.
 
 ### Delivery order
@@ -4089,13 +4060,6 @@ Implement one feature family at a time and test its supported behavior, diagnost
 | [Row-polymorphic host effects](#row-polymorphic-host-effects) | Infer a shared effect variable for a helper and its callback and specialize it independently at each call across a library boundary. |
 | Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/README.md) covers the scalar rule. The [list constructor laws](verify/README.md#list-constructor-laws) cover the library milestone. |
 
-The MoonBit compiler compiles and runs a loop exit under 512 nested conditionals.
-The MoonBit checker uses an explicit work stack for nested conditions and branches, checking the condition type before either arm.
-
-The MoonBit compiler executes 12,000 nested integer additions, including a private record constructed and read at the deepest point.
-The MoonBit compiler uses explicit work stacks for binary integer operand checking, private-name resolution in expression bodies and WAT emission.
-The depth regression assembles the generated WAT and checks both runtime effects and operand diagnostics.
-
 Track each feature with its dX spelling, validation rules and executable tests.
 Exercise optional WebAssembly proposals with a runtime or validator that supports them.
 
@@ -4125,7 +4089,7 @@ Exercise [release tests](tests/release.mjs) and rebuild a fresh checkout from th
 ## Self-hosting
 
 The dX compiler can rebuild its [standalone command and in-memory compiler](compiler/lookup.dx).
-The launcher and host tools serve both the self-hosted compiler and the MoonBit reference.
+
 Keep compiler sources compatible with the supported seed until a replacement passes the transition criteria below.
 
 A fresh checkout needs one compatible WasmGC seed for its [first build](README.md#bootstrap-the-standalone-compiler).
@@ -4139,40 +4103,36 @@ Select `launcher build-session search search-cache select source-ranges git-grap
 Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
 Select `tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
 Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
-The bootstrap suite runs the same reference checks as part of `command-reachability`.
+
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
 Select `check-edits` for cache reuse, suggestions, propagation, annotations, specialization growth, associated types and derived traits.
 Select `callback-edits` for local functions, constructors, bindings, exits and private results or `pattern-edits` for pattern changes.
 Select `project-edits` for dependency changes, default arguments, recovery after invalid imports and the final request at end of input.
-Run `tests/commands.sh --compare FILE.wasm --timings` to repeat the self-host suite's five comparison groups against a local compiler.
-This runs the export, dependency, position and resident checks against the bootstrap alongside the full acceptance replay.
-Use `--jobs 1` for a serial run or `--list` to see the available groups.
-Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare which edits both compilers accept across the full bootstrap session suite.
-The replay also checks the outcomes of type and definition queries and compares successful answers exactly.
-Focused groups compare diagnostic text and source positions.
+Use `--jobs 1` for a serial command run or `--list` to see the available groups.
+
 On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
-Add `--cross` to check ABI compatibility with the MoonBit compiler.
-Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and standalone command suites with a clean rebuild and no MoonBit on the search path.
+
+Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and command suites with a clean rebuild.
 For a release built from an older seed, add `--save-command FILE.wasm` and pass that verified command to `tools/release.sh`.
 The first build can still reflect the older compiler's code generation.
 
 The primary CI job uses the same pinned command as a fresh checkout.
 Change the version and digest together after verifying a milestone release against a clean local build.
-Run reference comparisons separately until diagnostics, invalid inputs, editor queries and ABI checks have equivalent independent coverage.
+
 Migrate pure behavior tests to named dX suites and retain host tests for independent oracles, wire formats, interop and process behavior.
 
 Track the compiler build and the default toolchain separately.
-Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.
+Verify the build from a clean source tree with a trusted Wasm seed.
 Run `./dx test --compiler dx.wasm compiler` and compile every example with that build.
-Before removing the production dependency, exercise the ordinary launcher from a fresh checkout without MoonBit or cached artifacts.
+Exercise the ordinary launcher from a fresh checkout without cached artifacts.
 Cover build, run, test discovery, checking, type and definition queries, dependencies and source tools.
 Check the full conformance suite including failing programs, diagnostic locations and host behavior.
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
-The verification job builds from the pinned seed without MoonBit and compares two independently packaged copies of the same candidate.
-The release jobs require no MoonBit installation.
+The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
+
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
 Publication requires both the Linux native bootstrap and the Apple Silicon installation and execution checks.
 The native checks use the checksum-verified Wasmtime C API SDK.
@@ -4181,7 +4141,7 @@ The [archive test](tests/release.sh) compares the bundled compiler with the seed
 It checks source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
 Downloads from the latest release channel check `dx.wasm.sha256` before execution.
-The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes without MoonBit.
+The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.
 The [bootstrap tool](tools/bootstrap.mjs) also accepts a trusted local in-memory module that exports `compile-module` and `build-command` with no imports.
@@ -4190,17 +4150,13 @@ An in-memory seed needs only Node.js for either output.
 A command seed runs under Wasmtime with a temporary copy of the dX sources.
 The launcher uses the command format at `lib/dx.wasm`.
 
-Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command and no MoonBit installation.
+Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command.
 The [script checks](tests/script.mjs) exercise host access, effect bounds, deep expressions, mapped traps and position queries.
-The optional reference suite compares the same position queries with MoonBit.
 
-Run `tests/commands.sh --reference --timings self-host` from the repository root to see each phase’s duration.
-With multiple workers and `flock`, this group runs runtime checks alongside command checks when selected alone.
-Use `tests/commands.sh --reference --jobs 1 self-host` to run the phases in sequence.
-The [test](tests/self-host.mjs) starts from the trusted command at `lib/dx.wasm`.
+The [bootstrap test](tests/bootstrap.mjs) starts from a trusted command such as `lib/dx.wasm`.
 The first build can differ from later builds when the seed predates a change to the emitter.
 The second and third commands must match byte for byte.
-This optional comparison uses MoonBit to supply independent answers for shared fixtures.
+
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
 The wrapper is separate from the initializer that sets up shared literal data.
 The `emit` query preserves the requested function names and signatures.
@@ -4229,8 +4185,7 @@ The second generation repeats the build by selecting the same exported functions
 All three modules must be byte-identical and have no host imports.
 The final module builds `compiler/lookup.dx` from memory and must reproduce the standalone command that emitted the first module.
 The final generation must observe edits and deletions at the same path, report errors at the expected locations and compile a valid program again.
-The [tool checks](tests/compiler-tools.mjs) pin the diagnostics and compare them with MoonBit in the optional reference suite.
-The clean bootstrap reuses its verified adapter and runs the same cases with no reference compiler.
+The [tool checks](tests/compiler-tools.mjs) verify diagnostics against the same fixtures through the command and its rebuilt adapter.
 
 The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
 The test supplies a source graph with the actual command and a small result reader.
@@ -4266,8 +4221,7 @@ Imported tests stay out of the suite.
 The [test runner checks](tests/self-host-suite.mjs) compare the recursively discovered `*.test.dx` files with the listing and match the listed names to execution results.
 An empty test module exports nothing and carries one empty range section.
 Invalid declarations and a deeply nested callback with insufficient type information must fail within the timeout without emitting partial Wasm.
-Only the shared suites run through the independent reference compiler.
-The optional reference suite also compares the README and all Markdown guides in the language skill.
+
 The runner pads each example with blank lines and sends it over stdin with `--test-block`.
 The document path supplies the diagnostic label and import directory.
 A reader scan ignores examples without top-level tests, including incomplete fragments.
@@ -4275,7 +4229,7 @@ An unfinished test still reaches the parser.
 For a final primitive numeric or text equality, the generated module records both operands on failure without evaluating either twice.
 Text comparisons expose length and UTF-16 code unit readers so the runner can quote the differing excerpts.
 Only test modules with observed text comparisons need these readers.
-Both compilers recognize a final `equal/same` comparison by its resolved definition, including aliased imports.
+The compiler recognizes a final `equal/same` comparison by its resolved definition, including aliased imports.
 They preserve argument evaluation order and call the selected equality implementation once.
 On failure they report integers, booleans and text directly and render other values through `text/of` when its bounds hold.
 A missing renderer leaves the test expression and source location intact.
@@ -4288,7 +4242,7 @@ The standalone reader passes ranges directly to structural editing tools.
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
 A second module exercises directory traversal with a simulated directory tree.
-It imports the listing, selection and visit callbacks and omits the scanner’s memory and hit callback.
+It imports the listing and visit callbacks and omits the scanner’s memory and hit callback.
 
 Run `node tests/signatures.mjs --associated --quick` for associated type constraints, projections and callback inference.
 Omit `--quick` to compare the same emissions and diagnostics with the self-built compiler.
@@ -4297,7 +4251,6 @@ Run `node tests/signatures.mjs --exports` for export visibility, shared helpers,
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each emission request runs in a fresh dX command built from the checkout and in one shared [rebuilt compiler](tests/rebuild.mjs).
 Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
-Add `--cross` before `--emit` to compare return values, traps and foreign reference behavior with MoonBit where available.
 
 The entry takes a relative path, a source loader, an array of function names and a flag controlling standard library imports.
 It returns `(result/T byte-array/T text/T)`.
@@ -4332,7 +4285,7 @@ Groups include the opening code unit and child count.
 Numbers include the lexeme and the signed decimal representation of the 64 bits as a string.
 Diagnostics count Unicode scalar columns from one and treat CRLF as one line break.
 
-Run `tests/commands.sh source-ranges` to compare written ranges, expanded forms, numeric bits and diagnostics against the MoonBit compiler.
+Run `tests/commands.sh source-ranges` to compare written ranges with the reader host and test expanded forms, numeric bits and diagnostics.
 Reader acceptance alone does not establish that a program type checks.
 
 ### Source modules and lookup
@@ -4356,7 +4309,7 @@ It keeps the original use and declaration tokens and expands aliases in their de
 It checks the requested header only.
 Scalar and vector defaults share the literal reader used by ordinary expressions.
 A continuation signature shares its input and native result syntax with `FnRef` and has a distinct heap type.
-Run `./dx test compiler` and `tests/commands.sh --reference signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
+Run `./dx test compiler` and `tests/commands.sh signature-queries tree-tools type-query source-ranges` for compiler and editor checks.
 
 The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
 It retains binder and declaration identity through shadowing, imports and aliases.
@@ -4374,9 +4327,8 @@ Lambdas can capture outer bindings, mix explicitly typed and inferred parameters
 Body annotations share the enclosing function’s generic binders and may use private types visible in that namespace.
 The [array checker](compiler/array-type.dx) and body checker handle literals, repetition, length, reads, writes, filling and copies between arrays of the same element type.
 An alias of `std/array` also qualifies the built-in array type and operations.
-Comparisons with the bootstrap include `std/array.dx`’s `map`, `init-rest` and `clone` and the checker’s own `inference/of-binders`.
+
 A [body query](.claude/skills/dx-compiler/references/lookup.md#checking-one-function-body) checks the selected body against its declared result and uses only the signatures of functions it calls.
-The bootstrap compiler still checks complete programs.
 
 A nested call can use its enclosing result type or a later argument to resolve missing type arguments.
 A callback may know a record or enum declaration before its type arguments are known.
@@ -4620,8 +4572,6 @@ The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skil
 It compares the resulting declarations with an independent scan of all non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
-A compatible Wasm seed can build the standalone command without MoonBit.
-The launcher can use this seed without MoonBit.
 
 The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
 It queues all requested monomorphic exports before lowering any body.
@@ -4731,7 +4681,7 @@ The loader accepts a callback for reading files and has no direct filesystem acc
 The comparison suite supplies the compiler’s own sources through a bootstrap closure and compares the loaded graph with the bootstrap.
 It also checks import cycles, standard library resolution, inline namespaces and failure diagnostics.
 The generated symbol index separates same-name declarations of different kinds and reports duplicate names with source locations.
-The generated checker verifies its own compiler graphs and reports the same signatures and selected diagnostics as the bootstrap-built dX checker.
+The generated checker verifies its own compiler graphs and compares signatures with per-file queries.
 
 The dX backend compiles the full [reader](std/reader.dx) entry `read`, including JSON strings and correctly rounded decimal conversion.
 The [comparison suite](tests/signatures.mjs) runs both readers on the reader’s own source and on valid and malformed inputs.
@@ -4739,7 +4689,7 @@ It compares nested groups, written occurrence order, shared form identities, UTF
 
 The [layout planner](compiler/layout.dx) groups mutually recursive records, enums and arrays by strongly connected component.
 It orders each component by the UTF-16 length of the type name and then by code unit.
-The [signature checker’s](compiler/signature.dx) `type-params` helper receives syntax trees parsed by the bootstrap and preserves the identity of their children.
+The [signature checker’s](compiler/signature.dx) `type-params` helper receives syntax trees from a separately compiled parser and preserves the identity of their children.
 Expanding generic cycles still produce a diagnostic.
 
 The backend emits `raise`, `try/result` and `try/option`.
@@ -4807,7 +4757,7 @@ Enums use a WasmGC recursion group with an open tag struct.
 When any case has a payload, each case gets its own final subtype in declaration order.
 The group and case positions determine whether separately compiled modules can exchange these values.
 Patterns check the tag before casting to the subtype and reading the payload.
-The comparison suite passes the same five error cases to the [reader’s](std/reader.dx) `format-error` function compiled by both backends.
+The [reader tests](tests/signatures.mjs) check message text and source locations on malformed inputs.
 
 Records use WasmGC structs with fields in declaration order.
 The backend resolves generic field types before interning layouts and preserves field mutability.
@@ -4819,7 +4769,7 @@ Named construction evaluates inputs in written order.
 Field reads and writes preserve identity through aliases.
 A `with` copy reads inherited fields before evaluating replacements and allocates a fresh record.
 Record patterns bind projected values before guards run.
-The comparison suite reads both fields of the [reader’s](std/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
+The comparison suite reads both fields of the [reader’s](std/reader.dx) private `Position` result from an independent Wasm module.
 
 The dX backend checks local globals of type `bool/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` even when unused.
 Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of immutable globals.
@@ -4869,31 +4819,10 @@ Matches evaluate the subject once.
 Arms run in order and support integer, boolean and text literals, inclusive integer ranges, alternatives, aliases, guards and wildcards.
 Array patterns test exact lengths or prefixes before loading elements.
 Alternative bindings follow the first matching choice, even when later choices bind the same names at different positions.
-The comparison suite emits the private `separator` predicate directly from [the reader](std/reader.dx) and checks its result against the bootstrap for every UTF-16 code unit and signed boundary cases.
+The comparison suite emits the private `separator` predicate directly from [the reader](std/reader.dx) and checks every UTF-16 code unit and signed boundary cases.
 It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
 
 The [dependency report](compiler/dependency.dx) reads files directly and deduplicates graph edges.
 For example, `./dx run --read-dir compiler compiler/dependency.dx --direct dependency` lists the tool’s own imports.
 The graph uses source spellings and does not resolve external libraries.
 See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
-
-### Migration stages
-
-1. **Reader parity.**
-   Compare written ranges, decoded forms and errors against the MoonBit reader across repository sources, generated inputs and malformed fixtures.
-   Exercise deep nesting, numeric bit patterns, UTF-16 positions and repeated identical symbols.
-   Preserve occurrence identity for later diagnostics.
-2. **Compiler workloads.**
-   Use the reader in a real dX tool.
-   Check large inputs, filesystem access, binary output, maps, recursive data structures and error reporting.
-   Record time and memory for both small edits and clean builds.
-   Resolve missing language and library support in the MoonBit reference compiler.
-3. **Component migration.**
-   Move each component behind conformance tests as its required syntax and type rules stabilize.
-   Keep language feature development in one place.
-   Cover imports and privacy, type checking and diagnostics, specialization, reachability, Wasm emission, scripts and developer tools.
-   Use the same acceptance corpus for each stage.
-4. **Reproducible bootstrap.**
-   Build the dX compiler with the last MoonBit compiler, rebuild it with that output, then rebuild again.
-   Require byte-identical results from the two self-builds with pinned inputs.
-   Run the full conformance suite with the self-built compiler, compare build times and sizes and verify a clean bootstrap before switching development to dX.

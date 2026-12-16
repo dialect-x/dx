@@ -37,13 +37,13 @@ Check that ordered omissions lower to the same Wasm as explicit literals.
 For opaque enum defaults, check that omission succeeds across a namespace boundary while an explicit use of the hidden case fails.
 Put a record before its enum and reorder two supplied fields around different defaults to distinguish operand order from storage order.
 For generic defaults, test diagnostic locations separately for invalid declarations, omissions with missing type evidence and explicit literals.
-Run `moon test --filter '*empty array defaults*'` and `tests/commands.sh project-edits` after changing inference.
+Run `./dx test tests/array-defaults.test.dx` and `tests/commands.sh project-edits` after changing inference.
 Use [optional parameters](language.md#optional-parameters) and [optional fields](types.md#optional-fields) to distinguish omission from an explicit empty value.
 When expanding aliases, test a type parameter that shadows a concrete name inside the alias.
 Only substituted arguments should pick up caller bindings.
 Check payloads before wrapping them in `Some` so nested constructors and callbacks receive the expected type.
 Check the full signature through a function value as well as direct calls with omitted values.
-When changing the call checker, test diagnostic columns on both implicit and explicit generic calls and verify parameter renames with `node tests/check-session.mjs`.
+When changing the call checker, test diagnostic columns on both implicit and explicit generic calls and verify parameter renames with `tests/commands.sh callback-edits`.
 
 ## Iteration and data
 

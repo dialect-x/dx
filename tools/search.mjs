@@ -1,7 +1,7 @@
 import {existsSync, lstatSync, readdirSync, readFileSync} from 'node:fs'
 import {normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {referenceCompiler, takeCompiler, toolModule} from './standalone.mjs'
+import {takeCompiler, toolModule} from './standalone.mjs'
 
 /**
  * Finds a literal term across repository files.
@@ -20,12 +20,8 @@ export function search(args, print = console.log) {
   }
   const profile = process.env.DX_SEARCH_PROFILE === '1'
   const ready = performance.now()
-  const binary = compiler ? null : referenceCompiler().compilerBinary()
-  const checked = performance.now()
-  const module = compiler
-    ? toolModule(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
-      ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
-    : referenceCompiler().matcher(binary)
+  const module = toolModule(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
+    ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
   const loaded = performance.now()
   let root, current, count = 0
   const api = new WebAssembly.Instance(module, {search: {
@@ -37,7 +33,6 @@ export function search(args, print = console.log) {
         }
       }
     },
-    requested(path) { return paths.includes(normalize(fromPath(path))) },
     visit(path) { scan(normalize(fromPath(path))) },
     hit(line, start, end) {
       count++
@@ -79,7 +74,7 @@ export function search(args, print = console.log) {
     else scan(root)
   }
   if (profile) console.error(JSON.stringify({
-    startup: ready, compilerWait: checked - ready, matcher: loaded - checked,
+    startup: ready, matcher: loaded - ready,
     instance: instantiated - loaded, scan: performance.now() - instantiated,
   }))
   return count

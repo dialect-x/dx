@@ -1,4 +1,4 @@
-import {root, file, rejected, project, selected} from './cli-fixture.mjs'
+import {root, file, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
 rejected([[
@@ -24,9 +24,7 @@ rejected(['--module-source', 'one/math', '(fn n [] i32/T (method Missing code 0)
 const traitEntry = file('roles.dx', '(import roles/child)')
 const parent = file('roles/base.dx', '(trait Base\n  (copy [Self] (array/T Self)))')
 const child = file('roles/child.dx', '(import roles/base :as b) (trait/object Child :type T :pack pack :extends b/Base)')
-const escape = 'Self is only allowed as the first object method parameter' + (selected
-  ? ', the entire result, a success payload of option/T or result/T or the successor in an optional pair with or without an outer result/T'
-  : '')
+const escape = 'Self is only allowed as the first object method parameter' + (', the entire result, a success payload of option/T or result/T or the successor in an optional pair with or without an outer result/T')
 rejected(['--check-file', traitEntry], parent + ':2:25: ' + escape)
 rejected(['(trait/object Run :type T :pack pack (run [Self (-> Self i32/T)] i32/T))'],
   '<input>:1:53: ' + escape)
@@ -115,7 +113,7 @@ for (const type of ['(r/T i32/T Token)', '(r/T Token bool/T)']) {
     "<input>:3:4: 'io/eprintln' requires Token to implement text/Display\n  required by text/Display for " + type)
 }
 
-if (selected) {
+{
   const header = '(import std/equal :as e) (import std/hash :as h) (import std/order :as o)\n' +
     '(struct OnlyEq [] :derive [e/Eq])\n(struct Token [])\n'
   function fails(source, diagnostic) {

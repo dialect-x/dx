@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, wr
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
-import {referenceCompiler, sourceLayout} from './standalone.mjs'
+import {sourceLayout} from './standalone.mjs'
 
 const args = process.argv.slice(2)
 const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
@@ -38,7 +38,7 @@ const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const options = {cwd: repo, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024}
 
 // Pass the repository origin or candidate contents as data, outside the CLI option grammar.
-function standaloneDriver(mode, directory, value) {
+function driver(mode, directory, value) {
   const {root, file} = sourceLayout(join(directory, 'dx.lib'), directory === project ? workspace : null)
   if (root.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const input = mode === '--fetch-plan' ? value : readFileSync(value)
@@ -100,7 +100,7 @@ function readGit(pin, work) {
   return {files, digest: hash(index), snapshot}
 }
 
-function fetchLibrary(pin, previous, driver) {
+function fetchLibrary(pin, previous) {
   const work = mkdtempSync(join(cache, '.fetch-'))
   try {
     const {files, digest, snapshot} = readGit(pin, work)
@@ -126,7 +126,6 @@ function chain(node) {
 }
 
 function fetchAll() {
-  const driver = standalone ? standaloneDriver : referenceCompiler().fetchDriver(options)
   const root = JSON.parse(driver('--fetch-plan', project, '.'))
   const permitted = new Set([...root.allowed, ...Object.values(root.git).map(pin => pin.repository)])
   if (!Object.keys(root.git).length) throw new Error('No direct Git dependencies in dx.lib')
@@ -159,7 +158,7 @@ function fetchAll() {
           chain(node) + ' at ' + node.entry.commit + ' and ' + chain(owner) + ' -> ' + key + ' at ' + pin.commit)
       }
       if (!node) {
-        const result = fetchLibrary(pin, previous, driver)
+        const result = fetchLibrary(pin, previous)
         node = {...result, parent: owner, edges: result.entry.dependencies, expected: previous?.dependencies}
         const other = byName.get(node.name)
         if (other) throw new Error('Conflicting library ' + node.name + ': ' + chain(other) + ' and ' + chain(node))
