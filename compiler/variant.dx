@@ -27,14 +27,15 @@
     (_ false)))
 
 (fn/private read-case [(ctx signature/Context) (item symbol/Definition) (seen (set/T text/T))
-  (form reader/Form) (index i32/T)] (result/T Case signature/Error)
+  (form reader/Form) (index i32/T) (data-only bool/T)] (result/T Case signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) items))
       (if (set/insert seen name)
         (let/* [
           (count (- (array/length items) 1))
           (payload (try/result (array/try-init count (lambda [i]
-            (function/storage-type ctx (array/get items (+ i 1)))))))
+            (let written (array/get items (+ i 1))
+              (if data-only (signature/annotation ctx written) (function/storage-type ctx written)))))))
           (checked (if (and (symbol/has-checked-storage (signature/index ctx)) (array/any payload signature/bounded))
             (array/map payload signature/bounded)
             (array/literal bool/T)))]
@@ -44,7 +45,8 @@
 
 ; Enumerates the constructors of a specialized enum.
 ; Resolves payload types in the defining namespace.
-(fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form)]
+; Data proofs use plain annotations to avoid re-entering the contract being checked through an alias.
+(fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form) (data-only bool/T :default false)]
   (result/T (array/T Case) signature/Error)
   (let base (signature/underlying type)
     (match (get base head)
@@ -59,7 +61,7 @@
             (count (if (match (get (array/get forms (- size 2)) value) ((Keyword "derive") true) (_ false))
               (- size 4) (- size 2)))]
             (if (<= count 0) (raise (signature/problem (get item source) head "expected enum cases"))
-              (array/try-init count (lambda [i] (read-case child item seen (array/get forms (+ i 2)) i)))))))
+              (array/try-init count (lambda [i] (read-case child item seen (array/get forms (+ i 2)) i data-only)))))))
       (_ (raise (signature/problem source use (text/format "expected an enum, got " (signature/render-type base))))))))
 
 ; Validates a case name.

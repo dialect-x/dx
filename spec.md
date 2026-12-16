@@ -1875,12 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support immutable record and enum transformations in written helper row contracts.
-Start with a helper of type `(-> Point (-> Point Point) Point :effects [(row 1)])`.
-Share the checks for visible fields, recursion and specialization with inferred rows.
-Exercise both an imported helper and an inline lambda and reject records that hide callbacks.
+Recognize unused callback slots when a helper accepts or returns immutable records and enums.
+Check both a named helper and a locally bound lambda that return the original record without reading the callback.
+Preserve host reads in argument evaluation, invoked callbacks and escaping uses.
+Keep written bounds binding even when the helper ignores its argument.
 
 ### Recent progress
+
+Written helper contracts can now describe transformations of immutable records and enums.
+The [aggregateRows model](verify/README.md#host-access-through-callbacks) compares imported helpers and inline lambdas over a record and an enum containing that record.
+Written and inferred rows share the same checks for visibility, specialization and recursion.
 
 Optional transforms now share their host row with a helper returning the transformed record or enum.
 The [eventRows model](verify/README.md#host-access-through-callbacks) checks concrete and generic transforms through closures and native references.
@@ -2884,7 +2888,9 @@ Any fixed imports remain separate obligations even if the caller also grants a c
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 The other supported built-in values are `v128/T`, `i31/T`, `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 Packed array writes can change the contents of a buffer without invoking a host function.
-Both `array/T` and `immutable-array/T` qualify when their elements recursively resolve to supported built-in values.
+Both `array/T` and `immutable-array/T` qualify when their elements recursively resolve to supported data.
+A written helper contract can use a concrete record or enum in any value position if the same data check succeeds in the declaring namespace.
+A bare type variable is also allowed in a value position but cannot identify a callback slot.
 An unresolved element type, a callback or an erased reference such as `any/T` prevents this proof.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.

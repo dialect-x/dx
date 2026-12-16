@@ -127,6 +127,12 @@ The receiver must account for its declared row even when the supplied lambda ign
 When both calls can read, the report and diagnostic must choose the direct path in either order.
 Replacing the captured helper with an empty target must allow an executable forbidden read.
 
+Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
+Pass an imported generic record or an enum containing that record through a helper with a written callback row.
+Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.
+The receiver must cover the declared row of an inline helper even when it returns the original input.
+Check host reads in argument setup separately from calls made by the transform.
+
 Run `node verify/effect.mjs --model arrayRows --mutate` for 96 programs and 192 executions.
 Check mutable and immutable arrays and an imported alias for a mutable array of immutable arrays.
 Read the original mutable array after the call to distinguish an in-place update from a copy.

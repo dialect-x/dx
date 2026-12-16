@@ -3568,6 +3568,42 @@
         ((Err {message message}) (text/contains message "run -> invoke -> read -> env.read"))
         (_ false)))))
 
+(test "host effects check imported aggregate transforms against written helper rows"
+  (let/* [
+    (library (text/format
+      "(struct (Point A) [(x A)]) (enum Event (Move (Point i32/T))) "
+      "(fn (through A) [(x A) (f (-> A A))] A (f x))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias E dep/Event) "
+      "(type/alias Helper (-> E (-> E E :effects [(row R)]) E :effects [(row R)])) "
+      "(fn use [(k Helper) (e E) (f (-> E E))] E :effects [(call f)] (k e f)) "
+      "(fn run [(e E)] E :effects [] (use TARGET e (lambda [x] x)))"))
+    (run (lambda [(target text/T)] (check (text/replace code "TARGET" target) library)))]
+    (and
+      (result/is-ok (run "dep/through"))
+      (result/is-ok (run "(lambda [x g] (g x))"))
+      (match (run "(lambda [x g] (do (read) (g x)))")
+        ((Err {message message}) (and (text/contains message "callback argument 'k' exceeds")
+          (text/contains message "run -> read -> env.read")))
+        (_ false)))))
+
+(test "host effects reject unsafe or recursive aggregate helper contracts"
+  (let/* [
+    (alias "(type/alias Helper (-> Job (-> Job Job) Job :effects [(row 1)])) ")
+    (bad (lambda [(decl text/T)]
+      (match (check (text/format alias decl) "")
+        ((Err {message message}) (text/contains message "a callback row requires"))
+        (_ false))))]
+    (and
+      (bad "(struct Job [(mut n i32/T)])")
+      (bad "(struct Job [(run (-> i32/T :effects []))])")
+      (bad "(enum Job (Wait) (Run (-> i32/T)))")
+      (bad "(struct Job [(action Helper)])")
+      (bad "(enum Job (Run Helper))")
+      (bad "(enum Job (End) (Next Job))")
+      (bad "(struct Job [(data (array/T any/T))])"))))
+
 (test "host effects reject invalid contract aliases and unchecked storage"
   (let/* [
     (decl "(type/alias (Helper A) (-> (-> A :effects [(row E)]) A :effects [(row E)])) ")

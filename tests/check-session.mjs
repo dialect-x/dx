@@ -2428,6 +2428,23 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /a callback row requires/)
     }
 
+    // Follow a nested record from a written row through an imported enum.
+    writeFileSync(file, `(import dep)
+(fn use [(k (-> dep/Event (-> dep/Event dep/Event) dep/Event :effects [(row 1)]))
+  (e dep/Event) (f (-> dep/Event dep/Event))] dep/Event
+  :effects [(call f)]
+  (k e f))`)
+    for (const [record, eligible] of [
+      ['struct Point [(x i32/T)]', true], ['struct/opaque Point [(x i32/T)]', false],
+      ['struct Point [(mut x i32/T)]', false], ['struct Point [(x (-> i32/T))]', false],
+      ['struct Point [(x i32/T)]', true],
+    ]) {
+      writeFileSync(dep, `(${record})\n(enum Event (Move Point))`)
+      const reply = await request()
+      if (eligible) assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /a callback row requires/)
+    }
+
     // Editing only the body can change which callback slot the caller must account for.
     writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)

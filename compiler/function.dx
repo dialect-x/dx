@@ -1,5 +1,7 @@
 (import default)
 (import pattern)
+(import record)
+(import variant)
 (import std/reader)
 (import reference)
 (import signature)
@@ -105,25 +107,61 @@
     ((Group 40 (:array {value (Symbol "row")} :rest)) true)
     (_ false)))
 
-; A variable can stand for a value in a written row, never for the callback slot itself.
-(fn/private row-value [(type signature/Type) (generic bool/T)] bool/T
-  (or (signature/row-value type)
-    (and generic (match (get (signature/underlying type) head) ((Variable _ _) true) (_ false)))))
+; A repeated specialization is safe only after all its children have passed.
+(struct/private DataCheck [(type signature/Type) (mut complete bool/T)])
 
-(fn/private row-callback [(type signature/Type) (generic bool/T)] bool/T
+(fn/private check-data [(ctx signature/Context) (type signature/Type) (seen (vector/T DataCheck))] bool/T
+  (let base (signature/underlying type)
+    (match base
+      ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array element)}
+        (check-data ctx element seen))
+      (_ :when (signature/row-value base) true)
+      (_ :when (or (record/is-record base) (variant/is-enum base))
+        (match (vector/find seen (lambda [entry] (signature/same (get entry type) base)))
+          ((Some entry) (get entry complete))
+          ; Bound expanding specializations even if no exact type repeats.
+          (_ :when (>= (vector/length seen) 128) false)
+          (_
+            (let/* [
+              (entry (new DataCheck base false))
+              (_ (vector/push seen entry))
+              (safe (lambda [(child signature/Type)] (check-data ctx child seen)))]
+              (and (array/all (get base args) safe)
+                (if (record/is-record base)
+                  (match (record/fields ctx (signature/owner ctx) base (get base source) (get base token) :data-only true)
+                    ((Ok fields) (array/all fields (lambda [field]
+                      (and (! (get field mutable)) (safe (get field type))))))
+                    (_ false))
+                  (match (variant/cases ctx base (get base source) (get base token) :data-only true)
+                    ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) safe))))
+                    (_ false)))
+                (do (set entry complete true) true))))))
+      (_ false))))
+
+; Checks that a specialized value cannot carry a callback in this namespace.
+(fn row-data [(ctx signature/Context) (type signature/Type)] bool/T
+  (or (signature/row-value type) (check-data ctx type (vector/create))))
+
+; A type variable can stand for a value in a written contract but never for a callback slot.
+(fn/private contract-value [(ctx signature/Context) (type signature/Type)] bool/T
+  (or (row-data ctx type) (match (get (signature/underlying type) head) ((Variable _ _) true) (_ false))))
+
+(fn/private row-callback [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match (signature/underlying type)
-    ({head (Builtin) name "->" :args} (array/all args (lambda [arg] (row-value arg generic))))
+    ({head (Builtin) name "->" :args} (array/all args accept))
     (_ false)))
 
-; Recognizes a helper whose inputs include a callback and whose result is a value.
-; Only written contracts admit type variables before specialization.
-(fn row-helper [(type signature/Type) (generic bool/T :default false)] bool/T
+; Recognizes helpers over built-in values for local demand analysis.
+(fn row-helper [(type signature/Type)] bool/T
+  (helper-shape type signature/row-value))
+
+(fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match type
     ({head (Builtin) name "->" :args}
       (and (> (array/length args) 1)
-        (row-value (array/get args (- (array/length args) 1)) generic)
-        (array/any args (lambda [arg] (row-callback arg generic)))
-        (array/all args (lambda [arg] (or (row-value arg generic) (row-callback arg generic))))))
+        (apply accept (array/get args (- (array/length args) 1)))
+        (array/any args (lambda [arg] (row-callback arg accept)))
+        (array/all args (lambda [arg] (or (apply accept arg) (row-callback arg accept))))))
     (_ false)))
 
 (fn/private row-slot [(ctx signature/Context) (entry reader/Form)] (result/T i32/T signature/Error)
@@ -138,7 +176,8 @@
   (result/T (array/T i32/T) signature/Error)
   (if (= (array/length rows) 0) (variant _ Ok (array/literal _))
     (let/* [
-      (_ (if (and direct (row-helper type true)) ()
+      (accept (lambda [(arg signature/Type)] (contract-value ctx arg)))
+      (_ (if (and direct (helper-shape type accept)) ()
         (raise (signature/error ctx (array/get rows 0)
           "a callback row requires a helper parameter with a closure input and supported value types or type variables"))))
       (args (get type args))
@@ -148,7 +187,7 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
-            (if (row-callback (array/get args slot) true) ()
+            (if (row-callback (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a closure"))))
             (if (set/insert seen slot) (variant _ Ok slot)
               (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]

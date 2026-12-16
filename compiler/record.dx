@@ -11,6 +11,14 @@
 (import std/set)
 (import std/text)
 
+; Recognizes a resolved record declaration.
+(fn is-record [(type signature/Type)] bool/T
+  (match (get type head)
+    ((Named item) (match (get (get item form) value)
+      ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} :rest)) true)
+      (_ false)))
+    (_ false)))
+
 ; Keep the declaration separate from the label used by the expression.
 
 ; Identifies a resolved record field.
@@ -60,7 +68,7 @@
           (_ (variant _ Ok 0)))))))
 
 (fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (set/T text/T))
-  (form reader/Form) (index i32/T)] (result/T Field signature/Error)
+  (form reader/Form) (index i32/T) (data-only bool/T)] (result/T Field signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array _ _ :rest) parts))
       (let/* [
@@ -72,7 +80,7 @@
             (if (set/insert seen name)
               (let/* [
                 (written (array/get parts (+ at 1)))
-                (type (try/result (function/storage-type ctx written)))
+                (type (try/result (if data-only (signature/annotation ctx written) (function/storage-type ctx written))))
                 (checked (signature/bounded type))
                 (_ (if (and checked (!= (array/length parts) (+ at 2))
                   (match (default/payload type) ((None) true) (_ false)))
@@ -90,8 +98,9 @@
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.
+; Data proofs use plain annotations to avoid re-entering the contract being checked through an alias.
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
-  (source source/Source) (use reader/Form) (pattern bool/T :default false)] (result/T (array/T Field) signature/Error)
+  (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)] (result/T (array/T Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
@@ -104,7 +113,7 @@
               (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
               (seen ((set/create text/T)))]
               (array/try-init (- (array/length items) 1)
-                (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i))))))
+                (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only))))))
         (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
     (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
 

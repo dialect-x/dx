@@ -853,7 +853,25 @@ The value inputs, helper result and each closure’s inputs and result can use t
 - Numeric helpers can also use `v128/T` vectors and `i31/T` tagged integers.
 - Text and buffers include `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 
-Mutable and immutable arrays can nest when the innermost element resolves to one of these built-in types.
+Value positions can also contain immutable records, enums and typed arrays built from these types.
+The checker follows all type arguments, fields and case payloads in the namespace declaring the contract.
+A hidden representation, mutable field, recursive type or nested function prevents this proof.
+
+```dx
+(struct Point [(x i32/T)])
+(fn/private use [(k (-> Point (-> Point Point) Point :effects [(row 1)]))
+  (p Point) (f (-> Point Point))] Point
+  :effects [(call f)]
+  (k p f))
+(fn run [(n i32/T)] i32/T :effects []
+  (get (use (lambda [p g] (g p)) (new Point n)
+    (lambda [p] (new Point (+ (get p x) 1)))) x))
+```
+
+Here `(run 41)` returns `42`.
+The helper `k` can invoke its second argument, so `use` accounts for calling `f`.
+
+Mutable and immutable arrays can nest.
 For example, `(array/T (immutable-array/T i32/T))` qualifies even through an imported type alias.
 An array of functions, erased references or unresolved type variables does not qualify.
 Writing an element is a local operation, but a host call that computes its new value still counts toward the bound.
