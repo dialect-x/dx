@@ -1896,7 +1896,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
-Start with lazy `try/option` errors and capturing `try/result` mappers.
+Check compacted multi-value host imports when the caller uses a boolean result or ignores every result.
+Verify that an ignored host call can still trap.
+Then compare inferred function results against explicit annotations for direct calls and generic closures.
 Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1905,6 +1907,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Propagation checks](tests/known-branch.mjs) run on the standalone and reference compilers.
+They compare `try/option` with an explicit match and `try/result` with a capturing error mapper against a separate mapping call.
+Both alternatives run success and failure paths before the tests compare command sizes.
 
 [Conditional checking](compiler/body.dx) and [Wasm emission](compiler/emit.dx) use explicit work lists for nested `if` arms and conditions.
 The [command tests](tests/command-exports.mjs) exercise 2,048 levels in each position with both flag values.

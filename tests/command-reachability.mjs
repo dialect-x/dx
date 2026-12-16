@@ -281,54 +281,6 @@ async function checkOptimizations() {
   checkBindingDepth(build)
   await checkKnownBranches(build)
   {
-    // Log the input, fallback and success path separately in both versions.
-    const lazy = `(import std/option :as o)
-(import std/result :as r)
-(fn required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
-  (let n (try/option (do (mark log 1) v) :error (do (mark log 2) 42))
-    (do (mark log 3) (variant r/T Ok n))))
-(fn mark [(log (array/T i32/T)) (n i32/T)] unit/T
-  (array/set log 0 (+ (* 10 (array/get log 0)) n)))
-(fn main [] unit/T
-  (let log (array/literal _ 0)
-    (do
-      (if (= (r/value-or (required (variant o/T Some 7) log) 0) 7) () (trap))
-      (match (required (variant o/T None) log)
-        ((Err 42) (if (= (array/get log 0) 1312) () (trap)))
-        (_ (trap))))))`
-    const explicit = lazy.replace('(try/option (do (mark log 1) v) :error (do (mark log 2) 42))',
-      '(match (do (mark log 1) v) ((None) (raise (do (mark log 2) 42))) ((Some item) item))')
-    const direct = build(lazy)
-    const matched = build(explicit)
-    assert.ok(direct.length <= matched.length)
-    for (const bytes of [direct, matched]) {
-      const {instance} = await WebAssembly.instantiate(bytes)
-      instance.exports._start()
-    }
-  }
-  {
-    // A capturing mapper can run directly in the failure branch.
-    const mapped = `(import std/result)
-(fn load [(x i32/T)] (result/T i32/T i32/T)
-  (if (< x 0) (raise x) (variant result/T Ok x)))
-(fn adjust [(x i32/T) (delta i32/T)] (result/T i32/T i32/T)
-  (let n (try/result (load x) :map-error (lambda [e] (+ e delta)))
-    (variant result/T Ok (+ n 1))))
-(fn main [] unit/T
-  (do
-    (match (adjust -1 43) ((Err e) (if (= e 42) () (trap))) ((Ok _) (trap)))
-    (if (= (result/value-or (adjust 41 43) 0) 42) () (trap))))`
-    const nested = mapped.replace('(load x) :map-error (lambda [e] (+ e delta))',
-      '(result/map-error (load x) (lambda [e] (+ e delta)))')
-    const direct = build(mapped)
-    const previous = build(nested)
-    assert.ok(direct.length <= previous.length)
-    for (const bytes of [direct, previous]) {
-      const {instance} = await WebAssembly.instantiate(bytes)
-      instance.exports._start()
-    }
-  }
-  {
     // Both the boolean adapter and a call with no live result locals must survive import compaction.
     // An ignored result cannot suppress a trap.
     const resultModule = new WebAssembly.Module(build(`(import std/pair)
