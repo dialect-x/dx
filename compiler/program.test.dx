@@ -909,6 +909,32 @@
     "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
     (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
 
+(fn/private factory-error [(call text/T) (expected text/T) (header text/T :default "call [] m/Box")] bool/T
+  (let/* [
+    (lib (text/format
+      "(trait Make (make [i32/T] Self :static) (read [Self] i32/T))\n"
+      "(struct Box [(value i32/T)])\n"
+      "(fn make [(n i32/T)] Box (new Box n))\n"
+      "(fn read [(b Box)] i32/T (get b value))\n"
+      "(impl Make Box (make make) (read read))"))
+    (code (text/format "(import dep :as m)\n(fn " header "\n  " call ")"))]
+    (match (check code lib)
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" expected)))
+      (_ false))))
+
+(test "a wrong call form takes priority over missing receiver evidence"
+  (and
+    (factory-error "(method m/Make make 1)" "18: use method/static for a static method")
+    (factory-error "(method/bind m/Make make false)" "23: use method/static for a static method")
+    (factory-error "(method/static m/Make read bool/T 42)" "25: use method for a receiver method")))
+
+(test "static calls check the explicit receiver separately from value arguments"
+  (and
+    (factory-error "(method/static m/Make make bool/T 0)" "25: method make requires bool/T to implement m/Make")
+    (factory-error "(method/static m/Make make A 0)" "25: method make requires A to implement m/Make" "(call A) [] A")
+    (factory-error "(method/static m/Make make m/Box)" "25: method make expects 1 argument, got 0")
+    (factory-error "(method/static m/Make make m/Box true)" "36: argument 1 of 'make' expects i32/T, got bool/T")))
+
 (test "an unused child can use inherited associated types and static methods"
   (result/is-ok (check (text/format "(trait Child :extends Parent ((map A) [Self (-> Item A)] A) "
     "(create [] Self :static)) (trait Parent (type Item))") "")))

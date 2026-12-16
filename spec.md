@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+The checker diagnoses a wrong choice of `method`, `method/bind` or `method/static` before looking for an implementation on the inferred receiver.
+An explicit receiver type in `method/static` does not count as a value argument.
+
 Generic trait views require distinct unqualified parameters other than `Self` and `_`.
 The pack declaration displays its receiver as `Self` and uses the view's written parameters.
 Duplicate, ambiguous and unknown item bindings report the offending name.
@@ -1930,9 +1933,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [static method diagnostics](src/static-methods_test.mbt) against the [emission checks](tests/signatures.mjs) and editor queries.
-Check that the first value argument after an explicit receiver type is numbered and located correctly through an imported alias.
-Cover missing implementations on unconstrained parameters and distinguish static dispatch errors from argument errors.
+Move the remaining [callback](src/callback-impl_test.mbt) and [native receiver](src/native-impl_test.mbt) guarantees into standalone checks.
+Extend [overlap tests](compiler/overlap.test.dx) to cover aliases, repeated variables, nullability and finite substitutions in both declaration orders.
+Query generic and concrete method signatures for `->`, `FnRef` and `cont/T` and verify that unused marker implementations add no Wasm layouts.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1941,6 +1944,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Static call tests](compiler/program.test.dx) distinguish a wrong call form from an unsatisfied trait bound and locate the first value after the explicit type.
+[Editor checks](tests/editor.mjs) change an imported factory into an instance method and back without editing the caller.
 
 [View checks](compiler/pipeline.test.dx) validate associated type bindings before packing and preserve the original trait method signature.
 [Editor checks](tests/editor.mjs) follow the imported pack declaration through a rename and execute both item specializations after the queries.

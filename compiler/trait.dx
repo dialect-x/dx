@@ -743,34 +743,36 @@
   (let/* [
     (self (signature/underlying receiver))
     (source (get (get caller definition) source))
-    (trait (try/result (declaring-trait index (get (get caller definition) owner) requested name source site)))
-    (required (if (ref/same requested trait) (array/literal symbol/Definition trait)
-      (array/literal symbol/Definition requested trait)))
-    (_ (try/result (array/try-for-each required (lambda [(item symbol/Definition)] (result/T unit/T signature/Error)
-      (let gap (try/result (derive/check index (get (get caller definition) owner) item self
-        (lambda [required type check] (satisfies index (get caller bounds) required type check))))
-        (match gap
-          ((None) (variant _ Ok ()))
-          ((Some why) (raise (signature/problem source site (text/format
-            (if (text/= operation "") (text/format "method " name) (text/format "'" operation "'")) " requires " why))))))))))]
+    (trait (try/result (declaring-trait index (get (get caller definition) owner) requested name source site)))]
     (match (member (get trait form) name)
       ((Some {value (Group 40 (:as (:array head {value (Group 91 params)} result :rest) parts))})
         (let/* [
           (options (try/result (modifiers source site parts)))
+          ; Check the call form before treating a static method's first argument as a receiver.
           (_ (match use
             ((:or (Instance _) (Bound)) :when (get options static)
               (raise (signature/problem source site "use method/static for a static method")))
             ((Static _) :when (! (get options static))
               (raise (signature/problem source site "use method for a receiver method")))
             (_ ())))
+          (required (if (ref/same requested trait) (array/literal symbol/Definition trait)
+            (array/literal symbol/Definition requested trait)))
+          (_ (try/result (array/try-for-each required (lambda [(item symbol/Definition)] (result/T unit/T signature/Error)
+            (let gap (try/result (derive/check index (get (get caller definition) owner) item self
+              (lambda [required type check] (satisfies index (get caller bounds) required type check))))
+              (match gap
+                ((None) (variant _ Ok ()))
+                ((Some why) (raise (signature/problem source site (text/format
+                  (if (text/= operation "") (text/format "method " name) (text/format "'" operation "'")) " requires " why))))))))))
           (_ (if (get options static) ()
             (match params
               ((:array _ {value (Symbol "Self")} :rest) ())
               (_ (raise (signature/problem source site "expected a Self receiver"))))))
+          (expected (- (array/length params) 1))
           (_ (match use
-            ((:or (Instance arity) (Static arity)) :when (!= (array/length params) (+ arity 1))
+            ((:or (Instance arity) (Static arity)) :when (!= expected arity)
               (raise (signature/problem source site (text/format "method " name " expects "
-                (- (array/length params) 1) " arguments, got " arity))))
+                expected (if (= expected 1) " argument, got " " arguments, got ") arity))))
             (_ ())))
           (items (try/result (method-items index caller site trait self)))]
           (resolve-header index trait receiver items head params result)))

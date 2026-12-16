@@ -200,6 +200,30 @@ async function checkImportedViews() {
   }
 }
 
+// The dispatch rule can change without touching the calling file.
+async function checkFactoryDispatch() {
+  writeFileSync(file, `(import dep :as m)
+(fn call [] m/Box
+  (method/static m/Make make m/Box 42))`)
+  for (const factory of [true, false, true]) {
+    const method = factory ? '(make [i32/T] Self :static)' : '(make [Self] Self)'
+    const body = factory ? '[(n i32/T)] Box (new Box n)' : '[(box Box)] Box box'
+    writeFileSync(dep, `(trait Make ${method})
+(struct Box [(value i32/T)])
+(fn make ${body})
+(impl Make Box (make make))`)
+    if (factory) {
+      await compare(true)
+      assert.deepEqual(await request('type 3 25'), {ok: true, type: '(-> i32/T m/Box)'})
+      assert.deepEqual(await request('definition 3 25'), {ok: true, definition: 'dep.dx:1:14'})
+      assert.deepEqual(await request('definition 3 30'), {ok: true, definition: 'dep.dx:2:9'})
+    } else {
+      const diagnostic = 'app.dx:3:25: use method for a receiver method'
+      for (const query of ['check', 'type 3 25']) assert.deepEqual(await request(query), {ok: false, diagnostic})
+    }
+  }
+}
+
 // Only the imported method binder changes across revisions.
 async function checkMethodNames() {
   const code = `(import dep :as d)
@@ -569,6 +593,7 @@ ${use}
   await checkProjectionEdits()
   await checkArrayCopies()
   await checkMethodNames()
+  await checkFactoryDispatch()
   await checkImportedViews()
   await checkItemHints()
   await checkProjectedOperands()

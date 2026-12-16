@@ -655,6 +655,8 @@ For methods, inspect `trait/method-signature` for the specialized inputs and res
 For `method`, the first parameter is `Self`.
 For `method/static`, a written type or an inferred `_` selects the implementation and all declared parameters are ordinary arguments.
 Both forms store the receiver type separately in the typed call.
+In `trait/method-signature`, check the dispatch form before `derive/check`.
+Use an argument type without an implementation when testing a factory called with `method` so a misleading missing implementation error cannot pass unnoticed.
 For `method/ref` with an inferred receiver, follow `trait/reference-shape` and `body.dx`’s `method-call`.
 An instance method takes its receiver from the first input while a static factory takes it from the expected result.
 For either static form, resolve the result constructor in the declaring trait’s namespace and collect the `Self` slot with `inference/collect`.
