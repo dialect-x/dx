@@ -1491,6 +1491,13 @@ The receiver runs once and an early return skips all pending reads.
 Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
 The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
 The standalone checker handles direct calls and explicit `apply` in the same chain and retains the source location of each use.
+A written specialization such as `((id i32/T) value)` guides the inner call and checks the resulting argument against its own signature.
+The [diagnostic tests](tests/cli-diagnostics-calls.mjs) check the innermost operand through 4,000 calls and the final field after 4,000 projections.
+
+The checker infers nested immediately applied lambdas from the inside out when their single unannotated parameter supplies no argument hint.
+The emitter keeps simplified bindings on the same work list as calls whose bodies need a separate return scope.
+The [depth checks](tests/depth.mjs) exercise 4,000 nested applications including closures that capture the enclosing parameter and return early.
+
 Repeated applications of `(ref/func name)` also infer a single generic specialization when the parameter and result share the same unconstrained type variable.
 The emitter shares a saved native reference only when the declaration, type arguments and function type agree.
 The [source map checks](tests/arithmetic-map.mjs) distinguish a trap in the counted loop from a trap in the final call.
@@ -2064,9 +2071,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [deep application checks](tests/depth.mjs) to the remaining cases from the [reference snapshot](#self-hosting).
-At depth 4,000, preserve the innermost type error through alternating inferred and explicitly specialized calls.
-Exercise immediately applied lambdas on the default Wasm stack.
+Check that failed guards preserve coverage of stable alternatives while mutable array elements can change.
+Exercise the same match with both compilers and verify that the remaining arms are reachable.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

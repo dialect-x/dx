@@ -4,8 +4,27 @@ import assert from 'node:assert/strict'
 export function checkDepth(compile) {
   checkBindingDepth(compile)
   checkSiblingDepth(compile)
+  checkApplicationDepth(compile)
   checkAnnotations(compile)
   checkRecords(compile)
+}
+
+function checkApplicationDepth(compile) {
+  const depth = 4000
+  const close = ')'.repeat(depth)
+  const specialized = '(id ((id i32/T) '.repeat(depth / 2)
+  const plain = '(apply (lambda [x] x) '.repeat(depth)
+  // Alternate bindings with closures whose return exits only that closure.
+  const captured = '(apply (lambda [x] (+ x step)) (apply (lambda [x] i32/T (return (+ x step))) '.repeat(depth / 2)
+  const binary = compile(`(fn (id A) [(x A)] A x)
+(fn specialized [] i32/T ${specialized}42${close})
+(fn plain [] i32/T ${plain}17${close})
+(fn captured [(step i32/T)] i32/T ${captured}42${close})`)
+  const {exports} = new WebAssembly.Instance(new WebAssembly.Module(binary))
+  assert.equal(exports.specialized(), 42)
+  assert.equal(exports.plain(), 17)
+  assert.equal(exports.captured(2), 42 + 2 * depth)
+  assert.equal(exports.captured(-1), 42 - depth)
 }
 
 function checkSiblingDepth(compile) {

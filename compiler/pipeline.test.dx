@@ -487,6 +487,29 @@
       (match (pipeline/query mixed 2 42 true) ((Ok "sample.dx:1:6") true) (_ false))
       (same-output (program "(id (id (id 42)))") mixed))))
 
+(test "nested applications retain written types and resolve each inference hole"
+  (let/* [
+    (program (lambda [(body text/T)] (editor (text/format
+      "(fn (id A) [(x A)] A x)\n"
+      "(fn answer [] i32/T " body ")\n(fn main [] unit/T ())"))))
+    (mixed (program "((id _) ((id i32/T) (apply id 42)))"))]
+    (and
+      (match (pipeline/query mixed 2 26 false) ((Ok "i32/T") true) (_ false))
+      (array/all (array/literal i32/T 23 31 48) (lambda [column]
+        (match (pipeline/query mixed 2 column true) ((Ok "sample.dx:1:6") true) (_ false))))
+      (same-output (program "(id (id (id 42)))") mixed)
+      (match (pipeline/check (program "((id i32/T) ((id bool/T) true))"))
+        ((Err "sample.dx:2:33: argument 1 of 'id' expects i32/T, got bool/T") true)
+        (_ false)))))
+
+(test "immediate lambda inputs are inferred inside out before checking a captured return"
+  (let program (lambda [(slot text/T)] (editor (text/format
+    "(fn answer [(step i32/T)] i32/T\n"
+    "  (apply (lambda [" slot "] i32/T (return (+ step x)))\n"
+    "    (apply (lambda [" slot "] (+ x 1)) 40)))\n"
+    "(fn main [] unit/T ())")))
+    (same-output (program "(x i32/T)") (program "x"))))
+
 (test "a repeated native specialization uses one loop and a final tail call"
   (let/* [
     (body (text/join (array/repeat "(apply (ref/func id) " 10) ""))

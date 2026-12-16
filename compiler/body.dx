@@ -1930,9 +1930,13 @@
         (do (try/result (check-input scope name input type value))
           (variant _ Ok value))))))
 
+; A nested specialization has already resolved its written type and checked its operand.
+(struct/private CheckedInput [(application inference/Application) (value Expr)])
+
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)
+  (checked (option/T CheckedInput) :default (variant _ None))] (result/T Expr signature/Error)
   (let/* [
     (_ (if (and native (function/restricted signature))
       (raise (error scope form "a function requiring a bounded callback cannot be a native reference")) ()))
@@ -1950,12 +1954,14 @@
       (do (try/result (check-count scope items start name count))
         (new call/Plan (array/init count (lambda [i]
           (new call/Input i (variant _ None) (array/get items (+ start i))))) (array/literal i32/T)))))
-    (application (match (get head value)
-      ((Group 40 parts)
-        (do (try/result (type-count scope token name variables (- (array/length parts) 1)))
-          (variant (option/T inference/Application) Some
-            (try/result (inference/explicit (get scope context) signature declared parts)))))
-      (_ (variant _ None))))
+    (application (match checked
+      ((Some item) (variant _ Some (get item application)))
+      (_ (match (get head value)
+        ((Group 40 parts)
+          (do (try/result (type-count scope token name variables (- (array/length parts) 1)))
+            (variant (option/T inference/Application) Some
+              (try/result (inference/explicit (get scope context) signature declared parts)))))
+        (_ (variant _ None))))))
     (state (match application ((Some app) (get app state)) (_ (inference/create signature))))
     (types (match application ((Some app) (get app types)) (_ declared)))
     (result (array/get types count))
@@ -1963,14 +1969,18 @@
     (type-at (lambda [(i i32/T)] signature/Type
       (let slot (get (array/get supplied i) slot)
         (input-type (array/get types slot) (optional-input params slot direct)))))
-    (args (if (= variables 0)
-      (try/result (fixed-inputs scope label supplied type-at))
-      (try/result (infer-inputs scope state result expected (array/length supplied)
-        (lambda [i] (get (array/get supplied i) value)) type-at
-        (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
-          (variant _ Some (lambda [context speculative] (trait/learn (get scope index) (get scope caller) token signature context application speculative)))
-          (variant _ None)) guide true :named true)
-        :map-error (lambda [problem] (pending-input state result form problem)))))
+    (args (match checked
+      ((Some item)
+        (array/literal Expr (try/result (collect-input state (type-at 0) (array/get items start)
+          (variant _ Ok (get item value))))))
+      (_ (if (= variables 0)
+        (try/result (fixed-inputs scope label supplied type-at))
+        (try/result (infer-inputs scope state result expected (array/length supplied)
+          (lambda [i] (get (array/get supplied i) value)) type-at
+          (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
+            (variant _ Some (lambda [context speculative] (trait/learn (get scope index) (get scope caller) token signature context application speculative)))
+            (variant _ None)) guide true :named true)
+          :map-error (lambda [problem] (pending-input state result form problem)))))))
     (_ (match application
       ((Some app) :when (> (array/length (get app holes)) 0)
         (do (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Expr)] (result/T i32/T signature/Error)
@@ -2114,7 +2124,8 @@
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
   (name text/T) (start i32/T)
   (input lambda-type/T) (ascription (option/T Annotation)) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (family (option/T Family) :default (variant _ None))]
+  (guide (option/T signature/Constructor)) (family (option/T Family) :default (variant _ None))
+  (operand (option/T Expr) :default (variant _ None))]
   (result/T Applied signature/Error)
   (let/* [
     (forward (match family ((Some group) (get group forward)) (_ (variant _ None))))
@@ -2146,7 +2157,9 @@
         (lambda [(i i32/T)] (result/T Expr signature/Error)
           (let/* [
             (hint (apply slot i))
-            (arg (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint field)))]
+            (arg (match operand
+              ((Some value) value)
+              (_ (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint field)))))]
             (do (match hint
               ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
               (_ ()))
@@ -2190,6 +2203,32 @@
     (_ (try/result (check-annotation scope target ascription)))]
     (do (try/result (validate scope name (get (get target type) args) args 0))
       (variant _ Ok (new Applied target args)))))
+
+(struct/private LambdaSite [(form reader/Form) (items (array/T reader/Form)) (shape lambda-type/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))])
+
+; An unannotated unary parameter supplies no hint to its operand.
+; Check that operand in the caller before entering the pending lambda bodies.
+(fn/private immediate-lambda [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (shape lambda-type/T)
+  (plan (option/T Annotation)) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (stack (list/T LambdaSite))] (result/T Expr signature/Error)
+  (do
+    (match items
+      ((:array _ _ (:as {value (Group 40 (:as (:array {value (Symbol "apply")} callee _) inner))} arg))
+        :when (and (match plan ((None) true) (_ false))
+          (match (get shape tokens) ((:array _ {value (Symbol _)}) true) (_ false)))
+        (match (lambda-type/parse callee)
+          ((Some next)
+            (return (immediate-lambda scope arg inner next (variant _ None) (variant _ None) (variant _ None)
+              (list/prepend (new LambdaSite form items shape expected guide) stack))))
+          (_ ())))
+      (_ ()))
+    (let result (try/result (applied-lambda scope scope items "apply" 2 shape plan expected guide))
+      (list/try-fold stack (invocation scope form (get result target) (get result args))
+        (lambda [(arg Expr) (site LambdaSite)] (result/T Expr signature/Error)
+          (let result (try/result (applied-lambda scope scope (get site items) "apply" 2 (get site shape)
+            (variant _ None) (get site expected) (get site guide) :operand (variant _ Some arg)))
+            (variant _ Ok (invocation scope (get site form) (get result target) (get result args)))))))))
 
 ; A callback used as a value has one identity per signature at its original binding.
 ; Direct projections record the signature without allocating a closure.
@@ -4594,16 +4633,23 @@
   (match items
     ((:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "ref/func")} token))} _)
       :when native (variant _ Some token))
+    ((:array {value (Group 40 (:array token _))} _) :when (! native) (variant _ Some token))
     ((:or (:array token _) (:array {value (Symbol "apply")} token _))
       :when (! native) (variant _ Some token))
     (_ (variant _ None))))
 
-; Resolve the innermost call once and retain each outer call's own location.
+; Inferred calls share their operand's specialization.
+; Written arguments introduce a new inference context and must be checked on the way out.
+(enum/private GenericStep
+  (Inferred reader/Form reader/Form)
+  (Written reader/Form (array/T reader/Form) inference/Application (option/T signature/Type) (option/T signature/Constructor)))
+
 (fn/private repeated-generic [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
-  (native bool/T) (stack (list/T Application))] (result/T Expr signature/Error)
+  (native bool/T) (stack (list/T GenericStep))] (result/T Expr signature/Error)
   (do
-    (if (= (array/length items) (+ start 1))
+    (if (and (= (array/length items) (+ start 1))
+      (match (get (array/get items 0) value) ((Group _ parts) (= (array/length parts) 2)) (_ true)))
       (let arg (array/get items start)
         (match (get arg value)
           ((Group 40 inner)
@@ -4615,19 +4661,32 @@
                     (match (symbol/cursors-at (get scope index) (get scope source) callee true)
                       ((Some _) (do (try/result (target scope callee name :declared-only native)) ()))
                       (_ ()))
-                    (return (repeated-generic scope arg inner name (- (array/length inner) 1) sig expected guide native
-                      (list/prepend (new Application form token name) stack))))))
+                    (match (get (array/get items 0) value)
+                      ((Group 40 parts)
+                        (let/* [
+                          (app (try/result (inference/explicit (get scope context) sig (arrow sig) parts)))
+                          (types (get app types))
+                          (context (inference/with-result (get app state) (array/get types 1) expected guide))
+                          (input (array/get types 0))]
+                          (return (repeated-generic scope arg inner name (- (array/length inner) 1) sig
+                            (inference/hint context input) (inference/partial context input) native
+                            (list/prepend (variant _ Written form items app expected guide) stack)))))
+                      (_ (return (repeated-generic scope arg inner name (- (array/length inner) 1) sig expected guide native
+                        (list/prepend (variant _ Inferred form token) stack))))))))
               (_ ())))
           (_ ()))) ())
     (let value (try/result (named-call scope form items name start sig expected guide native))
-      (match (get value op)
-        ((Call target _)
-          (variant _ Ok (list/fold stack value (lambda [previous site]
-            (invocation scope (get site form) (with target {form (get site callee)}) (array/literal Expr previous))))))
-        ((Interrupted result _)
-          (variant _ Ok (list/fold stack value (lambda [previous site]
-            (new Expr (get site form) (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))))
-        (_ (trap))))))
+      (list/try-fold stack value (lambda [(previous Expr) (step GenericStep)] (result/T Expr signature/Error)
+        (match step
+          ((Written site parts app hint ctor)
+            (named-call scope site parts name 1 sig hint ctor :checked (variant _ Some (new CheckedInput app previous))))
+          ((Inferred site callee)
+            (match (get previous op)
+              ((Call target _)
+                (variant _ Ok (invocation scope site (with target {form callee}) (array/literal Expr previous))))
+              ((Interrupted result _)
+                (variant _ Ok (new Expr site (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))
+              (_ (trap))))))))))
 
 (fn/private method-type [(scope Scope) (form reader/Form) (inputs (array/T signature/Type))
   (output signature/Type) (offset i32/T)] signature/Type
@@ -4923,13 +4982,11 @@
                 (_ callee)))]
               (match (lambda-type/parse input)
                 ((Some shape)
-                  (let/* [
-                    (plan (match annotation
-                      ((Some token) (variant option/T Some (new Annotation
-                        (try/result (signature/open-type (get scope context) token)) (variant _ None))))
-                      (_ (variant _ None))))
-                    (result (try/result (applied-lambda scope scope items name 2 shape plan expected guide)))]
-                    (variant _ Ok (invocation scope form (get result target) (get result args)))))
+                  (let plan (match annotation
+                    ((Some token) (variant option/T Some (new Annotation
+                      (try/result (signature/open-type (get scope context) token)) (variant _ None))))
+                    (_ (variant _ None)))
+                    (immediate-lambda scope form items shape plan expected guide (list/empty))))
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
         (nullable-operation scope form items name expected guide))
@@ -5434,7 +5491,7 @@
       (descend-value scope form expected guide (list/empty) recipient))
     ((Group 40 (:as (:array {value (Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))} :rest) items))
       (match (try/result (target scope token name))
-        ((Declared sig) (named-call scope form items name 1 sig expected guide))
+        ((Declared sig) (declared-call scope form items name 1 sig expected guide))
         ((DelayedLocal _ pending) (raise (get pending problem)))
         ((Bound expr)
           (do (try/result (type-count scope token name 0 (- (array/length parts) 1)))

@@ -5,15 +5,31 @@ import {root, file, run, rejected, project, selected} from './cli-fixture.mjs'
 const {entry} = project()
 
 // Keep the innermost error even when direct and explicit calls alternate.
-for (const [operand, diagnostic] of [
-  ['(as i32/T false)', selected ? ':2:13: ascription expects i32/T, got bool/T' : 'TypeMismatch("i32/T", "bool/T")'],
-  ['(apply id)', ":2:4: 'apply' expects 1 argument, got 0"],
-  ['(apply id 3 4)', ":2:4: 'apply' expects 1 argument, got 2"],
-]) {
-  const path = file('nested.dx', '(fn (id A) [(x A)] A x) (fn run [] i32/T ' +
-    '(id (apply id '.repeat(2000) + '\n  ' + operand + ')'.repeat(4001))
-  rejected(['--file', path], diagnostic.startsWith(':') ? path + diagnostic : diagnostic)
+function nested(source, diagnostic, reference) {
+  const path = file('nested.dx', source)
+  rejected(['--file', path], !selected && reference ? reference : path + diagnostic)
 }
+const mismatch = 'TypeMismatch("i32/T", "bool/T")'
+const header = '(fn (id A) [(x A)] A x) (fn run [] i32/T '
+const close = ')'.repeat(4001)
+const alternating = '(id (apply id '.repeat(2000)
+for (const prefix of [alternating, '(id ((id i32/T) '.repeat(2000), '(apply (lambda [x] x) '.repeat(4000)]) {
+  nested(header + prefix + '\n  (as i32/T false)' + close, ':2:13: ascription expects i32/T, got bool/T', mismatch)
+}
+nested(header + alternating + '\n  (apply id)' + close, ":2:4: 'apply' expects 1 argument, got 0")
+nested(header + alternating + '\n  (apply id 3 4)' + close, ":2:4: 'apply' expects 1 argument, got 2")
+for (const type of ['(-> i32/T i32/T)', '(FnRef i32/T i32/T)']) {
+  nested(`(fn run [(f ${type})] i32/T ` + '(apply f (f '.repeat(2000) + '\n  false' + close,
+    ":2:3: argument 1 of 'f' expects i32/T, got bool/T")
+}
+nested('(struct Box [(child Box)]) (fn bad [] Box ' + '(new Box '.repeat(400) + '\n  42' + ')'.repeat(401),
+  ":2:3: field 'child' of record 'Box' expects Box, got i32/T")
+nested('(enum Box (Leaf bool/T) (Wrap Box)) (fn bad [] Box ' + '(variant Box Wrap '.repeat(400) +
+  '\n  (variant Box Leaf 42)' + ')'.repeat(401), ":2:21: argument 1 of 'Leaf' expects bool/T, got i32/T")
+nested('(struct Node [(child Node)]) (fn bad [(n Node)] Node (get ' + '(get '.repeat(4000) +
+  'n' + ' child)'.repeat(4000) + '\n  missing))', ":2:3: record 'Node' has no field 'missing'")
+nested('(struct C [(mut n i32/T)]) (fn stop [] bool/T (set (as C (return true)) n false))',
+  ":1:75: field 'n' expects i32/T, got bool/T", mismatch)
 
 // Compile the same call in two files, with the first module loaded successfully.
 file('lib/key.dx', '(fn (choose T) [(flag bool/T) (fallback T)] T fallback)')
