@@ -415,6 +415,30 @@ The returned callback can invoke any of the three targets.
 Evaluating the subject and testing guards still contribute to construction effects.
 An unresolved early exit prevents the checker from inferring a complete result row.
 
+A returned closure can defer a match on a captured result or optional callback.
+
+```dx
+(import std/result)
+(import/fn read "env" "read" [] i32/T)
+
+(fn/private save [(task (result/T (-> i32/T) i32/T))] (-> i32/T)
+  (lambda []
+    (match task
+      ((Ok run) (run))
+      ((Err code) code))))
+
+(fn discard [] unit/T :effects []
+  (do (save (variant _ Ok read)) ()))
+
+(fn execute [] i32/T :effects [read]
+  (apply (save (variant _ Ok read))))
+```
+
+Here `dx type` shows `:effects []` on `save` and `:effects [(row 0)]` on the returned closure.
+The same rule applies to `(lambda [] (match task ((Some run) (run)) ((None) 0)))` with an optional callback.
+The subject must be a captured local and the arms must select by tag without guards or further tests on the payload.
+An import called while constructing the argument or before returning the lambda still needs permission even when the caller discards the closure.
+
 For `(lambda [] (do (f) (g)))` with [supported built-in results](#values-in-callback-rows), the returned closure requires both callback rows.
 Discarding the closure calls neither callback.
 Each invocation runs `f` and then `g` and returns the result of `g`.

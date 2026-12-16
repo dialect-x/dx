@@ -4697,6 +4697,52 @@
       (text/= (report-effects input "run")
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))
 
+(test "captured result matches delay payload calls and keep eager setup across independent factories"
+  (let input (text/format
+    "(import std/result :as r) "
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(type/alias Task (r/T (-> i32/T) i32/T)) "
+    "(fn save [(task Task)] (-> i32/T) "
+    "  (do (tick) (lambda [] (match task ((Ok f) (let task f (task))) ((Err code) code))))) "
+    "(fn run [] i32/T :effects [tick] "
+    "  (let/* [(a (save (variant _ Ok read))) (b (save (variant _ Err 3)))] (b)))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input ")] (b)" ")] (a)") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace input "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "run -> save -> tick -> env.tick"))
+        (_ false)))))
+
+(test "a deferred result match retains an unresolved choice alongside a host callback"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn save [(task (result/T (-> i32/T) i32/T))] (-> i32/T) "
+    "  (lambda [] (match task ((Ok f) (f)) ((Err code) code)))) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T "
+    "  (apply (save (variant _ Ok (if true read (array/get xs 0))))))")
+    (and
+      (text/= (report-effects input "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))"))
+      (match (check (text/replace input "(apply (save" ":effects [read] (apply (save") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))
+
+(test "both result payloads keep their own callback when pattern names coincide"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn save [(task (result/T (-> i32/T) (-> i32/T)))] (-> i32/T) "
+    "  (lambda [] (match task ((Ok f) (f)) ((Err f) (f))))) "
+    "(fn run [] i32/T :effects [] (let use (save (variant _ Err read)) (use)))")
+    (and
+      (result/is-ok (check (text/replace input "(use)" "0") ""))
+      (match (check input "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
 (test "inferred optional results isolate callback aliases and preserve eager setup"
   (let input (text/format
     "(import std/option :as o) "

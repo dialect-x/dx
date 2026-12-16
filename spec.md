@@ -1654,6 +1654,8 @@ The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda over [supported built-in values](.claude/skills/dx/references/language.md#values-in-callback-rows) can combine calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on those values and primitive operations.
 Calls in initializers, match subjects and guards contribute to invocation.
+A match on a captured standard result or optional callback can defer each arm’s calls when the subject is a local outside the lambda parameters and the arms select by tag alone.
+The effect pass preserves pattern binding identities and leaves setup outside the lambda in the construction row.
 Only invoked aliases contribute their targets, including every alternative in an `if`, `select` or scalar `match`.
 Calls that take higher-order arguments can also form a sequence when every step returns a scalar and forwards every parameter unchanged in order.
 The checker combines the targets for host access only.
@@ -1875,12 +1877,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate construction from invocation for an inferred closure that matches a captured standard result.
-For `(lambda [] (match task ((Ok f) (f)) ((Err code) code)))` the success row belongs to the closure alone.
-Check that discarding the closure needs no invocation permission and calling it accounts for every possible host call.
-Keep eager setup, shadowing and unresolved captures covered by executable tests.
+Extend deferred matches to captured user-defined enums with concrete callback payloads.
+A factory over `(enum Task (Ready (-> i32/T)) (Stopped i32/T))` should allow discarding a closure that matches the task without invoking the callback.
+Check distinct payload slots, unknown values and a lambda parameter that shadows the captured subject.
+Keep callback dependencies separate from the special row syntax for standard options and results.
 
 ### Recent progress
+
+A [returned closure](.claude/skills/dx/references/language.md#host-access-bounds) can match a captured result or optional callback without charging its invocation to construction.
+The [capturedResults model](verify/README.md#host-access-through-callbacks) compares closure and native payloads across repeated invocations.
 
 [Named result parameters](.claude/skills/dx/references/language.md#sharing-a-host-row-with-a-result-parameter) can share a row with a direct callback in an immediate or returned bound.
 The [namedResultRows model](verify/README.md#host-access-through-callbacks) compares each shared row with its individual permissions.
