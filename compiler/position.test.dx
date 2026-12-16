@@ -548,6 +548,32 @@
     (restricted-enum "i32/T" "(Later (-> A unit/T))")
     (restricted-enum "(-> unit/T)" "")))
 
+(test "optional host rows check callback and helper result types independently"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o)\n"
+      "(struct Point [(x i32/T)])\n"
+      "(struct Job [(work (-> i32/T))])\n"
+      "(fn move [(p Point) (f (o/T (-> Point Point)) :optional)] Point\n"
+      "  (match f ((Some g) (g p)) ((None) p)))\n"
+      "(fn drop [(f (o/T (-> Job)) :optional)] unit/T\n"
+      "  (match f ((Some g) (do (g) ())) ((None) ())))\n"
+      "(fn save [(f (o/T (-> unit/T)) :optional)] Job\n"
+      "  (do (match f ((Some g) (g)) ((None) ())) (new Job (lambda [] 1))))\n"
+      "(fn (change A) [(p A) (f (o/T (-> A A)) :optional)] A\n"
+      "  (match f ((Some g) (g p)) ((None) p)))\n"
+      "(fn run [(p Point)] Point (change p))\n"
+      "(fn keep [(j Job)] Job (change j))"))
+    (query (option-query code))
+    (row "(-> Point (o/T (-> Point Point :effects [(row 1)])) Point :effects [(row 1)])")]
+    (and
+      (text/= (query 4 5) row)
+      (text/= (query 6 5) "(-> (o/T (-> Job)) unit/T)")
+      (text/= (query 8 5) "(-> (o/T (-> unit/T)) Job)")
+      (text/= (query 10 6) "(-> A (o/T (-> A A)) A)")
+      (text/= (query 12 28) row)
+      (text/= (query 13 25) "(-> Job (o/T (-> Job Job)) Job)"))))
+
 (test "generic optional host rows specialize declared callbacks at scalar call sites"
   (let/* [
     (code (text/format

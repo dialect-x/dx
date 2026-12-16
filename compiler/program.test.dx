@@ -2983,6 +2983,30 @@
         ((Err {message message}) (text/contains message "make -> fetch -> env.fetch"))
         (_ false)))))
 
+(test "host effects retain a callable field returned through an optional transform"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Job [(work (-> i32/T))]) "
+      "(fn transform [(x Job) (f (option/T (-> Job Job)) :optional)] Job "
+      "(match f ((Some g) (g x)) ((None) x))) "
+      "(fn wrap [(x Job)] Job (new Job read)) "
+      "(fn local [] i32/T 0) "
+      "(fn run [] i32/T :effects [] (apply (get (transform (new Job local) :f wrap) work)))"))
+    (omitted (text/replace source " :f wrap" ""))
+    (explicit (text/replace (text/replace source " :optional" "") ":f wrap" "(variant _ None)"))
+    (denied (lambda [(code text/T)]
+      (match (check code "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check omitted ""))
+      (result/is-ok (check explicit ""))
+      (result/is-ok (check (text/replace source ":effects []" ":effects [read]") ""))
+      (denied source)
+      (denied (text/replace omitted "(new Job local)" "(new Job read)"))
+      (denied (text/replace explicit "(new Job local)" "(new Job read)")))))
+
 (test "host effects separate construction and invocation for optional callback results"
   (let/* [
     (source (text/format

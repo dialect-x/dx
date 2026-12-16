@@ -883,7 +883,7 @@ ${definitions}
   }
 }
 
-// Compare one shared row with two callback dependencies, including a deferred invocation.
+// Exercise the same payloads as observed inputs and as transformed results.
 function* eventRows() {
   const event = '(Event i32/T)'
   const shapes = [
@@ -896,28 +896,39 @@ function* eventRows() {
   ]
   for (const [declaration, get, create] of shapes) for (const kind of ['->', 'FnRef']) {
     const mark = ' :effects [(row 1)]'
-    const signature = `(-> ${event} (o/T (${kind} ${event} i32/T${mark})) i32/T${mark})`
-    for (const target of ['', 'host', 'local']) for (const setup of [false, true]) for (const allow of [false, true]) {
-      const n = setup ? '(+ n (read))' : 'n'
-      const value = create(n)
-      const hook = !target ? '' : kind === '->' ? ` :f ${target}` : ` :f (ref/func ${target})`
-      const replay = `(import std/option :as o)
+    for (const mode of ['observe', 'transform', 'generic']) {
+      const transform = mode !== 'observe'
+      const result = transform ? event : 'i32/T'
+      const signature = `(-> ${event} (o/T (${kind} ${event} ${result}${mark})) ${result}${mark})`
+      const input = mode === 'generic' ? 'A' : event
+      const output = mode === 'generic' ? 'A' : result
+      const name = mode === 'generic' ? '(report A)' : 'report'
+      const wrap = n => transform ? create(n) : n
+      for (const target of ['', 'host', 'local']) for (const setup of [false, true]) for (const allow of [false, true]) {
+        const value = create(setup ? '(+ n (read))' : 'n')
+        const hook = !target ? '' : kind === '->' ? ` :f ${target}` : ` :f (ref/func ${target})`
+        const call = `(report ${value}${hook})`
+        const replay = `(import std/option :as o)
 (import/fn read "env" "read" [] i32/T)
 ${declaration}
-(fn report [(x ${event}) (f (o/T (${kind} ${event} i32/T)) :optional)] i32/T
-  (match f ((Some g) (apply g x)) ((None) 0)))
-(fn host [(e ${event})] i32/T (+ ${get} (read)))
-(fn local [(e ${event})] i32/T (+ ${get} 1))
-(fn root [(n i32/T)] i32/T (report ${value}${hook}))`
-      const text = replay.replace('[(n i32/T)] i32/T', `[(n i32/T)] i32/T :effects [${allow ? 'read' : ''}]`)
-      const calls = Number(setup) + Number(target === 'host')
-      const path = setup ? ['root', 'read'] : target === 'host' ? ['root', 'report', 'host', 'read'] : null
-      const runs = [-11, 42].map(input => ({input, calls, result: target ? input + 7 * calls + Number(target === 'local') : 0}))
-      yield {text, replay, unbounded: replay, expected: !allow && calls > 0, path, runs, queries: [['4 5', signature]]}
+(fn ${name} [(x ${input}) (f (o/T (${kind} ${input} ${output})) :optional)] ${output}
+  (match f ((Some g) (apply g x)) ((None) ${transform ? 'x' : '0'})))
+(fn host [(e ${event})] ${result} ${wrap(`(+ ${get} (read))`)})
+(fn local [(e ${event})] ${result} ${wrap(`(+ ${get} 1)`)})
+(fn root [(n i32/T)] i32/T ${transform ? `(let e ${call} ${get})` : call})`
+        const text = replay.replace('[(n i32/T)] i32/T', `[(n i32/T)] i32/T :effects [${allow ? 'read' : ''}]`)
+        const calls = Number(setup) + Number(target === 'host')
+        const path = setup ? ['root', 'read'] : target === 'host' ? ['root', 'report', 'host', 'read'] : null
+        const runs = [-11, 42].map(input => ({input, calls,
+          result: target || transform ? input + 7 * calls + Number(target === 'local') : 0}))
+        const query = mode === 'generic' ? '8 ' + (replay.split('\n')[7].indexOf('report') + 1) : '4 5'
+        yield {text, replay, unbounded: replay, expected: !allow && calls > 0, path, runs, queries: [[query, signature]]}
+      }
     }
   }
 }
 
+// Compare one shared row with two callback dependencies, including a deferred invocation.
 function* optionalRows() {
   for (const native of [false, true]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
     for (const first of targets) for (const hook of [null, ...targets]) {
@@ -3255,7 +3266,7 @@ const models = [
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
-  [eventRows, 96, '(join out extra)', '()'],
+  [eventRows, 288, '(join out extra)', '()'],
   [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',

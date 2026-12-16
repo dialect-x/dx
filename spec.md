@@ -1875,11 +1875,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer a shared host row when an optional callback transforms a record or enum and the helper returns the transformed value.
-Check the omitted path, local transformations and transformations that call a host import.
-Keep callback-bearing results out of the data proof and preserve the tracking of callbacks returned inside `option/T` and `result/T`.
+Support immutable record and enum transformations in written helper row contracts.
+Start with a helper of type `(-> Point (-> Point Point) Point :effects [(row 1)])`.
+Share the checks for visible fields, recursion and specialization with inferred rows.
+Exercise both an imported helper and an inline lambda and reject records that hide callbacks.
 
 ### Recent progress
+
+Optional transforms now share their host row with a helper returning the transformed record or enum.
+The [eventRows model](verify/README.md#host-access-through-callbacks) checks concrete and generic transforms through closures and native references.
+For a helper that directly matches an omitted callback or explicit `None`, the checker can follow a callable field returned by the fallback.
+It still checks the effects of the helper body separately.
 
 Optional callback inputs and result errors can contain nested records, enums and arrays.
 The [type query tests](compiler/position.test.dx) cover mutual recursion, repeated specializations and the traversal limit.
@@ -2854,7 +2860,8 @@ This proof accepts the built-in values listed below as helper results, value par
 These values cannot carry a callback across a call.
 A required closure or native function reference can supply a row, as can a standard option containing one unbounded callback.
 The option parameter may be required, optional or defaulted to the absent case.
-Optional callback inputs and ordinary required value parameters can also include nested immutable records, enums and typed arrays.
+The helper and callback may take or return nested immutable records, enums and typed arrays.
+The same data check applies to generic arguments after substitution.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
 Within one proof, reuse a completed check only for the same declaration and resolved arguments.
 A visit to an unfinished specialization indicates recursion.

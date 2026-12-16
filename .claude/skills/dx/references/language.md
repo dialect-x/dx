@@ -1103,11 +1103,11 @@ Use `(call f)` for a named function’s own callback parameter and `dx effects` 
 
 Type queries can also infer a host row for a closure or native reference wrapped in one standard option.
 The helper and its callback can return [supported built-in values](#values-in-callback-rows).
-The callback can also take nested enums, immutable records and typed arrays.
+Both can also take and return nested enums, immutable records and typed arrays.
 For example, `(struct (Event A) [(value (option/T A))])` qualifies at `(Event i32/T)`.
 The checker follows every type argument, field and case payload to a supported built-in value.
 A mutable field or an opaque representation outside its defining namespace prevents this inference.
-The checker examines up to 128 distinct record or enum specializations per input or error type.
+The checker examines up to 128 distinct record or enum specializations per input, result, error type or generic argument.
 Repeated uses of the same specialization count once.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
 A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
@@ -1127,12 +1127,29 @@ Querying `invoke` shows `(-> i32/T (option/T (-> i32/T :effects [(row 1)])) i32/
 The row marks the inner callback and retains the position of the outer parameter.
 For a native reference, use `(option/T (FnRef i32/T))` as the parameter type, invoke it with `(apply callback)` and pass `:f (ref/func local)`.
 The query then marks the payload as `(FnRef i32/T :effects [(row 1)])`.
-For a generic helper, query its name at a call site where the callback inputs, callback result and helper result resolve to these built-in types.
+For a generic helper, query its name at a call site where the callback inputs, callback result and helper result resolve to supported data types.
 For example, an optional `(option/T (-> A A))` can show a row at both `i32/T` and `bool/T` calls while the declaration stays unannotated.
 An `(option/T A)` parameter cannot acquire a callback row just because a caller passes a function.
 
 The omitted argument contributes no host calls.
 Supplying `local` also keeps the call pure while supplying `read` requires permission for that import.
+
+An optional transform can also return the same record type it receives.
+
+```dx
+(import std/option)
+(struct Point [(x i32/T)])
+(fn (change A) [(value A) (f (option/T (-> A A)) :optional)] A
+  (match f ((Some g) (g value)) ((None) value)))
+(fn shift [(p Point)] Point (new Point (+ (get p x) 1)))
+(fn run [] i32/T :effects []
+  (get (change (new Point 41) :f shift) x))
+```
+
+Here `run` returns `42`.
+Omitting `:f shift` returns the original point and gives `41`.
+Querying `change` at this call shows the same `(row 1)` on the callback and the helper.
+If a record contains a function, the checker must still account for invoking that function separately.
 
 Required native references and closures can contribute separate rows in the same signature.
 An unresolved call or dependence on an optional higher-order callback or a record field can leave the arrow unannotated.

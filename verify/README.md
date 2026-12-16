@@ -344,7 +344,9 @@ The verifier checks the unspecialized declaration and both call-site types, incl
 It compares all checker replies and emitted modules with substitution disabled.
 Ignoring type arguments in the cache must expose a forbidden call.
 
-Run `node verify/effect.mjs --model eventRows --mutate` for 96 programs passing a record or an enum to an optional callback.
+Run `node verify/effect.mjs --model eventRows --mutate` for 288 programs passing a record or an enum to an optional callback.
+Compare a scalar observer with concrete and generic transformations that return the same type as the input.
+When the transformation is absent, read the original event instead of the observer’s default zero.
 Exercise a scalar payload, an optional field and an enum case containing a specialized record.
 Compare the inferred slot and executed host calls for closures, native references and omitted arguments.
 A host read during event construction still counts when the callback is absent.

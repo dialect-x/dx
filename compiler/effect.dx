@@ -60,7 +60,7 @@
 (enum/private Known (Direct Targets) (Aggregate Shape) (Excluded))
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-(struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
+(struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
@@ -520,6 +520,30 @@
         ((Some {value (Direct actual)}) (union items (list/map actual dependency)))
         (_ (union items (single (variant _ Unknown))))))))))
 
+; Only a written or synthesized None proves that a callback is absent.
+; A present function can also have an empty host row.
+(fn/private factory-expression [(call Invocation)] body/Expr
+  (let expr (get call expr)
+    (match (get expr op)
+      ((Match (:as {op (Local token)} subject) arms)
+        :when (and (optional-callback (get subject type)) (array/all arms by-tag))
+        (let/* [
+          (params (get (get call sig) parameters))
+          (absent (array/any (get call args) (lambda [arg]
+            (and (ref/same (get (array/get params (get arg slot)) token) token)
+              (match (get (get arg value) op)
+                ((:or (Absent) (Variant _ {name "None"} (:array))) true)
+                (_ false))))))]
+          (if absent
+            (match (array/find arms (lambda [arm]
+              (match (get (get arm pattern) op)
+                ((:or (Case _ {name "None"} _ _) (Wildcard)) true)
+                (_ false))))
+              ((Some arm) (get arm body))
+              (_ expr))
+            expr)))
+      (_ expr))))
+
 ; Stop cycles by declaration even when recursive calls change their arguments.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (list/T Parent))] (option/T Known)
@@ -534,15 +558,16 @@
       (key (symbol/result-key (get sig definition)))
       (factory (get scope factory))
       (types (get call types))
+      (expr (factory-expression call))
       (prior (option/value-or (map/get (get factory results) key) (list/empty)))]
       (match (list/find prior (lambda [entry]
-        (and (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
+        (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
         ((Some entry) (resume-value bindings scope stack (get entry value)))
         (_ :when (set/insert (get factory active) key)
           (let/* [
             (inner (substitutions sig types))
-            (next (list/prepend (variant Parent Restore bindings scope key types args) stack))]
-            (descend inner (environment factory (get sig parameters) args) (get call expr)
+            (next (list/prepend (variant Parent Restore bindings scope key expr types args) stack))]
+            (descend inner (environment factory (get sig parameters) args) expr
               (match (get (get call view) errors)
                 ((Empty) next)
                 (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
@@ -677,7 +702,7 @@
   (Exits signature/Type (list/T Exit))
   (Failure signature/Type (option/T body/Expr) Known)
   (Mapped Scope signature/Type variant/Case Known)
-  (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
+  (Restore inference/T Scope Key body/Expr (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
   (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
@@ -814,14 +839,14 @@
             (list/prepend (new Callback 0 (variant _ Direct (single (variant _ Unknown)))) (list/empty)))
           (_ (list/empty)))))
         (resume-value bindings caller rest (merge-error type normal tag slots))))
-    ((Link (Restore outer caller key types args) rest)
+    ((Link (Restore outer caller key expr types args) rest)
       (let/* [
         (factory (get caller factory))
         (results (get factory results))
         (prior (option/value-or (map/get results key) (list/empty)))]
         (do
           (set/remove (get factory active) key)
-          (map/put results key (list/prepend (new Summary types args value) prior))
+          (map/put results key (list/prepend (new Summary expr types args value) prior))
           (resume-value outer caller rest value))))
     ((Link (Producers choices args prior) rest)
       (match (merge-result prior value)
@@ -2337,7 +2362,7 @@
     (cache (bodies items))
     (view (try/result (checked-body index cache root resolve types)))
     ; A result factory must use the same error specialization for both rows.
-    (actual (if (or (> (array/length (get view types)) 0) (array/all types signature/row-value))
+    (actual (if (or (> (array/length (get view types)) 0) (row-arguments (get (get view checked) signature) types))
       types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
     (result (match (get view output)
@@ -2386,8 +2411,7 @@
         ((Some inner)
           (match (signature/underlying inner)
             ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-              (and (signature/row-value (specialize bindings (array/get args (- (array/length args) 1))))
-                (array/all args (lambda [arg] (row-data sig (specialize bindings arg))))))
+              (array/all args (lambda [arg] (row-data sig (specialize bindings arg)))))
             (_ false)))
         (_ false)))
     (_ false)))
@@ -2413,7 +2437,7 @@
             ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
               :when invocation (callback-parameter type))
             ((:as _ param) :when (and
-              (or (signature/row-value (specialize bindings (get sig result))) (callback-parameter (get sig result)))
+              (or (row-data sig (specialize bindings (get sig result))) (callback-parameter (get sig result)))
               (optional-row-input sig param bindings)) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name (:or "->" "FnRef")} true)
@@ -2422,10 +2446,14 @@
         (variant _ Some (new Row (array/of-vector (get out imports)) slots))
         (variant _ None)))))
 
+; Resolve data arguments with the visibility of the function being specialized.
+(fn/private row-arguments [(sig function/T) (types (array/T signature/Type))] bool/T
+  (array/all types (lambda [type] (row-data sig type))))
+
 (fn/private simple [(sig function/T) (types (array/T signature/Type))] bool/T
   (if (!= (array/length (get sig variables)) (array/length types)) false
     (let bindings (substitutions sig types)
-      (and (signature/row-value (specialize bindings (get sig result)))
+      (and (row-arguments sig types) (row-data sig (specialize bindings (get sig result)))
         (array/all (get sig parameters) (lambda [param]
           (match param
             (_ :when (optional-row-input sig param bindings) true)
@@ -2433,7 +2461,7 @@
               (let input (specialize bindings type)
                 (match input
                   ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-                    (and (callback-parameter type) (array/all args signature/row-value)))
+                    (and (callback-parameter type) (row-arguments sig args)))
                   (_ (row-data sig input)))))
             (_ false))))))))
 
@@ -2441,20 +2469,19 @@
 ; Cache both complete and unresolved summaries by declaration and ordered type arguments.
 (fn/private scheme [(index symbol/T) (cache Bodies) (schemes Schemes) (item symbol/Definition)
   (types (array/T signature/Type)) (resolve Resolver)] (option/T Row)
-  (if (! (array/all types signature/row-value)) (variant _ None)
-    (let/* [
-      (key (symbol/result-key item))
-      (prior (option/value-or (map/get schemes key) (list/empty)))]
-      (match (list/find prior (lambda [saved] (signature/same-types (get saved types) types)))
-        ((Some entry) (get entry row))
-        (_
-          (let value (match (checked-body index cache item resolve types)
-            ((Ok {checked checked}) :when (simple (get checked signature) types)
-              (match (infer index cache (get item owner) item resolve false types)
-                ((Ok row) row)
-                (_ (variant option/T None))))
-            (_ (variant _ None)))
-            (do (map/put schemes key (list/prepend (new Scheme types value) prior)) value)))))))
+  (let/* [
+    (key (symbol/result-key item))
+    (prior (option/value-or (map/get schemes key) (list/empty)))]
+    (match (list/find prior (lambda [saved] (signature/same-types (get saved types) types)))
+      ((Some entry) (get entry row))
+      (_
+        (let value (match (checked-body index cache item resolve types)
+          ((Ok {checked checked}) :when (simple (get checked signature) types)
+            (match (infer index cache (get item owner) item resolve false types)
+              ((Ok row) row)
+              (_ (variant option/T None))))
+          (_ (variant _ None)))
+          (do (map/put schemes key (list/prepend (new Scheme types value) prior)) value))))))
 
 (struct/private Join [(imports (vector/T symbol/Definition)) (slots (set/T i32/T))])
 

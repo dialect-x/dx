@@ -2817,6 +2817,26 @@ async function checkAnnotations() {
       }
     }
 
+    // Specialize the same imported transform independently for visible and hidden results.
+    {
+      writeFileSync(dep, `(import std/option)
+(fn (change A) [(x A) (f (option/T (-> A A)) :optional)] A
+  (match f ((Some g) (g x)) ((None) x)))`)
+      const client = `(import dep)
+(import std/option)
+(struct Point [(x i32/T)])
+(struct Job [(work (-> i32/T))])
+(fn move [(p Point)] Point (dep/change p))
+(fn keep [(j Job)] Job (dep/change j))`
+      for (const tag of ['struct', 'struct/opaque', 'struct']) {
+        writeFileSync(file, client.replace('struct Point', tag + ' Point'))
+        const row = tag === 'struct' ? ' :effects [(row 1)]' : ''
+        assert.deepEqual(await request('type 5 29'), {ok: true,
+          type: `(-> Point (option/T (-> Point Point${row})) Point${row})`})
+        assert.deepEqual(await request('type 6 25'), {ok: true, type: '(-> Job (option/T (-> Job Job)) Job)'})
+      }
+    }
+
     // An added enum case can invalidate a row even when the client only constructs scalar cases.
     {
       const library = `(import std/option)
