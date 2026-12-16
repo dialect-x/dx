@@ -448,8 +448,9 @@ Matching the option does not call its payload.
 Invoking the extracted function requires its host permissions.
 A `None` branch can still perform setup before returning.
 
-For a standard `result/T`, the checker can infer the row of a closure or native reference in `Ok` when the error is a [supported built-in value](#values-in-callback-rows) or an enum whose type arguments and payloads are all such values.
-For example, `(enum Error (Missing) (Status i32/T))` qualifies.
+For a standard `result/T`, the checker can infer the row of a closure or native reference in `Ok` when the error is a [supported built-in value](#values-in-callback-rows) or one layer of an enum or immutable record.
+Every type argument, field and case payload must resolve to a supported built-in value visible to the factory.
+For example, `(struct Failure [(code i32/T)])` and `(enum Error (Missing) (Status i32/T))` both qualify.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
 The same rule excludes recursive enums and cases that are opaque to the factory.
 For a generic factory returning `(result/T (-> i32/T) (Error A))`, query the factory at a call site to see the specialized row.
@@ -1103,7 +1104,9 @@ Use `(call f)` for a named function’s own callback parameter and `dx effects` 
 
 Type queries can also infer a host row for a closure or native reference wrapped in one standard option.
 The helper and its callback can return [supported built-in values](#values-in-callback-rows).
-The callback can take the same values or enums whose type arguments and specialized payloads are all such values.
+The callback can also take an enum or an immutable record whose type arguments, fields and case payloads all resolve to supported built-in values.
+For example, `(struct (Event A) [(value A)])` qualifies at `(Event i32/T)`.
+A mutable field or a nested record or enum prevents this inference.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
 A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
 The option can be required, marked `:optional` or defaulted to `(variant _ None)`.

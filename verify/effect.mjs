@@ -884,6 +884,34 @@ ${definitions}
 }
 
 // Compare one shared row with two callback dependencies, including a deferred invocation.
+function* eventRows() {
+  for (const record of [false, true]) for (const kind of ['->', 'FnRef']) {
+    const event = '(Event i32/T)'
+    const declaration = record ? '(struct (Event A) [(value A)])' : '(enum (Event A) (Item A))'
+    const get = record ? '(get e value)' : '(match e ((Item n) n))'
+    const mark = ' :effects [(row 1)]'
+    const signature = `(-> ${event} (o/T (${kind} ${event} i32/T${mark})) i32/T${mark})`
+    for (const target of ['', 'host', 'local']) for (const setup of [false, true]) for (const allow of [false, true]) {
+      const n = setup ? '(+ n (read))' : 'n'
+      const value = record ? `(new ${event} ${n})` : `(variant ${event} Item ${n})`
+      const hook = !target ? '' : kind === '->' ? ` :f ${target}` : ` :f (ref/func ${target})`
+      const replay = `(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+${declaration}
+(fn report [(x ${event}) (f (o/T (${kind} ${event} i32/T)) :optional)] i32/T
+  (match f ((Some g) (apply g x)) ((None) 0)))
+(fn host [(e ${event})] i32/T (+ ${get} (read)))
+(fn local [(e ${event})] i32/T (+ ${get} 1))
+(fn root [(n i32/T)] i32/T (report ${value}${hook}))`
+      const text = replay.replace('[(n i32/T)] i32/T', `[(n i32/T)] i32/T :effects [${allow ? 'read' : ''}]`)
+      const calls = Number(setup) + Number(target === 'host')
+      const path = setup ? ['root', 'read'] : target === 'host' ? ['root', 'report', 'host', 'read'] : null
+      const runs = [-11, 42].map(input => ({input, calls, result: target ? input + 7 * calls + Number(target === 'local') : 0}))
+      yield {text, replay, unbounded: replay, expected: !allow && calls > 0, path, runs, queries: [['4 5', signature]]}
+    }
+  }
+}
+
 function* optionalRows() {
   for (const native of [false, true]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
     for (const first of targets) for (const hook of [null, ...targets]) {
@@ -2781,13 +2809,14 @@ function* genericResults() {
 
 // Both error types are specialized enums. Mapping an error must preserve the successful callback.
 function* enumResults() {
-  for (const kind of ['->', 'FnRef']) for (const mapped of [false, true]) {
+  for (const kind of ['->', 'FnRef']) for (const mapped of ['', 'enum', 'record']) {
+    const record = mapped === 'record'
     const type = `(${kind} i32/T)`
     const marked = `(${kind} i32/T :effects [(row 1)])`
     const arg = name => kind === '->' ? name : `(ref/func ${name})`
     const ok = kind === '->' ? '(lambda [] (f))' : 'f'
     const error = mapped ? 'Failure' : '(Error i32/T)'
-    const failure = mapped ? '((Failed n) n)' : '((Missing) 0) ((Status n) n)'
+    const failure = record ? '(get e code)' : mapped ? '(match e ((Failed n) n))' : '(match e ((Missing) 0) ((Status n) n))'
     for (const missing of [false, true]) for (const setup of [false, true]) for (const early of [false, true]) {
       const err = missing ? '(variant _ Missing)' : `(variant _ Status ${setup ? '(tick)' : '5'})`
       const no = `(variant _ Err ${err})`
@@ -2795,26 +2824,26 @@ function* enumResults() {
       const signature = (e, imports) => `(-> bool/T ${marked} (result/T ${marked} ${e}) :effects [${imports}])`
       const queries = [['7 5', signature('(Error i32/T)', effects)], ['9 5', signature(error, mapped ? 'tick' : effects)]]
       for (const target of ['local', 'read']) for (const invoke of [false, true]) {
-        const use = invoke ? `(match value ((Ok h) (apply h)) ((Err e) (match e ${failure})))` : '0'
+        const use = invoke ? `(match value ((Ok h) (apply h)) ((Err e) ${failure}))` : '0'
         const text = `(import std/result)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (enum (Error A) (Missing) (Status A))
-(enum Failure (Failed i32/T))
+${record ? '(struct Failure [(code i32/T)])' : '(enum Failure (Failed i32/T))'}
 (fn local [] i32/T 3)
 (fn make [(flag bool/T) (f ${type})] (result/T ${type} (Error i32/T))
   (if flag (variant _ Ok ${ok}) ${early ? `(return ${no})` : no}))
 (fn relay [(flag bool/T) (f ${type})] (result/T ${type} ${error})
   (let h (try/result (make flag f)${mapped ? ' :map-error convert' : ''}) (variant _ Ok h)))
 (fn convert [(e (Error i32/T))] Failure
-  (variant _ Failed (+ (tick) (match e ((Missing) 0) ((Status n) n)))))
+  (${record ? 'new Failure' : 'variant _ Failed'} (+ (tick) (match e ((Missing) 0) ((Status n) n)))))
 (fn root [(flag bool/T)] i32/T :effects [tick]
   (let/* [
     (_ (relay flag ${arg('read')}))
     (value (relay flag ${arg(target)}))]
     ${use}))`
         const calls = Number(invoke && target === 'read')
-        const ticks = 2 * (Number(mapped) + Number(!missing && setup))
+        const ticks = 2 * (Number(!!mapped) + Number(!missing && setup))
         const result = (missing ? 0 : setup ? 11 : 5) + (mapped ? 11 : 0)
         const runs = [{input: 0, calls: 0, ticks, result: invoke ? result : 0},
           {input: 1, calls, result: invoke ? 3 + 4 * calls : 0}]
@@ -3116,7 +3145,7 @@ const models = [
   [mappedResults, 48, '(new Exit operand mapper)', '(new Exit operand (variant _ None))'],
   [failureResults, 24, '(set view errors (list/prepend (new Exit operand mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
-  [enumResults, 128, '(variant _ Direct (success-targets value))',
+  [enumResults, 192, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
   [propagatedResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
@@ -3214,6 +3243,7 @@ const models = [
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
+  [eventRows, 48, '(join out extra)', '()'],
   [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -3475,7 +3505,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, arrayRows, numericRows, packedRows, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, arrayRows, numericRows, packedRows, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

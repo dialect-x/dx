@@ -274,8 +274,8 @@ Compare the generic declaration and both call-site rows in both orders.
 Run each program on success and on a propagated failure with a callable error.
 Ignoring type arguments in the body cache must allow a forbidden import through the error payload.
 
-Run `node verify/effect.mjs --model enumResults --mutate` for 128 programs using enum errors and success callbacks.
-Compare direct propagation with conversion between a specialized generic enum and a second error enum.
+Run `node verify/effect.mjs --model enumResults --mutate` for 192 programs using enum errors and success callbacks.
+Compare direct propagation with conversion from a specialized generic enum to another enum or an immutable error record.
 Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
@@ -342,6 +342,11 @@ Each root calls one local alias twice, varying both type arguments, the callback
 The verifier checks the unspecialized declaration and both call-site types, including calls whose arrows differ only in their host rows.
 It compares all checker replies and emitted modules with substitution disabled.
 Ignoring type arguments in the cache must expose a forbidden call.
+
+Run `node verify/effect.mjs --model eventRows --mutate` for 48 programs passing a record or an enum to an optional callback.
+Compare the inferred slot and executed host calls for closures, native references and omitted arguments.
+A host read during event construction still counts when the callback is absent.
+Removing the contribution of an invoked callback must expose a forbidden host read.
 
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 Compare a shared row with two explicit callback permissions in 108 pairs.

@@ -474,6 +474,28 @@
       (text/= (query 8 35) "(-> bool/T i32/T (o/T (-> (Event bool/T i32/T) unit/T :effects [(row 2)])) unit/T :effects [(row 2)])")
       (text/= (query 9 5) "(-> (o/T i32/T) (o/T (-> (o/T i32/T) unit/T :effects [(row 1)])) unit/T :effects [(row 1)])"))))
 
+(test "optional host rows require immutable fields and supported type arguments even for phantom records"
+  (let/* [
+    (accepts (lambda [(argument text/T) (fields text/T) (eligible bool/T)]
+      (let/* [
+        (event (text/format "(Event " argument ")"))
+        (code (text/format
+          "(import std/option :as o)\n"
+          "(struct (Event A) [" fields "])\n"
+          "(fn report [(x " event ") (f (o/T (-> " event " unit/T)) :optional)] unit/T\n"
+          "  (match f ((Some g) (g x)) ((None) ())))"))
+        (query (option-query code))
+        (row (if eligible " :effects [(row 1)]" ""))]
+        (text/= (query 3 5) (text/format "(-> " event " (o/T (-> " event " unit/T" row ")) unit/T" row ")")))))]
+    (and
+      (accepts "i32/T" "(value A) (name text/T)" true)
+      (accepts "bool/T" "(data (array/T A))" true)
+      (accepts "i32/T" "(value A) (mut count i32/T)" false)
+      (accepts "i32/T" "(value A) (work (-> A unit/T))" false)
+      (accepts "i32/T" "(value A) (extra any/T)" false)
+      (accepts "i32/T" "(next (o/T A))" false)
+      (accepts "(-> unit/T)" "(value i32/T)" false))))
+
 (fn/private restricted-enum [(argument text/T) (extra text/T)] bool/T
   (let/* [
     (event (text/format "(Event " argument ")"))

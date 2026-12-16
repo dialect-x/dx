@@ -1557,15 +1557,23 @@
 (fn/private callback-type [(type signature/Type)] signature/Type
   (signature/underlying (option/value-or (default/payload type) type)))
 
-; Inspect one enum layer in the function’s namespace.
-; Check even phantom arguments before resolving every case with the specialized types.
+; Inspect one aggregate layer in the function’s namespace.
+; Check phantom arguments as well as every specialized field or payload.
 (fn/private row-data [(sig function/T) (type signature/Type)] bool/T
   (if (signature/row-value type) true
-    (let base (signature/underlying type)
-      (and (variant/is-enum base) (array/all (get base args) signature/row-value)
-        (match (variant/cases (get sig body-context) base (get base source) (get base token))
-          ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/row-value))))
-          (_ false))))))
+    (let/* [
+      (base (signature/underlying type))
+      (ctx (get sig body-context))]
+      (and (array/all (get base args) signature/row-value)
+        (if (record-type base)
+          (match (record/fields ctx (get (get sig definition) owner) base (get base source) (get base token))
+            ((Ok fields) (array/all fields (lambda [field]
+              (and (! (get field mutable)) (signature/row-value (get field type))))))
+            (_ false))
+          (and (variant/is-enum base)
+            (match (variant/cases ctx base (get base source) (get base token))
+              ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/row-value))))
+              (_ false))))))))
 
 ; Only project the success row when the error cannot carry another callback.
 (fn/private output-type [(sig function/T) (types (array/T signature/Type))] signature/Type

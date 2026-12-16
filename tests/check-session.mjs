@@ -2778,6 +2778,37 @@ async function checkAnnotations() {
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
     }
 
+    // A field edit can invalidate the inferred row without changing the helper signature.
+    {
+      const library = `(import std/option)
+(struct (Event A) [(value A) (count i32/T)])
+(fn (report A) [(x (Event A)) (f (option/T (-> (Event A) i32/T)) :optional)] i32/T
+  (match f ((Some g) (g x)) ((None) 0)))`
+      writeFileSync(file, `(import dep :as api)
+(import std/option :as o)
+(fn run [(x (api/Event i32/T))] i32/T (api/report x))`)
+      for (const field of ['count i32/T', 'mut count i32/T', 'work (-> A A)', 'count i32/T']) {
+        writeFileSync(dep, library.replace('count i32/T', field))
+        const row = field === 'count i32/T' ? ' :effects [(row 1)]' : ''
+        const type = `(-> (api/Event i32/T) (o/T (-> (api/Event i32/T) i32/T${row})) i32/T${row})`
+        assert.deepEqual(await request('type 3 40'), {ok: true, type})
+      }
+    }
+
+    // The caller cannot use a hidden representation as evidence about fields.
+    {
+      writeFileSync(file, `(import dep)
+(import std/option)
+(fn invoke [(x dep/Event) (f (option/T (-> dep/Event i32/T)) :optional)] i32/T
+  (match f ((Some g) (g x)) ((None) 0)))`)
+      for (const tag of ['struct', 'struct/opaque', 'struct']) {
+        writeFileSync(dep, `(${tag} Event [(x i32/T)])`)
+        const row = tag === 'struct' ? ' :effects [(row 1)]' : ''
+        const type = `(-> dep/Event (option/T (-> dep/Event i32/T${row})) i32/T${row})`
+        assert.deepEqual(await request('type 3 5'), {ok: true, type})
+      }
+    }
+
     // An added enum case can invalidate a row even when the client only constructs scalar cases.
     {
       const library = `(import std/option)
