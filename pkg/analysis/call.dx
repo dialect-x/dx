@@ -252,32 +252,41 @@
     ((None) (set work unknown (variant _ Some (new Gap
       (new binding/Span (get value start) (get value end)) reason steps))))))
 
+(enum/private Branches (Both reader/Form reader/Form) (Other))
+
+(fn/private branches [(value reader/Form)] Branches
+  (match (get value value)
+    ((:or (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} _ yes no))
+      (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} _ _ yes no))
+      (Group 40 (:array {value (Symbol "if/let")} _ _ yes no))
+      (Group 40 (:array {value (Symbol "if/let")} _ _ {value (Keyword "when")} _ yes no)))
+      (variant _ Both yes no))
+    (_ (variant _ Other))))
+
 (fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
-    (match (get value value)
-      ((:or (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} _ yes no))
-        (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} _ _ yes no))
-        (Group 40 (:array {value (Symbol "if/let")} _ _ yes no))
-        (Group 40 (:array {value (Symbol "if/let")} _ _ {value (Keyword "when")} _ yes no)))
+    (match (branches value)
+      ((Both yes no)
         (do
           (enqueue work yes (list/prepend (variant Step Then span) steps))
           (enqueue work no (list/prepend (variant Step Else span) steps))))
-      ((Group 40 (:as (:array {value (Symbol "match")} _ _ :rest) parts))
-        (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
-          (let arm (array/get parts i)
-            (match (get arm value)
-              ((:or (Group 40 (:array _ body))
-                (Group 40 (:array _ {value (Keyword "when")} _ body)))
-                (enqueue work body (list/prepend (variant Step Arm
-                  (new binding/Span (get arm start) (get arm end))) steps)))
-              (_ (record-gap work arm (variant Stop Expression) steps)))))))
-      ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
-        (enqueue work (array/get parts (- (array/length parts) 1)) (list/prepend (variant Step Last span) steps)))
-      ((Group 40 (:array {value (Symbol "let")} _ _ body))
-        (enqueue work body (list/prepend (variant Step Body span) steps)))
-      ((Group 40 (:array {value (Symbol "let/*")} _ body))
-        (enqueue work body (list/prepend (variant Step Body span) steps)))
-      (_ (record-gap work value (variant Stop Expression) steps)))))
+      (_ (match (get value value)
+        ((Group 40 (:as (:array {value (Symbol "match")} _ _ :rest) parts))
+          (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
+            (let arm (array/get parts i)
+              (match (get arm value)
+                ((:or (Group 40 (:array _ body))
+                  (Group 40 (:array _ {value (Keyword "when")} _ body)))
+                  (enqueue work body (list/prepend (variant Step Arm
+                    (new binding/Span (get arm start) (get arm end))) steps)))
+                (_ (record-gap work arm (variant Stop Expression) steps)))))))
+        ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
+          (enqueue work (array/get parts (- (array/length parts) 1)) (list/prepend (variant Step Last span) steps)))
+        ((Group 40 (:array {value (Symbol "let")} _ _ body))
+          (enqueue work body (list/prepend (variant Step Body span) steps)))
+        ((Group 40 (:array {value (Symbol "let/*")} _ body))
+          (enqueue work body (list/prepend (variant Step Body span) steps)))
+        (_ (record-gap work value (variant Stop Expression) steps)))))))
 
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get search results) (get value start))
@@ -331,19 +340,31 @@
     ((Group _ parts) (array/any parts contains-return))
     (_ false)))
 
-(fn/private returned-local [(index Index) (value reader/Form)] (option/T binding/Span)
-  (match (get value value)
-    ((:or (Group 40 (:array {value (Symbol "let")} _ _ body))
-      (Group 40 (:array {value (Symbol "let/*")} _ body)))
-      (returned-local index body))
-    ((Symbol _)
-      (match (resolve (get index aliases) value)
-        ((Some {local {initial (Some init)}}) (returned-local index init))
-        ((Some {local {span span}}) (variant _ Some span))
-        (_ (variant _ None))))
-    (_ (variant _ None))))
+; All result paths must reach one binder.
+; Expand a shared initializer once even if both arms read it at every level.
+(fn/private returned-local [(index Index) (pending (list/T reader/Form)) (seen (set/T i32/T))
+  (origin (option/T binding/Span))] (option/T binding/Span)
+  (match pending
+    ((Empty) origin)
+    ((Link value rest)
+      (match (get value value)
+        ((:or (Group 40 (:array {value (Symbol "let")} _ _ body))
+          (Group 40 (:array {value (Symbol "let/*")} _ body)))
+          (returned-local index (list/prepend body rest) seen origin))
+        ((Symbol _)
+          (match (resolve (get index aliases) value)
+            ((Some {local {initial (Some init)}})
+              (returned-local index (if (set/insert seen (get init start)) (list/prepend init rest) rest) seen origin))
+            ((Some {local {span span}})
+              (match origin
+                ((Some prior) :when (!= (get prior start) (get span start)) (variant _ None))
+                (_ (returned-local index rest seen (variant _ Some span)))))
+            (_ (variant _ None))))
+        (_ (match (branches value)
+          ((Both yes no) (returned-local index (list/prepend yes (list/prepend no rest)) seen origin))
+          (_ (variant _ None))))))))
 
-; Identifies a parameter returned directly or through checked immutable aliases in the entry file.
+; Identifies a parameter returned unchanged on every supported path in the entry file.
 ; A bare parameter needs no binding rows because its body cannot introduce a shadowing name.
 (fn returned-slot [(index Index) (item Declaration)] (option/T i32/T)
   (match (get (get item form) value)
@@ -351,7 +372,9 @@
       (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ {value (Keyword "effects")} _ body)))
       (let/* [
         (origin (if (= (get (get item file) id) 0)
-          (option/filter (returned-local index body) (lambda [_] (! (contains-return body))))
+          (option/filter
+            (returned-local index (list/prepend body (list/empty)) (set/create) (variant _ None))
+            (lambda [_] (! (contains-return body))))
           (variant _ None)))
         (found (array/find-index params (lambda [param]
           (match (get param value)

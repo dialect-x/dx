@@ -155,6 +155,9 @@ In `(pick :y (seconds) :x (now))` the result comes from `now`, even though it ap
 An explicit result annotation takes precedence over this inference for its own rule.
 A helper can return the parameter directly or, with `--bindings`, through immutable `let` and `let/*` aliases in the entry file.
 For example, `(let x y x)` returns the parameter `y` even when the function also has a parameter called `x`.
+With binding rows, both branches of a conditional can return the same parameter under different names.
+For example, `(let a y (if flag (let y a y) a))` always returns the original `y`.
+If one branch returns `x` instead, the checker leaves the helper’s result unknown even when the caller supplies a literal flag.
 A written `return` anywhere in the body prevents alias inference because it can bypass the final expression.
 Projections, arithmetic and other calls without result labels leave the origin unknown.
 

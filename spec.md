@@ -1882,12 +1882,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [checked return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) to a helper whose two conditional arms return the same parameter through different immutable aliases.
-Compare resolved binders and keep the result unknown if either arm transforms the value, returns a different parameter or can exit early.
-Exercise both flow rules on repeated calls with reordered named arguments.
-Bound the work on shared alias chains and keep analysis off the ordinary build path.
+Extend [checked return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) to `match` arms and the last expression of `do`.
+Share the selection of result expressions with argument tracing.
+Require all arms to resolve to the same parameter and reject a shadowing pattern variable even when its spelling matches the parameter.
+Check early exits in guards and discarded expressions.
 
 ### Recent progress
+
+[Conditional return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) follow both arms to the same parameter through checked immutable aliases.
+Each shared initializer is expanded once per summary.
+The [flow tests](pkg/flow-lint.test.dx) exercise both rules on repeated calls with reordered arguments and leave different parameters or constants unknown.
 
 [Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can receive and return earlier standalone typed function references.
 The [linking tests](tests/callback-recovery.mjs) preserve function identity and reject differences in inner parameter width or nullability.

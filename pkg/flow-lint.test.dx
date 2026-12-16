@@ -631,3 +631,89 @@
   (match (returned-aliases false)
     ((Ok {checked 1 unknown 4 warnings (:array)}) true)
     (_ false)))
+
+; Varies the one-character else arm and its binding row in a checked snapshot.
+(fn/private conditional-helper [(other text/T) (read text/T)] (result/T flow/T text/T)
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "; @decode url\n"
+      "(fn raw [] i32/T 0)\n"
+      "; @returns-unit s\n"
+      "; @encode value url\n"
+      "(fn enc [(value i32/T)] i32/T value)\n"
+      "(fn pick [(flag bool/T) (x i32/T) (y i32/T)] i32/T\n"
+      "  (let a y (if flag (let y a y) " other ")))\n"
+      "; @param-unit value ms\n"
+      "; @encode value url\n"
+      "(fn use [(value i32/T)] i32/T value)\n"
+      "(fn demo [] i32/T\n"
+      "  (do\n"
+      "    (use (pick :y (enc (raw)) :x (raw) :flag true))\n"
+      "    (use (pick :x (enc (raw)) :flag false :y (raw)))))\n"))
+    (digest (sha256/hex (try/result (utf8/encode source) :map-error (lambda [_] "encoding failure"))))
+    (snapshot (text/format
+      "(calls 1 (file 0 \"pick.dx\" \"sha256:" digest "\")"
+      " (decl 0 0 259 295 263 266)"
+      " (decl 1 0 128 215 132 136)"
+      " (decl 2 0 33 52 37 40)"
+      " (decl 3 0 91 127 95 98)"
+      " (call 0 376 424 (direct 0) (arg 0 381 423))"
+      " (call 1 381 423 (direct 1) (arg 1 390 401) (arg 0 408 413) (arg 2 417 422))"
+      " (call 2 417 422 (direct 2))"
+      " (call 3 390 401 (direct 3) (arg 0 395 400))"
+      " (call 4 395 400 (direct 2))"
+      " (call 5 324 371 (direct 0) (arg 0 329 370))"
+      " (call 6 329 370 (direct 1) (arg 2 338 349) (arg 1 353 358) (arg 0 365 369))"
+      " (call 7 353 358 (direct 2))"
+      " (call 8 338 349 (direct 3) (arg 0 343 348))"
+      " (call 9 343 348 (direct 2))"
+      " (bindings 1 (file \"pick.dx\" \"sha256:" digest "\")"
+      " (bind 0 \"value\" 101 106)"
+      " (read 0 121 126)"
+      " (bind 1 \"flag\" 139 143)"
+      " (bind 2 \"x\" 153 154)"
+      " (bind 3 \"y\" 163 164)"
+      " (bind 4 \"a\" 186 187)"
+      " (read 1 194 198)"
+      " (bind 5 \"y\" 204 205)"
+      " (read 5 208 209)"
+      " (read 4 206 207)"
+      read
+      " (read 3 188 189)"
+      " (bind 6 \"value\" 269 274)"
+      " (read 6 289 294)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "pick.dx" source))]
+    (flow/try-prepare (try/result (call/try-parse sources snapshot)) flow-tag/try-read)))
+
+(test "both rules follow the common parameter through shadowing and reordered calls"
+  (match (conditional-helper "a" " (read 4 211 212)")
+    ((Ok state)
+      (and
+        (match (flow/units state 100)
+          ({checked 2 unknown 0 warnings (:array {actual "s" expected "ms" flow {
+            producer {form {start 338}} consumer {form {start 324}}
+            steps (Link (Returned {start 329 end 370} 2) (Empty))}})} true)
+          (_ false))
+        (match (flow/encoding state 100)
+          ({checked 4 unknown 0 warnings (:array {actual "url" flow {
+            producer {form {start 338}} consumer {form {start 324}}
+            steps (Link (Returned {start 329 end 370} 2) (Empty))}})} true)
+          (_ false))))
+    (_ false)))
+
+(fn/private incomplete-helper [(other text/T) (read text/T)] bool/T
+  (match (conditional-helper other read)
+    ((Ok state)
+      (and
+        (match (flow/units state 100)
+          ({checked 0 unknown 2 warnings (:array)} true)
+          (_ false))
+        (match (flow/encoding state 100)
+          ({checked 2 unknown 2 warnings (:array)} true)
+          (_ false))))
+    (_ false)))
+
+(test "a different parameter or a constant on one path prevents forwarding"
+  (and (incomplete-helper "x" " (read 2 211 212)") (incomplete-helper "0" "")))
