@@ -660,6 +660,10 @@ When migrating a rejection test, check the written syntax against the current la
 If the construct is now valid, test the accepted form alongside the closest malformed input.
 For example, an array pattern can bind a suffix with `:rest tail` but rejects a second name after it.
 Check the message and offending token in [program tests](../../../../compiler/program.test.dx) and inspect emitted instructions separately for code generation guarantees.
+For a diagnostic with shared setup, use `(marked prefix example message)` in the [diagnostic suite](../../../../compiler/diagnostic.test.dx).
+Put one `|` immediately before the offending token in the example.
+The helper removes the marker and computes the line and Unicode scalar column after the prefix.
+Use explicit coordinates when testing the location calculation itself.
 
 For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh --reference signatures`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.

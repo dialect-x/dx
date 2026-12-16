@@ -654,6 +654,8 @@ In an integer match, `((:as (:range 48 57) ch) (- ch 48))` binds the digit chara
 A guarded scalar arm can use that same binding in both its guard and body.
 For example, `(:as (non-null item) original)` binds `item` at its non-null type and `original` at the subject’s declared type.
 `(:as _ value)` can capture an opaque enum without inspecting its cases.
+Outside the declaring namespace, a guarded wildcard still needs an unguarded fallback.
+The checker reports the missing pattern as `_` without naming any private cases.
 For example, `{item (:as (Some x) opt)}` binds both `x` and its enclosing option.
 The new name has the declared type of the field and follows the ordinary duplicate-name and guard rules.
 

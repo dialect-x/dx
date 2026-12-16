@@ -580,6 +580,7 @@
         (_ :when (text/= (get (signature/underlying type) name) "any/T") (array/literal text/T "eq" "_"))
         (_ :when (text/= (get (signature/underlying type) name) "eq/T") (array/literal text/T "struct" "array" "i31"))
         (_ :when (reference/nullable type) (array/literal text/T "null" "non-null"))
+        (_ :when (variant/opaque ctx type) (array/literal text/T "_"))
         (_ (if (variant/is-enum type) (names (try/result (variant/cases ctx type source token)))
           (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
       (match (coverage/missing previous label labels)

@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+An opaque enum can be matched as a whole outside its declaring namespace.
+A guarded wildcard alone leaves `_` uncovered, while a constructor pattern still reports the inaccessible enum.
+
 An invalid `array/copy` reports the destination and source element types at the source operand.
 Copies allow individual references to widen while preserving the type of every mutable array.
 
@@ -2167,13 +2170,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with Wasm reader clients, opaque enum patterns, queue and iterator clients and deep expressions.
+Continue with the command entry point, byte streams, environment and file handling.
+Then cover generic iterators, private declarations and native result forwarding.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [diagnostic suite](compiler/diagnostic.test.dx) checks opaque enum access, deep call chains, nested constructors and projections.
+The [queue tests](tests/queue.test.dx) combine persistent updates with iterator selection, scanning and collection.
+The [Wasm reader tests](tests/standalone/wasm.test.dx) inspect an exported function by name, index and byte offset.
+The [pipeline tests](compiler/pipeline.test.dx) verify native result types for opaque enums and text.
 
 The [diagnostic tests](compiler/diagnostic.test.dx) track callback types through multiple results, exception payloads, nullable slots and array transfers.
 The [table tests](tests/standalone/table.test.dx) copy native callbacks into nullable arrays and replace them from a passive segment.

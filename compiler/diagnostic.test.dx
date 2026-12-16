@@ -1,23 +1,22 @@
 (import pipeline)
 (import source)
 (import std/array)
+(import std/reader)
 (import std/text)
 
 ; Checks the same source coordinates and messages as a standalone module.
-(fn/private rejects [(input text/T) (column i32/T) (message text/T)] bool/T
-  (let/* [
-    (loaded (source/load "main.dx" (lambda [path]
-      (match path
-        ("main.dx" (variant _ Ok input))
-        ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
-        ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1)) (memory heap 1) (passive-data seed [42])"))
-        ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
-        ((:or "std/array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-        ("std/result.dx" (variant _ Ok "(enum (T Item E) (Ok Item) (Err E))"))
-        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
-        (_ (variant _ Err "not found")))) :standard true))
-    (expected (text/format "main.dx:1:" column ": " message))]
+(fn/private reports [(input text/T) (expected text/T)] bool/T
+  (let loaded (source/load "main.dx" (lambda [path]
+    (match path
+      ("main.dx" (variant _ Ok input))
+      ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
+      ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1)) (memory heap 1) (passive-data seed [42])"))
+      ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
+      ((:or "std/array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
+      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+      ("std/result.dx" (variant _ Ok "(enum (T Item E) (Ok Item) (Err E))"))
+      ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+      (_ (variant _ Err "not found")))) :standard true)
     (match loaded
       ((Err problem) (text/= (source/format-error problem) expected))
       ((Ok graph)
@@ -28,12 +27,15 @@
               ((Err problem) (text/= problem expected))
               (_ false))))))))
 
+(fn/private rejects [(input text/T) (column i32/T) (message text/T)] bool/T
+  (reports input (text/format "main.dx:1:" column ": " message)))
+
 ; Marks the first character of the expected diagnostic with a vertical bar.
 (fn/private marked [(prefix text/T) (example text/T) (message text/T)] bool/T
   (match (text/split example "|")
     ((:array before after)
       (let start (text/format prefix before)
-        (rejects (text/format start after) (+ 1 (text/code-unit-length start)) message)))
+        (reports (text/format start after) (reader/diagnostic "main.dx" start (text/code-unit-length start) message))))
     (_ (trap))))
 
 (fn/private nested [(code text/T) (column i32/T) (message text/T)] bool/T
@@ -335,6 +337,24 @@
       38 "argument 2 of 'f32/add' expects f32/T, got f64/T")
     (rejects "(fn f [] i64/T (i64/literal \"9223372036854775808\"))"
       29 "expected a signed decimal i64/T literal")))
+
+(test "operator names remain local to a namespace and obey ordinary call rules"
+  (let base "(namespace ops (fn (+ A) [(a A) (b A)] A a) (fn/private * [(a i32/T) (b i32/T)] i32/T a)) "
+    (and
+      (marked base "(fn wrong [] i32/T (|ops/+ 1))" "'ops/+' expects 2 arguments, got 1")
+      (marked base "(fn wrong [] i32/T (|ops/* 1 2))" "unbound name 'ops/*'")
+      (marked "" "(fn |+ [(a i32/T)] i32/T a)" "invalid declaration name '+'")
+      (marked base "\n(fn wrong [] i32/T (do \"🙂\" (|ops/+ 1)))" "'ops/+' expects 2 arguments, got 1")
+      (marked "(namespace ops (fn (+ A) [(a A) (b A)] A a) "
+        "(global bad i32/T (i32/* 2 |(+ 1 2))))" "expected a constant global initializer"))))
+
+(test "text global initializers require matching immutable sources"
+  (and
+    (marked "" "(global s text/T |42)" "global initializer expects text/T, got i32/T")
+    (marked "(global (mut seed) text/T \"\") " "(global copy text/T |(global/get seed))"
+      "global initializer reads a mutable global")
+    (marked "(global number i32/T 0) " "(global copy text/T |(global/get number))"
+      "global initializer expects text/T, got i32/T")))
 
 (test "array and text operations report their imported spelling"
   (and
@@ -643,6 +663,65 @@
         51 "unbound name 'x'")
       (rejects (text/format prefix "((:as _ x) :when false x)))")
         26 "match on i32/T is missing case _"))))
+
+(test "guarded wildcards leave opaque enums uncovered without exposing their cases"
+  (let base "(namespace ticket (enum/opaque T (Secret))) (fn reveal [(x ticket/T)] bool/T "
+    (and
+      (marked base "(|match x (_ :when true true)))" "match on ticket/T is missing case _")
+      (marked base "(|match x ((:as _ y) :when false true)))" "match on ticket/T is missing case _")
+      (marked base "(match x ((|Guess) true)))" "opaque enum 'ticket/T'"))))
+
+(test "opaque generic enums reject construction and nested patterns across namespaces"
+  (let/* [
+    (base (text/format "(namespace vault (struct/private (Cell A) [(value A)]) "
+      "(enum/opaque (T A) (Empty) (Stored (Cell A))) (type/alias Number (T i32/T)) "
+      "(fn (make A) [(x A)] (T A) (variant T Stored (new (Cell A) x)))) "))
+    (hidden "opaque enum '(vault/T i32/T)'")]
+    (and
+      (marked base "(fn forge [] vault/Number (variant |vault/Number Empty))"
+        hidden)
+      (marked base "(fn forge [] (vault/T i32/T) (variant |vault/T Empty))"
+        hidden)
+      (marked base "(fn forge [] i32/T (let x (variant |vault/T Missing 42) 0))"
+        "opaque enum 'vault/T'")
+      (marked base "(fn forge [] (vault/T i32/T) (variant |(vault/T i32/T) Empty))"
+        hidden)
+      (marked base "(fn read [(x vault/Number)] i32/T (match x ((|Stored c) 1) (_ 0)))"
+        hidden)
+      (marked base "(fn read [(x vault/Number)] i32/T (match x ((:or (|Empty) (Other)) 1) (_ 0)))"
+        hidden)
+      (marked base "(enum Box (Wrap vault/Number)) (fn read [(x Box)] bool/T (match x ((Wrap (|Empty)) true) (_ false)))"
+        hidden)
+      (marked base "(fn (peek A) [(x (vault/T A))] bool/T (match x ((|Empty) true) (_ false))) (fn read [] bool/T (peek (vault/make 1)))"
+        "opaque enum '(vault/T A)'"))))
+
+(fn/private copies [(token text/T) (n i32/T)] text/T
+  (text/join (array/repeat token n) ""))
+
+(test "deep calls retain the location of their innermost invalid operand"
+  (let/* [
+    (suffix (copies ")" 4001))
+    (callback (lambda [(kind text/T)]
+      (marked (text/format "(fn run [(f (" kind " i32/T i32/T))] i32/T " (copies "(apply f (f " 2000))
+        (text/format "|false" suffix) "argument 1 of 'f' expects i32/T, got bool/T")))]
+    (and
+      (callback "->")
+      (callback "FnRef")
+      (marked (text/format "(fn (id A) [(x A)] A x) (fn bad [] i32/T " (copies "(id ((id i32/T) " 2000))
+        (text/format "(as i32/T |false)" suffix) "ascription expects i32/T, got bool/T"))))
+
+(test "deep construction and projection preserve field diagnostics"
+  (let end (copies ")" 401)
+    (and
+      (marked (text/format "(struct Box [(child Box)]) (fn bad [] Box " (copies "(new Box " 400))
+        (text/format "|42" end) "field 'child' of record 'Box' expects Box, got i32/T")
+      (marked (text/format "(enum Box (Leaf bool/T) (Wrap Box)) (fn bad [] Box " (copies "(variant Box Wrap " 400))
+        (text/format "(variant Box Leaf |42)" end) "argument 1 of 'Leaf' expects bool/T, got i32/T")
+      (marked (text/format "(struct Node [(child Node)]) (fn bad [(n Node)] Node (get "
+        (copies "(get " 4000) "n" (copies " child)" 4000))
+        " |missing))" "record 'Node' has no field 'missing'")
+      (marked "(struct C [(mut n i32/T)]) " "(fn stop [] bool/T (set (as C (return true)) n |false))"
+        "field 'n' expects i32/T, got bool/T"))))
 
 (test "a whole alias cannot reveal an opaque constructor"
   (rejects "(namespace ticket (enum/opaque T (Secret))) (fn reveal [(x ticket/T)] ticket/T (match x ((:as (Secret) original) original)))"

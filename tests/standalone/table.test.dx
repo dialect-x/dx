@@ -72,6 +72,17 @@
 (table dispatch funcref 4)
 (elements dispatch 0 [factory echo pass-exception countdown])
 
+(fn/private invoke [(cb MaybeStep) (n i32/T)] i32/T
+  (let f (block :found Step
+    (if (ref/is-null cb) (return -1)
+      (leave :found (ref/require-non-null cb))))
+    (apply f n)))
+
+(test "a typed block refines a nullable callback before an indirect call"
+  (and
+    (= (invoke (ref/null Step) 41) -1)
+    (= (invoke (ref/nullable (ref/func increment)) 41) 42)))
+
 (fn/private factory [] Step (ref/func increment))
 (fn/private echo [(step MaybeStep)] MaybeStep step)
 

@@ -390,6 +390,69 @@
           {composite (Array {storage (Value (Reference {nullable false heap (TypeIndex 2)}))})} _)}) true)
         (_ false)))))
 
+(fn/private pair-module [(code text/T)] byte-array/T
+  (let/* [
+    (input (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok (text/format "(import std/pair) " code)))
+        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+        (_ (variant _ Err path)))) :standard true))
+    (graph (match input ((Ok value) value) (_ (trap))))
+    (prepared (match (pipeline/prepare graph "function" "") ((Ok value) value) (_ (trap))))]
+    (output prepared false)))
+
+(fn/private exported [(bytes byte-array/T) (label text/T)] wasm/FunctionType
+  (let view (match (wasm/function-interface bytes) ((Ok value) value) (_ (trap)))
+    (match (wasm/exported-function view label)
+      ((Ok sig) sig)
+      (_ (trap)))))
+
+(test "an opaque enum and its nullable result share the same native heap type"
+  (let bytes (pair-module (text/format
+    "(enum/opaque Slot (Free) (Used i32/T)) "
+    "(fn/private values [(s Slot)] (pair/T Slot (Nullable Slot)) "
+    "  (new (pair/T Slot (Nullable Slot)) s (ref/nullable s))) "
+    "(export/values \"values\" values)"))
+    (match (exported bytes "values")
+      ({parameters (Link (Reference {nullable false heap (TypeIndex input)}) (Empty))
+        results (Link (Reference {nullable false heap (TypeIndex first)})
+          (Link (Reference {nullable true heap (TypeIndex second)}) (Empty)))}
+        (and (= input first) (= input second)
+          (match (wasm/type-section bytes)
+            ((Ok {:types})
+              (match (array/get types input) ({composite (Struct _)} true) (_ false)))
+            (_ false))))
+      (_ false))))
+
+(test "a re-exported native text pair uses the same UTF-16 storage for all three slots"
+  (let bytes (pair-module (text/format
+    "(import/fn id \"p\" \"id\" [text/T] text/T) "
+    "(import/values split \"p\" \"split\" [text/T] (pair/T text/T text/T)) "
+    "(export/values \"again\" split)"))
+    (match (exported bytes "again")
+      ({parameters (Link (Reference {nullable false heap (TypeIndex input)}) (Empty))
+        results (Link (Reference {nullable false heap (TypeIndex first)})
+          (Link (Reference {nullable false heap (TypeIndex second)}) (Empty)))}
+        (and (= input first) (= input second)
+          (match (wasm/type-section bytes)
+            ((Ok {:types})
+              (match (array/get types input)
+                ({composite (Array {mutable true storage (I16)})} true)
+                (_ false)))
+            (_ false))))
+      (_ false))))
+
+(test "a tail call widens a factory result to a nullable callback"
+  (let bytes (output (editor (text/format
+    "(import/fn factory \"host\" \"factory\" [] (FnRef i32/T i32/T)) "
+    "(fn forward [] (Nullable (FnRef i32/T i32/T)) (ref/nullable (factory)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array forward))
+        (match (instructions bytes forward)
+          ((:array (ReturnCall _ 0) (End)) true)
+          (_ false)))
+      (_ false))))
+
 (test "native callback application in tail position transfers control directly"
   (let bytes (output (editor "(fn run [(f (FnRef i32/T i32/T))] i32/T (apply f 41))") false)
     (match (wasm/defined-functions bytes)

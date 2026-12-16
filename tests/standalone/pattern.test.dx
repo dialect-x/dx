@@ -8,6 +8,13 @@
   (fn read [(t T)] i32/T
     (match t ((Secret n) n))))
 
+(test "a guard can use an opaque value before the fallback consumes it"
+  (let read (lambda [(t ticket/T)]
+    (match t
+      ((:as _ v) :when (= (ticket/read v) 42) true)
+      (_ false)))
+    (and (read (ticket/issue 42)) (! (read (ticket/issue 7))))))
+
 (fn/private keep [(t ticket/T)] ticket/T
   (match t ((:as _ original) original)))
 

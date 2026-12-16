@@ -1,0 +1,45 @@
+(import std/queue)
+(import std/iter)
+(import std/array)
+(import std/option)
+(import std/pair)
+
+(fn/private (collect A) [(stream (iter/T A))] (queue/T A)
+  (queue/of-iter stream))
+
+(test "a queue retains its front while later versions advance and append"
+  (let/* [
+    (initial (collect (iter/range 1 4)))
+    (later (match (queue/pop initial)
+      ((Some [1 tail]) (queue/push tail 4))
+      (_ (queue/empty))))
+    (digits (lambda [(q (queue/T i32/T))]
+      (queue/fold q 0 (lambda [acc digit] (+ (* acc 10) digit)))))]
+    (and (= (digits initial) 123) (= (digits later) 234)
+      (match (queue/peek initial) ((Some 1) true) (_ false)))))
+
+(test "iterator state and queue items can have different types"
+  (let/* [
+    (stream (iter/unfold true (lambda [more]
+      (if more (variant option/T Some (pair/make 42 false)) (variant option/T None)))))
+    (flags (iter/scan stream false (lambda [seen n] (or seen (= n 42)))))
+    (items (collect flags))]
+    (match (queue/pop items)
+      ((Some [true rest]) (match (queue/peek rest) ((None) true) (_ false)))
+      (_ false))))
+
+(struct/private Token [(space bool/T)])
+
+(test "prefix filters and selections infer the record type through queue collection"
+  (let/* [
+    (space (new Token true))
+    (letter (new Token false))
+    (input (iter/of-array (array/literal _ space letter letter space)))
+    (word (iter/take-while (iter/skip-while input (lambda [t] (get t space)))
+      (lambda [t] (! (get t space)))))
+    (items (array/of-iter word))
+    (rows (collect (iter/chain (iter/combinations items :size 2) (iter/permutations items))))]
+    (and (= (queue/fold rows 0 (lambda [n row] (+ n (array/length row)))) 6)
+      (match (queue/peek rows)
+        ((Some (:array {space false} {space false})) true)
+        (_ false)))))

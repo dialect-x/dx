@@ -26,6 +26,13 @@
     ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} :rest))}})} true)
     (_ false)))
 
+; Reports whether a caller must handle the whole enum without inspecting its cases.
+(fn opaque [(ctx signature/Context) (type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Named {owner owner form {value (Group 40 (:array {value (Symbol "enum/opaque")} :rest))}})}
+      (! (text/= (signature/owner ctx) owner)))
+    (_ false)))
+
 (fn/private read-case [(ctx signature/Context) (item symbol/Definition) (seen (set/T text/T))
   (form reader/Form) (index i32/T) (data-only bool/T)] (result/T Case signature/Error)
   (match (get form value)
@@ -54,7 +61,7 @@
     (match (get base head)
       ((Named (:as {form {value (Group 40 (:as (:array
         {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque") tag))} head :rest) forms))}} item))
-        (if (and (text/= tag "enum/opaque") (! (text/= (signature/owner ctx) (get item owner))))
+        (if (opaque ctx base)
           (raise (signature/problem source use (text/format "opaque enum '"
             (option/value-or-else label (lambda [] (signature/render-type base))) "'")))
           (let/* [
