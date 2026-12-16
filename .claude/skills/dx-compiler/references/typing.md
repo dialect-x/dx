@@ -12,8 +12,12 @@ Run `moon test --filter '*associated types*'` and `./dx test tests/associated-ty
 
 For associated type inference, make the first argument of a function type match and its result conflict with the same variable.
 Check both receiver positions with an untyped callback and repair only the imported implementation.
+Compare a call in result position with the same call discarded by `do`.
+In `infer-inputs`, learn from earlier receivers before `inference/with-result` copies the bindings for a contextual hint.
+Only the copy may learn from a receiver supplied by the expected result.
 Run `node tests/check-session.mjs --compiler dx.wasm --cross --items` for those edits and `node tests/signatures.mjs --associated --quick` for execution and rejection checks.
 Omit `--quick` to check the self-built emitter too.
+For an existing candidate, run `node tests/signatures.mjs --compiler FILE.wasm --associated` without `--quick`.
 
 For [packed views](../../dx/references/types.md#packing-a-view-with-fixed-associated-types), substitute only the associated types visible to the trait that declares each method.
 Test a parent whose method returns a nominal type with the same spelling as a child's item.

@@ -35,6 +35,84 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(fn/private item-error [(expression text/T) (expected text/T)] bool/T
+  (let/* [
+    (lib (text/format
+      "(trait Source (type Item))\n"
+      "(impl Source array/T :params [A] (type Item A))\n"
+      "(fn (accept E (T (Source (Item E)))) [(xs T) (v E)] unit/T ())\n"
+      "(fn (accept-first E (T (Source (Item E)))) [(v E) (xs T)] unit/T ())\n"
+      "(fn (make E (T (Source (Item E)))) [(v E)] T (trap))\n"
+      "(fn (head E (T (Source (Item (array/T E))))) [(x T)] E (trap))\n"
+      "(fn (same E (T (Source (Item (-> E E))))) [(x T)] unit/T ())"))
+    (code (text/format "(import dep :as d)\n(fn run [] unit/T\n  " expression ")"))]
+    (match (check code lib)
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" expected)))
+      (_ false))))
+
+(test "a receiver fixes its item before the next argument with or without a result hint"
+  (let mismatch "argument 2 of 'd/accept' expects bool/T, got i32/T"
+    (and
+      (item-error "(d/accept (array/literal _ true) 1)" (text/format "36: " mismatch))
+      (item-error "(do (d/accept (array/literal _ true) 1) ())" (text/format "40: " mismatch))
+      (item-error "(let y (d/accept (array/literal _ true) 1) y)" (text/format "43: " mismatch))
+      (item-error "((d/accept _ _) (array/literal _ true) 1)" (text/format "42: " mismatch))
+      (item-error "(d/accept-first :xs (array/literal _ true) :v 1)"
+        "49: argument :v of 'd/accept-first' expects bool/T, got i32/T"))))
+
+(test "an earlier independent value constrains an item without choosing its receiver"
+  (let conflict "4: expected 'Item' of 'd/Source' to be i32/T, got bool/T"
+    (and
+      (item-error "(d/accept-first 1 (array/literal _ true))" conflict)
+      (item-error "(d/accept :v 1 :xs (array/literal _ true))" conflict)
+      (item-error "(do (d/make 42) ())" "8: cannot infer type argument 'T' for 'd/make'")
+      (item-error "(d/accept 42 true)" "4: expected one implementation of d/Source for i32/T"))))
+
+(test "a failed associated type match keeps the entire unresolved pattern"
+  (and
+    (item-error "(do (d/head (array/literal _ 42)) ())"
+      "8: expected 'Item' of 'd/Source' to be (array/T E), got i32/T")
+    (item-error "(do ((d/head bool/T _) (array/literal _ (array/literal _ 42))) ())"
+      "9: expected 'Item' of 'd/Source' to be (array/T bool/T), got (array/T i32/T)")
+    (item-error "(d/same (array/literal _ (lambda [(n i32/T)] bool/T true)))"
+      "4: expected 'Item' of 'd/Source' to be (-> E E), got (-> i32/T bool/T)")))
+
+(test "projected equalities need evidence for each receiver in declaration order"
+  (let reject (lambda [(decl text/T) (expected text/T)]
+    (match (check (text/format
+      "(trait Read (type Item))\n"
+      "(impl Read i32/T (type Item i32/T))\n"
+      "(impl Read bool/T (type Item bool/T))\n"
+      "(fn (transfer (A Read) (B (Read (Item (type/of Read Item A))))) [(a A) (b B)] unit/T ())\n"
+      decl) "")
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:5:" expected)))
+      (_ false)))
+    (and
+      (reject "(fn run [] unit/T (transfer 0 false))"
+        "20: expected 'Item' of 'Read' to be i32/T, got bool/T")
+      (reject "(fn (run (T Read) (U Read)) [(x T) (y U)] unit/T (transfer x y))"
+        "51: expected 'Item' of 'Read' to be (type/of Read Item T), got (type/of Read Item U)")
+      (reject "(fn (run (T (Read (Item (type/of Read Item T))))) [(x T)] unit/T ())"
+        "44: associated type constraint requires an earlier type parameter")
+      (reject "(fn (run (T (Read (Item (type/of Read Item U)))) (U (Read (Item (type/of Read Item T))))) [(x T)] unit/T ())"
+        "44: associated type constraint requires an earlier type parameter")
+      (reject "(fn (run T (U (Read (Item (type/of Read Item T))))) [(x T)] unit/T ())"
+        "41: 'Item' requires T to implement Read")
+      (reject "(fn (run (T Read) (U (Read (Item (type/of Bad Item T))))) [(x T)] unit/T ())"
+        "43: unknown trait 'Bad'"))))
+
+(test "an unrestricted implementation cannot relax a method's associated type requirement"
+  (match (check (text/format
+    "(import dep :as d)\n"
+    "(trait Use ((use (T (d/Read (Item i32/T)))) [Self T] unit/T))\n"
+    "(fn (handle X) [(n i32/T) (x X)] unit/T ())\n"
+    "(impl Use i32/T (use handle))\n"
+    "(fn (call (T d/Read)) [(x T)] unit/T (method Use use 0 x))")
+    "(trait Read (type Item))")
+    ((Err problem) (text/= (signature/format-error problem)
+      "app.dx:5:50: expected 'Item' of 'd/Read' to be i32/T, got (type/of d/Read Item T)"))
+    (_ false)))
+
 (test "call snapshots resolve captured aliases by binder and keep unknown choices indirect"
   (let/* [
     (dep "(fn next [(n i32/T)] i32/T (+ n 1))")

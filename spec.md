@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+When a receiver supplies an associated type, a conflicting later argument is diagnosed at that argument.
+This holds both in result position and when `do` discards the call.
+
 Type queries on `(variant _ Ok x)` show the inferred enum type at `_`.
 In a constructor such as `(new (Box _) x)`, the same query shows the inferred argument of `Box`.
 
@@ -1914,9 +1917,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [associated type inference](src/item-inference_test.mbt) against the existing `--items` checks in [checker sessions](tests/check-session.mjs).
-Check both argument orders when an independent value conflicts with the receiver's associated type.
-Verify that a known item type cannot select a receiver on its own and that constraints on compound types leave no partial bindings after a mismatch.
+Distinguish receiver and method parameters in [trait member queries](src/receiver-items_test.mbt).
+When both declare `A`, the implementation currently displays `(-> (Box A) (-> A A) A)` for a method that can return an independent type.
+Show `(-> (Box A) (-> A A') A')` and check static methods, imported traits and collisions with other parameter names.
+Keep the change local to rendering and verify that type queries preserve definition links and emitted code.
+Retain the [inherited item](src/inherited-items_test.mbt) checks for a callback that combines a shared ancestor’s item with a child item.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1925,6 +1930,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Associated type checks](compiler/program.test.dx) cover written argument order, explicit holes and compound constraints that fail after a partial match.
+[Position queries](compiler/position.test.dx) preserve the original receiver across chained equalities.
+[Editor checks](tests/editor.mjs) change the result type that guides a callback while a private wrapper keeps its symbolic projection.
 
 [Constructor queries](compiler/position.test.dx) cover nested record arguments, reordered enum aliases and case functions.
 [Editor revisions](tests/editor.mjs) change one lambda exit and query the updated result and both enum owners by selector and offset.
@@ -3909,6 +3918,8 @@ The checker follows `:extends` in the declaring namespace and accepts evidence f
 A generic bound such as `(C (Cursor (Item A)))` can constrain a direct or inherited associated type.
 The checker attaches the equality to the trait that declares the item.
 A known receiver supplies evidence for earlier type variables and holes in written arguments.
+If an independent value appears first, the subsequent receiver must satisfy the resulting equality.
+If the receiver appears first, its item constrains the later value, including when labels reverse the parameter order.
 The checker also uses the expected result to guide callback inputs and compares the final specialization with the receiver’s definition.
 A generic caller can forward evidence from a constraint on its own receiver.
 The checker diagnoses duplicate associated declarations, missing or repeated definitions and unknown or conflicting constraints.

@@ -163,6 +163,38 @@ async function checkArrayCopies() {
   }
 }
 
+// A result hint guides the callback while a generic wrapper keeps its projection.
+async function checkItemHints() {
+  writeFileSync(dep, `(trait Source (type Item) (read [Self] Item))
+(fn (first A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read first))
+(fn (read-value E (T (Source (Item E)))) [(x T)] E (method Source read x))
+(fn (accept E (T (Source (Item E)))) [(xs T) (v E)] unit/T ())`)
+  for (const type of ['i32/T', 'bool/T', 'i32/T']) {
+    const build = `(fn build [] (array/T ${type}) (factory (lambda [x] x)))`
+    writeFileSync(file, `(import dep :as d)
+(fn (factory E (T (d/Source (Item E)))) [(f (-> E E))] T (trap))
+${build}
+(fn/private (wrap (T d/Source)) [(xs T)] _ (d/read-value xs))
+(fn run [] bool/T (wrap (array/literal _ true)))`)
+    await compare(true)
+    assert.deepEqual(await request('type 3 ' + (build.indexOf('factory') + 1)),
+      {ok: true, type: `(-> (-> ${type} ${type}) (array/T ${type}))`})
+    assert.deepEqual(await request('type 3 ' + (build.indexOf('[x]') + 2)), {ok: true, type})
+    assert.deepEqual(await request('type 4 42'), {ok: true, type: '(type/of d/Source Item T)'})
+    assert.deepEqual(await request('type 5 20'), {ok: true, type: '(-> (array/T bool/T) bool/T)'})
+  }
+  for (const value of ['true', '1', 'false']) {
+    const call = `(d/accept (array/literal _ ${value}) 1)`
+    for (const body of [call, `(do ${call} ())`]) {
+      writeFileSync(file, `(import dep :as d)\n(fn run [] unit/T\n  ${body})`)
+      if (value === '1') await compare(true)
+      else assert.deepEqual(await request(), {ok: false, diagnostic:
+        `app.dx:3:${body.indexOf(' 1)') + 4}: argument 2 of 'd/accept' expects bool/T, got i32/T`})
+    }
+  }
+}
+
 // Change one exit while keeping both owner holes and the other exit unchanged.
 async function checkConstructorHoles() {
   for (const [value, type] of [['false', 'bool/T'], ['42', 'i32/T'], ['false', 'bool/T']]) {
@@ -424,6 +456,7 @@ ${use}
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
   await checkArrayCopies()
+  await checkItemHints()
   await checkConstructorHoles()
   await checkDelayedFields()
   // Only the imported declaration supplies evidence for the earlier callback.

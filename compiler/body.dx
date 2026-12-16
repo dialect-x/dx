@@ -1757,6 +1757,8 @@
     (check-one (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
         (pattern (type-at i))
+        ; Keep evidence from earlier receivers even when the result hint needs a temporary copy.
+        (_ (match learn ((Some update) (try/result (apply update state true))) (_ ())))
         (base (inference/with-result state result expected guide))
         ; Borrow the other array's element only for contextual typing.
         ; Collect the actual source and destination into independent slots.
@@ -1767,7 +1769,10 @@
                 (inference/with-result base element fallback (variant _ None))))
             (_ base))
           base))
-        (_ (match learn ((Some update) (try/result (apply update context true))) (_ ())))
+        (_ (match learn
+          ((Some update) :when (> (inference/bound-count context) (inference/bound-count state))
+            (try/result (apply update context true)))
+          (_ ())))
         (site (form-at i))]
         (collect-input state pattern site (generic-argument scope site context pattern receiver named)))))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)

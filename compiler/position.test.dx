@@ -677,6 +677,22 @@
       (at code 3 32 "(type/of Read Item T)" false)
       (at code 3 46 "(type/of Read Item T)" false))))
 
+(test "a chain of inherited equalities preserves the first receiver in its private result"
+  (let/* [
+    (code (text/format
+      "(trait Read (type Item) (get [Self] Item))\n"
+      "(trait First :extends Read)\n"
+      "(fn/private (pick (T First)\n"
+      "    (U (Read (Item (type/of First Item T))))\n"
+      "    (V (Read (Item (type/of Read Item U)))))\n"
+      "  [(x T) (y U) (z V)] _\n"
+      "  (method Read get z))"))
+    (item "(type/of Read Item T)")]
+    (and
+      (at code 4 21 item false)
+      (at code 5 34 item false)
+      (at code 6 23 item false))))
+
 (test "inference preserves the written annotation positions"
   (let code "(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn items [] (array/T i32/T) (array/literal _ (value)))\n(fn run [] i32/T (let (x _) (value) x))\n(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"
     (and (at code 2 22 "i32/T" false)
