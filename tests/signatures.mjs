@@ -1,15 +1,14 @@
-import './reference.mjs'
+import {localCompiler} from '../tools/local-compiler.mjs'
 import {checkDocument, malformedSources} from './reader-emission.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
-import {once} from 'node:events'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
-import {Worker} from 'node:worker_threads'
-import {compilerBinary, createCompilerSession} from '../tools/compiler-session.mjs'
+import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
+import {declarations} from '../tools/documentation.mjs'
 import {bootstrapHeap, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
@@ -127,22 +126,25 @@ if (quick && (process.argv.length !== 4 || !focused.has(group))) {
   throw new Error(`Choose one group before --quick from ${[...focused.keys()].join(' ')}`)
 }
 
+// MoonBit still supplies independent fixture answers but cannot parse the current compiler.
+delete process.env.DX_MOONBIT
+const wasm = standalone ? resolve(process.argv[3]) : localCompiler()
+if (!wasm) throw new Error('Run node tools/seed.mjs to install the compiler seed')
+const compiler = standalone ? null : createCompilerSession(readFile)
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
-const wasm = standalone ? resolve(process.argv[3]) : join(work, 'lookup.wasm')
 const compiled = join(work, 'lookup.cwasm')
 const large = join(work, 'compiler-graph.cwasm')
 let preparedGraph = false
 const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
-const binary = standalone ? null : compilerBinary()
-const compiler = standalone ? null : createCompilerSession(readFile, binary)
 let requests = 0
 
 function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   requests++
   // Keep the larger heap local to queries over the compiler's own graph.
   const graph = (kind === 'check' && root === '.' && compilerEntries.includes(file)) ||
+    (root === '.' && file?.startsWith('compiler/') && (kind === 'signature' || kind === 'type-at')) ||
     (kind === 'emit' && file === 'lookup.dx' && name === 'report')
   const heap = graph ? ['-O', bootstrapHeap] : []
   if (graph && !preparedGraph) {
@@ -628,7 +630,6 @@ function checkSource(pack, read) {
 }
 
 const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'compiler/span.dx', 'compiler/adapter.dx']
-const compilerGraphs = new Map()
 
 function checkGeneratedChecker(pack, read, host, sources) {
   const root = mkdtempSync(join(work, 'checker-'))
@@ -659,21 +660,20 @@ function checkGeneratedChecker(pack, read, host, sources) {
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   const report = new WebAssembly.Instance(module).exports.report
   const loader = host.loader(table)
+  const checked = new Map()
   for (const path of compilerEntries) {
     const actual = read(report(pack(path), loader))
     const expected = query('', 0, {kind: 'check', name: [], root: '.', file: path, standard: true})
     assert.equal(actual, expected, path)
-    compilerGraphs.set(path, actual)
-  }
-  // Catch disconnected entry points before running the remaining emission fixtures.
-  const modules = new Set([...compilerGraphs.values()].flatMap(report =>
-    report.split('\n').map(line => line.split('/')[0])))
-  for (const path of Object.keys(sources)) {
-    const name = path.slice('compiler/'.length, -3)
-    if (/^\((?:fn|import\/fn)\s/m.test(sources[path])) {
-      assert.ok(modules.has(name), path + ' is outside the checked graphs, review compilerEntries')
+    for (const line of actual.split('\n')) {
+      const split = line.indexOf(' ')
+      const key = line.slice(0, split)
+      const type = line.slice(split + 1)
+      if (checked.has(key)) assert.equal(type, checked.get(key), key)
+      checked.set(key, type)
     }
   }
+  checkGraphCoverage(sources, checked)
   for (const bad of ['(fn f [] bool/T 1)', '(fn f [] i32/T 0) (fn f [] i32/T 2)', '🙂 (]']) {
     host.put(table, pack('bad.dx'), pack(bad))
     writeFileSync(join(root, 'bad.dx'), bad)
@@ -3773,16 +3773,9 @@ function rejectDeclaration(input, message) {
 }
 
 const checkTypes = !focused.has(group) && !['--emit', '--exports', '--items'].includes(group)
-let scan
 try {
-  // The reference scan reads only compiler sources and can overlap the emission checks.
-  if (checkTypes && group !== '--types') {
-    scan = new Worker(new URL('./graph-signatures.mjs', import.meta.url), {workerData: binary})
-  }
-  const signatures = scan && once(scan, 'message')
   mkdirSync(dir)
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
-  if (!standalone) execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
   // Precompile the selected checker outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
   const tuning = quick ? ['-O', 'opt-level=0'] : []
@@ -3811,36 +3804,31 @@ try {
   }
   if (checkTypes) checkSignatures()
   if (standalone && checkTypes) console.log(`Checked ${requests} signature, body and editor requests`)
-  if (signatures) {
-    const [entries] = await signatures
-    checkCompilerGraphs(entries)
-    console.log(`dX checked ${entries.length} compiler declarations against the reference`)
-  }
 } finally {
-  if (scan) await scan.terminate()
   rmSync(work, {recursive: true, force: true})
 }
 
-function checkCompilerGraphs(signatures) {
-  // The dX checker discovers bodies from each command's local import graph.
-  // Compare the union with an independent scan so a skipped file fails here.
-  const checked = new Map()
-  for (const file of compilerEntries) {
-    const answers = compilerGraphs.get(file)
-    assert.ok(answers, file)
-    for (const line of answers.split('\n')) {
-      const split = line.indexOf(' ')
-      const key = line.slice(0, split)
-      const type = line.slice(split + 1)
-      if (checked.has(key)) assert.equal(type, checked.get(key), key)
-      checked.set(key, type)
-    }
+function checkGraphCoverage(sources, remaining) {
+  // Read top-level forms independently of the entry graphs, including private functions and imports.
+  const count = remaining.size
+  for (const [file, source] of Object.entries(sources)) {
+    const owner = file.slice('compiler/'.length, -3)
+    const names = declarations(source, true)
+      .filter(form => ['fn', 'fn/private', 'import/fn', 'import/values'].includes(form.head))
+      .map(form => form.fields[1].replace(/^\(/, '').split(/[ )]/)[0])
+    if (!names.length) continue
+    const expected = names.map(name => {
+      const key = owner + '/' + name
+      const type = remaining.get(key)
+      assert.ok(remaining.delete(key), key + ' is outside the checked graphs, review compilerEntries')
+      return type
+    })
+    // Resolve each file as its own entry in one batch, including private names.
+    const types = query('', 0, {root: '.', file, standard: true, kind: 'signature', name: names})
+    assert.deepEqual(types.split('\n'), expected, file)
   }
-  for (const [key, type] of signatures) {
-    assert.equal(checked.get(key), type, key)
-    checked.delete(key)
-  }
-  assert.deepEqual([...checked.keys()], [])
+  assert.deepEqual([...remaining.keys()], [])
+  console.log(`Matched ${count} compiler declarations against per-file signatures`)
 }
 
 function checkSignatures() {
@@ -4104,7 +4092,7 @@ function checkSignatures() {
       const row = lines.findIndex(line => /^\(fn(?:\/private)? \(?([^ ]+) /.exec(line)?.[1] === name)
       assert.notEqual(row, -1, name)
       const column = lines[row].indexOf(name) + 1
-      if (compiler) return compiler.type_at(path, row + 1, column)
+      if (compiler && !file.startsWith('compiler/')) return compiler.type_at(path, row + 1, column)
       return editorShape(query('', 0, {root: '.', file, standard: true,
         kind: 'type-at', name: [String(row + 1), String(column)]}))
     })

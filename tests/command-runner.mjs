@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {checkPhases} from './self-host-phases.mjs'
 import {emissionGroups} from './emission-group.mjs'
+import {standaloneEditGroups} from './session-edits.mjs'
 import {spawn, spawnSync} from 'node:child_process'
 import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -11,7 +12,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
 try {
   const dir = join(cwd, 'tests/commands')
   mkdirSync(dir, {recursive: true})
-  for (const name of ['commands.mjs', 'reference.mjs', 'emission-group.mjs']) {
+  for (const name of ['commands.mjs', 'reference.mjs', 'emission-group.mjs', 'session-edits.mjs']) {
     copyFileSync(new URL(name, import.meta.url), join(cwd, 'tests', name))
   }
   writeFileSync(join(dir, 'paths.sh'), 'sleep 0.1\necho first\necho diagnostic >&2\n')
@@ -31,9 +32,11 @@ esac
   function run(...args) {
     return spawnSync(process.execPath, ['tests/commands.mjs', ...args], {cwd, env, encoding: 'utf8'})
   }
+  const listing = run('--list')
+  assert.equal(listing.status, 0, listing.stderr)
   assert.equal(run('--jobs', '0').status, 2)
   assert.equal(run('unknown').status, 2)
-  assert.equal(run('--list').stdout.includes('process-host'), false)
+  assert.equal(listing.stdout.includes('process-host'), false)
   assert.equal(run('--native', '--list').stdout.includes('process-host'), true)
   writeFileSync(join(cwd, 'compiler file.wasm'), '', {flag: 'wx'})
   writeFileSync(join(dir, 'environment.sh'), 'printf "%s\\n" "$DX_COMPILER"\n', {flag: 'wx'})
@@ -44,6 +47,7 @@ esac
   assert.ok(available.includes('command-runner'))
   assert.ok(available.includes('environment'))
   assert.ok(available.includes('run-map'))
+  for (const name of Object.keys(standaloneEditGroups)) assert.ok(available.includes(name), name)
   for (const name of emissionGroups) assert.ok(available.includes(name + '-emission'), name)
   for (const group of ['process-host', 'capabilities']) {
     assert.ok(!available.includes(group))

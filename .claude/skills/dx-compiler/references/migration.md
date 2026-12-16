@@ -501,11 +501,15 @@ Keep an independent check that a failing batch emits no partial output.
 
 For [graph checks](lookup.md#checking-a-local-import-graph), compare the union of qualified names from the compiler commands against an independent scan of compiler sources.
 A passing command can silently miss a disconnected module.
-Register each independent command or host adapter in `compilerEntries` in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`.
-The graph comparison includes imported functions as well as dX bodies.
-The full run starts the [reference scan](../../../../tests/graph-signatures.mjs) in a worker alongside the emission checks.
+Register each independent command or host adapter in `compilerEntries` in `tests/signatures.mjs` and rerun `tests/commands.sh --compiler FILE.wasm source-emission`.
+The documentation reader lists private, public and imported functions without traversing the import graph.
+Query their signatures in one batch per file using the same heap settings as the graph checks.
 Keep compiler and library inputs stable until the run reports the declaration count and exits.
-Focused groups and `--types` skip the scan.
+To test coverage, add an unreferenced file containing only a private function in a disposable checkout and verify that the error names it.
+
+Use the checkout’s rebuilt command for queries on the compiler itself.
+Keep the independent reference for fixtures it can parse.
+Run `node tests/signatures.mjs --types` for signature checks and `node tests/signatures.mjs --source` to include the adapter rebuild and byte comparison.
 
 For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
 When an implementation constrains a container element, check that bound in the current derivation pass.

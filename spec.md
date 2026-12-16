@@ -10,6 +10,10 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+The signature suite rebuilds the command from the checkout’s seed.
+The standalone graph check discovers declarations from source and compares the types reported through each entry graph with queries on individual files.
+The clean bootstrap compares the command and adapter output for an explicit module with a renamed private function and executes that export.
+
 For a partially annotated lambda input, a direct empty array points to the unresolved element hole in the annotation.
 This applies to mutable and immutable arrays even when an alias reorders or drops type arguments.
 A conflict with a fixed part of the annotation points to that part.
@@ -1976,10 +1980,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-The [standalone groups](tests/emission-group.mjs) cover the emission families in [signatures](tests/signatures.mjs).
-Audit the remaining reference checks for compiler declaration coverage and byte equality after rebuilding the compiler.
-Start with `checkCompilerGraphs` and the plain module check in the self-build path.
-Preserve the ability to detect a skipped source file without relying on the MoonBit declaration scan.
+Audit the [in-memory self-host checks](tests/self-host-check.mjs) against the clean bootstrap.
+Start with the repository scanner, which should expose only the hit callback when compiling the matching functions.
+Check UTF-16 path transfer and simulated directory traversal separately.
+Keep the JSON conversion probes independent of the archived compiler and compare their results with the actual command.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2070,6 +2074,8 @@ It also checks inherited fields before mutation, recursive layouts and the disti
 
 The `forms-emission` group checks [reader spans and values](tests/reader-emission.mjs) and exchanges forms with a [typed fixture](tests/fixtures/reader-form.dx).
 The `source-emission` group passes loaders and symbol indexes across modules and checks the generated checker against the command on every compiler entry point.
+It reads top-level declarations independently of imports and resolves each file’s function names in a single batch.
+A missing private function, an extra graph entry or a signature that changes between entry points fails the check.
 Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks in one process.
 
 The `callbacks-emission` group checks captures, mutation and short-circuiting.
@@ -3813,7 +3819,7 @@ Omit `--quick` to compare the same emissions and diagnostics with the self-built
 Run `node tests/signatures.mjs --items` for broader coverage of methods, expressions and data layouts.
 Run `node tests/signatures.mjs --exports` for export visibility, shared helpers, destructuring, host functions, linear memory, WASI and reader interop.
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
-Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
+Each emission request runs in a fresh dX command built from the checkout and in one shared [rebuilt compiler](tests/rebuild.mjs).
 Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
 Where the MoonBit reference compiler supplies an independent implementation, compare return values, traps and foreign reference behavior against it.
 

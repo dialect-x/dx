@@ -8,6 +8,7 @@ import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
 import {createCompiler} from '../tools/in-memory.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 import {checkCallbackEdits} from './session-edits.mjs'
 
 const [, , adapter, command] = process.argv
@@ -552,7 +553,18 @@ async function compare(ok) {
 }
 
 try {
-  writeFileSync(file, '', {flag: 'wx'})
+  // The rebuilt adapter and command must agree on the module's own exports.
+  const plain = `(module/exports explicit)
+(import/fn value "host" "value" [] i32/T)
+(fn/private sum [] i32/T (+ (value) 2))
+(export "answer" sum)`
+  writeFileSync(file, plain, {flag: 'wx'})
+  const result = compiler.compile({[entry]: plain}, entry)
+  assert.ifError(result.error)
+  assert.deepEqual(Buffer.from(result.bytes), compileStandalone(command, file, 'module'))
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(result.bytes), {host: {value: () => 40}})
+  assert.equal(instance.exports.answer(), 42)
+
   writeFileSync(dep, '(fn value [] i32/T 42)', {flag: 'wx'})
   for (const source of [
     '(fn/private unused [] i32/T false)',
