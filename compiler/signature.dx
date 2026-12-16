@@ -755,10 +755,12 @@
           (variant _ Ok (nest (with output {head (variant _ Named item) name "pair/T"}) slots 0)))))
     (_ (variant _ Ok output))))
 
-; Only abstract over callbacks whose values cannot carry other callbacks across the call.
-(fn scalar [(type Type)] bool/T
+; Recognizes built-in values that cannot transport a callback across a call.
+; Packed arrays contain only integer lanes even when the storage is mutable.
+(fn row-value [(type Type)] bool/T
   (match (underlying type)
-    ({head (Builtin) name (:or "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
+    ({head (Builtin) name (:or "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "text/T"
+      "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T")} true)
     (_ false)))
 
 ; Finds the trailing effect clause on a closure or native callback before checking the bound.

@@ -1560,11 +1560,11 @@
 ; Inspect one enum layer in the function’s namespace.
 ; Check even phantom arguments before resolving every case with the specialized types.
 (fn/private row-data [(sig function/T) (type signature/Type)] bool/T
-  (if (signature/scalar type) true
+  (if (signature/row-value type) true
     (let base (signature/underlying type)
-      (and (variant/is-enum base) (array/all (get base args) signature/scalar)
+      (and (variant/is-enum base) (array/all (get base args) signature/row-value)
         (match (variant/cases (get sig body-context) base (get base source) (get base token))
-          ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/scalar))))
+          ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/row-value))))
           (_ false))))))
 
 ; Only project the success row when the error cannot carry another callback.
@@ -1936,12 +1936,12 @@
       (variant _ Some target))
     (_ (variant _ None))))
 
-(struct/private ScalarAlias [(binding body/Binding) (mut used bool/T)])
-(type/alias/private ScalarAliases (map/T i32/T (list/T ScalarAlias)))
+(struct/private RowAlias [(binding body/Binding) (mut used bool/T)])
+(type/alias/private RowAliases (map/T i32/T (list/T RowAlias)))
 
 ; Resolve only called aliases after collecting all bindings, independent of traversal order.
 ; One visit per binder keeps repeated choices from expanding the same suffix again.
-(fn/private scalar-targets [(aliases ScalarAliases) (pending (list/T body/Expr))
+(fn/private row-targets [(aliases RowAliases) (pending (list/T body/Expr))
   (out (vector/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
@@ -1950,72 +1950,72 @@
         ((Local token)
           (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
             (match (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))
-              ((Some {used true}) (scalar-targets aliases rest out))
+              ((Some {used true}) (row-targets aliases rest out))
               ((Some entry)
                 (do
                   (set entry used true)
-                  (scalar-targets aliases (list/prepend (get (get entry binding) value) rest) out)))
-              (_ (do (vector/push out expr) (scalar-targets aliases rest out))))))
-        ((Function _ _) (do (vector/push out expr) (scalar-targets aliases rest out)))
+                  (row-targets aliases (list/prepend (get (get entry binding) value) rest) out)))
+              (_ (do (vector/push out expr) (row-targets aliases rest out))))))
+        ((Function _ _) (do (vector/push out expr) (row-targets aliases rest out)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-          (scalar-targets aliases (list/prepend yes (list/prepend no rest)) out))
+          (row-targets aliases (list/prepend yes (list/prepend no rest)) out))
         ((Match _ arms)
-          (scalar-targets aliases (array/fold arms rest (lambda [items arm]
+          (row-targets aliases (array/fold arms rest (lambda [items arm]
             (list/prepend (get arm body) items))) out))
-        ((Let _ body) (scalar-targets aliases (list/prepend body rest) out))
+        ((Let _ body) (row-targets aliases (list/prepend body rest) out))
         ((Do steps) :when (> (array/length steps) 0)
-          (scalar-targets aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest) out))
+          (row-targets aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest) out))
         ; A dynamic element has no known binder.
         ; Its index calls were collected separately and must stay on invocation.
         ((Primitive "array/get" _)
           (let token (with (get expr form) {value (variant _ Symbol "_")})
             (do
               (vector/push out (with expr {op (variant _ Local token)}))
-              (scalar-targets aliases rest out))))
+              (row-targets aliases rest out))))
         (_ false)))))
 
-; Scalar arguments cannot carry callback identities between calls.
+; These arguments cannot carry callback identities between calls.
 ; Accept only operations whose host effects come entirely from their children or a recorded call.
-(fn/private scalar-calls [(value body/Expr) (targets (vector/T body/Expr))] bool/T
+(fn/private row-calls [(value body/Expr) (targets (vector/T body/Expr))] bool/T
   (let/* [
     (complete (array/literal bool/T true))
     (calls ((vector/create body/Expr)))
-    (aliases ((map/create i32/T (list/T ScalarAlias))))]
+    (aliases ((map/create i32/T (list/T RowAlias))))]
     (do
       (demand/inspect value (lambda [node]
         (match (get node op)
-          ; A scalar pattern cannot introduce another callback binding.
-          ((Match subject _) :when (signature/scalar (get subject type)) ())
+          ; Matching these values cannot introduce another callback binding.
+          ((Match subject _) :when (signature/row-value (get subject type)) ())
           ((Let entries _)
             (array/for-each entries (lambda [entry]
               (if (callable (get (get entry value) type))
                 (let/* [
                   (start (get (get entry token) start))
                   (prior (option/value-or (map/get aliases start) (list/empty)))]
-                  (map/put aliases start (list/prepend (new ScalarAlias entry false) prior)))
+                  (map/put aliases start (list/prepend (new RowAlias entry false) prior)))
                 ()))))
           ((Call target args)
-            :when (and (signature/scalar (get node type))
-              (array/all args (lambda [arg] (signature/scalar (get (get arg value) type)))))
+            :when (and (signature/row-value (get node type))
+              (array/all args (lambda [arg] (signature/row-value (get (get arg value) type)))))
             (vector/push calls target))
-          ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _)
+          ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Text _)
             (Function _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
           (_ (array/set complete 0 false)))) :nested false)
-      (and (array/get complete 0) (scalar-targets aliases (list/of-array (array/of-vector calls)) targets)))))
+      (and (array/get complete 0) (row-targets aliases (list/of-array (array/of-vector calls)) targets)))))
 
 ; A sequence has the union of its invocation effects.
 ; Represent this join in the effect view using the same target union as a match.
 (fn/private forwarding-lambda [(expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
   (match (forwarding-target params value)
     ((Some target) target)
-    (_ :when (signature/scalar (get value type))
+    (_ :when (signature/row-value (get value type))
       (let/* [
         (targets ((vector/create body/Expr)))
-        (complete (if (array/all params (lambda [param] (signature/scalar (get param type))))
-          (scalar-calls value targets)
+        (complete (if (array/all params (lambda [param] (signature/row-value (get param type))))
+          (row-calls value targets)
           (match (get value op)
             ((Do steps) (array/all steps (lambda [step]
-              (and (signature/scalar (get step type))
+              (and (signature/row-value (get step type))
                 (match (forwarding-target params step)
                   ((Some target) (do (vector/push targets target) true))
                   (_ false))))))
@@ -2311,7 +2311,7 @@
     (cache (bodies items))
     (view (try/result (checked-body index cache root resolve types)))
     ; A result factory must use the same error specialization for both rows.
-    (actual (if (or (> (array/length (get view types)) 0) (array/all types signature/scalar))
+    (actual (if (or (> (array/length (get view types)) 0) (array/all types signature/row-value))
       types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
     (result (match (get view output)
@@ -2352,7 +2352,7 @@
     (_ (do (set out complete false) (variant _ Ok ())))))
 
 ; Only a standard option of a declared callback can delegate an optional host row.
-; An omitted argument must supply None and the callback must return a scalar.
+; An omitted argument must supply None and the callback result cannot carry a callback.
 (fn/private optional-row-input [(sig function/T) (param function/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
@@ -2360,7 +2360,7 @@
         ((Some inner)
           (match (signature/underlying inner)
             ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-              (and (signature/scalar (specialize bindings (array/get args (- (array/length args) 1))))
+              (and (signature/row-value (specialize bindings (array/get args (- (array/length args) 1))))
                 (array/all args (lambda [arg] (row-data sig (specialize bindings arg))))))
             (_ false)))
         (_ false)))
@@ -2387,7 +2387,7 @@
             ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
               :when invocation (callback-parameter type))
             ((:as _ param) :when (and
-              (or (signature/scalar (specialize bindings (get sig result))) (callback-parameter (get sig result)))
+              (or (signature/row-value (specialize bindings (get sig result))) (callback-parameter (get sig result)))
               (optional-row-input sig param bindings)) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name (:or "->" "FnRef")} true)
@@ -2399,7 +2399,7 @@
 (fn/private simple [(sig function/T) (types (array/T signature/Type))] bool/T
   (if (!= (array/length (get sig variables)) (array/length types)) false
     (let bindings (substitutions sig types)
-      (and (signature/scalar (specialize bindings (get sig result)))
+      (and (signature/row-value (specialize bindings (get sig result)))
         (array/all (get sig parameters) (lambda [param]
           (match param
             (_ :when (optional-row-input sig param bindings) true)
@@ -2407,7 +2407,7 @@
               (let input (specialize bindings type)
                 (match input
                   ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-                    (and (callback-parameter type) (array/all args signature/scalar)))
+                    (and (callback-parameter type) (array/all args signature/row-value)))
                   (_ (row-data sig input)))))
             (_ false))))))))
 
@@ -2415,7 +2415,7 @@
 ; Cache both complete and unresolved summaries by declaration and ordered type arguments.
 (fn/private scheme [(index symbol/T) (cache Bodies) (schemes Schemes) (item symbol/Definition)
   (types (array/T signature/Type)) (resolve Resolver)] (option/T Row)
-  (if (! (array/all types signature/scalar)) (variant _ None)
+  (if (! (array/all types signature/row-value)) (variant _ None)
     (let/* [
       (key (symbol/result-key item))
       (prior (option/value-or (map/get schemes key) (list/empty)))]

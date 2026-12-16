@@ -1627,7 +1627,7 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
-For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a scalar or an enum with scalar arguments and scalar payloads.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a scalar, text, a packed array or an enum whose arguments and payloads all use these types.
 All cases must be visible and satisfy this rule, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the error.
 Keep the declaration conservative when its error is still unknown.
@@ -1652,7 +1652,7 @@ The ordinary effect walk still checks setup expressions and the match bodies.
 Fallbacks remain conservative when a nested summary would depend on another lambda’s symbolic inputs.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
-A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
+A returned lambda over scalars, text and packed arrays can combine calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on those values and primitive operations.
 Calls in initializers, match subjects and guards contribute to invocation.
 Only invoked aliases contribute their targets, including every alternative in an `if`, `select` or scalar `match`.
 Calls that take higher-order arguments can also form a sequence when every step returns a scalar and forwards every parameter unchanged in order.
@@ -1875,12 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support text and packed byte buffers in callback rows for everyday data processing.
-Check helpers whose callback consumes or returns these values and preserve the unused input proof.
-Keep arbitrary references and containers that may carry callbacks outside this proof.
-Compare inferred requirements, rejected host calls and runtime behavior across a library boundary.
+Support `v128/T` and `i31/T` in host effect rows for numeric helpers.
+Exercise a vector transform and a tagged integer callback through an imported generic helper.
+Compare inferred permissions with real host calls and expose scalar results for hosts that cannot pass vectors directly.
+Keep broader reference types outside the proof.
 
 ### Recent progress
+
+Host effect rows now accept text and mutable or immutable packed arrays at both element widths.
+The [packedRows model](verify/README.md#host-access-through-callbacks) checks imported generic helpers, type queries and host calls with and without a forwarding contract.
 
 Named dX helpers can now ignore callback arguments under the same rules as local lambdas.
 The [namedInputs model](verify/README.md#host-access-through-callbacks) checks reordered arguments, aliases and choices of named and local targets.
@@ -2834,18 +2837,19 @@ Type queries do not change emitted code.
 When checking a host bound, the compiler can prove a call by combining the helper’s fixed imports with those of each invoked callback.
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
-This proof covers helpers with required scalars, closures or native function references and a scalar result, including specializations with scalar type arguments.
-A standard option containing an unbounded closure or native reference with a scalar result can also supply a row.
-The optional callback inputs and ordinary required value parameters can include concrete enums with scalar type arguments and scalar payloads after substitution.
-Check each case in the declaration namespace and fall back to concrete traversal if any payload is unresolved or non-scalar.
+This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
+These values cannot carry a callback across a call.
+A required closure or native function reference can supply a row, as can a standard option containing one unbounded callback.
+Optional callback inputs and ordinary required value parameters can also include concrete enums whose type arguments and specialized payloads are all supported built-in values.
+Check each case in the declaration namespace and fall back to concrete traversal if any payload is unresolved or unsupported.
 Its parameter may be required, optional or defaulted to the absent case.
-For a generic helper, check the scalar inputs and results after substitution at each call.
+For a generic helper, check the inputs and results after substitution at each call.
 Only a callback declared inside the option supplies a row, even when a bare payload variable resolves to a callback.
 An omitted callback contributes no invocation but host imports in the fallback still count.
 Type queries use the resolved arguments at the call site to select trait implementations.
 The checker caches each declaration’s rows separately for each ordered sequence of type arguments.
 An unspecialized declaration whose trait dispatch is unresolved stays unrestricted.
-Each invoked callback can resolve to one or more named functions or forwarded parameters with supported inputs and a scalar result.
+Each invoked callback can resolve to one or more named functions or forwarded parameters with supported inputs and results.
 A choice joins all their imports and caller slots.
 An unresolved alternative prevents a proof from the remaining alternatives.
 An unused parameter contributes no invocation effects, even when its argument is a choice.
@@ -2854,6 +2858,9 @@ Substitution is simultaneous, so swapping two arguments swaps their dependencies
 A checked `(call f)` permission covers only the corresponding binder.
 Any fixed imports remain separate obligations even if the caller also grants a callback permission.
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+The other supported built-in values are `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
+Packed array writes can change the contents of a buffer without invoking a host function.
+Ordinary reference arrays and general references such as `any/T` remain outside this proof.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.
 
@@ -2874,10 +2881,10 @@ A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` t
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closure and value inputs.
-Its result and the inputs and result of each closure can be scalars or type variables.
+Its result and the inputs and result of each closure can be supported built-in values or type variables.
 A bare type variable never declares a callback position, even if a caller specializes it to a closure.
 Write one `(row i)` per permitted callback, counting all inputs from zero.
-The checker rejects duplicate positions, scalar positions and positions outside the input list.
+The checker rejects duplicate positions, non-callback positions and positions outside the input list.
 Type queries and diagnostics show the fixed imports followed by the positions in ascending order.
 At a call the receiver accounts for every listed callback even when a particular helper omits one.
 A supplied helper cannot invoke an unlisted callback.
@@ -2903,7 +2910,7 @@ For a checked argument or a direct call target, follow each possible helper thro
 Check each argument against the parameter contract and inspect each direct target with the supplied callbacks.
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
-For a helper over scalars and callbacks over scalars, a slot is unused only if every possible target leaves the corresponding parameter unread.
+For a helper over supported built-in values and callbacks over those values, a slot is unused only if every possible target leaves the corresponding parameter unread.
 Follow named declarations across imports and use the checked parameter slot even when arguments are reordered.
 Missing bodies and unknown targets prevent the proof.
 A declared callback contract still applies to an unused input.

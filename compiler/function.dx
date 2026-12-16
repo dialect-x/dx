@@ -107,7 +107,7 @@
 
 ; A variable can stand for a value in a written row, never for the callback slot itself.
 (fn/private row-value [(type signature/Type) (generic bool/T)] bool/T
-  (or (signature/scalar type)
+  (or (signature/row-value type)
     (and generic (match (get (signature/underlying type) head) ((Variable _ _) true) (_ false)))))
 
 (fn/private row-callback [(type signature/Type) (generic bool/T)] bool/T
@@ -140,7 +140,7 @@
     (let/* [
       (_ (if (and direct (row-helper type true)) ()
         (raise (signature/error ctx (array/get rows 0)
-          "a callback row requires a helper parameter with a closure input and scalar or generic value types"))))
+          "a callback row requires a helper parameter with a closure input and scalar, text, packed array or generic value types"))))
       (args (get type args))
       (seen ((set/create i32/T)))
       (slots (try/result (array/try-map rows (lambda [(entry reader/Form)] (result/T i32/T signature/Error)

@@ -2833,12 +2833,15 @@ async function checkAnnotations() {
 (fn flip [(b bool/T)] bool/T (! b))
 (fn run [] i32/T :effects [read]
   (if (api/invoke false :f flip) (api/invoke 42 :f read) 0))
-(fn pure [] i32/T :effects [] (api/invoke 42))`
+(fn pure [] i32/T :effects [] (api/invoke 42))
+(fn label [] text/T :effects [] (api/invoke "ok" :f (lambda [x] x)))
+(fn bytes [] byte-array/T :effects [] (api/invoke (byte-array/literal 255)))`
       writeFileSync(file, client)
-      for (const [line, scalar] of [[6, 'i32/T'], [6, 'bool/T'], [7, 'i32/T']]) {
+      for (const [line, value, start] of [[6, 'i32/T', '42'], [8, 'text/T', '"ok"'], [6, 'bool/T', 'false'],
+        [9, 'byte-array/T', '(byte-array/literal'], [7, 'i32/T', '42']]) {
         const row = client.split('\n')[line - 1]
-        const column = row.indexOf('api/invoke ' + (scalar === 'bool/T' ? 'false' : '42')) + 1
-        const type = `(-> ${scalar} (opt/T (-> ${scalar} ${scalar} :effects [(row 1)])) ${scalar} :effects [(row 1)])`
+        const column = row.indexOf('api/invoke ' + start) + 1
+        const type = `(-> ${value} (opt/T (-> ${value} ${value} :effects [(row 1)])) ${value} :effects [(row 1)])`
         assert.deepEqual(await request(`type ${line} ${column}`), {ok: true, type})
       }
       writeFileSync(file, client.replace(':effects [read]', ':effects []'))
@@ -2846,6 +2849,20 @@ async function checkAnnotations() {
       writeFileSync(file, client)
       assert.equal((await request()).ok, true)
     }
+
+    // A text literal inside a returned closure contributes no construction effects.
+    writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn consume [(s text/T)] text/T (do (read) s))
+(fn make [(f (-> text/T text/T))] (-> text/T) (lambda [] (f "dx")))
+(fn discard [] unit/T :effects [] (do (make consume) ()))
+(fn run [] text/T :effects [read] (let g (make consume) (g)))`)
+    assert.deepEqual(await request('type 3 5'), {
+      ok: true, type: '(-> (-> text/T text/T :effects [(row 0)]) (-> text/T :effects [(row 0)]) :effects [])',
+    })
+    assert.deepEqual(await request('effects discard'), {ok: true, effects: '(effects)'})
+    assert.deepEqual(await request('effects run'), {
+      ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "consume" "read")))',
+    })
 
     // Only the error declaration changes. A hidden callback invalidates the success-only summary.
     writeFileSync(file, `(import dep :as api)

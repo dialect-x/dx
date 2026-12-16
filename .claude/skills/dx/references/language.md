@@ -415,14 +415,14 @@ The returned callback can invoke any of the three targets.
 Evaluating the subject and testing guards still contribute to construction effects.
 An unresolved early exit prevents the checker from inferring a complete result row.
 
-For `(lambda [] (do (f) (g)))` with scalar results, the returned closure requires both callback rows.
+For `(lambda [] (do (f) (g)))` with scalar, text or packed array results, the returned closure requires both callback rows.
 Discarding the closure calls neither callback.
 Each invocation runs `f` and then `g` and returns the result of `g`.
-The checker also follows nested scalar calls such as `(lambda [x] (f (g x)))`, arithmetic, `if` branches and matches on scalar values.
+The checker also follows nested calls over these values such as `(lambda [x] (f (g x)))`, arithmetic, `if` branches and matches on scalar values.
 Introducing a local in `(lambda [x] (let y (g x) (f y)))` preserves the invocation row.
 Saving a callback in a local only contributes its row when the closure invokes it.
 Calling the callback in a local initializer contributes its row even if the result goes unread.
-A sequence passing higher-order arguments must forward every parameter unchanged and in order to each scalar-returning call.
+A sequence passing higher-order arguments must forward every parameter unchanged and in order to each call that returns a scalar, text or packed array.
 Use an explicit result bound for more complex wrappers, including ones that reorder or replace callback arguments.
 Otherwise the checker can conservatively count calls in those wrappers during construction too.
 
@@ -448,7 +448,7 @@ Matching the option does not call its payload.
 Invoking the extracted function requires its host permissions.
 A `None` branch can still perform setup before returning.
 
-For a standard `result/T`, the checker can infer the row of a closure or native reference in `Ok` when the error is a scalar or an enum with scalar type arguments and scalar payloads.
+For a standard `result/T`, the checker can infer the row of a closure or native reference in `Ok` when the error is a scalar, text, a packed array or an enum whose type arguments and payloads are all such values.
 For example, `(enum Error (Missing) (Status i32/T))` qualifies.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
 The same rule excludes recursive enums and cases that are opaque to the factory.
@@ -845,7 +845,21 @@ Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
 
 A required helper parameter can take closures and values in any order.
-The value inputs, helper result and each closure’s inputs and result can use scalars or type variables.
+The value inputs, helper result and each closure’s inputs and result can use scalars, text, packed arrays or type variables.
+Both mutable and immutable packed arrays of bytes or 16-bit words qualify because their elements cannot hold callbacks.
+A host effect bound does not prohibit mutation of a buffer.
+
+```dx
+(fn/private transform [(x text/T) (f (-> text/T text/T))] text/T (f x))
+(fn/private render [(k (-> text/T (-> text/T text/T) text/T :effects [(row 1)]))
+  (f (-> text/T text/T))] text/T
+  :effects [(call f)]
+  (k "hello" f))
+(fn greeting [] text/T :effects [] (render transform (lambda [s] s)))
+```
+
+Here the text occupies slot zero and the transformation occupies slot one.
+The same contract works with `byte-array/T` in place of `text/T` and a packed literal such as `(byte-array/literal 104 105)` in place of `"hello"`.
 
 ```dx
 (fn/private (invoke A) [(f (-> A))] A (f))
@@ -929,7 +943,7 @@ An unrelated escape can still produce an unresolved indirect call.
 
 If every possible helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
 The checker follows named dX functions across imports, local lambdas and choices between them.
-It needs a checked body for each target and currently limits this proof to scalar values and callbacks over scalars.
+It needs a checked body for each target and currently limits this proof to scalars, text, packed arrays and callbacks over those values.
 For example, `(let skip (lambda [(f (-> i32/T))] 0) (skip (lambda [] (read))))` needs no access to `read`.
 Passing `(do (read) (lambda [] 0))` still calls `read` while preparing the argument.
 A reference to `f` inside a nested closure counts as a read.
@@ -1055,8 +1069,8 @@ The repeated row inside the callback in query output shows the inferred relation
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
 
 Type queries can also infer a host row for a closure or native reference wrapped in one standard option.
-For a scalar helper result, the callback must return a scalar.
-The callback can take scalars or enums whose type arguments and specialized payloads are all scalar.
+The helper and its callback can return scalars, text or packed arrays.
+The callback can take the same values or enums whose type arguments and specialized payloads are all such values.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
 A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
 The option can be required, marked `:optional` or defaulted to `(variant _ None)`.
@@ -1075,7 +1089,7 @@ Querying `invoke` shows `(-> i32/T (option/T (-> i32/T :effects [(row 1)])) i32/
 The row marks the inner callback and retains the position of the outer parameter.
 For a native reference, use `(option/T (FnRef i32/T))` as the parameter type, invoke it with `(apply callback)` and pass `:f (ref/func local)`.
 The query then marks the payload as `(FnRef i32/T :effects [(row 1)])`.
-For a generic helper, query its name at a call site where the callback inputs, callback result and helper result resolve to scalars.
+For a generic helper, query its name at a call site where the callback inputs, callback result and helper result resolve to scalars, text or packed arrays.
 For example, an optional `(option/T (-> A A))` can show a row at both `i32/T` and `bool/T` calls while the declaration stays unannotated.
 An `(option/T A)` parameter cannot acquire a callback row just because a caller passes a function.
 
@@ -1087,7 +1101,7 @@ An unresolved call or dependence on an optional higher-order callback or a recor
 An unannotated arrow gives no guarantee of host independence.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.
-With scalar type arguments, `dx type` can include imports from the selected trait implementation.
+With scalar, text or packed array type arguments, `dx type` can include imports from the selected trait implementation.
 For example, one specialization can show `:effects [(row 0)]` while another shows `:effects [read (row 0)]`.
 The declaration can still show a plain arrow when it needs a type argument to resolve the method.
 

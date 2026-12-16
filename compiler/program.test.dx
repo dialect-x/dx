@@ -3459,6 +3459,34 @@
       (! (result/is-ok (check (text/replace code "k local" "k read") dep)))
       (! (result/is-ok (check code (text/replace dep "[(row 0)]" "[]")))))))
 
+(test "host effects carry text and packed values through imported helper rows"
+  (let/* [
+    (dep (text/format "(fn apply-one [(x VALUE) (f (-> VALUE VALUE))] VALUE (f x)) "
+      "(fn skip [(x VALUE) (f (-> VALUE VALUE))] VALUE x) "
+      "(fn use [(k (-> VALUE (-> VALUE VALUE) VALUE :effects [(row 1)])) (x VALUE) (f (-> VALUE VALUE))] "
+      "VALUE :effects [(call f)] (k x f))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn change [(x VALUE)] VALUE (do (read) x)) "
+      "(fn root [(x VALUE)] VALUE :effects [read] (dep/use dep/apply-one x change)) "
+      "(fn pure [(x VALUE)] VALUE :effects [] (dep/skip x (lambda [y] (do (read) y))))"))
+    (run (lambda [(type text/T) (source text/T)]
+      (check (text/replace source "VALUE" type) (text/replace dep "VALUE" type))))]
+    (and
+      (array/all (array/literal _ "text/T" "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T")
+        (lambda [type]
+          (and (result/is-ok (run type code))
+            (match (run type (text/replace code "[read]" "[]"))
+              ((Err {message message}) (text/contains message "change -> read -> env.read"))
+              (_ false))
+            (match (run type (text/replace code "dep/skip" "dep/apply-one"))
+              ((Err {message message}) (text/contains message "pure -> read -> env.read"))
+              (_ false)))))
+      (array/all (array/literal _ "any/T" "(array/T (-> i32/T))" "(immutable-array/T (-> i32/T))")
+        (lambda [type]
+          (match (run type code)
+            ((Err {message message}) (text/contains message "a callback row requires"))
+            (_ false)))))))
+
 (test "host effects preserve declaration identity through generic contract aliases"
   (let/* [
     (dep (text/format "(import/fn tick \"env\" \"tick\" [] i32/T) "
