@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join, relative, resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {compilerArgs, sourceDiagnostic} from '../tools/standalone.mjs'
 
 const driver = process.argv[3]
@@ -14,6 +15,19 @@ export function file(relative, source) {
   mkdirSync(dirname(path), {recursive: true})
   writeFileSync(path, source)
   return path
+}
+
+const wrapper = fileURLToPath(new URL('../dx', import.meta.url))
+
+/** Runs the launcher in the fixture project and isolates reference build notices from diagnostics. */
+export function launch(command, ...args) {
+  const flags = selected ? ['--compiler', selected] : []
+  const result = spawnSync(wrapper, [command, ...flags, ...args], {cwd: root, encoding: 'utf8'})
+  if (result.error) throw result.error
+  if (!standalone) {
+    result.stderr = result.stderr.replace(/^(?:Blocking waiting for file lock [^\n]*\.moon-lock \.\.\.\n)+/, '')
+  }
+  return result
 }
 
 export function dx(...args) {

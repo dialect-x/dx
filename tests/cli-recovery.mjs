@@ -3,14 +3,13 @@ import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recov
 import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {root, file, compileFile, run, selected as compiler} from './cli-fixture.mjs'
+import {root, file, compileFile, run, launch, selected as compiler} from './cli-fixture.mjs'
 import {moduleCompiler} from './fixture.mjs'
 
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
   (fn answer [] i32/T (- (scale 9) 3))`), 42)
-const reverseCli = (...names) => spawnSync('./dx',
-  ['recover', ...(compiler ? ['--compiler', compiler] : []), join(root, 'out.wasm'), ...names], {encoding: 'utf8'})
+const reverseCli = (...names) => launch('recover', join(root, 'out.wasm'), ...names)
 const missing = reverseCli('answer', 'missing')
 assert.equal(missing.status, 1)
 assert.equal(missing.stdout, '')

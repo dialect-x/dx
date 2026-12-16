@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
 import {readdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {fileURLToPath} from 'node:url'
-import {root, file, dx, run, rejected, project, selected} from './cli-fixture.mjs'
+import {root, file, dx, run, rejected, project, launch, selected} from './cli-fixture.mjs'
 
 const {main, entry} = project()
 assert.equal(run('--file', entry, '--root', root), 42)
 assert.equal(run('--file', file('main.dx', main)), 42)
 assert.equal(run('--module-source', 'one/math', '(fn n [] i32/T 11)', '--file', entry, '--root', root), 33)
 
-const wrapper = fileURLToPath(new URL('../dx', import.meta.url))
-function check(...args) {
-  const result = spawnSync(wrapper, ['check', ...(selected ? ['--compiler', selected] : []), ...args], {cwd: root, encoding: 'utf8'})
-  // Concurrent Moon builds can announce a lock wait before the driver's output.
-  return {...result, stderr: result.stderr.replace(/^Blocking waiting for file lock [^\n]*\.moon-lock \.\.\.\n/gm, '')}
-}
+const check = (...args) => launch('check', ...args)
 file('script.dx', '(import std/cli) (fn main [] unit/T (cli/exit 23))')
 const beforeCheck = readdirSync(root).sort()
 for (const path of ['main.dx', 'script.dx']) {
