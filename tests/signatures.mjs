@@ -12,6 +12,7 @@ import {bootstrapHeap, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
 import {scalarResult, unary64, conversionCases} from './scalar.mjs'
+import {checkVectorEmission} from './vector-emission.mjs'
 import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 import {checkPropagation as checkPropagationCases} from './propagation.mjs'
@@ -26,6 +27,8 @@ const focused = new Map([
   ['--views', checkViews],
   ['--siblings', checkSiblingInference],
   ['--scalar', checkScalarEmission],
+  ['--simd', checkVectors],
+  ['--memory', checkMemory],
   ['--numeric', () => {
     checkNumericConversions()
     checkMemory()
@@ -48,8 +51,9 @@ const focused = new Map([
 ])
 const standalone = process.argv[2] === '--compiler'
 const group = standalone ? process.argv[4] ?? '--types' : process.argv[2]
-if (standalone && (!process.argv[3] || process.argv.length > 5 || !['--types', '--scalar'].includes(group))) {
-  throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [--types|--scalar]')
+const standaloneGroups = ['--types', '--scalar', '--simd', '--memory', '--numeric', '--tables', '--globals']
+if (standalone && (!process.argv[3] || process.argv.length > 5 || !standaloneGroups.includes(group))) {
+  throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [' + standaloneGroups.join('|') + ']')
 }
 const quick = process.argv.includes('--quick')
 if (quick && (process.argv.length !== 4 || !focused.has(group))) {
@@ -1092,65 +1096,8 @@ function checkScalarOperators() {
 (fn f [] i32/T (+ (i64/mul) (i64/*)))`, [[]], {results: [42]})
 }
 
-function checkVectorMath(add, literal) {
-  const names = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}
-  const low = '(i32x4/replace-lane (i32x4/splat n) 1 -123456)'
-  const high = '(i32x4/replace-lane (i32x4/splat 42) 3 n)'
-  const right = `(v128/^ ${low} ${high})`
-  for (const shape of ['i8x16', 'i16x8', 'i32x4', 'i64x2', 'f32x4', 'f64x2']) {
-    const unary = ['abs', 'neg']
-    const binary = ['+', '-']
-    const ternary = []
-    if (shape !== 'i8x16') binary.push('*')
-    if (shape !== 'i64x2') binary.push('min', 'max')
-    if (shape.startsWith('i')) {
-      ternary.push('relaxed-lane-select')
-      if (shape !== 'i64x2') binary.push('min-unsigned', 'max-unsigned')
-      if (shape !== 'i8x16') {
-        for (const suffix of ['low', 'high', 'low-unsigned', 'high-unsigned']) {
-          unary.push('widen-' + suffix)
-          binary.push('widen-mul-' + suffix)
-        }
-      }
-      if (shape === 'i8x16' || shape === 'i16x8') {
-        binary.push('add-saturating', 'add-saturating-unsigned', 'sub-saturating',
-          'sub-saturating-unsigned', 'average-unsigned', 'narrow', 'narrow-unsigned')
-      }
-      if (shape === 'i16x8' || shape === 'i32x4') unary.push('widen-add-pairwise', 'widen-add-pairwise-unsigned')
-      if (shape === 'i8x16') {
-        unary.push('count-ones')
-        binary.push('relaxed-swizzle')
-      }
-      if (shape === 'i16x8') binary.push('mul-q15-rounded-saturating', 'relaxed-mul-q15-rounded', 'relaxed-dot')
-      if (shape === 'i32x4') {
-        binary.push('dot')
-        ternary.push('relaxed-dot-add')
-        for (const source of ['f32x4', 'f32x4-unsigned', 'f64x2-zero', 'f64x2-unsigned-zero']) {
-          unary.push('truncate-saturating-' + source, 'relaxed-truncate-' + source)
-        }
-      }
-    } else {
-      unary.push('ceil', 'floor', 'nearest', 'sqrt', 'truncate')
-      if (shape === 'f32x4') unary.push('from-f64x2-zero', 'from-i32x4', 'from-i32x4-unsigned')
-      else unary.push('from-low-f32x4', 'from-low-i32x4', 'from-low-i32x4-unsigned')
-      binary.push('/', 'pseudo-min', 'pseudo-max', 'relaxed-min', 'relaxed-max')
-      ternary.push('relaxed-mul-add', 'relaxed-neg-mul-add')
-    }
-    // Return both halves separately so widening and narrowing cannot hide changes in high lanes.
-    for (const [arity, ops] of [unary, binary, ternary].entries()) {
-      const operands = [`(v128/^ ${literal} (i32x4/splat n))`, right, high].slice(0, arity + 1).join(' ')
-      for (const op of ops) {
-        for (const half of [0, 1]) {
-          const key = `${shape}-${names[op] ?? op}-${half}`
-          add(key, '(n i32/T)', 'i64', `(i64x2/extract-lane (${shape}/${op} ${operands}) ${half})`,
-            [[0], [0x40400000], [-1234567]])
-        }
-      }
-    }
-  }
-}
-
 function checkVectors() {
+  checkNativeArithmetic()
   // Vectors stay inside Wasm so the host only needs scalar parameters and results.
   const literal = '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])'
   compareEmission(`(global (mut lanes) v128/T ${literal})
@@ -1162,67 +1109,14 @@ function checkVectors() {
     (do
       (array/set a 0 v)
       (global/set lanes (array/get a 0))
-      (i32x4/extract-lane (global/get lanes) 3))))`, [[0], [5], [-1]])
-  const functions = []
-  const cases = new Map()
-  function add(key, params, output, body, args) {
-    functions.push(`(fn ${key} [${params}] ${output}/T ${body})`)
-    cases.set(key, args)
-  }
-  for (const [shape, lane, type, inputs] of [
-    ['i8x16', 15, 'i32', [-1, 128, 256]], ['i16x8', 7, 'i32', [-1, 32768, 65536]],
-    ['i32x4', 3, 'i32', [-1, 2147483647]], ['i64x2', 1, 'i64', [-1n, 1n << 48n]],
-    ['f32x4', 3, 'f32', [-0, 0.1, Infinity]], ['f64x2', 1, 'f64', [-0, -1.5, NaN]],
-  ]) {
-    const integer = shape.startsWith('i')
-    const mask = shape.replace('f', 'i')
-    const params = `(x ${type}/T) (y ${type}/T)`
-    const pairs = type === 'i64' ? [[-1n, 1n], [2n, -3n], [0n, 0n]] :
-      integer ? [[-1, 1], [2, -3], [0, 0]] : [[NaN, 1], [2, NaN], [-0, 0], [1, -2], [-1, 1]]
-    const comparisons = ['equal', '=', 'not-equal', '!=', 'less', '<', 'greater', '>',
-      'less-equal', '<=', 'greater-equal', '>=']
-    if (integer && lane > 1) comparisons.push('less-unsigned', 'greater-unsigned',
-      'less-equal-unsigned', 'greater-equal-unsigned')
-    const value = `(${shape}/replace-lane (${shape}/splat x) ${lane} y)`
-    for (const [i, op] of comparisons.entries()) {
-      add(shape + '-compare-' + i, params, 'i32',
-        `(${mask}/bitmask (${shape}/${op} ${value} (${shape}/splat y)))`, pairs)
-    }
-    if (integer) {
-      const reductions = type === 'i64' ? [[1n, 0n], [1n, -1n], [-1n, 1n]] : [[1, 0], [1, -1], [-1, 1]]
-      add(shape + '-all', params, 'bool', `(${shape}/all-true ${value})`, reductions)
-      add(shape + '-mask', params, 'i32', `(${shape}/bitmask ${value})`, reductions)
-      for (const [i, op] of ['shift-left', '<<', 'shift-right', '>>', 'shift-right-unsigned', '>>>'].entries()) {
-        add(shape + '-shift-' + i, '(n i32/T)', 'i64',
-          `(i64x2/extract-lane (${shape}/${op} ${literal} n) 0)`, [[1], [31], [65]])
-      }
-    }
-    const args = inputs.map((n, i) => [n, inputs[(i + 1) % inputs.length]])
-    for (const i of [0, lane]) {
-      add(shape + '-' + i, `(x ${type}/T) (y ${type}/T)`, type, `(${shape}/extract-lane ${value} ${i})`, args)
-    }
-    if (lane > 4) add(shape + '-unsigned', `(x ${type}/T) (y ${type}/T)`, type,
-      `(${shape}/extract-lane-unsigned ${value} ${lane})`, args)
-  }
-  checkVectorMath(add, literal)
-  const x = '(i8x16/splat n)'
-  for (const [i, op] of ['not', '~', 'and', '&', 'and-not', 'or', '|', 'xor', '^', 'bit-select'].entries()) {
-    const operands = ['not', '~'].includes(op) ? x : op === 'bit-select' ?
-      `${x} ${literal} (i8x16/splat 85)` : `${literal} ${x}`
-    add('bits-' + i, '(n i32/T)', 'i32', `(i32x4/extract-lane (v128/${op} ${operands}) 0)`, [[0], [42], [255]])
-  }
-  add('any', '(n i32/T)', 'bool', `(v128/any-true ${x})`, [[0], [1], [128], [256]])
-  add('permute', '(n i32/T)', 'i32', `(i32x4/extract-lane
-    (i8x16/shuffle ${literal} ${x} [0 31 2 16 4 5 6 7 8 9 10 11 12 13 14 15]) 0)`, [[0], [255]])
-  add('pick', '(n i32/T)', 'i32', `(i8x16/extract-lane-unsigned (i8x16/swizzle ${literal} ${x}) 0)`,
-    [[0], [15], [16], [-1]])
-  const source = functions.join('\n')
-  const expected = assemble(compiler.compile(source, '{}'))
-  const bytes = query(source, 0, {kind: 'emit', name: [...cases.keys()]})
-  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  for (const [name, inputs] of cases) {
-    for (const args of inputs) assert.equal(actual[name](...args), expected[name](...args), name)
-  }
+      (i32x4/extract-lane (global/get lanes) 3))))`, [[0], [5], [-1]],
+    {results: [0xfe0e0d0c | 0, 0x050e0d0c, 0xff0e0d0c | 0]})
+  checkVectorEmission((source, name) => {
+    const reference = compiler && assemble(compiler.compile(source, '{}'))
+    const bytes = query(source, 0, {kind: 'emit', name})
+    const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    return {actual, reference}
+  }, assemble)
 }
 
 function checkNativeArithmetic() {
@@ -1242,7 +1136,7 @@ function checkNativeArithmetic() {
       (noop)
       (if (flag/! active) (global/get base)
         (long/* (global/get base) (long/from-i32 (i32x4/extract-lane v 2)))))))`,
-    [[0, 0], [-1, 1], [513, 1]], {standard: true})
+    [[0, 0], [-1, 1], [513, 1]], {standard: true, results: [2n, 510n, 2n]})
   checkNativeWide(source => {
     writeFileSync(entry, source)
     const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: 'run'})
@@ -1252,7 +1146,6 @@ function checkNativeArithmetic() {
 }
 
 function checkNumericConversions() {
-  checkNativeArithmetic()
   checkVectors()
   checkScalarEmission()
 }
@@ -1573,18 +1466,31 @@ function checkVectorMemory() {
   compareEmission(`(passive-data seed [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15])
 (fn f [] i32/T
   (let a (array/from-data v128/T seed 0 1)
-    (i32x4/extract-lane (array/get a 0) 3)))`, [[]])
-  const operations = ['load-v128', 'load8x8-signed', 'load8x8-unsigned', 'load16x4-signed',
-    'load16x4-unsigned', 'load32x2-signed', 'load32x2-unsigned', 'load8-splat', 'load16-splat',
-    'load32-splat', 'load64-splat', 'load32-zero', 'load64-zero']
+    (i32x4/extract-lane (array/get a 0) 3)))`, [[]], {results: [0x0f0e0d0c]})
+  const operations = [
+    ['load-v128', 'load'], ['load8x8-signed', 'load8x8_s'], ['load8x8-unsigned', 'load8x8_u'],
+    ['load16x4-signed', 'load16x4_s'], ['load16x4-unsigned', 'load16x4_u'],
+    ['load32x2-signed', 'load32x2_s'], ['load32x2-unsigned', 'load32x2_u'],
+    ['load8-splat', 'load8_splat'], ['load16-splat', 'load16_splat'], ['load32-splat', 'load32_splat'],
+    ['load64-splat', 'load64_splat'], ['load32-zero', 'load32_zero'], ['load64-zero', 'load64_zero'],
+  ]
+  const instructions = []
   const functions = new Map()
-  for (const op of operations) {
+  for (const [op, instruction] of operations) {
     for (const lane of [0, 1]) {
+      instructions.push(`(func (export "${op}-${lane}") (param i32) (result i64)
+        (call $init (local.get 0))
+        (i64x2.extract_lane ${lane} (v128.${instruction} offset=131 align=1 (i32.const 0))))`)
       functions.set(`${op}-${lane}`, `(i64x2/extract-lane (memory/${op} b :align 1 :offset 130 1) ${lane})`)
     }
   }
   for (const width of [8, 16, 32, 64]) {
     const last = 128 / width - 1
+    instructions.push(`(func (export "lane-${width}") (param i32) (result i64)
+      (call $init (local.get 0))
+      (v128.store${width}_lane align=1 ${last} (i32.const 0)
+        (v128.load${width}_lane offset=131 ${last} (i32.const 0) (v128.const i32x4 0 0 0 0)))
+      (i64.load (i32.const 0)))`)
     functions.set('lane-' + width, `(let v (memory/load${width}-lane b :offset 130 1 (i32x4/splat 0) ${last})
       (do
         (memory/store${width}-lane a :align 1 0 v ${last})
@@ -1597,7 +1503,13 @@ ${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
     (memory/store-v128 a 0 (i32x4/splat 42))
     (memory/store-v128 b :offset 130 :align 1 1 (i32x4/replace-lane (i32x4/splat x) 3 45))
     ${body}))`).join('\n')}`
-  const expected = assemble(compiler.compile(source, '{}'))
+  // Use disjoint ranges in a single memory and fold the address into the offset.
+  const expected = assemble(`(module (memory 1)
+    (func $init (param i32)
+      (v128.store (i32.const 0) (v128.const i32x4 42 42 42 42))
+      (v128.store (i32.const 131) (i32x4.replace_lane 3 (i32x4.splat (local.get 0)) (i32.const 45))))
+    ${instructions.join('\n')})`)
+  const reference = compiler && assemble(compiler.compile(source, '{}'))
   const bytes = query(source, 0, {kind: 'emit', name: [...functions.keys()]})
   const printed = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.match(printed, /v128\.store 1 offset=130 align=1/)
@@ -1605,7 +1517,11 @@ ${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
   assert.match(printed, /v128\.store64_lane align=1 1/)
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   for (const name of functions.keys()) {
-    for (const value of [-1, 0x12345678, -2147483648]) assert.equal(actual[name](value), expected[name](value), name)
+    for (const value of [-1, 0x12345678, -2147483648]) {
+      const result = actual[name](value)
+      assert.equal(result, expected[name](value), name)
+      if (reference) assert.equal(result, reference[name](value), name)
+    }
   }
 }
 
@@ -1616,9 +1532,9 @@ function checkMemory64() {
 (fn f [(p i64/T)] i64/T
   (do
     (memory/store-i64 heap :align 1 :offset 128 p (memory/size heap))
-    (i64/+ (memory/load-u8-as-i64 heap p) (memory/load-i64 heap :offset 128 p))))`, [[5n], [6n]])
+    (i64/+ (memory/load-u8-as-i64 heap p) (memory/load-i64 heap :offset 128 p))))`, [[5n], [6n]], {results: [43n, 1n]})
   compareEmission(`(memory heap i64/T 1 2)
-(fn f [(n i64/T)] i64/T (memory/grow heap n))`, [[0n], [1n], [1n]])
+(fn f [(n i64/T)] i64/T (memory/grow heap n))`, [[0n], [1n], [1n]], {results: [1n, 1n, -1n]})
   compareEmission(`(memory narrow 1)
 (memory wide i64/T 1)
 (passive-data seed [40 41])
@@ -1630,12 +1546,12 @@ function checkMemory64() {
     (memory/copy wide narrow p 4 2)
     (memory/copy wide wide (i64/literal "10") p (i64/literal "3"))
     (+ (memory/load-byte wide (i64/literal "10")) (memory/load-byte wide (i64/literal "12")))))`,
-    [[0n], [8n], [17n]])
+    [[0n], [8n], [17n]], {results: [82, 82, 82]})
   compareEmission(`(memory heap i64/T 1)
 (fn f [(p i64/T)] i32/T
   (do
     (memory/store-v128 heap p (i32x4/splat 42))
-    (i32x4/extract-lane (memory/load32-lane heap p (i32x4/splat 0) 2) 2)))`, [[0n], [13n]])
+    (i32x4/extract-lane (memory/load32-lane heap p (i32x4/splat 0) 2) 2)))`, [[0n], [13n]], {results: [42, 42]})
   const bytes = query(`(memory heap i64/T 1)
 (fn f [(p i64/T)] i32/T (memory/load-byte heap :offset (i64/literal "-1") p))`, 0, {kind: 'emit'})
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -1661,13 +1577,23 @@ function checkMemoryLimits() {
     (+ (+ (memory/size m) (memory/size a)) (+ (memory/size b) (memory/size c)))))`
   writeFileSync(entry, source)
   const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
-  const reference = execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(source, '{}')})
+  const limits = `(module
+    (import "env" "bytes" (memory 0 4294967295 shared (pagesize 1)))
+    (import "env" "large" (memory i64 0 18446744073709551615 (pagesize 1)))
+    (memory i64 0 281474976710656)
+    (memory 65536 (pagesize 65536))
+    (memory 2147483647 2147483648 shared (pagesize 1))
+    (memory 4294967295 (pagesize 1)))`
   function memories(input) {
     execFileSync('wasm-tools', ['validate', '--features', 'custom-page-sizes'], {input})
     return execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
       .split('\n').filter(line => line.includes('(memory '))
   }
-  const expected = memories(reference)
+  const expected = memories(execFileSync('wasm-tools', ['parse', '-'], {input: limits}))
+  if (compiler) {
+    const reference = execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(source, '{}')})
+    assert.deepEqual(memories(reference), expected)
+  }
   assert.equal(expected.length, 6)
   assert.deepEqual(memories(bytes), expected)
 
@@ -1701,9 +1627,9 @@ function checkMemory() {
     (memory/atomic-store-i32 shared :offset 128 0 x)
     (atomic/fence)
     (+ (memory/atomic-add-i32 shared :align 4 :offset 128 0 1)
-      (memory/atomic-load-i32 shared 128))))`, [[0], [42], [2147483647]])
+      (memory/atomic-load-i32 shared 128))))`, [[0], [42], [2147483647]], {results: [1, 85, -1]})
   compareEmission(`(memory m 1 1 :shared)
-(fn f [] i32/T (memory/atomic-wait-i64 m 0 (return 42) (trap)))`, [[]])
+(fn f [] i32/T (memory/atomic-wait-i64 m 0 (return 42) (trap)))`, [[]], {results: [42]})
   checkVectorMemory()
   const packed = compareEmission(`(memory a 1)
 (memory b 1)
@@ -1711,13 +1637,13 @@ function checkMemory() {
   (do
     (memory/store-byte a 0 42)
     (memory/store-i64-as-i16 b :align 1 :offset 130 0 v)
-    (memory/load-i16-as-i64 b :offset 130 0)))`, [[0n], [-1n], [65537n]])
+    (memory/load-i16-as-i64 b :offset 130 0)))`, [[0n], [-1n], [65537n]], {results: [0n, -1n, 1n]})
   const printed = execFileSync('wasm-tools', ['print', '-'], {input: packed, encoding: 'utf8'})
   assert.match(printed, /i64\.store16 1 offset=130 align=1/)
   assert.match(printed, /i64\.load16_s 1 offset=130\s*$/m)
   compareEmission(`(type/alias Word i32/T)
 (passive-data seed [42 0 0 0])
-(fn f [] i32/T (array/get (array/from-data Word seed 0 1) 0))`, [[]])
+(fn f [] i32/T (array/get (array/from-data Word seed 0 1) 0))`, [[]], {results: [42]})
   const source = `
 (memory a 1 2)
 (memory b 1)
@@ -2014,7 +1940,7 @@ function checkReferenceTables() {
 (table slots funcref 3)
 (elements slots 0 [step wide])
 (fn f [(slot i32/T)] i32/T (table/call slots slot [i32/T] i32/T 41))`,
-    [[0]], {traps: [[1], [2], [3], [-1]]})
+    [[0]], {results: [42], traps: [[1], [2], [3], [-1]]})
   for (const type of ['funcref', 'non-null-funcref', '(Nullable (FnRef i32/T i32/T))']) {
     compareEmission(`
 (fn/private identity [(n i32/T)] i32/T n)
@@ -2024,7 +1950,7 @@ function checkReferenceTables() {
   (table/call slots
     (do (table/set slots 0 (ref/func identity)) 0)
     [i32/T] i32/T
-    (do (table/set slots 0 (ref/func next)) 41)))`, [[], []])
+    (do (table/set slots 0 (ref/func next)) 41)))`, [[], []], {results: [42, 42]})
   }
   compareEmission(`
 (global (mut count) i32/T 0)
@@ -2032,7 +1958,7 @@ function checkReferenceTables() {
 (table slots funcref 1)
 (elements slots 0 [(ref/values visit)])
 (fn f [(n i32/T)] i32/T
-  (do (table/call slots 0 [i32/T] unit/T n) (global/get count)))`, [[1], [-2], [42]])
+  (do (table/call slots 0 [i32/T] unit/T n) (global/get count)))`, [[1], [-2], [42]], {results: [1, -2, 42]})
   compareEmission(`
 (import std/pair)
 (fn/private split [(n i32/T)] (pair/T bool/T i32/T) (pair/make (> n 0) n))
@@ -2040,17 +1966,17 @@ function checkReferenceTables() {
 (elements slots 0 [(ref/values split)])
 (fn f [(n i32/T)] i32/T
   (let [positive value] (table/call-values slots 0 [i32/T] (pair/T bool/T i32/T) n)
-    (if positive value (- 0 value))))`, [[-2], [0], [42]], {standard: true})
+    (if positive value (- 0 value))))`, [[-2], [0], [42]], {standard: true, results: [2, 0, 42]})
   compareEmission(`
 (table slots funcref 1)
 (fn f [(n i32/T)] i32/T
   (table/call slots (if (= n 0) (return 17) 1) [i32/T i32/T] i32/T (return 42) (trap)))`,
-    [[0], [1]])
+    [[0], [1]], {results: [17, 42]})
   compareEmission(`
 (table slots funcref 1)
 (elements slots 0 [f])
 (fn f [(n i32/T)] i32/T
-  (if (= n 0) 42 (table/call slots 0 [i32/T] i32/T (- n 1))))`, [[100000]])
+  (if (= n 0) 42 (table/call slots 0 [i32/T] i32/T (- n 1))))`, [[100000]], {results: [42]})
   for (const expression of [
     '(table/copy slots slots (return 17) (trap) 1)',
     '(table/fill slots (return 17) (trap) 1)',
@@ -2058,7 +1984,7 @@ function checkReferenceTables() {
     '(table/get slots (return 17))',
   ]) {
     compareEmission(`(table slots funcref 1) (passive-elements seed [])
-(fn f [] i32/T ${expression})`, [[]])
+(fn f [] i32/T ${expression})`, [[]], {results: [17]})
   }
   compareEmission(`
 (type/alias Step (FnRef i32/T i32/T))
@@ -2070,7 +1996,7 @@ function checkReferenceTables() {
 (passive-elements entries Step [identity (global/get saved)])
 (fn f [(x i32/T)] i32/T
   (do (table/init slots entries 0 0 2)
-    (+ (apply (table/get slots 0) x) (apply (array/get (array/from-elements entries 1 1) 0) x))))`, [[0], [20]])
+    (+ (apply (table/get slots 0) x) (apply (array/get (array/from-elements entries 1 1) 0) x))))`, [[0], [20]], {results: [1, 41]})
 
   compareEmission(`
 (fn (identity A) [(value A)] A value)
@@ -2078,7 +2004,7 @@ function checkReferenceTables() {
 (table slots (FnRef i32/T i32/T) 2 :init (ref/func step))
 (elements slots 1 [identity])
 (fn f [(n i32/T)] i32/T
-  (+ (apply (table/get slots 0) n) (apply (table/get slots 1) n)))`, [[0], [20]])
+  (+ (apply (table/get slots 0) n) (apply (table/get slots 1) n)))`, [[0], [20]], {results: [1, 41]})
 
   compareEmission(`
 (tag first [i32/T i64/T])
@@ -2089,10 +2015,10 @@ function checkReferenceTables() {
       (try (throw first n (i64/literal "2"))
         (catch/ref first [x y caught] (rethrow caught)))
       (catch second [a b] 0))
-    (catch first [x y] (+ x (i64/low-bits y)))))`, [[0], [40]])
+    (catch first [x y] (+ x (i64/low-bits y)))))`, [[0], [40]], {results: [2, 42]})
   compareEmission(`
 (tag stop [])
-(fn f [] i32/T (try (throw stop) (catch stop [] 42)))`, [[]])
+(fn f [] i32/T (try (throw stop) (catch stop [] 42)))`, [[]], {results: [42]})
   compareEmission(`
 (fn private-step [(n i32/T)] i32/T (+ n 1))
 (type/alias Step (FnRef i32/T i32/T))
@@ -2100,14 +2026,14 @@ function checkReferenceTables() {
 (table slots Step 3 :init (ref/func private-step))
 (fn f [(n i32/T)] i32/T
   (do (table/fill slots 1 (global/get saved) 2)
-    (apply (table/get slots 2) n)))`, [[1], [41]])
+    (apply (table/get slots 2) n)))`, [[1], [41]], {results: [2, 42]})
   for (const [input, error] of [
     ['(tag fail [i32/T]) (fn f [] i32/T (throw fail false))', /expects i32/],
     ['(tag fail [i32/T]) (fn f [] i32/T (try 1 (catch fail [] 2)))', /handler bindings/],
     ['(table slots i31/T 1) (fn f [] i32/T 0)', /needs an initializer/],
     ['(table t (Nullable i31/T) 1) (elements t 0 [1]) (fn f [] i32/T 0)', /constant table initializer/]
   ]) {
-    assert.throws(() => compiler.compile(input, '{}'))
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
   }
 }
@@ -2813,23 +2739,25 @@ function checkGlobals() {
   (do (global/set value (+ (global/get value) n))
     (global/get value)))
 (global (mut value) Count (global/get limit))`
-  const bytes = compareEmission(counter, [[2], [-1], [2147483647], [1]])
+  const bytes = compareEmission(counter, [[2], [-1], [2147483647], [1]],
+    {results: [16, 15, -2147483634, -2147483633]})
   assert.deepEqual(query(counter + '\n(global unused i32/T 42)', 0, {kind: 'emit'}), bytes)
   compareEmission(`
 (global initial i64/T (i64/literal "9223372036854775807"))
 (global (mut total) i64/T (i64/+ (global/get initial) (i64/literal "1")))
 (fn f [(n i64/T)] i64/T
-  (do (global/set total (i64/- (global/get total) n)) (global/get total)))`, [[0n], [1n], [-2n]])
+  (do (global/set total (i64/- (global/get total) n)) (global/get total)))`, [[0n], [1n], [-2n]],
+    {results: [-(1n << 63n), (1n << 63n) - 1n, 1n - (1n << 63n)]})
   compareEmission(`
 (global single f32/T (f32/from-bits 2139095041))
-(fn f [] i32/T (i32/reinterpret-f32 (global/get single)))`, [[]])
+(fn f [] i32/T (i32/reinterpret-f32 (global/get single)))`, [[]], {results: [2139095041]})
   compareEmission(`
 (global double f64/T (f64/from-bits -2147483648 0))
-(fn f [] i64/T (i64/reinterpret-f64 (global/get double)))`, [[]])
+(fn f [] i64/T (i64/reinterpret-f64 (global/get double)))`, [[]], {results: [-(1n << 63n)]})
   compareEmission(`
 (global (mut rate) f64/T (f64/literal 0.25))
 (fn f [(n f64/T)] f64/T
-  (let previous (global/get rate) (do (global/set rate n) previous)))`, [[-0], [NaN], [0.5]])
+  (let previous (global/get rate) (do (global/set rate n) previous)))`, [[-0], [NaN], [0.5]], {results: [0.25, -0, NaN]})
   const {read} = textAdapter()
   compareEmission(`
 (import std/text)
@@ -2840,7 +2768,7 @@ function checkGlobals() {
 (fn f [] text/T
   (do (state/advance)
     (text/format "local=" (global/get count) ", other=" (global/get state/count) "!")))`,
-    [[], []], {standard: true, read})
+    [[], []], {standard: true, read, results: ['local=9, other=2!', 'local=9, other=3!']})
   for (const [declaration, diagnostic] of [
     ['(global g i32/T true)', /initializer expects i32/],
     ['(global g unit/T ())', /^<stdin>:1:11: expected a scalar or reference global type$/],
@@ -2852,7 +2780,7 @@ function checkGlobals() {
     ['(global g f32/T (f32/from-bits (+ 1 2)))', /signed i32/],
   ]) {
     const input = declaration + ' (fn f [] i32/T 42)'
-    assert.throws(() => compiler.compile(input, '{}'), input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
   }
 }

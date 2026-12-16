@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [SIMD emission comparisons](tests/signatures.mjs) to the standalone compiler.
-Compare both halves of each vector with independently specified Wasm instructions on the same engine.
-Keep relaxed operations separate from assertions that require identical bits across engines.
+Move the [array emission comparisons](tests/signatures.mjs) to the standalone compiler.
+Exercise reference identity, overlapping copies, mutation order and bounds traps with independently constructed WasmGC arrays.
+Check returned contents through the host adapter and keep assertions about emitted instructions.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The standalone [command suite](tests/commands.mjs) checks SIMD and wide arithmetic with `simd-emission` and linear memory with `memory-emission`.
+The [vector fixtures](tests/vector-emission.mjs) compare both halves of each vector operation with explicit Wasm instructions on the same engine.
+The memory fixtures cover Memory64, shared memory, custom page sizes, vector lanes and unaligned access.
+Use `tables-emission` and `globals-emission` to check indirect calls, exceptions and state changes across repeated calls.
 
 Run `tests/commands.sh --compiler FILE.wasm scalar-emission` to check scalar arithmetic, operator aliases, bit patterns and numeric conversions without MoonBit.
 The [host checks](tests/scalar.mjs) cover trapping and saturating conversions around integer limits and direct rounding from 64-bit integers to binary32.

@@ -631,7 +631,16 @@ Use [the scalar fixtures](../../../../tests/scalar.mjs) to check returned words 
 Keep integers in BigInt until rounding to the target precision because an intermediate binary64 conversion can round onto a binary32 midpoint.
 Run `node tests/signatures.mjs --scalar --quick` to include the independent compiler.
 
-For other focused execution checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables` or `--implementations`.
+Run `tests/commands.sh --compiler FILE.wasm simd-emission memory-emission` for vector operations and linear memory.
+Use `node tests/signatures.mjs --compiler FILE.wasm --numeric` to include scalar checks in one compiler setup.
+In [vector fixtures](../../../../tests/vector-emission.mjs), pair each dX operation with an explicit Wasm instruction and compare both halves using inputs whose halves differ.
+Run relaxed operations on the same engine because valid results may vary across engines.
+When replacing generated cases, compare the previous function bodies and input lists with the new ones before removing the old generator.
+
+Run `tests/commands.sh --compiler FILE.wasm tables-emission globals-emission` for indirect calls, traps and stateful globals.
+Keep a single instance for ordered calls that observe earlier writes.
+
+For focused reference checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables`, `--globals` or `--implementations`.
 This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
 Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.
 Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` without the reference compiler.
