@@ -1965,6 +1965,27 @@
     (rejects "(fn (invoke T U) [(step (-> T U)) (value T)] U (step value)) (fn f [(b bool/T)] unit/T (let x (invoke (if b (lambda [x] x) (lambda [x] false)) 42) ()))"
       124 "argument 3 of 'if' expects (-> i32/T i32/T), got (-> i32/T bool/T)")))
 
+(test "native references enforce bounds at every escape site"
+  (let/* [
+    (base (text/format "(trait Mark (ok [Self] bool/T)) (fn (keep (A Mark)) [(x A)] A x) "
+      "(type/alias Step (FnRef i32/T i32/T)) "))
+    (missing "'keep' requires i32/T to implement Mark")]
+    (and
+      (rejects (text/format base "(fn f [] Step (ref/func keep))") 128 missing)
+      (rejects (text/format base "(global seed Step (ref/func keep))") 132 missing)
+      (rejects (text/format base "(table t Step 1 :init (ref/func keep))") 136 missing)
+      (rejects (text/format base "(passive-elements targets Step [keep])") 136 missing)
+      (rejects (text/format base "(fn (f T) [] (FnRef T T) (ref/func keep))")
+        139 "'keep' requires T to implement Mark"))))
+
+(test "native references preserve inner nullability when later operands fix the type"
+  (rejects (text/format
+    "(type/alias (Step A) (FnRef A A)) (type/alias (Relay A) (FnRef (Nullable (Step A)) (Step A))) "
+    "(fn (id T) [(x T)] T x) (fn (through A) [(relay (Relay A)) (step (Step A)) (x A)] A "
+    "(apply (relay step) x)) (fn run [] i32/T (through (ref/func id) (ref/func id) 42))")
+    229 (text/format "argument 1 of 'through' expects (FnRef (Nullable (FnRef i32/T i32/T)) (FnRef i32/T i32/T)), "
+      "got (FnRef (Nullable (FnRef i32/T i32/T)) (Nullable (FnRef i32/T i32/T)))")))
+
 (test "native reference specialization blames the name while operand errors cover the expression"
   (and
     (rejects "(fn (id V) [(x V)] V x) (fn f [] funcref (ref/values id))"

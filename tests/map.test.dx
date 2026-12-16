@@ -2,6 +2,17 @@
 (import std/array)
 (import std/text)
 
+(struct/private Payload [(value i32/T)])
+
+(test "ordered keys need no ordering implementation for the values"
+  (let table ((map/create text/T Payload))
+    (do
+      (map/put table "b" (new Payload 1))
+      (map/put table "a" (new Payload 2))
+      (match (map/keys table)
+        ((:array "a" "b") true)
+        (_ false)))))
+
 (test "ordered entries snapshot the latest values in key order"
   (let table ((map/create text/T i32/T))
     (do

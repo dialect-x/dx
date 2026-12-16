@@ -1,3 +1,18 @@
+(namespace helper
+  ; Preserves the input type and value.
+  (fn (identity T) [(x T)] T x))
+
+(namespace api
+  (import helper :as h)
+  ; Supplies an identity operation unless the implementation overrides it.
+  (trait Copy (copy [Self] Self :default h/identity)))
+
+(impl api/Copy i32/T)
+(impl api/Copy bool/T)
+
+(test "a default method specializes a generic function in the declaring namespace"
+  (and (= (method api/Copy copy 42) 42) (method api/Copy copy true)))
+
 ; The second slot resets to a constant after the first call.
 (fn/private (reset A B) [(left A) (right B) (steps i32/T)] i32/T
   (if (= steps 0) 42

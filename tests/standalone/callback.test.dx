@@ -1,5 +1,18 @@
 (fn/private (through A B) [(action (-> A B)) (value A)] B (action value))
 
+(fn/private (identity T) [(value T)] T value)
+
+(fn/private make [] (-> i32/T i32/T) identity)
+
+(fn/private increment [(x i32/T)] i32/T (+ x 1))
+
+(test "sharing adapter code keeps closure identity and distinct targets"
+  (let/* [
+    (first (make))
+    (again (make))
+    (other (as (-> i32/T i32/T) increment))]
+    (and (! (ref/same first again)) (= (first 41) 41) (= (again 42) 42) (= (other 41) 42))))
+
 (test "nested calls infer a shared input from the innermost argument"
   (let (step (-> _ i32/T)) (lambda [x] (+ x 1))
     (= (step (step 40)) 42)))

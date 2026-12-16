@@ -1198,6 +1198,11 @@
       ((Err {message "expected an enum, got i32/T"}) true)
       (_ false))))
 
+(test "importing a child trait does not lend it a parent from the caller"
+  (match (check "(import dep) (trait Base (read [Self] i32/T))" "(trait Child :extends Base)")
+    ((Err problem) (text/= (signature/format-error problem) "dep.dx:1:23: unknown trait 'Base'"))
+    (_ false)))
+
 (test "an imported default resolves its alias even when the caller uses it for another type"
   (result/is-ok (check
     "(import std/i32 :as w) (import dep) (fn use [] w/T (i64/low-bits (dep/read)))"

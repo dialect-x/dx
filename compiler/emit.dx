@@ -28,6 +28,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -43,6 +44,7 @@
 (struct/private Plan [(command bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T body/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
+  (adapters (map/T (pair/T i32/T i32/T) i32/T))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
@@ -1723,6 +1725,17 @@
     (plan (get state plan))
     (heap (get plan heap))
     (base (try/result (callback-index state (get expr type))))
+    ; Share code by specialized callee and callback layout, never the closure object.
+    (callee (match (get expr op)
+      ((Function target types)
+        (let slot (enqueue (get plan queue) (try/result (instance state (get expr form) target types)) 0)
+          (match (map/get (get plan adapters) (pair/make slot base))
+            ((Some index)
+              (do (vector/push (get state out) 210)
+                (binary/function-index (get state out) index)
+                (return (variant _ Ok (gc (get state out) 0 base)))))
+            (_ slot))))
+      (_ -1)))
     (parts (get (concrete state (get expr type)) args))
     (count (array/length parts))
     (params (try/result (array/try-init count (lambda [(i i32/T)] (result/T binary/Value signature/Error)
@@ -1735,9 +1748,10 @@
         (do (array/for-each inputs (lambda [param]
           (vector/push (get inner slots) (new Binding (get param token) (+ 1 (vector/length (get inner slots)))))))
           (try/result (expression inner body true))))
-      ((Function target types)
+      ((Function _ _)
         (do (iter/for-each (iter/range 1 count) (lambda [i] (load (get inner out) i)))
-          (call inner (try/result (instance state (get expr form) target types)) true)))
+          (call-op inner true)
+          (binary/function-index (get inner out) callee)))
       (_ (trap))))
     (captures (array/of-vector (get inner captures)))
     (env (binary/environment heap base (array/map captures (lambda [item] (get item type)))))
@@ -1765,6 +1779,7 @@
                   (array/map types (lambda [type] (concrete state type)))) "/adapter"))
               (_ (text/format (debug-instance (symbol/entry (get plan symbols)) (get state origin)) "/lambda@" (get (get expr form) start))))))))
       (binary/declare-function heap index (- base 1))
+      (if (>= callee 0) (map/put (get plan adapters) (pair/make callee base) index) ())
       (vector/push out 210) (binary/function-index out index)
       (array/for-each captures (lambda [item]
         (match (get item type)
@@ -3507,7 +3522,7 @@
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
     (plan (new Plan command (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
+      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
     (_ (if command

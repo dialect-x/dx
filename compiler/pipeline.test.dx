@@ -346,6 +346,31 @@
             (_ false))))
       (_ false))))
 
+(test "diamond inheritance and a direct ancestor call emit the same module"
+  (let compile (lambda [(owner text/T)]
+    (output (editor (text/format
+      "(trait Root (read [Self] i32/T)) (trait Left :extends Root) (trait Right :extends Root)\n"
+      "(trait Both :extends Left Right) (impl Both i32/T) (impl Right i32/T) (impl Left i32/T)\n"
+      "(impl Root i32/T (read value)) (fn/private value [(x i32/T)] i32/T x)\n"
+      "(fn run [] i32/T (method " owner " read 42))")) false))
+    (equal/same (compile "Root") (compile "Both"))))
+
+(test "named callbacks share one adapter per specialized target"
+  (let/* [
+    (bytes (output (editor (text/format
+      "(fn (identity A) [(x A)] A x)\n"
+      "(fn first [] (-> i32/T i32/T) identity)\n"
+      "(fn again [] (-> i32/T i32/T) identity)\n"
+      "(fn wide [] (-> i64/T i64/T) identity)")) false))
+    (adapter (lambda [(item wasm/DefinedFunction)]
+      (match (instructions bytes item)
+        ((:array (RefFunc index) (StructNew _) (End)) index)
+        (_ (trap)))))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array first again wide _ _ _ _))
+        (and (= (adapter first) (adapter again)) (!= (adapter first) (adapter wide))))
+      (_ false))))
+
 (test "nested closures capture a repeated binder once and omit the unused parameter"
   (let bytes (output (editor (text/format
     "(fn nested [(a i32/T) (b i32/T)] (-> bool/T (-> i32/T))\n"

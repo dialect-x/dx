@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Named callbacks share one Wasm adapter per specialized target and callback layout.
+Each evaluation still allocates a distinct closure, so sharing code preserves `ref/same` results.
+
 [Type aliases](.claude/skills/dx/references/types.md) can forward through long chains of bare names without consuming a call frame per link.
 The checker shares successful expansions within one pass and resolves them again after edits.
 
@@ -2157,14 +2160,21 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with nested reference nullability, bound checks and callback adapter reuse.
-Then check inherited traits, map key bounds and module loading across cycles.
+Make heap layout stack-safe for long chains of reachable types.
+Check relaxed SIMD operands, table initialization, mixed recursion groups and callback globals.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) inspect callback adapter reuse and compare diamond dispatch with a direct ancestor call.
+The [diagnostic tests](compiler/diagnostic.test.dx) cover nested nullability and generic bounds on references in functions, globals, tables and element segments.
+The [specialization tests](tests/standalone/specialization.test.dx) resolve generic default methods through the declaring namespace's import alias.
+The [session tests](tests/check-session.mjs) distinguish equality, hashing and ordering requirements on map keys.
+The [map tests](tests/map.test.dx) enumerate ordered keys with unordered values.
+The [source tests](compiler/source.test.dx) verify that a cyclic import graph reads each file once.
 
 The [session tests](tests/check-session.mjs) build and run a 10,000-link alias chain, follow a definition in the middle and check edits that introduce and repair a cycle.
 They also verify that making a record opaque prevents construction through an unchanged alias in another namespace.
