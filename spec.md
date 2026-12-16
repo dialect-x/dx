@@ -1643,6 +1643,8 @@ When a factory forwards an error unchanged with `try/result`, its caller can tra
 Only the failure case flows to the caller through this early exit.
 For `try/option`, inspect the option operand and any setup in `:error` during construction.
 When the factory can track the returned error callback, use the same forwarding targets for the fallback and the caller’s error case.
+An immutable alias used as a fallback counts as a return even when the function discards the unwrapped value.
+A separate call to the alias still contributes to the construction row.
 For a named `:map-error` function or a direct mapper lambda, use the original error as its input and the mapper’s return value as the propagated payload.
 Invoking the original callback in the mapper still contributes to construction even if the caller discards the result.
 A named helper with a single analyzable exit can supply the actual callback to an inline unary mapper if it calls that mapper directly on every use.
@@ -1890,12 +1892,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow an immutable local callback into the error fallback of `try/option`.
-Binding `h` to `(lambda [] (f))` before `(try/option v :error h)` still charges the factory for invoking `f`.
-Check a direct binding, an alias and a shadowed name.
-Require permission during construction if the surrounding function also invokes the local.
+Defer a forwarding lambda inside an error that escapes through `try/result`.
+For `(try/result (variant (result/T i32/T (-> i32/T)) Err (lambda [] (f))))` the checker still charges the enclosing function for calling `f`.
+Keep eager setup separate and ensure a mapper that invokes the callback requires permission during propagation.
+Test a discarded error, a caller invoking its callback and a mapper replacing the callback.
 
 ### Recent progress
+
+A local closure passed as `try/option`’s error fallback can delegate its invocation effects through immutable aliases.
+The [saved fallback model](verify/README.md#host-access-through-callbacks) checks that invoking the alias before unwrapping still requires permission during construction.
+A nested lambda has its own return destination.
 
 An inline forwarding lambda in `try/option :error` now contributes its invocation row to the returned error callback.
 Calls that construct the fallback still contribute to the enclosing function.

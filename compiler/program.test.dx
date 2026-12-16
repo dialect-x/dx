@@ -5014,6 +5014,32 @@
         ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
         (_ false)))))
 
+(test "a saved option fallback escapes through its alias before a shadowing binding"
+  (let input (text/format
+    "(import std/result) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T)) "
+    "  (let/* [(h (lambda [] (f))) (alias h) (h (lambda [] 1))] "
+    "    (variant _ Ok (try/option v :error alias)))) "
+    "(fn discard [] i32/T :effects [] (let _ (make (variant _ None) read) 0))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "(alias h)" "(alias h) (_ (alias))") "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false)))))
+
+(test "option fallback inside a nested lambda exits the inner function"
+  (let input (text/format
+    "(import std/result) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn use [(create (-> (result/T i32/T (-> i32/T))))] i32/T "
+    "  (match (create) ((Ok n) n) ((Err h) (h)))) "
+    "(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T)) "
+    "  (let h (lambda [] (f)) "
+    "    (variant _ Ok (use (lambda [] (variant _ Ok (try/option v :error h))))))) "
+    "(fn root [] i32/T :effects [] (let _ (make (variant _ None) read) 0))")
+    (match (check input "")
+      ((Err {message message}) (text/contains message "root -> make -> read -> env.read"))
+      (_ false))))
+
 (test "success callback rows require the standard result declaration"
   (let input (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

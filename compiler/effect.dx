@@ -2166,7 +2166,10 @@
     ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
       (match (get checked body)
         ((Some expr)
-          (let value (forwarding-result (demand/result-uses expr) expr (list/empty))
+          (let/* [
+            (fallback (and (propagation/error-callback (get (get checked signature) result))
+              (single-exit expr :allow-error true)))
+            (value (forwarding-result (demand/result-uses expr :fallback fallback) expr (list/empty)))]
             (if (ref/same expr value) checked
               ; When every arm returns, the original expression has the exit type.
               (let result (if (signature/exits (get value type))

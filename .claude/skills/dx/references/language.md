@@ -516,6 +516,8 @@ In `(try/option v :error (do (tick) (lambda [] (f))))`, absence calls `tick` bef
 The factory needs permission for `tick` even if the caller discards the result.
 The caller needs permission for `f` when invoking the fallback.
 A present value skips both calls.
+The same rule applies when you bind the closure to a local before passing it as `:error`.
+An explicit call to that local before the option check runs on both paths.
 When `try/result` forwards an error unchanged, matching the returned error can recover the original callback from any propagation site.
 Only the error escapes early.
 An intermediate success carries no obligation for the caller unless the function returns it.

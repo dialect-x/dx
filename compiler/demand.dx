@@ -196,8 +196,8 @@
     (_ (local-use uses value rest true))))
 
 ; Finds bindings returned directly or through immutable aliases without other escaping reads.
-(fn result-uses [(expr body/Expr)] T
-  (result-steps (new T (map/create) false) (list/prepend (variant _ Visit expr false) (list/empty))))
+(fn result-uses [(expr body/Expr) (fallback bool/T :default false)] T
+  (result-steps (new T (map/create) false) fallback (list/prepend (variant _ Visit expr false) (list/empty))))
 
 ; Tests whether replacing a saved closure can preserve all its uses in the effect view.
 (fn returned [(uses T) (token reader/Form)] bool/T
@@ -207,12 +207,12 @@
 
 ; A false visit flag denotes a result position here.
 ; All other reads escape unless they invoke the local directly.
-(fn/private result-steps [(uses T) (steps (list/T Step))] T
+(fn/private result-steps [(uses T) (fallback bool/T) (steps (list/T Step))] T
   (match steps
     ((Empty) uses)
     ((Link (Define binding) rest)
       (let value (get binding value)
-        (result-steps uses
+        (result-steps uses fallback
           (match (get value op)
             ; Only result positions inside a returned initializer can forward another saved closure.
             (_ :when (returned uses (get binding token)) (list/prepend (variant _ Visit value false) rest))
@@ -220,7 +220,7 @@
             ((Local _) :when (! (reads uses (get binding token))) (local-use uses value rest))
             (_ (need value rest))))))
     ((Link (Visit expr ordinary) rest)
-      (result-steps uses
+      (result-steps uses fallback
         (match (get expr op)
           ((Local token) (if ordinary (do (record uses token) rest) (local-use uses expr rest true)))
           ((Call target args)
@@ -238,6 +238,12 @@
             (need subject (array/fold arms rest (lambda [stack arm]
               (list/prepend (variant _ Visit (get arm body) false)
                 (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
+          ; A fallback exits the current function even when the unwrapped value is discarded.
+          ((TryOption _ operand (Some (:as {op (Local _)} reason))) :when fallback
+            (need operand (local-use uses reason rest true)))
+          ; A nested lambda returns to its own caller.
+          ((Lambda _ body) :when fallback
+            (do (result-steps uses false (need body (list/empty))) rest))
           ((:or (TryResult _ operand mapper) (TryOption _ operand mapper)) :when (! ordinary)
             (list/prepend (variant _ Visit operand false)
               (match mapper ((Some handler) (need handler rest)) (_ rest))))
