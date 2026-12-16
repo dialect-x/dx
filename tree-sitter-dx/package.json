@@ -9,5 +9,8 @@
   },
   "devDependencies": {
     "tree-sitter-cli": "0.27.3"
+  },
+  "allowScripts": {
+    "tree-sitter-cli@0.27.3": true
   }
 }
