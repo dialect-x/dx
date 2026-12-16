@@ -21,7 +21,9 @@ assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'session'))
 assert.ok(!tunesHeap(join(repo, 'app'), 'lookup.dx', 'build-inputs'))
 
 assert.ok(tunesHeap(join(repo, 'compiler'), 'rename.test.dx', 'tests'))
-assert.ok(!tunesHeap(join(repo, 'compiler'), 'rename.test.dx', 'test-list'))
+assert.ok(tunesHeap(join(repo, 'compiler'), 'rename.test.dx', 'test-list'))
+assert.ok(!tunesHeap(join(repo, 'app'), 'rename.test.dx', 'test-list'))
+assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'test-list'))
 assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'tests'))
 assert.ok(!tunesHeap(join(repo, 'app'), 'rename.test.dx', 'tests'))
 

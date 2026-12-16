@@ -52,6 +52,11 @@ function checkSuites(command, cwd) {
   const listed = output([...candidate, '--list'])
   const discovered = [...new Set(listed.map(line => line.split(':')[0]))]
   assert.deepEqual(discovered.toSorted(), files.toSorted())
+  // Explicit absolute roots must preserve argument order and every test location.
+  const roots = [...new Set(files.map(file => file.split(sep)[0]))].sort().reverse()
+  const explicit = output([...candidate, '--list', ...roots.map(root => resolve(root))])
+  const byRoot = Map.groupBy(listed, line => line.split(':')[0].split(sep)[0])
+  assert.deepEqual(explicit, roots.flatMap(root => byRoot.get(root)).map(line => process.cwd() + sep + line))
   const summary = actual.pop()
   assert.equal(summary, `${listed.length} passed, 0 failed, 0 file errors`)
   assert.equal(actual.length, listed.length)

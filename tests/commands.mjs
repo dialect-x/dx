@@ -55,7 +55,6 @@ if (comparison) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.get('signatures').push('--cross')
-  groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler'), join(repo, 'pkg'), join(repo, 'app')])
   for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 if (!comparison) {

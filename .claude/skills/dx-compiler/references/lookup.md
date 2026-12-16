@@ -16,7 +16,8 @@ A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
 
 When a compiler build or test module becomes slow, compare the same Wasmtime command with and without `-O gc-heap-initial-size=268435456`.
 Measure peak resident memory and compare the emitted bytes before changing `bootstrapHeap` in `tools/standalone.mjs`.
-Keep the larger heap scoped to bootstrap builds and test compilation under this checkout’s `compiler/` directory.
+Keep the larger heap scoped to bootstrap builds and test compilation or listing under this checkout’s `compiler/` directory.
+Measure cold listings with a fresh cache because a previous test run can serve all names without invoking the compiler.
 Check the boundary with `tests/local-compiler.mjs` and include the memory cost of parallel workers.
 
 Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.

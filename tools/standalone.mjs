@@ -46,7 +46,7 @@ export function sourceDiagnostic(message, layout) {
 export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
 
 // Compiling the compiler can spend most of its time collecting a nearly full heap.
-// Compiler test modules can link the same graph as the bootstrap command.
+// Both listing and building compiler tests can check the whole bootstrap graph.
 export const bootstrapHeap = 'gc-heap-initial-size=' + 256 * 1024 * 1024
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
 const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(compilerDir, name)))
@@ -57,7 +57,8 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
   const bootstrap = /^(?:build|module)(?:-inputs)?$/.test(query) && bootstrapEntries.has(entry)
-  const suite = query === 'tests' && !block && dirname(entry) === compilerDir && entry.endsWith('.test.dx')
+  const suite = (query === 'tests' || query === 'test-list') && !block &&
+    dirname(entry) === compilerDir && entry.endsWith('.test.dx')
   return ['run', '-W', compilerFeatures, ...(bootstrap || suite ? ['-O', bootstrapHeap] : []),
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', '--entry', file, ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]

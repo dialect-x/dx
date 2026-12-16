@@ -240,6 +240,10 @@ for arg in "$@"; do
       echo "compiler failed after emitting bytes" >&2
       exit 72
     fi
+    if [[ -n $REPLACE_COMPILER ]]; then
+      echo 'replacement compiler' > "$DX_COMPILER" || exit 1
+      exec "$REAL_ENGINE" "$@"
+    fi
     if [[ -n $EDIT_AFTER_BUILD ]]; then
       "$REAL_ENGINE" "$@" || exit 1
       echo '(fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
@@ -315,6 +319,17 @@ function checkCommandCache() {
   miss()
   writeFileSync(record, '{')
   miss()
+  // Replace the selected compiler after cache lookup but before Wasmtime opens its input.
+  // This build must use the original snapshot and the next one must see the replacement.
+  const selected = readFileSync(compiler)
+  env.REPLACE_COMPILER = '1'
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  delete env.REPLACE_COMPILER
+  assert.equal(readFileSync(compiler, 'utf8'), 'replacement compiler\n')
+  miss()
+  writeFileSync(compiler, selected)
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  rmSync(record)
   // Change a dependency after compilation but before the launcher can publish its record.
   env.EDIT_AFTER_BUILD = dependency
   assert.equal(invoke(['run', 'main.dx']), '42\n')

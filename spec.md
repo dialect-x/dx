@@ -80,6 +80,8 @@ The time command runs with simulated clock and process imports.
 
 The clean bootstrap also checks the [test runner](tests/self-host-suite.mjs) without MoonBit.
 It verifies the generated test module directly and compares every discovered test name with the execution log in order.
+Explicit directory arguments preserve their order and absolute paths while listing the same test names and locations.
+Cold listings of compiler suites use the same initial WasmGC heap as test builds because both check the compiler graph.
 
 The [editor checks](tests/editor.mjs) follow inherited methods and associated items through imported trait aliases.
 A query on the written child trait selects that trait while an inherited item selects its original declaration.
@@ -2071,8 +2073,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare the reference `library` group with [standalone suite discovery](tests/self-host-suite.mjs).
-Verify the discovered files and test names across the compiler, libraries and applications before removing redundant reference runs.
+Audit diagnostic coverage in the MoonBit unit tests against the self-hosted checker.
+Prioritize lost source locations, mismatched acceptance and messages that no longer identify the failing operand.
+Keep intentional improvements in dX diagnostics and add focused regressions for any gaps.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2220,6 +2223,7 @@ When labeled arguments conflict, dX checks them in written order and reports the
 The [standalone launcher checks](tests/launcher.mjs) compare warm and cold diagnostics for missing transitive dependencies and invalid generic declarations.
 Failed builds preserve the last successful output and restoring its inputs reuses the cached bytes.
 Even a complete compiler reply cannot populate the cache if the process exits unsuccessfully.
+Replacing the compiler during a build leaves that request on its original snapshot and invalidates the next cache lookup.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for a focused check.
 
 The launcher tests synchronize two cache misses after repairing an invalid transitive dependency.
