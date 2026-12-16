@@ -51,7 +51,21 @@ try {
   exit 1
 fi
 exec "$ENGINE" "$@"`)
-  check(42, /reference/)
+  check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
+  check(42, /reference/, {DX_MOONBIT: '1'})
+  check(0, /^$/, {DX_COMPILER: resolve(seed)})
+  check(0, /^$/, {}, ['--compiler', resolve(seed)])
+  for (const args of [['test'], ['run', 'app.dx'], ['select', '(form fn)', 'app.dx'], ['fix', 'app.dx'], ['search', '--help']]) {
+    const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8', env})
+    assert.equal(result.status, 2, result.stderr)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /node tools\/seed\.mjs/)
+  }
+  for (const command of ['test', 'deps', 'fetch', 'eval', 'type', 'recover']) {
+    const result = spawnSync(dx, [command, '--help'], {cwd: app, encoding: 'utf8', env})
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout + result.stderr, /Usage:/)
+  }
   cpSync(resolve(seed), local, {errorOnExist: true, force: false})
 
   // A tiny compiler command makes the selected generation observable on every check.

@@ -1023,7 +1023,7 @@ To inspect the generated module as text, run `./dx build app/hello.dx --format w
 Standalone WAT output requires `wasm-tools` on your path.
 Standalone builds and runs support `--source-map` without MoonBit or a WAT assembler.
 Run `unset DX_COMPILER DX_MOONBIT` to restore automatic selection.
-A checkout without a seed uses MoonBit.
+If the seed is missing, run `node tools/seed.mjs` from the checkout root or supply a trusted compiler explicitly.
 With `DX_COMPILER` unset, use `DX_MOONBIT=1 ./dx check app/hello.dx` to run the reference compiler even with a seed installed.
 
 To bootstrap from the independent [MoonBit reference](src), build a seed and try the resulting compiler on an example.

@@ -17,7 +17,8 @@ Both selections use the supplied binary directly.
 Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](tools/local-compiler.mjs).
 The build cache checks the seed and compiler input graph including standard library imports.
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
-Without a seed or with `DX_MOONBIT=1`, the checkout uses the MoonBit reference compiler.
+If the seed is missing, commands that need a compiler stop with setup instructions.
+Only an explicit `DX_MOONBIT=1` selects the MoonBit reference compiler when neither standalone override is set.
 
 `dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
 It uses the launcher’s compiler selection to build the reader and treats the input module as data.

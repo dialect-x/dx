@@ -10,7 +10,8 @@ A source checkout builds the current compiler from its own `lib/dx.wasm` when pr
 Explicit compiler paths bypass this rebuild.
 The launcher checks the seed and imported sources before reusing a cached build.
 Restart resident sessions after compiler edits.
-With no explicit selection, a missing seed or `DX_MOONBIT=1` selects MoonBit.
+If the seed is missing, run `node tools/seed.mjs` in the checkout root.
+To select the MoonBit reference compiler for comparisons, unset `DX_COMPILER` and set `DX_MOONBIT=1`.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.

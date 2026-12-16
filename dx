@@ -47,19 +47,32 @@ case $mode in
         exit 2
       fi
       set -- --compiler "$DX_COMPILER" "$@"
-    elif [[ $prebuilt == 0 && ${1-} != --compiler && ${DX_MOONBIT-} != 1 && -f $repo/lib/dx.wasm && $mode != select && $mode != fix ]]; then
-      # A distribution already contains the final command and only the editing parser.
-      if [[ -f $repo/tools/bootstrap.mjs ]]; then
-        local_seed=$repo/lib/dx.wasm
-        # One-shot checks and builds select the compiler inside the host process.
+    elif [[ $prebuilt == 0 && ${1-} != --compiler && ${DX_MOONBIT-} != 1 ]]; then
+      # Only commands with dedicated help can skip compiler selection.
+      # For example, "dx search --help" searches for a literal string.
+      help=0
+      if [[ $# == 1 && ( $1 == -h || $1 == --help ) ]]; then
         case $mode in
-          check|build|run|locate) compiler=$local_seed ;;
-          *) compiler=$(node "$repo/tools/local-compiler.mjs") ;;
+          eval|test|deps|fetch|recover|bindings|calls|effects|type|definition|references|rename) help=1 ;;
         esac
-      else
-        compiler=$repo/lib/dx.wasm
       fi
-      set -- --compiler "$compiler" "$@"
+      if [[ $help == 0 && ! -f $repo/lib/dx.wasm ]]; then
+        echo 'Missing lib/dx.wasm. Run node tools/seed.mjs in the dX checkout or supply --compiler FILE.wasm.' >&2
+        exit 2
+      elif [[ $help == 0 && $mode != select && $mode != fix ]]; then
+        # A distribution already contains the final command and only the editing parser.
+        if [[ -f $repo/tools/bootstrap.mjs ]]; then
+          local_seed=$repo/lib/dx.wasm
+          # One-shot checks and builds select the compiler inside the host process.
+          case $mode in
+            check|build|run|locate) compiler=$local_seed ;;
+            *) compiler=$(node "$repo/tools/local-compiler.mjs") ;;
+          esac
+        else
+          compiler=$repo/lib/dx.wasm
+        fi
+        set -- --compiler "$compiler" "$@"
+      fi
     fi ;;
 esac
 if [[ $mode == eval ]]; then exec node "$repo/tools/eval.mjs" "$@"; fi
