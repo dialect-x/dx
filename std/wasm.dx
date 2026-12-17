@@ -2331,7 +2331,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2410,15 +2410,15 @@
                 ((Block label _) (do (text/append out "(leave :b") (text/append out (text/of-i32 label)) (text/append out " ")))
                 (_ (text/append out "(return ")))
                 (write-expression (list/prepend value (list/prepend (variant Expression Fragment ")") rest)) out))))))
-        ((Dispatch selector cases fallback value)
+        ((Dispatch selector cases fallback)
           (do (text/append out "(match ")
             (write-expression (list/prepend selector ((list/empty Expression))) out)
-            (list/fold cases 0 (lambda [i target]
+            (list/fold cases 0 (lambda [i transfer]
               (do (text/append out " (") (text/append out (text/of-i32 i)) (text/append out " ")
-                (write-expression (list/prepend (variant Expression Transfer target value) ((list/empty Expression))) out)
+                (write-expression (list/prepend transfer ((list/empty Expression))) out)
                 (text/append out ")") (+ i 1))))
             (text/append out " (_ ")
-            (write-expression (list/prepend (variant Expression Transfer fallback value)
+            (write-expression (list/prepend fallback
               (list/prepend (variant Expression Fragment "))") rest)) out)))
         ((BranchWhen opening condition transfer)
           (do (text/append out opening)
@@ -5952,22 +5952,27 @@
         (if (get (get a type) nullable) (get (get b type) nullable) (! (get (get b type) nullable)))))
       (_ false)))))
 
-(fn/private same-branch-slots [(a BranchTarget) (b BranchTarget) (count i32/T)] bool/T
-  (if (= count 0) true
-    (if (same-slot (branch-slot a count) (branch-slot b count))
-      (same-branch-slots a b (- count 1)) false)))
+; Each destination may require a different widening of the same stack operands.
+(fn/private table-transfer [(ctx Reconstructor) (target BranchTarget) (depth i32/T)
+  (stack (list/T Expression)) (position i32/T)] (result/T Expression ExpressionError)
+  (let args (try/result (transfer-arguments ctx target stack position)
+    :map-error (lambda [error]
+      (match error
+        ((UnsupportedOperandType _) (variant ExpressionError BranchTypeMismatch depth))
+        (_ error))))
+    (variant _ Ok (variant Expression Transfer target args))))
 
-(fn/private table-targets [(ctx Reconstructor) (depths (list/T i32/T)) (fallback BranchTarget) (targets (list/T BranchTarget))]
-  (result/T (list/T BranchTarget) ExpressionError)
+(fn/private table-targets [(ctx Reconstructor) (depths (list/T i32/T)) (arity i32/T)
+  (stack (list/T Expression)) (position i32/T) (targets (list/T Expression))]
+  (result/T (list/T Expression) ExpressionError)
   (match depths
-    ((Empty) (variant result/T Ok (list/reverse targets)))
+    ((Empty) (variant _ Ok (list/reverse targets)))
     ((Link depth rest)
       (let/* [
         (target (try/result (branch-target ctx depth depth)))
-        (count (branch-arity target))]
-        (if (and (= count (branch-arity fallback)) (same-branch-slots target fallback count))
-          (table-targets ctx rest fallback (list/prepend target targets))
-          (variant result/T Err (variant ExpressionError BranchTypeMismatch depth)))))))
+        (_ (if (= (branch-arity target) arity) () (raise (variant ExpressionError BranchTypeMismatch depth))))
+        (transfer (try/result (table-transfer ctx target depth stack position)))]
+        (table-targets ctx rest arity stack position (list/prepend transfer targets))))))
 
 (fn/private conditional-opening [(ctx Reconstructor) (offset i32/T)] text/T
   (let opening (match (map/get (get (get (get ctx branches) hints) directions) offset)
@@ -6125,9 +6130,9 @@
             ((Link selector remaining)
               (let/* [
                 (fallback (try/result (branch-target ctx default-depth default-depth)))
-                (targets (try/result (table-targets ctx depths fallback ((list/empty BranchTarget)))))
-                (arg (try/result (transfer-arguments ctx fallback remaining position)))]
-                (finish-expression ctx (variant Expression Dispatch selector targets fallback arg) ((list/empty Expression)))))))
+                (targets (try/result (table-targets ctx depths (branch-arity fallback) remaining position (list/empty))))
+                (default (try/result (table-transfer ctx fallback default-depth remaining position)))]
+                (finish-expression ctx (variant Expression Dispatch selector targets default) ((list/empty Expression)))))))
         ((:or (BrOnCast offset depth source dest) (BrOnCastFail offset depth source dest))
           (let label (try/result (branch-target ctx depth depth))
             (match stack

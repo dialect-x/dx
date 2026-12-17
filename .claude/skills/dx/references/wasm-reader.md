@@ -1273,7 +1273,35 @@ An untaken `br_if` consumes only its condition and leaves its branch arguments o
 `(BrTable depths fallback)` preserves the ordered case depths and the default depth.
 Recovery emits an i32 match on the selector.
 An out-of-range unsigned selector takes the default, including when there are no cases.
-Every case and the default must accept the same branch argument types.
+All destinations must take the same number of operands.
+Each destination checks the original operands independently and widens references to its own declared types.
+For example, the following module sends a non-null i31 value to either an inner `eqref` block or an outer `anyref` block.
+Changing the inner result to `externref` or removing that result makes the branch invalid.
+
+```dx
+(import std/wasm)
+
+(test "branch table destinations accept different supertypes of an i31"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 6 1 96 1 127 1 110
+    3 2 1 0
+    7 8 1 4 112 105 99 107 0 0
+    10 23 1 21 0 2 110 2 109 65 12 251 28 32 0 14 1 0 1 11 26 208 110 11 11)
+    (and
+      (match (wasm/declaration data "pick") ((Ok _) true) (_ false))
+      (do
+        (byte-array/set data 38 111)
+        (match (wasm/declaration data "pick")
+          ((Err (Expression (BranchTypeMismatch 0))) true)
+          (_ false)))
+      (do
+        (byte-array/set data 38 64)
+        (match (wasm/declaration data "pick")
+          ((Err (Expression (BranchTypeMismatch 0))) true)
+          (_ false))))))
+```
+
 A reachable depth outside the enclosing labels reports `UnknownLabel`.
 A block body starts with its declared operands in their original order.
 Values below those operands remain on the enclosing stack.

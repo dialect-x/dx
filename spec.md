@@ -32,12 +32,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover `br_table` when the labels have equal arity and each accepts the actual operand types.
-A non-null i31 reference can branch to an inner `eqref` block or an outer `anyref` block.
-Test both choices, reversed target order and the default with an unsigned out-of-range selector.
-Compare the original and rebuilt modules and reject a wider operand or mismatched arity.
+Recover `return_call_ref` when the callback returns a single reference that fits the caller’s wider result.
+Start with a callback returning `eqref` to an `anyref` caller and compare direct, dynamic and null callees.
+Verify that genuine tail calls survive recompilation and that a known null cannot mask incompatible result types.
 
 ## Implementation notes
+
+Branch table recovery checks the original stack against each destination, including the default.
+Equal arity is required but reference slots may have different supertypes.
+The reader emits each destination’s conversions separately and preserves the order of operand and selector evaluation.
+The `gc-recovery` checks compare both label orders, loop backedges, function exits and mixed results with the original modules.
 
 Resident sessions accept `patch (replace QUERY FORM) ...` on disk or after `check-source JSON`.
 Each preview reuses the indexed entry for selection and checks all replacements together with the original library resolver.
