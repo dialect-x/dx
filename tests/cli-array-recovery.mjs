@@ -151,7 +151,57 @@ for (const [slot, segment, kind] of [
   assert.equal(result.status, 1, result.stdout)
   assert.equal(result.stdout, '')
 }
-for (const [base, child] of [['eqref', 'anyref'], ['(mut anyref)', '(mut eqref)'], ['anyref', '(mut anyref)']]) {
+for (const bits of [8, 16]) {
+  const types = `
+    (type $base (sub (array (mut i${bits}))))
+    (type $child (sub final $base (array (mut i${bits}))))
+    (type $frozen (sub (array i${bits})))`
+  const input = execFileSync('wasm-tools', ['parse'], {input: String.raw`(module ${types}
+    (data $seed "x\fe\ff\80\ff")
+    (func (export "make") (param i32) (result (ref $child))
+      local.get 0 i32.const 0 array.new_fixed $child 2)
+    (func (export "read") (param (ref $base) i32) (result i32)
+      local.get 0 local.get 1 array.get_u $base)
+    (func (export "signed") (param (ref $child)) (result i32)
+      local.get 0 i32.const 0 array.get_s $child)
+    (func (export "write") (param (ref $base) i32)
+      local.get 0 i32.const 0 local.get 1 array.set $base)
+    (func (export "fill") (param (ref $child) i32)
+      local.get 0 i32.const 0 local.get 1 i32.const 2 array.fill $child)
+    (func (export "copy") (param (ref $base))
+      local.get 0 i32.const 0 i32.const 1 i32.const 2 array.new_data $frozen $seed
+      i32.const 0 i32.const 2 array.copy $base $frozen)
+    (func (export "reset") (param (ref $child))
+      local.get 0 i32.const 0 i32.const 1 i32.const 1 array.init_data $child $seed)
+    (func (export "empty") (result i32) i32.const 0 array.new_default $frozen array.len))`})
+  const consumer = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "api" "make" (func $make (param i32) (result (ref $child))))
+    (func (export "first") (param i32) (result i32)
+      local.get 0 call $make i32.const 0 array.get_u $base))`}))
+  writeFileSync(binaryPath, input)
+  const result = reverse()
+  assert.equal(result.status, 0, result.stderr)
+  const modulus = 2 ** bits
+  for (const bytes of [input, compile(result.stdout)]) {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const {first} = new WebAssembly.Instance(consumer, {api}).exports
+    assert.equal(first(modulus + 7), 7)
+    const value = api.make(modulus - 1)
+    assert.equal(api.signed(value), -1)
+    api.write(value, modulus + modulus / 2)
+    assert.equal(api.signed(value), -modulus / 2)
+    api.fill(value, -3)
+    assert.equal(api.read(value, 1), modulus - 3)
+    api.reset(value)
+    assert.equal(api.signed(value), -2)
+    api.copy(value)
+    assert.equal(api.read(value, 1), bits === 8 ? 255 : 0xff80)
+    assert.equal(api.empty(), 0)
+    assert.throws(() => api.read(value, 2), WebAssembly.RuntimeError)
+  }
+}
+for (const [base, child] of [['i8', 'i16'], ['i16', 'i32'], ['eqref', 'anyref'], ['(mut anyref)', '(mut eqref)'], ['anyref', '(mut anyref)']]) {
   const input = execFileSync('wasm-tools', ['parse'], {input: `(module
     (type $base (sub (array ${base})))
     (type $child (sub final $base (array ${child})))

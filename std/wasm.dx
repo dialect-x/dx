@@ -3250,16 +3250,16 @@
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
     (ty (array/get (get (get (get bindings interface) types) types) index))
     (open (! (get ty final)))
-    ; Named arrays currently preserve unpacked elements outside recursive groups.
+    ; Declared arrays currently require a non-recursive singleton group.
     (_ (if (and is-array (! (root-type ty))
-      (or (! (text/= storage "array")) (!= (get group count) 1) (self-array index params)))
+      (or (!= (get group count) 1) (self-array index params)))
       (return (raise fail)) ()))
     (parent (match (get ty supertype)
       ((None) (variant (option/T AggregateLayout) None))
       ((Some i)
         (let base (try/result (result/of-option (if (in-group group i)
           (vector/maybe-get prior (- i (get group first))) (map/get layouts i)) fail))
-          (if (inherits-fields bindings base params writable widths) (variant _ Some base)
+          (if (and (text/= storage (get base storage)) (inherits-fields bindings base params writable widths)) (variant _ Some base)
             (return (raise fail)))))))
     (key (text/builder))
     ; Local parent positions are relative while external parents use canonical indices.
@@ -3355,7 +3355,7 @@
                   ("array" :when (self-array (get layout index) (get layout fields))
                     (text/append out (self-array-member layout "T")))
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
-                  (_ (text/append out (get layout shape))))
+                  (_ (text/append out (text/format (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/T"))))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
               (if is-array () (text/append out "]"))
               (if (get layout open) (text/append out " :wasm/open") ())

@@ -1,0 +1,22 @@
+(array/type/private Bytes byte-array/T :wasm/open)
+(array/type/private Buffer byte-array/T :wasm/parent Bytes)
+(array/type/private Words immutable-u16-array/T :wasm/open)
+
+(test "declared packed literal reads truncate before sign extension"
+  (and
+    (= (byte-array/get (array/type/literal Buffer 511) 0) 255)
+    (= (byte-array/get-signed (array/type/literal Buffer 511) 0) -1)
+    (= (u16-array/get (array/type/literal Words 98304) 0) 32768)
+    (= (immutable-u16-array/get-signed (array/type/literal Words 98304) 0) -32768)))
+
+(test "packed copies exchange declared and structural arrays of the same width"
+  (let/* [
+    (child (array/type/repeat Buffer 257 2))
+    (parent (as Bytes child))
+    (out (byte-array/repeat 0 2))]
+    (do
+      (byte-array/copy parent 1 (immutable-byte-array/literal 254) 0 1)
+      (byte-array/copy out 0 child 0 2)
+      (and (= (array/length child) 2)
+        (= (byte-array/get out 0) 1)
+        (= (byte-array/get-signed out 1) -2)))))

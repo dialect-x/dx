@@ -824,7 +824,7 @@ for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
   }
 }
 for (const [type, body, opcode, position] of [
-  ['(type $a (sub (array i8)))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
+  ['(rec (type $a (sub (array i8))) (type (struct)))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
   ['(type $open (sub (func))) (type $root (sub (struct))) (type $s (sub final $root (struct (field (ref null $open)))))', 'ref.null $open struct.new $s ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:

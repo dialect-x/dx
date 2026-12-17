@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Declared arrays support packed 8-bit and 16-bit integer storage.
+For example, `(array/type Bytes byte-array/T :wasm/open)` uses byte storage and accepts `i32/T` operands.
+Use `byte-array/get-signed` for sign extension or `byte-array/get` for zero extension.
+The [packed read tests](tests/declared-array.test.dx) cover literal truncation and copies between declared and structural arrays.
+
 Construct declared arrays from passive segments with `array/type/from-data` and `array/type/from-elements`.
 The destination supplies the layout for `array/init-data` and `array/init-elements`.
 Run `tests/run-wasm.sh cli-array-recovery` to check identity, evaluation order, transfer rules and bounds traps across module boundaries.
@@ -11,7 +16,7 @@ The constructors preserve the declared layout and check the element type before 
 Recovery retains operand order and evaluates repeated values once.
 
 Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) to exchange non-final WasmGC arrays and their children across modules.
-Recovery preserves non-recursive unpacked array hierarchies, including read-only element narrowing and invariant mutable storage.
+Recovery preserves non-recursive array hierarchies, including read-only element narrowing and invariant mutable storage.
 The [module tests](tests/cli-array-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
 
 Use `dx build --module -` to compile a single dX module from stdin.
@@ -2487,10 +2492,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend declared WasmGC arrays to packed 8-bit and 16-bit integer storage.
-Preserve the packed width and mutability across parent chains and reject incompatible layouts.
-Start with allocation, length and signed and unsigned reads, then cover mutation, copies and segment initialization.
-Compare truncation and sign extension with independently assembled modules.
+Recover open arrays with a self-reference in a singleton recursion group.
+Start with a mutable array of nullable references to itself and exchange a cyclic value with an independently assembled module.
+Check immutable slots and required references, including the prohibition on default construction for required slots.
+Keep ordinary final self-referential arrays on their structural recursive array types.
 
 ### Recent progress
 

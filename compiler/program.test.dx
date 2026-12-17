@@ -1660,6 +1660,25 @@
       (! (accept "(fn f [] Required (array/type/from-elements Required refs 0 0))"))
       (! (accept "(fn f [(a Required)] unit/T (array/init-elements refs a 0 0 0))")))))
 
+(test "declared packed arrays reject incompatible storage and writes through immutable views"
+  (let/* [
+    (prefix (text/format
+      "(array/type Bytes byte-array/T :wasm/open) "
+      "(array/type Words u16-array/T :wasm/open) "
+      "(array/type ReadOnly immutable-byte-array/T :wasm/open) "
+      "(passive-data seed [0]) "))
+    (accept (lambda [form] (result/is-ok (check (text/format prefix form) ""))))]
+    (and
+      (accept "(array/type Child byte-array/T :wasm/parent Bytes)")
+      (! (accept "(array/type Bad u16-array/T :wasm/parent Bytes)"))
+      (! (accept "(array/type Bad (array/T i32/T) :wasm/parent Words)"))
+      (! (accept "(array/type Bad byte-array/T :wasm/parent ReadOnly)"))
+      (! (accept "(fn f [(b Bytes)] i32/T (array/get b 0))"))
+      (! (accept "(fn f [(b Bytes)] i32/T (u16-array/get b 0))"))
+      (! (accept "(fn f [(b Bytes) (w Words)] unit/T (byte-array/copy b 0 w 0 0))"))
+      (! (accept "(fn f [(b ReadOnly)] unit/T (byte-array/set b 0 0))"))
+      (! (accept "(fn f [(b ReadOnly)] unit/T (byte-array/init-data seed b 0 0 0))")))))
+
 (test "declared arrays and records cannot inherit across heap kinds"
   (and
     (! (result/is-ok (check "(struct R [] :wasm/open) (array/type A (array/T i32/T) :wasm/parent R)" "")))

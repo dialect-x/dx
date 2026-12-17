@@ -1,3 +1,4 @@
+(import array-type)
 (import default)
 (import function)
 (import std/reader)
@@ -261,7 +262,10 @@
             (slot (match layout
               ({head (Builtin) name (:as (:or "array/T" "immutable-array/T") kind) args (:array element)}
                 (new Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false))
-              (_ (raise (signature/problem (get item source) storage "expected array/T or immutable-array/T")))))
+              ({head (Builtin) name kind} :when (!= (array-type/packed-limit kind) 0)
+                (new Field item storage "element" 0 (! (array-type/immutable kind))
+                  (with layout {name "i32/T"}) (variant _ Required) (if (= (array-type/packed-limit kind) 255) 8 16) false))
+              (_ (raise (signature/problem (get item source) storage "expected an unpacked, byte or u16 array type")))))
             (slots (array/literal Field slot))]
             (do
               (match bases
@@ -269,7 +273,7 @@
                 (_ ()))
               (variant _ Ok slots))))
         ((Group 40 (:array {value (Symbol (:or "array/type" "array/type/private"))} _))
-          (raise (signature/problem source use "expected array/T or immutable-array/T")))
+          (raise (signature/problem source use "expected an array storage type")))
         ((Group 40 (:as (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest) forms))
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))

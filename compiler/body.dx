@@ -3370,6 +3370,23 @@
     ((References item) (check-transfer scope source written element (get item type)))
     ((Bytes _) (numeric-element scope target element))))
 
+; Checks the physical width independently of the i32 value used to access a packed slot.
+(fn/private check-packed [(scope Scope) (written text/T) (i i32/T) (expected signature/Type)
+  (arg Expr) (read bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (actual (signature/underlying (get arg type)))
+    (limit (array-type/packed-limit (get expected name)))]
+    (match actual
+      (_ :when (and (!= limit 0) (signature/named-array actual))
+        (let slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
+          actual (get scope source) (get arg form))) 0)
+          (if (and (= limit (record/limit slot)) (or read (get slot mutable)))
+            (variant _ Ok ())
+            (raise (error scope (get arg form) "packed array width or mutability mismatch")))))
+      ({head (Builtin) name kind} :when (and read (!= limit 0) (= limit (array-type/packed-limit kind)))
+        (variant _ Ok ()))
+      (_ (check-argument scope written i expected arg)))))
+
 (fn/private init-array [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -3389,7 +3406,7 @@
       (match name
         ((:or "array/init-data" "array/init-elements")
           (try/result (check-segment scope source token written segment (try/result (operation-element scope target false)))))
-        (_ (try/result (check-argument scope written 1 (builtin scope token (packed-type name)) target))))))
+        (_ (try/result (check-packed scope written 1 (builtin scope token (packed-type name)) target false))))))
     (indices (try/result (arguments scope items 3 written 3 (lambda [_] (builtin scope form "i32/T")) :offset 2)))
     (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArraySegment segment false args) args))))
@@ -3425,12 +3442,8 @@
         (read (match op
           ("packed-array/copy" (= i 2))
           ((:or "packed-array/get" "packed-array/get-signed" "packed-array/length") (= i 0))
-          (_ false)))
-        (actual (signature/underlying (get arg type)))]
-        (do (if (and read (match actual
-          ({head (Builtin) name "immutable-byte-array/T"} (text/= type "byte-array/T"))
-          ({head (Builtin) name "immutable-u16-array/T"} (text/= type "u16-array/T"))
-          (_ false))) () (try/result (check-argument scope written i expected arg)))
+          (_ false)))]
+        (do (try/result (check-packed scope written i expected arg read))
           (variant _ Ok arg)))))))]
     (variant _ Ok (strict form (builtin scope form output) op args))))
 
@@ -3658,8 +3671,10 @@
     (if (signature/named-array type)
       (let slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
         type (get scope source) (get input form))) 0)
-        (if (or read (get slot mutable)) (variant _ Ok (get slot type))
-          (raise (error scope (get input form) "cannot modify an immutable array"))))
+        (if (!= (get slot width) 0)
+          (raise (error scope (get input form) "use byte-array or u16-array operations for packed storage"))
+          (if (or read (get slot mutable)) (variant _ Ok (get slot type))
+            (raise (error scope (get input form) "cannot modify an immutable array")))))
       (array-type/require-element type (get scope source) (get input form) :read read))))
 
 ; All operations take the receiver first.
@@ -3673,7 +3688,8 @@
     (receiver (try/result (infer scope (array/get items 1))))
     (input (if (< arity 3) (as-result receiver) receiver))
     (_ (match (signature/underlying (get input type))
-      ({head (Builtin) name "arrayref"} :when (text/= name "array/length")
+      ((:as _ type) :when (and (text/= name "array/length")
+        (or (signature/named-array type) (match type ({head (Builtin) name "arrayref"} true) (_ false))))
         (return (variant _ Ok (literal scope form "i32/T" (variant Op Primitive name (array/literal Expr input))))))
       (_ ())))
     (exiting (and (>= arity 3) (signature/exits (get input type))))

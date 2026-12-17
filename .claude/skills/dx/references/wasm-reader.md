@@ -474,13 +474,15 @@ Type and segment lookup belong to later validation.
 | Destination type, source type | `ArrayCopy` |
 | None | `ArrayLen` |
 
-For a non-recursive unpacked array with an open layout or declared parent, recovery emits a [declared array](types.md#declared-wasmgc-arrays).
+For a non-recursive array with an open layout or declared parent, recovery emits a [declared array](types.md#declared-wasmgc-arrays).
 It preserves the parent chain and emits explicit widening when a function returns a child through its parent type.
 Recovery supports length, indexed reads, writes, fills and copies on these arrays.
 It emits `array/type/new-default`, `array/type/repeat` and `array/type/literal` with the declared type to preserve the Wasm heap identity.
 For passive segments, recovery emits `array/type/from-data` or `array/type/from-elements` with the declared destination type.
 The ordinary `array/init-data` and `array/init-elements` operations infer the layout from their destination.
 Run `tests/run-wasm.sh cli-array-recovery` for [declared array round trips](../../../../tests/cli-array-recovery.mjs) with independent consumers, unaligned byte offsets, dropped segments and bounds traps.
+Packed declarations use the matching byte or u16 storage type.
+Recovery checks the storage width independently of the shared `i32/T` operand type and preserves signed and unsigned reads.
 Standalone final arrays still use structural aliases.
 
 Module recovery emits dX records for `struct.new`, `struct.new_default`, `struct.get` and `struct.set`.
@@ -1633,7 +1635,7 @@ For local function signatures and `call_ref` or `return_call_ref`, callback para
 The aggregate can occupy a singleton group or belong to an earlier strongly connected group of records and arrays.
 The entire group must precede the callback even if only one member appears in its signature.
 A record can inherit from an earlier member of its group.
-Records and non-recursive unpacked arrays may be open.
+Records and non-recursive arrays may be open.
 A record grouped with its own visitor can also appear in a separate callback with a different signature.
 For example, a record with a field of type `(FnRef Node i32/T)` can pass through a callback of type `(FnRef Node Node)`.
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.

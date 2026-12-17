@@ -38,19 +38,26 @@ A child can narrow an immutable element type.
 A mutable child must preserve its parent's element type and every child must preserve mutability.
 The compiler resolves the parent in the declaring namespace and rejects cycles, mixed record and array chains and chains longer than 63 links.
 
-Use `array/length` and `array/get` on a declared array received from another module.
-Mutable arrays also support `array/set`, `array/fill` and `array/copy`.
+Use `array/length` for any declared array and `array/get` for unpacked elements.
+Mutable unpacked arrays also support `array/set`, `array/fill` and `array/copy`.
 Pass the declared type first to `array/type/new-default`, `array/type/repeat` or `array/type/literal`.
 Default allocation requires a numeric, vector, boolean, unit or nullable element even for length zero.
 Repeated initialization evaluates the value once before the length.
 A literal evaluates its elements from left to right.
 Structural constructors still allocate ordinary arrays.
 
-Use `(array/type/from-data Numbers bytes offset count)` to read unpacked numeric elements from a passive data segment.
+Use `(array/type/from-data Numbers bytes offset count)` to read numeric or packed elements from a passive data segment.
 The offset is in bytes and the count is in array elements.
 Use `(array/type/from-elements Items refs offset count)` for compatible references with both arguments in elements.
 Both constructors can initialize immutable arrays.
 Only mutable destinations accept `array/init-data` and `array/init-elements`, including zero-length writes.
+
+For packed storage, declare `(array/type Bytes byte-array/T :wasm/open)` or use `u16-array/T`, `immutable-byte-array/T` or `immutable-u16-array/T`.
+Children must preserve the width and mutability.
+Constructors accept `i32/T` values and store the low 8 or 16 bits.
+Use `byte-array/get` or `u16-array/get` for unsigned reads and `get-signed` in the same namespace for sign extension.
+Use the matching width's `set`, `fill`, `copy` and `init-data` operations on mutable destinations.
+Copies can mix declared and structural arrays of the same width.
 
 ```dx
 (array/type Numbers (array/T i32/T) :wasm/open)

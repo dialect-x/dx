@@ -2828,7 +2828,9 @@
         (literal-read state items -1 0 false))
       ((Primitive (:as (:or "array/get" "packed-array/get" "packed-array/get-signed") name)
         (:array {op (Primitive (:or "array/literal" "packed-array/literal") items) type type} {op (Int i)}))
-        :when (and (get (get state plan) command) (i32/less-unsigned i (array/length items)))
+        ; A declared array's name does not encode the width needed to fold a packed read.
+        :when (and (get (get state plan) command) (i32/less-unsigned i (array/length items))
+          (! (signature/named-array (signature/underlying type))))
         (literal-read state items i (array-type/packed-limit (get (signature/underlying type) name))
           (text/= name "packed-array/get-signed")))
       ((Primitive (:as (:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
