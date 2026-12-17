@@ -588,6 +588,10 @@ An unsupported sibling makes recovery fail even when the selected function has a
 A member can take or return a function from an earlier group or from any position in its own group.
 References within a group preserve the target slot and nullability.
 Recovery rejects cycles between functions and applies the existing callback depth and size limits to expanded signatures.
+Each use of a cached group counts its full expansion size and adds its nesting depth to the surrounding signature.
+
+Function imports and indirect calls can take a callback from the same group.
+The reader checks nested parameters and results for types that require a package identity, including records behind callback references.
 
 Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.

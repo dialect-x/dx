@@ -3,6 +3,8 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkGroupLimits(assemble, recover)
+  checkSiblingBoundaries(compile, assemble, recover, recoverAll)
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
@@ -208,6 +210,70 @@ function checkExpansion(compile, assemble, recover) {
   const overflow = branch(3)
   assert.ok(WebAssembly.validate(overflow))
   assert.equal(recover(overflow, 'run'), 'size 4096')
+}
+
+function checkGroupLimits(assemble, recover) {
+  const chain = Array.from({length: 17}, (_, i) =>
+    `(rec (type $t${i} (func (result ${i ? '(ref $t' + (i - 1) + ')' : 'i32'}))) (type (func)))`)
+  const nested = (count, reverse) => {
+    const params = Array.from({length: count}, (_, i) => `(ref $t${i})`)
+    if (reverse) params.reverse()
+    return assemble(`(module ${chain.slice(0, count).join(' ')}
+      (func (export "run") (param ${params.join(' ')})))`)
+  }
+  // Visit the innermost type first to warm the cache or the outermost to start cold.
+  for (const reverse of [true, false]) {
+    assert.equal(recover(nested(16, reverse), 'run').match(/\(wasm\/rec /g)?.length, 16)
+    assert.equal(recover(nested(17, reverse), 'run'), 'depth 16')
+  }
+  // Each reference costs 510 parameters and two function declarations.
+  const wide = count => assemble(`(module
+    (rec (type $wide (func (param ${'i32 '.repeat(510)}))) (type (func)))
+    (func (export "run") (param ${'(ref $wide) '.repeat(count)})))`)
+  assert.equal(recover(wide(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
+  assert.equal(recover(wide(9), 'run'), 'size 4096')
+}
+
+function checkSiblingBoundaries(compile, assemble, recover, recoverAll) {
+  const types = `(rec (type $run (func (param (ref $read)) (result i32)))
+    (type $read (func (result i32))) (type $other (func (result i32))))`
+  const provider = assemble(`(module ${types}
+    (func (export "run") (type $run) local.get 0 call_ref $read)
+    (func (export "read") (type $read) i32.const 42)
+    (func (export "other") (type $other) i32.const 17))`)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+  const client = assemble(`(module ${types}
+    (import "api" "run" (func $f (type $run)))
+    (import "api" "read" (func $r (type $read)))
+    (table 1 funcref) (elem (i32.const 0) func $f) (elem declare func $r)
+    (func (export "direct") (result i32) ref.func $r call $f)
+    (func (export "indirect") (result i32) ref.func $r i32.const 0 call_indirect (type $run))
+    (func (export "tail") (result i32) ref.func $r i32.const 0 return_call_indirect (type $run)))`)
+  for (const [bytes, whole] of [[client, true], [compile(recoverAll(client)), true], [compile(recover(client, 'indirect')), false]]) {
+    const module = new WebAssembly.Module(bytes)
+    const link = read => new WebAssembly.Instance(module, {api: {run: api.run, read}}).exports
+    const exports = link(api.read)
+    assert.equal(exports.indirect(), 42)
+    if (whole) {
+      assert.equal(exports.direct(), 42)
+      assert.equal(exports.tail(), 42)
+    }
+    assert.throws(() => link(api.other), WebAssembly.LinkError)
+  }
+
+  // A nested nominal record still needs a package identity at either boundary.
+  const privateTypes = `(type $record (struct (field i32)))
+    (rec (type $run (func (param (ref null $read))))
+      (type $read (func (result (ref $record)))))`
+  const imported = assemble(`(module ${privateTypes}
+    (import "api" "run" (func $f (type $run)))
+    (func (export "run") ref.null $read call $f))`)
+  const indirect = assemble(`(module ${privateTypes} (table 1 funcref)
+    (func (export "run") ref.null $read i32.const 0 call_indirect (type $run)))`)
+  assert.ok(WebAssembly.validate(imported))
+  assert.ok(WebAssembly.validate(indirect))
+  assert.equal(recover(imported, 'run'), 'signature')
+  assert.equal(recover(indirect, 'run'), 'unsupported call')
 }
 
 function checkSiblingCallbacks(compile, assemble, recover, recoverAll) {

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+The Wasm reader recovers function imports and indirect calls that take a callback from the same [function group](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types).
+The [boundary checks](tests/callback-recovery.mjs) link a recovered client to an independent provider and reject private record types nested inside callbacks.
+Cached groups count toward both signature limits, so resolving inner types first cannot bypass either check.
+
 Recovery retains [groups of function types](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) in binary order.
 Members can refer to one another in either order when the references form no cycle.
 Selecting a single export preserves every sibling type while omitting unused bodies.
@@ -2539,9 +2543,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover imports and indirect calls whose named function type takes another member of its group as an argument.
-Link the recovered client to an independent provider and reject a provider targeting the wrong sibling.
-Check that nested references to private record types cannot cross a host boundary.
+Use dX to validate the documentation comments in our own modules.
+Build a pure checker on the existing comment and [documentation readers](pkg/documentation/README.md).
+Compare the diagnostics and public declaration inventory with the current checker on real sources and malformed fixtures before switching the repository command.
+Keep the check fast enough to run during every edit cycle.
 
 ### Recent progress
 

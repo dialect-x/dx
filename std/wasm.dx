@@ -3561,12 +3561,15 @@
 
 ; Each expanded callback costs one node plus its parameter and result slots.
 ; Charge every occurrence before allocating its layout, including repeated indices.
-(struct/private SignatureBudget [(mut left i32/T)])
+(struct/private SignatureBudget [(mut left i32/T) (mut deepest i32/T)])
 
 (fn/private callback-size-limit [] i32/T 4096)
 (fn/private callback-depth-limit [] i32/T 16)
 
-(fn/private signature-budget [] SignatureBudget (new SignatureBudget (callback-size-limit)))
+(fn/private signature-budget [] SignatureBudget (new SignatureBudget (callback-size-limit) 0))
+
+(fn/private note-depth [(budget SignatureBudget) (depth i32/T)] unit/T
+  (if (> depth (get budget deepest)) (set budget deepest depth) ()))
 
 (fn/private reserve-slots [(slots (list/T ValueType)) (left i32/T)] i32/T
   (match slots
@@ -4443,14 +4446,20 @@
     (_ (if (> depth (callback-depth-limit))
       (return (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit)))) ()))
     (bindings (match use
-      ((:or (Body b) (Exposed b false)) b)
+      ((:or (Body b) (Exposed b _) (TableCall b)) b)
       (_ (return (raise fail)))))
+    (boundary (match use ((:or (Exposed _ true) (TableCall _)) true) (_ false)))
     (types (get (get bindings interface) types))
     (group (try/result (result/of-option (type-group types target) fail)))
     (_ (if (function-group types group)
-      (let [index shape] (try/result (function-member bindings group target depth budget))
-        (return (variant _ Ok (variant SlotType Callback (new CallbackType
-          (new RefType nullable (variant HeapType TypeIndex index)) shape))))) ()))
+      (let/* [
+        ([index shape] (try/result (function-member bindings group target depth budget)))
+        (ref (new RefType nullable (variant HeapType TypeIndex index)))
+        (slot (variant SlotType Callback (new CallbackType ref shape)))]
+        (if (and boundary (! (stable-slot bindings slot))) (return (raise fail))
+          (return (variant _ Ok slot)))) ()))
+    ; Record visitors require a package identity at a host or table boundary.
+    (_ (if boundary (return (raise fail)) ()))
     (layout (try/result (signature-aggregate-layout use (visitor-record types group) (variant HeapType Struct))))
     (canonical (try/result (result/of-option (type-group types (get layout index)) fail)))
     (ref (new RefType nullable (variant HeapType TypeIndex (visitor-index types canonical))))]
@@ -4511,8 +4520,8 @@
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
     (_ (match scope
-      ((:or (Inside _ _ _ budget _) (Recursive _ _ _ budget) (Siblings _ _ _ _ budget))
-        (if (reserve-signature budget sig) ()
+      ((:or (Inside _ _ depth budget _) (Recursive _ _ depth budget) (Siblings _ _ _ depth budget))
+        (if (reserve-signature budget sig) (note-depth budget depth)
           (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
       (_ ())))
     (params (try/result (parameter-layout (get sig parameters) scope 0 (map/create))))
@@ -4604,14 +4613,29 @@
   (let/* [
     (groups (get bindings functions))
     (members (get groups members))
-    (_ (match (map/get members target)
-      ((Some known) (return (variant _ Ok known)))
-      (_ ())))
     (first (get group first))
+    ; A cached group costs the same at every use, relative to its caller's depth.
+    (_ (match (map/get (get groups costs) first)
+      ((Some [size height])
+        (let deepest (+ depth height)
+          (do
+            (if (> deepest (callback-depth-limit))
+              (return (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit)))) ())
+            (if (> size (get budget left))
+              (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit)))) ())
+            (note-depth budget deepest)
+            (set budget left (- (get budget left) size))
+            (return (result/of-option (map/get members target) (variant ExpressionError UnsupportedSignature))))))
+      (_ ())))
     (count (get group count))
     (fail (variant ExpressionError UnsupportedSignature))
+    (local (new SignatureBudget (get budget left) depth))
     (shapes (try/result (array/try-init count (lambda [i]
-      (sibling-shape bindings group (+ first i) (list/empty) depth budget)))))
+      (sibling-shape bindings group (+ first i) (list/empty) depth local)))))
+    (_ (map/put (get groups costs) first
+      (pair/make (- (get budget left) (get local left)) (- (get local deepest) depth))))
+    (_ (note-depth budget (get local deepest)))
+    (_ (set budget left (get local left)))
     (key (text/builder))
     (_ (array/for-each shapes (lambda [shape] (write-function-key key group shape))))
     (identity (text/of-builder key))
@@ -7240,6 +7264,7 @@
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
 
 (struct/private FunctionGroups [(members (map/T i32/T (pair/T i32/T CallSignature)))
+  (costs (map/T i32/T (pair/T i32/T i32/T)))
   (canonical (map/T text/T i32/T)) (source text/Builder)])
 
 (struct/private DeclarationBindings [(functions FunctionGroups)(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints)
@@ -8277,7 +8302,7 @@
           (local-memories (try/result (local-memory-types bytes (get mem-section start) (get mem-section end) (get mem-section count) ((vector/create MemoryType)))))
           (data-section (try/result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try/result (declared-data-count bytes directory (get data-section count))))
-          (bindings (new DeclarationBindings (new FunctionGroups (map/create) (map/create) (text/builder)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
+          (bindings (new DeclarationBindings (new FunctionGroups (map/create) (map/create) (map/create) (text/builder)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
             (new InstructionHints
               (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.branch_hint")
                 (vector/length (get interface imports)) bodies)
