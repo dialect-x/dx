@@ -1943,6 +1943,9 @@ Computing a new index such as `(+ key 0)` makes the checker consider every slot 
 ```
 
 A local lambda can also capture the array and take just the index.
+When `if`, `select` or `match` chooses between these lambdas, the checker includes the selected slot from each possible array.
+The condition and guards contribute their own effects.
+If one alternative does not use an index parameter to select a callback, the checker can include every slot.
 Calls made while setting up the closure still count even if the selected callback is pure.
 If the lambda escapes through a returned record, the checker includes all possible slots.
 

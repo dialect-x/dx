@@ -4267,6 +4267,21 @@ ${annotation}
       if (key === '1') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> read -> env\.read/)
     }
+    // Each alias shares both predecessors, so expanding a tree here would take exponential work.
+    const choices = Array.from({length: 24}, (_, i) => `    (p${i + 1} (if flag p${i} p${i}))`).join('\n')
+    for (const key of ['1', '0', '1']) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [(flag bool/T)] i32/T :effects []
+  (let/* [
+    (items (immutable-array/literal (-> i32/T) read local))
+    (p0 (lambda [(key i32/T)] (apply (immutable-array/get items key))))
+${choices}]
+    (p24 ${key})))`)
+      const reply = await request('check')
+      if (key === '1') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> read -> env\.read/)
+    }
     // Reordering the supplier's callbacks changes the caller without changing either signature.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

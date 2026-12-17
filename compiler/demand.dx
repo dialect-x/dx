@@ -442,27 +442,9 @@
           (set facts ready true)))
       bindings)))
 
-; A scalar parameter matters when its binder selects a callback.
-; The ordinary use pass still rejects local aliases with escaping reads.
-(fn/private indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
-  (match (get target op)
-    ((Local token)
-      (match (lookup (input-facts facts) token)
-        ((Some {target (Some value)}) (indexed-helper ctx facts value))
-        (_ false)))
-    ((Do steps) :when (> (array/length steps) 0)
-      (indexed-helper ctx facts (array/get steps (- (array/length steps) 1))))
-    ((Lambda params body)
-      (do
-        (input-facts facts)
-        (and (array/any params (lambda [param] (reads (get facts indices) (get param token))))
-          (function/row-data ctx (get body type))
-          (array/all params (lambda [param] (function/row-data ctx (get param type)))))))
-    (_ false)))
-
-; Every possible target must leave the same slot unread.
-; Visit each alias once even when both branches share a chain of earlier choices.
-(fn/private ignores [(named (-> body/Expr i32/T bool/T)) (facts T) (seen T) (slot i32/T) (pending (list/T body/Expr))] bool/T
+; Check every possible callee and visit each shared alias once.
+; Conditions, guards and setup expressions remain in the ordinary walk.
+(fn/private every-target [(facts T) (seen T) (accept (-> body/Expr bool/T)) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
@@ -470,22 +452,34 @@
         ((Local token)
           (match (lookup facts token)
             ((Some {target (Some value)})
-              (if (reads seen token) (ignores named facts seen slot rest)
-                (do (record seen token) (ignores named facts seen slot (list/prepend value rest)))))
+              (if (reads seen token) (every-target facts seen accept rest)
+                (do (record seen token) (every-target facts seen accept (list/prepend value rest)))))
             (_ false)))
-        ((Function _ _) (and (apply named expr slot) (ignores named facts seen slot rest)))
-        ((Lambda params _)
-          (match (array/maybe-get params slot)
-            ((Some {token token projection (None)}) :when (! (reads facts token)) (ignores named facts seen slot rest))
-            (_ false)))
+        ((:or (Function _ _) (Lambda _ _))
+          (and (apply accept expr) (every-target facts seen accept rest)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-          (ignores named facts seen slot (list/prepend yes (list/prepend no rest))))
+          (every-target facts seen accept (list/prepend yes (list/prepend no rest))))
         ((Match _ arms) :when (> (array/length arms) 0)
-          (ignores named facts seen slot (array/fold arms rest (lambda [stack arm] (list/prepend (get arm body) stack)))))
-        ((Let _ result) (ignores named facts seen slot (list/prepend result rest)))
+          (every-target facts seen accept (array/fold arms rest (lambda [stack arm] (list/prepend (get arm body) stack)))))
+        ((Let _ result) (every-target facts seen accept (list/prepend result rest)))
         ((Do values) :when (> (array/length values) 0)
-          (ignores named facts seen slot (list/prepend (array/get values (- (array/length values) 1)) rest)))
+          (every-target facts seen accept (list/prepend (array/get values (- (array/length values) 1)) rest)))
         (_ false)))))
+
+; Only defer scalar helpers when every alternative uses a parameter to select a callback.
+(fn/private indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
+  (match (get target op)
+    ((:or (Local _) (Lambda _ _) (Do _) (If _ _ _) (Primitive "select" _) (Match _ _) (Let _ _))
+      (every-target (input-facts facts) (new T (map/create) false false)
+        (lambda [expr]
+          (match (get expr op)
+            ((Lambda params body)
+              (and (array/any params (lambda [param] (reads (get facts indices) (get param token))))
+                (function/row-data ctx (get body type))
+                (array/all params (lambda [param] (function/row-data ctx (get param type))))))
+            (_ false)))
+        (list/prepend target (list/empty))))
+    (_ false)))
 
 (struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
@@ -495,7 +489,17 @@
   (let/* [
     (cache ((map/create i32/T (list/T Proof))))
     (check (lambda [(target body/Expr) (slot i32/T)]
-      (ignores named (input-facts facts) (new T (map/create) false false) slot (list/prepend target (list/empty)))))]
+      (let bindings (input-facts facts)
+        (every-target bindings (new T (map/create) false false)
+          (lambda [expr]
+            (match (get expr op)
+              ((Function _ _) (apply named expr slot))
+              ((Lambda params _)
+                (match (array/maybe-get params slot)
+                  ((Some {token token projection (None)}) (! (reads bindings token)))
+                  (_ false)))
+              (_ false)))
+          (list/prepend target (list/empty))))))]
     (lambda [target arg]
       (and (function/closure-input (get (get arg value) type))
         (let slot (get arg slot)

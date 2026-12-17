@@ -529,6 +529,11 @@ The models cover named helpers, forwarding with reordered arguments and local la
 Two executions per program compare both host calls and results, including calls made while evaluating the index.
 Each mutation removes the index comparison from one cache and must miss a forbidden import on a repeated call.
 
+Run `node verify/effect.mjs --model indexChoices --mutate` for 192 programs that select a closure with `if`, `select` or a guarded `match`.
+Each closure captures its own table and both tables vary independently.
+Two executions per program check both outcomes and count calls made by the condition or guard.
+The mutation discards the second target and must admit a reachable import.
+
 Run `node verify/effect.mjs --model safeLookup --mutate` for 288 programs that invoke callbacks returned by safe lookup.
 The model compares the standard library with a generic helper and an additional forwarding call.
 Each program runs with two valid and two invalid indices.

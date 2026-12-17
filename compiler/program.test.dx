@@ -4501,6 +4501,22 @@
       (text/= (report-effects (text/replace code "(local)" "(read)") "root") access)
       (text/= (report-effects (text/replace code "(alias 1)" "(alias (+ 0 1))") "root") access))))
 
+(test "conditional helpers preserve setup calls and require indexed lambdas on both branches"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn root [(flag bool/T)] i32/T "
+      "(let items (immutable-array/literal (-> i32/T) read local) "
+      "(let pick (if flag "
+      "(lambda [(key i32/T)] (apply (immutable-array/get items key))) "
+      "(do (local) (lambda [(i i32/T)] (apply (immutable-array/get items i))))) "
+      "(pick 1))))"))
+    (access "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")]
+    (and
+      (text/= (report-effects code "root") "(effects)")
+      (text/= (report-effects (text/replace code "(local)" "(read)") "root") access)
+      (text/= (report-effects (text/replace code "(apply (immutable-array/get items i))" "42") "root") access))))
+
 (test "returning a captured helper in a record keeps all its possible callback effects"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "

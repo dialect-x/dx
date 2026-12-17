@@ -181,6 +181,34 @@ function* lambdaIndices() {
   yield* indexCalls('pick')
 }
 
+// Vary both tables independently so losing either branch changes the expected host access.
+function* indexChoices() {
+  const tables = targets.flatMap(a => targets.map(b => [a, b]))
+  for (const left of tables) for (const right of tables) {
+    for (const key of [0, 1]) for (const setup of [false, true]) {
+      const flag = setup ? '(do (read) (= i 0))' : '(= i 0)'
+      for (const choice of [`(if ${flag} a b)`, `(select a b ${flag})`, `(match i (_ :when ${flag} a) (_ b))`]) {
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [(i i32/T)] i32/T :effects []
+  (let/* [
+    (xs (immutable-array/literal (-> i32/T) ${left.join(' ')}))
+    (ys (immutable-array/literal (-> i32/T) ${right.join(' ')}))
+    (a (lambda [(k i32/T)] (apply (immutable-array/get xs k))))
+    (b (lambda [(k i32/T)] (apply (immutable-array/get ys k))))
+    (pick ${choice})]
+    (pick ${key})))`
+        const runs = [left, right].map((table, input) => {
+          const read = table[key] === 'read'
+          return {input, calls: Number(setup) + Number(read), result: read ? 7 : 42}
+        })
+        const witness = runs.find(run => run.calls)
+        yield {text, runs, expected: !!witness, input: witness?.input, path: witness ? ['root', 'read'] : null}
+      }
+    }
+  }
+}
+
 // Reuse the same array across calls so an index-blind factory cache can mask a reachable import.
 function* safeLookup() {
   for (const kind of ['named', 'lambda', 'native']) {
@@ -5312,6 +5340,8 @@ const models = [
   [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
   [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
   [helperIndices, 144, '(same-indices (get known indices) indices)', 'true'],
+  [indexChoices, 192, '(union (targets bindings scope yes) (targets bindings scope no))',
+    '(targets bindings scope yes)'],
   [lambdaIndices, 144, '(same-indices indices (get entry indices))', 'true'],
   [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
@@ -5645,7 +5675,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, helperIndices, lambdaIndices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, helperIndices, lambdaIndices, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()
