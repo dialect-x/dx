@@ -674,9 +674,15 @@
                     (_ (need (get arg value) stack)))))))
               ((Set base _ field value) :when defer-fields
                 (need base (field-step (get field checked) value rest)))
-              ((Variant _ {checked checked} args) :when (and defer-fields (> (array/length checked) 0))
-                (iter/fold (iter/range 0 (array/length args)) rest (lambda [stack i]
-                  (field-step (array/get checked i) (array/get args i) stack))))
+              ((Variant _ {checked checked} args)
+                :when (and defer-fields (or (> (array/length checked) 0)
+                  (match returned ((Some saved) (ref/same saved expr)) (_ false))))
+                (let stored (match returned ((Some saved) (ref/same saved expr)) (_ false))
+                  (iter/fold (iter/range 0 (array/length args)) rest (lambda [stack i]
+                    (let value (array/get args i)
+                      (match (get value op)
+                        ((Lambda _ _) :when stored stack)
+                        (_ (field-step (and (> (array/length checked) 0) (array/get checked i)) value stack))))))))
               ; Defer direct lambda bodies but still inspect every other initializer.
               ((Primitive (:or "array/literal" "array/repeat") items) :when (and defer-fields (callback-array (get expr type)))
                 (array/fold items rest (lambda [stack item]

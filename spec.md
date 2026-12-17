@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The host effect checker separates constructing a list of closures from invoking its head.
+A direct lambda in the final returned enum constructor keeps its lexical bindings until the caller invokes it.
+Other arguments still run during construction.
+The [effect model](verify/README.md#host-access-through-callbacks) compares list heads and independent payloads with actual Wasm calls.
+
 [Callback rows](.claude/skills/dx/references/language.md#values-in-callback-rows) support immutable recursive data such as `(list/T i32/T)`.
 Optional callbacks can infer a row over these values and written helper contracts can carry them between calls.
 The [effect model](verify/README.md#host-access-through-callbacks) checks closures and native references over a recursive enum.
@@ -2566,10 +2571,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate constructing a list of closures from invoking its head in the host effect checker.
-Start with a factory returning `(variant _ Link (lambda [] (k 3)) (list/empty))` and compare discarding its result with calling the head in a match.
-Keep setup effects at construction and charge the captured callback to the invocation.
-Preserve conservative handling of unknown tails and recursive calls that create new captures.
+Extend deferred payload tracking to the equivalent `(list/prepend (lambda [] (k 3)) (list/empty))` factory.
+The direct constructor already distinguishes discarding the list from invoking the head, but the helper currently charges both paths for the callback.
+Prove that the helper forwards the argument unchanged into the returned slot and keep setup calls eager.
 
 ### Recent progress
 

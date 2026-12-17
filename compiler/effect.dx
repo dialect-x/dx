@@ -1124,8 +1124,23 @@
   (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (list/T Parent))] (option/T Known)
   (if (= i (array/length args))
     (resume-value bindings scope stack (aggregate type (variant _ Choices (list/prepend (new Payload item slots) (list/empty)))))
-    (descend bindings scope (array/get args i)
-      (list/prepend (variant _ CaseSlot type item args i slots) stack))))
+    (let/* [
+      (value (array/get args i))
+      (next (list/prepend (variant Parent CaseSlot type item args i slots) stack))]
+      (match stack
+        ((Link (Restore _ _ _ {expr expr}) _)
+          :when (and (stored-payload (result-tail expr) item i value)
+            (match (get (result-tail expr) op) ((Variant _ _ saved) (ref/same saved args)) (_ false)))
+          (resume-value bindings scope next (stored-target scope bindings value)))
+        (_ (descend bindings scope value next))))))
+
+; Option callbacks and results have separate rules for forwarding their payloads.
+(fn/private ordinary-case [(expr body/Expr)] bool/T
+  (and (! (optional-callback (get expr type))) (! (propagation/is-result (get expr type)))))
+
+(fn/private stored-payload [(expr body/Expr) (item variant/Case) (i i32/T) (value body/Expr)] bool/T
+  (and (ordinary-case expr) (! (variant/bounded item i))
+    (match (get value op) ((Lambda _ _) true) (_ false))))
 
 ; Only the final constructor can transfer its lambda bodies to the caller.
 (fn/private result-tail [(expr body/Expr)] body/Expr
@@ -1763,6 +1778,11 @@
           ({field {mutable false checked false} value (:as {op (Lambda _ _)} closure)}
             (+ n (closure-reads closure ours)))
           (_ n))))
+        (if (= reads stored) (variant _ Stored) (variant _ OtherUse))))
+    ((Variant _ item args)
+      (let stored (iter/fold (iter/range 0 (array/length args)) 0 (lambda [n i]
+        (let value (array/get args i)
+          (if (stored-payload tail item i value) (+ n (closure-reads value ours)) n))))
         (if (= reads stored) (variant _ Stored) (variant _ OtherUse))))
     ((Call {op (Function item types)} args)
       (match (array/find args (lambda [arg]
@@ -3213,6 +3233,9 @@
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
                 :returned (match (result-tail expr)
+                  ((:as {op (Variant _ _ _)} tail)
+                    :when (and (ordinary-case tail) (! (reentered (get work origin) item))
+                      (match (factory-body view) ((Some _) true) (_ false))) (variant _ Some tail))
                   ((:as {op (New _)} tail) :when (match (factory-body view) ((Some _) true) (_ false)) (variant _ Some tail))
                   (_ (variant _ None)))
                 :fallback (fallback-view view) :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))

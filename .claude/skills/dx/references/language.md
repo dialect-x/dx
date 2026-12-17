@@ -2468,6 +2468,11 @@ The first `(iter/next (build))` calls `read` with `0`.
 An inline transform such as `(lambda [x] (read x))` works the same way when the factory uses it only inside the stored lambda.
 You can save the transform in a local binding or pass it through an immutable alias.
 
+A factory can also return a list with a deferred head using `(variant _ Link (lambda [] (k 3)) (list/empty))`.
+Discarding the list leaves `k` uncalled.
+Matching the list and invoking its head requires the effects of `k`.
+Calls that build the tail still run when constructing the list.
+
 ```dx
 (import std/iter)
 (import/fn read "env" "read" [i32/T] i32/T)

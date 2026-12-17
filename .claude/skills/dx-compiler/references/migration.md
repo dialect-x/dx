@@ -344,6 +344,11 @@ Count all reads through local copies and retain the eager walk when any read can
 Check captured inputs with `caseMappers` and edit the imported matching arm in a live checker session.
 Test a helper that calls its mapper and also returns it.
 
+For returned enum cases, match the exact constructor skipped by `demand/inspect` with the argument array in `effect/payloads`.
+Keep option callbacks and result propagation on their dedicated paths.
+Check that discarded closures leave setup effects intact and recursive captures widen to unknown.
+Use `delayedPayloads` to compare independent slots and repeated calls.
+
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
 Subtract immutable copies on both sides so an inner copy cannot hide an eager call.

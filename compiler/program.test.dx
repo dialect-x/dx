@@ -6445,6 +6445,31 @@
       (! (result/is-ok (run "0" "(apply (get item run))")))
       (! (result/is-ok (run "0" "(let saved (array/literal H item) (apply (get (array/get saved 0) run)))"))))))
 
+(test "a returned case delays both captures but keeps setup calls eager"
+  (let run (lambda [(setup text/T) (use text/T)] (check (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(enum Jobs (Pair (-> i32/T) (-> i32/T))) "
+    "(fn wrap [(f (-> i32/T))] Jobs (do " setup " (variant _ Pair (lambda [] (f)) (lambda [] (f))))) "
+    "(fn root [] i32/T :effects [] (match (wrap (lambda [] (read))) ((Pair a b) " use ")))") ""))
+    (and (result/is-ok (run "0" "1"))
+      (array/all (array/literal text/T "(a)" "(b)")
+        (lambda [use]
+          (match (run "0" use)
+            ((Err {message message}) (text/contains message "root -> read -> env.read"))
+            (_ false))))
+      (! (result/is-ok (run "(f)" "1"))))))
+
+(test "returned cases retain unknown tails and widen recursive captures"
+  (let helpers (text/format
+    "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
+    "(fn invoke [(jobs Jobs)] i32/T (match jobs ((Empty) 0) ((Link f _) (f)))) "
+    "(fn wrap [(jobs Jobs)] Jobs (variant _ Link (lambda [] (invoke (wrap (wrap jobs)))) jobs)) ")
+    (array/all (array/literal text/T "(invoke (wrap jobs))" "(match (wrap jobs) ((Empty) 0) ((Link _ tail) (invoke tail)))")
+      (lambda [use]
+        (match (check (text/format helpers "(fn root [(jobs Jobs)] i32/T :effects [] " use ")") "")
+          ((Err {message message}) (text/contains message "indirect call"))
+          (_ false))))))
+
 (test "mutable fields and eager setup retain construction effects"
   (let run (lambda [(field text/T) (body text/T)] (check (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "
