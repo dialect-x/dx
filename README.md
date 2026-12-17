@@ -1224,7 +1224,8 @@ Recovery and checking use the same compiler selection as the launcher.
 )
 ```
 
-Pass just the filename to recover every supported local function, including unreferenced private bodies, and all exports in binary order.
+The recovered source follows the same two-space indentation and multiline `let/*` conventions as `dx fmt`.
+Pass just the filename to recover all exports in binary order and every supported local function, including unreferenced private bodies.
 Supply export names after the file to select a subset in the given order.
 For example, `./dx recover counter.wasm increment read` preserves the counter shared by both functions.
 The selection can also include i32 and i64 globals, linear memories, nullable function tables and exception tags.

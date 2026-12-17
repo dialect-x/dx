@@ -1,3 +1,4 @@
+(import std/formatter)
 (import std/pair)
 (import std/text)
 (import std/utf8)
@@ -26,7 +27,12 @@
 
 (fn/private recover [(bytes byte-array/T) (names (array/T text/T))] (pair/T i32/T text/T)
   (match (if (= (array/length names) 0) (wasm/all-declarations bytes) (wasm/declarations bytes names))
-    ((Ok source) (pair/make 0 source))
+    ((Ok source)
+      (match (formatter/try-format source)
+        ((Ok formatted) (pair/make 0 formatted))
+        ((Err error)
+          (pair/make 1 (text/format "could not format recovered source at offset "
+            (get error offset) " " (get error message))))))
     ((Err err)
       (pair/make 1 (match err
         ((TagSection at) (text/join (array/literal text/T "invalid Wasm tag section at byte" (text/of-i32 at)) " "))

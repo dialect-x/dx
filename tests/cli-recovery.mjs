@@ -5,6 +5,7 @@ import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {root, file, compileFile, run, launch, selected as compiler} from './cli-fixture.mjs'
 import {moduleCompiler} from './fixture.mjs'
+import {standaloneReader} from '../tools/reader.mjs'
 
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
@@ -28,6 +29,39 @@ const shared = file('shared.wat', `(module
   (func (export "unused") unreachable))`)
 const binaryPath = join(root, 'out.wasm')
 const compile = moduleCompiler(root, compiler)
+{
+  // A quoted export contains binding syntax that the formatter must leave alone.
+  const input = execFileSync('wasm-tools', ['parse'], {input: `(module
+      (type $base (sub (struct (field i32))))
+      (type $leaf (sub final $base (struct (field i32) (field i32))))
+      (func (export "choose") (param i32) (result i32) (local (ref null $base))
+        i32.const 41 i32.const 0 struct.new $leaf
+        i32.const 42 struct.new $base
+        local.get 0 select (result (ref $base)) local.set 1
+        block (result (ref $base))
+          local.get 1 ref.as_non_null
+          local.get 0 br_if 0 drop i32.const 42 struct.new $base
+        end struct.get $base 0)
+      (func (export "pair (let/* [") (param i32) (result i32 i32)
+        local.get 0 loop (param i32) (result i32 i32)
+          i32.const 1 i32.sub local.tee 0 local.get 0 br_if 0
+          i32.const 42
+        end))`})
+  writeFileSync(binaryPath, input)
+  const reader = standaloneReader(compiler)
+  for (const names of [[], ['choose']]) {
+    const result = reverseCli(...names)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\(let\/\* \[\n    \(/)
+    assert.equal(reader.format('recovered.dx', result.stdout), result.stdout)
+    for (const bytes of [input, compile(result.stdout)]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(api.choose(1), 41)
+      assert.equal(api.choose(0), 42)
+      if (!names.length) assert.deepEqual(api['pair (let/* ['](4), [0, 42])
+    }
+  }
+}
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 checkContinuations()
 {

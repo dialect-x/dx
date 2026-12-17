@@ -134,6 +134,8 @@ For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
 File handling and Markdown fence selection remain in the host.
+`dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
+The `std/wasm` declaration functions keep their compact output.
 `dx fmt` shares one Wasm instance across all supplied paths and checks every input before writing changes.
 
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
@@ -2433,10 +2435,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Format recovered dX source with the same two-space indentation and multiline `let/*` bindings as handwritten code.
-Start with `dx recover` on a typed select, a conditional branch and a record local.
-Cover nested blocks, loop inputs and multiple results without reordering expressions or changing strings and names.
-Check recovered output with the repository formatter, rebuild it and compare behavior with the original Wasm.
+Preserve eligible Wasm debug names for array aliases in singleton recursion groups.
+Check constructors, signatures, typed nulls and cast targets against the same canonical name.
+Retain generated names for collisions, malformed metadata and multi-member groups whose order affects binary identity.
+Rebuild selected exports and whole modules and exchange arrays with the original Wasm.
 
 ### Recent progress
 

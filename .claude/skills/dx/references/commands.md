@@ -110,6 +110,8 @@ See [launch timings](../../../../bench/README.md#source-scripts-with-host-grants
 ## Recovering dX from Wasm
 
 Run `./dx recover module.wasm > module.dx` for a whole module or `./dx recover module.wasm first second` to select exports by name.
+The command passes successful output through `std/formatter` so nested bindings follow the same two-space indentation as `dx fmt`.
+The lower-level `std/wasm` functions return compact source for callers that only need to compile or inspect it.
 Use `./dx build --module module.dx -o rebuilt.wasm` to compile the recovered declarations.
 A failed selection leaves stdout empty, so check the exit status before using redirected output.
 See the [Wasm reader](wasm-reader.md) for supported signatures and instructions.
