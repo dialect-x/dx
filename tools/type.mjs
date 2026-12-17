@@ -1,3 +1,4 @@
+import {localCompiler} from './local-compiler.mjs'
 import {coordinate} from './coordinate.mjs'
 import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 
@@ -17,8 +18,8 @@ if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
   process.exit(2)
 }
-const standalone = takeCompiler(args)
-const workspace = standalone && args[0] === '--workspace' ? args.splice(0, 2)[1] : null
+let standalone = takeCompiler(args)
+const workspace = args[0] === '--workspace' ? args.splice(0, 2)[1] : null
 const withBindings = mode === 'calls' && args[0] === '--bindings'
 if (withBindings) args.shift()
 let combined = false
@@ -112,6 +113,7 @@ function query(layout) {
 }
 
 try {
+  standalone ??= localCompiler()
   const result = withSourceLayout(file, workspace, query)
   if (rename || (sexp && !result)) process.stdout.write(result)
   else if (result) console.log(result)

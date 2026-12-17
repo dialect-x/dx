@@ -1,3 +1,4 @@
+import {localCompiler} from './local-compiler.mjs'
 import {existsSync, lstatSync, readdirSync, readFileSync} from 'node:fs'
 import {normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -8,7 +9,7 @@ import {takeCompiler, toolModule} from './standalone.mjs'
  * @returns The number of matching lines or paths with `-l`.
  */
 export function search(args, print = console.log) {
-  const compiler = takeCompiler(args)
+  const compiler = takeCompiler(args) ?? localCompiler()
   let list = false, fold = false
   while (['-l', '-i', '--ignore-case'].includes(args[0])) {
     if (args.shift() === '-l') list = true
@@ -91,6 +92,6 @@ if (import.meta.main) {
     if (!search(process.argv.slice(2))) process.exitCode = 1
   } catch (error) {
     console.error(error.message)
-    process.exitCode = 2
+    process.exitCode = error.exitCode ?? 2
   }
 }

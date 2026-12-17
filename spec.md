@@ -951,6 +951,8 @@ An explicit `--compiler` takes precedence and an invalid selection fails without
 Both selections use the supplied binary directly.
 Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](tools/local-compiler.mjs).
 The build cache checks the seed and compiler input graph including standard library imports.
+Search, test and source query commands select the checkout compiler in the process that serves the request.
+The [launcher checks](tests/local-compiler.mjs) count host starts and exercise failed rebuilds.
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 If the seed is missing, commands that need a compiler stop with setup instructions.
 
@@ -4616,6 +4618,9 @@ Use the [compiler coverage milestones](#milestones) to identify gaps.
 
 Keep language work focused on problems exposed by these programs, compiler correctness and bootstrap reliability.
 Measure feedback time and binary size at each milestone.
+Prioritize changes that shorten repeated edit, check and test cycles.
+Move portable tooling logic from JavaScript into dX as the language gains the necessary capabilities.
+Check the ordinary command, compare diagnostics and measure cold and warm runs before removing an existing host path.
 Advance verification alongside the code it covers.
 
 ### Standard library policy

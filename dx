@@ -70,15 +70,17 @@ case $mode in
         # A distribution already contains the final command and only the editing parser.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
-          # One-shot checks and builds select the compiler inside the host process.
+          # Keep checkout compiler selection in the tool process whenever possible.
           case $mode in
-            check|build|run|locate) compiler=$local_seed ;;
-            *) compiler=$(node "$repo/tools/local-compiler.mjs") ;;
+            search|test|type|definition|references|rename|effects|calls|bindings) ;;
+            check|build|run|locate) set -- --compiler "$local_seed" "$@" ;;
+            *)
+              compiler=$(node "$repo/tools/local-compiler.mjs")
+              set -- --compiler "$compiler" "$@" ;;
           esac
         else
-          compiler=$repo/lib/dx.wasm
+          set -- --compiler "$repo/lib/dx.wasm" "$@"
         fi
-        set -- --compiler "$compiler" "$@"
       fi
     fi ;;
 esac

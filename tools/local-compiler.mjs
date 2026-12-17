@@ -7,7 +7,15 @@ import {commandSnapshot, runStandalone, sourceLayout} from './standalone.mjs'
 
 /** Selects a bundled compiler or rebuilds the checkout from its trusted seed. */
 export function localCompiler() {
-  return selection()?.compiler
+  try {
+    return selection()?.compiler
+  } catch (error) {
+    throw Object.assign(new Error(rebuildError(error)), {exitCode: 1})
+  }
+}
+
+function rebuildError(error) {
+  return 'Could not rebuild the dX compiler with lib/dx.wasm.\n' + error.message
 }
 
 function selection() {
@@ -67,7 +75,7 @@ if (import.meta.main) {
     if (mode === '--invoke') invoke(selected, destination, args)
     else console.log(selected.compiler)
   } catch (error) {
-    console.error('Could not rebuild the dX compiler with lib/dx.wasm.\n' + error.message)
+    console.error(rebuildError(error))
     process.exitCode = 1
   }
 }

@@ -1,3 +1,4 @@
+import {localCompiler} from './local-compiler.mjs'
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
@@ -14,12 +15,9 @@ let cases = 100
 let jobs = Math.min(4, availableParallelism())
 const paths = []
 const args = process.argv.slice(2)
-let standalone
-if (args[0] === '--compiler' && args[1]) {
-  standalone = {compiler: resolve(args[1])}
-  args.splice(0, 2)
-  if (args[0] === '--workspace' && args[1]) standalone.workspace = resolve(args.splice(0, 2)[1])
-}
+const standalone = {}
+if (args[0] === '--compiler' && args[1]) standalone.compiler = resolve(args.splice(0, 2)[1])
+if (args[0] === '--workspace' && args[1]) standalone.workspace = resolve(args.splice(0, 2)[1])
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
   if (arg === '--list') list = true
@@ -204,6 +202,7 @@ function* suites() {
 }
 
 try {
+  standalone.compiler ??= localCompiler()
   for (const path of paths.length ? paths : ['.']) discover(path)
   if (files.size) {
     const broken = new Set()

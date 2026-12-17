@@ -111,10 +111,12 @@ exec "$ENGINE" "$@"`)
   assert.match(alias.stderr, /Invalid output path/)
   assert.deepEqual(readFileSync(initial), original)
   rmSync(mapped + '.map')
-  for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1']]) {
+  for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
+    ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
+    ['search', 'main', 'app.dx']]) {
     writeFileSync(launches, '')
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
-    assert.equal(result.status, 1)
+    assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
     assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   }
@@ -132,6 +134,12 @@ exec "$ENGINE" "$@"`)
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
+  for (const args of [['test', 'app.dx'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5']]) {
+    const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
+  }
   writeFileSync(entry, program)
   check(1, /^local\n$/)
   rmSync(dependency)
