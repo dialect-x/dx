@@ -53,7 +53,10 @@
 (struct/private Field [(field record/Field) (value Known)])
 (struct/private Payload [(tag variant/Case) (slots Callbacks)])
 (type/alias/private Cases (list/T Payload))
-(enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Targets))
+; Each run ends at an inclusive index.
+; The largest signed index also represents all larger unsigned indices for unknown lengths.
+(struct/private Run [(last i32/T) (targets Targets)])
+(enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Run))
   (Argument InputPath)
   (Inputs function/T text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content) (partial bool/T)])
@@ -452,10 +455,10 @@
             (new Payload (get entry tag) slots))))
           (aggregate type (variant _ Choices entries))))
       ((Elements items)
-        (aggregate type (variant _ Elements (array/map items (lambda [targets]
-          (match (apply transform (variant _ Direct targets))
+        (aggregate type (variant _ Elements (array/map items (lambda [run]
+          (with run {targets (match (apply transform (variant _ Direct (get run targets)))
             ((Some (Direct mapped)) mapped)
-            (_ (single (variant _ Unknown)))))))))
+            (_ (single (variant _ Unknown))))}))))))
       ((Argument _) (apply transform (variant _ Aggregate shape)))
       ((Inputs _ _ _ _) (variant _ None)))))
 
@@ -711,6 +714,25 @@
               (do (vector/push seen (new Merge a b value)) value)))))
         (_ (variant _ None))))))
 
+; Each step consumes at least one boundary, independent of the lengths being modeled.
+(fn/private merge-runs [(a (array/T Run)) (i i32/T) (b (array/T Run)) (j i32/T) (out (vector/T Run))]
+  (array/T Run)
+  (match (array/maybe-get a i)
+    ((Some left)
+      (match (array/maybe-get b j)
+        ((Some right)
+          (let/* [
+            (x (get left last))
+            (y (get right last))
+            (end (if (< x y) x y))]
+            (do
+              (vector/push out (new Run end (union (get left targets) (get right targets))))
+              (merge-runs a (if (= x end) (+ i 1) i) b (if (= y end) (+ j 1) j) out))))
+        (_ (do (vector/push out left) (merge-runs a (+ i 1) b j out)))))
+    (_ (match (array/maybe-get b j)
+      ((Some right) (do (vector/push out right) (merge-runs a i b (+ j 1) out)))
+      (_ (array/of-vector out))))))
+
 ; Retain only paths known in both branches and join the targets at each leaf.
 (fn/private merge-content [(type signature/Type) (left Content) (right Content) (seen (vector/T Merge))]
   (option/T Known)
@@ -751,10 +773,7 @@
     ((Elements items)
       (match right
         ((Elements other)
-          (let size (if (> (array/length items) (array/length other)) (array/length items) (array/length other))
-            (aggregate type (variant _ Elements (array/init size (lambda [i]
-              (union (option/value-or (array/maybe-get items i) (list/empty))
-                (option/value-or (array/maybe-get other i) (list/empty)))))))))
+          (aggregate type (variant _ Elements (merge-runs items 0 other 0 (vector/create)))))
         (_ (variant _ None))))
     ((Choices cases)
       (match right
@@ -974,8 +993,12 @@
         ((Some (Excluded)) value)
         ((Some (Aggregate {content (Elements items) partial partial}))
           (let choices (match (get index op)
-            ((Int i) (option/value-or (array/maybe-get items i) (list/empty)))
-            (_ (array/fold items ((list/empty Target)) union)))
+            ((Int i)
+              (let position (array/lower-bound-by items (if (< i 0) 2147483647 i) (lambda [run] (get run last)))
+                (match (array/maybe-get items position)
+                  ((Some run) (get run targets))
+                  (_ (list/empty)))))
+            (_ (array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))))
             (variant _ Some (with-unknown (variant _ Direct choices) partial))))
         (_ (variant _ Some (variant _ Direct (single (variant _ Unknown))))))
         (resume-value bindings scope rest selected)))
@@ -1071,6 +1094,11 @@
   (descend bindings scope (array/get choices 0)
     (list/prepend (variant _ Branches choices 1 (variant _ None)) stack)))
 
+(fn/private element-targets [(bindings inference/T) (scope Scope) (item body/Expr)] Targets
+  (match (get item op)
+    ((Lambda _ _) (stored-lambda scope bindings item))
+    (_ (targets bindings scope item))))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
@@ -1082,10 +1110,15 @@
         ((:as _ type) (demand/callback-array type)))
       (returned bindings scope value target args stack))
     ((Primitive "array/literal" items) :when (demand/callback-array (get value type))
-      (let elements (array/map items (lambda [item]
-        (match (get item op)
-          ((Lambda _ _) (stored-lambda scope bindings item))
-          (_ (targets bindings scope item)))))
+      (let elements (array/init (array/length items) (lambda [i]
+        (new Run i (element-targets bindings scope (array/get items i)))))
+        (resume-value bindings scope stack
+          (aggregate (specialize bindings (get value type)) (variant _ Elements elements)))))
+    ((Primitive "array/repeat" (:array item count)) :when (demand/callback-array (get value type))
+      (let/* [
+        (last (match (get count op) ((Int n) :when (>= n 0) (- n 1)) (_ 2147483647)))
+        (elements (if (< last 0) (array/literal Run)
+          (array/literal Run (new Run last (element-targets bindings scope item)))))]
         (resume-value bindings scope stack
           (aggregate (specialize bindings (get value type)) (variant _ Elements elements)))))
     ((Primitive "array/get" (:array receiver index))
@@ -1404,7 +1437,10 @@
       ((Elements other)
         (and (= (array/length items) (array/length other))
           (iter/all (iter/range 0 (array/length items)) (lambda [i]
-            (same-targets (array/get items i) (array/get other i))))))
+            (let/* [
+              (a (array/get items i))
+              (b (array/get other i))]
+              (and (= (get a last) (get b last)) (same-targets (get a targets) (get b targets))))))))
       (_ false)))
     ((Record entries) (match right
       ((Record other) (same-fields entries other seen))
@@ -2810,7 +2846,7 @@
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get (result-tail expr) op)
-    ((Primitive "array/literal" _) (demand/callback-array (get (result-tail expr) type)))
+    ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)

@@ -2,7 +2,8 @@
 
 ## Current bootstrap
 
-Host effect checks now follow callbacks by position through immutable array literals, local copies and helper calls.
+Host effect checks now follow callbacks through immutable array literals, repeated values, local copies and helper calls.
+A repeated value takes one range in the checker regardless of the requested length.
 A literal index selects one position while a computed index includes every possible callback.
 Element initialization and index evaluation still contribute their own host calls.
 
@@ -2314,11 +2315,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend callback tracking to `immutable-array/repeat` without allocating one analysis entry per element.
-Check the evaluation of the length and initializer separately from any later invocation.
-Exercise zero lengths, computed lengths and branches that mix repeated values with literals.
+Follow calls through immutable callback arrays inside lambdas passed to effect-polymorphic helpers.
+Check that a chosen element contributes its callback row while length, index and initializer calls stay on the enclosing invocation.
+Keep mutable or unknown sources conservative.
 
 ### Recent progress
+
+The `repeatedCallbacks` model checks 156 programs against 312 Wasm executions.
+Compiler tests cover billion-element bounds without allocating runtime arrays and session tests change lengths in a dependency.
 
 The `immutableCallbacks` model checks 432 programs against 864 Wasm executions.
 The resident compiler also refreshes its report when a dependency reorders callbacks without changing its signature.

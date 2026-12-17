@@ -3658,6 +3658,40 @@
       (text/= (report-effects code "choose")
         "(effects\n  (import/fn \"env\" \"read\" (path \"choose\" \"read\")))"))))
 
+(test "immutable callback arrays merge repeat boundaries without expanding the length"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn run [(flag bool/T)] i32/T "
+      "(let items (if flag (immutable-array/repeat read 1000000000) "
+      "(immutable-array/literal (-> i32/T) local local)) "
+      "(apply (immutable-array/get items 999999999))))"))
+    (report (lambda [(input text/T)] text/T (report-effects input "run")))
+    (read "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")]
+    (and
+      (text/= (apply report code) read)
+      (text/= (apply report (text/replace code "999999999" "1000000000")) "(effects)")
+      (text/= (apply report (text/replace code "1000000000" "0")) "(effects)")
+      (text/= (apply report (text/replace code "1000000000" "(if flag 1 2)")) read)
+      (text/= (apply report (text/replace (text/replace code "999999999" "1") "1000000000" "1")) "(effects)"))))
+
+(test "immutable callback arrays distinguish repeat lengths across calls and delay captured factories"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(f (-> i32/T))] (immutable-array/T (-> i32/T)) "
+      "(immutable-array/repeat (lambda [] (f)) 2)) "
+      "(fn pick [(items (immutable-array/T (-> i32/T)))] i32/T (apply (immutable-array/get items 1))) "
+      "(fn run [] i32/T (+ (pick (immutable-array/repeat read 1)) (pick (immutable-array/repeat read 2)))) "
+      "(fn skip [] i32/T :effects [] (let _ (make read) 0)) "
+      "(fn invoke [] i32/T (apply (immutable-array/get (make read) 1)))"))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"pick\" \"read\")))")
+      (text/= (report-effects code "invoke")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"invoke\" \"read\")))"))))
+
 (test "immutable callback arrays separate index and element setup from delayed calls"
   (let/* [
     (code (text/format

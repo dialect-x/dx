@@ -508,6 +508,11 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
+Run `node verify/effect.mjs --model repeatedCallbacks --mutate` for 156 programs that store callbacks in repeated immutable arrays.
+Two executions per program check that setup runs once even when a repeat has length zero or its result is discarded.
+The model also checks computed lengths, computed indices and branches that mix repeats with literals.
+The mutation drops the repeated callback and must expose a forbidden host call at runtime.
+
 Run `node verify/effect.mjs --model immutableCallbacks --mutate` for 432 programs that invoke callbacks from immutable array literals.
 Two executions per program check named functions, native references and closures through literals, copies, factories and parameters.
 The model counts eager initializer and index calls separately from the selected callback.

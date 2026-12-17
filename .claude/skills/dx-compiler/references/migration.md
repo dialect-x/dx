@@ -65,7 +65,10 @@ For recursive paths, distinguish a repeated selection site at the same type from
 For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
 Use `demand/callback-array` to keep demand analysis and effect tracking aligned on immutable callback arrays.
-Only defer direct lambda bodies in literals whose targets the checker can track.
+Only defer direct lambda bodies in immutable literals and repeats whose targets the checker can track.
+Store each repeat as a single inclusive range and merge branches by walking their sorted endpoints.
+Check both endpoints and callback identities when comparing cached arguments.
+Run `node verify/effect.mjs --model repeatedCallbacks --mutate` to check invocation separately from setup.
 Keep positions distinct in `Elements` when comparing cached inputs and merging branches.
 A missing position on one branch traps on that branch.
 Represent a callback read from mutable storage as an explicit `Unknown` target so a result merge retains both known imports and unresolved calls.

@@ -1893,6 +1893,11 @@ A computed index includes all possible targets, even when you know the runtime v
 Calls made while building the array or evaluating the index always count.
 Mutable array reads can leave an indirect call unresolved.
 
+`immutable-array/repeat` evaluates the initializer once, even for a length of zero.
+Repeating a lambda stores the closure and leaves its body for a later call.
+A literal length lets the checker rule out calls beyond the end of the array.
+With a computed length it assumes the requested element may exist.
+
 ```dx
 (import/fn read "env" "read" [] i32/T)
 

@@ -543,7 +543,7 @@
             (_ rest)))
         (_ (need value rest))))))
 
-; Recognizes literal storage whose callback identities cannot change after initialization.
+; Recognizes immutable arrays of closures or native function references.
 (fn callback-array [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "immutable-array/T" args (:array item)}
@@ -623,7 +623,7 @@
                 (iter/fold (iter/range 0 (array/length args)) rest (lambda [stack i]
                   (field-step (array/get checked i) (array/get args i) stack))))
               ; Defer direct lambda bodies but still inspect every other initializer.
-              ((Primitive "array/literal" items) :when (and defer-fields (callback-array (get expr type)))
+              ((Primitive (:or "array/literal" "array/repeat") items) :when (and defer-fields (callback-array (get expr type)))
                 (array/fold items rest (lambda [stack item]
                   (match (get item op) ((Lambda _ _) stack) (_ (need item stack))))))
               ((New items) :when defer-fields

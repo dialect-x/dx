@@ -4205,10 +4205,17 @@ ${annotation}
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 42)
 (fn root [] i32/T (apply (immutable-array/get (dep/table read local) 0)))`)
-    for (const order of ['f g', 'g f', 'f g']) {
+    for (const [body, callsRead] of [
+      ['(immutable-array/literal (-> i32/T) f g)', true],
+      ['(immutable-array/literal (-> i32/T) g f)', false],
+      ['(immutable-array/literal (-> i32/T) f g)', true],
+      ['(immutable-array/repeat f 0)', false],
+      ['(immutable-array/repeat f 1)', true],
+      ['(immutable-array/repeat g 1)', false]
+    ]) {
       writeFileSync(dep, `(fn table [(f (-> i32/T)) (g (-> i32/T))] (immutable-array/T (-> i32/T))
-  (immutable-array/literal (-> i32/T) ${order}))`)
-      const effects = order === 'f g' ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
+  ${body})`)
+      const effects = callsRead ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
       assert.deepEqual(await request('effects root'), {ok: true, effects})
     }
     const batch = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'fold'], {encoding: 'utf8'})
