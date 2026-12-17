@@ -6536,9 +6536,14 @@
     "  (lambda [(task Task)] (match task ((Ready f) (f)) ((Stopped code) code)))) "
     "(fn run [] i32/T :effects [] "
     "  (let use (save (variant _ Stopped 0)) (use (variant _ Ready read))))")
-    (match (check input "")
-      ((Err {message message}) (text/contains message "run -> read -> env.read"))
-      (_ false))))
+    (let reject (lambda [(source text/T)]
+      (match (check source "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))
+      (and (reject input)
+        (reject (text/replace input
+          "(match task ((Ready f) (f)) ((Stopped code) code))"
+          "(let/* [(saved task) (task saved)] (match task ((Ready f) (f)) ((Stopped code) code)))"))))))
 
 (test "a returned enum dispatcher checks every invocation against its own arguments"
   (let/* [
@@ -6592,6 +6597,27 @@
       (match (check (text/replace input "[tick]" "[]") "")
         ((Err {message message}) (text/contains message "run -> save -> tick -> env.tick"))
         (_ false)))))
+
+(test "a copied captured result preserves the selected callback and the scope of its arm"
+  (let/* [
+    (input (text/format
+      "(import std/result) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn forward [(f (-> i32/T))] i32/T (f)) "
+      "(fn delay [(task (result/T (-> i32/T) (-> i32/T))) (x i32/T)] (-> i32/T) :effects [] "
+      "  (lambda [] (let/* [(saved task) (fallback x)] (let task saved "
+      "    (match task ((Ok _) fallback) ((Err f) (forward f))))))) "
+      "(fn root [] i32/T :effects [] (apply (delay (variant _ Ok read) 5)))"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace input before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (reject "Ok read" "Err read" "root -> read -> env.read")
+      (reject "(saved task)" "(unused (tick)) (saved task)" "delay -> tick -> env.tick")
+      (reject "(saved task)" "(saved (do (tick) task))" "delay -> tick -> env.tick"))))
 
 (test "a returned closure defers an exact callback helper across an import"
   (let/* [

@@ -10,7 +10,7 @@ import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 
 const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
-  compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string'}, jobs: {type: 'string'},
+  compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string', multiple: true}, jobs: {type: 'string'},
 }})
 const concurrency = jobs === undefined ? Math.min(4, availableParallelism()) : Number(jobs)
 if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Expected --jobs to be a positive integer')
@@ -3401,22 +3401,26 @@ function* enumClosures(dispatch) {
         const arg = setup ? `(do (tick) ${initial})` : initial
         // Surround the selected case with stopped calls so either traversal order needs distinct visits.
         const call = dispatch ? `(do (run ${skip}) (let answer (run ${value}) (do (run ${skip}) answer)))` : '(run)'
-        const text = `(import/fn read "env" "read" [] i32/T)
+        const choice = `(match task
+      ((Left f _) (apply f))
+      ((Right _ f) (let task f (apply task)))
+      ((Stopped code) code))`
+        const program = body => `(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (enum ${generic ? '(Task A)' : 'Task'} (Left ${payload} ${payload}) (Right ${payload} ${payload}) (Stopped i32/T))
 (fn local [] i32/T 3)
 (fn save [(task ${task})] ${result}
   (lambda [${parameter}]
-    (match task
-      ((Left f _) (apply f))
-      ((Right _ f) (let task f (apply task)))
-      ((Stopped code) code))))
+    ${body}))
 (fn root [(flag bool/T)] i32/T :effects [tick]
   (let run (save ${arg}) ${invoke ? call : '0'}))`
         const runs = selected.map((name, input) => ({input, ticks: Number(setup),
           calls: Number(invoke && name === 'read'), result: !invoke ? 0 : name === 'read' ? 7 : name ? 3 : 5}))
-        yield {text, replay: text.replace(' :effects [tick]', ''), queries, runs,
-          input: Number(runs[1].calls), expected: runs.some(run => run.calls > 0)}
+        for (const copied of [false, true]) {
+          const text = program(copied ? `(let/* [(saved task) (task saved)] ${choice})` : choice)
+          yield {text, replay: text.replace(' :effects [tick]', ''), queries, runs, sameAsPrevious: copied,
+            input: Number(runs[1].calls), expected: runs.some(run => run.calls > 0)}
+        }
       }
     }
   }
@@ -3448,8 +3452,12 @@ function* forwardedPayloads(data, relay, copies = false) {
     const helper = relay ? `\n(fn relay ${inputs} i32/T ${forward})` : ''
     const type = `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`
     const queries = [[relay ? '7 5' : '6 5', type], [relay ? '9 42' : '8 42', type]]
-    const closure = `(lambda [${data ? 'x y' : ''}] (match task ((${active} f) ${call}) ((${inactive} _) 5)))`
-    const body = setup ? `(do (tick) ${closure})` : closure
+    const match = `(match task ((${active} f) ${call}) ((${inactive} _) 5))`
+    const body = copied => {
+      const choice = copied ? `(let saved task (let task saved ${match}))` : match
+      const closure = `(lambda [${data ? 'x y' : ''}] ${choice})`
+      return setup ? `(do (tick) ${closure})` : closure
+    }
     for (const name of ['local', 'read']) for (const mode of ['active', 'inactive', 'choice']) {
       if (copies && mode !== 'choice') continue
       const yes = `(variant _ ${active} ${callback(name)})`
@@ -3457,24 +3465,24 @@ function* forwardedPayloads(data, relay, copies = false) {
       const arg = mode === 'active' ? yes : mode === 'inactive' ? no : `(if flag ${yes} ${no})`
       for (const count of [0, 1, 2]) {
         const use = ['0', run, `(+ ${run} ${run})`][count]
-        const program = task => `(import std/result)
+        const program = (task, copied) => `(import std/result)
 (import/fn read "env" "read" [${data ? "i32/T i32/T" : ""}] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [${params}] i32/T ${data ? '(- x y)' : '3'})
 (fn forward ${inputs} i32/T ${invoke})${helper}
 (fn save [(task ${task})]
-  (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body})
+  (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body(copied)})
 (fn root [(flag bool/T)] i32/T (let run (save ${arg}) ${use}))`
         const runs = [0, 1].map(input => {
           const selected = mode === 'active' || (mode === 'choice' && input === 1)
           const calls = selected && name === 'read' ? count : 0
           return {input, calls, ticks: Number(setup), result: count * (selected ? 3 : 5) + 4 * calls}
         })
-        for (const named of [false, true]) {
+        for (const copied of copies ? [false, true] : [false]) for (const named of [false, true]) {
           const callbackType = row => `(${kind} ${types}${named ? ` :effects [(row ${row})]` : ''})`
-          const replay = program(`(result/T ${callbackType('E')} ${callbackType('F')})`)
+          const replay = program(`(result/T ${callbackType('E')} ${callbackType('F')})`, copied)
           const text = replay.replace('(fn root [(flag bool/T)] i32/T', '$& :effects [tick]')
-          yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0), sameAsPrevious: named}
+          yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0), sameAsPrevious: named || copied}
         }
       }
     }
@@ -3914,9 +3922,9 @@ const models = [
     '(variant _ Direct (list/empty))'],
   [propagatedResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
-  [enumParameters, 256, '(same-callbacks (get entry args) actual)', 'true'],
-  [capturedEnums, 256, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [deferredHelpers, 1344, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
+  [enumParameters, 512, '(same-callbacks (get entry args) actual)', 'true'],
+  [capturedEnums, 512, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
+  [deferredHelpers, 1536, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
   [capturedResults, 288, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
   [savedFallbacks, 24, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
   [raisedErrors, 72, '(array/of-vector early)', '(array/literal body/Arm (new body/Arm fallback (variant _ None) next))'],
@@ -4053,8 +4061,12 @@ const models = [
     '(body/default-record (get item decl) receiver (array/literal record/Field))'],
 ]
 
-const chosen = models.filter(([source]) => model === undefined || source.name === model)
-if (!chosen.length) throw new Error('Expected --model ' + models.map(([source]) => source.name).join('|'))
+const requested = new Set(model)
+const chosen = models.filter(([source]) => !requested.size || requested.has(source.name))
+if (requested.size && chosen.length !== requested.size) {
+  const unknown = [...requested].filter(name => !chosen.some(([source]) => source.name === name))
+  throw new Error('Unknown effect model ' + unknown.join(', ') + '. Expected --model ' + models.map(([source]) => source.name).join('|'))
+}
 
 // A checker refactor can leave a mutation stale even when all programs still pass.
 const original = readFileSync('compiler/effect.dx', 'utf8')
@@ -4101,7 +4113,7 @@ async function replayValues(args, source, count, evidence) {
       assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
       let reads = 0, ticks = 0
       const bytes = readFileSync(output)
-      if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Effect annotation changed Wasm bytes\n' + text)
+      if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Equivalent programs emitted different Wasm bytes\n' + text)
       previous = bytes
       evidence?.modules.push(bytes)
       const module = new WebAssembly.Module(bytes)
@@ -4335,7 +4347,7 @@ try {
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
     const compile = build || mutationBuilder(selected)
-    if (!model || model === 'callbacks') {
+    if (chosen.some(([source]) => source === callbacks)) {
       // A report can lose an import even if the checker still enforces the bound.
       const missing = original.replace(reporting, '()')
       assert.notEqual(missing, original)

@@ -192,10 +192,12 @@ Compare the resulting command bytes and the executable counterexample when chang
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
 For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.
 For a deferred match, preserve each pattern around its target and check the subject against the lambda parameters by token identity.
+Preserve captured copies around the match in the effect view and leave copies of invocation arguments inside the lambda.
+Run `node verify/effect.mjs --model capturedEnums --model enumParameters` to test both paths with identical payload types.
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
 
 Inspect a forwarding helper through `effect/body-entry` to avoid recursively normalizing its body.
-Use `effect/forwarding-call` to resolve local copies in evaluation order before comparing slots.
+Use `effect/forwarding-op` to resolve local copies in evaluation order before comparing slots.
 Check every initializer, including unread ones, because resolving only the final callee can hide a host call.
 Check binder identities against `Argument.slot` at each call with `effect/forwards-inputs`.
 The argument array preserves evaluation order, so a labeled argument can occur at a different index.

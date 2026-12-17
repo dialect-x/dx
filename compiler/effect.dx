@@ -2059,7 +2059,7 @@
     (_ value)))
 
 ; Flatten copies in binding order and stop at any setup, even in an unread binding.
-(fn/private copied-call [(copies Copies) (expr body/Expr)] body/Op
+(fn/private copied-op [(copies Copies) (expr body/Expr)] body/Op
   (match (get expr op)
     ((Let entries rest)
       :when (array/all entries (lambda [entry]
@@ -2071,15 +2071,18 @@
               (copy (with entry {value (original-input copies (get entry value))}))]
               (do (map/put copies start (list/prepend copy prior)) true)))
           (_ false))))
-      (copied-call copies rest))
+      (copied-op copies rest))
+    ; Only the dispatcher test inspects this subject.
+    ; Its invocation still evaluates the original bindings and arms.
+    ((Match subject arms) (variant body/Op Match (original-input copies subject) arms))
     ((Call target args)
       (variant body/Op Call (original-input copies target)
         (array/map args (lambda [arg] (with arg {value (original-input copies (get arg value))})))))
     (_ (get expr op))))
 
-(fn/private forwarding-call [(expr body/Expr)] body/Op
+(fn/private forwarding-op [(expr body/Expr)] body/Op
   (match (get expr op)
-    ((Let _ _) (copied-call (map/create) expr))
+    ((Let _ _) (copied-op (map/create) expr))
     (_ (get expr op))))
 
 ; Mark each pending helper false before following its only call so a cycle cannot certify itself.
@@ -2096,7 +2099,7 @@
             ({signature {parameters (:as (:array {token binder} :rest) params)}
               body (Some expr)}
               :when (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
-              (match (forwarding-call expr)
+              (match (forwarding-op expr)
                 ((Call target args)
                   (let path (list/prepend entry pending)
                     (match (get target op)
@@ -2116,7 +2119,7 @@
 ; Require a captured local because computing a callback can perform other work.
 (fn/private forwarding-target [(uses ResultUses) (params (array/T function/Parameter)) (expr body/Expr)]
   (option/T body/Expr)
-  (match (forwarding-call expr)
+  (match (forwarding-op expr)
     ((Call {op (Function item _)} args)
       :when (and (signature/row-value (get expr type)) (forwards-inputs params args -1))
       (match (array/find args (lambda [arg] (= (get arg slot) 0)))
@@ -2230,21 +2233,34 @@
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 
-; A captured enum has an immutable tag and reading the local performs no setup.
-; Keep the patterns around the deferred targets so each payload resolves in its own arm.
-(fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+; An invocation argument can change between calls even when its name matches a capture.
+(fn/private captured-local [(params (array/T function/Parameter)) (value body/Expr)] bool/T
   (match (get value op)
-    ((Match (:as {op (Local token)} subject) arms)
-      :when (and (variant/is-enum (get subject type))
-        (! (array/any params (lambda [param] (ref/same (get param token) token))))
+    ((Local token) (! (array/any params (lambda [param] (ref/same (get param token) token)))))
+    (_ false)))
+
+(fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+  (deferred-match uses expr params value value (list/empty)))
+
+; Only move copies of captured locals across the lambda in the effect view.
+; Preserve their scope around the match because an arm can read the same bindings.
+(fn/private deferred-match [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter))
+  (original body/Expr) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
+  (match (get value op)
+    ((Let entries rest)
+      :when (array/all entries (lambda [entry] (captured-local params (get entry value))))
+      (deferred-match uses expr params original rest
+        (list/prepend (variant _ Setup (with value {type (get expr type)}) rest) parents)))
+    ((Match subject arms)
+      :when (and (captured-local params subject) (variant/is-enum (get subject type))
         (array/all arms by-tag))
       (let choices (array/map arms (lambda [arm]
         (let/* [
           (body (get arm body))
           (closure (new body/Expr (get body form) (get expr type) (variant _ Lambda params body)))]
           (with arm {body (forwarding-body uses closure params body)}))))
-        (with expr {op (variant _ Match subject choices)})))
-    (_ (forwarding-body uses expr params value))))
+        (restore-result uses (with expr {op (variant _ Match subject choices)}) parents)))
+    (_ (forwarding-body uses expr params original))))
 
 ; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
 ; Binder identity keeps a nested setup local distinct from a shadowed name in the suffix.
@@ -2363,11 +2379,14 @@
   (match output
     ({head (Builtin) name "->" permissions (None)}
       (match (get checked body)
-        ((Some {op (Lambda params {op (Match {op (Local token) type type} arms) type result})})
-          (and (signature/row-value result) (variant/is-enum type) (array/all arms by-tag)
-            (array/any params (lambda [param] (ref/same token (get param token))))
-            (iter/all (iter/range 0 (array/length (get (get checked signature) parameters))) (lambda [slot]
-              (match (classify-input checked slot) ((Unread) true) (_ false))))))
+        ((Some {op (Lambda params body)})
+          (match (forwarding-op body)
+            ((Match {op (Local token) type type} arms)
+              (and (signature/row-value (get body type)) (variant/is-enum type) (array/all arms by-tag)
+                (array/any params (lambda [param] (ref/same token (get param token))))
+                (iter/all (iter/range 0 (array/length (get (get checked signature) parameters))) (lambda [slot]
+                  (match (classify-input checked slot) ((Unread) true) (_ false))))))
+            (_ false)))
         (_ false)))
     (_ false)))
 

@@ -22,6 +22,8 @@ The verifier uses that in-memory compiler to build all modified commands from th
 The verifier still checks and replays programs through standalone commands.
 Choose one of `--adapter` and `--compiler` per run.
 
+Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
+Each selected model runs once and unknown names fail before compilation.
 Independent models run concurrently with up to four workers by default.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
 Each model uses separate input and output files and runs its cases in order.
@@ -375,12 +377,13 @@ Save both the payload before wrapping and the entire option after wrapping.
 Count initializer calls separately from unconditional setup when only the present branch saves a closure.
 The mutation ignores a present callback and must expose an undeclared host call.
 
-Run `node verify/effect.mjs --model deferredHelpers --mutate` for 672 pairs of programs and 2,688 executions.
+Run `node verify/effect.mjs --model deferredHelpers --mutate` for 768 pairs of programs and 3,072 executions.
 Compare unannotated callback payloads with independently named rows at the declaration and call site.
 Require identical emitted bytes for each pair.
 Check both result cases with a closure or a native callback forwarded through one or two helpers.
 The second helper uses labeled arguments in a different source order for the two-input cases.
-In 96 pairs a runtime flag chooses the case and local copies carry the callback through the closure and both helpers.
+In 192 pairs a runtime flag chooses the case and local copies carry the callback through the closure and both helpers.
+Half of these pairs also copy the captured result before matching it and must emit the same bytes as their direct counterparts.
 Compare setup calls with zero, one and two invocations and use subtraction to expose swapped arguments.
 The mutation hides the forwarded target so a pure caller can reach the host.
 
@@ -390,13 +393,14 @@ Check direct and saved closures with an alias shadowing the subject in the succe
 Vary the selected case and invoke the returned closure zero, one or two times.
 Setup must run once when present and the mutation must expose a forbidden call through the selected payload.
 
-Run `node verify/effect.mjs --model capturedEnums --mutate` for 256 programs and 512 executions.
+Run `node verify/effect.mjs --model capturedEnums --mutate` for 512 programs and 1,024 executions.
 Compare concrete and generic enums carrying closures or native function references.
 Select different slots of the same type in each arm and check that setup runs even when the closure is discarded.
 The mutation must expose a forbidden call through the selected slot.
 
-Run `node verify/effect.mjs --model enumParameters --mutate` for 256 programs and 512 executions.
+Run `node verify/effect.mjs --model enumParameters --mutate` for 512 programs and 1,024 executions.
 The lambda parameter shadows a factory parameter of the same enum type.
+Both enum models require identical Wasm for matching the original input and matching a chain of copies.
 Pass a stopped task before and after the selected task.
 The mutation ignores invocation arguments when reusing a previous visit and must miss a reachable host call.
 

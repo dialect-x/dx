@@ -1764,6 +1764,8 @@ A returned closure can defer a captured callback through a chain of named helper
 Each call must preserve the data arguments by slot, even when labels change their written order.
 A closure or helper can copy local inputs through `let` and `let/*` before the call.
 The checker follows the original bindings through shadowing and checks setup calls even in unused bindings.
+A closure can match a copy of a captured enum and retain the dependency on the selected payload.
+A closed dispatcher matching a copy of its own input selects the case separately at each call.
 A cycle alone cannot establish a callback dependency.
 A returned callback can declare a dependency on either named result case or both.
 The checker verifies this promise separately from construction and substitutes only the permitted cases when the callback runs.
@@ -2233,13 +2235,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer deferred effects when a closure copies a captured result before matching it.
-In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), wrap the match in `(let saved task (match saved ...))`.
-The written return contract works but omitting the inner `:effects [(row F)]` rejects construction with `delay -> relay -> forward -> indirect call`.
-Preserve the dependency on `(row 1 Err)` across local copies without confusing a shadowing argument with the captured input.
-Check hidden setup effects, declaration and call-site queries and execution of both cases.
+Use known input cases to refine callback effects in ordinary higher-order library calls.
+For `(import/fn read "env" "read" [i32/T] i32/T)`, a pure function returning `(result/T i32/T i32/T)` currently rejects `(result/map (variant _ Err 1) read)`.
+The callback only runs for `Ok`.
+Check `option/map` with `None` and `result/map-error` with `Ok` through the same generic rule.
+Keep the general signature conservative and honor explicit contracts.
+Preserve setup effects and reject a host callback when its branch remains possible.
+Compare direct calls and wrappers against runtime traces without special casing library names.
 
 ### Recent progress
+
+[Deferred matches](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) distinguish a captured value from a same-named argument through local copies.
+The [effect verifier](verify/README.md#host-access-through-callbacks) checks both paths and accepts repeated `--model` selections.
 
 [Emitter tests](compiler/pipeline.test.dx) compare callback aliases with direct calls and verify that nested captures share storage.
 A standalone `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` now matches the direct version at 65 bytes, down from 76.
@@ -2257,7 +2264,7 @@ The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) co
 The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
 
 [Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
-The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 672 pairs of programs and replays both paths.
+The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 768 pairs of programs and replays both paths.
 
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.

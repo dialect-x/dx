@@ -954,9 +954,10 @@ The closure and its helpers can use `let` or `let/*` to copy the callback and it
 (fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
   (-> i32/T :effects [(row F)]) :effects []
   (lambda []
-    (match task
-      ((Ok _) x)
-      ((Err f) (relay f)))))
+    (let saved task
+      (match saved
+        ((Ok _) x)
+        ((Err f) (relay f))))))
 
 (test "a forwarded callback runs only for the selected case"
   (and (= (apply (delay 5 (variant _ Ok (lambda [] (trap))))) 5)
@@ -965,6 +966,8 @@ The closure and its helpers can use `let` or `let/*` to copy the callback and it
 
 Here `delay` constructs the closure without host access and the returned arrow depends only on `(row 1 Err)`.
 Omit the inner `:effects [(row F)]` to infer the same dependency.
+Copying the captured result into `saved` preserves its case.
+When a closure matches a copy of its own argument, the checker uses the case passed at each invocation.
 A written contract is an upper bound, so callers must allow the promised case even if the current implementation ignores it.
 Setup before the lambda still counts toward construction.
 The checker stops tracking the chain if it loops, performs extra work or receives computed arguments.

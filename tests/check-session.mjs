@@ -2718,6 +2718,24 @@ async function checkAnnotations() {
       }
     }
 
+    // Keep the copied subject and the signature fixed while moving the call between cases.
+    for (const tag of ['Err', 'Ok', 'Err']) {
+      const other = tag === 'Ok' ? 'Err' : 'Ok'
+      writeFileSync(dep, `(import std/result)
+(fn save [(task (result/T (-> i32/T) (-> i32/T)))] (-> i32/T) :effects []
+  (lambda []
+    (let saved task
+      (match saved ((${tag} f) (f)) ((${other} _) 0)))))`)
+      const reply = await request()
+      if (tag === 'Ok') assert.match(reply.diagnostic, /root -> read -> env\.read/)
+      else {
+        assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request('type 4 11'), {
+          ok: true, type: `(-> ${taskType('i32/T')} (-> i32/T :effects [(row 0 Err)]) :effects [])`,
+        })
+      }
+    }
+
     // A body-only edit can invalidate a deferred callback even when the helper signature stays fixed.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)
