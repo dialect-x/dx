@@ -1,0 +1,53 @@
+(import std/formatter)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+(fn/private formats [(source text/T) (expected text/T) (strict bool/T :default true)] bool/T
+  (match (formatter/try-format source strict)
+    ((Ok formatted) :when (text/= expected formatted)
+      (match (formatter/try-format formatted strict)
+        ((Ok again) (text/= formatted again))
+        (_ false)))
+    (_ false)))
+
+(test "indentation follows opening lines and aligns runs of closing delimiters"
+  (and
+    (formats "  (a [b\n\t(c {\nx\n})\n])\n" "(a [b\n  (c {\n    x\n  })\n])\n")
+    (formats "(a\n(b\nc\n)\n)" "(a\n  (b\n    c\n  )\n)")
+    (formats "(a\r\n \t\r\n\t; ]\r  b\n)\t" "(a\r\n\r\n  ; ]\r  b\n)\t")
+    (formats " \t" "")))
+
+(test "nested sequential bindings use the first line ending and preserve comments and strings"
+  (formats "#!/usr/bin/env dx\r\n(let/* [(x \"a;\\\"(\") (y (let/* [(a x)] a))] ; )\n y)"
+    "#!/usr/bin/env dx\r\n(let/* [\r\n  (x \"a;\\\"(\")\r\n  (y (let/* [\r\n    (a x)]\r\n    a))] ; )\n  y)"))
+
+(test "sequential breaks apply only to direct bindings and the body"
+  (and
+    (formats "(let/* [(a (f 1)) (b 2)](g a b))" "(let/* [\n  (a (f 1))\n  (b 2)]\n  (g a b))")
+    (formats "(let/* ; comment\r[(v 1)] v)" "(let/* ; comment\r  [\r    (v 1)]\r  v)")
+    (formats "(f [(x 1) (y 2)] y)" "(f [(x 1) (y 2)] y)")))
+
+(test "only complete top-level trait modifiers are ordered"
+  (and
+    (formats "( ; comment\ntrait/private&object T)" "( ; comment\n  trait/object&private T)")
+    (formats "(trait/view&private T)" "(trait/private&view T)")
+    (formats "(trait/private&objects T)" "(trait/private&objects T)")
+    (formats "(f (trait/view&private T) \"trait/view&private\")" "(f (trait/view&private T) \"trait/view&private\")")))
+
+(test "strict diagnostics use original scalar columns even after inserted line breaks"
+  (let fails (lambda [(source text/T) (expected text/T)] bool/T
+    (match (formatter/try-format source)
+      ((Err {offset at message message}) (text/= (reader/diagnostic "x" source at message) expected))
+      (_ false)))
+    (and
+      (fails "🙂)" "x:1:2: unexpected ')'")
+      (fails "#!dx\r\n(🙂]" "x:2:3: expected ')', found ']'")
+      (fails "(let/* [(a 1)] \"bad" "x:1:16: unterminated string")
+      (fails "(a\n\t[{" "x:2:3: unclosed '{'"))))
+
+(test "documentation fragments may end inside a form"
+  (and
+    (formats "(x\n y" "(x\n  y" false)
+    (formats ")\n  [x" ")\n[x" false)
+    (formats "(x\n\"example\n)" "(x\n  \"example\n)" false)))

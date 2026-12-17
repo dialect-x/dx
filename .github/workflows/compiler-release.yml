@@ -61,11 +61,11 @@ jobs:
           version: '1.264.0'
       - name: Check the candidate sources
         run: |
+          node tools/seed.mjs
           node tools/indent-dx.mjs --check
           node tools/check-docs.mjs
       - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
-          node tools/seed.mjs
           test "$(./dx run app/hello.dx standalone)" = standalone
           ./dx test README.md
           ./dx deps --workspace . app/outline

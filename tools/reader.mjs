@@ -9,7 +9,7 @@ export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
     'ranges', 'length', 'copy-text', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
-    'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'patch-error', 'patch-source',
+    'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'format', 'edit-error', 'edit-source',
   ])
   let ranges, hits, text
   const api = new WebAssembly.Instance(module, {
@@ -48,6 +48,12 @@ export function standaloneReader(compiler) {
       check(api.ranges(source.length, label.length))
       return ranges
     },
+    format(label, source, strict = true) {
+      load(source, label)
+      const result = api.format(source.length, label.length, strict)
+      check(api['edit-error'](result))
+      return decode(api['edit-source'](result))
+    },
     compileSelector(source) {
       load(source)
       const plan = api.query(source.length)
@@ -77,9 +83,9 @@ export function standaloneReader(compiler) {
           return {nodes: hits}
         }
         const patch = api['apply-patch'](plan, doc)
-        check(api['patch-error'](patch))
+        check(api['edit-error'](patch))
         // A preview needs only the original hits and the requested replacement.
-        const updated = write && hits.length ? decode(api['patch-source'](patch)) : undefined
+        const updated = write && hits.length ? decode(api['edit-source'](patch)) : undefined
         return {nodes: hits, updated}
       } finally {
         hits = text = undefined

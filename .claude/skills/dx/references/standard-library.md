@@ -2422,6 +2422,29 @@ An offset outside the text or inside a surrogate pair produces no match.
 Matching is case-sensitive and performs no normalization.
 The [lookup benchmark](../../../../bench/README.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
 
+## Source formatting
+
+Use `formatter/try-format` to normalize a dX source string without file access.
+It aligns continuations with the opening line, puts sequential bindings and their body on separate lines and orders declaration modifiers.
+It keeps shebangs, comments, strings and existing line endings.
+Inserted lines use the first line ending in the source or LF when the source has none.
+
+```dx
+(import std/formatter)
+(import std/result)
+(import std/text)
+
+(test "format a compact sequential binding"
+  (match (formatter/try-format "(let/* [(x 1)] x)")
+    ((Ok source) (text/= source "(let/* [\n  (x 1)]\n  x)"))
+    (_ false)))
+```
+
+An error carries a zero-based UTF-16 `offset` and a `message`.
+Use `reader/diagnostic` with the original source to display a file name, line and Unicode scalar column.
+Pass `:strict false` for partial documentation examples that can contain unmatched delimiters.
+Formatting checks delimiter balance and quote termination but leaves escape validation and typing to the compiler.
+
 ## Module comments
 
 Use `comment/maybe-header` from `std/comment` to read a detached [module overview](language.md#documentation-comments).

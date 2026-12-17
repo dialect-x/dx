@@ -17,7 +17,7 @@ const flags = process.argv.slice(2)
 const session = standaloneReader(flags[1])
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
-  if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
+  if (['select', 'check', 'fix', 'fmt'].includes(args[0])) args.splice(1, 0, ...flags)
   return spawnSync(dx, args, {cwd: dir, encoding: 'utf8'})
 }
 function query(...args) {
@@ -353,6 +353,21 @@ try {
   assert.equal(command('fmt', 'code.dx').status, 0)
   assert.equal(read(), expanded.join('\r\n'))
   assert.equal(command('fmt', '--check', 'code.dx').status, 0)
+  const malformed = '#!/usr/bin/env dx\r\n(let/* [(x 1)] 🙂]'
+  writeFileSync(path, malformed)
+  for (const mode of [[], ['--check']]) {
+    const failed = command('fmt', ...mode, 'code.dx')
+    assert.equal(failed.status, 1)
+    assert.equal(failed.stderr, "code.dx:2:17: expected ')', found ']'\n")
+    assert.equal(read(), malformed)
+  }
+  const guide = join(dir, 'example.md')
+  const blocks = ['  Keep prose.', '```dx', '(a', 'b', '```', '```js', '(a', 'b', '```', '']
+  writeFileSync(guide, blocks.join('\r\n'), {flag: 'wx'})
+  assert.equal(command('fmt', 'example.md').status, 0)
+  blocks[3] = '  b'
+  assert.equal(readFileSync(guide, 'utf8'), blocks.join('\r\n'))
+  assert.equal(command('fmt', '--check', 'example.md').status, 0)
   comparePatch('🙂 (g x x)(g x) ; hi\r\n', '(replace (enclosing (form g) (atom x)) [🙂])',
     '🙂 [🙂][🙂] ; hi\r\n')
   comparePatch('(g)(g)', '(replace (form g) atom)', /merge/)

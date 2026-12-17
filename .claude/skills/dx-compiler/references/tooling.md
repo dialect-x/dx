@@ -1,5 +1,15 @@
 # Compiler tooling and integration
 
+## Source formatting
+
+Keep source layout in [std/formatter.dx](../../../../std/formatter.dx) and text transfer in [compiler/span.dx](../../../../compiler/span.dx).
+Use the reader’s lexical boundaries and report every diagnostic against the original input.
+Check both output and a second pass with `./dx test tests/formatter.test.dx`.
+Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging` for paths, unchanged files on errors, Markdown fences and distributed entry points.
+Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse one Wasm instance across the checkout.
+A fresh checkout needs the trusted seed before this check.
+Keep the formatter buildable with the pinned seed so it stays available while editing the compiler.
+
 ## Checker sessions, caches and startup
 
 For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.

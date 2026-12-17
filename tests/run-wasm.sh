@@ -52,7 +52,7 @@ case $mode in
       node tests/focused.mjs "${selection[@]}" "$@"
       exit 0
     fi
-    node tools/indent-dx.mjs --check
+    node tools/indent-dx.mjs "${selection[@]}" --check
     node tools/check-docs.mjs ;;
 esac
 compile_fixture_module() {

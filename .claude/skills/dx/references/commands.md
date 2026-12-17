@@ -287,6 +287,9 @@ In a session it fails only the current request.
 Use `./dx fmt FILE` to format one source file with two-space indentation.
 `./dx fmt --check FILE` prints the path on stderr and exits with status 1 if formatting would change it.
 Both resolve relative paths from the caller’s working directory.
+Formatting uses the cached [dX formatter](standard-library.md#source-formatting) built with `lib/dx.wasm`.
+Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
+The formatter can run while the compiler under development fails to build.
 An unexpected, mismatched or unclosed delimiter or an unterminated string stops formatting before any write.
 Both modes return status 1 with a path, one-based line and Unicode scalar column in the original input.
 Use `dx check` for full syntax and type checking.

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+`dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
+They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
+File handling and Markdown fence selection remain in the host.
+
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
 
@@ -2279,12 +2283,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the source formatting rules behind `dx fmt` into a pure dX module.
-Preserve shebangs, comments, strings and line endings while normalizing indentation, `let/*` layout and declaration modifiers.
-Compare output, diagnostic positions and idempotence against the current formatter on repository sources and focused fixtures.
-Keep file access separate and measure repeated formatting before replacing the launcher path.
+Move the remaining delimiter repair rules behind `dx fix` into dX.
+Share the formatter’s lexical boundaries and opening lines while keeping repair insertion-only.
+Retain ambiguity checks, reparse before publication and test unchanged sources, malformed bindings, mixed line endings and original diagnostics.
 
 ### Recent progress
+
+[Source formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) now uses dX for source files and documentation fragments.
+The [formatter tests](tests/formatter.test.dx) check original offsets, shebangs, mixed line endings, nested bindings, modifier ordering and idempotence.
 
 The [storageSetup model](verify/README.md#host-access-through-callbacks) compares inferred imports with host traces for immediate setup and delayed invocation.
 The [compiler tests](compiler/program.test.dx) also reject forbidden callback bodies in discarded writes through implicit options and local enum constructors.

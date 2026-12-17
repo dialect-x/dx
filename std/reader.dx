@@ -97,14 +97,17 @@
     ((:or 44 (:range 9 13) 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288) true)
     (_ false)))
 
-(fn/private atom-end [(s text/T) (at i32/T)] i32/T
+; Finds the exclusive UTF-16 end of an atom without decoding its value.
+; Returns the starting offset at a separator, a delimiter, a quote or a comment.
+(fn atom-end [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (let c (text/code-unit-at s at)
       (match c
         ((:or 40 41 91 93 123 125 34 59) at)
         (_ (if (separator c) at (atom-end s (+ at 1))))))))
 
-(fn/private comment-end [(s text/T) (at i32/T)] i32/T
+; Finds the next CR, LF or end of input from a UTF-16 offset.
+(fn comment-end [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)
       ((:or 10 13) at)
