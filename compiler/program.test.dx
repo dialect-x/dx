@@ -19,7 +19,7 @@
     (match path
       ("app.dx" (variant _ Ok input))
       ("dep.dx" (variant _ Ok dependency))
-      ((:or "std/i32.dx" "std/i64.dx") (variant _ Ok ""))
+      ((:or "std/i32.dx" "std/i64.dx" "std/immutable-array.dx") (variant _ Ok ""))
       ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
       ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
       ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))

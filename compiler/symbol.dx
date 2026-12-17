@@ -350,7 +350,7 @@
         (match target
           ((Some path) :when (or (source/intrinsic path)
             (match path
-              ((:or "std/array" "std/byte-array" "std/text" "std/u16-array" "std/i32" "std/i64" "std/f32" "std/f64") true)
+              ((:or "std/array" "std/immutable-array" "std/byte-array" "std/text" "std/u16-array" "std/i32" "std/i64" "std/f32" "std/f64") true)
               (_ false))
             (and (! (text/= op "T"))
               (match path

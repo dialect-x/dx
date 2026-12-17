@@ -114,6 +114,10 @@
               (set cursor index (+ index 1))
               (variant option/T Some (array/get items index)))))))))
 
+; Traverses immutable slots in index order without copying the array.
+(fn (of-immutable-array Item) [(items (immutable-array/T Item))] (T Item)
+  (map (range 0 (immutable-array/length items)) (lambda [i] (immutable-array/get items i))))
+
 ; Visits the items currently in a vector.
 ; Stops at the original length even if more items are appended.
 (fn (of-vector Item) [(items (vector/T Item))] (T Item)

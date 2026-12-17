@@ -1394,6 +1394,35 @@ Use `immutable-array/literal`, `immutable-array/repeat`, `immutable-array/new-de
 An immutable literal accepts up to 10,000 elements because larger mutable literals rely on writes after allocation.
 An import such as `(import std/immutable-array :as fixed)` gives access to the same constructors, `fixed/T`, `fixed/length` and `fixed/get`.
 
+Use `fixed/maybe-get` when the index might be negative or outside the array.
+It returns `None` in both cases.
+`fixed/fold` passes the accumulator first and visits elements in ascending index order.
+`fixed/try-fold` stops at the first error.
+Both also work through the [shared fold traits](#shared-folds).
+
+`iter/of-immutable-array` traverses the original slots lazily.
+`array/of-immutable-array` makes a mutable copy with independent slots and shares referenced objects.
+
+```dx
+(import std/immutable-array :as fixed)
+(import std/array)
+(import std/option)
+
+(fn digits [(items (fixed/T i32/T))] i32/T
+  (fixed/fold items 0 (lambda [acc n] (+ (* acc 10) n))))
+
+(test "changing a mutable copy preserves the original digits"
+  (let/* [
+    (items (fixed/literal i32/T 4 2))
+    (copy (array/of-immutable-array items))]
+    (do
+      (array/set copy 0 9)
+      (and
+        (= (digits items) 42)
+        (= (option/value-or (fixed/maybe-get items 0) 0) 4)
+        (= (array/get copy 0) 9)))))
+```
+
 Read either layout with `array/get` and `array/length`.
 Use `array/copy` to copy a range from either layout into a mutable destination.
 Exact array patterns and prefixes with an ignored `:rest` work on both layouts.
@@ -1700,7 +1729,7 @@ See the [traversal tests](../../../../tests/array-traversal.test.dx) and [array 
 
 ## Shared folds
 
-Import `std/fold` to write one traversal for arrays, lists, vectors, queues, iterators and pairs whose two elements have the same type.
+Import `std/fold` to write one traversal for mutable and immutable arrays, lists, vectors, queues, iterators and pairs whose two elements have the same type.
 `fold/left` passes the accumulator first and returns the initial value for empty input.
 `fold/count-if` counts matching items as an `i32/T`.
 `fold/for-each` calls a visitor returning `unit/T`.

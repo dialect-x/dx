@@ -12,8 +12,8 @@
 ; Enumerates available focused tests.
 ; Yields all group descriptions in catalog order.
 (fn rows [] (iter/T Row)
-  (iter/of-array
-    (array/literal Row
+  (iter/of-immutable-array
+    (immutable-array/literal Row
       (new Row "arrays" (variant Area Collections) "Projected arrays and reference element identity")
       (new Row "iterators" (variant Area Collections) "Lazy iteration and early termination")
       (new Row "trees" (variant Area Collections) "Tree traversal, S-expressions and directed graphs")

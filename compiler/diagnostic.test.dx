@@ -13,7 +13,7 @@
       ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
       ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1)) (memory heap 1) (passive-data seed [42])"))
       ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
-      ((:or "std/array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
+      ((:or "std/array.dx" "std/immutable-array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
       ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
       ("std/result.dx" (variant _ Ok "(enum (T Item E) (Ok Item) (Err E))"))
       ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))

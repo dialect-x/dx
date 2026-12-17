@@ -1,0 +1,74 @@
+(import std/array)
+(import std/fold)
+(import std/immutable-array)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+(fn/private digits [(acc i32/T) (digit i32/T)] i32/T
+  (+ (* 10 acc) digit))
+
+(test "immutable lookup accepts both endpoints and rejects invalid indices"
+  (let/* [
+    (items (immutable-array/literal i32/T 4 2))
+    (missing (lambda [(i i32/T)]
+      (match (immutable-array/maybe-get items i) ((None) true) (_ false))))]
+    (and
+      (= (option/value-or (immutable-array/maybe-get items 0) 0) 4)
+      (= (option/value-or (immutable-array/maybe-get items 1) 0) 2)
+      (missing -2147483648) (missing -1) (missing 2) (missing 2147483647))))
+
+(test "empty immutable arrays never read a slot or call a step"
+  (let/* [
+    (items (immutable-array/literal i32/T))
+    (stream (iter/of-immutable-array items))]
+    (and
+      (match (immutable-array/maybe-get items 0) ((None) true) (_ false))
+      (= (array/length (array/of-immutable-array items)) 0)
+      (= (immutable-array/fold items 42 (lambda [_ _] i32/T (trap))) 42)
+      (match (immutable-array/try-fold items 42 (lambda [_ _] (result/T i32/T i32/T) (trap)))
+        ((Ok 42) true) (_ false))
+      (match (iter/next stream) ((None) true) (_ false)))))
+
+(test "mutable copies have independent slots and preserve the referenced objects"
+  (let/* [
+    (row (array/literal i32/T 7))
+    (items (immutable-array/repeat row 2))
+    (copy (array/of-immutable-array items))]
+    (do
+      (array/set copy 0 (array/literal i32/T 9))
+      (array/set (array/get copy 1) 0 42)
+      (and
+        (= (array/get (array/get copy 0) 0) 9)
+        (= (array/get (immutable-array/get items 0) 0) 42)
+        (= (array/get (immutable-array/get items 1) 0) 42)))))
+
+(test "immutable folds, copies and independent cursors preserve source order"
+  (let/* [
+    (items (immutable-array/literal i32/T 1 2 3))
+    (stream (iter/of-immutable-array items))]
+    (and
+      (= (immutable-array/fold items 4 digits) 4123)
+      (= (fold/left items 4 digits) 4123)
+      (= (array/fold (array/of-immutable-array items) 4 digits) 4123)
+      (= (option/value-or (iter/next stream) 0) 1)
+      (= (iter/fold (iter/of-immutable-array items) 4 digits) 4123)
+      (= (iter/fold stream 0 digits) 23)
+      (match (iter/next stream) ((None) true) (_ false)))))
+
+(test "immutable try-fold stops immediately and preserves the first error"
+  (let/* [
+    (step (lambda [(acc i32/T) (item i32/T)] (result/T i32/T i32/T)
+      (match item
+        (0 (variant _ Err acc))
+        (9 (trap))
+        (_ (variant _ Ok (digits acc item))))))
+    (good (immutable-array/literal i32/T 4 2))
+    (bad (immutable-array/literal i32/T 4 2 0 9))]
+    (and
+      (match (immutable-array/try-fold good 0 step) ((Ok 42) true) (_ false))
+      (match (fold/try-left bad 0 step) ((Err 42) true) (_ false))
+      (match (immutable-array/try-fold bad 0 step) ((Err 42) true) (_ false)))))
+
+(test "large immutable folds use bounded stack space"
+  (= (immutable-array/fold (immutable-array/repeat 1 100000) 0 (lambda [sum n] (+ sum n))) 100000))

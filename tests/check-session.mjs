@@ -4231,6 +4231,25 @@ ${annotation}
       const effects = index === 0 ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
       assert.deepEqual(await request('effects root'), {ok: true, effects})
     }
+    // A library alias must resolve both intrinsic constructors and source-defined folds.
+    for (const fallible of [false, true]) {
+      const fold = fallible ? 'try-fold' : 'fold'
+      const type = fallible ? '(result/T i32/T i32/T)' : 'i32/T'
+      const step = fallible ? '(variant result/T Ok (+ n (tick)))' : '(+ n (tick))'
+      const source = `(import std/immutable-array :as fixed)
+(import std/result)
+(import/fn tick "env" "tick" [] i32/T)
+(fn step [(_ i32/T) (n i32/T)] ${type} ${step})
+(fn root [] ${type} (fixed/${fold} (fixed/literal i32/T 42) 0 step))`
+      writeFileSync(file, source)
+      assert.deepEqual(await request('effects root'), {
+        ok: true, effects: `(effects\n  (import/fn "env" "tick" (path "root" "fixed/${fold}" "fixed/${fold}-from" "step" "tick")))`
+      })
+      writeFileSync(file, source.replace('(fixed/', ':effects [] (fixed/'))
+      assert.match((await request()).diagnostic, /cannot verify :effects \[\]: root -> fixed\/.* -> step -> tick -> env.tick$/)
+      writeFileSync(file, source.replace('(tick)', '1'))
+      assert.deepEqual(await request('effects root'), {ok: true, effects: '(effects)'})
+    }
     const batch = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'fold'], {encoding: 'utf8'})
     assert.equal(batch.status, 0, batch.stderr)
     assert.equal(batch.stdout, `(reports

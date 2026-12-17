@@ -282,6 +282,13 @@
       (sort-with entries (lambda [a b] (order/compare (get a key) (get b key))))
       (map entries (lambda [entry] (get entry item))))))
 
+; Copies immutable slots into a fresh mutable array while sharing referenced elements.
+(fn (of-immutable-array Item) [(items (immutable-array/T Item))] (array/T Item)
+  (let length (immutable-array/length items)
+    (if (= length 0) (array/literal Item)
+      (let copy (array/repeat (immutable-array/get items 0) length)
+        (do (array/copy copy 0 items 0 length) copy)))))
+
 ; Snapshots the current contents of a vector.
 ; Copies its elements into a fresh array in insertion order.
 (fn (of-vector Item) [(xs (vector/T Item))] (array/T Item)

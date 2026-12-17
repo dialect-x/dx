@@ -1,5 +1,6 @@
 (import std/array)
 (import std/hash)
+(import std/immutable-array)
 (import std/iter)
 (import std/list)
 (import std/map)
@@ -17,6 +18,7 @@
   ((fold Acc) [Self Acc (-> Acc Item Acc)] Acc))
 
 (impl Foldable array/T :params [E] (type Item E) (fold array/fold))
+(impl Foldable immutable-array/T :params [E] (type Item E) (fold immutable-array/fold))
 (impl Foldable list/T :params [E] (type Item E) (fold list/fold))
 (impl Foldable queue/T :params [E] (type Item E) (fold queue/fold))
 (impl Foldable vector/T :params [E] (type Item E) (fold vector/fold))
@@ -113,6 +115,7 @@
   ((try-fold Acc E) [Self Acc (-> Acc Item (result/T Acc E))] (result/T Acc E)))
 
 (impl TryFold array/T (try-fold array/try-fold))
+(impl TryFold immutable-array/T (try-fold immutable-array/try-fold))
 (impl TryFold list/T (try-fold list/try-fold))
 (impl TryFold queue/T (try-fold queue/try-fold))
 (impl TryFold vector/T (try-fold vector/try-fold))

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+[`std/immutable-array`](std/immutable-array.dx) provides `maybe-get`, `fold` and `try-fold`.
+Use `iter/of-immutable-array` for lazy traversal or `array/of-immutable-array` for independently writable slots.
+Immutable arrays implement both `fold/Foldable` and `fold/TryFold`.
+
 Returning a lambda that selects a callback from an immutable array preserves the selected callback's effect row.
 Calls inside the lambda, including array initialization and index evaluation, count when the lambda runs.
 A helper that discards the lambda incurs none of those calls.
@@ -2319,11 +2323,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add a small `std/immutable-array` module for safe lookup and ordered folds.
-Provide `array/of-immutable-array` for callers that need a mutable copy.
-Use a real caller to check empty input, invalid indices, independent slots and callback effects through the public API.
+Preserve callback targets through generic safe lookup in `immutable-array/maybe-get`.
+Today matching `Some` and invoking its payload can yield an unresolved call even for a known literal.
+Check literal and computed indices, absent values and aliased imports without hard-coding a library function name.
+Keep mutable reads conservative.
 
 ### Recent progress
+
+The [focused test catalog](tools/test-group.dx) now exposes immutable slots through a lazy iterator.
+The [immutable-array tests](tests/immutable-array.test.dx) cover negative and extreme indices, empty input, shared references, stopping on failure and a 100,000-element fold.
+The resident checker verifies callback paths through both public folds under a namespace alias.
 
 The `arrayClosures` model checks 144 returned closures against 288 Wasm executions.
 It compares construction and invocation reports, inferred rows and execution through direct calls and higher-order helpers.

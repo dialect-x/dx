@@ -1,0 +1,29 @@
+(import std/option)
+(import std/result)
+
+; Looks up a zero-based position without trapping.
+; @returns `None` for negative indices and indices at or beyond the length.
+(fn (maybe-get Item) [(items (immutable-array/T Item)) (index i32/T)] (option/T Item)
+  (if (i32/less-unsigned index (immutable-array/length items))
+    (variant _ Some (immutable-array/get items index))
+    (variant _ None)))
+
+(fn/private (fold-from A B) [(items (immutable-array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
+  (if (= index (immutable-array/length items)) acc
+    (fold-from items (+ index 1) (step acc (immutable-array/get items index)) step)))
+
+; Visits each element in index order with the accumulator first.
+; @returns the initial value unchanged for an empty array.
+(fn (fold A B) [(items (immutable-array/T A)) (initial B) (step (-> B A B))] B
+  (fold-from items 0 initial step))
+
+(fn/private (try-fold-from A B E) [(items (immutable-array/T A)) (index i32/T) (acc B)
+  (step (-> B A (result/T B E)))] (result/T B E)
+  (if (= index (immutable-array/length items)) (variant result/T Ok acc)
+    (let next (try/result (step acc (immutable-array/get items index)))
+      (try-fold-from items (+ index 1) next step))))
+
+; Visits elements in index order until the first error.
+; @returns that error unchanged or the final accumulator in `Ok`.
+(fn (try-fold A B E) [(items (immutable-array/T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
+  (try-fold-from items 0 initial step))
