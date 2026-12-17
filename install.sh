@@ -61,25 +61,6 @@ install_dx() (
   [[ -x $tools/dx && -s $tools/lib/dx.wasm && -f $tools/std/array.dx ]] ||
     { echo 'Incomplete dX toolchain.' >&2; exit 1; }
 
-  # The first public release predates offline help and Apple Silicon support.
-  # Remove this block after a milestone ships both changes.
-  if [[ $hash == 2280a7090bb15e8502ea1f54f693a35225d99e8131264542937900a204180fa6 ]]; then
-    local source=https://raw.githubusercontent.com/dialect-x/dx/f827c97defa8c3f3f979e974366b0b3110c321e1351af98d98626bba54b5f06f/tools
-    fetch_dx "$source/help.mjs" "$tools/tools/help.mjs"
-    fetch_dx "$source/documentation.mjs" "$tools/tools/documentation.mjs"
-    (cd "$tools/tools" && "${verify[@]}" <<'SUM'
-10e312bb96badea407a47f111a4856903827858f368616b6624aa0646115da8a  help.mjs
-67ffe36d04ba09ca0db972ab991632aee15db13e3bd5f2da3529186a360a8e47  documentation.mjs
-SUM
-    )
-    if [[ $system == Darwin ]]; then
-      # Only this pinned launcher predates Apple Silicon and Bash 3.2 support.
-      perl -pi -e 's/stack-switching=y,//' "$tools/tools/standalone.mjs" "$tools/dx"
-      perl -pi -e 's/^set -eu$/set -e/; s/mapfile -t fields/fields=(); while IFS= read -r field; do fields+=("\$field"); done/' "$tools/dx"
-    fi
-    touch "$stage/legacy-help"
-    { declare -f install_dx; echo install_dx; } > "$tools/install.sh"
-  fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }
   cat > "$stage/launch" <<'LAUNCH'
@@ -90,11 +71,6 @@ if [[ ${1-} == upgrade ]]; then
   if [[ $# == 1 ]]; then exec bash "$root/dx-tools/install.sh"; fi
   if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
   else echo 'Usage: dx upgrade' >&2; exit 2; fi
-fi
-if [[ -f $root/legacy-help && ( ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ) ]]; then
-  shift
-  "$root/dx-tools/dx" --help 2>&1 | node "$root/dx-tools/tools/help.mjs" "$@"
-  exit
 fi
 exec "$root/dx-tools/dx" "$@"
 LAUNCH

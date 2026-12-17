@@ -90,7 +90,7 @@ node tools/seed.mjs
 ./dx test README.md
 ```
 
-The first command downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.1.0) and checks its SHA-256 digest against the value recorded in this checkout.
+The first command downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.2.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 See [standalone setup](#bootstrap-the-standalone-compiler) for offline builds.
@@ -1110,7 +1110,6 @@ Pass a Markdown path explicitly to run its named examples, as in `./dx test --co
 
 The [quick installer](#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
-On Apple Silicon, use the quick installer for v0.1.0 so it can adapt that release’s launcher for macOS.
 It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
 Unset `DX_COMPILER` to use the bundled compiler.

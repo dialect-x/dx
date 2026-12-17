@@ -2,10 +2,24 @@
 
 ## Current bootstrap
 
-The Linux release rehearsal at `c12dbd8d` produced identical compiler bytes and toolchain archives from a local seed and the pinned `v0.1.0` download.
-Every standard module passed independently.
+The [pinned seed](tools/seed.mjs) is [dX v0.2.0](https://github.com/dialect-x/dx/releases/tag/v0.2.0).
+The public compiler rebuilds itself byte for byte at `709e789b`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/50065282510) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
+
+## Next small milestone
+
+Teach the [host effect checker](#row-polymorphic-host-effects) to track a finite list of callbacks through `list/reverse`.
+Follow the immutable accumulator of [the fold](std/list.dx) so an equivalent user-defined helper works too.
+For a list containing a host import followed by a local callback, the reversed head must be callable under `:effects []` and the next element must still require the import.
+Check both orders, empty lists, unknown tails and setup effects with `dx check`, `dx effects` and actual Wasm calls.
+
+## Implementation notes
+
+The [test runner](tools/test-compiler.mjs) verifies cached inputs before filtering names.
+It skips Wasm decoding for a cached suite without matching tests.
+The [command tests](tests/dx-test.mjs) check that a matching run repairs a broken payload and that a filtered run still diagnoses missing dependencies.
 
 The host effect checker tracks optional callbacks returned by a search such as `list/find`.
 A recursive search may continue when the next input is a known child of the matched value.
@@ -2599,13 +2613,6 @@ It renders paragraphs, headings, inline code and fenced examples and links diagn
 Use `./dx test pkg tests/comment.test.dx` to check field ranges, signature extraction, Markdown and rendering.
 Defer browser state, messages and update loops until a page needs interaction.
 
-## Next small milestone
-
-Prepare the next milestone release for cross-platform verification.
-Check the changes since `v0.1.0` against the installed CLI and write concise release notes covering scripting, editor support, effect checking and incompatible changes.
-Run the [milestone workflow](.github/workflows/compiler-release.yml) manually and inspect the Linux and Apple Silicon jobs before tagging.
-Keep development moving independently of the tag.
-
 ### Recent progress
 
 The [path model](verify/README.md#lexical-paths) checks 15,624 normalization cases, 7,810 resolution cases and 5,625 relative path pairs.
@@ -3963,9 +3970,7 @@ The [text tests](tests/text.test.dx) cover mixed spaces and tabs, non-ASCII cont
 
 The first standalone release rehearsal passed at `ff0c137`.
 The downloaded compiler reproduced itself from a clean checkout and the installed archive passed external project and native tests.
-The [organization transition](#organization-and-website) still needs a public release location before changing the download URLs.
-Verify anonymous access to the repository and update the seed and archive links together before tagging.
-Keep the current public repository authoritative until then.
+The [organization transition](#organization-and-website) moved both seed and toolchain downloads to `dialect-x/dx`.
 
 Resident command and module builds reuse validated syntax and prepared declarations.
 The [build session checks](tests/build-session.mjs) compare bytes and source paths with one-shot builds, reorder imports and verify publication after errors.

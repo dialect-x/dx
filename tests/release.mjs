@@ -46,4 +46,6 @@ function rejectOutput(args, message) {
 rejectOutput(['--save-command', existing], /Output already exists/)
 rejectOutput(['--save-command', existing, '--keep-adapter', dir + '/./dx.wasm'], /distinct command and adapter/)
 rejectOutput(['--commands-only', '--save-command', existing], /Usage:/)
+rejectOutput(['--commands-only', '--native-wasm'], /Usage:/)
+rejectOutput(['--native', '--native-wasm'], /Usage:/)
 assert.deepEqual(readFileSync(existing), seed)
