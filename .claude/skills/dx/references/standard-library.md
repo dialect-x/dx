@@ -2754,8 +2754,16 @@ Use `unicode/nfkd` to expand compatibility characters and `unicode/nfkc` to reco
 These operations can erase meaningful distinctions such as superscript formatting.
 All four forms handle Hangul syllables and preserve unpaired UTF-16 units.
 
+Test for normalized input with `unicode/is-nfd`, `unicode/is-nfc`, `unicode/is-nfkd` or `unicode/is-nfkc`.
+Each predicate gives the same answer as comparing the source with its normalized form.
+Only ambiguous composition checks need to build normalized text.
+
 ```dx
 (import std/unicode)
+
+(test "normalization depends on the requested form"
+  (and (unicode/is-nfc "Å") (! (unicode/is-nfd "Å"))
+    (unicode/is-nfd "ﬃ") (! (unicode/is-nfkc "ﬃ"))))
 
 (test "compatibility expansion precedes composition"
   (and (text/= (unicode/nfkd "ﬃ Ａ\u030a") "ffi A\u030a")

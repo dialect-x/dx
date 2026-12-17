@@ -55,9 +55,12 @@ for (const line of read('DerivedCoreProperties.txt', '24c7fed1195c482faaefd5c1e7
   const [start, end = start] = range.split('..').map(s => parseInt(s, 16))
   for (let i = start; i <= end; i++) classes[i] = Math.max(classes[i], property === 'Cased' ? 1 : 2)
 }
-const transitions = []
-for (let i = 0; i < classes.length; i++) {
-  if (classes[i] !== classes[i - 1]) transitions.push(i >>> 12, (i & 4095) * 4 + classes[i])
+function transitions(classes) {
+  const units = []
+  for (let i = 0; i < classes.length; i++) {
+    if (classes[i] !== classes[i - 1]) units.push(i >>> 12, (i & 4095) * 4 + classes[i])
+  }
+  return units
 }
 
 // Split scalars below the surrogate range so the generated string always contains valid UTF-16.
@@ -66,11 +69,17 @@ function scalar(code) {
 }
 
 const excluded = new Set()
+const quick = new Map(['NFD_QC', 'NFC_QC', 'NFKD_QC', 'NFKC_QC'].map(key => [key, new Uint8Array(0x110000)]))
 for (const line of read('DerivedNormalizationProps.txt', '71fd6a206a2c0cdd41feb6b7f656aa31091db45e9cedc926985d718397f9e488')) {
-  const [range, property] = line.split('#')[0].split(';').map(s => s.trim())
-  if (property !== 'Full_Composition_Exclusion') continue
+  const [range, property, value] = line.split('#')[0].split(';').map(s => s.trim())
+  if (property !== 'Full_Composition_Exclusion' && !quick.has(property)) continue
   const [start, end = start] = range.split('..').map(s => parseInt(s, 16))
-  for (let i = start; i <= end; i++) excluded.add(i)
+  if (property === 'Full_Composition_Exclusion') {
+    for (let i = start; i <= end; i++) excluded.add(i)
+  } else {
+    assert(start >= 128 && (value === 'N' || (value === 'M' && property.endsWith('C_QC'))))
+    quick.get(property).fill(value === 'N' ? 1 : 2, start, end + 1)
+  }
 }
 
 function decompositions(name, mappings) {
@@ -153,7 +162,9 @@ const parts = source.split(marker)
 assert.equal(parts.length, 2)
 const generated = parts[0] + marker + ' from ' + url + '.\n; See unicode-license.txt.\n' +
   [...tables('fold', fold), ...tables('upper', upper), ...tables('lower', lower),
-    literal('case-classes', transitions), literal('combining-classes', combining),
+    literal('case-classes', transitions(classes)),
+    ...Array.from(quick, ([key, values]) => literal(key.slice(0, -3).toLowerCase() + '-quick', transitions(values))),
+    literal('combining-classes', combining),
     ...decompositions('canonical', canonical), ...decompositions('compatibility', compatibility),
     literal('compositions', pairs.flatMap(row => row.flatMap(scalar)))].join('\n')
 if (write) writeFileSync(file, generated)

@@ -29,7 +29,9 @@ try {
   assert.deepEqual(compile('value'), original)
   console.log('Identical unused import build in bytes:', original.length)
   const forms = ['nfd', 'nfc', 'nfkd', 'nfkc']
-  const names = ['fold-case', 'uppercase', 'lowercase', ...forms]
+  const conversions = ['fold-case', 'uppercase', 'lowercase', ...forms]
+  const predicates = forms.map(form => 'is-' + form)
+  const names = [...conversions, ...predicates]
   writeFileSync(path, [
     '(import std/unicode)',
     '(memory scratch 1)',
@@ -45,19 +47,30 @@ try {
     '    (do',
     '      (u16-array/set data i (memory/load-u16 scratch (* i 2)))',
     '      (receive data (+ i 1)))))',
-    ...names.flatMap(name => [
+    ...conversions.flatMap(name => [
       `(fn ${name} [(n i32/T)] i32/T`,
       `  (send (unicode/${name} (receive (u16-array/repeat 0 n) 0)) 0))`,
+    ]),
+    ...predicates.flatMap(name => [
+      `(fn ${name} [(n i32/T)] bool/T`,
+      `  (unicode/${name} (receive (u16-array/repeat 0 n) 0)))`,
     ]),
   ].join('\n'))
   const all = compile(...names)
   const api = new WebAssembly.Instance(new WebAssembly.Module(all)).exports
   const memory = Buffer.from(api.memory.buffer)
-  function convert(name, input) {
+  function call(name, input) {
     assert.equal(memory.write(input, 'utf16le'), input.length * 2)
-    const end = api[name](input.length) * 2
+    return api[name](input.length)
+  }
+  function convert(name, input) {
+    const end = call(name, input) * 2
     assert(end <= memory.length)
     return memory.toString('utf16le', 0, end)
+  }
+  function checkForm(form, input, target, context) {
+    assert.equal(convert(form, input), target, form + context)
+    assert.equal(call('is-' + form, input), Number(input === target), 'is-' + form + context)
   }
   const sizes = {}
   for (const name of names) {
@@ -67,10 +80,13 @@ try {
     console.log(name, size, 'bytes')
   }
   assert(sizes.nfd < sizes.nfc && sizes.nfkd < sizes.nfkc, 'Decomposition should omit composition tables')
+  for (const form of ['nfd', 'nfkd']) {
+    assert(sizes['is-' + form] < sizes[form], form + ' predicate should omit decomposition tables')
+  }
   assert(sizes.nfc < sizes.nfkd, 'Even canonical composition should be smaller than compatibility decomposition')
-  for (const s of ['a\ud800Σ', 'a\udc00Σ', 'AΣ\ud800B', 'ﬃ\ud800Ａ\u030a\udc00①',
+  for (const s of ['', 'a\ud800Σ', 'a\udc00Σ', 'AΣ\ud800B', 'ﬃ\ud800Ａ\u030a\udc00①',
     '𐐀Σ\u{E0100}A', 'A' + '\u0345'.repeat(8192) + 'Σ']) {
-    for (const form of forms) assert.equal(convert(form, s), s.normalize(form.toUpperCase()), form)
+    for (const form of forms) checkForm(form, s, s.normalize(form.toUpperCase()), ' on boundary input')
     assert.equal(convert('lowercase', s), s.toLowerCase())
     assert.equal(convert('uppercase', s), s.toUpperCase())
   }
@@ -83,8 +99,12 @@ try {
       contexts += ' ' + character + 'Σ AΣ' + character + 'A'
       result += expected.get(i) ?? character
     }
+    for (const form of forms) {
+      const target = source.normalize(form.toUpperCase())
+      checkForm(form, source, target, ' at block ' + start)
+      checkForm(form, target, target, ' idempotence at block ' + start)
+    }
     for (const [name, target] of [
-      ...forms.map(form => [form, source.normalize(form.toUpperCase())]),
       ['fold-case', result], ['uppercase', source.toUpperCase()], ['lowercase', source.toLowerCase()],
     ]) {
       assert.equal(convert(name, source), target, name + ' at block ' + start)
@@ -103,10 +123,10 @@ try {
       String.fromCodePoint(...field.trim().split(' ').map(code => parseInt(code, 16))))
     columns.forEach((source, i) => {
       const context = ' column ' + (i + 1) + ' of ' + line
-      assert.equal(convert('nfd', source), columns[i < 3 ? 2 : 4], 'NFD' + context)
-      assert.equal(convert('nfc', source), columns[i < 3 ? 1 : 3], 'NFC' + context)
-      assert.equal(convert('nfkd', source), columns[4], 'NFKD' + context)
-      assert.equal(convert('nfkc', source), columns[3], 'NFKC' + context)
+      checkForm('nfd', source, columns[i < 3 ? 2 : 4], context)
+      checkForm('nfc', source, columns[i < 3 ? 1 : 3], context)
+      checkForm('nfkd', source, columns[4], context)
+      checkForm('nfkc', source, columns[3], context)
     })
     count++
   }

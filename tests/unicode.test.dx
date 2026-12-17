@@ -32,6 +32,24 @@
   (and (text/= (unicode/nfkd "ㄱㅏᆨﾊﾟ") "각ハ\u309a")
     (text/= (unicode/nfkc "ㄱㅏᆨﾊﾟ") "각パ")))
 
+(test "normalization predicates distinguish compatibility mappings and Hangul forms"
+  (and (unicode/is-nfd "ﬃ") (unicode/is-nfc "ﬃ")
+    (! (unicode/is-nfkd "ﬃ")) (! (unicode/is-nfkc "ﬃ"))
+    (unicode/is-nfd "가") (unicode/is-nfkd "가")
+    (! (unicode/is-nfc "가")) (! (unicode/is-nfkc "각"))
+    (! (unicode/is-nfd "각")) (! (unicode/is-nfkd "각"))
+    (unicode/is-nfc "각") (unicode/is-nfkc "각")))
+
+(test "all normalization forms reject disordered leading marks"
+  (let marks "\u0301\u0327"
+    (and (! (unicode/is-nfd marks)) (! (unicode/is-nfc marks))
+      (! (unicode/is-nfkd marks)) (! (unicode/is-nfkc marks)))))
+
+(test "composition predicates distinguish blocked and unblocked rings"
+  (and (unicode/is-nfc "\u030a")
+    (unicode/is-nfc "A\u0305\u030a") (unicode/is-nfkc "A\u0305\u030a")
+    (! (unicode/is-nfc "A\u0327\u030a")) (! (unicode/is-nfkc "A\u0327\u030a"))))
+
 (test "uppercase expands ligatures and preserves combining marks"
   (and (text/= (unicode/uppercase "Straße ﬃ 𐐨 🙂") "STRASSE FFI 𐐀 🙂")
     (text/= (unicode/uppercase "ıi é e\u0301") "II É E\u0301")
