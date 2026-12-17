@@ -962,7 +962,51 @@ function checkExternRecovery(compile, recover, recoverAll) {
   }
 }
 
+function checkOpenRecords(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (type $open (sub (struct (field i32))))
+    (type $fixed (struct (field i32)))
+    (type $again (sub (struct (field i32))))
+    (func (export "make") (param i32) (result (ref $open)) local.get 0 struct.new $open)
+    (func (export "read") (param (ref $again)) (result i32) local.get 0 struct.get $again 0)
+    (func (export "fixed") (param i32) (result (ref $fixed)) local.get 0 struct.new $fixed)
+    (func (export "get") (param (ref $fixed)) (result i32) local.get 0 struct.get $fixed 0))`)
+  const source = recoverAll(raw)
+  assert.equal(source.match(/:wasm\/open/g)?.length, 1)
+  assert.equal(source.match(/\(struct /g)?.length, 2)
+  const rebuilt = compile(source)
+  execFileSync('wasm-tools', ['validate'], {input: rebuilt})
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const original = load(raw)
+  const roundTrip = load(rebuilt)
+  const child = load(assemble(`(module
+    (type $base (sub (struct (field i32))))
+    (type $child (sub final $base (struct (field i32) (field i64))))
+    (func (export "make") (result (ref $child)) i32.const 37 i64.const 0 struct.new $child))`)).make()
+  for (const [make, use] of [[original, roundTrip], [roundTrip, original]]) {
+    assert.equal(use.read(child), 37)
+    assert.throws(() => use.get(child), TypeError)
+    assert.equal(use.read(make.make(42)), 42)
+    assert.equal(use.get(make.fixed(-5)), -5)
+    assert.throws(() => use.read(make.fixed(42)), TypeError)
+    assert.throws(() => use.get(make.make(42)), TypeError)
+  }
+  assert.equal(load(compile(recover(raw, 'read'))).read(original.make(7)), 7)
+  assert.equal(original.read(load(compile(recover(raw, 'make'))).make(8)), 8)
+  for (const field of ['exnref', '(ref null $node)', '(mut i8)']) {
+    const bytes = assemble(`(module (type $node (sub (struct (field ${field}))))
+      (func (export "make") (result (ref $node)) struct.new_default $node)
+      (func (export "pass") (param (ref $node)) (result (ref $node)) local.get 0))`)
+    const before = load(bytes)
+    const after = load(compile(recoverAll(bytes)))
+    const node = before.make()
+    assert.equal(before.pass(after.pass(node)), node)
+    assert.doesNotThrow(() => before.pass(after.make()))
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
+  checkOpenRecords(compile, recover, recoverAll)
   checkCallbackReferences(compile, recover, recoverAll)
   checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackDependencies(compile, recover, recoverAll)
@@ -1538,7 +1582,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct (field (ref null 0))))))',
-    '(type (sub (struct (field exnref))))', '(type (sub (struct (field i32))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -1648,8 +1691,8 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub (struct (field i32)))', '(sub (array exnref))']) {
-    const bad = assemble(`(module (type $t ${layout})
+  for (const layout of ['(sub final $root (struct (field i32)))', '(sub (array exnref))']) {
+    const bad = assemble(`(module (type $root (sub (struct))) (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)
     assert.ok(WebAssembly.validate(bad))

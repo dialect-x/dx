@@ -206,6 +206,13 @@ Field annotations and function signatures can reference records declared later i
 Record identity is checked by declared name in dX.
 Functions use non-null WasmGC references for record parameters and results.
 
+Records emit final WasmGC types by default.
+Use `(struct Row [(value i32/T)] :wasm/open)` to match a non-final record root in an external module.
+Place `:wasm/open` after the field list and before an optional `:derive [traits]`.
+The annotation changes Wasm type identity even when all fields match.
+It leaves dX field visibility, construction and nominal type checking unchanged.
+It does not declare a parent or add implicit conversions between dX records.
+
 `(let p (new Point 2 5) (get p y))` evaluates the initializer once, infers its type, then evaluates the body with the new binding in scope.
 A shadowed name refers to its outer binding inside the initializer.
 

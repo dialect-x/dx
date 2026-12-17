@@ -2853,6 +2853,12 @@
 (fn/private root-type [(ty Subtype)] bool/T
   (and (get ty final) (match (get ty supertype) ((None) true) (_ false))))
 
+; Only singleton records can preserve an open root outside an explicit subtype hierarchy.
+(fn/private open-record-root [(types TypeSection) (index i32/T)] bool/T
+  (match (array/get (get types types) index)
+    ({final false supertype (None) composite (Struct _)} (singleton-group types index))
+    (_ false)))
+
 (fn/private final-root-type [(types TypeSection) (index i32/T)] bool/T
   (and (singleton-group types index) (root-type (array/get (get types types) index))))
 
@@ -2863,7 +2869,7 @@
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
 (struct/private Visibility [(mut exposed bool/T)])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (open bool/T) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -2919,7 +2925,7 @@
 (fn/private member-fields [(types TypeSection) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T (list/T FieldType) ExpressionError)
   (let ty (array/get (get types types) index)
-    (if (root-type ty)
+    (if (or (root-type ty) (open-record-root types index))
       (match (get ty composite)
         ((Struct fields) :when (! is-array) (variant _ Ok fields))
         ((Array field) :when is-array
@@ -3021,7 +3027,7 @@
   (match value
     ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
     ((Reference {heap (TypeIndex i)})
-      (or (= i index) (and (i32/less-unsigned i index) (final-root-type types i)
+      (or (= i index) (and (i32/less-unsigned i index) (or (final-root-type types i) (open-record-root types i))
         (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func) (Cont))) true) (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
@@ -3174,7 +3180,10 @@
     (writable ((set/create i32/T)))
     (widths ((map/create i32/T i32/T)))
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
+    (open (! (get (array/get (get (get (get bindings interface) types) types) index) final)))
     (key (text/builder))
+    ; Equal fields alone cannot identify open and final record roots.
+    (_ (if open (text/append key ":wasm/open ") ()))
     (_ (if (and is-array (! (text/= storage "array"))) (text/append key (text/format (array-namespace storage (set/contains writable 0)) "/T"))
       (if is-array
         (write-array-type key params (set/contains writable 0) (variant option/T Some group))
@@ -3197,7 +3206,7 @@
                 (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array storage shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array open storage shape abi-stable visibility slots writable widths))))
 
 ; Wrapping a record in a callback array cannot supply the missing package identity.
 (fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
@@ -3256,7 +3265,7 @@
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                   (_ (text/append out (get layout shape))))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
-              (text/append out (if is-array ")\n" "])\n")))))))))
+              (text/append out (if is-array ")\n" (if (get layout open) "] :wasm/open)\n" "])\n"))))))))))
 
 (fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (fields (list/T FieldType)) (is-array bool/T)
   (i i32/T) (slots (map/T i32/T SlotType)) (writable (set/T i32/T)) (widths (map/T i32/T i32/T)) (fail ExpressionError)]
@@ -4278,7 +4287,7 @@
                 (match (indexed-heap-kind types i)
                   ((Some (Cont))
                     (return (continuation-slot scope types i ref fail)))
-                  ((Some (:as (:or (Struct) (Array)) kind)) :when (final-root-type types i)
+                  ((Some (:as (:or (Struct) (Array)) kind)) :when (or (final-root-type types i) (open-record-root types i))
                     (return (signature-aggregate use i kind (get ref nullable))))
                   (_ scope)))
               (_ scope)))

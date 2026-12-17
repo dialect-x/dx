@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root.
+Ordinary records remain final.
+[Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton recursion groups.
+The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
+
 The evaluator displays `std/pair/T` as `(Pair first second)`.
 Try `dx eval --import std/text '(text/split-once "a=b" "=")'` to see `(Some (Pair "a" "b"))`.
 Each field costs one slot and the preview finishes the first field before reading the second.
@@ -784,7 +789,7 @@ The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized 
 Handwritten dX types are independent of these recovery limits.
 The [execution tests](tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
 The reader resolves [concrete callback arguments and results](tests/gc-recovery.mjs) against the same declarations as direct function arguments.
-A supported final record or array in an earlier singleton recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
+A supported parentless record or final root array in an earlier singleton recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
 The reader follows the same dependencies through callback fields and elements of mutable arrays.
 Named aggregate declarations separate inline signature expansions and preserve their individual limits.
 Import boundaries still require package identity for records.
@@ -2398,11 +2403,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve non-final WasmGC record roots when recovering and rebuilding a module.
-Start with a single record with no parent and one immutable integer field, as in `(type (sub (struct (field i32))))`.
-Choose an explicit record layout annotation and keep ordinary records final.
-Check the emitted type with an independent validator and pass values between the original and rebuilt modules in both directions.
-Keep parent relationships and disconnected recursive groups out of this first step and reject them when recovery cannot preserve type identity.
+Recover non-final parentless records inside strongly connected WasmGC recursion groups.
+Start with two mutually recursive records and vary the finality of one member at a time.
+Preserve declaration order and distinguish groups that differ only in a later member’s finality.
+Exchange values with the original module in both directions and keep rejecting disconnected groups and unsupported parent relationships.
 
 ### Recent progress
 

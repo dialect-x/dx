@@ -72,6 +72,7 @@ An ordinary array over the same element type must keep its own index.
 Check both types against an independently assembled consumer with `tests/run-wasm.sh --compiler FILE.wasm gc-recovery`.
 
 For faster recovery iterations, build a module adapter from the current compiler in a private temporary directory.
+If a clean bootstrap is already planned, add `--keep-adapter "$work/adapter.wasm"` to `node tests/bootstrap.mjs lib/dx.wasm` and reuse its verified output.
 Rebuild the adapter after changing the compiler.
 Keep the command checks at integration to cover the launcher and file handling.
 
@@ -155,6 +156,10 @@ Convert it to an executable round trip and keep diagnostic coverage with a still
 Compile the recovered source for both one selected export and the full module.
 Check body-only types, direct signatures, imports, both native result positions and concrete reference tests and casts separately.
 These contexts differ in [visibility and package identity requirements](../../dx/references/wasm-reader.md#struct-and-array-instructions).
+
+For record finality, put two identical field layouts in one module and vary only `:wasm/open`.
+Check the recovery key in `std/wasm.dx` and the grouped and standalone encoders in `compiler/binary.dx`.
+Exchange values with the original module and test a subtype from a separate provider against both records.
 
 For recovered function references, read and rebuild the generated binary a second time.
 The compiler may introduce typed locals or block results absent from the original.

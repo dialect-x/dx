@@ -475,7 +475,11 @@ Fields may be mutable or immutable.
 They accept i32, i64, f32, f64, v128 and the reference types below.
 Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
-Each record must be final and have no supertype.
+Records must have no supertype.
+A singleton record may be non-final, including when a field refers to the same record.
+Recovery emits `:wasm/open` after the field list for these records.
+Keep finality in the layout key so otherwise identical records retain distinct Wasm types.
+Records in multi-member groups must still be final.
 Unsupported aggregate operations report the mnemonic and instruction position.
 
 A record in a singleton recursion group can keep its unqualified ASCII type name, including for a self-reference.
@@ -1568,7 +1572,8 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
 Except for [callbacks in recursive records](#records-with-recursive-callbacks), a callback at module scope must be a final, parentless singleton.
-Ordinary callback slots can refer to earlier final, parentless singleton functions, continuations, records or arrays.
+Ordinary callback slots can refer to earlier parentless singleton functions, continuations, records or arrays.
+Only records may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.
 The function underlying a continuation must precede the continuation itself.
 A continuation and its underlying function occupy one level together.

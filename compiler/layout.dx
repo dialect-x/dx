@@ -162,7 +162,8 @@
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element) (! (array-type/immutable (get (get node type) name)))))
     ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
-      (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))))
+      (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))
+      (record/open-layout (get node type))))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
       (array/map (get item payload) (lambda [part] (assigned state part))))))))
     (new binary/Member shape (get node marker))))
@@ -183,7 +184,7 @@
       (let item (member state root)
         (set root index (match (get item shape)
           ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
-          ((Record fields) (binary/struct-type heap fields (get item marker)))
+          ((Record fields open) (binary/struct-type heap fields (get item marker) :open open))
           ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
           ((Array element writable) (match (get root shape)
             ((Array type) (binary/array-type heap element (get type name) :writable writable))

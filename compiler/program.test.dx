@@ -1388,6 +1388,18 @@
     ((Err {message "missing definition of associated type 'Item'"}) true)
     (_ false)))
 
+(test "open record layout precedes derivations and rejects duplicate or unknown options"
+  (let validate (lambda [suffix]
+    (check "(import dep) (fn f [] unit/T ())"
+      (text/format "(import std/equal :as e) (struct Row [(x bool/T)] " suffix ")")))
+    (and
+      (result/is-ok (validate ":wasm/open :derive [e/Eq]"))
+      (array/all (array/literal _ ":wasm/open :wasm/open" ":wasm/open false" ":wasm/unknown" ":derive [e/Eq] :wasm/open")
+        (lambda [suffix]
+          (match (validate suffix)
+            ((Err {message message}) (text/contains message "expected :wasm/open"))
+            (_ false)))))))
+
 (fn/private rejects-declaration [(decl text/T) (name text/T) (detail text/T)] bool/T
   (match (check "(import dep) (fn f [] unit/T ())" decl)
     ((Err {source {path "dep.dx"} token {value (Symbol token)} message message})
