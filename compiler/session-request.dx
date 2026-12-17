@@ -44,7 +44,9 @@
 (fn/private valid [(parts (array/T text/T))] bool/T
   (match parts
     ((:or (:array (:or "type" "definition" "references" "effects") "--select" expression)
-      (:array "type" "--with-definition" "--select" expression)) (! (text/= expression "")))
+      (:array "type" (:or "--with-definition" "--sexp") "--select" expression)
+      (:array "type" "--sexp" "--with-definition" "--select" expression)
+      (:array "type" "--with-definition" "--sexp" "--select" expression)) (! (text/= expression "")))
     ((:array "effects" _ :rest) (array/all parts (lambda [part] (! (text/= part "")))))
     ((:array (:or "type" "definition") "--offsets" _ :rest) (offsets parts 2))
     ((:array "type" "--with-definition" "--offsets" _ :rest) (offsets parts 3))

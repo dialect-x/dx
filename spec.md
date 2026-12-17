@@ -97,10 +97,14 @@ The [selector library](std/selector.dx) checks that every replacement has the sa
 The compiler reuses successfully checked record fields and enum cases for declarations without type arguments in the same pass.
 The [member checks](compiler/program.test.dx) cover display namespaces, opaque access, data-only checks and editor reports.
 
+The resident checker accepts `type --sexp [--with-definition] --select QUERY` for saved and unsaved entries.
+The `forms` field holds the same text as the one-shot command without the final newline.
+The [overlay tests](tests/check-session.mjs) compare local and standard definitions and revalidate edited dependencies.
+
 ## Next small milestone
 
-Support `type --sexp [--with-definition] --select QUERY` on saved and unsaved entries in the resident checker.
-Return the same forms and definition paths as the one-shot command and revalidate edited dependencies.
+Use one dX fence reader for Markdown formatting, documentation tests and the documentation package.
+Preserve source coordinates, original line endings outside formatted blocks and test cache identities.
 
 ## Implementation notes
 

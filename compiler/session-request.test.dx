@@ -32,6 +32,18 @@
         ((Ok "effects root child") true)
         (_ false)))))
 
+(test "type forms require a selector and preserve spacing in both flag orders"
+  (and
+    (array/all (array/literal _ "type --sexp" "type --sexp --with-definition" "type --with-definition --sexp")
+      (lambda [prefix]
+        (let query "(inside (form test \"a  b\") (atom f))"
+          (match (session-request/try-checker (text/format prefix "\t--select  " query))
+            ((Ok accepted) (text/= accepted (text/format prefix " --select " query)))
+            (_ false)))))
+    (array/all (array/literal _ "type --sexp 1 1" "type --sexp --offsets 1 2"
+      "type --sexp --sexp --select (atom a)" "type --sexp --select" "definition --sexp --select (atom a)")
+      (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
+
 (test "public checker requests exclude module, command and evaluation operations"
   (array/all (array/literal _ "" "build" "module" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
     (lambda [line]

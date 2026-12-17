@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process'
 import {statSync} from 'node:fs'
+import {dirname} from 'node:path'
 import {createInterface} from 'node:readline'
 import {compilerFeatures, compilerArgs, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, standard} from './standalone.mjs'
 
@@ -57,7 +58,7 @@ export function standaloneSession(compiler, entry, workspace, {checker = false} 
   async function request(line) {
     try {
       const layout = sourceLayout(entry, workspace)
-      const args = compilerArgs(compiler, layout, 'session', checker ? ['check'] : [])
+      const args = compilerArgs(compiler, layout, 'session', checker ? ['check', layout.root, dirname(standard)] : [])
       // A directory replaced at the same path needs a new WASI descriptor.
       const identity = [layout.root, standard].map(dir => {
         const {dev, ino} = statSync(dir, {bigint: true})

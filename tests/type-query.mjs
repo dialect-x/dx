@@ -48,6 +48,7 @@ async function request(path, mode, line, column) {
   assert.equal(done, false, 'checker exited before replying')
   const reply = JSON.parse(value)
   assert.equal(reply.ok, true, value)
+  if (mode.includes('--sexp')) return reply.forms
   if (mode === 'type --with-definition') return reply.matches
   assert.ok(reply[mode] === null || typeof reply[mode] === 'string', value)
   return reply[mode] ?? ''
@@ -66,6 +67,8 @@ try {
   writeFileSync(join(cwd, file), source)
   const names = '(name (form fn))'
   const entries = run(0, 'type', '--sexp', file, '--select', names).stdout
+  assert.equal(await request(file, 'type --sexp', '--select', names), entries.trimEnd())
+  assert.equal(await request(file, 'type --sexp', '--select', '(atom absent)'), '')
   function pipe(input, ...args) {
     const result = spawnSync(join(repo, 'dx'), args, {cwd, input, encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
@@ -83,6 +86,9 @@ try {
     '(type "value" (span 10 15) :type (-> i32/T) :result i32/T :definition "<stdin>:2:5")\n')
   const standard = JSON.parse(run(0, 'definition', file, '--select', '(atom p/make)').stdout)
   const forms = run(0, 'type', '--sexp', '--with-definition', file, '--select', '(atom p/make)').stdout.trimEnd().split('\n')
+  for (const mode of ['type --sexp --with-definition', 'type --with-definition --sexp']) {
+    assert.equal(await request(file, mode, '--select', '(atom p/make)'), forms.join('\n'))
+  }
   assert.equal(standard.length, 2)
   assert.equal(forms.length, standard.length)
   forms.forEach((row, i) => assert.ok(row.endsWith(' :definition ' + JSON.stringify(standard[i].definition) + ')'), row))

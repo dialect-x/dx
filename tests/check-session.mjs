@@ -59,7 +59,7 @@ async function checkOverlay() {
   const invalid = await request('unknown')
   assert.equal(invalid.ok, false)
   for (const line of ['build', 'module', 'eval "42"', 'type --offset -0', 'type --offsets 1 2147483648',
-    'definition 0 1', 'references --offsets 0 1']) {
+    'definition 0 1', 'references --offsets 0 1', 'type --sexp --offsets 0 1', 'type --sexp --select']) {
     assert.deepEqual(await request(line), invalid, line)
   }
   assert.deepEqual(await request('type\t--offset 4'), {ok: true, type: '(-> i32/T)'})
@@ -100,11 +100,13 @@ async function checkOverlay() {
       {ok: false, diagnostic: 'expected a checker query after the entry source'})
   }
   const offset = code.indexOf('dep/value')
+  const formsQuery = 'type --sexp --with-definition --select (atom dep/value)'
   const queries = ['check', 'type 3 5', 'definition --offset ' + offset,
     'type --offsets 0 ' + offset, 'definition --select (atom value)',
     'type --with-definition --select (atom dep/value)',
     'type --with-definition --offsets ' + offset + ' 0 ' + offset,
-    'references --select (atom value)', 'effects value', 'bindings', 'calls --bindings']
+    'references --select (atom value)', 'effects value', 'bindings', 'calls --bindings',
+    'type --sexp --select (atom dep/value)', formsQuery]
   async function compareRevision(text) {
     writeFileSync(file, text)
     const expected = freshReplies(queries)
@@ -117,14 +119,22 @@ async function checkOverlay() {
   }
   const answers = await compareRevision(code)
   assert.deepEqual(answers[5].matches, [{start: offset, end: offset + 9, type: '(-> i32/T)', definition: dep + ':1:5'}])
+  const forms = line => ({ok: true, forms: '(type "dep/value" (span ' + offset + ' ' + (offset + 9) +
+    ') :type (-> i32/T) :result i32/T :definition ' + JSON.stringify(dep + ':' + line + ':5') + ')'})
+  assert.deepEqual(answers.at(-1), forms(1))
+  assert.deepEqual(await request(formsQuery), {ok: true, forms: ''})
+  assert.equal((await overlay(code, 'type --sexp --select (form fn)')).ok, false)
+  assert.deepEqual(await overlay(code, formsQuery), forms(1))
   assert.equal((await overlay(code, 'type --with-definition --offsets 99999')).ok, false)
   assert.deepEqual(await overlay(code, queries[5]), answers[5])
   assert.deepEqual(await request(queries[5]), {ok: true, matches: []})
   writeFileSync(dep, '\n(fn value [] i32/T 43)')
   assert.equal((await overlay(code, queries[5])).matches[0].definition, dep + ':2:5')
+  assert.deepEqual(await overlay(code, formsQuery), forms(2))
   writeFileSync(dep, '(fn value [] bool/T true)')
   const changed = await compareRevision(code.replace('i32/T', 'bool/T'))
   assert.equal(changed[5].matches[0].type, '(-> bool/T)')
+  assert.match(changed.at(-1).forms, /:result bool\/T/)
   assert.deepEqual(await overlay(code, queries[5]), await overlay(code))
   writeFileSync(dep, '(fn value [] i32/T 43)')
   assert.equal((await overlay('(')).ok, false)

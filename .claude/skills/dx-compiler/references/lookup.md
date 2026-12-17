@@ -249,7 +249,8 @@ Exercise dependency edits with `node tests/check-session.mjs --compiler FILE.was
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
 The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
 For `dx type --sexp`, the compiler renders each form in `pipeline/selector-forms`.
-With `--with-definition`, the launcher passes both display roots after `--` in the query arguments.
+With `--with-definition`, the launcher passes both display roots after `--` in the query arguments or after `session check` at startup.
+For saved and unsaved queries, compare the session's `forms` string with the one-shot output after removing the final newline.
 Keep these labels independent of WASI directory grants and compare their rendered locations with the JSON responses for stdin, workspace files and standard modules.
 
 [Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.

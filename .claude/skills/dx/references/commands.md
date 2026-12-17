@@ -28,7 +28,7 @@ Each local member includes `(location LINE FORM-OFFSET NAME-OFFSET)` between its
 The one-based line and first offset point to the opening parenthesis.
 The second offset points to the name token, including inside a generic parameter list.
 Both offsets count UTF-16 code units from zero in the original source.
-Use the name offset with `dx type --with-definition FILE --offset N` on the same revision.
+Use the name offset with `dx type --with-definition FILE --offsets N` on the same revision.
 A name can appear on a later line than its declaration.
 
 ```sh
@@ -555,6 +555,7 @@ The following session checks an invalid revision, inspects the corrected version
 ./dx check --stdio app/hello.dx <<'EOF'
 check-source "(fn answer [] i32/T\n  true)"
 check-source "(fn answer [] i32/T\n  42)" type --with-definition --select (atom answer)
+check-source "(fn answer [] i32/T\n  42)" type --sexp --with-definition --select (atom answer)
 check-source "(fn answer [] i32/T\n  42)" definition --offset 4
 check
 EOF
@@ -1085,6 +1086,11 @@ Only arrow types include `:result`, which excludes trailing effect bounds.
 An absent type prints as `:type ()` and no matches produce empty output.
 Add `--with-definition` to include `:definition "PATH:LINE:COLUMN"` or `:definition ()`.
 Pass `-` to read unsaved source from stdin.
+
+In a resident checker, send `type --sexp --select QUERY` or `type --sexp --with-definition --select QUERY`.
+The JSON reply contains the S-expression rows in a single `forms` string separated by newlines, with no trailing newline.
+No matches returns an empty string.
+For a `check-source` request the spans refer to the unsaved text and definitions retain the entry's file path.
 
 Read `type` and `definition` independently because an inferred type can have no declaration.
 For example, selecting `array/get` in `(|> flags (array/get 0))` with `flags` of type `(array/T bool/T)` gives `(-> (array/T bool/T) i32/T bool/T)` and a null definition.

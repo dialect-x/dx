@@ -11,7 +11,9 @@ const entry = file ?? 'app/json-total.dx'
 const source = unsaved ? '; unsaved\n' + readFileSync(entry, 'utf8') : null
 const line = unsaved ? 12 : 11
 const queries = file ? ['calls --bindings'] : ['check', 'type ' + line + ' 14', 'definition ' + line + ' 14', 'effects main']
-if (unsaved) queries.push('type --with-definition --select (atom total)',
+const paired = 'type --with-definition --select (atom total)'
+const forms = 'type --sexp --with-definition --select (atom total)'
+if (unsaved) queries.push(paired, forms,
   'rename --select (inside (form get batch) (atom batch)) input',
   'patch (replace (atom total) subtotal)')
 const start = performance.now()
@@ -31,13 +33,18 @@ try {
       if (round === 0) {
         const answer = JSON.parse(value)
         assert.ok(answer.ok, value)
-        if (query.startsWith('type --with-definition')) {
+        if (query === paired) {
           assert.equal(answer.matches.length, 2)
           for (const hit of answer.matches) {
             assert.equal(source.slice(hit.start, hit.end), 'total')
             assert.equal(hit.type, '(-> Batch i64/T)')
             assert.ok(hit.definition.endsWith(entry + ':' + line + ':13'))
           }
+        } else if (query === forms) {
+          const {matches} = JSON.parse(answers.get(paired))
+          const rows = matches.map(({start, end, type, definition}) =>
+            `(type "total" (span ${start} ${end}) :type ${type} :result i64/T :definition ${JSON.stringify(definition)})`)
+          assert.equal(answer.forms, rows.join('\n'))
         } else if (query.startsWith('type ')) assert.equal(answer.type, '(-> Batch i64/T)')
         if (query.startsWith('definition ')) assert.ok(answer.definition.endsWith(entry + ':' + line + ':13'))
         if (query.startsWith('effects ')) assert.match(answer.effects, /fd_read/)
