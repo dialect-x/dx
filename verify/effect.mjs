@@ -3460,6 +3460,56 @@ function* lazyPulls() {
   }
 }
 
+// A second closure captures the step and passes it to map or unfold.
+function* nestedPulls() {
+  for (const zip of [false, true]) for (const mode of ['named', 'inline', 'saved']) {
+    const lambda = '(lambda [(acc i32/T) (item i32/T)] (source acc item))'
+    const step = mode === 'named' ? 'source' : mode === 'inline' ? lambda : 'alias'
+    for (const setup of [false, true]) for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
+      const initial = setup ? '(read 4 0)' : '5'
+      const make = zip ? `(iter/zip-with (iter/range ${initial} 8) (iter/range 0 2) ${step})`
+        : `(iter/scan (iter/range 0 2) ${initial} ${step})`
+      const build = mode === 'saved' ? `(let/* [
+    (f ${lambda})
+    (alias f)]
+    ${make})` : make
+      for (const pulls of ['', 'a', 'b', 'aba', 'abaabb']) {
+        const steps = setup ? [[4, 0], [4, 0]] : []
+        const cursor = {a: 0, b: 0}, acc = {a: 5, b: 5}
+        let result = 0, body = '0'
+        for (const key of pulls) {
+          const item = cursor[key]++
+          if (item < 2) {
+            const host = (key === 'a' ? first : second) === 'read'
+            const left = zip ? 5 + item : acc[key]
+            if (host) steps.push([left, item])
+            acc[key] = left + item + (host ? 1 : 2)
+          }
+          result = result * 16 + (item < 2 ? acc[key] : 0)
+          body = `(+ (* ${body} 16) (match (iter/next ${key}) ((Some n) n) ((None) 0)))`
+        }
+        const text = `(import std/iter)
+(import/fn read "env" "read" [i32/T i32/T] i32/T)
+(fn local [(a i32/T) (b i32/T)] i32/T (+ (+ a b) 2))
+(fn build [(source (-> i32/T i32/T i32/T))] (iter/T i32/T)
+  ${build})
+(fn root [] i32/T :effects []
+  (let/* [
+    (a (build ${first}))
+    (b (build ${second}))]
+    ${body}))`
+        const calls = steps.length
+        const via = zip ? [] : ['option/map']
+        // The zip pull wins a tie with setup, so check the factory independently as well.
+        const path = setup && (!zip || calls === 2) ? ['root', 'build', 'read']
+          : calls ? ['root', 'iter/next', ...via, 'read'] : null
+        const reports = {build: setup ? '(effects\n  (import/fn "env" "read" (path "build" "read")))' : '(effects)'}
+        yield {text, expected: calls > 0, path, reports, runs: [{calls, result, steps}]}
+      }
+    }
+  }
+}
+
 function* savedPulls() {
   for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
     for (const mode of ['saved', 'alias', 'setup', 'invoke', 'shared', 'recursive', 'relay', 'eagerRelay']) {
@@ -4026,6 +4076,8 @@ ${wrap}
 }
 
 const models = [
+  [nestedPulls, 240, '(stores-input factory view types slot (list/empty))',
+    '(match (input-use view slot) ((CapturedBy _) false) (_ (stores-input factory view types slot (list/empty))))'],
   [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
@@ -4254,10 +4306,14 @@ async function replayValues(args, source, count, evidence) {
       previous = bytes
       evidence?.modules.push(bytes)
       const module = new WebAssembly.Module(bytes)
-      let inputs
-      const instance = new WebAssembly.Instance(module, {env: {read(value) {
-        inputs?.push(value)
+      let inputs, steps
+      const instance = new WebAssembly.Instance(module, {env: {read(value, item) {
         reads++
+        if (steps) {
+          steps.push([value, item])
+          return value + item + 1
+        }
+        inputs?.push(value)
         return 7
       }, tick() {
         ticks++
@@ -4267,10 +4323,12 @@ async function replayValues(args, source, count, evidence) {
       for (const run of runs) {
         reads = ticks = 0
         inputs = run.readInputs ? [] : undefined
+        steps = run.steps ? [] : undefined
         const value = run.execute ? run.execute(instance.exports) : instance.exports.root(run.input)
         assert.equal(value, run.result, text)
         assert.equal(reads, run.calls, text)
         if (inputs) assert.deepEqual(inputs, run.readInputs, text)
+        if (steps) assert.deepEqual(steps, run.steps, text)
         assert.equal(ticks, run.ticks ?? 0, text)
         executions++
       }
@@ -4458,7 +4516,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

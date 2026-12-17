@@ -5061,6 +5061,41 @@
         ((Err {message message}) (text/contains message "root -> dep/next -> read -> env.read"))
         (_ false)))))
 
+(test "nested captures follow a reordered generic factory argument through an imported helper"
+  (let/* [
+    (dep (text/format
+      "(struct/opaque (T A) [(pull (-> A))]) "
+      "(fn (wrap A) [(f (-> A)) (unused A)] (T A) (new T (lambda [] (f)))) "
+      "(fn (next A) [(item (T A))] A (apply (get item pull))) "
+      "(fn delay [(f (-> i32/T))] (T i32/T) "
+      "  (let alias f (wrap :unused 0 :f (lambda [] (let use alias (use))))))"))
+    (run (lambda [(item text/T)] (check (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn build [] (dep/T i32/T) :effects [] (dep/delay (lambda [] (read)))) "
+      "(fn root [] i32/T :effects [] (let/* [(a (build)) (b (dep/delay (lambda [] 1)))] "
+      "  (dep/next " item ")))") dep)))]
+    (and (result/is-ok (run "b"))
+      (match (run "a")
+        ((Err {message message}) (text/contains message "root -> dep/next -> read -> env.read"))
+        (_ false)))))
+
+(test "a captured argument requires a storage proof and no ordinary setup reads"
+  (let run (lambda [(body text/T)] (check (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (struct H [(pull (-> i32/T))]) "
+    "(fn wrap [(f (-> i32/T))] H (new H (lambda [] (f)))) "
+    "(fn eager [(f (-> i32/T))] H (let x (f) (new H (lambda [] x)))) "
+    "(fn delay [(f (-> i32/T))] H " body ") "
+    "(fn root [] H :effects [] (delay (lambda [] (read))))") ""))
+    (and (result/is-ok (run "(wrap (lambda [] (f)))"))
+      (array/all (array/literal text/T
+        "(eager (lambda [] (f)))"
+        "(do (f) (wrap (lambda [] (let g f (g)))))"
+        "(delay (lambda [] (f)))")
+        (lambda [body]
+          (match (run body)
+            ((Err {message message}) (text/contains message "env.read"))
+            (_ false)))))))
+
 (test "a forwarding cycle cannot prove that a saved callback only runs on demand"
   (match (check (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (struct H [(pull (-> i32/T))]) "

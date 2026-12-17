@@ -1970,7 +1970,24 @@ You can save the transform in a local binding or pass it through an immutable al
 The closure keeps the original `source` even if a later binding shadows it.
 Calling `(step 9)` during setup would require `read` in the bound on `build`.
 A wrapper can copy the transform and reorder arguments when its final call forwards the transform to the factory.
-Mutable fields and callbacks captured by additional lambdas can still require a conservative bound.
+The transform can also be captured inside a lambda passed to the factory.
+For example, `iter/scan` saves a running total and applies the step when an item is available.
+
+```dx
+(import std/iter)
+(import std/option)
+(import/fn update "env" "update" [i32/T i32/T] i32/T)
+
+(fn totals [] (iter/T i32/T) :effects []
+  (iter/scan (iter/range 0 2) 5 (lambda [total item] (update total item))))
+
+(fn first [] (option/T i32/T) :effects [update]
+  (iter/next (totals)))
+```
+
+Here `first` calls `update` with `5` and `0`.
+Computing the initial total with a host call would require permission on `totals`.
+The checker still needs a conservative bound if the receiver can invoke the lambda during setup or the field is mutable.
 An early return or a cycle of factory calls can leave a field unresolved.
 
 When an `if` or a guarded `match` returns a record, the checker combines the possible callbacks for each immutable field separately.

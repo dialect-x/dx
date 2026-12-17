@@ -694,6 +694,13 @@ Exercise an unused copy, a shared callback, a recursive step and two wrappers th
 Check the ordered host inputs during setup and consumption as well as the path reported for each bound.
 Discarding the saved environment in a factory summary must let a rejected program reach the host.
 
+Run `node verify/effect.mjs --model nestedPulls --mutate` for 240 programs using `iter/scan` and `iter/zip-with`.
+Each program creates two streams and passes named, inline or locally saved steps through another closure.
+Check both the factory and its caller because setup and consumption can reach the same import.
+The Wasm host records both inputs and returns their sum plus one.
+Compare the ordered input pairs and each pull result, including exhaustion and independent accumulator state.
+Removing only the nested capture from a factory summary must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.

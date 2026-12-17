@@ -252,6 +252,10 @@ Subtract immutable copies on both sides so an inner copy cannot hide an eager ca
 Preserve the lexical capture in factory summaries even when ordinary invocation analysis already inspected the binding.
 Follow a single forwarded argument by checked slot only when its call supplies the result.
 Use `savedPulls` for aliases, shadowing, reordered generic calls and setup effects.
+For a nested capture, compare non-copy reads in the argument lambda with those of the entire factory.
+Follow the receiving slot until its storage is proved and reject a cycle without a storage site.
+Use `nestedPulls` to compare binary step arguments across interleaved streams.
+Query construction independently when a pull and setup can reach the same import along equally short paths.
 Change an imported factory in a live checker session to verify that a setup call invalidates the original pure bound.
 Check recursion through direct field calls as well as named helpers because a closure can create a fresh environment without adding a named call to the path.
 Run `node verify/effect.mjs --model lazyPulls --mutate` to compare checker paths with Wasm calls.

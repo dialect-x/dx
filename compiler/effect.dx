@@ -30,7 +30,7 @@
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
-(enum/private InputUse (Unread) (DirectCalls) (Stored) (Forwarded (list/T Relay)) (OtherUse))
+(enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay) (Forwarded (list/T Relay)) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -1483,26 +1483,39 @@
 (struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T)
   (mut nested bool/T) (mut relays (list/T Relay))])
 
-; Count non-copy reads inside immutable field lambdas using the complete binder map.
 ; Discount copies here as well as in the total so an inner copy cannot mask an outer call.
-(fn/private stored-reads [(expr body/Expr) (ours (-> body/Expr bool/T))] i32/T
-  (match (get (result-tail expr) op)
+(fn/private closure-reads [(closure body/Expr) (ours (-> body/Expr bool/T))] i32/T
+  (let count (array/literal i32/T 0)
+    (do
+      (demand/inspect closure (lambda [node]
+        (match (get node op)
+          ((Local _) :when (apply ours node) (array/set count 0 (+ 1 (array/get count 0))))
+          ((Let entries _)
+            (array/for-each entries (lambda [entry]
+              (if (apply ours (get entry value)) (array/set count 0 (- (array/get count 0) 1)) ()))))
+          (_ ()))))
+      (array/get count 0))))
+
+; Prove that all non-copy reads belong to immutable fields or one closure passed to a factory.
+; The latter still needs a storage proof for the receiving slot in its own specialization.
+(fn/private nested-use [(tail body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] InputUse
+  (match (get tail op)
     ((New items)
-      (let count (array/literal i32/T 0)
-        (do
-          (array/for-each items (lambda [item]
-            (match item
-              ({field {mutable false checked false} value (:as {op (Lambda _ _)} closure)}
-                (demand/inspect closure (lambda [node]
-                  (match (get node op)
-                    ((Local _) :when (apply ours node) (array/set count 0 (+ 1 (array/get count 0))))
-                    ((Let entries _)
-                      (array/for-each entries (lambda [entry]
-                        (if (apply ours (get entry value)) (array/set count 0 (- (array/get count 0) 1)) ()))))
-                    (_ ())))))
-              (_ ()))))
-          (array/get count 0))))
-    (_ 0)))
+      (let stored (array/fold items 0 (lambda [n item]
+        (match item
+          ({field {mutable false checked false} value (:as {op (Lambda _ _)} closure)}
+            (+ n (closure-reads closure ours)))
+          (_ n))))
+        (if (= reads stored) (variant _ Stored) (variant _ OtherUse))))
+    ((Call {op (Function item types)} args)
+      (match (array/find args (lambda [arg]
+        (match arg
+          ({contract (None) omitted false value (:as {op (Lambda _ _)} closure)}
+            (= reads (closure-reads closure ours)))
+          (_ false))))
+        ((Some arg) (variant _ CapturedBy (new Relay tail item types (get arg slot))))
+        (_ (variant _ OtherUse))))
+    (_ (variant _ OtherUse))))
 
 ; Count every read and account separately for direct calls, copies and named arguments.
 ; A returned value, a store or a capture must keep the eager walk.
@@ -1537,7 +1550,7 @@
       (match uses
         ({reads 0} (variant _ Unread))
         ({nested true :reads copies count}
-          (if (and (> reads count) (= (- reads count) (stored-reads expr ours))) (variant _ Stored) (variant _ OtherUse)))
+          (if (> reads count) (nested-use (result-tail expr) (- reads count) ours) (variant _ OtherUse)))
         ({:reads :calls} :when (= reads calls) (variant _ DirectCalls))
         ({:reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))
@@ -1567,7 +1580,7 @@
   (slot i32/T) (seen (list/T symbol/Definition))] bool/T
   (match (input-use view slot)
     ((Stored) true)
-    ((Forwarded (Link edge (Empty)))
+    ((:or (CapturedBy edge) (Forwarded (Link edge (Empty))))
       (let checked (get view checked)
         (match (get checked body)
           ((Some expr) :when (and (ref/same (get edge call) (result-tail expr))
@@ -1659,6 +1672,7 @@
               ((Some view)
                 (match (input-use view (get arg slot))
                   ((Stored) true)
+                  ((CapturedBy _) (stores-input (get scope factory) view actual (get arg slot) (list/empty)))
                   ((DirectCalls) (or (mapper-argument bindings arg) (data-mapper view actual)))
                   ((Forwarded edges)
                     (let sig (get (get view checked) signature)

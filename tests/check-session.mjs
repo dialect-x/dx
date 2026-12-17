@@ -2796,6 +2796,26 @@ async function checkAnnotations() {
       } else assert.match(reply.diagnostic, /build -> read -> env\.read/)
     }
 
+    // Retain the client and change only the function receiving its nested closure.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn build [] dep/T :effects [] (dep/delay (lambda [] (read))))
+(fn root [] i32/T (dep/next (build)))`)
+    for (const eager of [false, true, false]) {
+      writeFileSync(dep, `(struct/opaque T [(pull (-> i32/T))])
+(fn wrap [(f (-> i32/T))] T
+  ${eager ? '(let x (f) (new T (lambda [] x)))' : '(new T (lambda [] (f)))'})
+(fn delay [(f (-> i32/T))] T (wrap (lambda [] (f))))
+(fn next [(item T)] i32/T (apply (get item pull)))`)
+      const reply = await request()
+      if (eager) assert.match(reply.diagnostic, /build -> read -> env\.read/)
+      else {
+        assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request('effects root'), {ok: true,
+          effects: '(effects\n  (import/fn "env" "read" (path "root" "dep/next" "read")))'})
+      }
+    }
+
     // A body-only edit can invalidate a deferred callback even when the helper signature stays fixed.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

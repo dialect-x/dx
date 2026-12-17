@@ -2240,15 +2240,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track a callback captured by a second lambda passed to a lazy factory.
-Compare `(iter/scan (iter/range 0 2) 5 read)` with `(iter/scan (iter/range 0 2) 5 (lambda [acc item] (read acc item)))`.
-For a binary host function `read`, the named form reports no effect at construction and the inline form still reports `build -> read`.
-Preserve accumulator setup effects and charge each step to the pull that invokes it.
-Check the ordered accumulator and item arguments in Wasm, including interleaved streams, exhaustion and a saved step.
-With a host step returning `acc + item + 1`, two streams pulled in order `a b a a b b` produced `6 6 8 None 8 None` and called the host with `(5 0) (5 0) (6 1) (6 1)`.
-Keep ordinary uses eager and reject unsupported recursive captures conservatively.
+Support alternatives at one step of a structural query.
+Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations in one pass.
+Support the same pattern inside `inside`, `child` and `enclosing` and in patch previews.
+Emit each matching span once in source order even if two alternatives match.
+Require all alternatives to select atoms for semantic queries and keep the directory prefilter sound when branches require different tokens.
+Check selectors in dX, through the ordinary CLI and in a resident session.
 
 ### Recent progress
+
+A callback can now pass through another lambda on its way into a lazy factory.
+The checker follows the receiving argument slot to the immutable field and keeps setup calls visible.
+The [nestedPulls model](verify/README.md#host-access-through-callbacks) compares named, inline and saved callbacks for `iter/scan` and `iter/zip-with` across 240 programs.
+Two scans starting at 5 and adding each item plus one produced `6 6 8 None 8 None` when pulled in order `a b a a b b`.
+The host received `(5 0) (5 0) (6 1) (6 1)`.
 
 A locally saved transform can flow through immutable copies and named wrappers into a lazy iterator.
 The checker follows the defining binder through shadowing and leaves setup calls visible.
