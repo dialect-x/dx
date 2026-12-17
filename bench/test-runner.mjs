@@ -8,11 +8,14 @@ import {fileURLToPath} from 'node:url'
 
 const samples = Number(process.argv[2] ?? 3)
 assert.ok(Number.isSafeInteger(samples) && samples > 0 && samples % 2 === 1)
+const configurations = process.argv.length > 3 ? process.argv.slice(3).map(Number) : [1, 4]
+assert.ok(configurations.every(n => Number.isInteger(n) && n > 0 && n <= 2147483647),
+  'Expected positive worker counts in the dx test range')
+assert.equal(new Set(configurations).size, configurations.length, 'Expected distinct worker counts')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-test-bench-'))
 const env = {...process.env, DX_CACHE_DIR: join(work, '.cache')}
 delete env.DX_COMPILER
-const configurations = [1, 4]
 const rows = new Map(configurations.map(jobs => [jobs, [[], [], []]]))
 let expected
 
@@ -52,7 +55,7 @@ try {
     configurations.reverse()
   }
   console.log(expected.trimEnd().split('\n').at(-1))
-  console.log('Median milliseconds over', samples, 'runs')
+  console.log('Median milliseconds over', samples, samples === 1 ? 'run' : 'runs')
   console.log('jobs  compiler-edit  unchanged  test-edit')
   for (const [jobs, phases] of rows) {
     console.log(jobs, ...phases.map(values => Math.round(values.sort((a, b) => a - b)[Math.floor(samples / 2)])))

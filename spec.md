@@ -32,8 +32,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Measure how test compilation scales with more than four workers.
-Compare cold suites, unchanged runs and single-file edits with identical output before changing the default.
+Reduce repeated compiler startup in `dx test` without broadening access to source files.
+Compare cold suites, unchanged runs and single-file edits with the same compiler and test output.
+Keep the diagnostics for broken imports and isolated workspaces intact.
 
 ## Implementation notes
 
@@ -1882,9 +1883,8 @@ A `variant/fn` reference retains its constructor signature at the case name.
 Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
 Pass a file explicitly to run tests in any dX source or Markdown document.
 
-[Test compilation](bench/README.md#test-runner-feedback) shares the checker module across workers.
-Each worker owns a separate compiler session.
-Only uncached suites need compilation.
+[Test compilation](bench/README.md#test-runner-feedback) uses up to eight workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
+Each uncached suite invokes the standalone dX compiler with its own workspace grants.
 The runner executes the selected cases in discovery order with a fresh instance per case.
 Use `./dx test --jobs 1` for a serial comparison.
 

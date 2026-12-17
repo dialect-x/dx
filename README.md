@@ -188,7 +188,7 @@ Save this as `math.test.dx`.
 ./dx test --filter integer tests/argument.test.dx
 ```
 
-By default, `./dx test` compiles uncached suites with up to four workers.
+By default, `./dx test` compiles uncached suites with up to eight workers based on available CPUs and memory.
 Tests still run in discovery order.
 Use `./dx test --jobs 1` to limit compilation to one thread.
 
