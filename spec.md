@@ -26,18 +26,19 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Infer separate construction and invocation rows for an unannotated factory that matches a captured optional result inside a returned lambda.
-Start with an unguarded `Some (Ok f)` or `Some (Err f)` pattern and a wildcard fallback.
-Preserve the conservative union of possible arms when the outer tag cannot determine a nested match.
-Compare the inferred type, diagnostics and emitted Wasm with the explicit return contract for invocation and discard.
-Keep argument setup effects immediate and unknown callbacks unresolved.
+Refine the inferred invocation effects of returned closures when the complete nested case is known.
+For a captured optional result matched against `Some (Ok f)` and a wildcard, a known `Some (Ok local)` should exclude an unreachable host fallback.
+Keep the fallback for `None` and `Some (Err …)`.
+Exercise the symmetric error callback, unknown or merged cases, guards and setup effects.
+Use the same arm ordering as the runtime and retain every possible target when evidence is incomplete.
 
 ## Implementation notes
 
 A declared callback row on a returned closure now follows nested options to the selected result case.
 A known absent option or data case contributes no callback invocation and an incomplete summary stays unresolved.
-The [delayedResultRows model](verify/README.md) compares invocation and discard across 160 programs.
-Without a written return contract, a nested match can still charge the callback during construction.
+For an unguarded nested constructor match on a captured optional result, the checker infers separate construction and invocation rows.
+It preserves every potential arm when the outer tag alone cannot decide the match.
+The [delayedResultRows model](verify/README.md) compares invocation and discard across 320 programs and checks byte equality between inferred and declared variants.
 
 A parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
 The opposite case must carry data.

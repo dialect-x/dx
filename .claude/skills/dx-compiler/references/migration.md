@@ -132,7 +132,9 @@ Run the `nestedOptions` model to compare declared and inferred rows across impor
 Use `omittedResultRows` to check that synthesized `Present` and `Absent` preserve the cases of explicit option constructors.
 For a declared return bound, `effect/result-targets` follows the stored options through `optional-result-targets`.
 Only a complete option summary without `Some` establishes absence.
-Use the `delayedResultRows` model to compare invocation and discard.
+Use the `delayedResultRows` model to compare invocation and discard with and without declared bounds.
+Keep eligibility for moving an unguarded nested match in the effect view separate from selecting a single arm.
+A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` strict.
 When comparing an imported call path, include the namespace as displayed from the caller.
 When widening accepted callback shapes, run both full test files above before bootstrapping.
 Filtering on `host effects` misses rejection tests named for specific row forms.

@@ -1546,22 +1546,23 @@ function* omittedResultRows() {
 // Creating a closure incurs setup effects even when its invocation is discarded.
 function* delayedResultRows() {
   for (const {input, marker, pattern, argument, mode, setup} of optionalResultPrograms()) {
-    const row = ' :effects [(row E)]'
     const call = '(helper' + argument + ')'
-    for (const invoke of [true, false]) {
+    for (const invoke of [true, false]) for (const named of [false, true]) {
+      const row = named ? ' :effects [(row E)]' : ''
+      const construction = named ? ' :effects []' : ''
       const replay = [
         '(import std/option :as o) (import std/result :as r)',
         '(import/fn read "env" "read" [] i32/T)',
         '(import/fn tick "env" "tick" [] i32/T)',
         '(fn local [] i32/T 3)',
-        '(fn helper [(task ' + input(row) + ' ' + marker + ')] (-> i32/T' + row + ') :effects []' +
+        '(fn helper [(task ' + input(row) + ' ' + marker + ')] (-> i32/T' + row + ')' + construction +
           ' (lambda [] (match task (' + pattern + ' (apply f)) (_ 0))))',
         '(fn root [] i32/T ' + (invoke ? '(apply ' + call + ')' : '(let _ ' + call + ' 0)') + ')',
       ].join('\n')
       const calls = Number(invoke && mode === 'read')
       const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
       const queries = [['5 5', '(-> ' + input(' :effects [(row 0)]') + ' (-> i32/T :effects [(row 0)]) :effects [])']]
-      yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [], via: '', queries,
+      yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [], via: '', queries, sameAsPrevious: named,
         runs: [{calls, ticks: Number(setup), result: invoke && mode === 'local' ? 3 : calls * 7}]}
     }
   }
@@ -6001,7 +6002,7 @@ const models = [
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [eventRows, 360, '(join out extra)', '()'],
-  [delayedResultRows, 160, '(union items (list/map (optional-result-targets shape) dependency))', 'items'],
+  [delayedResultRows, 320, '(union items (list/map (optional-result-targets shape) dependency))', 'items'],
   [omittedResultRows, 160, '(supplied-option bindings scope value "Some" (array/literal _ child) stack)',
     '(supplied-option bindings scope value "None" (array/literal _) stack)'],
   [nestedOptions, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
