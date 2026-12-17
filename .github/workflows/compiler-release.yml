@@ -127,6 +127,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: releases
+          path: source
       - uses: actions/download-artifact@v8
         with:
           name: compiler
@@ -135,7 +140,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
+          notes=(--generate-notes)
+          file="source/releases/$GITHUB_REF_NAME.md"
+          if [[ -s "$file" ]]; then notes=(--notes-file "$file"); fi
           gh release create "$GITHUB_REF_NAME" dx.wasm dx.wasm.sha256 \
             dx-tools.tar.gz dx-tools.tar.gz.sha256 \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --repo "$GITHUB_REPOSITORY" --verify-tag "${notes[@]}" \
             --title "dX $GITHUB_REF_NAME"

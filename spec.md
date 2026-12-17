@@ -4777,6 +4777,9 @@ Keep a single authoritative branch for each project and publish releases only at
 The [pinned seed](tools/seed.mjs) and latest toolchain downloads come from this repository.
 The bootstrap package identifier is independent of the repository URL.
 
+Write the user-facing changes, runnable examples and migration guidance in `releases/vX.Y.Z.md`.
+Check the examples against the packaged CLI outside the checkout.
+The publish job uses the matching file from the tag and falls back to generated notes if it is absent.
 Run the [compiler milestone workflow](.github/workflows/compiler-release.yml) manually to verify packaging and clean bootstrap before tagging.
 When changing download locations, verify the original tag object and all release files, including both checksums.
 Exercise [release tests](tests/release.mjs) and rebuild a fresh checkout from the public download before retiring the old location.
