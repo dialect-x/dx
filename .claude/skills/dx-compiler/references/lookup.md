@@ -706,12 +706,13 @@ Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmti
 ### Checking pipeline stages
 
 In `compiler/body.dx`, `pipe-input` nests earlier stages and `pipe-call` inserts the previous result after the call head.
-Route `get` and `with` through `infer` for ordinary record lookup and copy checking.
+Route `get` through `infer` for ordinary record lookup.
 In `std/reader.dx`, `field-context` counts the implicit receiver only for a direct `with` stage after the pipeline input.
 Check the written occurrences of shorthand fields as well as the runtime result when changing that rule.
 Send other symbol heads through `invoke` with `:stage true` so namespace aliases and shadowing resolve before intrinsic selection.
 Only admit operations whose first operand evaluates the incoming value.
-Use `pipeline-read` for collection reads and `maybe-binary-type` for scalar arithmetic.
+Use `pipeline-intrinsic` for collection reads, record copies and propagation and `maybe-binary-type` for scalar arithmetic.
+Keep `try/result` and `try/option` in their enclosing scope so failures return from the correct callback and later arguments stay unevaluated.
 Fall back to `ordinary-call` for other names so special forms cannot consume the input in a binding or type position.
 Keep a specialized head intact and pass the reconstructed call to `infer` for ordinary generic argument checking.
 Retain the written stage token and arguments so symbol lookup, rename and diagnostic locations refer to the original text.

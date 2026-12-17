@@ -1570,6 +1570,21 @@
     (rejects "(import std/result :as r) (fn (visit A E) [(x A) (f (-> A (r/T A E)))] (r/T A E) (f x)) (fn run [(x i32/T)] (r/T text/T bool/T) (let _ (try/result (visit x (lambda [n] (if (< n 0) (variant r/T Err 42) (variant r/T Ok (+ n 1)))))) (variant r/T Ok \"done\")))"
       198 "argument 1 of 'Err' expects bool/T, got i32/T")))
 
+(test "pipeline propagation identifies the same error slots and return scopes as ordinary calls"
+  (let/* [
+    (result "(import std/result) (fn f [(r (result/T i32/T bool/T))] (result/T i32/T i32/T) (variant _ Ok ")
+    (mismatch "'try/result' cannot propagate bool/T because this function returns errors of type i32/T")
+    (option "(import std/option) (fn f [(v (option/T i32/T))] (option/T i32/T) (variant _ Some (apply (lambda [] i32/T ")
+    (scope "'try/option' requires a function or lambda returning option/T, got i32/T")]
+    (and
+      (marked result "(try/result |r)))" mismatch)
+      (marked (text/format result "(|> ") "|r try/result)))" mismatch)
+      (marked option "(|try/option v)))))" scope)
+      (marked (text/format option "(|> v ") "|try/option)))))" scope)
+      (marked "(import std/result) (|> (variant (result/T i32/T bool/T) Ok 7) "
+        "|try/result)" "'try/result' requires a function or lambda returning result/T, got i32/T")
+      (marked "(import std/option) (|> " "|1 try/option)" "argument 1 of 'try/option' expects option/T, got i32/T"))))
+
 (test "result propagation checks the error slot and the nearest return scope"
   (and
     (rejects "(try/result)" 2 "'try/result' expects 1 argument, got 0")

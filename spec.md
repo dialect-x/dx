@@ -26,9 +26,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support `try/result` and `try/option` as pipeline stages with the same early returns as ordinary calls.
-Check propagation through named functions and callbacks, including a failure before a later effectful argument.
-Compare mismatched error types and return contexts with ordinary propagation.
+Extend `dx eval` previews to `std/list` using the existing shared budget of 16 slots.
+Show items in order and indicate truncation without walking the entire tail to compute a length.
+Check empty, nested, exact-limit and longer lists in one-shot and resident evaluation, including a fresh budget for each request.
 
 ## Implementation notes
 
@@ -37,6 +37,8 @@ An explicit stage such as `(|> value ((id i32/T)))` checks like `((id i32/T) val
 Type holes, labeled arguments and editor queries use the ordinary generic call rules.
 Pipelines accept indexed array reads, array lengths, text slices, UTF-16 code unit reads and qualified binary arithmetic.
 Use `(get field)` to project a record field and `(with {field value})` to update a copy.
+Pipeline stages `try/result` and `try/option` propagate failures from the nearest function or lambda before later stage arguments run.
+Their `:map-error` and `:error` arguments run only on the corresponding failure path.
 The reader recognizes shorthand fields in an update stage while leaving map arguments in other stages unchanged.
 Resolve namespace aliases before selecting an intrinsic so a local namespace can still define its own `array/length`.
 The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.

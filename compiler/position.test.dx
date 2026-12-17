@@ -1237,6 +1237,18 @@
     (expected (text/format "(-> bool/T " slots " (result/T " slots ") :effects [setup])"))]
     (and (text/= (query 3 5) expected) (text/= (query 5 26) expected))))
 
+(test "pipeline propagation keeps deferred callback effects on the right result case"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result)\n"
+      "(import/fn success \"env\" \"success\" [] i32/T)\n"
+      "(import/fn failure \"env\" \"failure\" [] i32/T)\n"
+      "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T))\n"
+      "  (variant _ Ok (|> (if flag (variant _ Err failure)\n"
+      "    (variant (result/T (-> i32/T) (-> i32/T)) Ok success)) try/result)))")))
+    (expected "(-> bool/T (result/T (-> i32/T :effects [success]) (-> i32/T :effects [failure])) :effects [])")]
+    (text/= (query 4 5) expected)))
+
 (test "split result callbacks exclude intermediate successes and merge propagated errors"
   (let/* [
     (query (wrapper-query (text/format

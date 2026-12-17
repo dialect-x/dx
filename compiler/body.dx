@@ -5248,9 +5248,10 @@
       "expected a trait, method and type" "expected a trait, method and receiver"))))))
 
 ; Only admit intrinsics whose first operand evaluates the incoming value.
-(fn/private pipeline-read [(name text/T)] bool/T
+(fn/private pipeline-intrinsic [(name text/T)] bool/T
   (match name
-    ((:or "array/get" "array/length" "immutable-array/get" "immutable-array/length"
+    ((:or "with" "try/result" "try/option"
+      "array/get" "array/length" "immutable-array/get" "immutable-array/length"
       "byte-array/get" "byte-array/get-signed" "byte-array/length"
       "immutable-byte-array/get" "immutable-byte-array/get-signed" "immutable-byte-array/length"
       "u16-array/get" "u16-array/get-signed" "u16-array/length"
@@ -5268,7 +5269,7 @@
       (_ (return (ordinary-call scope form items written expected guide)))))
     (name (scalar-name resolved))]
     (match name
-      (_ :when (and stage (! (pipeline-read name)))
+      (_ :when (and stage (! (pipeline-intrinsic name)))
         (match (maybe-binary-type name)
           ((Some family) (binary-expression scope form items name written family))
           (_ (ordinary-call scope form items written expected guide))))
@@ -5859,7 +5860,7 @@
       (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
     (call (with form {value (variant _ Group 40 args)}))]
     (match (get head value)
-      ((:or (Symbol (:or "get" "with")) (Group _ _)) (infer scope call expected :guide guide))
+      ((:or (Symbol "get") (Group _ _)) (infer scope call expected :guide guide))
       ((Symbol name) (invoke scope call args name expected guide :stage true))
       (_ (trap)))))
 

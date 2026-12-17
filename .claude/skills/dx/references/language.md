@@ -2766,6 +2766,27 @@ The receiver runs once before the replacement expressions.
     (and (= updated 42) (= (get original count) 1))))
 ```
 
+Use `try/result` or `try/option` to pass a successful payload to the next stage.
+A failure returns from the nearest function or lambda before any later arguments run.
+Use `(try/result :map-error f)` to translate an error or `(try/option :error reason)` to turn a missing value into an error.
+Only the failing stage evaluates its error expression.
+
+```dx
+(import std/array)
+(import std/result)
+
+(fn/private first-score [(scores (array/T i32/T))] (result/T i32/T text/T)
+  (variant _ Ok (|> scores
+    (array/maybe-get 0)
+    (try/option :error "no scores")
+    (+ 1))))
+
+(test "propagate a missing score before adding the bonus"
+  (and
+    (match (first-score (array/literal i32/T 41)) ((Ok 42) true) (_ false))
+    (match (first-score (array/literal i32/T)) ((Err "no scores") true) (_ false))))
+```
+
 A pipeline needs an input and at least one stage.
 Split pipelines longer than 128 stages with `let/*` so the nested argument checker stays within its stack budget.
 

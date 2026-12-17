@@ -4,6 +4,7 @@
 (import std/iter)
 (import std/option)
 (import std/pair :as p)
+(import std/result)
 (import std/text :as t)
 
 (fn/private (id A) [(value A)] A value)
@@ -91,6 +92,40 @@
     (log (new Log 0))
     (n (|> (array/literal i32/T (note log 1) 0 42) (array/get (note log 2))))]
     (and (= n 42) (= (get log n) 12))))
+
+(fn/private increment [(input (result/T i32/T i32/T)) (log Log)] (result/T i32/T i32/T)
+  (variant _ Ok (|> input try/result (add (note log 2) log))))
+
+(test "result propagation stops before later arguments and calls"
+  (let log (new Log 0)
+    (and
+      (match (increment (variant _ Err 7) log) ((Err 7) true) (_ false))
+      (= (get log n) 0)
+      (match (increment (variant _ Ok 40) log) ((Ok 42) true) (_ false))
+      (= (get log n) 23))))
+
+(test "option propagation returns from the nearest callback"
+  (let step (lambda [(input (option/T i32/T))] (option/T i32/T)
+    (variant _ Some (|> input try/option plus)))
+    (and
+      (match (step (variant _ None)) ((None) true) (_ false))
+      (match (step (variant _ Some 41)) ((Some 42) true) (_ false)))))
+
+(fn/private unpack [(input (result/T (option/T i32/T) bool/T)) (log Log)] (result/T i32/T i32/T)
+  (variant _ Ok (|> input
+    (try/result :map-error (lambda [flag] (note log (if flag 1 2))))
+    (try/option :error (note log 3))
+    plus)))
+
+(test "mapped errors and missing values evaluate only their own fallback"
+  (let log (new Log 0)
+    (and
+      (match (unpack (variant _ Ok (variant _ Some 41)) log) ((Ok 42) true) (_ false))
+      (= (get log n) 0)
+      (match (unpack (variant _ Err true) log) ((Err 1) true) (_ false))
+      (= (get log n) 1)
+      (match (unpack (variant _ Ok (variant _ None)) log) ((Err 3) true) (_ false))
+      (= (get log n) 13))))
 
 (fn/private exit [(log Log)] i32/T
   (|> (return 42) (add (note log 1) log) plus))
