@@ -2490,6 +2490,13 @@ For repeated queries on one text, build an index with `line-index/create` from [
 Use `line-index/position` to convert a UTF-16 offset to a one-based line and Unicode scalar column.
 Use `line-index/maybe-offset` for the reverse operation.
 Use `line-index/utf16-position` for source maps, where lines and columns start at zero and columns count UTF-16 code units.
+Use `line-index/maybe-utf16-offset` for editor positions at character boundaries within a line.
+It rejects positions inside CRLF or a surrogate pair and columns past the end of the line.
+
+Pass an array of [text changes](../../../../std/text-change.dx) to `text-change/try-apply` to update a document.
+Each `Edit` replaces a half-open range between two zero-based `line-index/Position` values in the current text.
+A `Replace` changes the entire document.
+The first invalid edit returns its zero-based array index without publishing partial text.
 For example, the offset after a single emoji on the second line of `"a\r\n🙂"` is 5.
 The diagnostic position is line 2, column 2 and the source map position is line 1, column 2.
 

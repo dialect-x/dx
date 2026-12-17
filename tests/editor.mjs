@@ -642,7 +642,39 @@ async function compare(ok) {
   assert.equal(reply.ok, ok, reply.diagnostic)
 }
 
+function checkDocumentChanges() {
+  const app = '(import dep)\n(fn read [] i32/T (dep/value))'
+  const value = '(fn value [] i32/T 42)'
+  const original = compiler.snapshot({[entry]: app, 'dep.dx': value})
+  const at = app.indexOf('dep/value')
+  const before = original.definitionAtOffset(entry, at)
+  assert.deepEqual(before, {ok: true, definition: 'dep.dx:1:5'})
+  const edit = (line, a, b, text) => ({
+    range: {start: {line, character: a}, end: {line, character: b}}, text,
+  })
+  const prefix = edit(0, 0, 0, ';🙂\r\n')
+  for (const column of [2, 4, 0.5, -1, 2 ** 32]) {
+    assert.throws(() => original.withChanges('dep.dx', [prefix, edit(0, column, column, '')]),
+      /invalid range at change 1/)
+  }
+  assert.throws(() => original.withChanges('missing.dx', [{text: value}]), /unknown document/)
+  assert.throws(() => original.withChanges(entry, [{text: '\ud800'}]), TypeError)
+  const next = original.withChanges('dep.dx', [prefix, edit(0, 1, 3, 'ok'), edit(1, 19, 21, '43')])
+  const fresh = compiler.snapshot({[entry]: app, 'dep.dx': ';ok\r\n(fn value [] i32/T 43)'})
+  assert.deepEqual(next.definitionAtOffset(entry, at), {ok: true, definition: 'dep.dx:2:5'})
+  assert.deepEqual(next.detailsAtOffsets(entry, [at]), fresh.detailsAtOffsets(entry, [at]))
+  const built = next.compile(entry, 'read')
+  assert.ifError(built.error)
+  assert.deepEqual(built.bytes, fresh.compile(entry, 'read').bytes)
+  const invalid = next.withChanges(entry, [{text: '('}])
+  assert.equal(invalid.check(entry).ok, false)
+  assert.deepEqual(invalid.withChanges(entry, [{text: app}, prefix]).check(entry), {ok: true})
+  assert.deepEqual(original.definitionAtOffset(entry, at), before)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(original.compile(entry, 'read').bytes)).exports.read(), 42)
+}
+
 try {
+  checkDocumentChanges()
   // The rebuilt adapter and command must agree on the module's own exports.
   const plain = `(module/exports explicit)
 (import/fn value "host" "value" [] i32/T)

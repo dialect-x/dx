@@ -61,19 +61,36 @@
         (extra-units low scalar (+ mid 1) hi)
         (extra-units low scalar lo mid)))))
 
+(fn/private line-end [(index T) (next-line i32/T)] i32/T
+  (let s (get index input)
+    (match (array/maybe-get (get index starts) next-line)
+      ((None) (text/code-unit-length s))
+      ((Some next)
+        (if (and (>= next 2) (= (text/code-unit-at s (- next 2)) 13) (= (text/code-unit-at s (- next 1)) 10))
+          (- next 2) (- next 1))))))
+
+; Resolves a zero-based editor position without splitting a character or line break.
+(fn maybe-utf16-offset [(index T) (point Position)] (option/T i32/T)
+  (let/* [
+    (line (get point line))
+    (column (get point column))
+    (starts (get index starts))
+    (_ (if (or (< line 0) (>= line (array/length starts)) (< column 0)) (return (variant _ None)) ()))
+    (start (array/get starts line))
+    (end (line-end index (+ line 1)))
+    (_ (if (> column (- end start)) (return (variant _ None)) ()))
+    (at (+ start column))]
+    (if (and (< at end) (match (text/code-unit-at (get index input) at) ((:range 56320 57343) true) (_ false)))
+      (variant _ None) (variant _ Some at))))
+
 ; Converts a one-based line and Unicode scalar column to a UTF-16 offset.
 ; Accepts the position just after the last character on a line and rejects larger columns.
 (fn maybe-offset [(index T) (line i32/T) (column i32/T)] (option/T i32/T)
   (let/* [
     (starts (get index starts))
-    (s (get index input))
     (_ (if (or (< line 1) (> line (array/length starts)) (< column 1)) (return (variant _ None)) ()))
     (start (array/get starts (- line 1)))
-    (end (match (array/maybe-get starts line)
-      ((None) (text/code-unit-length s))
-      ((Some next)
-        (if (and (>= next 2) (= (text/code-unit-at s (- next 2)) 13) (= (text/code-unit-at s (- next 1)) 10))
-          (- next 2) (- next 1)))))
+    (end (line-end index line))
     (low (get index low))
     (before (array/lower-bound low start))
     (after (array/lower-bound low end))

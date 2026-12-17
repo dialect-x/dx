@@ -26,13 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support incremental text edits for editor clients using zero-based UTF-16 ranges.
-Start with a pure dX API that applies a sequence of changes to an immutable document.
-Resolve each range against the result of the preceding change and reject invalid ranges without publishing a partial update.
-Cover CRLF, supplementary characters, overlapping changes across revisions and full replacements.
-Exercise the edited text through the existing in-memory checker and compare it with a fresh snapshot.
+Reuse parsed documents between related in-memory snapshots.
+Keep the cache bounded across long editing sessions and avoid retaining previous snapshots.
+Count parser calls for edits to an entry and an import, including recovery from a malformed dependency.
+Compare diagnostics, definitions and emitted bytes with a fresh workspace.
 
 ## Implementation notes
+
+The in-memory adapter accepts sequential document changes via [snapshot.withChanges](README.md#compile-dx-in-memory).
+The pure [text change API](std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.
+Whole replacements reset the document and invalid ranges fail the batch without affecting the previous snapshot.
+The adapter shares unchanged texts and starts a new checker for the derived snapshot.
+Each ranged edit currently rebuilds the line index for its input.
 
 Each compiler source builds its [line index](std/line-index.dx) on demand.
 A resident checker reuses the index with the parsed document while the path and text are unchanged.

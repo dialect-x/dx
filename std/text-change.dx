@@ -1,0 +1,25 @@
+(import std/array)
+(import std/line-index)
+(import std/result)
+(import std/text)
+
+; Replaces the whole document or a half-open range of zero-based UTF-16 positions.
+(enum T (Replace text/T) (Edit line-index/Position line-index/Position text/T))
+
+(fn/private apply-from [(input text/T) (changes (array/T T)) (i i32/T)] (result/T text/T i32/T)
+  (if (= i (array/length changes)) (variant _ Ok input)
+    (let next (match (array/get changes i)
+      ((Replace value) value)
+      ((Edit start end value)
+        (let/* [
+          (index (line-index/create input))
+          (a (try/result (result/of-option (line-index/maybe-utf16-offset index start) i)))
+          (b (try/result (result/of-option (line-index/maybe-utf16-offset index end) i)))
+          (_ (if (> a b) (raise i) ()))]
+          (text/format (text/slice input 0 a) value (text/slice input b (text/code-unit-length input))))))
+      (apply-from next changes (+ i 1)))))
+
+; Applies changes in order with each range measured against the preceding result.
+; @returns The final text or the zero-based index of the first invalid change.
+(fn try-apply [(input text/T) (changes (array/T T))] (result/T text/T i32/T)
+  (apply-from input changes 0))

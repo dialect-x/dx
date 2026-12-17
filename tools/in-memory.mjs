@@ -99,7 +99,10 @@ export function createCompiler(module, standardLibrary) {
 
   // Retain a single copy of the source text for repeated requests against a fixed graph.
   function snapshot(sources) {
-    const files = table(sources)
+    return fromFiles(table(sources))
+  }
+
+  function fromFiles(files) {
     const loader = standard => host.loader(files, standard ? library : empty)
     // The tables never change within this snapshot, but cursor positions are unbounded.
     let answers
@@ -133,6 +136,24 @@ export function createCompiler(module, standardLibrary) {
       return answer
     }
     return {
+      /** Applies sequential UTF-16 changes to an existing file and returns an independent snapshot. */
+      withChanges(path, changes) {
+        const key = pack(path)
+        if (!Array.isArray(changes)) throw new TypeError('Expected an array of changes')
+        const batch = host.changes()
+        for (const {range, text} of changes) {
+          if (typeof text !== 'string' || !text.isWellFormed()) throw new TypeError('Expected well-formed text')
+          if (range === undefined) host.replace(batch, pack(text))
+          else host.change(batch, coordinate(range.start.line, 0), coordinate(range.start.character, 0),
+            coordinate(range.end.line, 0), coordinate(range.end.character, 0), pack(text))
+        }
+        const result = host['apply-changes'](files, key, batch)
+        const error = unpack(host.diagnostic(result))
+        if (error) throw new RangeError(error)
+        const copy = host['copy-files'](files)
+        host.put(copy, key, host.answer(result))
+        return fromFiles(copy)
+      },
       check(path, standard = standardLibrary !== undefined) {
         return query('check', path, standard)
       },

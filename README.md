@@ -988,7 +988,21 @@ The runtime supplies the command’s arguments, imports and permissions.
 
 For repeated builds, `const project = compiler.snapshot(files)` keeps a fixed copy of the sources.
 Call `project.compile('math.dx', 'double')` or `project.buildCommand('app.dx')` to build from that copy.
-Create a new snapshot or pass updated files directly to the compiler to see edits.
+Call `project.withChanges(path, changes)` to derive a new snapshot without resending the other files.
+Each change supplies `text` and an optional half-open `range` with `start` and `end` positions.
+Both positions use zero-based `line` and `character` values measured in UTF-16 code units within the line.
+Omitting the range replaces the entire document.
+Each range refers to the result of the preceding change.
+An unknown file or an invalid range throws a `RangeError` and leaves the original snapshot intact.
+
+```js
+const project = compiler.snapshot(files)
+const updated = project.withChanges('math.dx', [
+  {range: {start: {line: 0, character: 0}, end: {line: 0, character: 0}}, text: '; Doubles a number.\n'},
+])
+console.log(updated.definitionAt('math.dx', 2, 5))
+```
+
 Source errors return a diagnostic in `error`.
 A successful call returns the Wasm binary in `bytes` as a `Uint8Array`.
 The compiled program can have its own host imports.

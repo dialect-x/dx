@@ -1,0 +1,29 @@
+(import std/array)
+(import std/line-index)
+(import std/text)
+(import std/text-change)
+
+(fn/private edit [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (value text/T)] text-change/T
+  (variant _ Edit (new line-index/Position a b) (new line-index/Position c d) value))
+
+(test "later edits can overlap inserted text and join lines"
+  (match (text-change/try-apply "x🙂y" (array/literal text-change/T
+    (edit 0 1 0 3 "🙂a\r\nb") (edit 0 3 1 1 "!") (edit 0 5 0 5 "\n")))
+    ((Ok value) (text/= value "x🙂!y\n"))
+    (_ false)))
+
+(test "replacement resets all coordinates including a trailing empty line"
+  (match (text-change/try-apply "" (array/literal text-change/T
+    (variant text-change/T Replace "a\rb\n") (edit 2 0 2 0 "c") (edit 0 1 1 0 "")))
+    ((Ok value) (text/= value "ab\nc"))
+    (_ false)))
+
+(test "an invalid intermediate range fails even before a full replacement"
+  (array/all (array/literal text-change/T
+    (edit 0 1 0 2 "") (edit 0 0 0 1 "") (edit 0 3 1 0 "") (edit 1 0 0 2 "")
+    (edit -1 0 1 0 "") (edit 0 -1 1 0 "") (edit 0 0 2 0 "") (edit 1 0 1 2147483647 ""))
+    (lambda [change]
+      (match (text-change/try-apply "" (array/literal text-change/T
+        (variant text-change/T Replace "🙂\r\n") change (variant text-change/T Replace "")))
+        ((Err 1) true)
+        (_ false)))))
