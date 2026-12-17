@@ -4990,7 +4990,8 @@
           (match (instruction-frequency ctx offset) ((Some n) (text/format ":frequency " n " ")) (_ ""))))))))
 
 (fn/private reconstruct-call [(offset i32/T) (target CallTarget) (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T)
-  (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))] (result/T text/T ExpressionError)
+  (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))
+  (actual (option/T ResultLayout) :optional)] (result/T text/T ExpressionError)
   (let/* [
     ([remaining args] (try/result (take-arguments ctx position stack count params (list/empty))))
     (call (variant Expression Invoke target args))
@@ -4999,9 +5000,14 @@
       (_ (option/map (instruction-frequency ctx offset) (lambda [n] (text/format "(call/frequency " n " "))))))
     (raw (match opening
       ((Some head) (variant Expression Unary (variant Operator Numeric head) call))
-      ((None) call)))]
+      ((None) call)))
+    ; Subsequent instructions see the declared call result even when the function is known.
+    (raw (match actual
+      ((Some layout) :when (and (! tail) (! (same-results layout results)))
+        (try/result (tail-result (with ctx {result results}) layout raw position)))
+      (_ raw)))]
     (if tail
-      (let invoke (try/result (tail-result ctx results raw position))
+      (let invoke (try/result (tail-result ctx (option/value-or actual results) raw position))
         (finish-expression ctx (match (get ctx resume)
           ((Function) invoke)
           (_ (variant Expression Unary (variant Operator Numeric "(return ") invoke))) remaining))
@@ -5168,6 +5174,45 @@
               (and (bool/= (get ty final) (get expected final))
                 (match (get expected supertype) ((None) true) (_ false))
                 (singleton-group types source) (singleton-group types target)))))))))
+
+(fn/private results-fit [(types TypeSection) (actual ResultLayout) (expected ResultLayout)] bool/T
+  (and (= (get actual count) (get expected count))
+    (iter/all (iter/range 0 (get actual count)) (lambda [i]
+      (let/* [
+        (from (result-slot actual i))
+        (to (result-slot expected i))]
+        (or (same-slot from to) (accepts-entry types to from)))))))
+
+; A known callee can return narrower references without changing its parameter layout.
+(fn/private call-fits [(types TypeSection) (child CallSignature) (parent CallSignature)] bool/T
+  (and (text/= (get child label) (get parent label))
+    (= (get (get child parameters) count) (get (get parent parameters) count))
+    (same-parameters (get child parameters) (get parent parameters) 0)
+    (results-fit types (get child result) (get parent result))))
+
+(fn/private callback-at [(types TypeSection) (i i32/T) (use AggregateUse)] (option/T CallSignature)
+  (let sig (try/option (option/of-result (function-type-at types i)))
+    (option/of-result (callback-layout types i sig use))))
+
+; Check each declared edge because two compatible endpoints can hide an invalid intermediate type.
+; Unrelated roots still require the ordinary function identity check.
+(fn/private known-call-subtype [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T)
+  (expected CallSignature) (actual (option/T CallSignature) :optional)] bool/T
+  (let/* [
+    (entries (get types types))
+    (ty (match (array/maybe-get entries source) ((Some ty) ty) (_ (return false))))
+    (parent (match (get ty supertype)
+      ((Some parent) :when (!= source target)
+        (if (and (i32/less-unsigned parent source) (! (get (array/get entries parent) final)))
+          parent (return false)))
+      (_ (return (and (match actual ((Some shape) (same-signature shape expected)) (_ true))
+        (function-subtype use types source target expected))))))
+    (child (match actual
+      ((Some shape) shape)
+      (_ (match (callback-at types source use) ((Some shape) shape) (_ (return false))))))
+    (base (match (callback-at types parent use) ((Some shape) shape) (_ (return false))))]
+    (and (call-fits types child base)
+      (known-call-subtype use types parent target expected :actual base))))
 
 (fn/private named-callback [(shape CallSignature) (name text/T)] Expression
   (if (!= (get (get shape result) count) 1)
@@ -5596,17 +5641,20 @@
         ((TypeIndex ty) (function-subtype use types ty field-target shape)) (_ false))
         (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
           (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant option/T Some params))))
-      ((Link (Reference (Function index ref)) args) :when (match (get ref heap)
-        ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
-        (match (get ctx bindings)
-          ((None) (variant result/T Err failure))
-          ((Some bindings)
-            (let actual (try/result (call-signature bindings index))
-              (if (same-signature shape actual)
-                (reconstruct-call offset (variant CallTarget Direct (source-function bindings index)) rest ctx position args arity results tail (variant option/T Some params))
-                (variant result/T Err (variant ExpressionError UnsupportedSignature)))))))
+      ((Link (Reference (Function index {heap (:or (TypeIndex ty) (Exact ty))})) args)
+        (let/* [
+          (bindings (try/result (result/of-option (get ctx bindings) failure)))
+          (actual (try/result (call-signature bindings index)))
+          (_ (if (known-call-subtype use types ty target shape :actual actual) ()
+            (raise (variant ExpressionError UnsupportedOperandType position))))
+          ; Check the parent's promise before forwarding the child's results directly.
+          (_ (if (and tail (! (same-results (get actual result) results))
+            (! (results-fit types results (get ctx result))))
+            (raise (variant ExpressionError UnsupportedSignature)) ()))]
+          (reconstruct-call offset (variant CallTarget Direct (source-function bindings index))
+            rest ctx position args arity results tail (variant _ Some params) :actual (get actual result))))
       ((Link (Reference (Null heap)) args) :when (match heap
-        ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
+        ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (known-call-subtype use types ty target shape)) (_ false))
         (trapping-call ctx position args shape tail
           (variant Expression Fragment "(do (ref/require-non-null (ref/null-func)) (trap))")))
       (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))

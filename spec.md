@@ -32,12 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover a known `ref.func` whose declared function subtype narrows the result of its parent.
-Start with a child returning `eqref` and a parent returning `anyref` with no parameters.
-Check ordinary and tail calls through the parent and preserve the parent’s static result at subsequent instructions.
-Reject invalid subtype edges and unrelated signatures and compare the rebuilt tail opcode and runtime behavior.
+Recover a known function subtype that accepts wider parameters than its parent.
+Start with a child accepting `anyref` called through a parent requiring `eqref`.
+Check the actual arguments against the parent before widening them for the child.
+Verify evaluation order, combined parameter and result variance, typed null traps and rejection of the reverse direction.
 
 ## Implementation notes
+
+Known function references and typed nulls can call a parent signature through declared subtypes with matching parameters and narrower reference results.
+Recovery checks each edge for result compatibility, equal arity and a non-final parent.
+Ordinary calls keep the parent’s static result types.
+A tail call checks the parent’s results against the caller before forwarding the child’s results in one step.
+Dynamic callbacks still require matching signatures.
 
 Multi-value tail calls check every result slot against its destination.
 The reader binds the call once and widens each reference independently.

@@ -1908,6 +1908,34 @@ The immediate names a function type.
 The top operand supplies the callee, with the arguments beneath it.
 For a known `ref.func`, declaration recovery resolves the function and emits a direct ordinary or tail call with the original frequency hint.
 For a typed null it preserves argument effects before the null trap.
+A known function or typed null can use a declared subtype with the same parameter types and narrower reference results.
+The reader checks each declared edge and keeps the parent’s result types on the operand stack after `call_ref`.
+For `return_call_ref`, the caller must accept the parent’s declared results even when the child returns something more specific.
+A narrower signature alone does not establish a subtype relationship.
+
+Here the child returns `eqref` and the call uses its parent’s `anyref` result.
+Changing only the enclosing function’s result to `eqref` makes the tail call invalid.
+
+```dx
+(import std/wasm)
+
+(test "a known child cannot narrow the parent call result"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 18 3 80 0 96 0 1 110 79 1 0 96 0 1 109 96 0 1 110
+    3 3 2 1 2
+    7 7 1 3 114 117 110 0 1
+    9 5 1 3 0 1 0
+    10 15 2 6 0 65 12 251 28 11 6 0 210 0 21 0 11)
+    (and
+      (match (wasm/declaration data "run") ((Ok _) true) (_ false))
+      (do
+        (byte-array/set data 27 109)
+        (match (wasm/declaration data "run")
+          ((Err (Expression (UnsupportedSignature))) true)
+          (_ false))))))
+```
+
 Calls to a known function can return multiple values in declaration order.
 A tail call must supply the enclosing result count and each slot must fit its destination in order.
 The same check applies when a table’s declared callback type guarantees a trap.

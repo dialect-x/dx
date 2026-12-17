@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkCovariantCalls(compile, assemble, recover)
   checkTailResults(compile, assemble, recover)
   checkMultipleTailResults(compile, assemble, recover)
   checkGroupLimits(assemble, recover)
@@ -157,6 +158,73 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
       (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
     assert.equal(WebAssembly.validate(raw), true)
     assert.equal(recover(raw, 'run'), 'signature')
+  }
+}
+
+function checkCovariantCalls(compile, assemble, recover) {
+  const make = (types, body, result, call) => assemble(`(module
+    ${types}
+    (func $provide (type $child) ${body})
+    (elem declare func $provide)
+    (func (export "run") (result ${result}) ref.func $provide ${call}))`)
+  const base = '(type $base (sub (func (result anyref))))'
+  const child = '(type $child (sub final $base (func (result eqref))))'
+  const payload = 'i32.const 12 ref.i31'
+  for (const [types, body, result, expected] of [
+    [base + child, payload, 'anyref', 12],
+    [base + child, 'ref.null eq', 'anyref', null],
+    [base + '(type $middle (sub $base (func (result eqref))))' +
+      '(type $child (sub final $middle (func (result (ref i31)))))', payload, 'anyref', 12],
+    ['(type $base (sub (func (result i32 eqref))))' +
+      '(type $child (sub final $base (func (result i32 (ref i31)))))',
+      'i32.const 7 ' + payload, 'i32 eqref', [7, 12]],
+    ['(type $base (sub (func (result i32 eqref))))' +
+      '(type $child (sub final $base (func (result i32 (ref i31)))))',
+      'i32.const 7 ' + payload, 'i32 anyref', [7, 12]],
+  ]) {
+    for (const op of ['call_ref', 'return_call_ref']) {
+      const original = make(types, body, result, op + ' $base')
+      const rebuilt = compile(recover(original, 'run'))
+      const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+      if (op === 'return_call_ref') assert.match(wat, /\breturn_call /)
+      for (const binary of [original, rebuilt]) {
+        assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.run(), expected)
+      }
+    }
+  }
+  for (const op of ['call_ref', 'return_call_ref']) {
+    const typedNull = result => assemble(`(module ${base} ${child}
+      (func (export "run") (result ${result}) ref.null $child ${op} $base))`)
+    const original = typedNull('anyref')
+    for (const binary of [original, compile(recover(original, 'run'))]) {
+      const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+      assert.throws(() => run(), WebAssembly.RuntimeError)
+    }
+    if (op === 'return_call_ref') {
+      const invalid = typedNull('eqref')
+      assert.equal(WebAssembly.validate(invalid), false)
+      assert.equal(recover(invalid, 'run'), 'signature')
+    }
+  }
+  // The child can produce eqref, but the caller only knows the parent's anyref.
+  for (const op of ['call_ref', 'return_call_ref']) {
+    const bad = make(base + child, payload, 'eqref', op + ' $base')
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'run'), op === 'call_ref' ? 'invalid' : 'signature')
+  }
+  for (const types of [
+    base + '(type $child (sub (func (result eqref))))',
+    '(type $base (func (result anyref)))' + child,
+    '(type $base (sub (func (result (ref eq)))))' + child,
+    '(type $base (sub (func (result eqref))))' +
+      '(type $middle (sub $base (func (result anyref))))' +
+      '(type $child (sub final $middle (func (result eqref))))',
+    base + '(type $middle (sub $base (func (result i31ref))))' +
+      '(type $child (sub final $middle (func (result eqref))))',
+  ]) {
+    const bad = make(types, payload, 'anyref', 'call_ref $base')
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'run'), 'invalid')
   }
 }
 
