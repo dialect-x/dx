@@ -1191,6 +1191,37 @@
     "    (array/literal _ (variant (result/T i32/T bool/T) Ok 1))))")
     "2:37: expected bool/T in type argument, got i32/T"))
 
+(test "declared call signatures respect shadowing, namespace and checking pass"
+  (let/* [
+    (input (load-program (text/format
+      "(import dep :as d) (fn f [] bool/T "
+      "  (let x (id 1) (if (let id (lambda [(n i32/T)] (= n x)) (id x)) (id true) (d/ok)))) "
+      "(fn/private (id A) [(x A)] _ x)")
+      "(fn/private id [] bool/T true) (fn ok [] bool/T (id))"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (checked (program/check input index))
+    (callee (lambda [(table symbol/T)] (symbol/callee table owner "id")))]
+    (match (callee index)
+      ((Some first)
+        (let/* [
+          (item (get first definition))
+          (file (get item source))
+          (cursor (new symbol/Cursor file 0 true "" -1 (variant _ None)))
+          (recording (symbol/recording index file))]
+          (and
+            (result/is-ok checked)
+            (text/= (function/render first) "(-> A A)")
+            (match (symbol/callee index "dep" "id") ((Some sig) (text/= (function/render sig) "(-> bool/T)")) (_ false))
+            (match (body/resolve index item) ((Ok sig) (! (ref/same first sig))) (_ false))
+            (result/is-ok (program/check input index))
+            (match (callee index) ((Some sig) (ref/same first sig)) (_ false))
+            (match (callee (symbol/for-pass index)) ((None) true) (_ false))
+            (match (callee (symbol/focus index cursor)) ((None) true) (_ false))
+            (result/is-ok (program/check input recording))
+            (match (callee recording) ((None) true) (_ false)))))
+      (_ false))))
+
 (test "private recursion points at the unresolved result of the original declaration"
   (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
     ((Err {token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)

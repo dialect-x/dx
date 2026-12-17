@@ -1431,6 +1431,24 @@
       ((None) "")))]
     (unbound scope token name hint)))
 
+(fn/private declared-target [(scope Scope) (token reader/Form) (name text/T)] (result/T Target signature/Error)
+  (let/* [
+    (index (get scope index))
+    (owner (get scope owner))
+    (_ (match (symbol/callee index owner name)
+      ((Some sig) (return (variant _ Ok (variant _ Declared sig))))
+      (_ ())))
+    (item (match (symbol/lookup index owner (variant _ Function) name)
+      ((Ok item) item)
+      ((Err (Unknown _)) (return (variant _ Ok (variant _ Missing))))
+      ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
+      (_ (raise (unbound scope token name)))))
+    (_ (symbol/refer index (get scope source) token (get item source) (get item token)))
+    ; An incomplete private result can request another declaration before resolution succeeds.
+    (sig (try/result (resolve-in index item owner (get scope request))))]
+    (do (symbol/remember-callee index owner name sig)
+      (variant _ Ok (variant _ Declared sig)))))
+
 (fn/private target [(scope Scope) (token reader/Form) (name text/T)
   (declared-only bool/T :default false)] (result/T Target signature/Error)
   (match (if declared-only (variant (option/T Local) None) (local scope name))
@@ -1444,14 +1462,7 @@
               ((Some value) (get value type))
               (_ (return (variant _ Ok (variant _ DelayedLocal (get entry token) pending)))))))
           (variant _ Ok (variant _ Bound (new Expr token type (variant Op Local (get entry token))))))))
-    ((None)
-      (match (symbol/lookup (get scope index) (get scope owner) (variant _ Function) name)
-        ((Ok item)
-          (do (symbol/refer (get scope index) (get scope source) token (get item source) (get item token))
-            (variant _ Ok (variant _ Declared (try/result (resolve-in (get scope index) item (get scope owner) (get scope request)))))))
-        ((Err (Unknown _)) (variant _ Ok (variant _ Missing)))
-        ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
-        (_ (raise (unbound scope token name)))))))
+    ((None) (declared-target scope token name))))
 
 (fn/private arity [(scope Scope) (token reader/Form) (name text/T) (count i32/T) (given i32/T)]
   (result/T unit/T signature/Error)

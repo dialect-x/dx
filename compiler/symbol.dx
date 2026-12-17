@@ -1,3 +1,4 @@
+(import function)
 (import name)
 (import record)
 (import variant)
@@ -49,6 +50,7 @@
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
   (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey Members))
+  (callees (map/T (pair/T text/T text/T) function/T))
   (results (map/T (pair/T text/T text/T) signature/Type))
   (targets (map/T (pair/T text/T i32/T) (array/T Prediction)))])
 
@@ -68,7 +70,7 @@
 (fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
   (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
     (array/sorted-by cursors (lambda [item] (get item at))))
-    aliases (map/create) members (map/create) results (map/create) targets (map/create)}))
+    aliases (map/create) members (map/create) callees (map/create) results (map/create) targets (map/create)}))
 
 ; Starts an isolated checking pass that retains reports for one editor document.
 (fn recording [(index T) (file source/Source)] T
@@ -99,14 +101,27 @@
 (fn remember-alias [(index T) (item Definition) (display text/T) (checked bool/T) (value signature/Type)] unit/T
   (map/put (get index aliases) (resolution-key item display checked) value))
 
+; Cursor passes must still report every occurrence inside annotations.
+(fn/private can-share [(index T)] bool/T
+  (match index ({recording (None) cursors (:array)} true) (_ false)))
+
+; Retrieves a declared function after lexical lookup in the caller's namespace.
+; The caller and written spelling fix import visibility and the display names in its signature.
+(fn callee [(index T) (owner text/T) (spelling text/T)] (option/T function/T)
+  (if (can-share index) (map/get (get index callees) (pair/make owner spelling)) (variant _ None)))
+
+; Shares only completed call signatures within a pass.
+; Each body check still owns its mutable flags for callback contracts and helper calls.
+(fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig function/T)] unit/T
+  (if (can-share index) (map/put (get index callees) (pair/make owner spelling) sig) ()))
+
 ; Member contexts resolve names in the declaring scope and keep only the caller's display namespace.
-; Cursor passes must still report every occurrence inside member annotations.
 ; Keep plain data proofs separate from checked storage even for closed declarations.
 (fn/private member-key [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T ResolutionKey)
   (let index (signature/index ctx)
     (match type
       ({head (Named item) args (:array)}
-        :when (and (= (array/length (get index cursors)) 0) (match (get index recording) ((None) true) (_ false)))
+        :when (can-share index)
         (variant _ Some (resolution-key item (signature/display-owner ctx) (! data-only))))
       (_ (variant _ None)))))
 
@@ -309,7 +324,7 @@
 ; @param previous Supplies declaration identities only for units shared by reference.
 (fn collect [(program source/Program) (previous (option/T T) :default (variant _ None))] (result/T T Error)
   (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form)
-    (variant _ None) (array/literal Cursor) false (map/create) (map/create) (map/create) (map/create))
+    (variant _ None) (array/literal Cursor) false (map/create) (map/create) (map/create) (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]
         (let owner (get (get unit body) owner)

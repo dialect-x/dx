@@ -109,10 +109,13 @@ The [test runner](tools/test-compiler.mjs) batches cold listings and documentati
 Repeated paths keep separate source text, locations and input hashes.
 The [batch checks](tests/dx-test.mjs) compare each module, listing and diagnostic with a separate compilation.
 
+The checker reuses completed call signatures by caller namespace and spelling after resolving lexical bindings.
+Body checks own their callback flags and [editor passes](compiler/program.test.dx) retain individual source reports.
+
 ## Next small milestone
 
-Reuse completed signatures for calls to declared functions within one checking pass.
-Resolve lexical bindings first and retain separate body flags and editor reports.
+Render JSON definition paths in dX for one-shot and resident checker queries.
+Keep raw adapter paths relative, preserve missing answers and compare responses for standard imports, unsaved text and stdin.
 
 ## Implementation notes
 
@@ -1965,8 +1968,9 @@ Pass a file explicitly to run tests in any dX source or Markdown document.
 [Test compilation](bench/README.md#test-runner-feedback) uses up to eight workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
 Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
 Each group contains at most four entries.
-Library suites, documentation blocks, listings and large compiler suites keep separate invocations.
-The compiler builds an independent source graph per suite and returns its module or diagnostic before processing the next entry.
+Documentation blocks can share a batch with other blocks, including different examples from the same file.
+Library suites and large compiler suites keep separate invocations.
+The compiler builds an independent source graph per suite and returns its module, listing or diagnostic before processing the next entry.
 The [command tests](tests/dx-test.mjs) compare the framed bytes with individual compilations across an intervening failure.
 The runner executes the selected cases in discovery order with a fresh instance per case.
 Use `./dx test --jobs 1` for a serial comparison.
@@ -3220,7 +3224,7 @@ Evaluation previews stop at a recursive type before trying to expand the same el
 The checker rejects unrelated array references and the reader keeps equivalent recursive declarations separate from ordinary outer arrays.
 
 [Incremental checks](compiler/revision.test.dx) now handle generic functions and declarations with effect and priority clauses.
-[Session tests](tests/check-session.mjs) compare expanding generic calls, undeclared host effects and repairs against fresh compiler processes.
+[Session tests](tests/check-session.mjs) compare expanding generic calls, undeclared host effects and repairs against fresh compiler instances.
 The [generic editor benchmark](bench/README.md#editor-check-latency) dropped from 1,074 to 129 ms per edit at the median.
 
 Public body edits now [recheck every importer](compiler/revision.test.dx) while retaining independent functions.
