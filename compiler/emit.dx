@@ -3034,7 +3034,7 @@
       ((Some binding) (return (variant _ Ok binding)))
       ((None) ())))]
     (match (get (get target form) value)
-      ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
+      ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _ :rest))
         (let/* [
           (_ (if (and (get plan command) (text/= owner "wasi_snapshot_preview1"))
             (try/result (memory/retain-wasi (get plan memories) (get plan symbols) target)) ()))
@@ -3046,8 +3046,13 @@
             (if (text/= (get (signature/underlying type) name) "unit/T")
               (array/literal signature/Type) (array/literal signature/Type type))))
           (results (try/result (array/try-map slots lower)))
-          (signature (if (or (array/any slots marked) (array/any (get sig parameters) (lambda [param] (marked (get param type)))))
-            (try/result (boundary-type plan sig (!= (array/length slots) 1))) -1))
+          (signature (match (get sig native)
+            ((Some named) (match (try/result (lower named))
+              ((Ref index) index)
+              (_ (trap))))
+            (_ :when (or (array/any slots marked) (array/any (get sig parameters) (lambda [param] (marked (get param type)))))
+              (try/result (boundary-type plan sig (!= (array/length slots) 1))))
+            (_ -1)))
           (index (binary/import-function (get plan heap) owner name params results signature))
           (binding (new HostBinding target index slots results))]
           (do (vector/push (get plan hosts) binding) (variant _ Ok binding))))

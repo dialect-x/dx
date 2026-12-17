@@ -536,6 +536,23 @@ Each instantiation must supply a matching function.
 Use `(export "sample" observe)` to expose an imported function to a module's clients.
 An imported binding has no implicit export.
 
+Append `:wasm/type` to an import when the provider uses a [named callback](types.md#named-native-callbacks) in a WasmGC recursion group.
+The provider must match the complete group in binary order.
+
+```dx
+(struct Box [(read Read)])
+(fn/type Read (FnRef (Nullable extern/T)))
+(wasm/rec [Box Read])
+(import/fn read "lib" "read" [] (Nullable extern/T) :wasm/type Read)
+
+; Calls the grouped host function.
+(fn run [] (Nullable extern/T) :effects [read]
+  (read))
+```
+
+Use `import/fn` with `unit/T` for an empty native result list and `import/values` with a pair for multiple results.
+The annotation preserves the host effect and the ordinary identity checks on each imported parameter and result.
+
 Declare a host predicate as `(import/fn requested "search" "requested" [text/T] bool/T)`.
 Use the result directly in a condition or pass the predicate to a higher-order function, as in [search](../../../../tools/search.dx).
 A boolean occupies one Wasm i32.

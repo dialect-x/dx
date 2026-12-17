@@ -69,6 +69,20 @@ for (const multiple of [false, true]) {
     (import "api" "make" (func $make (result (ref $box))))
     (func (export "direct") ${results} i32.const 17 call $step)
     (func (export "indirect") ${results} i32.const 25 call $make struct.get $box 0 call_ref $cb))`}))
+  const consumer = `(module ${types}
+    (import "api" "step" (func $step (type $cb)))
+    (export "again" (func $step))
+    (elem declare func $step)
+    (func (export "run") ${results}
+      i32.const 21 ref.func $step struct.new $box struct.get $box 0 call_ref $cb))`
+  const provider = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: wat}))
+  for (const mod of recoveredModules(consumer)) {
+    const api = new WebAssembly.Instance(provider).exports
+    const {again, run} = new WebAssembly.Instance(mod, {api}).exports
+    assert.equal(again, api.step)
+    assert.deepEqual(run(), multiple ? [21, 9007199254740993n] : undefined)
+    assert.equal(api.count(), 21)
+  }
   for (const names of [[], ['step', 'make', 'count']]) {
     for (const mod of recoveredModules(wat, names)) {
       const api = new WebAssembly.Instance(mod).exports
@@ -77,6 +91,47 @@ for (const multiple of [false, true]) {
       assert.equal(api.count(), 17)
       assert.deepEqual(indirect(), multiple ? [42, 9007199254740993n] : undefined)
       assert.equal(api.count(), 42)
+    }
+  }
+}
+
+// The host's grouped callback and ordinary import differ only in their type identity.
+{
+  const types = `(rec (type $box (struct (field (ref $cb)))) (type $cb (func (result externref))))
+    (type $plain (func (result externref)))`
+  const provider = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "env" "next" (func $next (param i32) (result externref)))
+    (func (export "read") (type $cb) i32.const 1 call $next)
+    (func (export "plain") (type $plain) i32.const 2 call $next))`}))
+  const wat = `(module ${types}
+    (import "lib" "read" (func $read (type $cb)))
+    (import "lib" "plain" (func $plain (type $plain)))
+    (export "again" (func $read))
+    (global (export "saved") (ref $cb) ref.func $read)
+    (table (export "slot") 1 (ref $cb) ref.func $read)
+    (elem declare func $read)
+    (func (export "run") (result externref)
+      call $plain drop ref.func $read struct.new $box struct.get $box 0 call_ref $cb))`
+  for (const names of [[], ['run'], ['again']]) {
+    for (const mod of recoveredModules(wat, names)) {
+      const calls = []
+      const value = {}
+      const lib = new WebAssembly.Instance(provider, {env: {next(i) {
+        calls.push(i)
+        return i === 1 ? value : null
+      }}}).exports
+      assert.throws(() => new WebAssembly.Instance(mod, {lib: {...lib, read: lib.plain}}), WebAssembly.LinkError)
+      const api = new WebAssembly.Instance(mod, {lib}).exports
+      if (names[0] !== 'again') {
+        assert.throws(() => new WebAssembly.Instance(mod, {lib: {...lib, plain: lib.read}}), WebAssembly.LinkError)
+        assert.equal(api.run(), value)
+        assert.deepEqual(calls, [2, 1])
+      }
+      if (names[0] !== 'run') assert.equal(api.again, lib.read)
+      if (!names.length) {
+        assert.equal(api.saved.value, lib.read)
+        assert.equal(api.slot.get(0), lib.read)
+      }
     }
   }
 }

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Use `:wasm/type` on [function imports](.claude/skills/dx/references/wasm-interop.md) to preserve a named callback's group across modules.
+The annotation works with `import/fn` and `import/values` and retains host effect checks.
+The [linking tests](tests/cli-array-recovery.mjs) call a grouped import alongside an ordinary import of the same signature and reject swapped providers.
+
 Bind a concrete function to a [named native callback](.claude/skills/dx/references/types.md#named-native-callbacks) with `(fn empty [] (Nullable extern/T) :wasm/type Read (ref/null extern/T))`.
 The checker requires matching parameters and results.
 Use `ref/func` for a single native result and `ref/values` for zero or multiple results.
@@ -2521,10 +2525,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve an imported function whose type belongs to an explicit record and callback group.
-Start with a named callback returning a nullable external reference and keep a structurally identical ordinary import distinct.
-Link a recovered consumer against an independent provider, call both imports and reject a provider with the wrong group.
-Keep package identity and host effect checks intact.
+Recover `call_indirect` through a table whose element is a named callback in a record group.
+Start with a non-null table initialized from an imported callback returning a nullable external reference.
+Preserve the instruction's named type index and verify dispatch against an independent provider.
+Distinguish an ordinary function with identical parameters and results so an invalid call still traps.
 
 ### Recent progress
 

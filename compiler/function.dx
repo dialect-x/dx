@@ -938,6 +938,9 @@
 ; Keep the original definition for source locations and effect checks.
 (fn/private native-header [(value reader/Value)] (pair/T reader/Value (option/T reader/Form))
   (match value
+    ((Group 40 (:as (:array {value (Symbol (:or "import/fn" "import/values"))} _ _ _ _ _
+      {value (Keyword "wasm/type")} token) items))
+      (pair/make (variant _ Group 40 (array/init 6 (lambda [i] (array/get items i)))) (variant _ Some token)))
     ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ :rest) items))
       (let at (match items
         ((:array _ _ _ _ {value (Keyword "effects")} _ :rest) 6)
@@ -1041,8 +1044,13 @@
                 (type (try/result (host-type ctx written false)))
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
-          (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx false false priority (variant _ None)))))
+          (let sig (try/result (bind-native ctx (new T (array/literal signature/Bound) item (array/literal reader/Form)
+            inputs output (variant _ None) ctx false false priority (variant _ None)) native))
+            (match native
+              ((Some token) :when (! (bool/= (native-values sig)
+                (or (imports-values item) (text/= (get (signature/underlying output) name) "unit/T"))))
+                (raise (signature/error ctx token ":wasm/type must match the import's native result convention")))
+              (_ (variant _ Ok sig))))))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
         (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header

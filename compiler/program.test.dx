@@ -1687,6 +1687,21 @@
       (! (accept "(fn f [] Values (array/literal i32/T 1))"))
       (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
 
+(test "named imports check host types and retain their effect requirements"
+  (let/* [
+    (read "(fn/type Read (FnRef i32/T)) (struct Box [(cb Read)]) (wasm/rec [Box Read]) ")
+    (host (text/format read "(import/fn read \"env\" \"read\" [] i32/T :wasm/type Read) "))
+    (accept (lambda [source] (result/is-ok (check source ""))))]
+    (and
+      (accept (text/format host "(fn run [] i32/T :effects [read] (read))"))
+      (accept (text/format host "(fn make [] Box (new Box (ref/func read)))"))
+      (match (check (text/format host "(fn run [] i32/T :effects [] (read))") "")
+        ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+        (_ false))
+      (! (accept (text/format read "(import/fn read \"env\" \"read\" [i32/T] i32/T :wasm/type Read)")))
+      (! (accept "(fn/type F (FnRef unit/T)) (import/fn f \"env\" \"f\" [] unit/T :wasm/type F)"))
+      (! (accept "(struct R []) (fn/type F (FnRef R)) (import/fn f \"env\" \"f\" [] R :wasm/type F)")))))
+
 (test "named native functions check their declaration and preserve reference identity"
   (let accept (lambda [input]
     (result/is-ok (check (text/format "(fn/type Read (FnRef i32/T)) (struct Node [(read Read)]) "
