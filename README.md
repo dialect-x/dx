@@ -62,6 +62,8 @@ An agent can review the proposed edit, apply it with `--write` and run `./dx che
   Traits can declare associated types.
 - **[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds)** with `:effects []` for host independence, `:effects [read]` for an imported function and `:effects [(call f)]` for a callback parameter.
   The checker follows known callbacks and concrete trait implementations and shows the call path when a check fails.
+- **[Pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines)** in the current checkout pass each result to the next function’s first argument.
+  For example, `(|> items iter/distinct (iter/take 5) array/of-iter)` collects the first five distinct items from an iterator.
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
 - **[WebAssembly SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions)** with six lane layouts.
   The [replay example](app/README.md#replay) advances four points at once and prints a state checksum.

@@ -5812,11 +5812,47 @@
       (do (vector/push steps step)
         (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide stack recipient)))))
 
+; Build nested binary pipelines so each stage can receive the next call's expected input type.
+; Keep the original tokens for binding, diagnostics and source queries.
+(fn/private pipe-input [(items (array/T reader/Form)) (i i32/T) (value reader/Form)] reader/Form
+  (if (= i (- (array/length items) 1)) value
+    (let/* [
+      (head (array/get items 0))
+      (stage (array/get items i))
+      (parts (array/literal reader/Form head value stage))]
+      (pipe-input items (+ i 1) (new reader/Form (get value start) (get stage end) (variant _ Group 40 parts))))))
+
+(fn/private pipe-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (let/* [
+    (count (array/length items))
+    (_ (if (< count 3) (raise (error scope (array/get items 0) "|> expects an input and at least one stage")) ()))
+    ; Each stage uses the ordinary nested argument checker on the host stack.
+    (_ (if (> (- count 2) 128)
+      (raise (error scope (array/get items 130) "split pipelines longer than 128 stages with let/*")) ()))
+    (input (pipe-input items 2 (array/get items 1)))
+    (_ (match (get input value)
+      ((Keyword _) (raise (error scope input "expected a pipeline input expression")))
+      (_ ())))
+    (stage (array/get items (- count 1)))
+    (parts (match (get stage value)
+      ((Symbol _) (array/literal reader/Form stage))
+      ((Group 40 (:as (:array {value (Symbol _)} :rest) args)) args)
+      (_ (raise (error scope stage "expected a function name or a call as a pipeline stage")))))
+    (token (array/get parts 0))
+    (name (match (get token value) ((Symbol value) value) (_ (trap))))
+    (args (array/init (+ (array/length parts) 1) (lambda [i]
+      (match i (0 token) (1 input) (_ (array/get parts (- i 1)))))))
+    (call (with form {value (variant _ Group 40 args)}))]
+    (ordinary-call scope call args name expected guide)))
+
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))
   (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false)
   (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
   (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol "|>")} :rest) items))
+      (pipe-call scope form items expected guide))
     ((Boolean b) (variant _ Ok (literal scope form "bool/T" (variant Op Bool b))))
     ((Text s) (variant _ Ok (literal scope form "text/T" (variant Op Text s))))
     ((Number _ _)

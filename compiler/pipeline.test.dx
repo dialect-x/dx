@@ -114,6 +114,21 @@
       (text/= (adapter/answer again) (text/format "[{" fields "}]"))
       (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
 
+(test "pipeline stages report the same host effects as nested calls"
+  (let/* [
+    (report (lambda [(expr text/T)]
+      (let prepared (editor (text/format
+        "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+        "(fn inc [(x i32/T)] i32/T (+ 1 x)) (fn run [] i32/T " expr ")"))
+        (pipeline/effects prepared (get (get prepared graph) entry) (array/literal _ "run")))))
+    (normal (apply report "(inc (read (inc 1)))"))]
+    (match normal
+      ((Ok expected)
+        (and (text/contains expected "env")
+          (match (apply report "(|> 1 inc read inc)")
+            ((Ok actual) (text/= actual expected)) (_ false))))
+      (_ false))))
+
 (test "effect batches preserve duplicate roots and isolate paths in one editor pass"
   (let/* [
     (prepared (editor (text/format

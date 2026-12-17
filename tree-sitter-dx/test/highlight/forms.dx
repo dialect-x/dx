@@ -52,3 +52,6 @@
 
 (fn wrap [(value text/T)] Box (new Box {:value}))
 ;                                       ^ property
+
+(fn twice [(x i32/T)] i32/T (|> x double double))
+;                            ^ operator

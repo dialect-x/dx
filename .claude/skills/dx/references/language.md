@@ -2695,6 +2695,37 @@ Write a result type on public functions and explicitly exported helpers.
 Give enough helpers in a recursive group explicit results to break each cycle.
 A body such as `(trap)` provides no result evidence.
 
+### First-argument pipelines
+
+Use `|>` to read a chain of function calls in execution order.
+A bare function name takes the previous result as its sole written argument.
+A parenthesized stage inserts that result before its other arguments.
+For example, `(|> items iter/distinct (iter/take 3) array/of-iter)` means `(array/of-iter (iter/take (iter/distinct items) 3))`.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "keep the first three distinct values"
+  (let values (array/literal i32/T 2 2 5 3 5 7)
+    (match (|> values
+      iter/of-array
+      iter/distinct
+      (iter/take 3)
+      array/of-iter)
+      ((:array 2 5 3) true)
+      (_ false))))
+```
+
+The input runs once before the remaining arguments of the first call.
+Each stage finishes before the next stage evaluates its arguments.
+A return from the input skips the remaining calls.
+Stages support named functions with inferred type arguments, local callbacks, named arguments and default parameters.
+The ordinary i32 operators `+`, `-`, `*` and comparisons work as stages too.
+Use ordinary expression syntax for special forms and intrinsic operations such as `array/length`.
+A pipeline needs an input and at least one stage.
+Split pipelines longer than 128 stages with `let/*` so the nested argument checker stays within its stack budget.
+
 ### Expressions
 
 | Expression | Type rule | Lowering |

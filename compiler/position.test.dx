@@ -20,6 +20,20 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "pipeline stages and input names keep their original positions inside a binding"
+  (let code (text/format
+    "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn add [(a i32/T) (b i32/T)] i32/T (+ a b))\n"
+    "(fn run [(n i32/T)] i32/T\n"
+    "  (let value (|> n inc (add 4) inc)\n"
+    "    value))")
+    (and
+      (at code 4 18 "sample.dx:3:11")
+      (at code 4 20 "sample.dx:1:5")
+      (at code 4 25 "(-> i32/T i32/T i32/T)" false)
+      (at code 4 32 "sample.dx:1:5")
+      (at code 5 5 "sample.dx:4:8"))))
+
 (test "private type annotations resolve through an inline namespace alias"
   (let code (text/format
     "(namespace lib :as m\n"

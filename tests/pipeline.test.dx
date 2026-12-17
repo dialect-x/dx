@@ -1,0 +1,42 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+
+(fn/private (id A) [(value A)] A value)
+
+(fn/private plus [(n i32/T) (amount i32/T :default 1)] i32/T
+  (+ n amount))
+
+(test "pipelines infer iterator stages and keep first occurrences"
+  (let items (iter/of-array (array/literal i32/T 5 5 7 4 4 1 8 9))
+    (match (|> items iter/distinct (iter/take 5) array/of-iter)
+      ((:array 5 7 4 1 8) true)
+      (_ false))))
+
+(test "a later argument supplies a type for the initial constructor"
+  (= (|> (variant _ None) id (option/value-or 40) plus (plus :amount 1)) 42))
+
+(test "a local callback can follow an arithmetic stage"
+  (let twice (lambda [(x i32/T)] (* x 2))
+    (= (|> 22 (- 1) twice id) 42)))
+
+(struct/private Log [(mut n i32/T)])
+
+(fn/private note [(log Log) (digit i32/T)] i32/T
+  (do (set log n (+ (* (get log n) 10) digit)) digit))
+
+(fn/private add [(a i32/T) (b i32/T) (log Log)] i32/T
+  (do (note log 3) (+ a b)))
+
+(test "the input and each stage run once in written order"
+  (let/* [
+    (log (new Log 0))
+    (n (|> (note log 1) (add (note log 2) log) (+ (note log 4))))]
+    (and (= n 7) (= (get log n) 1234))))
+
+(fn/private exit [(log Log)] i32/T
+  (|> (return 42) (add (note log 1) log) plus))
+
+(test "return in the input skips all stages and later arguments"
+  (let log (new Log 0)
+    (and (= (exit log) 42) (= (get log n) 0))))

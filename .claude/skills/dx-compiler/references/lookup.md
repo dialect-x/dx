@@ -703,6 +703,14 @@ Replace `pattern scan` with `walk add-entry` to check that only the traversal im
 Run `node tests/bootstrap.mjs lib/dx.wasm` to exercise both modules with the rebuilt compiler.
 Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmtime and test multiple memories.
 
+### Checking pipeline stages
+
+In `compiler/body.dx`, `pipe-input` nests earlier stages and `pipe-call` inserts the previous result into the argument plan for `ordinary-call`.
+Retain the written stage token and arguments so symbol lookup, rename and diagnostic locations refer to the original text.
+Preserve the complete pipeline span for the final expression so a binding can find cursors in its initializer.
+Use `tests/pipeline.test.dx` for runtime order and the compiler’s diagnostic, position and pipeline suites for invalid stages, navigation and effects.
+Exercise long flat forms on both the CLI and the in-memory adapter when lowering them into recursive checker calls.
+
 ### Checking one function body
 
 Use `body` with the same inputs and options as `signature`.

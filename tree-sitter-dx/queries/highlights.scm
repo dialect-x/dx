@@ -12,7 +12,7 @@
 (list head: (symbol) @function.call)
 
 ((list head: (symbol) @operator)
-  (#any-of? @operator "+" "-" "*" "/" "=" "!=" "<" ">" "<=" ">=" "!" "and" "or"))
+  (#any-of? @operator "|>" "+" "-" "*" "/" "=" "!=" "<" ">" "<=" ">=" "!" "and" "or"))
 
 ((symbol) @type
   (#match? @type "(^|/)[A-Z]"))

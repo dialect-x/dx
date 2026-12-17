@@ -26,14 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Prototype a first-argument pipeline for nested transformations such as the [dependency report](compiler/dependency.dx).
-Try `(|> items iter/distinct (iter/take 5) array/of-iter)` as shorthand for ordinary nested calls.
-Evaluate the input exactly once before the remaining arguments of each stage.
-Preserve generic inference, diagnostics, effects and source locations for the original tokens.
-Check malformed stages, side effects, early exits and type queries before adopting the spelling in library code.
-Keep the compiler sources readable by the pinned seed.
+Support explicit generic arguments on pipeline stages using the existing call syntax.
+Compare `(|> value ((id i32/T)))` with `((id i32/T) value)` for inference, diagnostics and editor queries.
+Cover a generic function with a phantom type, imported aliases and later labeled arguments.
+Keep stage names and type arguments at their written source positions.
 
 ## Implementation notes
+
+[First-argument pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines) accept bare function names and calls with trailing arguments.
+The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.
+The [runtime tests](tests/pipeline.test.dx) cover input evaluation, early return, callbacks, parameter defaults and nested generic inference.
+A pipeline currently accepts up to 128 stages because the checker processes them as nested calls.
+Keep the compiler and standard library buildable with the pinned seed before using new syntax in their sources.
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](README.md#compile-dx-in-memory).
 The pure [text change API](std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.

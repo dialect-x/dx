@@ -39,6 +39,22 @@
         (reports (text/format start after) (reader/diagnostic "main.dx" start (text/code-unit-length start) message))))
     (_ (trap))))
 
+(test "pipeline errors point at the missing stage, invalid expression or original call token"
+  (let/* [
+    (check (lambda [(expr text/T) (at i32/T) (message text/T)]
+      (reports (text/format "(fn inc [(x i32/T)] i32/T (+ x 1))\n(fn f [] i32/T " expr ")")
+        (text/format "main.dx:2:" at ": " message))))]
+    (and
+      (apply check "(|> 1)" 17 "|> expects an input and at least one stage")
+      (apply check "(|> 1 ())" 22 "expected a function name or a call as a pipeline stage")
+      (apply check "(|> 1 [foo])" 22 "expected a function name or a call as a pipeline stage")
+      (apply check "(|> :tag inc)" 20 "expected a pipeline input expression")
+      (apply check "(|> true inc)" 20 "argument 1 of 'inc' expects i32/T, got bool/T")
+      (apply check "(|> 1 (inc 1))" 23 "'inc' expects 1 argument, got 2")
+      (apply check "(|> 1 missing)" 22 "unbound name 'missing'")
+      (apply check (text/format "(|> 1 " (text/join (array/repeat "inc" 129) " ") ")")
+        534 "split pipelines longer than 128 stages with let/*"))))
+
 (test "private traits and aliases stay hidden across namespace boundaries"
   (let dep (text/format "(namespace dep :as d (trait/private Read (read [Self] i32/T)) "
     "(type/alias/private Count i32/T)) ")
