@@ -26,12 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend the [host effect checks](verify/README.md#host-access-through-callbacks) to first-argument pipelines.
-Compare named stages, immutable local callbacks and inline lambdas with equivalent nested calls.
-Vary host reads in the input and stages, check empty and explicit effect bounds and compare the ordered runtime calls.
-Include a failing mutation to show the check detects a dropped or repeated effect.
+Support `apply` as a pipeline stage so `(|> f (apply 42))` checks and runs like `(apply f 42)`.
+Treat the incoming value as the callee and keep the written arguments in their ordinary slots.
+Cover zero arguments, a callback returned by a previous stage, effects, type queries and diagnostics.
+Keep the call snapshot and flow reader consistent with the written callee and synthetic pipeline prefixes.
 
 ## Implementation notes
+
+The [pipeline effect models](verify/README.md#host-access-through-callbacks) compare reports, bounds and ordered host calls for 576 programs.
+The checks cover discarded inputs, mapped errors and option fallbacks and execute a witness for each deliberately missed effect.
 
 The [flow checker](pkg/README.md#running-the-flow-rules) accepts explicit `NAME=PATH` mappings under a single granted directory.
 It validates the command-line mappings before reading files and checks source digests under their original snapshot names.

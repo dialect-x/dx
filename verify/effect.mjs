@@ -5603,7 +5603,110 @@ ${wrap}
   }
 }
 
+// Check both bounds and replay a denied program with only the root bound removed.
+function* pipelineBounds(program, path, runs) {
+  const unbounded = program('')
+  for (const allow of [false, true]) {
+    const text = program(allow ? ' :effects [read]' : ' :effects []')
+    const expected = path !== null && !allow
+    yield {text, unbounded, expected, path, runs, replay: expected ? unbounded : text,
+      input: runs.find(run => run.calls)?.input}
+  }
+}
+
+// Model three ordered operations independently of how the two calls are spelled.
+// The host records both the incoming value and a distinct tag for each operation.
+function* pipelines() {
+  const kinds = ['named', 'local', 'inline', 'discard']
+  for (const first of kinds) for (const second of kinds) {
+    for (let mask = 0; mask < 8; mask++) {
+      const reads = i => Boolean(mask & (1 << i))
+      const operation = (i, value) => reads(i) ? `(read ${value} ${i})` : `(* ${value} ${i + 2})`
+      const declarations = ['(import/fn read "env" "read" [i32/T i32/T] i32/T)']
+      const locals = []
+      const stages = [first, second].map((kind, index) => {
+        const slot = index + 1
+        const name = 'stage' + slot
+        if (kind === 'discard') return `(lambda [_] ${operation(slot, '37')})`
+        const body = operation(slot, 'x')
+        if (kind === 'inline') return `(lambda [x] ${body})`
+        if (kind === 'named') declarations.push(`(fn ${name} [(x i32/T)] i32/T ${body})`)
+        else locals.push(`(${name} (lambda [(x i32/T)] ${body}))`)
+        return name
+      })
+      const runs = [-3, 5].map(input => {
+        const steps = []
+        let result = input
+        for (let i = 0; i < 3; i++) {
+          if ((i === 1 && first === 'discard') || (i === 2 && second === 'discard')) result = 37
+          if (reads(i)) {
+            steps.push([result, i])
+            result += i + 1
+          } else result *= i + 2
+        }
+        return {input, steps, calls: steps.length, result}
+      })
+      // Direct reads have a shorter path than named helpers and the outer call wins ties.
+      const direct = reads(0) || (reads(1) && first !== 'named') || (reads(2) && second !== 'named')
+      const via = direct ? [] : [reads(2) ? 'stage2' : 'stage1']
+      const path = mask ? ['root', ...via, 'read'] : null
+      const start = operation(0, 'input')
+      const nested = stages.reduce((value, stage) =>
+        stage.startsWith('(') ? `(apply ${stage} ${value})` : `(${stage} ${value})`, start)
+      for (const expression of [`(|> ${start} ${stages.join(' ')})`, nested]) {
+        const body = locals.length ? `(let/* [\n    ${locals.join('\n    ')}]\n    ${expression})` : expression
+        const program = bound => [...declarations, `(fn root [(input i32/T)] i32/T${bound}\n  ${body})`].join('\n')
+        yield* pipelineBounds(program, path, runs)
+      }
+    }
+  }
+}
+
+// Exactly one of the error mapper, missing-value fallback and success stage runs.
+function* pipelineExits() {
+  for (let mask = 0; mask < 16; mask++) {
+    const operation = (i, value) => mask & (1 << i) ? `(read ${value} ${i})` : value
+    const mapper = `:map-error (lambda [x] ${operation(1, 'x')})`
+    const missing = `:error ${operation(2, 'n')}`
+    const success = `(lambda [x] ${operation(3, 'x')})`
+    const runs = [0, 1, 2].map(input => {
+      const steps = []
+      let result = input
+      if (mask & 1) {
+        steps.push([input, 0])
+        result++
+      }
+      if (mask & (2 << input)) {
+        steps.push([result, input + 1])
+        result += input + 2
+      }
+      return {input, steps, calls: steps.length, result: input === 2 ? result + 100 : result}
+    })
+    for (const expression of [
+      `(|> value (try/result ${mapper}) (try/option ${missing}) ${success})`,
+      `(apply ${success} (try/option (try/result value ${mapper}) ${missing}))`,
+    ]) {
+      const program = bound => `(import std/result)
+(import std/option)
+(import/fn read "env" "read" [i32/T i32/T] i32/T)
+(fn unpack [(input i32/T)] (result/T i32/T i32/T)
+  (let/* [
+    (n ${operation(0, 'input')})
+    (value (if (= input 0)
+      (variant (result/T (option/T i32/T) i32/T) Err n)
+      (variant _ Ok (if (= input 1) (variant _ None) (variant _ Some n)))))]
+    (variant _ Ok ${expression})))
+(fn root [(input i32/T)] i32/T${bound}
+  (match (unpack input) ((Ok x) (+ x 100)) ((Err x) x)))`
+      yield* pipelineBounds(program, mask ? ['root', 'unpack', 'read'] : null, runs)
+    }
+  }
+}
+
 const models = [
+  [pipelineExits, 64, '(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))',
+    '(need operand rest)', 'compiler/demand.dx'],
+  [pipelines, 512, '(_ (need (get arg value) stack))', '(_ stack)', 'compiler/demand.dx'],
   [nestedPulls, 240, '(stores-input factory view types slot (list/empty))',
     '(match (input-use view slot) ((CapturedBy _ _) false) (_ (stores-input factory view types slot (list/empty))))'],
   [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
@@ -6118,7 +6221,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, pipelines, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()
