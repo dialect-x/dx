@@ -585,6 +585,11 @@ The mutation selects the first matching pattern despite its false guard and must
 Six more cases count calls in a computed guard before a closure is returned.
 A mismatching tag must skip the guard even when another arm invokes the same callback.
 
+Run `node verify/effect.mjs --model unknownGuards --mutate` for 96 programs with a boolean parameter as the match input.
+Run both input values and count subject setup, guard calls and callback invocations separately from the returned value.
+Compare direct calls and early returns with invoking or discarding a selected callback.
+The mutation treats every guard as false and must expose a forbidden call on the true input.
+
 Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
 A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
 Count setup calls separately when the argument itself calls the host.

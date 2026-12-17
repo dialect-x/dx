@@ -4724,6 +4724,26 @@
       (denied "" "" "(choose (new Box other))")
       (denied "mut " "" "(do (set box task (variant _ Run read)) (choose box))"))))
 
+(test "unknown match inputs preserve setup and static checks around false guards"
+  (let/* [
+    (run (lambda [(body text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(fn root [(flag bool/T)] i32/T :effects [] " body ")") "")))
+    (bad (lambda [(body text/T) (why text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(match flag (_ :when false (read)) (_ 3))"))
+      (result/is-ok (run "(apply (match flag (_ :when false read) (_ local)))"))
+      (result/is-ok (run "(match flag (_ :when false (return (read))) (_ 3))"))
+      (bad "(match flag (_ :when false true) (_ 3))" "match arm 2 expects bool/T")
+      (bad "(match (do (read) flag) (_ :when false 0) (_ 3))" "env.read")
+      (bad "(match flag (_ :when (do (read) false) 0) (_ 3))" "env.read")
+      (bad "(match flag (_ :when flag (read)) (_ :when false 0) (_ 3))" "env.read")
+      (bad "(match flag (_ :when false 0) (_ (read)))" "env.read"))))
+
 (test "nested match guards distinguish literal booleans from calls and dynamic inputs"
   (let/* [
     (run (lambda [(guard text/T) (fallback text/T)]

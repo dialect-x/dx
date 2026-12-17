@@ -2202,7 +2202,7 @@ The report for `example` is `(effects)` because the first call omits the callbac
 An explicit `None` and `Some` on an ordinary option parameter work the same way.
 Passing a host import requires covering it in the caller’s bound.
 An unknown payload still leaves an unresolved call.
-The checker visits guards and other operations in every arm even when the callback is absent.
+The checker visits guards and other operations in every potentially reachable arm even when the callback is absent.
 
 In the self-hosted compiler, a required callback and an optional callback can share a named row.
 
@@ -2286,7 +2286,10 @@ For nested constructors, it checks each payload by position and uses the first a
 For `{task (Run f)}` it follows the immutable field named `task` regardless of the order of fields in the initializer or pattern.
 A mutable field may have changed since construction, so its initial value cannot rule out a fallback.
 For example, a known `(Mail (Run local))` can exclude a host fallback after a `(Mail (Run f))` pattern.
-For a known input, `:when false` skips the arm and `:when true` still requires its pattern to match.
+A literal `:when false` excludes the arm body from inferred host calls even if the input is unknown.
+The arm still has to type-check.
+For example, `(match flag (_ :when false (read)) (_ 3))` needs no permission for `read`.
+A literal `:when true` still requires its pattern to match.
 A computed guard or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
 Calls used to construct the message still count.
@@ -2318,7 +2321,7 @@ The nested pattern binds `f` to the immutable `run` field before the guard and b
 The checker also follows `:as` aliases and matches fields by declaration regardless of their written order.
 Without a declared field bound, a mutable field or a missing callback source leaves the call unresolved.
 A known `Skip` cannot supply a callback to `Use`.
-The checker still visits all initializers, guards and arm bodies for other effects.
+The checker still visits all initializers, reachable guards and reachable arm bodies for other effects.
 
 An `:or` pattern can bind the same callback name from different fields.
 Here `First` selects `left` and `Second` selects `right`.

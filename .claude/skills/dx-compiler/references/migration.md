@@ -138,6 +138,9 @@ A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` str
 Use `nested-arm` to select the first proven match through complete singleton cases and stop at computed guards or missing evidence.
 Check the guard node itself for a boolean literal because even a constant result can follow a host call.
 Use `literalGuards` to compare nested guard selection at direct calls, closure construction and invocation.
+Use `unknownGuards` to compare both input values when no subject summary selects a single arm.
+Keep reachability filtering in the effect view so the type checker still enforces restrictions on unreachable bodies.
+Before dropping a suffix of arms, check whether `guarded-match` has already separated early returns from continuing arms.
 Check the callback targets and the ordinary effect walk together with `nestedFallbackRows`.
 Use `nestedEnumArms` to check source order and payload positions across user-defined constructors.
 Use `recordArms` to check immutable field identity across reordered initializers and competing alternatives.

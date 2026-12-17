@@ -26,11 +26,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Exclude arms guarded by literal `false` from inferred host calls even when the match input is unknown.
-For example, `(match flag (_ :when false (read)) (_ 3))` needs no host permission.
-Keep subject evaluation, dynamic guards and static checks on every body, including direct-call restrictions on higher-order helpers.
+Recognize an irrefutable pattern guarded by literal `true` as the last reachable arm even when the subject is unknown.
+For example, `(match flag (true 1) (_ :when true 3) (_ (read)))` needs no host permission.
+Preserve earlier reachable calls and subject evaluation.
+Check early returns mixed with continuing arms before and after a catch-all so regrouping cannot hide a call.
 
 ## Implementation notes
+
+The host effect checker ignores bodies guarded by literal `false` even when the subject is unknown.
+It still checks the subject and computed guards for calls, including expressions that end in `false`.
+The ordinary type checker still checks unreachable bodies.
+The [unknownGuards model](verify/README.md) compares both input values across 96 programs, including early returns and discarded callbacks.
 
 When selecting nested arms for a known input, the host effect checker skips literal `false` guards and accepts literal `true` after the pattern matches.
 It also handles those guards on captured values and invocation arguments in returned closures.
