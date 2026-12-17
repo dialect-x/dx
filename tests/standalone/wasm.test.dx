@@ -56,6 +56,20 @@
           (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
       (_ false))))
 
+(test "a standalone callback shares a recursive record with a direct parameter"
+  (let bytes (binary (byte-array/literal
+    1 31 3 78 2 95 1 99 1 0 80 0 95 1 99 0 0
+    96 1 100 0 1 100 0 96 2 100 2 100 0 1 100 0
+    3 2 1 3
+    7 9 1 5 97 112 112 108 121 0 0
+    10 10 1 8 0 32 1 32 0 20 2 11))
+    (match (wasm/all-declarations bytes)
+      ((Ok source)
+        (and
+          (text/contains source "(p0 (FnRef R0000000000 R0000000000)) (p1 R0000000000)")
+          (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
+      (_ false))))
+
 (test "body and local offsets address the original module bytes"
   (let bytes (identity-module)
     (match (wasm/code-bodies bytes)

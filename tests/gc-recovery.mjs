@@ -2021,7 +2021,77 @@ function checkCallbackPositions(compile, recover, recoverAll) {
   assert.equal(recover(disconnected, 'outside'), 'signature')
 }
 
+function checkCallbackRecordGroups(compile, recover, recoverAll) {
+  const records = `(rec (type $a (struct (field (ref null $b))))
+    (type $b (sub (struct (field (ref null $a))))))`
+  const mixed = `(rec (type $a (sub (struct (field (ref null $b)))))
+    (type $b (array (mut (ref null $a)))))`
+  for (const [group, member, make] of [
+    [records, '$a', 'struct.new_default $a'],
+    [records, '$b', 'struct.new_default $b'],
+    [mixed, '$b', 'i32.const 1 array.new_default $b'],
+  ]) {
+    const types = `${group}
+      (type $id (func (param (ref ${member})) (result (ref ${member}))))`
+    const params = `(param (ref $id) (ref ${member})) (result (ref ${member}))`
+    const raw = assemble(`(module ${types}
+      (func (export "apply") ${params} local.get 1 local.get 0 call_ref $id)
+      (func (export "tail") ${params} local.get 1 local.get 0 return_call_ref $id))`)
+    const client = group => new WebAssembly.Module(assemble(`(module ${group}
+      (import "lib" "apply" (func $apply ${params}))
+      (func $keep (type $id) local.get 0)
+      (elem declare func $keep)
+      (func (export "run") (result i32) (local $item (ref ${member}))
+        ref.func $keep ${make} local.tee $item call $apply local.get $item ref.eq))`))
+    const good = client(types)
+    const wrong = client(types.replace('(sub (struct', '(sub final (struct'))
+    for (const whole of [true, false]) {
+      const source = whole ? recoverAll(raw) : recover(raw, 'apply')
+      assert.equal(source.match(/\((?:struct|type\/alias) /g)?.length, 2, source)
+      const bytes = compile(source)
+      execFileSync('wasm-tools', ['validate'], {input: bytes})
+      for (const binary of [raw, bytes, compile(recoverAll(bytes))]) {
+        const exports = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+        for (const apply of whole ? [exports.apply, exports.tail] : [exports.apply]) {
+          const imports = {lib: {apply}}
+          assert.equal(new WebAssembly.Instance(good, imports).exports.run(), 1)
+          assert.throws(() => new WebAssembly.Instance(wrong, imports), WebAssembly.LinkError)
+        }
+      }
+    }
+  }
+
+  // Only the recursive callback mentions the earlier group.
+  const visitor = `${records}
+    (rec (type $node (struct (field (ref $visit))))
+         (type $visit (func (param (ref $node)) (result (ref $b)))))`
+  const provider = assemble(`(module ${visitor}
+    (func (export "run") (param (ref $node)) (result i32)
+      local.get 0 local.get 0 struct.get $node 0 call_ref $visit struct.get $b 0 ref.is_null))`)
+  const client = new WebAssembly.Module(assemble(`(module ${visitor}
+    (import "lib" "run" (func $run (param (ref $node)) (result i32)))
+    (func $make (type $visit) struct.new_default $b)
+    (elem declare func $make)
+    (func (export "check") (result i32) ref.func $make struct.new $node call $run))`))
+  const selected = recover(provider, 'run')
+  assert.equal(selected.match(/\(struct /g)?.length, 3, selected)
+  for (const binary of [provider, compile(selected)]) {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+    assert.equal(new WebAssembly.Instance(client, {lib}).exports.check(), 1)
+  }
+
+  for (const group of [
+    '(rec (type $a (struct)) (type $b (struct (field (ref null $a)))))',
+    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $a))))))',
+  ]) {
+    const raw = assemble(`(module ${group} (type $id (func (result (ref $a))))
+      (func (export "run") (param (ref $id)) (result i32) local.get 0 call_ref $id ref.is_null))`)
+    assert.equal(recover(raw, 'run'), 'signature')
+  }
+}
+
 function checkCallbackDependencies(compile, recover, recoverAll) {
+  checkCallbackRecordGroups(compile, recover, recoverAll)
   const group = `
     (type $point (struct (field i32)))
     (rec (type $node (struct (field (ref $visit))))

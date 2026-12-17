@@ -6,6 +6,8 @@ Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root
 Ordinary records remain final.
 [Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
+A callback can accept or return a member of an earlier recursive group of records and arrays.
+The reader shares the group with direct parameters and preserves dependencies visible only through callback signatures.
 
 The evaluator displays `std/pair/T` as `(Pair first second)`.
 Try `dx eval --import std/text '(text/split-once "a=b" "=")'` to see `(Some (Pair "a" "b"))`.
@@ -789,7 +791,7 @@ The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized 
 Handwritten dX types are independent of these recovery limits.
 The [execution tests](tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
 The reader resolves [concrete callback arguments and results](tests/gc-recovery.mjs) against the same declarations as direct function arguments.
-A supported parentless record or final root array in an earlier singleton recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
+A supported parentless record or final root array in an earlier group of records or arrays keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
 The reader follows the same dependencies through callback fields and elements of mutable arrays.
 Named aggregate declarations separate inline signature expansions and preserve their individual limits.
 Import boundaries still require package identity for records.
@@ -1391,7 +1393,7 @@ Debug names affect declarations and field accesses only after the reader determi
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and its callback second.
 The callback must refer to the record in at least one parameter or result.
-Other slots can carry numbers, vectors, supported abstract references, earlier standalone records, arrays, functions or continuations and the record itself.
+Other slots can carry numbers, vectors, supported abstract references, earlier records or arrays, standalone functions or continuations and the record itself.
 Resolve earlier aggregates before constructing the group and propagate visibility through the callback’s parameters and results.
 The callback field and each record reference can be nullable independently.
 Zero and multiple results use native result lists subject to the usual package identity checks.
@@ -2403,10 +2405,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover standalone callbacks whose parameters or results refer to members of an earlier recursive record group.
-Start with a callback that accepts and returns the first of two mutually recursive records where the second record is open.
-Share the group with direct parameters and exercise the recovered callback across modules.
-Keep rejecting disconnected groups and unsupported parent relationships.
+Recover a standalone callback that accepts and returns a record from an earlier record and callback pair.
+Start with a record whose field is a visitor taking the record and returning an integer.
+Link the recovered identity callback against the original module.
+Reject a standalone callback with the same signature as the visitor when the compiler would merge their distinct Wasm types.
 
 ### Recent progress
 
@@ -3132,7 +3134,7 @@ The [flow tests](pkg/flow-lint.test.dx) exercise both rules on repeated calls wi
 The [linking tests](tests/callback-recovery.mjs) preserve function identity and reject differences in inner parameter width or nullability.
 The callback field counts as level one and shares its 4,096 expansion units across nested signatures.
 
-[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can reference earlier standalone records and arrays.
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can reference earlier records and arrays including members of recursive aggregate groups.
 The [linking tests](tests/gc-recovery.mjs) check equivalent groups at different indices, dependencies visible only through callback signatures and a layout mismatch in an earlier record.
 
 [Recursive callback recovery](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) now finds the record in any parameter or result, including the sole result of a zero-argument factory.

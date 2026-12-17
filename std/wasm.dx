@@ -2859,10 +2859,16 @@
     ({supertype (None) composite (Struct _)} true)
     (_ false)))
 
-; A dependency outside a recursive callback group still needs a standalone declaration.
-(fn/private standalone-root [(types TypeSection) (index i32/T)] bool/T
-  (let ty (array/get (get types types) index)
-    (and (singleton-group types index) (or (root-type ty) (record-root ty)))))
+; An earlier aggregate group can supply a callback slot.
+; Keep record and callback pairs separate because their function identity belongs to the group.
+; Declaration checks the entire layout including connectivity and parent types.
+(fn/private callback-aggregate [(types TypeSection) (index i32/T) (before i32/T)] bool/T
+  (match (type-group types index)
+    ((Some {:first :count})
+      (let end (+ first count)
+        (and (<= end before)
+          (match (indexed-heap-kind types (- end 1)) ((Some (:or (Struct) (Array))) true) (_ false)))))
+    (_ false)))
 
 (fn/private final-root-type [(types TypeSection) (index i32/T)] bool/T
   (and (singleton-group types index) (root-type (array/get (get types types) index))))
@@ -3024,13 +3030,16 @@
       (match (get ref heap) ((TypeIndex i) (= index i)) (_ false)))
     (_ false)))
 
-; A dependency outside the group must have an earlier standalone declaration.
+; External dependencies must precede the entire group.
 (fn/private record-callback-value [(types TypeSection) (value ValueType) (index i32/T)] bool/T
   (match value
     ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
     ((Reference {heap (TypeIndex i)})
-      (or (= i index) (and (i32/less-unsigned i index) (standalone-root types i)
-        (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func) (Cont))) true) (_ false)))))
+      (or (= i index) (and (i32/less-unsigned i index)
+        (match (indexed-heap-kind types i)
+          ((Some (:or (Struct) (Array))) (callback-aggregate types i index))
+          ((Some (:or (Func) (Cont))) (final-root-type types i))
+          (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
@@ -4288,7 +4297,7 @@
                 (match (indexed-heap-kind types i)
                   ((Some (Cont))
                     (return (continuation-slot scope types i ref fail)))
-                  ((Some (:as (:or (Struct) (Array)) kind)) :when (standalone-root types i)
+                  ((Some (:as (:or (Struct) (Array)) kind)) :when (callback-aggregate types i parent)
                     (return (signature-aggregate use i kind (get ref nullable))))
                   (_ scope)))
               (_ scope)))

@@ -537,8 +537,8 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 The reader can recover a two-member Wasm recursion group with a record first and a callback second.
 At least one parameter or result must refer to the record.
 That reference can appear in any position.
-Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier standalone types.
-Those earlier types can be records, arrays, functions or continuations.
+Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier types.
+These include standalone functions, continuations and members of earlier groups of records and arrays.
 The reader preserves the parameter types, results and nullability of nested function and continuation references.
 For example, `(FnRef Node (cont/T Point i32/T) (cont/T Point i32/T))` can pass a continuation through a visitor on `Node`.
 Selecting an export that exposes only `Node` also exposes `Point` through the continuation signature.
@@ -717,7 +717,7 @@ For `array.init_elem`, the reader checks the mutable destination and emits `arra
 Both operations preserve the segment’s declared reference type, including non-null entries supplied by imported globals.
 
 Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
-A callback stored in a field or element can refer to an earlier standalone record or array.
+A callback stored in a field or element can refer to a record or array from an earlier aggregate group.
 For example, selecting a function that takes `(struct Holder [(read (FnRef Point i32/T))])` also retains the declaration of `Point`.
 The same dependency is visible through `(array/T (FnRef Point i32/T))`.
 
@@ -1547,8 +1547,11 @@ A function returning only an i64 with no parameters has type `(FnRef i64/T)`.
 A parameter or the result can also be a typed callback with zero or one result.
 
 For local function signatures and `call_ref` or `return_call_ref`, callback parameters and results can reference an earlier concrete record or mutable array.
-The aggregate must occupy an earlier singleton group and have no parent.
+The aggregate can occupy a singleton group or belong to an earlier strongly connected group of records and arrays.
+The entire group must precede the callback even if only one member appears in its signature.
+Members must have no parent.
 Records may be open and arrays must be final.
+A record grouped with its own callback still cannot appear in an external callback signature.
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.
 The reader also follows these references through nested callbacks.
 Types used only by callback locals remain private.
