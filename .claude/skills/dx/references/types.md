@@ -235,6 +235,26 @@ Resuming through either view consumes the same continuation.
 Store a fresh continuation in a writable slot before resuming again.
 Mutable fields must keep the exact type and nullability because a writer using the parent view can still replace the value.
 
+Bulk operations can copy references from a child into slots of any declared ancestor.
+This applies to `array/copy`, `array/from-elements`, `array/init-elements`, `table/copy` and `table/init`.
+A nullable source requires a nullable destination even if the range is empty.
+The destination keeps its declared element type and both containers refer to the same objects.
+
+```dx
+(struct Point [(mut x i32/T)] :wasm/open)
+(struct Pixel [(mut x i32/T) (color i32/T)] :wasm/parent Point)
+
+(test "a copied point still refers to the pixel"
+  (let/* [
+    (pixel (new Pixel 1 7))
+    (pixels (immutable-array/repeat pixel 1))
+    (points (array/new-default (Nullable Point) 1))]
+    (do
+      (array/copy points 0 pixels 0 1)
+      (set (ref/require-non-null (array/get points 0)) x 42)
+      (= (get pixel x) 42))))
+```
+
 A read-only field can still point to an array with writable elements.
 
 ```dx

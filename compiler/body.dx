@@ -3336,7 +3336,8 @@
 ; Points at the source even when the destination type comes from an explicit annotation.
 (fn/private check-transfer [(scope Scope) (token reader/Form) (name text/T)
   (target signature/Type) (source signature/Type)] (result/T unit/T signature/Error)
-  (if (reference/can-copy source target) (variant _ Ok ())
+  (if (or (reference/can-copy source target)
+    (try/result (record/widens (get scope context) target source))) (variant _ Ok ())
     (raise (error scope token (text/format "destination of '" name "'" (mismatch scope target source))))))
 
 (fn/private from-elements [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)

@@ -3205,8 +3205,9 @@
     (member (if required (if (text/= name "T") "Required" (text/format name "/required")) name))]
     (text/format namespace "/" member)))
 
-; Read-only references can narrow within a heap hierarchy and remove nullability.
-(fn/private narrower-field [(bindings DeclarationBindings) (expected SlotType) (actual SlotType)] bool/T
+; A read-only field or a copied entry can widen to a declared ancestor.
+; Writable fields and imported storage still require an exact match.
+(fn/private accepts-transfer [(bindings DeclarationBindings) (expected SlotType) (actual SlotType)] bool/T
   (let types (get (get bindings interface) types)
     (or (accepts-entry types expected actual)
       (match expected
@@ -3229,7 +3230,7 @@
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (and (or (same-slot (parameter-type fields i) (parameter-type params i))
           (and (! (set/contains writable i))
-            (narrower-field bindings (parameter-type fields i) (parameter-type params i))))
+            (accepts-transfer bindings (parameter-type fields i) (parameter-type params i))))
           (bool/= (set/contains (get base writable) i) (set/contains writable i))
           (= (option/value-or (map/get (get base widths) i) 0) (option/value-or (map/get widths i) 0))))))))
 
@@ -3712,10 +3713,10 @@
       (_ (return (variant _ Err fail)))))
     (source (try/result (storage-slot bindings ref fail)))
     (read (global-reference reader index))]
-    (if (accepts-entry types slot source)
+    (if (accepts-transfer bindings slot source)
       (do (need-global bindings index)
         (variant _ Ok (entry-text (match dest
-          ((Gc target _) (widen-gc ref target read :constant true))
+          ((Gc target label) (widen-slot ref target label read true))
           (_ read)))))
       (variant _ Err fail))))
 
@@ -3953,7 +3954,7 @@
       ((Some heap)
         (let/* [
           (source (try/result (storage-slot bindings (new RefType false heap) fail)))
-          (_ (if (accepts-entry (get interface types) slot source) () (raise fail)))
+          (_ (if (accepts-transfer bindings slot source) () (raise fail)))
           (context (variant ConstantContext Segment bindings (! element)))
           (reader (try/result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))]
           (do (try/result (list/try-for-each ops (lambda [(op Instruction)] (result/T unit/T ExpressionError)
@@ -3975,7 +3976,7 @@
       ((Link (RefNull heap) (Link (End) (Empty)))
         :when (match slot ((:or (Continuation _) (Gc {heap (TypeIndex _)} _)) true) (_ false))
         (let source (try/result (storage-slot bindings (new RefType true heap) fail))
-          (if (accepts-entry (get interface types) slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
+          (if (accepts-transfer bindings slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
         (if (data-table-slot slot)
           (let kind (match heap
@@ -4034,7 +4035,7 @@
               (names ((vector/create text/T)))
               (out (get bindings source))]
               (do (try/result (write-table bytes bindings index))
-                (if (accepts-entry (get (get bindings interface) types) (table-slot bindings index) slot) () (return (variant _ Err fail)))
+                (if (accepts-transfer bindings (table-slot bindings index) slot) () (return (variant _ Err fail)))
                 (try/result (element-item-names bytes bindings (get segment items) slot (table-slot bindings index) fail names))
                 (text/append out "(elements ") (text/append out (source-table bindings index))
                 (text/append out " ") (text/append out start)
@@ -4145,7 +4146,7 @@
             ((TableCopy _ src) (let [name slot] (try/result (use-table ctx src))
               (pair/make (text/format "(table/copy " table " " name) slot)))
             (_ (trap))))]
-          (if (accepts-entry (try/result (recovery-types ctx (variant ExpressionError UnsupportedTable target))) dest source)
+          (if (try/result (transfer-fits ctx dest source (variant ExpressionError UnsupportedTable target)))
             (variant result/T Ok (new BulkOperation head narrow narrow narrow))
             (variant _ Err (variant _ UnsupportedTable target)))))
       (_ (let/* [
@@ -4631,6 +4632,15 @@
       (if (and (get target nullable) (! (get ref nullable)))
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
+; Ascribe the parent so its field labels resolve even when the child uses different names.
+(fn/private widen-slot [(ref RefType) (target RefType) (label text/T) (operand Expression) (constant bool/T)] Expression
+  (let widened (widen-gc ref target operand :constant constant)
+    (match (get target heap)
+      ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) (_ false))
+        (let name (if (get target nullable) (text/format "(Nullable " label ")") label)
+          (variant Expression Unary (variant Operator Numeric (text/format "(as " name " ")) widened)))
+      (_ widened))))
+
 ; A duplicate declaration can put the canonical parent outside the original index chain.
 (fn/private layout-fits [(layout AggregateLayout) (target i32/T)] bool/T
   (or (= (get layout index) target)
@@ -4660,13 +4670,7 @@
           ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((TypeIndex _) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
-            ; Ascribe the parent before accessing a field whose label can differ on the child.
-            (let widened (widen-gc ref target operand :constant (get ctx constant))
-              (match (get target heap)
-                ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) (_ false))
-                  (let name (if (get target nullable) (text/format "(Nullable " label ")") label)
-                    (variant _ Ok (variant Expression Unary (variant Operator Numeric (text/format "(as " name " ")) widened))))
-                (_ (variant _ Ok widened)))))
+            (variant _ Ok (widen-slot ref target label operand (get ctx constant))))
           (_ (variant result/T Err failure)))))
     ; A block that exits through a tail call has no fallthrough value to annotate.
     ; Already erased operands also need no additional type assertion.
@@ -5773,19 +5777,12 @@
             (_ (slot-operand ctx ty arg position)))))]
           (array-arguments ctx op position params (- count 1) more (list/prepend value args)))))))
 
-(fn/private array-copy-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (position i32/T)]
+(fn/private transfer-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (fail ExpressionError)]
   (result/T bool/T ExpressionError)
-  (do (match target
-    ((:or (Word) (Wide) (Float _) (Vector)) (return (variant _ Ok (same-slot target source))))
-    ((Gc dest _)
-      (match source
-        ((Gc src _)
-          (return (if (and (get src nullable) (! (get dest nullable))) (variant _ Ok false)
-            (gc-slot-fits ctx (get src heap) (get dest heap) position))))
-        (_ ())))
-    (_ ()))
-    (let types (try/result (recovery-types ctx (variant ExpressionError UnsupportedOperandType position)))
-      (variant _ Ok (accepts-entry types target source)))))
+  (match target
+    ((:or (Word) (Wide) (Float _) (Vector)) (variant _ Ok (same-slot target source)))
+    (_ (let bindings (try/result (result/of-option (get ctx bindings) fail))
+      (variant _ Ok (accepts-transfer bindings target source))))))
 
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
@@ -5808,7 +5805,7 @@
         (return (variant _ Err invalid)))
       ((:or (ArrayNewElem _ segment) (ArrayInitElem _ segment))
         (let source (try/result (declare-element ctx segment))
-          (if (accepts-entry (try/result (recovery-types ctx invalid)) element source) () (return (variant _ Err invalid)))))
+          (if (try/result (transfer-fits ctx element source invalid)) () (return (variant _ Err invalid)))))
       ((ArrayGet _) :when packed (return (variant _ Err invalid)))
       ((:or (ArrayGetS _) (ArrayGetU _)) :when (! packed) (return (variant _ Err invalid)))
       (_ ())))
@@ -5827,7 +5824,7 @@
         (let from (try/result (aggregate-layout ctx source true fail))
           (if (and (text/= storage (get from storage))
             (or (= (get from index) (get layout index))
-              (try/result (array-copy-fits ctx element (parameter-type (get from fields) 0) position))))
+              (try/result (transfer-fits ctx element (parameter-type (get from fields) 0) invalid))))
             (array/literal _ receiver word (aggregate-slot from false) word word)
             (return (variant _ Err invalid)))))
       (_ (trap))))

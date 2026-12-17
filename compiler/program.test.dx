@@ -799,6 +799,32 @@
       (! (accept "(table rows (Nullable (array/T i32/T)) 2) (fn f [(a (Nullable (immutable-array/T i32/T)))] unit/T (table/set rows 0 a))"))
       (! (accept "(table bad Box 2)")))))
 
+(test "bulk transfers widen child entries without widening the container"
+  (let/* [
+    (prefix (text/format
+      "(struct Base [(n i32/T)] :wasm/open) "
+      "(struct Mid [(n i32/T)] :wasm/open :wasm/parent Base) "
+      "(struct Leaf [(n i32/T)] :wasm/parent Mid) "
+      "(struct Other [(n i32/T)]) "
+      "(table roots (Nullable Base) 1) (table leaves (Nullable Leaf) 1) "
+      "(table required Base 1 :init (new Base 0)) (table other (Nullable Other) 1) "
+      "(passive-elements entries (Nullable Leaf) [(ref/null Leaf)]) "))
+    (accept (lambda [form] (result/is-ok (check (text/format prefix form) ""))))]
+    (and
+      (accept "(fn f [] unit/T (table/copy roots leaves 0 0 1))")
+      (accept "(fn f [] unit/T (table/init roots entries 0 0 1))")
+      (accept "(fn f [] (array/T (Nullable Base)) (array/from-elements (Nullable Base) entries 0 1))")
+      (accept "(fn f [(xs (array/T (Nullable Mid)))] unit/T (array/init-elements entries xs 0 0 1))")
+      (accept "(fn f [(xs (array/T Base)) (ys (immutable-array/T Leaf))] unit/T (array/copy xs 0 ys 0 1))")
+      (! (accept "(fn f [] unit/T (table/copy leaves roots 0 0 0))"))
+      (! (accept "(fn f [] unit/T (table/copy required leaves 0 0 0))"))
+      (! (accept "(fn f [] unit/T (table/copy other leaves 0 0 0))"))
+      (! (accept "(fn f [] unit/T (table/init required entries 0 0 0))"))
+      (! (accept "(fn f [] (array/T Base) (array/from-elements Base entries 0 0))"))
+      (! (accept "(fn f [(xs (array/T Base))] unit/T (array/init-elements entries xs 0 0 0))"))
+      (! (accept "(fn f [(xs (array/T Leaf)) (ys (array/T Base))] unit/T (array/copy xs 0 ys 0 0))"))
+      (! (accept "(fn f [(xs (array/T Leaf))] (array/T Base) xs)")))))
+
 (test "typed continuation tables preserve the resumption signature and reject narrowing"
   (let/* [
     (prefix "(type/alias Job (cont/T i32/T i32/T)) (table jobs (Nullable Job) 2) ")

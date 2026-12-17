@@ -1424,7 +1424,10 @@ Run `tests/run-wasm.sh gc-recovery`.
 Match `(TableGet index)` and `(TableSet index)` for slot access.
 A recovered read carries the declared slot type into later instructions such as `call_ref`.
 Check stores, growth, fills, copies and segment initialization against that same type.
-A transfer can widen a non-null entry into a nullable destination or erase a signature.
+A transfer can widen a non-null entry into a nullable destination, erase a signature or copy a record into an ancestor slot.
+The same ancestry check applies to array copies and initialization from element segments.
+For active segments, recovery checks each entry against the segment type before widening it to the table type.
+An imported mutable table still requires its exact element type.
 Reject narrowing and signature mismatches even when the transfer count is zero.
 For example, a function can read a slot, clear it, then write the saved callback into another slot.
 Both reads and writes preserve the Wasm bounds trap and its order relative to other writes.

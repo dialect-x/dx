@@ -1217,6 +1217,133 @@ function loadInherited(bytes) {
   return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
 }
 
+function checkRecordTransfers(compile, recover, recoverAll) {
+  const types = `
+    (type $base (sub (struct (field (mut i32)))))
+    (type $mid (sub $base (struct (field (mut i32)))))
+    (type $leaf (sub final $mid (struct (field (mut i32)) (field i32))))`
+  const active = assemble(`(module ${types}
+    (table $slots 3 (ref null $base))
+    (global $seed (ref $leaf) (struct.new $leaf (i32.const 42) (i32.const 0)))
+    (elem (table $slots) (i32.const 0) (ref null $mid)
+      (global.get $seed) (struct.new $leaf (i32.const 19) (i32.const 0)) (ref.null $leaf))
+    (func (export "seed") (result (ref $leaf)) global.get $seed)
+    (func (export "read") (param i32) (result (ref null $base)) local.get 0 table.get $slots)
+    (func (export "value") (result i32) i32.const 1 table.get $slots struct.get $base 0))`)
+  const initialized = compile(recoverAll(active))
+  for (const api of [active, initialized, compile(recoverAll(initialized))].map(loadInherited)) {
+    assert.equal(api.read(0), api.seed())
+    assert.equal(api.value(), 19)
+    assert.equal(api.read(2), null)
+  }
+  const imported = assemble(`(module ${types}
+    (import "env" "slots" (table $slots 1 (ref null $base)))
+    (func (export "size") (result i32) table.size $slots))`)
+  const consumers = [imported, compile(recoverAll(imported))].map(bytes => new WebAssembly.Module(bytes))
+  for (const [operation, expected] of [
+    ['i32.const 0 i32.const 0 i32.const 0 table.copy $dst $src', 'unsupported table 0'],
+    ['i32.const 0 i32.const 0 i32.const 0 table.init $dst $items', 'unsupported table 0'],
+    ['i32.const 0 array.new_default $into i32.const 0 i32.const 0 array.new_default $from i32.const 0 i32.const 0 array.copy $into $from', 'invalid'],
+    ['i32.const 0 i32.const 0 array.new_elem $into $items drop', 'invalid'],
+    ['i32.const 0 array.new_default $into i32.const 0 i32.const 0 i32.const 0 array.init_elem $into $items', 'invalid'],
+  ]) {
+    const bad = assemble(`(module ${types}
+      (type $from (array (ref null $base)))
+      (type $into (array (mut (ref null $leaf))))
+      (table $dst 1 (ref null $leaf)) (table $src 1 (ref null $base))
+      (elem $items (ref null $base))
+      (func (export "run") ${operation}))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'run'), expected)
+  }
+  for (const [name, optional] of [['mid', true], ['leaf', false], ['leaf', true]]) {
+    const source = optional ? `(ref null $${name})` : `(ref $${name})`
+    const item = `(struct.new $${name} (i32.const 42) ${name === 'leaf' ? '(i32.const 7)' : ''})`
+    const raw = assemble(`(module ${types}
+      (type $from (array ${source}))
+      (type $into (array (mut (ref null $base))))
+      (table $src (export "src") 1 ${source} ${optional ? '' : item})
+      (table $dst (export "dst") 1 (ref null $base))
+      (elem $items ${source} ${item} ${optional ? '(ref.null $' + name + ')' : ''})
+      (func (export "make") (result (ref $${name})) ${item})
+      (func (export "write") (param (ref $base) i32) local.get 0 local.get 1 struct.set $base 0)
+      (func (export "read") (param (ref $${name})) (result i32) local.get 0 struct.get $${name} 0)
+      (func (export "tables") (param ${source}) (result (ref null $base))
+        i32.const 0 local.get 0 table.set $src
+        i32.const 0 i32.const 0 i32.const 1 table.copy $dst $src
+        i32.const 0 table.get $dst)
+      (func (export "arrays") (param ${source}) (result (ref null $base)) (local $a (ref $into))
+        i32.const 1 array.new_default $into local.tee $a i32.const 0
+        local.get 0 i32.const 1 array.new $from i32.const 0 i32.const 1 array.copy $into $from
+        local.get $a i32.const 0 array.get $into)
+      (func (export "init") (param i32) (result (ref null $base))
+        i32.const 0 local.get 0 i32.const 1 table.init $dst $items i32.const 0 table.get $dst)
+      (func (export "create") (param i32) (result (ref null $base))
+        local.get 0 i32.const 1 array.new_elem $into $items i32.const 0 array.get $into)
+      (func (export "fill") (param i32) (result (ref null $base)) (local $a (ref $into))
+        i32.const 1 array.new_default $into local.tee $a i32.const 0
+        local.get 0 i32.const 1 array.init_elem $into $items local.get $a i32.const 0 array.get $into))`)
+    const rebuilt = compile(recoverAll(raw))
+    const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
+    if (optional && name === 'leaf') {
+      modules.push(loadInherited(compile(`
+        (struct Base [(mut n i32/T)] :wasm/open)
+        (struct Mid [(mut n i32/T)] :wasm/open :wasm/parent Base)
+        (struct Leaf [(mut n i32/T) (tag i32/T)] :wasm/parent Mid)
+        (table src (Nullable Leaf) 1)
+        (table dst (Nullable Base) 1)
+        (export "src" (table src))
+        (export "dst" (table dst))
+        (passive-elements items (Nullable Leaf) [(ref/nullable (new Leaf 42 7)) (ref/null Leaf)])
+        (fn make [] Leaf (new Leaf 42 7))
+        (fn write [(x Base) (n i32/T)] unit/T (set x n n))
+        (fn read [(x Leaf)] i32/T (get x n))
+        (fn tables [(x (Nullable Leaf))] (Nullable Base)
+          (do
+            (table/set src 0 x)
+            (table/copy dst src 0 0 1)
+            (table/get dst 0)))
+        (fn arrays [(x (Nullable Leaf))] (Nullable Base)
+          (let a (array/new-default (Nullable Base) 1)
+            (do
+              (array/copy a 0 (immutable-array/repeat x 1) 0 1)
+              (array/get a 0))))
+        (fn init [(i i32/T)] (Nullable Base)
+          (do (table/init dst items 0 i 1) (table/get dst 0)))
+        (fn create [(i i32/T)] (Nullable Base)
+          (array/get (array/from-elements (Nullable Base) items i 1) 0))
+        (fn fill [(i i32/T)] (Nullable Base)
+          (let a (array/new-default (Nullable Base) 1)
+            (do (array/init-elements items a 0 i 1) (array/get a 0))))`)))
+    }
+    for (const api of modules) {
+      for (const consumer of consumers) {
+        const link = slots => new WebAssembly.Instance(consumer, {env: {slots}}).exports
+        assert.equal(link(api.dst).size(), 1)
+        assert.throws(() => link(api.src), WebAssembly.LinkError)
+      }
+      const entry = api.init(0)
+      assert.equal(api.read(entry), 42)
+      assert.equal(api.create(0), entry)
+      assert.equal(api.fill(0), entry)
+      for (const init of [api.init, api.create, api.fill]) {
+        if (optional) assert.equal(init(1), null)
+        assert.throws(() => init(2), WebAssembly.RuntimeError)
+      }
+      for (const other of modules) {
+        const child = other.make()
+        for (const copy of [api.tables, api.arrays]) {
+          assert.equal(copy(child), child)
+          if (optional) assert.equal(copy(null), null)
+          else assert.throws(() => copy(null), TypeError)
+        }
+        api.write(api.tables(child), 19)
+        assert.equal(other.read(child), 19)
+      }
+    }
+  }
+}
+
 function checkInheritedReferences(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (type $cell (struct (field i32)))
@@ -1570,6 +1697,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkOpenRecords(compile, recover, recoverAll)
   checkRecordParents(compile, recover, recoverAll)
   checkRecordAncestors(compile, recover, recoverAll)
+  checkRecordTransfers(compile, recover, recoverAll)
   checkInheritedReferences(compile, recover, recoverAll)
   checkInheritedCallbacks(compile, recover, recoverAll)
   checkInheritedHandles(compile, recover, recoverAll)

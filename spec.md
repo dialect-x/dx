@@ -17,6 +17,9 @@ External and exception references each have a distinct null-only subtype.
 A read-only reference can narrow to a subtype or become non-null.
 A read-only array field can still hold writable elements.
 A mutable field must preserve its exact type and nullability.
+Bulk table and array operations can copy a child reference into a slot of any declared ancestor.
+Recovery preserves object identity across active and passive element segments.
+A nullable source requires a nullable destination even when the transfer count is zero.
 A field can refer back to the child in the same recursion group even though the parent links must remain acyclic.
 Use `(as Base child)` to access the same object through any declared ancestor.
 The compiler retains all ancestors for a leaf-only export and recovery preserves the parent even when inherited fields have different labels.
@@ -2427,10 +2430,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support transferring child references into ancestor slots with `table/copy`, `table/init` and `array/copy`.
-Check a nullable child, a required child and a grandchild through direct source and repeated Wasm recovery.
-Rebuild the recovered array copy because the reader already accepts transfers that the source checker rejects.
-Verify object identity and null handling without relaxing storage identity for imports or allowing copies in the reverse direction.
+Recover a global that widens an earlier immutable child global to a declared ancestor.
+Compare a nullable parent alias with the already supported direct allocation of a child in a parent global.
+Check object identity, nullability and transitive ancestry across direct source and repeated recovery.
+Reject narrowing and preserve exact import types for mutable globals.
 
 ### Recent progress
 
