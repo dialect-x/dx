@@ -190,7 +190,9 @@ For a deferred match, preserve each pattern around its target and check the subj
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
 
 Inspect a forwarding helper through `effect/body-entry` to avoid recursively normalizing its body.
-Check binder identities and slots at both calls with `effect/forwards-inputs`.
+Check binder identities against `Argument.slot` at each call with `effect/forwards-inputs`.
+The argument array preserves evaluation order, so a labeled argument can occur at a different index.
+Mark a pending chain before following its next call and keep the cache local to the checked bodies.
 Run `node verify/effect.mjs --model deferredHelpers --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
 Use `capturedEnums` to check that the selected tag and payload slot determine the deferred callback.
 Use `enumParameters` to check repeated invocations of one returned lambda.

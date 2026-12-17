@@ -6549,6 +6549,26 @@
       (reject "dep/forward f" "dep/forward (do (read) f)" "delay -> read -> env.read")
       (reject "(let saved (lambda [] (dep/forward f)) saved)" "(do (read) (lambda [] (dep/forward f)))" "delay -> read -> env.read"))))
 
+(test "callback relays compare named slots across helpers and reject hidden work"
+  (let/* [
+    (dep (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn invoke [(f (-> i32/T i32/T i32/T)) (x i32/T) (y i32/T)] i32/T (f x y)) "
+      "(fn relay [(f (-> i32/T i32/T i32/T)) (x i32/T) (y i32/T)] i32/T (invoke :y y :x x :f f)) "
+      "(fn forward [(f (-> i32/T i32/T i32/T)) (x i32/T) (y i32/T)] i32/T (relay f x y))"))
+    (input (text/format
+      "(import dep) (fn delay [(f (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects [] "
+      "  (lambda [x y] (dep/forward :x x :f f :y y)))"))
+    (reject (lambda [(call text/T) (reason text/T)] bool/T
+      (match (check input (text/replace dep "(invoke :y y :x x :f f)" call))
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check input dep))
+      (reject "(invoke :y x :x y :f f)" "dep/invoke -> indirect call")
+      (reject "(invoke f x (tick))" "dep/relay -> dep/tick -> env.tick")
+      (reject "(do (tick) (invoke f x y))" "dep/relay -> dep/tick -> env.tick"))))
+
 (test "a helper with additional effects cannot become a callback alias"
   (let/* [
     (input (text/format

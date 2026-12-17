@@ -1755,8 +1755,9 @@ An ordinary helper, an imported resource or an unknown name cannot stand for an 
 A named row on one callback payload of a required `result/T` grants only that case when the other payload binds a different name.
 For these parameters `dx type` distinguishes `(row 0 Ok)` from `(row 0 Err)` in the first slot.
 A shared name keeps the whole-slot display `(row 0)`.
-A returned closure can defer a captured callback through one named helper that only calls its first parameter.
-Both calls must pass the remaining data arguments unchanged in slot order.
+A returned closure can defer a captured callback through a chain of named helpers that ends by invoking the callback.
+Each call must preserve the data arguments by slot, even when labels change their written order.
+A cycle alone cannot establish a callback dependency.
 
 A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
 The guarantee belongs to invocation of the supplied callback.
@@ -2221,16 +2222,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a captured callback through two exact forwarding helpers in a returned closure.
-In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), add `(fn relay [(f (-> i32/T))] i32/T (forward f))` and replace the call in the error arm with `(relay f)`.
-The checker currently reports `delay -> relay -> forward -> indirect call` at construction.
-Preserve the returned error row, reject hidden setup and stop conservatively on cycles.
-Compare zero, one and two invocations with the single-helper version.
+Allow a returned callback contract to depend on a single result case.
+In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), change the result of `delay` to `(-> i32/T :effects [(row F)])`.
+The checker already infers the dependency on `Err` but rejects the explicit promise.
+Prove the promise for the matching case and reject the opposite case, including when the helper is imported.
+Check that construction effects remain separate and replay both cases with a host callback.
 
 ### Recent progress
 
-[Effect analysis](compiler/effect.dx) separates construction from invocation through a direct forwarding helper.
-The [deferredHelpers model](verify/README.md#host-access-through-callbacks) checks 288 programs and replays both paths.
+[Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
+The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 576 programs and replays both paths.
 
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.

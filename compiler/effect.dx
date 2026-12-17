@@ -33,7 +33,7 @@
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
-(struct/private Body [(original body/Function) (mut views (list/T View))])
+(struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
@@ -2021,47 +2021,66 @@
       (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents))
       (forwarding-result uses guarded parents))))
 
-; Compare checked slots and binder identities on either side of a forwarding call.
-; The helper has an extra parameter and its caller has an extra argument.
+; The call planner assigns each slot once, even when labels change evaluation order.
+; A relay preserves every slot, the final invocation drops the callback and the closure supplies it.
 (fn/private forwards-inputs [(params (array/T function/Parameter)) (args (array/T body/Argument))
-  (first-param i32/T) (first-arg i32/T)] bool/T
-  (let count (- (array/length params) first-param)
-    (and (= count (- (array/length args) first-arg))
-      (iter/all (iter/range 0 count) (lambda [i]
-        (let at (+ i first-arg)
-          (match (array/get args at)
-            ({slot slot omitted false value {op (Local input)}}
-              (and (= slot at) (ref/same input (get (array/get params (+ i first-param)) token))))
-            (_ false))))))))
+  (offset i32/T)] bool/T
+  (and (= (array/length params) (+ (array/length args) offset))
+    (array/all args (lambda [arg]
+      (match arg
+        ({slot slot omitted false value {op (Local input)}}
+          (let index (+ slot offset)
+            (or (< index 0) (ref/same input (get (array/get params index) token)))))
+        (_ false))))))
 
-; Only the original checked body can establish that the helper does no other work.
-(fn/private exact-forwarder [(entry Body)] bool/T
-  (match (get entry original)
-    ({signature {parameters (:as (:array {token binder} :rest) params)}
-      body (Some {op (Call {op (Local target)} args)})}
-      (and (ref/same binder target)
-        (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
-        (forwards-inputs params args 1 0)))
+; Mark each pending helper false before following its only call so a cycle cannot certify itself.
+; Only a call to the original callback proves the whole path, independent of specialization.
+(fn/private exact-forwarder [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
+  (pending (list/T Body))] bool/T
+  (match (body-entry index cache item resolve)
+    ((Ok entry)
+      (match (get entry forwards)
+        ((Some known) (finish-forwarding pending known))
+        (_ (do
+          (set entry forwards (variant _ Some false))
+          (match (get entry original)
+            ({signature {parameters (:as (:array {token binder} :rest) params)}
+              body (Some {op (Call target args)})}
+              :when (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
+              (let path (list/prepend entry pending)
+                (match (get target op)
+                  ((Local token) (finish-forwarding path (and (ref/same binder token) (forwards-inputs params args 1))))
+                  ((Function next _) :when (forwards-inputs params args 0)
+                    (exact-forwarder index cache resolve next path))
+                  (_ false))))
+            (_ false))))))
     (_ false)))
+
+(fn/private finish-forwarding [(path (list/T Body)) (known bool/T)] bool/T
+  (do
+    (if known (list/for-each path (lambda [entry] (set entry forwards (variant _ Some true)))) ())
+    known))
 
 ; Require a captured local because computing a callback can perform other work.
 (fn/private forwarding-target [(uses ResultUses) (params (array/T function/Parameter)) (expr body/Expr)]
   (option/T body/Expr)
   (match (get expr op)
-    ((Call {op (Function item _)}
-      (:as (:array {slot 0 omitted false value (:as {op (Local token)} argument)} :rest) args))
-      :when (and (signature/row-value (get expr type)) (callback-parameter (get argument type))
-        (array/all params (lambda [param]
-          (and (! (ref/same token (get param token))) (signature/row-value (get param type)))))
-        (forwards-inputs params args 0 1)
-        (apply (get uses forwards) item))
-      (variant _ Some argument))
+    ((Call {op (Function item _)} args)
+      :when (and (signature/row-value (get expr type)) (forwards-inputs params args -1))
+      (match (array/find args (lambda [arg] (= (get arg slot) 0)))
+        ((Some {value (:as {op (Local token)} argument)})
+          :when (and (callback-parameter (get argument type))
+            (array/all params (lambda [param]
+              (and (! (ref/same token (get param token))) (signature/row-value (get param type)))))
+            (apply (get uses forwards) item))
+          (variant _ Some argument))
+        (_ (variant _ None))))
     ((Call target args)
       :when (and (match (get target op)
         ((Function _ _) true)
         ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
         (_ false))
-        (forwards-inputs params args 0 0))
+        (forwards-inputs params args 0))
       (variant _ Some target))
     (_ (variant _ None))))
 
@@ -2317,9 +2336,7 @@
           (output (output-type sig types))
           (candidate (split-candidate (get sig result)))
           (forwards (lambda [(helper symbol/Definition)] bool/T
-            (match (body-entry index cache helper resolve)
-              ((Ok body) (exact-forwarder body))
-              (_ false))))
+            (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
             (new View forwards types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create))))
@@ -2338,7 +2355,7 @@
   (let key (symbol/result-key item)
     (match (map/get cache key)
       ((Some entry) (variant _ Ok entry))
-      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty))
+      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty) (variant _ None))
         (do (map/put cache key fresh) (variant _ Ok fresh)))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
@@ -2518,7 +2535,7 @@
   (let cache ((map/create Key Body))
     (do
       (array/for-each items (lambda [item]
-        (map/put cache (symbol/result-key (get (get item signature) definition)) (new Body item (list/empty)))))
+        (map/put cache (symbol/result-key (get (get item signature) definition)) (new Body item (list/empty) (variant _ None)))))
       cache)))
 
 ; Inspect only fields visible from the query site.

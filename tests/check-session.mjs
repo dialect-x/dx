@@ -2682,10 +2682,11 @@ async function checkAnnotations() {
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)
 (fn delay [(f (-> i32/T :effects [(row E)]))] (-> i32/T) :effects []
-  (lambda [] (dep/forward f)))
+  (lambda [] (dep/relay f)))
 (fn root [] i32/T :effects [] (let thunk (delay read) 0))`)
-    for (const body of ['(f)', '(do (tick) (f))', '(let f tick (f))', '(f)']) {
+    for (const body of ['(f)', '(do (tick) (f))', '(relay f)', '(let f tick (f))', '(f)']) {
       writeFileSync(dep, `(import/fn tick "env" "tick" [] i32/T)
+(fn relay [(f (-> i32/T))] i32/T (forward f))
 (fn forward [(f (-> i32/T))] i32/T ${body})`)
       const reply = await request()
       if (body === '(f)') {
@@ -2693,7 +2694,12 @@ async function checkAnnotations() {
         assert.deepEqual(await request('type 3 5'), {
           ok: true, type: '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])',
         })
-      } else assert.match(reply.diagnostic, /delay -> dep\/forward -> dep\/tick -> env\.tick/)
+      } else if (body === '(relay f)') {
+        assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request('type 3 5'), {
+          ok: true, type: '(-> (-> i32/T) (-> i32/T))',
+        })
+      } else assert.match(reply.diagnostic, /delay -> dep\/relay -> dep\/forward -> dep\/tick -> env\.tick/)
     }
 
     // An edit to the supplied case changes whether the helper can invoke the host callback.

@@ -940,20 +940,22 @@ To allow that extra call, write `:effects [read (row 0)]` on the helper and incl
 
 #### Forwarding a captured callback
 
-A returned closure may call a named helper that only invokes its first parameter with the remaining data arguments unchanged and in order.
-The closure must pass a captured callback followed by its own data parameters in order.
+A returned closure can pass a captured callback through a chain of named helpers.
+Each helper passes every parameter to the next helper until the last one calls its first parameter with the remaining data arguments.
+Labels may change the written order as long as each argument still reaches its original slot.
 
 ```dx
 (import std/result)
 
 (fn forward [(f (-> i32/T))] i32/T (f))
+(fn relay [(f (-> i32/T))] i32/T (forward f))
 
 (fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
   (-> i32/T) :effects []
   (lambda []
     (match task
       ((Ok _) x)
-      ((Err f) (forward f)))))
+      ((Err f) (relay f)))))
 
 (test "a forwarded callback runs only for the selected case"
   (and (= (apply (delay 5 (variant _ Ok (lambda [] (trap))))) 5)
@@ -962,7 +964,7 @@ The closure must pass a captured callback followed by its own data parameters in
 
 Here `delay` constructs the closure without host access and the returned arrow depends only on `(row 1 Err)`.
 Setup before the lambda still counts toward construction.
-The checker stays conservative if the helper does extra work or receives computed arguments.
+The checker stops tracking the chain if it loops, performs extra work or receives computed arguments.
 
 #### Passing a callback through an option
 

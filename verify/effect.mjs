@@ -3373,20 +3373,24 @@ function* enumClosures(dispatch) {
 
 // Vary both the callback representation and the data forwarded unchanged through a helper.
 function* deferredHelpers() {
-  for (const data of [false, true]) yield* forwardedPayloads(data)
+  for (const data of [false, true]) for (const relay of [false, true]) yield* forwardedPayloads(data, relay)
 }
 
-function* forwardedPayloads(data) {
+function* forwardedPayloads(data, relay) {
   const types = data ? 'i32/T i32/T i32/T' : 'i32/T'
   const params = data ? '(x i32/T) (y i32/T)' : ''
   const args = data ? ' x y' : ''
   const run = data ? '(run 8 5)' : '(run)'
+  const call = relay ? (data ? '(relay :y y :f f :x x)' : '(relay f)') : `(forward f${args})`
   for (const kind of ['->', 'FnRef']) for (const active of ['Ok', 'Err']) for (const setup of [false, true]) {
     const inactive = active === 'Ok' ? 'Err' : 'Ok'
     const callback = name => kind === '->' ? name : `(ref/func ${name})`
     const pair = `(result/T (${kind} ${types} :effects [(row 0 Ok)]) (${kind} ${types} :effects [(row 0 Err)]))`
-    const queries = [['6 5', `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`]]
-    const closure = `(lambda [${data ? 'x y' : ''}] (match task ((${active} f) (forward f${args})) ((${inactive} _) 5)))`
+    const inputs = `[(f (${kind} ${types}))${data ? ' ' + params : ''}]`
+    const helper = relay ? `
+(fn relay ${inputs} i32/T (forward ${data ? ':x x :y y :f f' : 'f'}))` : ''
+    const queries = [[relay ? '7 5' : '6 5', `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`]]
+    const closure = `(lambda [${data ? 'x y' : ''}] (match task ((${active} f) ${call}) ((${inactive} _) 5)))`
     const body = setup ? `(do (tick) ${closure})` : closure
     for (const name of ['local', 'read']) for (const mode of ['active', 'inactive', 'choice']) {
       const yes = `(variant _ ${active} ${callback(name)})`
@@ -3398,7 +3402,7 @@ function* forwardedPayloads(data) {
 (import/fn read "env" "read" [${data ? "i32/T i32/T" : ""}] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [${params}] i32/T ${data ? '(- x y)' : '3'})
-(fn forward [(f (${kind} ${types}))${data ? ' ' + params : ''}] i32/T (apply f${args}))
+(fn forward ${inputs} i32/T (apply f${args}))${helper}
 (fn save [(task (result/T (${kind} ${types} :effects [(row E)]) (${kind} ${types} :effects [(row F)])))]
   (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body})
 (fn root [(flag bool/T)] i32/T (let run (save ${arg}) ${use}))`
@@ -3849,7 +3853,7 @@ const models = [
     '(variant _ Direct (list/empty))'],
   [enumParameters, 256, '(same-callbacks (get entry args) actual)', 'true'],
   [capturedEnums, 256, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [deferredHelpers, 288, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
+  [deferredHelpers, 576, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
   [capturedResults, 288, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
   [savedFallbacks, 24, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
   [raisedErrors, 72, '(array/of-vector early)', '(array/literal body/Arm (new body/Arm fallback (variant _ None) next))'],
