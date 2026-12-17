@@ -26,13 +26,19 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Preserve callback identities through `list/filter` when a predicate always returns a known boolean.
-The current checker can report a callback invocation even when the predicate rejects every element.
-Keep the predicate’s own effects and the effects of constructing the input.
-For unknown predicates retain all possible results.
-Compare named and inline predicates against the executed host calls.
+Avoid rescanning the source prefix for each definition in a batch.
+Build a reusable line index lazily for repeated lookups in one immutable source snapshot.
+Preserve one-based Unicode scalar columns in diagnostics and zero-based UTF-16 offsets in selectors and source maps.
+Compare against the existing reader on CRLF, lone CR, supplementary characters, empty lines and the end of the file.
+Measure 128 reads of a single binding in a checked snapshot before and after adding 10,000 comment lines.
+Verify that editing either the entry or an imported declaration invalidates the relevant positions.
 
 ## Implementation notes
+
+When an aggregate result depends on a predicate call, the [host effect checker](#row-polymorphic-host-effects) can select a branch if every known target returns the same boolean literal.
+This includes named functions, inline lambdas and predicates ending in a literal after setup.
+An early return can bypass the literal and prevents that proof.
+The [filter model](verify/README.md#host-access-through-callbacks) checks callback identities and the calls made while constructing and filtering the input.
 
 The [host effect checker](#row-polymorphic-host-effects) follows callbacks through `list/take` and `list/drop` with known inputs and literal counts.
 A helper can compare a known count with a signed integer literal and pass a positive count minus one to its recursive step.

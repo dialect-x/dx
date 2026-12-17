@@ -370,6 +370,11 @@ Keep the storage proof restricted to the exact returned expression even when a c
 Check the actual argument at each invocation and keep unknown tails conservative.
 Use `listFolds` and `listPredicates` to verify call order, forwarded predicates and short circuits.
 
+When a callback result selects an aggregate, separate the value it returns from the effects of invoking it.
+For a constant predicate require a reachable final literal, exclude earlier exits and check that every target agrees.
+Keep both the result and the permitted calls in `CheckedHelper` when forwarding a checked callback.
+Use `listFilter` with `--mutate` to test invocation before and after filtering.
+
 For searches and folds track the matched parameter by binder identity.
 On a repeated declaration at the same matched type, require an existing payload of the previous complete match subject.
 Compare child identity so a new constructor of the same type cannot count as progress.

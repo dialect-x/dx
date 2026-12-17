@@ -41,6 +41,7 @@
 (struct/private ArmResult [(pattern pattern/T) (result Target)])
 (struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
 (enum/private Target (CaseInput signature/RowBinding) (RowInput i32/T text/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
+  (Predicate bool/T)
   (Dependency Target)
   (CheckedHelper Targets Targets)
   (Matched Selection) (ProducedShape Shape)
@@ -164,6 +165,7 @@
         ((ProducedShape other) (same-shape shape other (vector/create)))
         (_ false)))
     ((Produced items) (match b ((Produced other) (same-targets items other)) (_ false)))
+    ((Predicate value) (match b ((Predicate other) (bool/= value other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
 
@@ -1316,6 +1318,38 @@
     ((Lambda _ _) (stored-lambda scope bindings item))
     (_ (targets bindings scope item))))
 
+; An early return in a binding or sequence can bypass the final literal.
+(fn/private constant-boolean [(body body/Expr)] (option/T bool/T)
+  (let tail (result-tail body)
+    (match (get tail op)
+      ((Bool value) :when (or (ref/same tail body) (no-early-exit body)) (variant _ Some value))
+      (_ (variant _ None)))))
+
+; Only the return value controls the branch.
+; The ordinary call walk still inspects the predicate and its arguments.
+(fn/private predicate-result [(scope Scope) (items Targets)] (option/T bool/T)
+  (match items
+    ((Empty) (variant _ None))
+    ((Link first rest)
+      (let value (try/option (predicate-value scope first))
+        (if (list/all rest (lambda [item]
+          (match (predicate-value scope item)
+            ((Some other) (bool/= value other))
+            (_ false))))
+          (variant _ Some value)
+          (variant _ None))))))
+
+(fn/private predicate-value [(scope Scope) (item Target)] (option/T bool/T)
+  (match item
+    ((Predicate value) (variant _ Some value))
+    ((CheckedHelper _ results) (predicate-result scope results))
+    ((Captured {op (Lambda _ body)} _ _) (constant-boolean body))
+    ((Named decl types)
+      (match (apply (get (get scope factory) lookup) decl types)
+        ((Some {checked {body (Some body)}}) (constant-boolean body))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
@@ -1364,6 +1398,8 @@
       (let choice (match (get value op)
         ((If {op (Primitive (:or "<" "i32/<") (:array count {op (Int limit)}))} _ _)
           (option/map (known-index scope count) (lambda [n] (< n limit))))
+        ((If {op (Call target _)} _ _)
+          (predicate-result scope (targets bindings scope target)))
         (_ (variant _ None)))
         (match choice
           ((Some take) (descend bindings scope (if take yes no) stack))
@@ -1412,7 +1448,7 @@
 (fn/private stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
   (list/all items (lambda [item]
     (match item
-      ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _ _) (Closure) (Unknown)) true)
+      ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _ _) (Closure) (Predicate _) (Unknown)) true)
       ((:or (FromFactory token slot) (FromInput {token token slot slot})) (match (array/maybe-get params slot)
         ((Some param) (ref/same token param))
         (_ false)))
@@ -1546,6 +1582,10 @@
                 ((Some value) (bind inner token value))
                 (_ ()))))))))]
         (lambda-result bindings inner (array/map params (lambda [param] (get param token))) body)))
+    ((Lambda _ body)
+      (match (constant-boolean body)
+        ((Some value) (variant _ Predicate value))
+        (_ (variant _ Closure))))
     (_ (variant _ Closure))))
 
 ; Specialize named targets once in their defining scope before forwarding the set.
@@ -1597,7 +1637,7 @@
 
 (fn/private delayed-helper [(item Target)] bool/T
   (match item
-    ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _) (Captured _ _ _)) true)
+    ((:or (Closure) (Predicate _) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _) (Captured _ _ _)) true)
     (_ false)))
 
 ; Keep a saved lambda's capture for invocation and use its result summary for propagation.
@@ -1617,8 +1657,8 @@
       (let results (list/map items returned-target)
         (match (get arg contract)
           ((Some {type {permissions (Some bound)}})
-            :when (and (list/any results (lambda [item] (match item ((:or (Produced _) (Matched _)) true) (_ false))))
-              (list/all results (lambda [item] (match item ((:or (Produced _) (Matched _) (Named _ _)) true) (_ false)))))
+            :when (and (list/any results (lambda [item] (match item ((:or (Predicate _) (Produced _) (Matched _)) true) (_ false))))
+              (list/all results (lambda [item] (match item ((:or (Predicate _) (Produced _) (Matched _) (Named _ _)) true) (_ false)))))
             ; A helper can itself escape, so preserve the row for subsequent invocations.
             (match (permitted-targets bound)
               ((Direct calls)
@@ -1863,7 +1903,7 @@
               (invoke search work (case-targets (variant _ Some value) tag) (list/empty))))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual :indices indices))
-      ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _)) ())
+      ((:or (Closure) (Predicate _) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _)) ())
       ((Captured expr types outer) (capture search work item expr types outer actual :indices indices))
       ((Projected token path tag)
         (match (get search mode)
@@ -3333,29 +3373,32 @@
 ; Nested lambdas have their own return destination and are checked separately.
 (fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)
   (collect (option/T View) :default (variant _ None))] bool/T
-  (and (factory-tail expr)
-    (let early (array/literal bool/T false)
-      (do
-        (demand/inspect expr (lambda [node]
-          (match (get node op)
-            ; Neither absence nor a checked data error can contribute a successful callback.
-            ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
-            ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
-              (match collect
-                ((Some view)
-                  (let target (if (deferred-error view)
-                    (forwarding-result (new ResultUses (demand/result-uses reason) (get view forwards)) reason (list/empty)) reason)
-                    (set view errors (list/prepend (variant _ Fallback reason target) (get view errors)))))
-                (_ (array/set early 0 true))))
-            ((TryResult _ operand mapper)
-              (match collect
-                ((Some view)
-                  (let target (if (deferred-error view) (forwarded-error view operand) operand)
-                    (set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))))
-                (_ (array/set early 0 true))))
-            ((:or (Return _) (TryOption _ _ _)) (array/set early 0 true))
-            (_ ()))) :nested false)
-        (! (array/get early 0))))))
+  (and (factory-tail expr) (no-early-exit expr :allow-error allow-error :collect collect)))
+
+(fn/private no-early-exit [(expr body/Expr) (allow-error bool/T :default false)
+  (collect (option/T View) :default (variant _ None))] bool/T
+  (let early (array/literal bool/T false)
+    (do
+      (demand/inspect expr (lambda [node]
+        (match (get node op)
+          ; Neither absence nor a checked data error can contribute a successful callback.
+          ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
+          ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
+            (match collect
+              ((Some view)
+                (let target (if (deferred-error view)
+                  (forwarding-result (new ResultUses (demand/result-uses reason) (get view forwards)) reason (list/empty)) reason)
+                  (set view errors (list/prepend (variant _ Fallback reason target) (get view errors)))))
+              (_ (array/set early 0 true))))
+          ((TryResult _ operand mapper)
+            (match collect
+              ((Some view)
+                (let target (if (deferred-error view) (forwarded-error view operand) operand)
+                  (set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))))
+              (_ (array/set early 0 true))))
+          ((:or (Return _) (TryOption _ _ _)) (array/set early 0 true))
+          (_ ()))) :nested false)
+      (! (array/get early 0)))))
 
 ; Cache the early-exit check alongside the body it inspected.
 (fn/private factory-body [(view View)] (option/T View)

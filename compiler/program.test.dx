@@ -6620,6 +6620,29 @@
       (unknown first "(seek jobs stop)")
       (unknown first "(seek (variant Jobs Link f jobs) stop)"))))
 
+(test "constant predicates select callback results without erasing predicate effects"
+  (let/* [
+    (run (lambda [(body text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Job (Skip) (Run (-> i32/T))) "
+      "(fn reject [] bool/T (let n 42 false)) "
+      "(fn decide [(keep (-> bool/T))] Job (if (keep) (variant Job Run read) (variant Job Skip))) "
+      "(fn invoke [(job Job)] i32/T (match job ((Skip) 0) ((Run f) (f)))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] " body ")") "")))
+    (denied (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(invoke (decide reject))"))
+      (result/is-ok (run "(invoke (decide (if flag reject (lambda [] false))))"))
+      (result/is-ok (run "(let skip (lambda [] false) (invoke (decide skip)))"))
+      (denied "(do (invoke (decide (lambda [] false))) (invoke (decide (lambda [] true))))")
+      (denied "(invoke (decide (lambda [] (do (read) false))))")
+      (denied "(invoke (decide (lambda [] (let n (if flag (return true) 0) false))))")
+      (denied "(invoke (decide (if flag reject (lambda [] true))))")
+      (denied "(invoke (decide (lambda [] flag)))"))))
+
 (test "counted callback traversals distinguish literal counts and require a smaller input"
   (let/* [
     (run (lambda [(next text/T) (body text/T)]

@@ -892,6 +892,12 @@ Compare named, inline and locally bound steps, a step that ignores the callback,
 Accumulate mapped single-digit values in base ten to detect reordering.
 Check empty and mixed lists against both the result and the sequence of host arguments.
 
+Run `node verify/effect.mjs --model listFilter --mutate` for 87 programs that select callbacks after filtering.
+Compare named and inline predicates against the original sequence or an empty list.
+Track calls during construction, calls inside the predicate and invocation of the surviving callback separately.
+Check agreeing alternatives, conflicting alternatives and an early return that bypasses a final literal.
+The mutation treats a true predicate as false and must expose a forbidden host call at runtime.
+
 Run `node verify/effect.mjs --model listPredicates --mutate` for 24 programs using `list/any`, `list/all` and `list/filter`.
 Run each at three thresholds to compare short circuits with full traversal.
 Check the static permission against all possible calls and each execution against its own host inputs.
