@@ -211,26 +211,31 @@ Use `(struct Row [(value i32/T)] :wasm/open)` to match a non-final record root i
 Place `:wasm/open` after the field list and before an optional `:derive [traits]`.
 The annotation changes Wasm type identity even when all fields match.
 It leaves dX field visibility, construction and nominal type checking unchanged.
+
 To declare a final child, place `:wasm/parent Base` after its complete field list.
+Use `:wasm/open :wasm/parent Base` if another record will extend this one.
+Every parent must be open and a chain can have at most 63 links.
+The root has depth zero.
 The inherited fields must come first in the same order, with matching types, mutability and packed widths.
 Labels can differ because Wasm addresses fields by position.
-Both records must be non-generic and contain only numeric or vector fields, including packed integers.
+All records in a chain must be non-generic and contain only numeric or vector fields, including packed integers.
 
-Use `(as Base child)` to view the same object through its parent.
+Use `(as Base child)` to view the same object through its parent or any earlier ancestor.
 A nullable child requires a nullable parent view.
 The reverse conversion and conversions between unrelated records are rejected.
 
 ```dx
 (struct Counter [(mut value i32/T)] :wasm/open)
-(struct Tagged [(mut count i32/T) (tag i32/T)] :wasm/parent Counter)
+(struct Tagged [(mut count i32/T) (tag i32/T)] :wasm/open :wasm/parent Counter)
+(struct Sample [(mut count i32/T) (tag i32/T) (time i32/T)] :wasm/parent Tagged)
 
-(test "a parent view shares the child's mutable prefix"
+(test "an ancestor view shares the leaf's mutable prefix"
   (let/* [
-    (item (new Tagged 41 7))
+    (item (new Sample 41 7 100))
     (counter (as Counter item))]
     (do
       (set counter value (+ (get counter value) 1))
-      (and (= (get item count) 42) (= (get item tag) 7)))))
+      (and (= (get item count) 42) (= (get (as Tagged item) tag) 7)))))
 ```
 
 `(let p (new Point 2 5) (get p y))` evaluates the initializer once, infers its type, then evaluates the body with the new binding in scope.

@@ -7,6 +7,7 @@
 (import symbol)
 (import std/array)
 (import std/bool)
+(import std/list)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -20,7 +21,7 @@
       (_ false)))
     (_ false)))
 
-; Reports whether the record requests a non-final WasmGC root type.
+; Reports whether the record requests a non-final WasmGC type.
 (fn open-layout [(type signature/Type)] bool/T
   (match (get type head)
     ((Named {form {value (Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest))}}) true)
@@ -33,15 +34,17 @@
       (match (get token value)
         ((Keyword "derive") :when (= (+ at 2) (array/length forms)) (variant _ Ok ()))
         ((Keyword "wasm/open") :when (= at 3) (check-options item forms (+ at 1)))
-        ((Keyword "wasm/parent") :when (= at 3)
+        ((Keyword "wasm/parent") :when (or (= at 3) (= at 4))
           (if (< (+ at 1) (array/length forms)) (check-options item forms (+ at 2))
             (raise (signature/problem (get item source) token "expected a record after :wasm/parent"))))
-        (_ (raise (signature/problem (get item source) token "expected :wasm/open or :wasm/parent Base before optional :derive [traits]")))))))
+        (_ (raise (signature/problem (get item source) token "expected :wasm/open, :wasm/parent Base or :derive [traits] in that order")))))))
 
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
 (fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
   (match (get type head)
-    ((Named (:as {form {value (Group 40 (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest))}} item))
+    ((Named (:as {form {value (Group 40 (:or
+      (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
+      (:array {value (Symbol tag)} head _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} token :rest)))}} item))
       (let/* [
         (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
         (base (signature/underlying (try/result (signature/annotation declaration token))))]
@@ -52,7 +55,23 @@
             (raise (signature/error declaration token "WasmGC parent must be a record declared with :wasm/open"))))))
     (_ (variant _ Ok (variant _ None)))))
 
-; Keep the declaration separate from the label used by the expression.
+; Follow resolved declarations so aliases cannot hide a cycle.
+(fn/private chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)
+  (seen (list/T signature/Type)) (depth i32/T)]
+  (result/T (list/T signature/Type) signature/Error)
+  (match (try/result (parent ctx type))
+    ((None) (variant _ Ok (list/reverse seen)))
+    ((Some base)
+      (let file (match (get type head) ((Named item) (get item source)) (_ (trap)))
+        (if (or (signature/same-head origin base) (list/any seen (lambda [t] (signature/same-head t base))))
+          (raise (signature/problem file (get base token) "cycle in WasmGC record parents"))
+          (if (= depth 63)
+            (raise (signature/problem file (get base token) "WasmGC record depth exceeds 63"))
+            (chain ctx origin base (list/prepend base seen) (+ depth 1))))))))
+
+; Lists declared WasmGC ancestors from the immediate parent to the root.
+(fn ancestors [(ctx signature/Context) (type signature/Type)] (result/T (list/T signature/Type) signature/Error)
+  (chain ctx type type (list/empty) 0))
 
 ; Identifies a resolved record field.
 ; Keeps the declaring record, field index, type, mutability, omission rule and packed width.
@@ -129,11 +148,11 @@
 
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
-  (slots (array/T Field)) (data-only bool/T)] (result/T unit/T signature/Error)
+  (slots (array/T Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
   (let/* [
     (file (get item source))
     (token (get base token))
-    (prefix (try/result (fields ctx (get item owner) base file token :data-only data-only)))
+    (prefix (try/result (checked-fields ctx (get item owner) base file token false data-only (variant _ None) rest)))
     (_ (if (< (array/length slots) (array/length prefix))
       (raise (signature/problem file token "record is missing inherited fields")) ()))]
     (do
@@ -157,6 +176,11 @@
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)
   (label (option/T text/T) :optional)] (result/T (array/T Field) signature/Error)
+  (checked-fields ctx owner type source use pattern data-only label (try/result (ancestors ctx type))))
+
+(fn/private checked-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
+  (source source/Source) (use reader/Form) (pattern bool/T) (data-only bool/T)
+  (label (option/T text/T)) (bases (list/T signature/Type))] (result/T (array/T Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
@@ -173,8 +197,8 @@
               (slots (try/result (array/try-init (- (array/length items) 1)
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only)))))]
               (do
-                (match (try/result (parent ctx type))
-                  ((Some base) (try/result (check-prefix ctx item base slots data-only)))
+                (match bases
+                  ((Link base rest) (try/result (check-prefix ctx item base slots data-only rest)))
                   (_ ()))
                 (variant _ Ok slots)))))
         (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))

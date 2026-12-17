@@ -1060,9 +1060,97 @@ function checkRecordParents(compile, recover, recoverAll) {
   }
 }
 
+function checkRecordAncestors(compile, recover, recoverAll) {
+  const depth = n => assemble(`(module
+    (type (sub (struct)))
+    ${Array.from({length: n}, (_, i) => `(type (sub ${i} (struct)))`).join(' ')}
+    (func (export "up") (param (ref ${n})) (result (ref 0)) local.get 0))`)
+  const limit = depth(63)
+  const deep = recover(limit, 'up')
+  assert.equal(deep.match(/:wasm\/parent /g)?.length, 63, deep)
+  execFileSync('wasm-tools', ['validate'], {input: compile(deep)})
+  assert.equal(recover(depth(64), 'up'), 'signature')
+
+  // The result type uses an equivalent root outside the leaf's declared chain.
+  const duplicates = assemble(`(module
+    (type $root (sub (struct)))
+    (type $copy (sub (struct)))
+    (type $mid (sub $copy (struct (field i32))))
+    (type $leaf (sub final $mid (struct (field i32))))
+    (func (export "keep") (param (ref $root)) (result (ref $root)) local.get 0)
+    (func (export "up") (param (ref $leaf)) (result (ref $root)) local.get 0)
+    (func (export "make") (result (ref $leaf)) struct.new_default $leaf))`)
+  const merged = recoverAll(duplicates)
+  assert.equal(merged.match(/\(struct /g)?.length, 3, merged)
+  for (const bytes of [duplicates, compile(merged)]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const leaf = api.make()
+    assert.equal(api.keep(api.up(leaf)), leaf)
+  }
+
+  // Only the grandparent differs between these two chains.
+  const raw = assemble(`(module
+    (type $base (sub (struct (field (mut i32)))))
+    (type $mid (sub $base (struct (field (mut i32)) (field i64))))
+    (type $leaf (sub final $mid (struct (field (mut i32)) (field i64) (field i32))))
+    (type $empty (sub (struct)))
+    (type $other (sub $empty (struct (field (mut i32)) (field i64))))
+    (type $unrelated (sub final $other (struct (field (mut i32)) (field i64) (field i32))))
+    (func (export "make") (param i32 i64 i32) (result (ref $leaf))
+      local.get 0 local.get 1 local.get 2 struct.new $leaf)
+    (func (export "unrelated") (result (ref $unrelated)) struct.new_default $unrelated)
+    (func (export "root") (param (ref null $leaf)) (result (ref null $base)) local.get 0)
+    (func (export "middle") (param (ref $leaf)) (result (ref $mid)) local.get 0)
+    (func (export "read") (param (ref $base)) (result i32) local.get 0 struct.get $base 0)
+    (func (export "write") (param (ref $leaf) i32) local.get 0 local.get 1 struct.set $base 0)
+    (func (export "wide") (param (ref $mid)) (result i64) local.get 0 struct.get $mid 1)
+    (func (export "last") (param (ref $leaf)) (result i32) local.get 0 struct.get $leaf 2))`)
+  const constructor = `
+    (struct Leaf [(mut x i32/T) (y i64/T) (z i32/T)] :wasm/parent Middle)
+    (struct Middle [(mut x i32/T) (y i64/T)] :wasm/open :wasm/parent Base)
+    (struct Base [(mut x i32/T)] :wasm/open)
+    (fn make [(x i32/T) (y i64/T) (z i32/T)] Leaf (new Leaf x y z))`
+  const direct = compile(`${constructor}
+    (fn root [(x (Nullable Leaf))] (Nullable Base) (as (Nullable Base) x))
+    (fn middle [(x Leaf)] Middle (as Middle x))`)
+  const load = bytes => {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  }
+  const source = recoverAll(raw)
+  assert.equal(source.match(/:wasm\/open :wasm\/parent /g)?.length, 2, source)
+  const rebuilt = compile(source)
+  const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(load)
+  const selected = recover(raw, 'make')
+  assert.equal(selected.match(/:wasm\/open/g)?.length, 2, selected)
+  assert.equal(selected.match(/:wasm\/parent /g)?.length, 2, selected)
+  const handwritten = load(direct)
+  const makers = [...modules, handwritten, load(compile(constructor)), load(compile(selected))]
+  for (const api of modules) {
+    assert.equal(api.root(null), null)
+    for (const maker of makers) {
+      const leaf = maker.make(37, 9007199254740993n, 5)
+      assert.equal(api.root(leaf), leaf)
+      assert.equal(api.middle(leaf), leaf)
+      assert.equal(api.read(leaf), 37)
+      assert.equal(api.wide(handwritten.middle(leaf)), 9007199254740993n)
+      api.write(leaf, 42)
+      assert.equal(modules[0].read(handwritten.root(leaf)), 42)
+      assert.equal(api.last(leaf), 5)
+    }
+    for (const other of modules) {
+      const unrelated = other.unrelated()
+      assert.throws(() => api.read(unrelated), TypeError)
+      assert.throws(() => api.wide(unrelated), TypeError)
+      assert.throws(() => api.last(unrelated), TypeError)
+    }
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkOpenRecords(compile, recover, recoverAll)
   checkRecordParents(compile, recover, recoverAll)
+  checkRecordAncestors(compile, recover, recoverAll)
   checkCallbackReferences(compile, recover, recoverAll)
   checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackDependencies(compile, recover, recoverAll)
@@ -1748,7 +1836,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub $root (struct (field i32)))', '(sub (array exnref))']) {
+  for (const layout of ['(sub final $root (struct (field exnref)))', '(sub (array exnref))']) {
     const bad = assemble(`(module (type $root (sub (struct))) (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)

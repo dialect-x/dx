@@ -475,10 +475,11 @@ Fields may be mutable or immutable.
 They accept i32, i64, f32, f64, v128 and the reference types below.
 Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
-A final record in a singleton group can extend an earlier open root in its own singleton group.
+A singleton record can extend an earlier open singleton record.
+The reader follows up to 63 parent links and emits `:wasm/open :wasm/parent Base` for an open intermediate record.
 Both layouts must contain only scalar numbers, packed integers or vectors.
 Recovery checks the field prefix including packed width and mutability and emits `:wasm/parent Base` with the recovered parent name.
-A selected child retains its parent even when the parent appears in no signature.
+Selecting a leaf retains its entire chain even when no ancestor appears in a signature.
 A field access through the base uses `(as Base child)` so different field labels still resolve by position.
 A record may be non-final in a singleton group or a supported recursive group.
 Recovery emits `:wasm/open` after the field list of each non-final record.

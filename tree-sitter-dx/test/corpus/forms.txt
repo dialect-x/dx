@@ -18,12 +18,14 @@ Reader boundaries
 Record layout keywords
 ==================
 (struct Base [(value i32/T)] :wasm/open)
-(struct Child [(n i32/T) (extra i64/T)] :wasm/parent Base)
+(struct Middle [(n i32/T)] :wasm/open :wasm/parent Base)
+(struct Child [(n i32/T) (extra i64/T)] :wasm/parent Middle)
 
 ---
 
 (source_file
   (list (symbol) (symbol) (brackets (list (symbol) (symbol))) (keyword))
+  (list (symbol) (symbol) (brackets (list (symbol) (symbol))) (keyword) (keyword) (symbol))
   (list (symbol) (symbol) (brackets (list (symbol) (symbol)) (list (symbol) (symbol))) (keyword) (symbol)))
 
 ==================

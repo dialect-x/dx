@@ -4,10 +4,12 @@
 
 Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root.
 Ordinary records remain final.
-A final record can declare `:wasm/parent Base` after its complete field list.
+A record can declare `:wasm/parent Base` after its complete field list.
+Use `:wasm/open :wasm/parent Base` on an intermediate record.
+The checker and reader support chains of up to 63 parent links.
 The [record rules](.claude/skills/dx/references/types.md) require a matching field prefix and non-generic numeric or vector layouts.
-Use `(as Base child)` to access the same object through its parent.
-The compiler retains the parent for a child-only export and recovery preserves the parent even when inherited fields have different labels.
+Use `(as Base child)` to access the same object through any declared ancestor.
+The compiler retains all ancestors for a leaf-only export and recovery preserves the parent even when inherited fields have different labels.
 [Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
 A callback can accept or return a record or array from an earlier recursive group, including a record that holds its own visitor.
@@ -2414,12 +2416,12 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend WasmGC record parents to a chain with an open intermediate record.
-Start with three singleton records and a final leaf that adds one field.
-Allow `:wasm/open :wasm/parent Base` on the intermediate record.
-Reject cycles before layout and check the inherited prefix at every edge.
-Widen the leaf to either ancestor, retain all ancestors from a leaf-only export and exchange records with an independent module.
-Keep unrelated layouts distinct during repeated recovery.
+Support reference fields in WasmGC record parent chains.
+Start with an earlier record shared by the root and leaf, including nullable and mutable slots.
+Preserve field identity, nullability and mutability through construction, ancestor views and recovery.
+Reject a mutable field that narrows its parent’s reference type.
+Test a write through the root and a read through the leaf across independently built modules.
+Keep cycles involving field dependencies separate from inheritance cycles.
 
 ### Recent progress
 

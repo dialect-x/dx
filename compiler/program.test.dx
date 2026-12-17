@@ -1432,6 +1432,46 @@
         "(x i32/T) (mut y i32/T :packed 8) (z Base)")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
 
+(test "WasmGC parent chains resolve aliases and widen to a declared ancestor only"
+  (let/* [
+    (dep (text/format
+      "(struct Root [(n i32/T)] :wasm/open) "
+      "(type/alias Alias Root) "
+      "(struct Mid [(x i32/T)] :wasm/open :wasm/parent Alias)"))
+    (accepts (lambda [code]
+      (result/is-ok (check (text/format "(import dep) (struct Leaf [(y i32/T)] :wasm/parent dep/Mid) " code) dep))))]
+    (and
+      (accepts "(fn up [(x Leaf)] dep/Root (as dep/Root x))")
+      (accepts "(fn up [(x Leaf)] dep/Mid (as dep/Mid x))")
+      (! (accepts "(fn bad [(x dep/Root)] Leaf (as Leaf x))"))
+      (! (accepts "(fn bad [(x (Nullable Leaf))] dep/Root (as dep/Root x))")))))
+
+(test "WasmGC parent chains reject open cycles and a mismatched intermediate prefix"
+  (let rejects (lambda [decl detail]
+    (match (check decl "")
+      ((Err {message message}) (text/contains message detail))
+      (_ false)))
+    (and
+      (rejects "(struct A [] :wasm/open :wasm/parent A)" "cycle")
+      (rejects (text/format
+        "(struct A [] :wasm/open :wasm/parent B) "
+        "(struct B [] :wasm/open :wasm/parent C) "
+        "(type/alias C A)") "cycle")
+      (rejects (text/format
+        "(struct Leaf [(x i64/T)] :wasm/parent Mid) "
+        "(struct Mid [(x i64/T)] :wasm/open :wasm/parent Base) "
+        "(struct Base [(x i32/T)] :wasm/open)") "inherited field"))))
+
+(test "WasmGC parent chains permit 63 edges and reject the next one"
+  (let/* [
+    (bases (array/init 63 (lambda [i] (text/format "(struct R" (+ i 1) " [] :wasm/open :wasm/parent R" i ")"))))
+    (chain (text/format "(struct R0 [] :wasm/open) " (text/join bases " ")))]
+    (and
+      (result/is-ok (check chain ""))
+      (match (check (text/format chain " (struct Leaf [] :wasm/parent R63)") "")
+        ((Err {message message}) (text/contains message "depth exceeds 63"))
+        (_ false)))))
+
 (test "WasmGC parent rejects closed roots, cycles and unsupported declarations"
   (array/all (array/literal _
     "(struct Base []) (struct Child [] :wasm/parent Base)"
@@ -1440,7 +1480,7 @@
     "(struct A [] :wasm/parent)"
     "(struct A [] :wasm/parent i32/T)"
     "(struct A [] :wasm/open) (struct B [] :wasm/parent A :wasm/parent A)"
-    "(struct A [] :wasm/open) (struct B [] :wasm/open :wasm/parent A)"
+    "(struct A [] :wasm/open) (struct B [] :wasm/parent A :wasm/open)"
     "(struct (A T) [(x T)] :wasm/open) (struct B [(x i32/T)] :wasm/parent (A i32/T))"
     "(struct A [] :wasm/open) (struct (B T) [(x T)] :wasm/parent A)")
     (lambda [decl] (! (result/is-ok (check "(import dep)" decl))))))

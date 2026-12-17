@@ -2930,16 +2930,22 @@
         (_ pending))
         (aggregate-dependencies types group index graph more next fail)))))
 
+; Parent indices decrease and the root has depth zero.
+(fn/private record-parent-chain [(types TypeSection) (child i32/T) (parent i32/T) (remaining i32/T)] bool/T
+  (and (> remaining 0) (i32/less-unsigned parent child) (singleton-group types parent)
+    (match (array/get (get types types) parent)
+      ({final false supertype (None) composite (Struct _)} true)
+      ({final false supertype (Some next) composite (Struct _)}
+        (record-parent-chain types parent next (- remaining 1)))
+      (_ false))))
+
 (fn/private member-fields [(types TypeSection) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T (list/T FieldType) ExpressionError)
   (match (array/get (get types types) index)
     ({supertype (None) composite (Struct fields)} :when (! is-array) (variant _ Ok fields))
-    ({final true supertype (Some parent) composite (Struct fields)}
-      :when (and (! is-array) (i32/less-unsigned parent index)
-        (singleton-group types index) (singleton-group types parent)
-        (match (array/get (get types types) parent)
-          ({final false supertype (None) composite (Struct _)} true)
-          (_ false))
+    ({supertype (Some parent) composite (Struct fields)}
+      :when (and (! is-array) (singleton-group types index)
+        (record-parent-chain types index parent 63)
         (list/all fields (lambda [field]
           (match (get field storage) ((Value (Reference _)) false) (_ true)))))
       (variant _ Ok fields))
@@ -4596,6 +4602,11 @@
       (if (and (get target nullable) (! (get ref nullable)))
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
+; A duplicate declaration can put the canonical parent outside the original index chain.
+(fn/private layout-fits [(layout AggregateLayout) (target i32/T)] bool/T
+  (or (= (get layout index) target)
+    (match (get layout parent) ((Some base) (layout-fits base target)) (_ false))))
+
 ; A typed null retains its binary index even when an equivalent aggregate has already supplied the canonical index for this slot.
 (fn/private gc-slot-fits [(ctx Reconstructor) (source HeapType) (target HeapType) (position i32/T)]
   (result/T bool/T ExpressionError)
@@ -4604,7 +4615,7 @@
       ((TypeIndex dest) (match source
         ((:or (TypeIndex index) (Exact index))
           (let layout (try/result (aggregate-layout ctx index (match (try/result (resolve-heap ctx target position)) ((Array) true) (_ false)) (variant ExpressionError UnsupportedOperandType position)))
-            (variant _ Ok (= (get layout index) dest))))
+            (variant _ Ok (layout-fits layout dest))))
         (_ (variant _ Ok false))))
       (_ (variant _ Ok false)))))
 

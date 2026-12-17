@@ -936,8 +936,8 @@ for (const module of recoveredModules(`(module
 }
 
 for (const body of [
-  '(type $root (sub (struct))) (type $opaque (sub $root (struct))) (table 1 (ref null $opaque))',
-  '(type $root (sub (struct))) (type $opaque (sub $root (struct))) (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',
+  '(type $root (sub (struct))) (type $opaque (sub final $root (struct (field exnref)))) (table 1 (ref null $opaque))',
+  '(type $root (sub (struct))) (type $opaque (sub final $root (struct (field exnref)))) (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
   '(rec (type $node (struct (field (ref $cb)))) (type $cb (func (result externref)))) (func (type $cb) ref.null extern)',
 ]) {
@@ -1144,7 +1144,7 @@ for (const [field, error] of [
   ['(global (ref none) (ref.null none))', /unsupported global type at index 0/],
   ['(global nullexternref (ref.null extern))', /unsupported global type at index 0/],
   ['(global nullexternref (ref.null none))', /unsupported global type at index 0/],
-  ['(type $root (sub (struct))) (type $opaque (sub $root (struct))) (global (ref null $opaque) (ref.null $opaque))', /unsupported global type at index 0/],
+  ['(type $root (sub (struct))) (type $opaque (sub final $root (struct (field exnref)))) (global (ref null $opaque) (ref.null $opaque))', /unsupported global type at index 0/],
   ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${field})`})
@@ -1648,7 +1648,7 @@ for (const module of recoveredModules('(module (func (export "") (result i32) i3
 }
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
   (func (export "ok") (result i32) i32.const 1)
-  (type $root (sub (struct))) (type $opaque (sub $root (struct))) (global (export "bad") (ref null $opaque) (ref.null $opaque)))`})
+  (type $root (sub (struct))) (type $opaque (sub final $root (struct (field exnref)))) (global (export "bad") (ref null $opaque) (ref.null $opaque)))`})
 const unsupported = reverse()
 assert.equal(unsupported.status, 1)
 assert.equal(unsupported.stdout, '')
@@ -1789,9 +1789,9 @@ for (const module of recoveredModules(tableWat, ['local'])) {
   }
 }
 for (const [field, message] of [
-  ['(type $root (sub (struct))) (type $opaque (sub $root (struct))) (global (export "field") (ref null $opaque) (ref.null $opaque))', /unsupported global type at index 0/],
+  ['(type $root (sub (struct))) (type $opaque (sub final $root (struct (field exnref)))) (global (export "field") (ref null $opaque) (ref.null $opaque))', /unsupported global type at index 0/],
   ['(global (export "field") funcref (ref.null extern))', /unsupported global type at index 0/],
-  ['(type $root (sub (struct))) (type $opaque (sub $root (struct))) (table (export "field") 1 (ref null $opaque))', /unsupported table at index 0/],
+  ['(type $root (sub (struct))) (type $opaque (sub final $root (struct (field exnref)))) (table (export "field") 1 (ref null $opaque))', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],
   ['(export "field" (tag 7))', /unsupported Wasm tag at index 7/],
