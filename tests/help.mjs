@@ -32,7 +32,8 @@ assert.match(evaluation, /--type .*without running/)
 assert.match(evaluation, /--import std\/path/)
 assert.match(evaluation, /Pair fields.*variant payloads.*16-slot budget/)
 const modules = readdirSync(join(root, 'std')).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
-assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.sort().map(name => 'std/' + name.slice(0, -3)))
+  .map(name => name.slice(0, -3)).sort()
+assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.map(name => 'std/' + name))
 const array = run(['help', 'std/array'])
 assert.match(array, /\(fn \(map A B\)/)
 assert.doesNotMatch(array.split('Built-in operations')[0], /copy-range|fn\/private|\(array\/get /)
@@ -60,7 +61,7 @@ assert.match(run(['help', '--search', 'bitwise XOR']), /std\/i32\/\^/)
 // Catalog generation must work before installation of a compiler.
 const catalog = run(['help', '--sexp', 'std'])
 assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]),
-  modules.map(name => name.slice(0, -3)))
+  modules)
 assert.doesNotMatch(catalog, /^  \(member "std\/array\/copy-range"|^    \(fn\/private /m)
 assert.match(catalog, /^  \(member "std\/argument\/Spec"\n    \(struct\/opaque Spec\)$/m)
 assert.match(catalog, /^\(module "std\/serial"\n  \(doc "Dispatches .*\\n/m)
@@ -91,7 +92,7 @@ function checkExamples() {
     '(passive-elements steps (FnRef i32/T i32/T) [identity])',
   ]
   for (const name of modules) {
-    for (const {parameters, call, result} of builtins(name.slice(0, -3))) {
+    for (const {parameters, call, result} of builtins(name)) {
       const id = 'sample-' + samples.length
       const args = Object.entries(parameters).map(([arg, type]) => '(' + arg + ' ' + type + ')')
       const signature = '[' + args.join(' ') + '] ' + result
