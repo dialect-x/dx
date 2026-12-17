@@ -368,6 +368,9 @@
             (raise (signature/problem source use (text/format "opaque record '"
               (option/value-or-else label (lambda [] (signature/render-type type))) "'")))
             (let/* [
+              (_ (match (symbol/members ctx type data-only)
+                ((Some (Fields slots)) (return (variant _ Ok slots)))
+                (_ ())))
               (_ (try/result (check-options item forms 3)))
               (child (try/result (signature/member-context ctx item head (get type args) (text/= tag "struct"))))
               (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
@@ -378,6 +381,7 @@
                 (match bases
                   ((Link base rest) (try/result (check-prefix ctx item base slots data-only rest)))
                   (_ ()))
+                (symbol/remember-members ctx type data-only (variant _ Fields slots))
                 (variant _ Ok slots)))))
         (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
     (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))

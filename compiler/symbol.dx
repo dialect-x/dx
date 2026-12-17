@@ -1,4 +1,6 @@
 (import name)
+(import record)
+(import variant)
 (import source)
 (import std/reader)
 (import signature)
@@ -37,13 +39,16 @@
 (enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
 (struct/private Recording [(file source/Source) (events (vector/T Report))])
 
-(struct/private AliasKey [(owner text/T) (name text/T) (display text/T) (checked bool/T)] :derive [equal/Eq hash/Hash])
+(struct/private ResolutionKey [(owner text/T) (name text/T) (display text/T) (checked bool/T)] :derive [equal/Eq hash/Hash])
+
+; Retains the fully checked fields or cases of a declaration without type arguments.
+(enum Members (Fields (array/T record/Field)) (Cases (array/T variant/Case)))
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
   (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor)) (mut checked-storage bool/T)
-  (aliases (map/T AliasKey signature/Type))
+  (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey Members))
   (results (map/T (pair/T text/T text/T) signature/Type))
   (targets (map/T (pair/T text/T i32/T) (array/T Prediction)))])
 
@@ -62,7 +67,8 @@
 ; All cursors must address one source and request the same kind of answer.
 (fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
   (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
-    (array/sorted-by cursors (lambda [item] (get item at)))) aliases (map/create) results (map/create) targets (map/create)}))
+    (array/sorted-by cursors (lambda [item] (get item at))))
+    aliases (map/create) members (map/create) results (map/create) targets (map/create)}))
 
 ; Starts an isolated checking pass that retains reports for one editor document.
 (fn recording [(index T) (file source/Source)] T
@@ -81,17 +87,40 @@
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
     (pair/make (get item owner) name)))
 
-(fn/private alias-key [(item Definition) (display text/T) (checked bool/T)] AliasKey
+(fn/private resolution-key [(item Definition) (display text/T) (checked bool/T)] ResolutionKey
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
-    (new AliasKey (get item owner) name display checked)))
+    (new ResolutionKey (get item owner) name display checked)))
 
 ; Retrieves a closed alias expansion in the current namespace and callback checking mode.
 (fn alias-value [(index T) (item Definition) (display text/T) (checked bool/T)] (option/T signature/Type)
-  (map/get (get index aliases) (alias-key item display checked)))
+  (map/get (get index aliases) (resolution-key item display checked)))
 
 ; Shares a successful closed alias expansion within this checking pass.
 (fn remember-alias [(index T) (item Definition) (display text/T) (checked bool/T) (value signature/Type)] unit/T
-  (map/put (get index aliases) (alias-key item display checked) value))
+  (map/put (get index aliases) (resolution-key item display checked) value))
+
+; Member contexts resolve names in the declaring scope and keep only the caller's display namespace.
+; Cursor passes must still report every occurrence inside member annotations.
+; Keep plain data proofs separate from checked storage even for closed declarations.
+(fn/private member-key [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T ResolutionKey)
+  (let index (signature/index ctx)
+    (match type
+      ({head (Named item) args (:array)}
+        :when (and (= (array/length (get index cursors)) 0) (match (get index recording) ((None) true) (_ false)))
+        (variant _ Some (resolution-key item (signature/display-owner ctx) (! data-only))))
+      (_ (variant _ None)))))
+
+; Retrieves checked members for a caller that has already established visibility.
+(fn members [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T Members)
+  (match (member-key ctx type data-only)
+    ((Some key) (map/get (get (signature/index ctx) members) key))
+    (_ (variant _ None))))
+
+; Shares only successful member checks within the current pass and display namespace.
+(fn remember-members [(ctx signature/Context) (type signature/Type) (data-only bool/T) (value Members)] unit/T
+  (match (member-key ctx type data-only)
+    ((Some key) (map/put (get (signature/index ctx) members) key value))
+    (_ ())))
 
 ; Retrieves a completed result from the current checking pass.
 (fn inferred-result [(index T) (item Definition)] (option/T signature/Type)
@@ -279,7 +308,8 @@
 ; Indexes declarations and implementations across its loaded namespaces.
 ; @param previous Supplies declaration identities only for units shared by reference.
 (fn collect [(program source/Program) (previous (option/T T) :default (variant _ None))] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (array/literal Cursor) false (map/create) (map/create) (map/create))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form)
+    (variant _ None) (array/literal Cursor) false (map/create) (map/create) (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]
         (let owner (get (get unit body) owner)

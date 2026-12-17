@@ -228,6 +228,9 @@ Preserve reports for aliases, inferred placeholders and other symbols that disap
 Compare mixed type and definition requests with independent one-shot checks on those cases.
 Use `symbol/focus` to resolve a cursor without appending reports to the saved pass.
 Use `symbol/for-pass` for unrelated checks that need fresh inference state.
+Only reuse fields or cases of declarations without type arguments after checking visibility.
+Keep the display namespace and storage mode in the key and bypass reuse when collecting reports or resolving cursors.
+Use `./dx test --filter "closed members" compiler/program.test.dx` to check these boundaries.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.
 
 Use `./dx test compiler/position.test.dx` for the focused checks.

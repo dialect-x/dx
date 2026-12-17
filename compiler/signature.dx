@@ -239,6 +239,9 @@
 (fn owner [(ctx Context)] text/T
   (get (get ctx item) owner))
 
+; Identifies the namespace that determines visible spellings in resolved types.
+(fn display-owner [(ctx Context)] text/T (get ctx display-owner))
+
 ; Specializes fields or enum payloads.
 ; Checks the argument count and binds the declaration parameters to actual types.
 (fn member-context [(ctx Context) (item symbol/Definition) (head reader/Form)

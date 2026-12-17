@@ -94,10 +94,13 @@ The [distribution tests](tests/launcher.mjs) check exact number spellings and di
 The structural reader compiles listings, source selectors and patches once with `selector/try-parse-request`.
 The [selector library](std/selector.dx) checks that every replacement has the same file scope and keeps each replacement's original spelling.
 
+The compiler reuses successfully checked record fields and enum cases for declarations without type arguments in the same pass.
+The [member checks](compiler/program.test.dx) cover display namespaces, opaque access, data-only checks and editor reports.
+
 ## Next small milestone
 
-Reuse checked record fields and enum cases for declarations without type arguments within a single compiler pass.
-Preserve visible type names, opaque access checks, storage requirements and source reports.
+Support `type --sexp [--with-definition] --select QUERY` on saved and unsaved entries in the resident checker.
+Return the same forms and definition paths as the one-shot command and revalidate edited dependencies.
 
 ## Implementation notes
 

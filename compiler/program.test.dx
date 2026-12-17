@@ -6525,6 +6525,66 @@
       (check-site "(struct Box [(run TYPE)]) (fn root [(b Box)] unit/T (do (with b {run VALUE}) ()))" "callback field 'run'")
       (check-site "(struct Box [(mut run TYPE)]) (fn root [(b Box)] unit/T (set b run VALUE))" "callback field 'run'"))))
 
+(test "closed members share a pass but keep their visible type names"
+  (let/* [
+    (input (load-program "(import dep :as d) (fn f [(r d/R) (e d/E)] unit/T ())"
+      "(struct Value []) (struct R [(value Value)]) (enum E (Found Value))"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (decl (match (function/check index item) ((Ok sig) sig) (_ (trap))))
+    (ctx (get decl body-context))
+    (other (signature/context index item "dep"))
+    (record-type (get (array/get (get decl parameters) 0) type))
+    (enum-type (get (array/get (get decl parameters) 1) type))
+    (fields (lambda [(scope signature/Context)]
+      (match (record/fields scope owner record-type (get item source) (get item token))
+        ((Ok slots) slots) (_ (trap)))))
+    (cases (lambda [(scope signature/Context)]
+      (match (choice/cases scope enum-type (get item source) (get item token))
+        ((Ok tags) tags) (_ (trap)))))
+    (slots (fields ctx))
+    (tags (cases ctx))
+    (fresh (signature/context (symbol/for-pass index) item owner))
+    (recording (signature/context (symbol/recording index (get item source)) item owner))
+    (cursor (new symbol/Cursor (get item source) 0 true "" -1 (variant _ None)))
+    (focused (signature/context (symbol/focus index cursor) item owner))]
+    (and
+      (ref/same slots (fields ctx)) (ref/same tags (cases ctx))
+      (! (ref/same slots (fields fresh))) (! (ref/same tags (cases fresh)))
+      (! (ref/same (fields recording) (fields recording))) (! (ref/same (cases recording) (cases recording)))
+      (! (ref/same slots (fields focused))) (! (ref/same tags (cases focused)))
+      (match slots ((:array {type {name "d/Value"}}) true) (_ false))
+      (match tags ((:array {payload (:array {name "d/Value"})}) true) (_ false))
+      (match (fields other) ((:array {type {name "Value"}}) true) (_ false))
+      (match (cases other) ((:array {payload (:array {name "Value"})}) true) (_ false)))))
+
+(test "closed members keep data proofs and opaque access checks separate from checked storage"
+  (let/* [
+    (input (load-program "(import dep :as d) (fn f [(r d/R) (e d/E)] unit/T ())"
+      "(struct/opaque R [(run (-> i32/T :effects []))]) (enum/opaque E (Value (-> i32/T :effects [])))"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (decl (match (function/check index item) ((Ok sig) sig) (_ (trap))))
+    (record-type (get (array/get (get decl parameters) 0) type))
+    (enum-type (get (array/get (get decl parameters) 1) type))
+    (context (get decl body-context))
+    (internal (match (get enum-type head)
+      ((Named target) (signature/context index target owner))
+      (_ (trap))))
+    (file (get item source))
+    (token (get item token))]
+    (and
+      (result/is-ok (record/fields internal "dep" record-type file token))
+      (result/is-ok (choice/cases internal enum-type file token))
+      (! (result/is-ok (record/fields internal "dep" record-type file token :data-only true)))
+      (! (result/is-ok (choice/cases internal enum-type file token :data-only true)))
+      (match (record/fields context owner record-type file token)
+        ((Err {message "opaque record 'd/R'"}) true) (_ false))
+      (match (choice/cases context enum-type file token)
+        ((Err {message "opaque enum 'd/E'"}) true) (_ false)))))
+
 (test "host effects never promote a substituted callback to a storage contract"
   (let/* [
     (input (load-program (text/format
