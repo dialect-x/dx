@@ -6649,6 +6649,39 @@
       (denied empty "xs" "(invoke ys)" "indirect call")
       (denied empty "(variant Jobs Link f xs)" "(invoke ys)" "indirect call"))))
 
+(test "nested folds forward enum arguments by slot and preserve unknown groups"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum (Chain T) (Empty) (Link T (Chain T))) "
+      "(type/alias Jobs (Chain (-> i32/T))) (type/alias Groups (Chain Jobs)) "
+      "(fn (fold A B) [(xs (Chain A)) (acc B) (step (-> B A B))] B "
+      "  (match xs ((Empty) acc) ((Link x rest) (fold rest (step acc x) step)))) "
+      "(fn join [(group Jobs) (end Jobs)] Jobs "
+      "  (fold group end (lambda [rest f] (variant Jobs Link f rest)))) "
+      "(fn invoke [(xs Jobs)] i32/T (match xs ((Empty) 0) ((Link f _) (f)))) "
+      "(fn tail [(xs Jobs)] Jobs (match xs ((Empty) xs) ((Link _ rest) rest))) "))
+    (run (lambda [(group text/T) (step text/T) (body text/T)]
+      (check (text/format helpers
+        "(fn root [(unknown Jobs)] i32/T :effects [] "
+        "  (let/* [(groups (variant Groups Link " group " (variant _ Empty))) "
+        "    (initial (variant Jobs Link read (variant Jobs Empty))) "
+        "    (ys (fold groups initial (lambda [acc item] " step ")))] " body "))") "")))
+    (one "(variant Jobs Link local (variant Jobs Empty))")
+    (forward "(join item acc)")
+    (denied (lambda [(group text/T) (step text/T) (body text/T) (why text/T)]
+      (match (run group step body)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (run one forward "(invoke ys)"))
+      (result/is-ok (run one "(join :end acc :group item)" "(invoke ys)"))
+      (denied one forward "(invoke (tail ys))" "env.read")
+      (result/is-ok (run one "(join item item)" "(invoke (tail ys))"))
+      (denied one "(join acc item)" "(invoke ys)" "env.read")
+      (denied one "(do (read) (join item acc))" "(invoke ys)" "env.read")
+      (denied "unknown" forward "(invoke ys)" "indirect call"))))
+
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
     "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "

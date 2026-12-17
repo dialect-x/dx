@@ -872,6 +872,11 @@ The longer lists select the first, middle or last callback after merging two cal
 Execute both branches to distinguish equal-depth lists that differ in the selected callback.
 Check both invocation orders, repeated calls and the exact sequence of host inputs.
 
+Run `node verify/effect.mjs --model listConcat --mutate` for 78 selections from nested lists.
+Compare `list/concat`, an append chain and a fold with reordered arguments against the original groups in order.
+Include empty groups, repeated references to the same group and reads just past the end.
+The mutation ignores the lambda’s argument order and must expose a forbidden host call at runtime.
+
 Run `node verify/effect.mjs --model listReverse --mutate` for 48 selections from reversed lists.
 Compare the standard helper and a named fold step with an independent index into the original sequence.
 Read every position and one past the end, checking the returned value and the exact arguments sent to the host.

@@ -371,8 +371,14 @@ Check the actual argument at each invocation and keep unknown tails conservative
 Use `listFolds` and `listPredicates` to verify call order, forwarded predicates and short circuits.
 
 For searches and folds track the matched parameter by binder identity.
-A repeated declaration may descend only to an existing payload of the previous complete match subject.
+On a repeated declaration at the same matched type, require an existing payload of the previous complete match subject.
 Compare child identity so a new constructor of the same type cannot count as progress.
+A nested fold can instead descend to a direct type argument of the previous subject after expanding aliases.
+This lets an inner fold consume a newly constructed group without permitting polymorphic growth.
+For a lambda forwarding enum parameters to a named helper, map each callee slot to its source binder and specialize the helper at the actual call.
+Keep evaluation of setup effects separate from the returned value.
+Run `listConcat` with `--mutate` to check reordered arguments against a host call.
+Construct the input independently so the mutation cannot change the group order before reaching the step.
 Restore the previous subject when returning to the caller.
 A growing accumulator cannot justify another step or prevent descent through the shrinking input.
 Run `listReverse` and `listSearch` with `optional`, `nestedOptions` and `optionalRows` after changing this rule.

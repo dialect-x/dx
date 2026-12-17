@@ -44,6 +44,7 @@
   (Dependency Target)
   (CheckedHelper Targets Targets)
   (Matched Selection) (ProducedShape Shape)
+  (ForwardCall symbol/Definition (array/T signature/Type) Indices)
   (Produced Targets) (FromFactory reader/Form i32/T) (FromInput InputPath)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step) text/T) (Unknown))
@@ -132,6 +133,10 @@
       (match b
         ((Named other args) (and (ref/same item other) (signature/same-types types args)))
         (_ false)))
+    ((ForwardCall item types slots) (match b
+      ((ForwardCall other args mapping)
+        (and (ref/same item other) (signature/same-types types args) (same-indices slots mapping)))
+      (_ false)))
     ((Projected token path tag) (match b
       ((Projected binder other name) (and (ref/same token binder) (text/= tag name) (same-path path other)))
       (_ false)))
@@ -554,6 +559,13 @@
       ((Direct items) (variant _ Some (variant _ Direct (mapped-targets items actual))))
       (_ (variant _ None)))) :share share))
 
+; Each index pairs the helper’s destination slot with the lambda’s input position.
+; Unknown arguments stay absent even when several slots use the same input.
+(fn/private remap-inputs [(slots Indices) (actual Callbacks)] Callbacks
+  (list/filter-map slots (lambda [slot]
+    (option/map (list/find actual (lambda [arg] (= (get arg slot) (get slot value))))
+      (lambda [arg] (with arg {slot (get slot slot)}))))))
+
 ; Resolve each producer in its own specialization.
 ; An unknown alternative invalidates the whole result even if another branch is known.
 (fn/private factory-results [(bindings inference/T) (scope Scope) (choices Targets)
@@ -573,6 +585,9 @@
     ((Link (Produced items) rest)
       (resume-value bindings scope (producer-stack rest args prior stack)
         (variant _ Some (variant _ Direct items))))
+    ((Link (ForwardCall item types slots) rest)
+      (named-result bindings scope item types (array/literal body/Argument)
+        (remap-inputs slots (callbacks bindings scope args)) (producer-stack rest args prior stack)))
     ((Link (Named item types) rest)
       (named-result bindings scope item types args (list/empty) (producer-stack rest args prior stack)))
     ((Empty) (resume-value bindings scope stack prior))
@@ -706,8 +721,11 @@
     (current (search-input sig expr args))]
     (if (match prior
       ((Empty) true)
-      ((Link (Some {content (Choices cases)}) _)
+      ((Link (Some {type prior-type content (Choices cases)}) _)
         (match current
+          ; Nested folds may consume a freshly built list at a strictly smaller type.
+          ((Some next) :when (! (signature/same prior-type (get next type)))
+            (array/any (get (signature/underlying prior-type) args) (lambda [type] (signature/same type (get next type)))))
           ((Some next)
             (list/any cases (lambda [entry]
               (list/any (get entry slots) (lambda [slot]
@@ -725,7 +743,7 @@
       ((Some (Link _ (:as (Link _ _) rest))) (map/put active key rest))
       (_ (do (map/remove active key) ())))))
 
-; Stop cycles by declaration unless the next call consumes a known child.
+; Stop cycles by declaration unless the matched type or the known value decreases.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (list/T Parent))] (option/T Known)
   (if (< i (array/length (get call args)))
@@ -1076,6 +1094,8 @@
         (resume-value bindings scope stack (matched-result choice slots)))
       ((Link (:as (:or (Produced _) (ProducedShape _)) result) (Empty))
         (resume-value bindings scope stack (instantiate-result result slots)))
+      ((Link (ForwardCall item types mapping) (Empty))
+        (named-result bindings scope item types (array/literal body/Argument) (remap-inputs mapping slots) stack))
       ((Link (Named item types) (Empty))
         (named-result bindings scope item types (array/literal body/Argument) slots stack))
       (_ (resume-value bindings scope stack (variant _ None)))))))
@@ -1442,6 +1462,24 @@
     (_ :when (or (record/is-record type) (variant/is-enum type) (demand/callback-array type)) (aggregate type (variant _ Argument input)))
     (_ (variant _ None))))
 
+; A named helper can match a parameter that is still symbolic here.
+; Record its argument slots and compute the result when the caller supplies concrete cases.
+(fn/private forwarded-call [(bindings inference/T) (tokens (array/T reader/Form)) (body body/Expr)] (option/T Target)
+  (match (get body op)
+    ((Call {op (Function item types)} args)
+      :when (and (> (array/length args) 0) (variant/is-enum (specialize bindings (get body type))))
+      (let slots (list/filter-map (list/of-array args) (lambda [arg]
+        (match arg
+          ({omitted false contract (None) value {op (Local token) type type}}
+            :when (variant/is-enum (specialize bindings type))
+            (option/map (array/find-index tokens (lambda [param] (ref/same param token)))
+              (lambda [source] (new Index (get arg slot) source))))
+          (_ (variant _ None)))))
+        (if (= (list/length slots) (array/length args))
+          (variant _ Some (variant _ ForwardCall item (array/map types (lambda [type] (specialize bindings type))) slots))
+          (variant _ None))))
+    (_ (variant _ None))))
+
 ; Learn aliases on the way to the final expression without losing setup effects from the ordinary walk.
 (fn/private lambda-result [(bindings inference/T) (scope Scope) (tokens (array/T reader/Form))
   (body body/Expr)] Target
@@ -1462,7 +1500,9 @@
             (fallback (stable-result tokens (known-value bindings scope body)))]
             (variant _ Matched (new Selection input (array/length tokens) results fallback))))
         (_ (stable-result tokens (known-value bindings scope body)))))
-    (_ (stable-result tokens (known-value bindings scope body)))))
+    (_ (match (forwarded-call bindings tokens body)
+      ((Some target) target)
+      (_ (stable-result tokens (known-value bindings scope body)))))))
 
 ; Eager inspection accounts for the body’s own calls.
 ; Keep only its returned callbacks so repeated captures compare by value.
@@ -1537,7 +1577,7 @@
 
 (fn/private delayed-helper [(item Target)] bool/T
   (match item
-    ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (Captured _ _ _)) true)
+    ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _) (Captured _ _ _)) true)
     (_ false)))
 
 ; Keep a saved lambda's capture for invocation and use its result summary for propagation.
@@ -1803,7 +1843,7 @@
               (invoke search work (case-targets (variant _ Some value) tag) (list/empty))))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual :indices indices))
-      ((:or (Closure) (Produced _) (Matched _) (ProducedShape _)) ())
+      ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _)) ())
       ((Captured expr types outer) (capture search work item expr types outer actual :indices indices))
       ((Projected token path tag)
         (match (get search mode)

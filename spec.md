@@ -10,12 +10,18 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a list of callback lists through [`list/concat`](std/list.dx).
-For a single known group, selecting a callback after concatenation should require the same permissions as selecting it directly.
-Check empty groups, adjacent nonempty groups, shared tails and unknown inputs against `list/append` and actual Wasm calls.
-Preserve the guard against unbounded recursive construction.
+Let `dx check` and the single-source inspection commands read a program from `-` like `dx build --module -`.
+Use the existing compiler input stream so a generated example needs no temporary source file.
+Keep `<stdin>` in diagnostics and local definition locations.
+Exercise standard imports, selector queries and invalid input without granting access to the working directory by default.
+Keep resident sessions file-based because their requests already use standard input.
 
 ## Implementation notes
+
+The [host effect checker](#row-polymorphic-host-effects) follows callback groups through `list/concat`.
+A nested fold can work on an element type of the enclosing collection.
+A forwarding lambda preserves the named helper’s parameter slots even when arguments are reordered.
+The [concatenation model](verify/README.md#host-access-through-callbacks) compares each selected element with an append chain and a fold over independently ordered groups.
 
 The [host effect checker](#row-polymorphic-host-effects) tracks callbacks through `list/reverse` and equivalent folds.
 A fold can grow an immutable accumulator while consuming known children of its input.

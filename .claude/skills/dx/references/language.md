@@ -2488,6 +2488,10 @@ Invoking the next element still requires the import.
 A fold that prepends each callback to its accumulator behaves the same way.
 Calls that build the list still count even if you discard the result.
 
+For known groups, `list/concat` preserves the same callback order and permissions as a chain of `list/append` calls.
+Empty groups contribute no elements.
+If a group of unknown length precedes the position you invoke, the checker may be unable to prove which callback runs.
+
 The checker follows a transform such as `(list/map tasks (lambda [f] (f)))` through the fold that builds the result.
 A predicate in `list/any`, `list/all` or `list/filter` can also invoke each callback it receives.
 A permission must cover all calls that are possible across inputs, even when one execution stops early.
