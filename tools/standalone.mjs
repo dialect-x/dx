@@ -65,8 +65,8 @@ export function sourceDiagnostic(message, layout) {
 export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
 
 const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
-// Keep parallel workers small and leave room for a live editor snapshot.
-const workerHeap = heapSize(32)
+/** Bounds the initial compiler heap for test workers, build sessions and expression evaluation. */
+export const workerHeap = heapSize(32)
 const checkerHeap = heapSize(64)
 const projectHeap = heapSize(128)
 /** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */

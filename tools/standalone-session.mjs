@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process'
 import {statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {createInterface} from 'node:readline'
-import {compilerFeatures, compilerArgs, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, standard} from './standalone.mjs'
+import {compilerFeatures, compilerArgs, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
 
 /**
  * Runs a standalone compiler session with fixed grants and one JSON reply per request.
@@ -97,7 +97,7 @@ export function validEvaluationImport(name) {
 
 /** Opens only the bundled standard directory when the expression requests imports. */
 export function evaluationSession(compiler, imports = []) {
-  const args = ['run', '-W', compilerFeatures]
+  const args = ['run', '-W', compilerFeatures, '-O', workerHeap]
   let selection = ''
   if (imports.length) {
     if (standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')

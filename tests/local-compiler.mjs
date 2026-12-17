@@ -61,6 +61,10 @@ try {
   echo "unexpected rebuild" >&2
   exit 1
 fi
+if [[ -n $EVAL_HEAP && " $* " != *" -O gc-heap-initial-size=$EVAL_HEAP "* ]]; then
+  echo "unexpected evaluation heap" >&2
+  exit 1
+fi
 exec "$ENGINE" "$@"`)
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
   check(0, /^$/, {DX_COMPILER: resolve(seed)})
@@ -76,6 +80,9 @@ exec "$ENGINE" "$@"`)
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout + result.stderr, /Usage:/)
   }
+  const value = execFileSync(dx, ['eval', '--compiler', resolve(seed), '--import', 'std/path', '(path/resolve "lib" "../main.dx")'],
+    {cwd: app, env: {...env, EVAL_HEAP: String(32 * 2 ** 20)}, encoding: 'utf8'})
+  assert.equal(value, '"main.dx" : text/T\n')
   cpSync(resolve(seed), local, {errorOnExist: true, force: false})
 
   // A tiny compiler command makes the selected generation observable on every check.
