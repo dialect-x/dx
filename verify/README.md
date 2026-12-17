@@ -521,6 +521,10 @@ The model varies direct and aliased reads, ordinary functions and native referen
 Only the 128 callers that select the local function satisfy the empty bound.
 Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
 
+Run `node verify/effect.mjs --model delayedFields --mutate` for 64 programs and 128 executions.
+Check the returned type and the caller’s host access for direct and nested result fields.
+Switch the permitted case while keeping the body fixed and verify that granting both cases would admit a forbidden host call.
+
 Run `node verify/effect.mjs --model resultFieldCases --mutate` for 768 programs and 1,536 executions.
 Check each case permission separately and both orders of complementary permissions.
 Diagnose a missing grant on the helper with an unrestricted caller and replay the same body with a whole-field grant.

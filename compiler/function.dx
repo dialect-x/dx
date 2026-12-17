@@ -11,6 +11,7 @@
 (import std/array)
 (import std/bool)
 (import std/iter)
+(import std/list)
 (import std/option)
 (import std/pair)
 (import std/result)
@@ -249,7 +250,7 @@
     (_ false)))
 
 ; Resolves an effect reference against the declaration’s parameter binders.
-(fn callback-slot [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+(fn/private callback-slot [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
   (token reader/Form) (name text/T)] (result/T i32/T signature/Error)
   (let/* [
     (slot (match (array/find-index params (lambda [param]
@@ -323,7 +324,7 @@
         (variant _ Ok (array/of-vector matches))))))
 
 ; Checks the optional case selector on a direct or projected callback.
-(fn call-case [(ctx signature/Context) (type signature/Type) (entry reader/Form) (kind text/T)]
+(fn/private call-case [(ctx signature/Context) (type signature/Type) (entry reader/Form) (kind text/T)]
   (result/T text/T signature/Error)
   (match (get entry value)
     ((Group 40 (:array _ _ (:as {value (Symbol (:as (:or "Ok" "Err") name))} site)))
@@ -340,7 +341,7 @@
     (_ (variant _ Ok ""))))
 
 ; Resolves the same binding for immediate calls and delayed callback dependencies.
-(fn call-binding [(ctx signature/Context) (type signature/Type) (slot i32/T) (token reader/Form)
+(fn/private call-binding [(ctx signature/Context) (type signature/Type) (slot i32/T) (token reader/Form)
   (name text/T) (entry reader/Form)] (result/T signature/RowBinding signature/Error)
   (let tag (try/result (call-case ctx type entry "parameter"))
     (do
@@ -351,18 +352,50 @@
           (variant _ Ok (new signature/RowBinding slot (if (propagation/callback-pair type) tag ""))))
         (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
 
-(fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
-  (result/T (array/T signature/RowBinding) signature/Error)
-  (match (get entry value)
-    ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
-      (named-slots ctx params token name))
-    ((Group 40 (:as (:array {value (Symbol "call")} (:as {value (Symbol name)} token) :rest) parts))
-      :when (<= (array/length parts) 3)
+; Resolves the field identities once so a caller can replay the same reads on actual arguments.
+(fn call-dependency [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+  (entry reader/Form) (token reader/Form) (labels (list/T (pair/T reader/Form text/T)))]
+  (result/T signature/Dependency signature/Error)
+  (match (get token value)
+    ((Group 40 (:array {value (Symbol "get")} parent (:as {value (Symbol key)} label)))
+      (call-dependency index ctx params entry parent (list/prepend (pair/make label key) labels)))
+    ((Symbol name)
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
-        (param (array/get params slot))
-        (binding (try/result (call-binding ctx (get param type) slot token name entry)))]
-        (variant _ Ok (array/literal signature/RowBinding binding))))
+        (type (get (array/get params slot) type))
+        (file (signature/source ctx))
+        (steps (try/result (list/try-fold labels ((list/empty signature/Step))
+          (lambda [steps pair]
+            (let/* [
+              ([label key] pair)
+              (parent (match steps ((Empty) type) ((Link previous _) (get (get previous field) type))))
+              (field (try/result (record/lookup ctx (signature/owner ctx) parent file label key false)))]
+              (do
+                (symbol/refer index file label (get (get field record) source) (get field token))
+                (signature/report ctx label (get field type))
+                (if (get field mutable) (raise (signature/problem file label (text/format "mutable callback field " key))) ())
+                (variant _ Ok (list/prepend (new signature/Step field label) steps))))))))
+        (binding (match steps
+          ((Empty) (try/result (call-binding ctx type slot token name entry)))
+          ((Link {field field site site} _)
+            (do
+              (if (get field checked) (raise (signature/error ctx site "a bounded callback field needs no call permission")) ())
+              (let tag (try/result (call-case ctx (get field type) entry "field"))
+                (match (signature/underlying (row-input ctx (get field type)))
+                  ({head (Builtin) name (:or "->" "FnRef")} (new signature/RowBinding slot tag))
+                  (_ (raise (signature/error ctx site (text/format (get field name) " is not a callback field"))))))))))]
+        (variant _ Ok (new signature/Dependency binding entry steps))))
+    (_ (raise (signature/error ctx entry "expected a host function name, (call parameter) or (call (get parameter field))")))))
+
+(fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
+  (result/T (array/T signature/Dependency) signature/Error)
+  (match (get entry value)
+    ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
+      (variant _ Ok (array/map (try/result (named-slots ctx params token name)) (lambda [binding]
+        (new signature/Dependency binding entry (list/empty))))))
+    ((Group 40 (:as (:array {value (Symbol "call")} arg :rest) parts))
+      :when (<= (array/length parts) 3)
+      (variant _ Ok (array/literal signature/Dependency (try/result (call-dependency index ctx params entry arg (list/empty))))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
 
 (fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
@@ -373,9 +406,9 @@
     (calls ((vector/create signature/Dependency)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (let slots (try/result (result-slots index ctx params entry))
-        (array/try-for-each slots (lambda [(binding signature/RowBinding)] (result/T unit/T signature/Error)
-          (if (claim-row success failure binding)
-            (variant _ Ok (vector/push calls (new signature/Dependency binding entry)))
+        (array/try-for-each slots (lambda [(dep signature/Dependency)] (result/T unit/T signature/Error)
+          (if (match (get dep steps) ((Empty) (claim-row success failure (get dep binding))) (_ true))
+            (variant _ Ok (vector/push calls dep))
             (match (get entry value)
               ((Group 40 (:array _ (:as {value (Symbol name)} token) :rest))
                 (raise (signature/error ctx token (text/format "duplicate callback effect " name))))

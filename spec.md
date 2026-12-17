@@ -7,6 +7,8 @@ Each case keeps a shortest call path even when both bind the same effect row.
 For a visible immutable result field, the report includes the field path before the case.
 Direct parameters accept `(call task Ok)` or `(call task Err)` in the function bound and in a returned callback bound.
 A helper can grant both cases with `(call (get box task))` or only the error callback with `(call (get box task) Err)`.
+Returned callbacks can use the same grants through nested immutable fields.
+For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
@@ -2302,11 +2304,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a returned closure to depend on an immutable callback field with `(call (get box task))`.
-Preserve the field path across imports and type queries.
-Check that unrelated fields remain outside the caller’s effects.
+Infer an immutable field dependency for a helper that returns a callback without an explicit effect bound.
+Start with a direct field read and a lambda invoking the same field.
+Compare `dx type` and `dx effects` across imports against the explicitly annotated version and keep mutable reads conservative.
 
 ### Recent progress
+
+The [delayedFields model](verify/README.md#host-access-through-callbacks) checks returned closure contracts for both cases of a result field.
+It compares the caller’s reported effects with executed imports for closures and native references.
+Live checker tests move a returned grant between sibling fields while leaving the implementation pure.
 
 The [caseCalls model](verify/README.md#host-access-through-callbacks) compares direct case grants with named rows for immediate calls and returned closures.
 A grant overlaps any other permission for the same payload, including the whole parameter.
@@ -4015,6 +4021,9 @@ A shared name or `(call task)` covers both payloads.
 Only a shared name ties the two inputs together for inference.
 Without annotations the checker infers separate dependencies for the two cases.
 Returned callback contracts can grant either or both case names independently.
+A returned bound can also name an immutable callback field with `(call (get box task))` and select a result payload with `(call (get box task) Ok)`.
+The checker follows the declared field path on the actual argument at each call.
+Creating the closure still checks setup effects separately from invoking it.
 Higher-order helper types can select one callback by name or by position and case.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.

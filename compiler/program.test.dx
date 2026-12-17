@@ -3406,6 +3406,29 @@
       (reject "(row 0 Ok)" "(row 0 Bad)" "expected (row position)")
       (reject "Task i32/T" "(-> i32/T) i32/T" "a case row requires callbacks in both result cases"))))
 
+(test "returned field grants follow nested imports and exclude siblings"
+  (let/* [
+    (dep (text/format
+      "(struct Task [(run (-> i32/T)) (skip (-> i32/T))]) (struct Box [(task Task)]) "
+      "(fn delay [(box Box)] (-> i32/T :effects [(call (get (get box task) run))]) :effects [] "
+      "(lambda [] (apply (get (get box task) run))))"))
+    (app (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn root [] i32/T :effects [read] (apply (dep/delay (new dep/Box (new dep/Task read tick)))))"))
+    (reject (lambda [(before text/T) (after text/T) (why text/T)] bool/T
+      (match (check app (text/replace dep before after))
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (check app dep))
+      (reject "run))))" "skip))))" "returned callback exceeds its permitted effects")
+      (reject "run))]" "run)) (call (get (get box task) run))]" "duplicate callback effect")
+      (reject "(task Task)" "(mut task Task)" "mutable callback field task")
+      (reject "(run (->" "(mut run (->" "mutable callback field run")
+      (match (check (text/replace app "[read]" "[]") dep)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
 (test "direct case grants reject overlap in immediate and returned bounds"
   (let/* [
     (run (lambda [(grant text/T) (later bool/T)]

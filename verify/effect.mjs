@@ -203,6 +203,39 @@ function* projections() {
 }
 
 // Compare one case and both orders of complementary grants against the same calls.
+// Check delayed field reads against the host calls reached by both runtime branches.
+function* delayedFields() {
+  for (const kind of ['->', 'FnRef']) for (const nested of [false, true]) {
+    const ref = name => kind === '->' ? name : `(ref/func ${name})`
+    const field = nested ? '(get (get box inner) task)' : '(get box task)'
+    const type = nested ? 'Outer' : 'Box'
+    for (const tag of ['Ok', 'Err']) for (const yes of ['read', 'local']) for (const no of ['read', 'local']) {
+      const value = `(new Box (if flag (variant _ Ok ${ref(yes)}) (variant _ Err ${ref(no)})))`
+      const runs = [no, yes].map((name, input) => {
+        const active = input === Number(tag === 'Ok')
+        return {input, calls: Number(active && name === 'read'), result: !active ? 0 : name === 'read' ? 7 : 42}
+      })
+      const expected = runs.some(run => run.calls)
+      const path = expected ? ['root', 'read'] : null
+      const program = (grant, bound) => `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(struct Box [(task (result/T (${kind} i32/T) (${kind} i32/T)))])
+(struct Outer [(inner Box)])
+(fn local [] i32/T 42)
+(fn helper [(box ${type})] (-> i32/T :effects [(call ${field} ${grant})]) :effects []
+  (lambda [] (match ${field} ((Ok f) ${tag === 'Ok' ? '(apply f)' : '0'}) ((Err g) ${tag === 'Err' ? '(apply g)' : '0'}))))
+(fn root [(flag bool/T)] i32/T${bound}
+  (apply (helper ${nested ? `(new Outer ${value})` : value})))`
+      const replay = program(tag, '')
+      const queries = [['6 5', `(-> ${type} (-> i32/T :effects [(row ${field.replace('box', '0')} ${tag})]))`]]
+      const common = {runs, input: Number(tag === 'Ok'), path, queries, replay, unbounded: replay}
+      const other = tag === 'Ok' ? 'Err' : 'Ok'
+      yield {...common, text: program(other, ''), expected: true, slot: `(call ${field} ${other})`}
+      yield {...common, text: program(tag, ' :effects []'), expected, slot: null, bound: [], via: ''}
+    }
+  }
+}
+
 function* resultFieldCases() {
   yield* resultFieldPaths(true)
 }
@@ -4965,6 +4998,7 @@ const models = [
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (TryResult _ _ _) (TryOption _ _ _))'],
+  [delayedFields, 64, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
   [resultFieldCases, 768, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
   [resultFieldPaths, 192, '(list/append shared extras)', 'shared'],
   [paths, 128, '(same-field (get x field) (get y field))',
@@ -5190,7 +5224,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === relayRows && slot === 'forwarder') {
           assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
-        } else if (source === resultFieldCases && slot) {
+        } else if ((source === resultFieldCases || source === delayedFields) && slot) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === mixedForwardRows && slot) {
           const label = slot === 'alias' ? 'alias receiver' : 'callback'
@@ -5311,7 +5345,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, fields, projections, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

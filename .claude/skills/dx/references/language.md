@@ -1907,6 +1907,24 @@ For a field with its own bound, list its permitted imports instead.
 Here `local` stores `read` in `other` and never calls it.
 Changing the body of `invoke` to call `other` would require its own `(call (get h other))` entry.
 List both entries if the helper may call either field.
+
+Put the same permission on a returned callback when the field is read later.
+Creating the closure below is pure.
+Invoking it charges the caller for `run` alone, even if `other` holds a host import.
+
+```dx
+(struct Hooks [(run (-> i32/T)) (other (-> i32/T))])
+
+(fn delay [(h Hooks)] (-> i32/T :effects [(call (get h run))]) :effects []
+  (lambda [] (apply (get h run))))
+
+(test "a delayed read selects the granted callback"
+  (= (apply (delay (new Hooks (lambda [] 42) (lambda [] (trap))))) 42))
+```
+
+In `dx type`, the returned bound reads `(row (get 0 run))` because `h` is parameter zero.
+The same syntax in a declaration uses the parameter name and `call`.
+
 Each field can hold a function, a native function reference or either wrapped in consecutive `option/T` layers.
 A field can also hold a standard result with a callback in either or both cases.
 An unqualified `(call (get box task))` covers both callbacks in that field.

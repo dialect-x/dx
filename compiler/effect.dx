@@ -36,7 +36,7 @@
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
-(struct/private Step [(field record/Field) (site reader/Form)])
+(type/alias/private Step signature/Step)
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
 (struct/private ArmResult [(pattern pattern/T) (result Target)])
 (struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
@@ -579,9 +579,11 @@
   (let fixed (list/of-array (array/map (get bound imports) (lambda [item]
     (variant Target Named item (array/literal signature/Type)))))
     (variant _ Direct (array/fold (get bound calls) fixed (lambda [items dep]
-      (match (list/find args (lambda [arg] (= (get arg slot) (get (get dep binding) slot))))
-        ((Some {value (Direct actual)}) (union items (list/map actual dependency)))
-        ((Some {value (:as (Aggregate shape) actual)}) :when (propagation/is-result (get shape type))
+      (match (read-input
+        (option/map (list/find args (lambda [arg] (= (get arg slot) (get (get dep binding) slot)))) (lambda [arg] (get arg value)))
+        (get dep steps))
+        ((Some (Direct actual)) (union items (list/map actual dependency)))
+        ((Some (:as (Aggregate shape) actual)) :when (propagation/is-result (get shape type))
           (let tag (get (get dep binding) tag)
             (if (text/= tag "")
               (union items (list/map (result-input-targets shape) dependency))
@@ -2008,8 +2010,6 @@
     (_ (variant _ None)))
     (option/map value (lambda [child] (with-unknown child (get shape partial))))))
 
-(type/alias/private Labels (list/T (pair/T reader/Form text/T)))
-
 (struct/private Grant [(type signature/Type) (field record/Field) (siblings (list/T Field))])
 
 (fn/private rebuild-grant [(value Known) (parent Grant)] Known
@@ -2029,12 +2029,11 @@
     (_ (trap))))
 
 ; An omitted case stays reachable with an unknown target until a complementary grant covers it.
-(fn/private field-grant [(sig function/T) (entry reader/Form) (label reader/Form) (field record/Field)
+(fn/private field-grant [(sig function/T) (entry reader/Form) (label reader/Form) (field record/Field) (tag text/T)
   (binder reader/Form) (path (list/T Step)) (prior (option/T Known))] (result/T Known signature/Error)
   (let/* [
     (ctx (get sig body-context))
     (type (signature/underlying (get field type)))
-    (tag (try/result (function/call-case ctx type entry "field")))
     (_ (match prior
       ((None) :when (! (text/= tag ""))
         (return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag))))))
@@ -2049,67 +2048,43 @@
       (_ (raise (signature/error ctx label (text/format (get field name) " is not a callback field")))))))
 
 ; Insert exactly one path into the argument summary, preserving previously authorized siblings.
-(fn/private authorize [(index symbol/T) (sig function/T) (binder reader/Form) (type signature/Type)
-  (labels Labels) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
-  (stack (list/T Grant))]
+(fn/private authorize [(sig function/T) (binder reader/Form) (type signature/Type)
+  (steps (list/T Step)) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
+  (tag text/T) (stack (list/T Grant))]
   (result/T Known signature/Error)
-  (match labels
+  (match steps
     ((Empty) (trap))
-    ((Link [label key] rest)
+    ((Link (:as {field field site label} step) rest)
       (let/* [
-        (root (get sig definition))
-        (file (get root source))
-        (ctx (get sig body-context))
-        (field (try/result (record/lookup ctx (get root owner) type file label key false)))
-        (_ (symbol/refer index file label (get (get field record) source) (get field token)))
-        (_ (signature/report ctx label (get field type)))
-        (_ (if (get field mutable) (raise (signature/problem file label (text/format "mutable callback field " key))) ()))
         (fields (match prior
           ((Some (Aggregate {content (Record entries)})) entries)
           (_ ((list/empty Field)))))
         (matches (lambda [(entry Field)] (same-field (get entry field) field)))
         (previous (option/map (list/find fields matches) (lambda [entry] (get entry value))))
-        (next (list/prepend (new Step field label) path))
+        (next (list/prepend step path))
         (others (list/filter fields (lambda [entry] (! (matches entry)))))
         (pending (list/prepend (new Grant (signature/underlying type) field others) stack))]
         (match rest
           ((Empty)
-            (do
-              (if (get field checked)
-                (raise (signature/problem file label "a bounded callback field needs no call permission")) ())
-              (let target (try/result (field-grant sig written label field binder next previous))
-                (variant _ Ok (list/fold pending target rebuild-grant)))))
-          (_ (authorize index sig binder (get field type) rest next previous written pending)))))))
+            (let target (try/result (field-grant sig written label field tag binder next previous))
+              (variant _ Ok (list/fold pending target rebuild-grant))))
+          (_ (authorize sig binder (get field type) rest next previous written tag pending)))))))
 
-; Authorize this binder only while checking the helper's own declaration.
-; Calls from another root supply actual targets through the ordinary callback slots.
-(fn/private delegate [(index symbol/T) (sig function/T) (entry reader/Form)
-  (token reader/Form) (labels Labels) (calls Callbacks)] (result/T Callbacks signature/Error)
-  (match (get token value)
-    ((Group 40 (:array {value (Symbol "get")} parent (:as {value (Symbol key)} label)))
-      (delegate index sig entry parent (list/prepend (pair/make label key) labels) calls))
-    ((Symbol name) (authorize-parameter index sig entry token name labels calls))
-    (_ (raise (signature/problem (get (get sig definition) source) entry
-      "expected a host function name, (call parameter) or (call (get parameter field))")))))
-
-(fn/private authorize-parameter [(index symbol/T) (sig function/T) (written reader/Form)
-  (token reader/Form) (name text/T) (labels Labels) (calls Callbacks)] (result/T Callbacks signature/Error)
-  (let/* [
-    (params (get sig parameters))
-    (slot (try/result (function/callback-slot index (get sig body-context) params token name)))
-    (param (array/get params slot))
-    (binder (get param token))
-    (type (get param type))
-    (prior (list/find calls (lambda [arg] (= (get arg slot) slot))))]
-    (match labels
-      ((Empty)
-        (let binding (try/result (function/call-binding (get sig body-context) type slot token name written))
-          (grant-binding sig binding calls written)))
-      (_ (let/* [
-        (previous (option/map prior (lambda [arg] (get arg value))))
-        (value (try/result (authorize index sig binder type labels (list/empty) previous written (list/empty))))
-        (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
-        (variant _ Ok (list/prepend (new Callback slot value) others)))))))
+; Share the same projection proof between immediate and returned permissions.
+(fn/private grant-dependency [(sig function/T) (dep signature/Dependency) (calls Callbacks)] (result/T Callbacks signature/Error)
+  (let binding (get dep binding)
+    (match (get dep steps)
+      ((Empty) (grant-binding sig binding calls (get dep entry)))
+      ((:as _ steps)
+        (let/* [
+          (slot (get binding slot))
+          (param (array/get (get sig parameters) slot))
+          (prior (list/find calls (lambda [arg] (= (get arg slot) slot))))
+          (previous (option/map prior (lambda [arg] (get arg value))))
+          (value (try/result (authorize sig (get param token) (get param type) (list/reverse steps)
+            (list/empty) previous (get dep entry) (get binding tag) (list/empty))))
+          (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
+          (variant _ Ok (list/prepend (new Callback slot value) others)))))))
 
 ; Keep both cases reachable and associate each payload with its own abstract target.
 (fn/private result-input [(ctx signature/Context) (type signature/Type) (select (-> text/T Known))]
@@ -2184,12 +2159,10 @@
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
           ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} site)))
             (authorize-row sig site name calls))
-          ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol _)} arg) _))
-            (delegate index sig entry arg (list/empty) calls))
-          ((Group 40 (:array {value (Symbol "call")} (:as {value (Group 40 (:array {value (Symbol "get")} _ _))} arg) _))
-            (delegate index sig entry arg (list/empty) calls))
-          ((Group 40 (:array {value (Symbol "call")} arg))
-            (delegate index sig entry arg (list/empty) calls))
+          ((Group 40 (:as (:array {value (Symbol "call")} arg :rest) parts))
+            :when (<= (array/length parts) 3)
+            (let dep (try/result (function/call-dependency index (get sig body-context) (get sig parameters) entry arg (list/empty)))
+              (grant-dependency sig dep calls)))
           (_ (raise (signature/problem file entry "expected a host function name, (call parameter) or (call (get parameter field))"))))))))]
     (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
@@ -3416,7 +3389,7 @@
               (allowed (get bound permissions))
               (tag (get bound tag))
               (calls (try/result (array/try-fold (get allowed calls) ((list/empty Callback)) (lambda [acc dep]
-                (grant-binding sig (get dep binding) acc (get dep entry))))))
+                (grant-dependency sig dep acc)))))
               (inner (environment (get sig body-context) factory (get sig parameters) calls))
               (errors (if (text/= tag "Err")
                 (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))

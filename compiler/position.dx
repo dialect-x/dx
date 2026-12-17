@@ -228,7 +228,9 @@
         (do
           (array/for-each (effect/contracts-of result) (lambda [entry]
             (array/for-each (get (get entry permissions) calls) (lambda [dep]
-              (do (set/insert written (get (get dep binding) slot)) ())))))
+              (match (get dep steps)
+                ((Empty) (do (set/insert written (get (get dep binding) slot)) ()))
+                (_ ()))))))
           (set/values written))))))
     (output (match cases
       ((Some pair) (mark-cases result pair))
