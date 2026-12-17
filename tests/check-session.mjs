@@ -117,6 +117,36 @@ async function checkOverlay() {
   assert.equal((await request()).ok, false)
   assert.deepEqual(await overlay(code), ok)
   assert.equal(readFileSync(file, 'utf8'), '(')
+
+  const draft = '; 🙂 x\r\n(import dep)\r\n(fn f [(x i32/T)] i32/T (let y (dep/value) (+ x y)))'
+  const preview = draft.replace('[(x ', '[(amount ').replace('(+ x ', '(+ amount ')
+  writeFileSync(file, draft)
+  const cases = [
+    ['3', '9', 'amount'],
+    ['--offset', String(draft.indexOf('x y')), 'amount'],
+    ['--select', '(inside (form +)  (atom x))', 'amount'],
+    ['3', '9', 'y'],
+    ['--select', '(atom x)', 'amount'],
+  ].map(args => {
+    const fresh = spawnSync(dx, ['rename', ...selected, file, ...args], {encoding: 'utf8'})
+    assert.equal(fresh.status, args[2] === 'y' || args[1] === '(atom x)' ? 1 : 0, fresh.stderr)
+    if (fresh.status === 0) assert.equal(fresh.stdout, preview)
+    else assert.match(fresh.stderr, /would change the binding|exactly one/)
+    return ['rename ' + args.join(' '), fresh.status === 0 ? {ok: true, source: preview}
+      : {ok: false, diagnostic: fresh.stderr.trimEnd()}]
+  })
+  for (const [query, expected] of cases) assert.deepEqual(await request(query), expected)
+  assert.equal(readFileSync(file, 'utf8'), draft)
+  writeFileSync(file, disk)
+  for (const [query, expected] of cases) assert.deepEqual(await overlay(draft, query), expected)
+  assert.deepEqual(await overlay(draft, cases[0][0]), cases[0][1])
+  assert.deepEqual(await overlay(draft, 'type 3 9'), {ok: true, type: 'i32/T'})
+  writeFileSync(dep, '(fn value [] bool/T true)')
+  assert.equal((await overlay(draft, cases[0][0])).ok, false)
+  writeFileSync(dep, '(fn value [] i32/T 0)')
+  assert.deepEqual(await overlay(draft, cases[0][0]), cases[0][1])
+  assert.equal((await request(cases[0][0])).ok, false)
+  assert.equal(readFileSync(file, 'utf8'), disk)
 }
 
 async function checkNameSuggestions() {
@@ -5697,7 +5727,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries) {
   const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {

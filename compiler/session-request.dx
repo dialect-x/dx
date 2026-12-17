@@ -1,3 +1,4 @@
+(import std/array)
 (import std/json)
 (import std/result)
 (import std/text)
@@ -9,6 +10,20 @@
   (if (and (< at (text/code-unit-length line))
     (match (text/code-unit-at line at) ((:or 9 32) true) (_ false)))
     (skip-space line (+ at 1)) at))
+
+; Holds the position arguments and replacement name for a rename preview.
+(struct Rename [(row text/T) (column text/T) (name text/T)])
+
+; Reassembles the selector before the final bare name, preserving empty fields between spaces.
+(fn try-rename [(parts (array/T text/T))] (result/T Rename text/T)
+  (match parts
+    ((:array "rename" "--select" _ _ :rest)
+      (let/* [
+        (last (- (array/length parts) 1))
+        (selector (array/init (- last 2) (lambda [i] (array/get parts (+ i 2)))))]
+        (variant _ Ok (new Rename "--select" (text/join selector " ") (array/get parts last)))))
+    ((:array "rename" row column name) (variant _ Ok (new Rename row column name)))
+    (_ (raise "expected rename POSITION NAME"))))
 
 ; Decodes the JSON string after `check-source` and preserves the query's selector text.
 ; Only inspections can run against an unsaved revision.
@@ -28,6 +43,6 @@
       (_ query)))]
     (if (and (= next end) (< next length)) (raise "expected a space after the entry source")
       (match verb
-        ((:or "check" "type" "definition" "references" "effects" "calls" "bindings")
+        ((:or "check" "type" "definition" "references" "rename" "effects" "calls" "bindings")
           (variant _ Ok (new T (get token first) query)))
         (_ (raise "expected a checker query after the entry source"))))))

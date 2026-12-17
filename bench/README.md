@@ -226,6 +226,7 @@ Every revisit verified file contents including standard library sources.
 Run `node bench/query-session.mjs --unsaved` to repeat the mixed requests with an extra line at the start of the entry.
 Each request includes the full JSON string and the benchmark checks that definition lines move with the edit.
 A paired selector also checks that both written occurrences of `total` resolve to the same function and that the returned ranges select its name.
+A rename preview checks that the parameter and use of `batch` in `total` change together while a separate binding and comments remain intact.
 
 Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
 It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.

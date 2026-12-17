@@ -80,7 +80,7 @@
   (let/* [
     (before (try/result input))
     (file (get (array/get (get (get before graph) units) 0) source))]
-    (edit/preview-prepared before (get file path) standard (variant _ None) anchor name)))
+    (edit/preview-prepared before (get file path) standard anchor name)))
 
 ; Previews a local rename at a one-based line and Unicode scalar column.
 (fn rename [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (line i32/T) (column i32/T)

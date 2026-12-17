@@ -172,6 +172,7 @@ function help() {
   if (topic === 'check') {
     console.log('With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.')
     console.log('Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).')
+    console.log('Use rename POSITION NAME for a checked preview in the source field without writing a file.')
     console.log('Each line receives one JSON reply.\n')
   }
   if (topic === 'fmt') console.log('Use - to format dX from stdin and write to stdout or --check - to check without printing the source.\n')

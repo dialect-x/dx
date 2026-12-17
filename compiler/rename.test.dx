@@ -17,7 +17,7 @@
       ((Ok graph)
         (match (pipeline/prepare graph "function" "")
           ((Ok before)
-            (match (rename/preview-prepared before "<stdin>" true (variant _ None)
+            (match (rename/preview-prepared before "<stdin>" true
               (variant _ Coordinates 1 23) "v" :stream true)
               ((Ok "(import base) (fn f [(v i32/T)] i32/T (base/id v))") true)
               (_ false)))

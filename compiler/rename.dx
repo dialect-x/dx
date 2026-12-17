@@ -22,10 +22,10 @@
   (let/* [
     (input (try/result (source/load-entry entry read standard (variant _ None) resolver) :map-error source/format-error))
     (before (try/result (pipeline/prepare input "function" "")))]
-    (preview-prepared before entry standard resolver anchor name)))
+    (preview-prepared before entry standard anchor name)))
 
 ; Previews a rename against the same prepared graph used by editor queries.
-(fn preview-prepared [(before pipeline/Prepared) (entry text/T) (standard bool/T) (resolver (option/T source/Resolver))
+(fn preview-prepared [(before pipeline/Prepared) (entry text/T) (standard bool/T)
   (anchor pipeline/Anchor) (name text/T) (stream bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (_ (match (reader/read-one name)
@@ -66,7 +66,7 @@
     (revised (try/result (if stream
       (let source (source/create entry code)
         (if standard (source/single source :read load) (source/single source)))
-      (source/load-entry entry load standard (variant _ None) resolver)) :map-error source/format-error))
+      (source/load-entry entry load standard (variant _ None) (get input resolver))) :map-error source/format-error))
     (after (try/result (pipeline/prepare revised "function" "")))
     (actual (try/result (pipeline/local-binders after (array/map starts shift))))
     (changed (array/filter-indexed starts (lambda [i _] (!= (shift (array/get original i)) (array/get actual i)))))]

@@ -46,6 +46,10 @@ export function standaloneSession(compiler, entry, workspace) {
       if (/[\r\n]/.test(payload)) throw new Error('Expected a single request line')
       return request('check-source ' + payload)
     },
+    rename(args) {
+      if (/[\r\n]/.test(args)) throw new Error('Expected a single request line')
+      return request('rename ' + args)
+    },
     bindings() { return request('bindings') },
     calls(locals) { return request(locals ? 'calls --bindings' : 'calls') },
     effects(names) { return request('effects ' + names.join(' ')) },

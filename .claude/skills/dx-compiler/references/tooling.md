@@ -20,6 +20,8 @@ For entry edits, send `check-source ` followed by `JSON.stringify(source)` and a
 For an inspection, append a space and the query before the newline.
 Decode the source string before tokenizing the query so spaces and escapes inside the source cannot move the query boundary.
 Key cached answers by the query within the validated snapshot, excluding the source payload.
+Use an atom selector for rename anchors or pass the UTF-16 offset directly with `--offset`.
+Compare rename previews with the one-shot command and invalidate them when an import, manifest or lockfile changes.
 For dependency edits, update the dependency on disk and resend the entry or use `check` for the saved entry.
 Read one JSON reply before the next edit.
 Run `node tests/check-session.mjs --compiler FILE.wasm --overlay` to check cache invalidation across these transitions.

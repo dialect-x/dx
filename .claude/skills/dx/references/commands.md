@@ -526,7 +526,7 @@ To check an unsaved revision, send `check-source`, a space and a JSON string con
 Escape line breaks inside the string as `\n`.
 The checker resolves imports from the original entry location and validates the current contents of all dependencies.
 It never writes the revision to disk.
-Append a space and a `type`, `definition`, `references`, `effects`, `bindings` or `calls` query to inspect that revision.
+Append a space and a `type`, `definition`, `references`, `rename`, `effects`, `bindings` or `calls` query to inspect that revision.
 Use the same arguments as a saved query, including `--with-definition` and `--select` where supported.
 Offsets and spans refer to the decoded source in UTF-16 code units.
 Repeat the source string for each request that needs it.
@@ -1012,6 +1012,20 @@ It never writes the file.
 A failure produces a diagnostic on stderr and no source.
 The compiler checks the revised program and compares local bindings for both names to catch capture even when the types agree.
 Expand record shorthand first and handle optional parameters, defaulted parameters and top-level names separately.
+
+In a resident `dx check --stdio FILE` session, omit the file argument and send `rename LINE COLUMN NAME`, `rename --offset N NAME` or `rename --select QUERY NAME`.
+Write the selector directly without shell quotes.
+The following preview changes the parameter and its use to `amount`.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check-source "(fn add [(x i32/T)] i32/T (+ x 1))" rename --select (inside (form +) (atom x)) amount
+EOF
+```
+
+The `source` field contains the complete revised entry on success.
+No request writes a file or installs its preview as the next revision.
+To inspect the result, send it back as the source string of a new request.
 
 With the self-hosted compiler, use `./dx type FILE --offset N` or `./dx definition FILE --offset N` to inspect a selector hit directly.
 Take the zero-based UTF-16 `start` of an atom from `dx select --json` against the same file revision.

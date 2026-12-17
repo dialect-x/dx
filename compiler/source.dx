@@ -22,7 +22,8 @@
 (struct Unit [(source Source) (body module/T)])
 ; Passes a resolved import graph between compiler stages.
 ; Keeps the entry syntax alongside resolved units so editor queries see the original written forms.
-(struct Program [(entry text/T) (units (array/T Unit)) (document reader/Document)])
+; Retains the library resolver so edit previews use the same namespace and lockfile decisions.
+(struct Program [(entry text/T) (units (array/T Unit)) (document reader/Document) (resolver (option/T Resolver))])
 ; Diagnoses source loading.
 ; Distinguishes file access, parsing and namespace failures.
 (enum Error (Read Source reader/Error) (Module Source module/Error)
@@ -135,7 +136,7 @@
     (_ (match read
       ((Some load) (try/result (dependencies state "" load owner entry)))
       (_ ())))]
-    (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document)))))
+    (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document) (variant _ None)))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
 
@@ -253,4 +254,4 @@
           (match revision
             ((Some current) (set (get current cache) documents (get current next)))
             (_ ()))
-          (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document))))))))
+          (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document) resolver)))))))

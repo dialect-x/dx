@@ -256,7 +256,7 @@
                   (let/* [
                     (input (try/result (program request (variant _ None))))
                     (before (try/result (pipeline/prepare input "function" "")))]
-                    (rename/preview-prepared before "<stdin>" (get request separate) (variant _ None)
+                    (rename/preview-prepared before "<stdin>" (get request separate)
                       (anchor row col) name :stream true))))))]
               (return (variant _ Ok (variant _ Lines (array/literal text/T (json/quote code)))))))
           (_ (raise "rename expects a position and replacement name without --from"))))
@@ -529,6 +529,14 @@
             ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
+      ((:as (:array "rename" :rest) parts)
+        (let request (try/result (session-request/try-rename parts))
+          (inspect cache entry overlay line (variant _ Rename) ""
+            (lambda [prepared]
+              (let code (try/result (rename/preview-prepared prepared
+                (option/value-or (get entry entry) "") (get entry standard)
+                (anchor (get request row) (get request column)) (get request name)))
+                (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}")))))))
       ((:as (:array "references" row col :rest) parts) :when (or (text/= row "--select")
         (= (array/length parts) 3))
         (let value (if (text/= row "--select")
@@ -594,7 +602,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T

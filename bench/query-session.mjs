@@ -11,7 +11,8 @@ const entry = file ?? 'app/json-total.dx'
 const source = unsaved ? '; unsaved\n' + readFileSync(entry, 'utf8') : null
 const line = unsaved ? 12 : 11
 const queries = file ? ['calls --bindings'] : ['check', 'type ' + line + ' 14', 'definition ' + line + ' 14', 'effects main']
-if (unsaved) queries.push('type --with-definition --select (atom total)')
+if (unsaved) queries.push('type --with-definition --select (atom total)',
+  'rename --select (inside (form get batch) (atom batch)) input')
 const start = performance.now()
 const proc = spawn('./dx', ['check', '--stdio', entry], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
@@ -39,6 +40,9 @@ try {
         } else if (query.startsWith('type ')) assert.equal(answer.type, '(-> Batch i64/T)')
         if (query.startsWith('definition ')) assert.ok(answer.definition.endsWith(entry + ':' + line + ':13'))
         if (query.startsWith('effects ')) assert.match(answer.effects, /fd_read/)
+        if (query.startsWith('rename ')) {
+          assert.equal(answer.source, source.replace('(batch Batch)', '(input Batch)').replace('(get batch ', '(get input '))
+        }
         answers.set(query, value)
       } else assert.equal(value, answers.get(query))
       samples.get(query).push(elapsed)

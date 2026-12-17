@@ -74,6 +74,9 @@ check-source "(import answer)\n(fn other [] i32/T (answer/value))"
 check-source "(import answer)\n(fn other [] i32/T (answer/value))" type 2 5
 check
 DX
+expect '{"ok":true,"source":"(fn f [(n i32/T)] i32/T n)"}' dx check --stdio main.dx <<'DX'
+check-source "(fn f [(x i32/T)] i32/T x)" rename --offset 8 n
+DX
 # Check a generated program without writing source to the project.
 printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
   dx fix - |

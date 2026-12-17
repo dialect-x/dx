@@ -16,6 +16,20 @@
         ((Ok {source source query actual}) (and (text/= source code) (text/= actual query)))
         (_ false)))))
 
+(test "rename previews preserve selector spacing and separate the replacement"
+  (let parse (lambda [(line text/T)] (session-request/try-rename (text/split line " ")))
+    (and
+      (match (parse "rename --select (inside (form +)  (atom x)) amount")
+        ((Ok {row "--select" column "(inside (form +)  (atom x))" name "amount"}) true)
+        (_ false))
+      (match (parse "rename --offset 8 amount")
+        ((Ok {row "--offset" column "8" name "amount"}) true)
+        (_ false))
+      (match (parse "rename 1 9 amount")
+        ((Ok {row "1" column "9" name "amount"}) true)
+        (_ false))
+      (match (parse "rename 1 9") ((Err _) true) (_ false)))))
+
 (test "unsaved requests reject malformed framing and noninspection commands"
   (array/all (array/literal text/T
     "other-source \"test\"" "check-source null" "check-source \"unfinished"

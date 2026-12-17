@@ -32,13 +32,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Preview a local rename in a resident checker session against saved or unsaved source.
-Reuse the prepared entry and its dependency snapshot to check binding identity before and after the edit.
-Support coordinates, offsets and a selector identifying one symbol.
-Reject capture and ambiguous selectors without changing the file or losing the original revision.
-Compare the resulting source and diagnostics with one-shot renames.
+Preview a type-checked structural patch against saved or unsaved text in a resident checker session.
+Reuse the indexed document for simultaneous replacements and check the revision with the entry’s original library resolution.
+Compare the source with `dx select --source --check`, including changed imports, invalid replacements, overlaps and no matches.
+Return no partial source on failure and keep the original snapshot available for the next request.
 
 ## Implementation notes
+
+Resident checker sessions accept `rename POSITION NAME` on saved and unsaved entries.
+A successful reply contains the full revised text in `source` and does not change the file or the current revision.
+The compiler replays the edit with the prepared graph’s namespace resolver and dependency texts.
+Both saved and unsaved previews reject binding capture even if the types agree.
 
 `dx select --source` writes the complete patched text to stdout for a single file or stdin.
 It emits nothing on no match or failure and can type-check a revision with `--check` before printing it.
