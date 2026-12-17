@@ -396,7 +396,7 @@
   (let/* [
     (plan (try/result (selector/try-parse expression)))
     (_ (if (selector/selects-atoms plan) (raise "expected a selector that returns function declarations") ()))
-    (matches (selector/select-forms plan (entry-document prepared)))
+    (matches (try/result (selector/try-select-forms plan (entry-document prepared))))
     (starts ((set/create i32/T)))
     (_ (array/for-each matches (lambda [form] (do (set/insert starts (get form start)) ()))))
     (graph (get prepared graph))
@@ -464,7 +464,7 @@
   (let/* [
     (plan (try/result (selector/try-parse expression)))
     (_ (if (selector/selects-atoms plan) () (raise "expected a selector that returns atoms")))]
-    (variant _ Ok (selector/select plan (entry-document prepared)))))
+    (selector/try-select plan (entry-document prepared))))
 
 (fn/private match-json [(start i32/T) (end i32/T) (field text/T) (value text/T)] text/T
   (text/format "{\"start\":" start ",\"end\":" end ",\"" field "\":" value "}"))

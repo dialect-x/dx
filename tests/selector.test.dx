@@ -11,8 +11,14 @@
 (fn/private read [(source text/T)] selector/Document
   (match (selector/try-read "sample.dx" source) ((Ok doc) doc) (_ (trap))))
 
+(fn/private spans-of [(query selector/T) (doc selector/Document)] (array/T selector/Span)
+  (match (selector/try-select query doc) ((Ok spans) spans) (_ (trap))))
+
+(fn/private forms-of [(query selector/T) (doc selector/Document)] (array/T reader/Form)
+  (match (selector/try-select-forms query doc) ((Ok forms) forms) (_ (trap))))
+
 (fn/private count [(doc selector/Document) (expr text/T)] i32/T
-  (array/length (selector/select (parse expr) doc)))
+  (array/length (spans-of (parse expr) doc)))
 
 (fn/private all-offsets [(source text/T)] bool/T
   (match (reader/read source)
@@ -46,7 +52,7 @@
       (= (count doc "(path 0)") 0)
       (= (count doc "(path 13)") 0)
       (= (count doc "(path 2147483647)") 0)
-      (match (selector/select (parse "(path 6)") doc)
+      (match (spans-of (parse "(path 6)") doc)
         ((:array {start 1 end 11} {start 4 end 10} {start 5 end 7}) true) (_ false))
       (= (count doc "(path 4)") 2)
       (= (count doc "(path 7)") 2)
@@ -68,8 +74,8 @@
       (= (count doc "(inside (form f) (at 6))") 1)
       (= (count doc "(child (at 4) (atom x))") 1)
       (= (count doc "(enclosing (form f) (at 1))") 0)
-      (match (selector/select (parse "(at 6)") doc) ((:array {start 5 end 7}) true) (_ false))
-      (match (selector/select (parse "(enclosing (form) (at 7))") doc)
+      (match (spans-of (parse "(at 6)") doc) ((:array {start 5 end 7}) true) (_ false))
+      (match (spans-of (parse "(enclosing (form) (at 7))") doc)
         ((:array {start 1 end 11}) true) (_ false))
       (! (selector/selects-atoms (parse "(at 6)")))
       (text/= (selector/required-token (parse "(at 6)")) ""))))
@@ -82,16 +88,16 @@
 (test "selectors return source ordered half-open UTF-16 ranges across documents"
   (let query (parse "(form f)")
     (and
-      (match (selector/select query (read "🙂 (f (f)) (f)"))
+      (match (spans-of query (read "🙂 (f (f)) (f)"))
         ((:array {start 3 end 10} {start 6 end 9} {start 11 end 14}) true)
         (_ false))
-      (= 0 (array/length (selector/select query (read ""))))
-      (= 0 (array/length (selector/select query (read "; (f)\n\"(f)\"")))))))
+      (= 0 (array/length (spans-of query (read ""))))
+      (= 0 (array/length (spans-of query (read "; (f)\n\"(f)\"")))))))
 
 (test "alternatives match each written span once in source order"
   (let doc (read "(fn a x) (fn/private b y) (fn c x)")
     (and
-      (match (selector/select (parse "(any (form fn/private) (form fn a) (form fn))") doc)
+      (match (spans-of (parse "(any (form fn/private) (form fn a) (form fn))") doc)
         ((:array {start 0 end 8} {start 9 end 25} {start 26 end 34}) true)
         (_ false))
       (= 3 (count doc "(inside (any (form fn) (form fn/private)) (any (atom x) (atom y)))"))
@@ -104,9 +110,9 @@
     (doc (read (text/join (gen/sample (gen/array sources 16) seed) " ")))
     (patterns (gen/choose (array/literal _ "(form fn)" "(form)" "(form f)" "(atom x)" "(at 4)" "(path 12)" "(atom 🙂)")))
     ([left right] (gen/sample (gen/both patterns patterns) seed))
-    (both (selector/select-forms (parse (text/format "(any " left " " right ")")) doc))
-    (a (selector/select-forms (parse left) doc))
-    (b (selector/select-forms (parse right) doc))
+    (both (forms-of (parse (text/format "(any " left " " right ")")) doc))
+    (a (forms-of (parse left) doc))
+    (b (forms-of (parse right) doc))
     (has (lambda [(forms (array/T reader/Form)) (item reader/Form)]
       (array/any forms (lambda [candidate] (ref/same candidate item)))))]
     (and
@@ -125,9 +131,9 @@
 (test "point alternatives resolve independently for each document"
   (let query (parse "(any (at 2) (any (at 5) (atom x)))")
     (and
-      (match (selector/select query (read "(🙂 x)"))
+      (match (spans-of query (read "(🙂 x)"))
         ((:array {start 0 end 6} {start 1 end 3} {start 4 end 5}) true) (_ false))
-      (match (selector/select query (read "a x"))
+      (match (spans-of query (read "a x"))
         ((:array {start 2 end 3}) true) (_ false))
       (= 3 (count (read "(a b c)") "(child (form) (any (at 1) (at 3) (path 5)))")))))
 
@@ -261,7 +267,7 @@
         (and
           (text/= replacement "(g \"🙂\" [x])")
           (text/= updated "🙂 (g \"🙂\" [x]) ; x\r\n[(g \"🙂\" [x]) \"x\"]")
-          (= 2 (array/length (selector/select query doc)))))
+          (= 2 (array/length (spans-of query doc)))))
       (_ false))))
 
 (fn/private too-large [(source text/T) (value text/T) (limit i32/T)] bool/T
@@ -394,3 +400,46 @@
           (match (selector/try-replace-many rules (read "x y y") :max-matches 2)
             ((Err "Too many matches") true) (_ false)))
         (_ false)))))
+
+(test "table projections preserve cell spelling and sort nested rows by the projected offset"
+  (let/* [
+    (source "(struct R [(a T) (b T)]) (new R (new R x 1) 2)")
+    (doc (read source))
+    (query (parse "(column (rows R) b)"))]
+    (and
+      (text/= (selector/required-token query) "")
+      (! (selector/selects-atoms query))
+      (match (forms-of query doc)
+        ((:array first second)
+          (and (text/= (text/slice source (get first start) (get first end)) "1")
+            (text/= (text/slice source (get second start) (get second end)) "2")))
+        (_ false))
+      (match (selector/try-replace query doc "0")
+        ((Ok patch) (text/= (get patch source) "(struct R [(a T) (b T)]) (new R (new R x 0) 0)"))
+        (_ false))
+      (match (selector/try-replace (parse "(rows R)") doc "0") ((Err _) true) (_ false)))))
+
+(test "table filters compare written expressions and resolve fields anew for each document"
+  (let/* [
+    (query (parse "(column (where (where (rows R) a [1, 2]) b \"x\") a)"))
+    (first (read "(struct R [(a T) (b T)]) (new R [1 ; x\n 2] \"x\") (new R (1 2) \"x\") (new R [1 2] \"\\u0078\")"))
+    (second (read "(struct R [(b T) (a T)]) (new R \"x\" [1 2])"))]
+    (and
+      (= (array/length (spans-of query first)) 1)
+      (= (array/length (spans-of query second)) 1)
+      (= (count (read "(struct R []) (new R)") "(rows R)") 1)
+      (match (selector/try-select query (read "(struct R [(a T)])"))
+        ((Err "Unknown column R.b") true)
+        (_ false)))))
+
+(test "table selection rejects ambiguous schemas and malformed rows even outside a filter"
+  (let query (parse "(where (rows R) a 1)")
+    (array/all (array/literal text/T
+      "(namespace n (struct R [(a T)]))"
+      "(struct R [(a T)]) (struct R [(a T)])"
+      "(struct R [(a T) (a T)])"
+      "(struct R [(mut a T)])"
+      "(struct R [(a T)]) (new R 1) (new R 2 3)"
+      "(struct R [(a T)]) (new R {a 0})")
+      (lambda [source]
+        (match (selector/try-select query (read source)) ((Err _) true) (_ false))))))

@@ -91,6 +91,15 @@ function compareRpcQueries(rpc) {
   const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
   const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)',
     '(path 15)', '(path 20)', '(path 25)', '(any (form fn f) (atom x) (at 15))']
+  const table = '(struct R [(a T)]) (new R 7)'
+  const cell = '(column (where (rows R) a 7) a)'
+  const [single, batch, missing] = messages(rpc, 'dx/select', [
+    [cell, table], [[cell, '(atom 7)'], table], [['(atom 7)', '(rows Other)'], table],
+  ])
+  const start = table.indexOf('7')
+  assert.deepEqual(single.result, [[start, start + 1]])
+  assert.deepEqual(batch.result, [single.result, single.result])
+  assert.equal(missing.error.code, -32602)
   const atom = '(atom x)'
   const full = Array(4).fill(atom.padEnd(1024))
   const requests = [
@@ -121,6 +130,8 @@ function compareRpcPatches(rpc) {
     ['(atom x)', '(g x "x" ; x\r\n x)', '(h "🙂")'],
     ['(form g)', '(g)(g)', 'atom'],
     ['(form g)', '(g (g))', '[1]'],
+    ['(column (rows R) a)', '(struct R [(a T)]) (new R 3)', '(+ 1 2)'],
+    ['(column (rows R) b)', '(struct R [(a T)]) (new R 3)', '0'],
     ['(atom missing)', 'abc', 'x y'],
     ['(atom x)', 'x', '['],
     ['(atom missing)', 'abc', 'x'],
@@ -410,7 +421,10 @@ try {
   comparePatch('x', '(patch)', /Expected/)
   comparePatch('x', '(patch (atom x))', /Expected/)
   comparePatch('x', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (atom y) b))', /file scope/)
-  comparePatch('x', '(patch (replace (rows Row) a))', /source selectors/)
+  comparePatch('x', '(patch (replace (rows Row) a))', /local struct/)
+  comparePatch('(struct Row [(x i32/T)]) (new Row 1) y',
+    '(patch (replace (column (rows Row) x) 2) (replace (atom y) z))',
+    '(struct Row [(x i32/T)]) (new Row 2) z')
   comparePatch('x y', '(patch (replace (inside (file "code.dx") (atom x)) a) (replace (inside (file "code.dx") (atom y)) b))', 'a b')
   writeFileSync(path, 'x y')
   const swapPreview = command('select', '--json', swap, 'code.dx')
@@ -504,6 +518,7 @@ try {
   ].join('\n')
   writeFileSync(path, table)
   const ready = '(where (rows Log) state (variant Status Ready))'
+  compareSpans('(rows Log)', ready, `(column ${ready} topic)`)
   assert.deepEqual(query(`(column ${ready} topic)`).map(m => m.text), ['"alpha"', '"beta"'])
   assert.equal(query('(where (rows Log) count 3)').length, 2)
   assert.equal(query('(where (rows Log) topic alpha)').length, 0)

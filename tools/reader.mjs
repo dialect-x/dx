@@ -85,7 +85,7 @@ export function standaloneReader(compiler) {
       text = source
       try {
         if (replacement === undefined) {
-          api['find-matches'](plan, doc)
+          check(api['find-matches'](plan, doc))
           return {nodes: hits}
         }
         const patch = api['apply-patch'](plan, doc)

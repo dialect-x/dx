@@ -2194,18 +2194,19 @@ A top-level gap yields an empty path.
         (match (selector/try-parse "(inside (form fn f) (form +))")
           ((Err _) false)
           ((Ok query)
-            (match (selector/select query doc)
-              ((:array span) (text/= (text/slice source (get span start) (get span end)) "(+ 1 2)"))
+            (match (selector/try-select query doc)
+              ((Ok (:array span)) (text/= (text/slice source (get span start) (get span end)) "(+ 1 2)"))
               (_ false))))))))
 ```
 
-`selector/select` returns unique spans in source order with half-open UTF-16 offsets.
-Use `selector/select-forms` for the corresponding parsed forms and treat their nested arrays as read-only.
+`selector/try-select` returns unique spans in source order with half-open UTF-16 offsets.
+Use `selector/try-select-forms` for the corresponding parsed forms and treat their nested arrays as read-only.
 For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
 An empty token permits every input.
 Check syntax before skipping a file when diagnostics matter.
-The library supports `at`, `path`, `atom`, `form`, `child`, `inside` and outermost `enclosing`.
-File filters and table views remain command operations.
+The library supports structural selectors and [table queries](#typed-tables).
+Both selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
+File filters remain a command operation.
 Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
 
 For lower-level syntax access, [`reader/read`](../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
@@ -2235,8 +2236,7 @@ Use one-shot mode for `--write`, `--forms`, multiline queries or reading source 
 
 A session keeps one reader generation.
 It enumerates directories and reads selected sources again on each request.
-The standalone command keeps a dX document for structural matches and a host tree for table lookups.
-Switching representations replaces the cached entry.
+Structural matches and table lookups reuse the same indexed dX document.
 Only identical text reuses a parsed tree, so a same-length edit or a repaired file takes effect immediately.
 The cache retains at most 512 paths and 4,194,304 UTF-16 code units of input.
 Larger files still participate without being cached.
@@ -2342,7 +2342,8 @@ Both the original and edited documents must fit in 65,536 units.
 A malformed patch, overlap or exceeded limit returns `-32602` without partial edits.
 
 Use `selector/try-parse-patch` for the same syntax in a script.
-File scopes and table queries belong to the CLI host and cannot select parts of an unsaved buffer.
+Table queries work on unsaved buffers in `dx/select`, `dx/replace` and `dx/patch`.
+File scopes require the CLI.
 
 ```dx
 (import std/selector)
@@ -2400,6 +2401,9 @@ The [report command](../../../../tools/test-report.dx) imports the module, selec
 - `(column ROWS FIELD)` selects the field expression in each row.
   Use it inside `replace` to preview individual cell changes.
   Unknown columns and incompatible shapes fail before writing.
+
+A query resolves field positions separately for every document, so a reordered header still selects the named column.
+A patch can combine table projections and ordinary source selectors if their matches do not overlap.
 
 Source queries never run the module.
 They do not check cell types or resolve imported schemas.

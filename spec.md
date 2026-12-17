@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+[`std/selector`](std/selector.dx) resolves `rows`, `where` and `column` against the same indexed document as other selectors.
+Use `selector/try-select` for spans and `selector/try-select-forms` for parsed forms.
+Both report schema and row errors before returning matches.
+The CLI and editor service can combine cell edits with ordinary replacements in one patch.
+
 Host effect checks follow callback targets through generic immutable array lookups such as `immutable-array/maybe-get`.
 A literal index forwarded unchanged selects one slot while a computed index includes all possible targets.
 A missing slot supplies no callback, though the checker still includes calls written in fallback arms.
@@ -2331,9 +2336,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move table queries from the JavaScript command into reusable dX code.
-Start with field lookup and projection on rows declared by a single struct.
-Check the projected source ranges and diagnostics against the existing command before switching callers.
+Extend inferred callback dependencies from immutable record fields to literal slots of immutable array parameters.
+Start with a helper that invokes one callback and check that independent callers can supply different host imports in the same slot.
+Keep computed indices conservative and check setup effects separately from invocation.
 
 ### Recent progress
 
@@ -3741,7 +3746,7 @@ The [selector library](std/selector.dx) indexes a document once and returns writ
 The standalone command uses the same matcher for source queries, patch previews and replacement targets.
 It retains indexed documents in WasmGC across session requests.
 [Structural replacement](.claude/skills/dx/references/commands.md#applying-a-patch) uses `selector/try-replace` to reject overlaps and verify each replacement is still a written form after reparsing.
-The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
+The host handles file filters, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
 [Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now support `:effects [(call f)]` on higher-order helpers.

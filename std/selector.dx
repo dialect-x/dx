@@ -3,6 +3,7 @@
 
 (import std/array)
 (import std/list)
+(import std/map)
 (import std/option)
 (import std/order)
 (import std/reader)
@@ -14,8 +15,11 @@
   (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T) (Clause text/T text/T reader/Form))
 (struct/private Step [(direct bool/T) (pattern Pattern)])
 
+(struct/private Filter [(field text/T) (value reader/Form)])
+(struct/private Table [(source text/T) (name text/T) (filters (array/T Filter)) (column (option/T text/T))])
+
 ; Holds a compiled query reusable across documents.
-(struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern))])
+(struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern)) (table (option/T Table))])
 
 ; Identifies a half-open range in UTF-16 code units.
 (struct Span [(start i32/T) (end i32/T)])
@@ -110,22 +114,40 @@
     ((:or (Group) (Head _) (Named _ _) (Quoted _ _) (Clause _ _ _)) true)
     (_ false)))
 
+(fn/private rows [(source text/T) (expr reader/Form) (filters (vector/T Filter)) (column (option/T text/T))]
+  (result/T T text/T)
+  (match (get expr value)
+    ((Group 40 (:array {value (Symbol "where")} inner {value (Symbol field)} value))
+      (do
+        (vector/push filters (new Filter field value))
+        (rows source inner filters column)))
+    ((Group 40 (:array {value (Symbol "where")} :rest)) (raise "Expected (where ROWS FIELD VALUE)"))
+    ((Group 40 (:array {value (Symbol "rows")} {value (Symbol name)}))
+      (let table (new Table source name (array/of-vector filters) column)
+        (variant _ Ok (new T (array/literal Step) (variant _ None) (variant _ Some table)))))
+    (_ (raise "Expected (rows STRUCT)"))))
+
 (fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
   (let steps ((vector/create Step))
     (match (get expr value)
+      ((Group 40 (:array {value (Symbol "column")} inner {value (Symbol field)}))
+        (rows source inner (vector/create) (variant _ Some field)))
+      ((Group 40 (:array {value (Symbol "column")} :rest)) (raise "Expected (column ROWS FIELD)"))
+      ((Group 40 (:array {value (Symbol (:or "where" "rows"))} :rest))
+        (rows source expr (vector/create) (variant _ None)))
       ((Group 40 (:array {value (Symbol "enclosing")} scope target))
         (let owner (try/result (pattern source scope))
           (if (groups-only owner)
             (do
               (try/result (visit source target false steps))
-              (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner))))
+              (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner) (variant _ None))))
             (raise "Expected form patterns for the enclosing scope"))))
       ((Group 40 (:array {value (Symbol "enclosing")} :rest))
         (raise "Expected (enclosing FORM-PATTERN SELECTOR)"))
       (_
         (do
           (try/result (visit source expr false steps))
-          (variant _ Ok (new T (array/of-vector steps) (variant _ None))))))))
+          (variant _ Ok (new T (array/of-vector steps) (variant _ None) (variant _ None))))))))
 
 ; Compiles a structural query over written forms.
 (fn try-parse [(source text/T)] (result/T T text/T)
@@ -143,7 +165,7 @@
 ; Checks whether a query returns individual tokens instead of enclosing forms.
 (fn selects-atoms [(query T)] bool/T
   (let steps (get query steps)
-    (and (match (get query scope) ((None) true) (_ false))
+    (and (> (array/length steps) 0) (match (get query scope) ((None) true) (_ false))
       (atoms-only (get (array/get steps (- (array/length steps) 1)) pattern)))))
 
 (fn/private longer [(a text/T) (b text/T)] text/T
@@ -251,7 +273,8 @@
 
 ; The reader closes children before parents.
 ; Walking backwards visits a parent before every child and siblings from right to left.
-(struct/opaque Document [(label text/T) (source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))])
+(struct/opaque Document [(label text/T) (source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))
+  (roots (array/T reader/Form))])
 
 (fn/private parent-of [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T) (start i32/T)] i32/T
   (if (or (= i (array/length forms)) (< (get (array/get forms i) start) start)) i
@@ -276,7 +299,7 @@
     (parents (array/repeat 0 (array/length forms)))]
     (do
       (index-forms forms parents (- (array/length forms) 1))
-      (new Document label source forms parents))))
+      (new Document label source forms parents (get doc roots)))))
 
 ; The first form ending after the offset either covers it or follows a gap.
 ; In a gap only its ancestors can cover the point.
@@ -372,9 +395,7 @@
           (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
           forms)))))
 
-; Returns matching forms in source order with their original offsets.
-; Treat nested arrays as read-only because they belong to the indexed document.
-(fn select-forms [(query T) (doc Document)] (array/T reader/Form)
+(fn/private structural [(query T) (doc Document)] (array/T reader/Form)
   (match query
     ({steps (:array {pattern (Path offset)}) scope (None)} (path doc offset))
     ({steps (:array {pattern (At offset)}) scope (None)}
@@ -383,9 +404,75 @@
         (_ (array/literal reader/Form))))
     (_ (scan query doc))))
 
-; Returns unique matching spans in source order.
-(fn select [(query T) (doc Document)] (array/T Span)
-  (array/map (select-forms query doc) (lambda [form] (new Span (get form start) (get form end)))))
+(fn/private fields [(doc Document) (name text/T)] (result/T (map/T text/T i32/T) text/T)
+  (let declarations (array/filter (get doc roots) (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "struct")} {value (Symbol id)} :rest)) (text/= name id))
+      (_ false))))
+    (match declarations
+      ((:array {value (Group 40 (:array _ _ {value (Group 91 items)} :rest))})
+        ; Skip the synthetic list head and index cells after the constructor and type name.
+        (index-fields items 1 name (map/create)))
+      (_ (raise (text/format "Expected one local struct declaration for " name))))))
+
+(fn/private index-fields [(items (array/T reader/Form)) (i i32/T) (name text/T) (names (map/T text/T i32/T))]
+  (result/T (map/T text/T i32/T) text/T)
+  (if (= i (array/length items)) (variant _ Ok names)
+    (match (get (array/get items i) value)
+      ((Group 40 (:array {value (Symbol field)} _))
+        :when (and (! (text/= field "mut")) (! (map/contains names field)))
+        (do
+          (map/put names field (+ i 1))
+          (index-fields items (+ i 1) name names)))
+      (_ (raise (text/format "Expected distinct immutable fields in " name))))))
+
+(fn/private column-index [(names (map/T text/T i32/T)) (name text/T) (field text/T)] (result/T i32/T text/T)
+  (match (map/get names field)
+    ((Some i) (variant _ Ok i))
+    (_ (raise (text/format "Unknown column " name "." field)))))
+
+(fn/private select-rows [(table Table) (doc Document)] (result/T (array/T reader/Form) text/T)
+  (let/* [
+    (name (get table name))
+    (names (try/result (fields doc name)))
+    (filters (get table filters))
+    (indices (try/result (array/try-map filters (lambda [filter] (column-index names name (get filter field))))))
+    (column (match (get table column)
+      ((None) 0)
+      ((Some field) (try/result (column-index names name field)))))
+    (out ((vector/create reader/Form)))
+    (_ (try/result (array/try-for-each (get doc forms) (lambda [row]
+      (match (get row value)
+        ((Group 40 (:as (:array {value (Symbol "new")} {value (Symbol id)} :rest) cells)) :when (text/= name id)
+          (if (or (!= (array/length cells) (+ 2 (map/size names)))
+            (match cells ((:array _ _ {value (Group 123 _)} :rest) true) (_ false)))
+            (raise (text/format "Expected " (map/size names) " positional fields for " name))
+            (variant _ Ok (if (matches-row doc table cells indices 0)
+              (vector/push out (if (= column 0) row (array/get cells column))) ()))))
+        (_ (variant _ Ok ())))))))
+    (hits (array/of-vector out))]
+    (do
+      (array/sort-with hits (lambda [a b] (order/compare (get a start) (get b start))))
+      (variant _ Ok hits))))
+
+(fn/private matches-row [(doc Document) (table Table) (cells (array/T reader/Form))
+  (indices (array/T i32/T)) (i i32/T)] bool/T
+  (or (= i (array/length indices))
+    (and (same-value (get doc source) (array/get cells (array/get indices i))
+      (get table source) (get (array/get (get table filters) i) value) (list/empty))
+      (matches-row doc table cells indices (+ i 1)))))
+
+; Returns matching forms in source order or a diagnostic for an incompatible table.
+; Treat nested arrays as read-only because they belong to the indexed document.
+(fn try-select-forms [(query T) (doc Document)] (result/T (array/T reader/Form) text/T)
+  (match (get query table)
+    ((Some table) (select-rows table doc))
+    (_ (variant _ Ok (structural query doc)))))
+
+; Returns unique spans in source order or a diagnostic for an incompatible table.
+(fn try-select [(query T) (doc Document)] (result/T (array/T Span) text/T)
+  (variant _ Ok (array/map (try/result (try-select-forms query doc))
+    (lambda [form] (new Span (get form start) (get form end))))))
 
 ; Holds the edited source, original occurrences in source order and exact replacement form.
 ; Match offsets refer to the input document.
@@ -495,7 +582,7 @@
     (_ (try/result (array/try-fold rules 0 (lambda [index rule]
       (let/* [
         (value (try/result (replacement-form (get rule replacement))))
-        (forms (select-forms (get rule query) doc))]
+        (forms (try/result (try-select-forms (get rule query) doc)))]
         (if (> (array/length forms) (- max-matches (vector/length out))) (raise "Too many matches")
           (do
             (array/for-each forms (lambda [form] (vector/push out (new Edit form value index))))
@@ -515,7 +602,7 @@
   (result/T Patch text/T)
   (let/* [
     (value (try/result (replacement-form replacement)))
-    (forms (select-forms query doc))
+    (forms (try/result (try-select-forms query doc)))
     (edits (array/map forms (lambda [form] (new Edit form value 0))))
     (updated (try/result (apply-edits doc edits limit)))]
     (variant _ Ok (new Patch updated forms value))))

@@ -71,14 +71,17 @@
         (_ (hit (get form start) (get form end) (get head start) (get head end) 0 0 rule))))
     (_ (hit (get form start) (get form end) 0 0 0 0 rule))))
 
-; Streams source-ordered matches from a checked query and document.
-(fn find-matches [(q (result/T selector/T text/T)) (d (result/T selector/Document text/T))] unit/T
+; Streams matches in source order and returns an empty string on success.
+(fn find-matches [(q (result/T selector/T text/T)) (d (result/T selector/Document text/T))] text/T
   (match q
     ((Ok plan)
       (match d
-        ((Ok doc) (array/for-each (selector/select-forms plan doc) (lambda [form] (describe form -1))))
-        (_ (trap))))
-    (_ (trap))))
+        ((Ok doc)
+          (match (selector/try-select-forms plan doc)
+            ((Ok forms) (do (array/for-each forms (lambda [form] (describe form -1))) ""))
+            ((Err message) message)))
+        ((Err message) message)))
+    ((Err message) message)))
 
 ; Compiles a simultaneous patch for reuse across documents.
 (fn compile-patch [(size i32/T)] (result/T (array/T selector/Rule) text/T)

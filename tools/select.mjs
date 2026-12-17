@@ -95,8 +95,6 @@ function parseClause(query, selector) {
     if (replacement !== undefined) throw new Error('File selectors are read-only')
     return {file: fileName(selector), metadata: true}
   }
-  const table = parseTable(selector, query)
-  if (table) return {table, replacement, file}
   const expression = scoped ?? query.slice(selector.start, selector.end)
   return {replacement, file, expression}
 }
@@ -141,70 +139,6 @@ function jsonTree(path, input, compiler) {
   return output.stdout
 }
 
-// Resolve columns from a written struct.
-// Never evaluate a constructor, initializer or predicate while inspecting a data module.
-function parseTable(expr, query) {
-  const filters = []
-  let column
-  if (expr.head === 'column') {
-    const [, rows, field] = expr.children
-    if (expr.children.length !== 3 || !field.atom) throw new Error('Expected (column ROWS FIELD)')
-    column = field.atom
-    expr = rows
-  }
-  while (expr.head === 'where') {
-    const [, rows, field, value] = expr.children
-    if (expr.children.length !== 4 || !field.atom) throw new Error('Expected (where ROWS FIELD VALUE)')
-    filters.push({field: field.atom, value: shape(value, query)})
-    expr = rows
-  }
-  if (expr.head !== 'rows' && !column && !filters.length) return
-  if (expr.head !== 'rows' || expr.children.length !== 2 || !expr.children[1].atom) {
-    throw new Error('Expected (rows STRUCT)')
-  }
-  return {name: expr.children[1].atom, filters, column}
-}
-
-// Compare written tokens and delimiters, ignoring comments and separators.
-function shape(node, source) {
-  if (!node.group) return source.slice(node.start, node.end)
-  return source[node.start] + node.children.map(child => shape(child, source)).join(' ') + source[node.end - 1]
-}
-
-function selectRows(roots, source, table) {
-  const {name, filters, column} = table
-  const declarations = roots.filter(n => n.head === 'struct' && n.children[1]?.atom === name)
-  const fields = declarations[0]?.children[2]
-  if (declarations.length !== 1 || !fields || source[fields.start] !== '[') {
-    throw new Error('Expected one local struct declaration for ' + name)
-  }
-  const names = fields.children.map(n => n.head)
-  if (names.some((field, i) => !field || field === 'mut' || fields.children[i].children.length !== 2) ||
-      new Set(names).size !== names.length) throw new Error('Expected distinct immutable fields in ' + name)
-  function index(field) {
-    const i = names.indexOf(field)
-    if (i === -1) throw new Error('Unknown column ' + name + '.' + field)
-    return i + 2
-  }
-  const conditions = filters.map(({field, value}) => ({at: index(field), value}))
-  const output = column && index(column)
-  const pending = roots.slice().reverse()
-  const hits = []
-  while (pending.length) {
-    const row = pending.pop()
-    for (let i = row.children.length - 1; i >= 0; i--) pending.push(row.children[i])
-    if (row.head !== 'new' || row.children[1]?.atom !== name) continue
-    const cells = row.children
-    if (cells.length !== names.length + 2 || source[cells[2]?.start] === '{') {
-      throw new Error('Expected ' + names.length + ' positional fields for ' + name)
-    }
-    if (conditions.every(({at, value}) => shape(cells[at], source) === value)) {
-      hits.push(output ? cells[output] : row)
-    }
-  }
-  return hits.sort((a, b) => a.start - b.start)
-}
-
 function records(path, source, hits) {
   let line = 1, column = 1, index = 0
   return hits.map(({start, end, head, name}) => {
@@ -222,10 +156,6 @@ function records(path, source, hits) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--write] QUERY} FILE...'
 
-function readSource(session, label, source, indexed) {
-  return indexed ? session.document(label, source) : tree(session, label, source)
-}
-
 // Re-read every selected file and compare its complete text before reusing a tree.
 // Limit both the number of paths and the total number of retained source units.
 function cachedTrees(session) {
@@ -236,12 +166,12 @@ function cachedTrees(session) {
     size -= entries.get(path).source.length
     entries.delete(path)
   }
-  return (path, source, indexed) => {
+  return (path, source) => {
     const old = entries.get(path)
     if (old) remove(path)
-    const roots = old?.source === source && old.indexed === indexed ? old.roots : readSource(session, path, source, indexed)
+    const roots = old?.source === source ? old.roots : session.document(path, source)
     if (source.length <= maxUnits) {
-      entries.set(path, {source, roots, indexed})
+      entries.set(path, {source, roots})
       size += source.length
       while (size > maxUnits || entries.size > 512) remove(entries.keys().next().value)
     }
@@ -276,26 +206,8 @@ export function run(args, session, print = console.log) {
   })
 }
 
-// Table views supply ranges without a dX document.
-function patchRanges(session, path, source, hits, replacement) {
-  let end = 0, updated = ''
-  const expected = new Set()
-  for (const hit of hits) {
-    if (hit.start < end) throw new Error('Overlapping matches in ' + path)
-    updated += source.slice(end, hit.start)
-    expected.add(updated.length)
-    updated += replacement
-    end = hit.end
-  }
-  updated += source.slice(end)
-  const ranges = rangesOf(session, path, updated)
-  for (const [a, b] of ranges) if (b - a === replacement.length) expected.delete(a)
-  if (expected.size) throw new Error('Replacement would merge with adjacent syntax')
-  return updated
-}
-
 function execute(session, query, paths, {forms, spans, write, cached}, emit) {
-  const {table, replacement, file, metadata, required, plan} = parse(session, query)
+  const {replacement, file, metadata, required, plan} = parse(session, query)
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
@@ -312,11 +224,10 @@ function execute(session, query, paths, {forms, spans, write, cached}, emit) {
     const raw = sourceText(path === '-' ? 0 : path)
     const source = adapted ? jsonTree(path, raw, session.compiler) : raw
     const label = adapted ? path + '#sexp' : path
-    const roots = cached ? cached(label, source, !!plan) : readSource(session, label, source, !!plan)
+    const roots = cached ? cached(label, source) : session.document(label, source)
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
-    const {nodes, updated} = plan ? session.matches(plan, roots, source, replacement, write)
-      : {nodes: selectRows(roots, source, table)}
+    const {nodes, updated} = session.matches(plan, roots, source, replacement, write)
     if (forms || spans) {
       const file = spans ? JSON.stringify(label) : null
       for (const {start, end} of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
@@ -326,9 +237,8 @@ function execute(session, query, paths, {forms, spans, write, cached}, emit) {
     const hits = records(label, source, nodes)
     count += hits.length
     if (replacement !== undefined && hits.length) {
-      const edited = plan ? updated : patchRanges(session, path, source, hits, replacement)
-      for (const [i, hit] of hits.entries()) hit.replacement = plan ? replacement[nodes[i].rule] : replacement
-      if (write && source !== edited) replaceFile(path, source, edited)
+      for (const [i, hit] of hits.entries()) hit.replacement = replacement[nodes[i].rule]
+      if (write && source !== updated) replaceFile(path, source, updated)
     }
     for (const hit of hits) emit(hit, path)
   }

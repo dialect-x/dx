@@ -19,5 +19,8 @@
             (match (selector/try-read "<stdin>" source)
               ((Err message) (fail message))
               ((Ok doc)
-                (array/for-each (selector/select query doc) (lambda [span]
-                  (cli/println (text/format (get span start) ":" (get span end)))))))))))))
+                (match (selector/try-select query doc)
+                  ((Err message) (fail message))
+                  ((Ok spans)
+                    (array/for-each spans (lambda [span]
+                      (cli/println (text/format (get span start) ":" (get span end)))))))))))))))

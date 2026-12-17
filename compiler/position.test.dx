@@ -41,8 +41,8 @@
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
     (doc (selector/of-document "sample.dx" code (get input document)))
     (query (match (selector/try-parse "(atom x)") ((Ok plan) plan) (_ (trap))))]
-    (match (selector/select query doc)
-      ((:array binder use)
+    (match (selector/try-select query doc)
+      ((Ok (:array binder use))
         (and
           (match (position/query-offset input index (get binder start) false) ((Ok "i32/T") true) (_ false))
           (match (position/query-offset input index (get use start) true) ((Ok "sample.dx:2:9") true) (_ false))

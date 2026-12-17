@@ -49,7 +49,7 @@
           (_ (raise (invalid "Expected selector strings"))))))))
       (doc (try/result (document source)))
       (answers (try/result (array/try-map plans (lambda [plan]
-        (let matches (selector/select-forms plan doc)
+        (let matches (try/result (selector/try-select-forms plan doc) :map-error invalid)
           (if (> (array/length matches) (get budget hits)) (raise (invalid "Too many matches"))
             (do
               (set budget hits (- (get budget hits) (array/length matches)))
@@ -82,7 +82,7 @@
     (pattern (try/result (compile-query query)))
     (doc (try/result (document source)))]
     (match replacement
-      ((None) (variant _ Ok (spans (selector/select-forms pattern doc))))
+      ((None) (variant _ Ok (spans (try/result (selector/try-select-forms pattern doc) :map-error invalid))))
       ((Some value)
         (if (> (text/code-unit-length value) 65536) (raise (invalid "Replacement too long"))
           (let patch (try/result (selector/try-replace pattern doc value :limit 65536) :map-error invalid)
