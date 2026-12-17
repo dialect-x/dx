@@ -54,10 +54,14 @@ The emitter indexes checked bodies and queued specializations by declaration off
 It still compares definition identity within each bucket and keeps the first reusable slot in discovery order.
 The [pipeline checks](compiler/pipeline.test.dx) cover unrelated declarations at the same offset in different files.
 
+`dx type --sexp` renders the original atom, span, inferred type and outer arrow result directly in dX.
+Its optional definition paths use the same locations as the JSON queries.
+The launcher supplies display roots independently of the compiler's directory grants.
+
 ## Next small milestone
 
-Render type queries in s-expression form directly in dX.
-Preserve source paths, selections and diagnostics in one-shot and resident requests while removing redundant conversion in the host.
+Reduce repeated type comparisons while assigning WasmGC layouts for generic records, arrays and callbacks.
+Preserve equality across aliases, recursive groups and distinct specializations with similar argument types.
 
 ## Implementation notes
 

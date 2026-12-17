@@ -1,6 +1,7 @@
+import {dirname} from 'node:path'
 import {localCompiler} from './local-compiler.mjs'
 import {coordinate} from './coordinate.mjs'
-import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
+import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, standard, takeCompiler, withSourceLayout} from './standalone.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const snapshot = mode === 'bindings' || mode === 'calls'
@@ -83,24 +84,15 @@ if (workspace === '' || !file || !validRequest()) {
   console.error(sexp ? sexpUsage : combined ? combinedUsage : usage)
   process.exit(2)
 }
-// Keep names and resolved paths quoted while leaving compiler types open to selectors.
-function typeForms(rows, layout) {
-  return rows.map(({name, start, end, type, result, definition}) => {
-    const output = result ? ' :result ' + result : ''
-    const location = combined ? ' :definition ' + (definition ? JSON.stringify(definitionPath(definition, layout)) : '()') : ''
-    return `(type ${JSON.stringify(name)} (span ${start} ${end}) :type ${type ?? '()'}${output}${location})`
-  }).join('\n')
-}
-
 function query(layout) {
   try {
     if (snapshot) return compileStandalone(standalone, file, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
     if (effects) return compileStandalone(standalone, file, mode, {names: ['--', ...args.slice(1)], layout}).toString().trimEnd()
     const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
-    if (sexp) names.splice(1, 0, combined ? '--type-facts-with-definition' : '--type-facts')
-    else if (combined) names.splice(1, 0, '--with-definition')
+    if (combined) names.splice(1, 0, '--with-definition', ...(sexp ? [layout.root, dirname(standard)] : []))
+    if (sexp) names.splice(1, 0, '--sexp')
     const answer = compileStandalone(standalone, file, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
-    if (sexp) return typeForms(JSON.parse(answer), layout)
+    if (sexp) return answer
     if (rename) return JSON.parse(answer)
     if (references || combined) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
     if (!definition || !answer) return answer

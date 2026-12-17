@@ -555,9 +555,9 @@
       (_ ""))))
 
 ; Each answer can be absent independently of the other.
-(fn/private details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)
-  (facts bool/T :default false) (locations bool/T :default true)]
-  (result/T text/T text/T)
+(struct/private Answers [(types (array/T text/T)) (definitions (array/T text/T))])
+
+(fn/private answers [(prepared Prepared) (offsets (array/T i32/T)) (locations bool/T)] (result/T Answers text/T)
   (let/* [
     (input (get prepared graph))
     (index (get prepared index))
@@ -566,20 +566,21 @@
       (_ (variant option/T Some (position/cache input index)))))
     (types (try/result (position/query-offsets input index offsets false :cache cache)))
     (definitions (if locations (try/result (position/query-offsets input index offsets true :cache cache))
-      (array/literal text/T)))
-    (code (get (get (array/get (get input units) 0) source) text))
+      (array/literal text/T)))]
+    (variant _ Ok (new Answers types definitions))))
+
+(fn/private details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)]
+  (result/T text/T text/T)
+  (let/* [
+    (hits (try/result (answers prepared offsets true)))
     (rows (array/init (array/length offsets) (lambda [i]
-      (let/* [
-        (type (array/get types i))
-        (prefix (match spans
-          ((Some matches)
-            (let span (array/get matches i)
-              (text/format "\"start\":" (get span start) ",\"end\":" (get span end) ","
-                (if facts (text/format "\"name\":" (json/quote (text/slice code (get span start) (get span end)))
-                  ",\"result\":" (encode-answer (arrow-result type)) ",") ""))))
-          (_ "")))]
-        (text/format "{" prefix "\"type\":" (encode-answer type)
-          (if locations (text/format ",\"definition\":" (encode-answer (array/get definitions i))) "") "}")))))]
+      (let prefix (match spans
+        ((Some matches)
+          (let span (array/get matches i)
+            (text/format "\"start\":" (get span start) ",\"end\":" (get span end) ",")))
+        (_ ""))
+        (text/format "{" prefix "\"type\":" (encode-answer (array/get (get hits types) i))
+          ",\"definition\":" (encode-answer (array/get (get hits definitions) i)) "}")))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Resolves types and definitions against one recording of the checked bodies.
@@ -587,10 +588,34 @@
   (details prepared offsets))
 
 ; Includes original atom spans alongside both semantic answers.
-(fn selector-details [(prepared Prepared) (expression text/T) (facts bool/T :default false)
-  (locations bool/T :default true)] (result/T text/T text/T)
+(fn selector-details [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
   (let spans (try/result (atoms prepared expression))
-    (details prepared (array/map spans (lambda [span] (get span start))) :spans spans :facts facts :locations locations)))
+    (details prepared (array/map spans (lambda [span] (get span start))) :spans spans)))
+
+; Renders selected atoms as S-expressions with unquoted types and outer arrow results.
+; @param locate Resolves definition paths for display when supplied.
+(fn selector-forms [(prepared Prepared) (expression text/T) (locate (option/T (-> text/T text/T)) :optional)]
+  (result/T text/T text/T)
+  (let/* [
+    (spans (try/result (atoms prepared expression)))
+    (offsets (array/map spans (lambda [span] (get span start))))
+    (hits (try/result (answers prepared offsets (match locate ((Some _) true) (_ false)))))
+    (code (get (get (array/get (get (get prepared graph) units) 0) source) text))
+    (rows (array/init (array/length spans) (lambda [i]
+      (let/* [
+        (span (array/get spans i))
+        (start (get span start))
+        (end (get span end))
+        (type (array/get (get hits types) i))
+        (result (arrow-result type))
+        (location (match locate
+          ((Some resolve)
+            (let path (array/get (get hits definitions) i)
+              (text/format " :definition " (if (text/= path "") "()" (json/quote (resolve path))))))
+          (_ "")))]
+        (text/format "(type " (json/quote (text/slice code start end)) " (span " start " " end ") :type "
+          (if (text/= type "") "()" type) (if (text/= result "") "" (text/format " :result " result)) location ")")))))]
+    (variant _ Ok (text/join rows "\n"))))
 
 ; Specifies the anchor for a reference search within one entry file.
 (enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))

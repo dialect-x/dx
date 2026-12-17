@@ -81,6 +81,11 @@ try {
   assert.equal(pipe(unsaved, 'type', '--sexp', '--with-definition', '-', '--select', '(any (atom fn) (atom value))'),
     '(type "fn" (span 7 9) :type () :definition ())\n' +
     '(type "value" (span 10 15) :type (-> i32/T) :result i32/T :definition "<stdin>:2:5")\n')
+  const standard = JSON.parse(run(0, 'definition', file, '--select', '(atom p/make)').stdout)
+  const forms = run(0, 'type', '--sexp', '--with-definition', file, '--select', '(atom p/make)').stdout.trimEnd().split('\n')
+  assert.equal(standard.length, 2)
+  assert.equal(forms.length, standard.length)
+  forms.forEach((row, i) => assert.ok(row.endsWith(' :definition ' + JSON.stringify(standard[i].definition) + ')'), row))
   const id = source.indexOf('input')
   const records = `(struct Data [(count i32/T)])
 (struct Job [(run (-> i32/T))])

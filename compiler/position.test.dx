@@ -208,10 +208,22 @@
     (code "(fn apply-it [(f (-> i32/T i32/T))] i32/T (f 1))")
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (prepared (match (pipeline/prepare input "function" "") ((Ok value) value) (_ (trap))))
-    (expected (text/format "[{\"start\":4,\"end\":12,\"name\":\"apply-it\",\"result\":\"i32/T\","
-      "\"type\":\"(-> (-> i32/T i32/T :effects [(row 0)]) i32/T :effects [(row 0)])\"}]"))]
-    (match (pipeline/selector-details prepared "(name (form fn))" :facts true :locations false)
+    (expected (text/format "(type \"apply-it\" (span 4 12) :type "
+      "(-> (-> i32/T i32/T :effects [(row 0)]) i32/T :effects [(row 0)]) :result i32/T)"))]
+    (match (pipeline/selector-forms prepared "(name (form fn))")
       ((Ok answer) (text/= answer expected))
+      (_ false))))
+
+(test "type forms quote resolved paths and leave absent definitions empty"
+  (let/* [
+    (input (match (source/single (source/create "sample.dx" "(fn id [(x i32/T)] i32/T x)"))
+      ((Ok graph) graph) (_ (trap))))
+    (prepared (match (pipeline/prepare input "function" "") ((Ok value) value) (_ (trap))))
+    (locate (lambda [(path text/T)] (text/format "a\"b/" path)))]
+    (match (pipeline/selector-forms prepared "(any (atom fn) (atom id))" :locate locate)
+      ((Ok answer) (text/= answer (text/format
+        "(type \"fn\" (span 1 3) :type () :definition ())\n"
+        "(type \"id\" (span 4 6) :type (-> i32/T i32/T) :result i32/T :definition \"a\\\"b/sample.dx:1:5\")")))
       (_ false))))
 
 (test "combined queries preserve misses and repeated positions in one checked snapshot"
