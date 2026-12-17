@@ -1679,6 +1679,14 @@
       (! (accept "(fn f [(b ReadOnly)] unit/T (byte-array/set b 0 0))"))
       (! (accept "(fn f [(b ReadOnly)] unit/T (byte-array/init-data seed b 0 0 0))")))))
 
+(test "a declared final array is distinct from a structural array and cannot be extended"
+  (let accept (lambda [body]
+    (result/is-ok (check (text/format "(array/type Values (array/T i32/T)) " body) "")))
+    (and
+      (accept "(fn f [] Values (array/type/literal Values 1))")
+      (! (accept "(fn f [] Values (array/literal i32/T 1))"))
+      (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
+
 (test "declared arrays and records cannot inherit across heap kinds"
   (and
     (! (result/is-ok (check "(struct R [] :wasm/open) (array/type A (array/T i32/T) :wasm/parent R)" "")))

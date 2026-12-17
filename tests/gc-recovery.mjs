@@ -3361,10 +3361,14 @@ function checkArrayGroups(compile, recover, recoverAll) {
     types('', [1, 0, 2, 3]), types('', [0, 1, 3, 2]), types('', [2, 0, 1, 3]),
     types('').replace('(ref null $node)', '(ref $node)'),
   ]) {
-    const unsupported = assemble(`(module ${group}
-      (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
-    assert.ok(WebAssembly.validate(unsupported), group)
-    assert.equal(recover(unsupported, 'run'), 'invalid', group)
+    const input = assemble(`(module ${group}
+      (func (export "run") (result (ref 0)) struct.new_default 0))`)
+    const consumer = new WebAssembly.Module(assemble(`(module ${group}
+      (import "api" "run" (func $run (result (ref 0))))
+      (func (export "empty") (result i32) call $run struct.get 0 0 ref.is_null))`))
+    for (const api of [instance(input), instance(compile(recover(input, 'run')))]) {
+      assert.equal(new WebAssembly.Instance(consumer, {api}).exports.empty(), 1, group)
+    }
   }
 }
 
@@ -3481,14 +3485,15 @@ function checkMixedGroups(compile, recover, recoverAll) {
   }
 
   // A standalone array with the same element and mutability is distinct in Wasm.
-  for (const types of [
-    `${group('$n', '$a', true)} (type $other (array (mut (ref null $n))))`,
-    '(rec (type $other (array (mut (ref null $n)))) (type $n (struct (field (ref null $other)))))',
-  ]) {
-    const unsupported = assemble(`(module ${types}
-      (func (export "run") (result i32) i32.const 0 array.new_default $other array.len))`)
-    assert.ok(WebAssembly.validate(unsupported))
-    assert.equal(recover(unsupported, 'run'), 'invalid')
+  const separate = assemble(`(module ${group('$n', '$a', true)}
+    (type $other (array (mut (ref null $n))))
+    (func (export "member") (result (ref $a)) i32.const 1 array.new_default $a)
+    (func (export "other") (result (ref $other)) i32.const 2 array.new_default $other)
+    (func (export "length") (param (ref $other)) (result i32) local.get 0 array.len))`)
+  const pair = [instance(separate), instance(compile(recoverAll(separate)))]
+  for (const [make, use] of [pair, pair.toReversed()]) {
+    assert.equal(use.length(make.other()), 2)
+    assert.throws(() => use.length(make.member()), TypeError)
   }
 }
 

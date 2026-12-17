@@ -222,8 +222,9 @@ for (const mutable of [true, false]) {
   }
 }
 // Reverse the record and array to catch any sorting that changes the recursion group.
-for (const form of ['record-first', 'array-first', 'two-arrays', 'structural-tail']) {
-  const node = '(type $node (sub (array (mut (ref null $link)))))'
+for (const form of ['record-first', 'array-first', 'final-first', 'two-arrays', 'structural-tail']) {
+  const node = form === 'final-first' ? '(type $node (array (mut (ref null $link))))'
+    : '(type $node (sub (array (mut (ref null $link)))))'
   const record = '(type $link (struct (field (ref $node))))'
   const array = form === 'two-arrays' || form === 'structural-tail'
   const link = form === 'two-arrays' ? '(type $link (sub (array (ref $node))))'
@@ -243,6 +244,10 @@ for (const form of ['record-first', 'array-first', 'two-arrays', 'structural-tai
   writeFileSync(binaryPath, input)
   const result = reverse('make')
   assert.equal(result.status, 0, form + ' ' + result.stderr)
+  if (form === 'final-first') {
+    assert.match(result.stdout, /\(array\/type R0000000000 \(array\/T \(Nullable R0000000001\)\)\)/)
+  }
+  if (form === 'structural-tail') assert.match(result.stdout, /\(type\/alias R0000000001 /)
   for (const bytes of [input, compile(result.stdout)]) {
     execFileSync('wasm-tools', ['validate'], {input: bytes})
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports

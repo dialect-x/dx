@@ -2871,7 +2871,7 @@
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
 (struct/private Visibility [(mut exposed bool/T)])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -3004,12 +3004,7 @@
     (has-callback (match callback ((Some _) true) (_ false)))
     (members (if has-callback (- count 1) count))
     (end (+ first members))
-    (array-start (first-structural-array types first end))
     (_ (if (and (< index end) (bool/= is-array (array-at types index))) () (return (variant _ Err fail))))
-    (arrays (- end array-start))
-    (_ (if (and (> arrays 1)
-      (! (ordered-arrays types group array-start (array/repeat 0 arrays) 0 -1 false false)))
-      (return (variant _ Err fail)) ()))
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
     (_ (match graph
@@ -3172,6 +3167,12 @@
   (count i32/T) (fail ExpressionError)] (result/T unit/T ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
+    (end (+ (get group first) count))
+    (start (first-structural-array types (get group first) end))
+    (arrays (- end start))
+    ; Use positional names throughout when expanding aliases would reorder or merge members.
+    (positional (and (> arrays 1)
+      (! (ordered-arrays types group start (array/repeat 0 arrays) 0 -1 false false))))
     (visibility (new Visibility false))
     ; Earlier members supply parent layouts before the whole group has a canonical identity.
     (prior ((vector/create AggregateLayout)))
@@ -3181,7 +3182,7 @@
           (index (+ (get group first) i))
           (is-array (array-at types index))
           (fields (try/result (member-fields types index is-array fail)))
-          (layout (try/result (resolve-aggregate bindings group visibility index is-array fields prior fail)))]
+          (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields prior fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
     ; The separator is outside the alphabet of generated field types.
@@ -3244,7 +3245,7 @@
           (= (option/value-or (map/get (get base widths) i) 0) (option/value-or (map/get widths i) 0))))))))
 
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
-  (index i32/T) (is-array bool/T)
+  (index i32/T) (is-array bool/T) (positional bool/T)
   (fields (list/T FieldType)) (prior (vector/T AggregateLayout)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
   (let/* [
     (layouts (get bindings aggregates))
@@ -3279,22 +3280,24 @@
     (shape (text/of-builder key))
     ; Attach metadata only after computing the structural key.
     (slots (if is-array params (named-fields (get bindings names) index params)))
-    ; A standalone record has no package identity for an import or a native result pair.
-    (abi-stable (and is-array (root-type ty)
+    ; A standalone array must stay distinct from a structural member with identical slots.
+    (declared (and is-array (or positional (! (root-type ty))
+      (match (parameter-type params 0)
+        ((Gc (:as {heap (TypeIndex child)} ref) _) :when (! (in-group group child))
+          (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0))))
+        (_ false)))))
+    ; Nominal declarations have no package identity for imports or native result pairs.
+    (abi-stable (and is-array (! declared)
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
           ((TypeIndex child) :when (= index child) true)
           ((TypeIndex child)
-            ; dX interns arrays by element and mutability.
-            ; A separate singleton array of the same element would collapse into the recursive member.
             (if (in-group group child)
               (do (set/insert (get bindings recursive-elements) (pair/make ref (set/contains writable 0))) false)
-              (if (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0)))
-                (return (variant _ Err fail))
-                (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable))))
+              (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable)))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array open parent storage shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable visibility slots writable widths))))
 
 ; Wrapping a record in a callback array cannot supply the missing package identity.
 (fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
@@ -3332,9 +3335,6 @@
     (do (expose-slot bindings (parameter-type fields i))
       (expose-fields bindings fields (+ i 1)))))
 
-(fn/private named-array [(layout AggregateLayout)] bool/T
-  (and (get layout is-array) (or (get layout open) (match (get layout parent) ((Some _) true) (_ false)))))
-
 (fn/private write-aggregates [(bindings DeclarationBindings)] unit/T
   (let/* [
     (layouts (get bindings layouts))
@@ -3349,13 +3349,13 @@
       (iter/for-each (iter/of-list (list/reverse layouts))
         (lambda [layout]
           (let is-array (get layout is-array)
-            (do (text/append out (if is-array (if (named-array layout) "(array/type" "(type/alias") "(struct"))
+            (do (text/append out (if is-array (if (get layout declared) "(array/type" "(type/alias") "(struct"))
               (text/append out (if (get (get layout visibility) exposed) " " "/private "))
               (text/append out (get layout label))
               (text/append out (if is-array " " " ["))
               (if is-array
                 (match (get layout storage)
-                  ("array" :when (and (! (named-array layout)) (self-array (get layout index) (get layout fields)))
+                  ("array" :when (and (! (get layout declared)) (self-array (get layout index) (get layout fields)))
                     (text/append out (self-array-member layout "T")))
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                   (_ (text/append out (text/format (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/T"))))
@@ -5810,7 +5810,7 @@
     (_ (if (get ctx constant) (set (get layout visibility) exposed true) ()))
     (storage (get layout storage))
     (packed (! (text/= storage "array")))
-    (recursive (and (! (named-array layout)) (self-array (get layout index) (get layout fields))))
+    (recursive (and (! (get layout declared)) (self-array (get layout index) (get layout fields))))
     (element (parameter-type (get layout fields) 0))
     (invalid (variant ExpressionError UnsupportedOperandType position))
     (writable (set/contains (get layout writable) 0))
@@ -5852,15 +5852,15 @@
     (prefix (text/format "(" (array-namespace storage writable) "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
-      ((ArrayNewElem _ segment) :when (named-array layout)
+      ((ArrayNewElem _ segment) :when (get layout declared)
         (text/format "(array/type/from-elements " (get layout label) " " (element-label ctx segment)))
-      ((ArrayNewData _ segment) :when (named-array layout)
+      ((ArrayNewData _ segment) :when (get layout declared)
         (text/format "(array/type/from-data " (get layout label) " " (data-label ctx segment)))
       ((ArrayNewElem _ segment) :when recursive
         (text/format "(" (self-array-member layout "from-elements") " " (element-label ctx segment)))
-      ((ArrayNew _) :when (named-array layout) (text/format "(array/type/repeat " (get layout label)))
-      ((ArrayNewDefault _) :when (named-array layout) (text/format "(array/type/new-default " (get layout label)))
-      ((ArrayNewFixed _ _) :when (named-array layout) (text/format "(array/type/literal " (get layout label)))
+      ((ArrayNew _) :when (get layout declared) (text/format "(array/type/repeat " (get layout label)))
+      ((ArrayNewDefault _) :when (get layout declared) (text/format "(array/type/new-default " (get layout label)))
+      ((ArrayNewFixed _ _) :when (get layout declared) (text/format "(array/type/literal " (get layout label)))
       ((ArrayNew _) :when recursive (text/format "(" (self-array-member layout "repeat")))
       ((ArrayNewDefault _) :when recursive (text/format "(" (self-array-member layout "new-default")))
       ((ArrayNewFixed _ _) :when recursive (text/format "(" (self-array-member layout "literal")))
@@ -6187,7 +6187,7 @@
                 ([value op-name] (match concrete
                   ((Some [index expr])
                     (let layout (try/result (aggregate-layout ctx index true (variant ExpressionError UnsupportedOperandType position)))
-                      (pair/make expr (if (or (named-array layout) (self-array (get layout index) (get layout fields))) "(array/length "
+                      (pair/make expr (if (or (get layout declared) (self-array (get layout index) (get layout fields))) "(array/length "
                         (text/format "(" (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/length ")))))
                   (_ (pair/make (try/result (slot-operand ctx ty operand position))
                     (match op ((ArrayLen) "(array/length ") ((I31GetS) "(i32/from-i31 ") (_ "(i32/from-i31-unsigned "))))))

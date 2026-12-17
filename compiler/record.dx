@@ -252,11 +252,12 @@
         ((Group 40 (:as (:array {value (Symbol (:as (:or "array/type" "array/type/private") tag))} head storage :rest) forms))
           (let/* [
             (_ (match forms
-              ((:or (:array _ _ _ {value (Keyword "wasm/open")})
+              ((:or (:array _ _ _)
+                (:array _ _ _ {value (Keyword "wasm/open")})
                 (:array _ _ _ {value (Keyword "wasm/parent")} _)
                 (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _))
                 :when (= (array/length (get type args)) 0) ())
-              (_ (raise (signature/problem (get item source) head "expected a non-generic array with :wasm/open or :wasm/parent")))))
+              (_ (raise (signature/problem (get item source) head "expected a non-generic array with optional :wasm/open and :wasm/parent")))))
             (declaration (try/result (signature/declaration-context ctx item head (text/= tag "array/type"))))
             (layout (signature/underlying (try/result (signature/annotation declaration storage))))
             (slot (match layout

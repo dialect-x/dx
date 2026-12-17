@@ -483,7 +483,7 @@ The ordinary `array/init-data` and `array/init-elements` operations infer the la
 Run `tests/run-wasm.sh cli-array-recovery` for [declared array round trips](../../../../tests/cli-array-recovery.mjs) with independent consumers, unaligned byte offsets, dropped segments and bounds traps.
 Packed declarations use the matching byte or u16 storage type.
 Recovery checks the storage width independently of the shared `i32/T` operand type and preserves signed and unsigned reads.
-Standalone final arrays still use structural aliases.
+Standalone final arrays use structural aliases unless that would merge the array with a distinct recursive member.
 
 Module recovery emits dX records for `struct.new`, `struct.new_default`, `struct.get` and `struct.set`.
 Fields may be mutable or immutable.
@@ -761,8 +761,11 @@ Each structural array refers to an earlier member of the group, possibly another
 Check the order without expanding nested names.
 Track the width added by each structural array and nullable wrapper.
 At equal width compare the outer array spelling first, then the nullable wrapper and finally the element positions whose order has already been checked.
-Reject duplicate structural array layouts within one group and a separate singleton array with the same element and mutability as a structural array in a recursive group.
-dX interns arrays by element and mutability and would merge the distinct Wasm types.
+When aliases would reorder or merge members, emit positional `array/type` declarations for all arrays in that group.
+A final array without a parent needs no layout options.
+This keeps an array before a record it references and distinguishes identical array slots at different positions.
+When a singleton array would collide with a structural member of an earlier group, give the singleton its own declaration.
+The [group tests](../../../../tests/gc-recovery.mjs) pass arrays between original and rebuilt modules and check that unrelated values still fail at the boundary.
 
 Check both whole-module and selected-export recovery.
 A named selection must retain the record in its signature to test whether the reader can reconstruct the group.

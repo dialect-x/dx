@@ -43,6 +43,19 @@
         (_ false)))))
 
 ; The first record points to the second and only the second is open.
+(test "a final array before its record uses a positional declaration"
+  (let bytes (binary (byte-array/literal
+    1 19 2 78 2 94 99 1 1 95 1 100 0 0 96 1 100 0 1 100 0
+    3 2 1 2
+    7 5 1 1 102 0 0
+    10 6 1 4 0 32 0 11))
+    (match (wasm/all-declarations bytes)
+      ((Ok source)
+        (and
+          (text/contains source "(array/type R0000000000 (array/T (Nullable R0000000001)))")
+          (text/contains source "(struct R0000000001 [(field0 R0000000000)])")))
+      (_ false))))
+
 (test "an open recursive array keeps its own element type"
   (let bytes (binary (byte-array/literal
     1 14 2 80 0 94 99 0 1 96 1 100 0 1 100 0

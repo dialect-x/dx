@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.
+Recovery emits positional declarations when expanding structural aliases would reorder a recursion group or merge distinct members.
+This preserves final arrays before records, permuted array layouts and standalone arrays that share their slots with a recursive member.
+
 Recovery preserves self-references in open arrays and the order of records and declared arrays in a shared recursion group.
 For example, `(array/type Node (array/T (Nullable Node)) :wasm/open)` can hold a reference to itself.
 The [cross-module tests](tests/cli-array-recovery.mjs) verify cycles, required slots and a parent whose element refers to its child.
@@ -2497,10 +2501,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve recursion groups where a final array without a parent precedes a record.
-The compiler currently sorts expanded structural array names after named declarations, so recovery rejects this order.
-Use positional declarations when needed to keep the original order and check identity by linking an independent consumer.
-Preserve structural aliases where their existing ordering works and continue to reject disconnected groups.
+Preserve explicitly grouped WasmGC records that do not form a single strongly connected component.
+Start with two independent final records in one recursion group and a function returning the first.
+Keep both members in the original order through selected export recovery and verify the result by linking an independent consumer.
+Use an explicit layout declaration for these groups and retain automatic grouping for ordinary dX types.
+Reject unsupported group shapes until the emitter can preserve their identity.
 
 ### Recent progress
 
