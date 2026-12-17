@@ -579,6 +579,12 @@ Run `node verify/effect.mjs --model recordArms --mutate` for 320 programs matchi
 Compare positional and reordered named construction, reversing the alternatives while keeping the declaration order fixed.
 The mutation assumes a field always matches and must expose a forbidden fallback call when both tasks stop.
 
+Run `node verify/effect.mjs --model literalGuards --mutate` for 320 programs that guard the first task with `false` and the second with `true`.
+Reverse the task order and compare direct matches, captured messages, discarded closures and repeated invocations.
+The mutation selects the first matching pattern despite its false guard and must expose a forbidden host call.
+Six more cases count calls in a computed guard before a closure is returned.
+A mismatching tag must skip the guard even when another arm invokes the same callback.
+
 Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
 A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
 Count setup calls separately when the argument itself calls the host.

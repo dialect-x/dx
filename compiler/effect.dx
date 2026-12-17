@@ -2365,9 +2365,13 @@
 
 (fn/private nested-arm [(value Known) (arms (array/T body/Arm)) (i i32/T)] (option/T body/Arm)
   (match (array/maybe-get arms i)
-    ((Some (:as {guard (None) pattern part} arm))
+    ((Some {guard (Some {op (Bool false)})}) (nested-arm value arms (+ i 1)))
+    ((Some (:as {pattern part guard guard} arm))
       (match (nested-case value part)
-        ((Some true) (variant _ Some arm))
+        ((Some true)
+          (match guard
+            ((:or (None) (Some {op (Bool true)})) (variant _ Some arm))
+            (_ (variant _ None))))
         ((Some false) (nested-arm value arms (+ i 1)))
         (_ (variant _ None))))
     (_ (variant _ None))))
@@ -3263,7 +3267,7 @@
 
 (fn/private deferred-arm [(arm body/Arm)] bool/T
   (match (get arm guard)
-    ((None) (deferred-pattern (get arm pattern)))
+    ((:or (None) (Some {op (Bool _)})) (deferred-pattern (get arm pattern)))
     (_ false)))
 
 ; Only move copies of captured locals across the lambda in the effect view.

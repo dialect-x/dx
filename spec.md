@@ -26,11 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recognize literal boolean guards when selecting nested match arms for host effects.
-A known `Run local` under `:when true` should exclude a host fallback, while `:when false` should leave that fallback reachable.
-Keep calls in guard expressions observable and preserve uncertainty for dynamic guards.
+Exclude arms guarded by literal `false` from inferred host calls even when the match input is unknown.
+For example, `(match flag (_ :when false (read)) (_ 3))` needs no host permission.
+Keep subject evaluation, dynamic guards and static checks on every body, including direct-call restrictions on higher-order helpers.
 
 ## Implementation notes
+
+When selecting nested arms for a known input, the host effect checker skips literal `false` guards and accepts literal `true` after the pattern matches.
+It also handles those guards on captured values and invocation arguments in returned closures.
+A computed guard such as `(do (ask) true)` can call the host and stays in the ordinary effect walk unless its pattern is proven to fail.
+The [literalGuards model](verify/README.md) compares 326 programs with emitted Wasm.
 
 The host effect checker follows nested constructor patterns through immutable record fields by declaration identity.
 Reordered fields and overlapping alternatives select the first proven callback even when a returned closure performs the match.

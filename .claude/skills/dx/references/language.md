@@ -492,7 +492,7 @@ An unknown callback still prevents verification of a pure invocation.
 
 The arms can use nested constructor patterns such as `((Mail (Run f)) (f))`.
 The checker follows known tags in arm order and keeps all possible targets when a nested payload is unknown.
-Guards and mutable receiver paths can prevent this separation of construction and invocation effects.
+Computed guards and mutable receiver paths can prevent this separation of construction and invocation effects.
 The subject may also be the returned lambda’s own parameter when a factory directly returns the lambda, the lambda reads no factory parameters and the match returns a supported built-in value.
 
 ```dx
@@ -2286,7 +2286,9 @@ For nested constructors, it checks each payload by position and uses the first a
 For `{task (Run f)}` it follows the immutable field named `task` regardless of the order of fields in the initializer or pattern.
 A mutable field may have changed since construction, so its initial value cannot rule out a fallback.
 For example, a known `(Mail (Run local))` can exclude a host fallback after a `(Mail (Run f))` pattern.
-A guard or an unknown nested case can keep the fallback reachable.
+For a known input, `:when false` skips the arm and `:when true` still requires its pattern to match.
+A computed guard or an unknown nested case can keep the fallback reachable.
+When the pattern itself cannot match, its guard never runs.
 Calls used to construct the message still count.
 
 ```dx

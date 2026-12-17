@@ -133,9 +133,11 @@ Use `omittedResultRows` to check that synthesized `Present` and `Absent` preserv
 For a declared return bound, `effect/result-targets` follows the stored options through `optional-result-targets`.
 Only a complete option summary without `Some` establishes absence.
 Use the `delayedResultRows` model to compare invocation and discard with and without declared bounds.
-Keep eligibility for moving an unguarded nested match in the effect view separate from selecting a single arm.
+Keep eligibility for moving a nested match with absent or literal guards in the effect view separate from selecting a single arm.
 A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` strict.
-Use `nested-arm` to select the first proven match through complete singleton cases and stop at guards or missing evidence.
+Use `nested-arm` to select the first proven match through complete singleton cases and stop at computed guards or missing evidence.
+Check the guard node itself for a boolean literal because even a constant result can follow a host call.
+Use `literalGuards` to compare nested guard selection at direct calls, closure construction and invocation.
 Check the callback targets and the ordinary effect walk together with `nestedFallbackRows`.
 Use `nestedEnumArms` to check source order and payload positions across user-defined constructors.
 Use `recordArms` to check immutable field identity across reordered initializers and competing alternatives.

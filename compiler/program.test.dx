@@ -4701,7 +4701,7 @@
         ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
         (_ false)))))
 
-(test "nested record matches require immutable evidence and an unguarded arm"
+(test "nested record matches require immutable evidence and a proven guard"
   (let/* [
     (run (lambda [(field text/T) (guard text/T) (body text/T)]
       (check (text/format
@@ -4718,9 +4718,31 @@
         (_ false))))]
     (and
       (result/is-ok (run "" "" "(choose box)"))
+      (result/is-ok (run "" ":when true" "(choose box)"))
       (denied "" ":when false" "(choose box)")
+      (denied "" ":when (do (read) true)" "(choose box)")
       (denied "" "" "(choose (new Box other))")
       (denied "mut " "" "(do (set box task (variant _ Run read)) (choose box))"))))
+
+(test "nested match guards distinguish literal booleans from calls and dynamic inputs"
+  (let/* [
+    (run (lambda [(guard text/T) (fallback text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn ask \"env\" \"ask\" [] bool/T) "
+        "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task) (Empty)) "
+        "(fn choose [(msg Inbox) (flag bool/T)] i32/T "
+        "  (match msg ((Mail (Run f)) :when " guard " (f)) (_ " fallback "))) "
+        "(fn local [] i32/T 3) (fn root [(flag bool/T)] i32/T :effects [] "
+        "  (choose (variant _ Mail (variant _ Run local)) flag))") "")))
+    (denied (lambda [(guard text/T) (fallback text/T) (why text/T)]
+      (match (run guard fallback)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (run "true" "(read)"))
+      (denied "false" "(read)" "env.read")
+      (denied "flag" "(read)" "env.read")
+      (denied "(do (ask) true)" "0" "env.ask"))))
 
 (test "nested enum aliases preserve the matched value and shadow outer callbacks"
   (let/* [
@@ -8310,13 +8332,16 @@
     (run (lambda [(payload text/T)] text/T
       (text/format prefix "(fn run [(xs (array/T (-> i32/T)))] i32/T "
         "(apply (choose (variant Pick " payload "))))")))
-    (known (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+    (both (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
       "\n  (import/fn \"env\" \"tick\" (path \"run\" \"choose\" \"tick\")))"))]
     (and
-      (array/all (array/literal text/T "Stop read" "Left read" "Right read")
-        (lambda [payload] (text/= (report-effects (run payload) "run") known)))
-      (text/= (report-effects (run "Right local") "run")
+      (text/= (report-effects (run "Stop read") "run") both)
+      (text/= (report-effects (run "Stop local") "run")
         "(effects\n  (import/fn \"env\" \"tick\" (path \"run\" \"choose\" \"tick\")))")
+      (array/all (array/literal text/T "Left read" "Right read")
+        (lambda [payload] (text/= (report-effects (run payload) "run")
+          "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")))
+      (text/= (report-effects (run "Right local") "run") "(effects)")
       (array/all (array/literal text/T "Stop (array/get xs 0)" "Right (array/get xs 0)")
         (lambda [payload] (text/contains (report-effects (run payload) "run") "(unresolved \"indirect call\""))))))
 
