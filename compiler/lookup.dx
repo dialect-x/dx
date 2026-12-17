@@ -21,7 +21,6 @@
 (import std/json)
 (import std/result)
 (import std/set)
-(import std/sha256)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -79,7 +78,7 @@
     ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
 
 ; Library resolution can inspect files that never become imported namespaces.
-(struct/private InputFile [(path text/T) (content (option/T text/T))])
+(struct/private InputFile [(path text/T) (content (option/T source/Source))])
 
 (fn/private libraries [(dir text/T) (files (option/T (vector/T InputFile)))] (result/T library/Graph text/T)
   (let/* [
@@ -87,8 +86,10 @@
       (match files
         ((None) ())
         ((Some items)
-          (let name (if (text/starts-with file "std/") (text/format "./" file) file)
-            (vector/push items (new InputFile name content)))))))
+          (let/* [
+            (name (if (text/starts-with file "std/") (text/format "./" file) file))
+            (snapshot (option/map content (lambda [data] (source/create name data))))]
+            (vector/push items (new InputFile name snapshot)))))))
     (file (path/resolve dir "dx.lock"))
     (input (match (cli/read-file-text file)
       ((Ok text) (variant option/T Some text))
@@ -104,6 +105,7 @@
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
+  (reuse (option/T source/Cache) :default (variant _ None))
   (overlay (option/T text/T) :default (variant _ None))] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
@@ -121,8 +123,7 @@
         (resolver (if (get input library)
           (let libraries (try/result (libraries (path/parent path) files))
             (variant option/T Some (library/resolver libraries)))
-          (variant _ None)))
-        (reuse (option/map edit (lambda [revision] (get (get revision session) documents))))]
+          (variant _ None)))]
         (result/map-error (source/load-entry path load standard block resolver :reuse reuse :overlay overlay) source/format-error)))
     ((None)
       (if (get input library) (raise "--library requires --entry")
@@ -170,7 +171,7 @@
     (seen ((set/create text/T)))
     (_ (array/for-each (get graph units) (lambda [item]
       (let file (get item source)
-        (vector/push files (new InputFile (get file path) (variant _ Some (get file text))))))))]
+        (vector/push files (new InputFile (get file path) (variant _ Some file)))))))]
     (array/filter (array/of-vector files) (lambda [file] (set/insert seen (get file path))))))
 
 (fn/private source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
@@ -179,9 +180,7 @@
     (rows (try/result (array/try-map unique (lambda [(file InputFile)] (result/T text/T text/T)
       (let digest (match (get file content)
         ((None) "null")
-        ((Some data)
-          (let bytes (try/result (utf8/encode data) :map-error (lambda [_] "invalid input source"))
-            (json/quote (sha256/hex bytes)))))
+        ((Some data) (json/quote (try/result (source/digest data)))))
         (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
@@ -204,7 +203,8 @@
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
-(fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
+(fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
+  (reuse (option/T source/Cache) :optional)]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
@@ -276,7 +276,7 @@
       (_ (variant _ None))))
     (original (try/result (program request (match query
       ((:or (Tests) (TestList) (BuildInputs) (EmitInputs) (ModuleInputs)) (variant _ Some files))
-      (_ (variant _ None))) :overlay overlay)))
+      (_ (variant _ None))) :reuse reuse :overlay overlay)))
     (prepared (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0)))))
     (input (get prepared graph))
     (index (get prepared index))
@@ -365,11 +365,10 @@
 
 (struct/private Watched [(directory i32/T) (path text/T) (bytes (option/T byte-array/T))])
 
-(fn/private watch [(entry Input) (file InputFile)] Watched
+(fn/private watch [(entry Input) (path text/T) (content (option/T text/T))] Watched
   (let/* [
-    (path (get file path))
     (std (and (get entry separate) (text/starts-with path "std/")))
-    (bytes (option/map (get file content) (lambda [data]
+    (bytes (option/map content (lambda [data]
       (match (utf8/encode data) ((Ok value) value) (_ (trap))))))]
     (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) bytes)
       (new Watched 3 path bytes))))
@@ -408,7 +407,7 @@
     (file (match (map/get (get (get edit session) sources) path)
       ((Some old) :when (reusable old (get edit changed)) (with old {position position}))
       (_ (let data (try/result (read (get entry separate) path))
-        (new CachedFile data (watch entry (new InputFile path (variant _ Some data))) position)))))]
+        (new CachedFile data (watch entry path (variant _ Some data)) position)))))]
     (do
       (map/put (get edit sources) path file)
       (vector/push (get edit inputs) (get file watch))
@@ -435,11 +434,13 @@
     (_ (set cache current (variant _ None)))
     (files ((vector/create InputFile)))
     (edit (new Edit cache changed (map/create) (vector/create)))
-    (original (try/result (program entry (variant _ Some files) (variant _ Some edit) :overlay overlay)))
+    (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
+      :reuse (variant _ Some (get cache documents)) :overlay overlay)))
     (_ (set cache sources (get edit sources)))
     (prepared (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
     (_ (array/for-each (array/of-vector files) (lambda [file]
-      (vector/push (get edit inputs) (watch entry file)))))
+      (vector/push (get edit inputs) (watch entry (get file path)
+        (option/map (get file content) (lambda [source] (get source text))))))))
     (present (array/filter (source-files original files) (lambda [file]
       (match (get file content) ((Some _) true) (_ false)))))
     (paths (array/map present (lambda [file] (get file path))))
@@ -644,11 +645,12 @@
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
 ; Frames each suite independently so a diagnostic cannot consume a later module.
-(fn/private test-batch [(entry Input) (names (array/T text/T)) (at i32/T)] unit/T
+; The loader rereads every path before sharing syntax with the last complete graph.
+(fn/private test-batch [(entry Input) (names (array/T text/T)) (at i32/T) (documents source/Cache)] unit/T
   (if (= at (array/length names)) ()
     (let current (if (= at 0) entry (with entry {entry (variant _ Some (array/get names at))}))
       (do
-        (match (batch current (variant _ None) (variant _ Tests) (array/literal text/T))
+        (match (batch current (variant _ None) (variant _ Tests) (array/literal text/T) :reuse documents)
           ((Ok (Module data)) (do (cli/println (byte-array/length data)) (cli/write-bytes data)))
           ((Err message)
             (match (utf8/encode message)
@@ -656,14 +658,14 @@
                 (do (cli/println (text/format "-" (byte-array/length bytes))) (cli/write-bytes bytes)))
               (_ (trap))))
           (_ (trap)))
-        (test-batch entry names (+ at 1))))))
+        (test-batch entry names (+ at 1) documents)))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     ((Tests) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
       (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
       (match owner ((None) true) (_ false)))
-      (test-batch entry names 0))
+      (test-batch entry names 0 (source/cache)))
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
         (match owner ((None) true) (_ false)) (= (array/length names) 0))

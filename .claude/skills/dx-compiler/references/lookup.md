@@ -370,6 +370,9 @@ Use `--entry a.test.dx tests -- --batch b.test.dx c.test.dx` to compile sibling 
 Each response starts with a signed decimal byte count and LF.
 A positive count introduces the original Wasm module and a negative count introduces a UTF-8 diagnostic of the indicated absolute length.
 A failed suite leaves later entries runnable.
+Share parsed documents and their lazy UTF-8 digests through `source/Cache` only after rereading each file and matching its path and complete text.
+Keep namespace resolution and checking local to each entry.
+To exercise changes between suites deterministically, replace an import when the WASI host receives the last byte of a frame.
 Run `tests/commands.sh dx-test` to compare the bytes with separate compilations and check serial and parallel output.
 Keep the large compiler suites independent when tuning group sizes and measure elapsed time alongside CPU time.
 An entry with no tests emits a valid module with no function exports.

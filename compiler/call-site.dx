@@ -13,9 +13,7 @@
 (import std/option)
 (import std/reader)
 (import std/result)
-(import std/sha256)
 (import std/text)
-(import std/utf8)
 (import std/vector)
 
 (struct/private Target [(token reader/Form) (id i32/T)])
@@ -112,8 +110,8 @@
     (headers (try/result (array/try-init (array/length files) (lambda [(id i32/T)] (result/T text/T text/T)
       (let/* [
         (file (array/get files id))
-        (bytes (try/result (utf8/encode (get file text)) :map-error (lambda [_] "invalid input source")))]
-        (variant _ Ok (text/format " (file " id " " (json/quote (get file path)) " \"sha256:" (sha256/hex bytes) "\")")))))))]
+        (digest (try/result (source/digest file)))]
+        (variant _ Ok (text/format " (file " id " " (json/quote (get file path)) " \"sha256:" digest "\")")))))))]
     (variant _ Ok (text/format "(calls 1" (text/join headers "")
       (text/join (array/of-vector (get state declarations)) "")
       (text/join (array/of-vector (get state calls)) "") extra ")"))))

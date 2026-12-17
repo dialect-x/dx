@@ -5,6 +5,7 @@
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/u16-array)
 (import std/vector)
 
 (test "a source stream resolves local and standard imports without reading an entry file"
@@ -174,6 +175,37 @@
       (! (ref/same (source/lines first) (source/lines edited)))
       (text/= (source/location edited 5) "dep.dx:2:5")
       (text/= (source/location first 5) before))))
+
+(test "sibling entries share the UTF-8 digest only for unchanged imports"
+  (let/* [
+    (cache (source/cache))
+    (load (lambda [(entry text/T) (comment text/T)]
+      (let read (lambda [(path text/T)] (result/T text/T text/T)
+        (variant _ Ok (if (text/= path "dep.dx") comment "(import dep)")))
+        (match (source/load-entry entry read false (variant _ None) (variant _ None)
+          :reuse (variant _ Some cache))
+          ((Ok {units (:array _ {source file})}) file)
+          (_ (trap))))))
+    (first (load "one.dx" "; λ🙂"))
+    (fresh (match (get first digest) ((None) true) (_ false)))
+    (before (match (source/digest first) ((Ok hash) hash) (_ (trap))))
+    (same (load "two.dx" "; λ🙂"))
+    (reused (= (source/parse-count cache) 1))
+    (edited (load "three.dx" "; μ🙂"))]
+    (and fresh reused (= (source/parse-count cache) 2)
+      (ref/same first same)
+      (text/= before "65806611182205417ac4872d4cf830444d93768275cc6347c413b20e89f45e4f")
+      (match (get same digest) ((Some hash) (text/= hash before)) (_ false))
+      (match (get edited digest) ((None) true) (_ false))
+      (match (source/digest edited)
+        ((Ok "f883705402d6ef0cf941c80f24a67b3e74d880d9e71df04b590dec02f1bd5317") true)
+        (_ false))
+      (match (source/digest same) ((Ok hash) (text/= hash before)) (_ false)))))
+
+(test "invalid UTF-16 never publishes a source digest"
+  (let file (source/create "bad.dx" (ref/cast text/T (u16-array/literal 55296)))
+    (and (match (source/digest file) ((Err "invalid input source") true) (_ false))
+      (match (get file digest) ((None) true) (_ false)))))
 
 (test "reused syntax follows the new resolver and forgets files dropped from the graph"
   (let/* [

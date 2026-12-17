@@ -8,7 +8,9 @@
 (import std/path)
 (import std/result)
 (import std/set)
+(import std/sha256)
 (import std/text)
+(import std/utf8)
 (import std/vector)
 
 ; Supplies source text to the compiler.
@@ -16,7 +18,7 @@
 (type/alias Loader (-> text/T (result/T text/T text/T)))
 ; Retains a source file for diagnostics.
 ; Associates the original text with its path.
-(struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T))])
+(struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T)) (mut digest (option/T text/T))])
 ; Inspects a loaded namespace.
 ; Keeps its declarations with the file that supplied them.
 (struct Unit [(source Source) (body module/T)])
@@ -31,7 +33,7 @@
 
 ; Creates a source snapshot without scanning its text for line boundaries.
 (fn create [(path text/T) (input text/T)] Source
-  (new Source path input (variant _ None)))
+  (new Source path input (variant _ None) (variant _ None)))
 
 ; Shares the line index across diagnostics, editor queries and source maps for this snapshot.
 (fn lines [(source Source)] line-index/T
@@ -40,6 +42,16 @@
     ((None)
       (let index (line-index/create (get source text))
         (do (set source lines (variant _ Some index)) index)))))
+
+; Computes the SHA-256 of the UTF-8 source once per immutable snapshot.
+(fn digest [(source Source)] (result/T text/T text/T)
+  (match (get source digest)
+    ((Some hash) (variant _ Ok hash))
+    ((None)
+      (let/* [
+        (bytes (try/result (utf8/encode (get source text)) :map-error (lambda [_] "invalid input source")))
+        (hash (sha256/hex bytes))]
+        (do (set source digest (variant _ Some hash)) (variant _ Ok hash))))))
 
 ; Displays an offset in a loaded source.
 ; Renders its path, line and Unicode scalar column.

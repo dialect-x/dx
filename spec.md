@@ -30,11 +30,14 @@ The in-memory adapter exposes `detailsAtOffsets` and `selectDetails` on both the
 Both use the same dX queries as the CLI and preserve workspace-relative definition paths.
 An invalid offset leaves the last successful checking pass intact.
 
+Batched test compilation rereads each source and shares parsed documents and UTF-8 digests with the last complete import graph when the path and text match.
+Each suite rebuilds its namespaces and declarations.
+The [changing import test](tests/dx-test.mjs) compares module bytes, input hashes and diagnostics with independent compilations after edits and recovery.
+
 ## Next small milestone
 
-Measure how much time sibling test suites spend parsing and hashing shared sources.
-Reuse work inside a batch only after checking the current source content.
-Compare the module bytes, input hashes and diagnostics with independent invocations after an imported file changes.
+Support WIT Boolean parameters and results directly on dX component targets.
+Keep the callback types of ordinary modules distinct and exercise both component construction and calls.
 
 ## Implementation notes
 

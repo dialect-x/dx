@@ -9,9 +9,7 @@
 (import std/option)
 (import std/reader)
 (import std/result)
-(import std/sha256)
 (import std/text)
-(import std/utf8)
 (import std/vector)
 
 (struct/private Entry [(token reader/Form) (id i32/T)])
@@ -81,7 +79,7 @@
   (result/T text/T text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
-    (bytes (try/result (utf8/encode (get file text)) :map-error (lambda [_] "invalid input source")))
+    (digest (try/result (source/digest file)))
     (state (new State (map/create) (map/create) (vector/create)))
     (visit (lambda [(item body/Function)]
       (let sig (get item signature)
@@ -95,5 +93,5 @@
         (map/put (get state written) (get token start) token)))
       (array/for-each items visit)
       (array/for-each tests visit)
-      (variant _ Ok (text/format "(bindings 1 (file " (json/quote (get file path)) " \"sha256:" (sha256/hex bytes) "\")"
+      (variant _ Ok (text/format "(bindings 1 (file " (json/quote (get file path)) " \"sha256:" digest "\")"
         (text/join (array/of-vector (get state rows)) "") ")")))))
