@@ -223,6 +223,22 @@ The tool does not open the source files or check which binary produced the offse
 ## Evaluating expressions
 
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
+Use `./dx eval --type EXPR` to check the expression and print only its type.
+This also works for functions and other values without a preview.
+The compiler checks the whole expression and skips Wasm generation and execution.
+Choose either `--type` or `--timeout MS`.
+
+```console
+$ ./dx eval --type '(lambda [(x i32/T)] (+ x 1))'
+(-> i32/T i32/T)
+$ ./dx eval --type '(i32// 1 0)'
+i32/T
+```
+
+Omit the expression after `--type` to keep checking types interactively.
+Use `./dx eval --type --stdio` for one JSON reply per input line.
+A successful type query returns only `ok` and `type`, for example `{"ok":true,"type":"i32/T"}`.
+
 Quote the whole expression for the shell.
 A failed evaluation writes its diagnostic to stderr and exits with status 1.
 Omit the argument to read successive expressions from the terminal or a pipe.

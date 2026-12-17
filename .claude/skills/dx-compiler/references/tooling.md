@@ -78,6 +78,8 @@ For repeated calls, compare [compiler snapshots](../../../../bench/README.md#rep
 
 Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../tools/eval-runtime.mjs).
 Infer the result type before generating accessors for text and array previews.
+For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
+Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.
 Generate helpers only for supported concrete types and check them together with the expression before emission.
 Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
 Validate the leaf even when the array is too deep to display it.

@@ -4,14 +4,16 @@ import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 
 const args = process.argv.slice(2)
-if (args.length && (args.length !== 2 || args[0] !== '--timeout' || !/^[1-9][0-9]*$/.test(args[1]))) {
-  throw new Error('Usage: node bench/eval.mjs [--timeout MS]')
+const typeOnly = args.length === 1 && args[0] === '--type'
+if (args.length && !typeOnly && (args.length !== 2 || args[0] !== '--timeout' || !/^[1-9][0-9]*$/.test(args[1]))) {
+  throw new Error('Usage: node bench/eval.mjs [--type | --timeout MS]')
 }
 const expressions = Array.from({length: 251}, (_, i) => '(let x ' + i + ' (+ 1 (* x x)))')
 const samples = expressions.slice(0, 12)
 const start = performance.now()
 for (const [i, expression] of samples.entries()) {
-  assert.equal(execFileSync('./dx', ['eval', ...args, expression], {encoding: 'utf8'}), 1 + i * i + ' : i32/T\n')
+  const expected = typeOnly ? 'i32/T\n' : 1 + i * i + ' : i32/T\n'
+  assert.equal(execFileSync('./dx', ['eval', ...args, expression], {encoding: 'utf8'}), expected)
 }
 const fresh = (performance.now() - start) / samples.length
 const launch = performance.now()
@@ -25,7 +27,7 @@ try {
     const sent = performance.now()
     child.stdin.write(expression + '\n')
     const {value} = await replies.next()
-    assert.deepEqual(JSON.parse(value), {ok: true, type: 'i32/T', value: String(1 + i * i)})
+    assert.deepEqual(JSON.parse(value), typeOnly ? {ok: true, type: 'i32/T'} : {ok: true, type: 'i32/T', value: String(1 + i * i)})
     const received = performance.now()
     if (i === 0) first = received
     else times.push(received - sent)

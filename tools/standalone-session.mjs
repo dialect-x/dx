@@ -83,5 +83,6 @@ export function evaluationSession(compiler) {
   return {
     close: worker.close,
     compile(expression) { return worker.request('eval ' + JSON.stringify(expression)) },
+    type(expression) { return worker.request('eval --type ' + JSON.stringify(expression)) },
   }
 }

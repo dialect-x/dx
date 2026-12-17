@@ -432,12 +432,15 @@
 (fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
-      (expression (try/result (json/read-string (text/slice line 5 (text/code-unit-length line)))
+      (type-only (text/starts-with line "eval --type "))
+      (start (if type-only (text/code-unit-length "eval --type ") 5))
+      (expression (try/result (json/read-string (text/slice line start (text/code-unit-length line)))
         :map-error (lambda [_] "expected a JSON string containing one expression")))
-      (value (try/result (pipeline/evaluate expression)))]
+      (value (try/result (pipeline/evaluate expression :type-only type-only)))]
       (variant _ Ok (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
+        ((Typed type) (text/format "{\"ok\":true,\"type\":" (json/quote type) "}"))
         ((Compiled type leaf depth bytes)
           (text/format "{\"ok\":true,\"type\":" (json/quote type)
             (if (= depth 0) "" (text/format ",\"leaf\":" (json/quote leaf) ",\"depth\":" depth ",\"limit\":" (pipeline/preview-limit)))

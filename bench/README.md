@@ -13,6 +13,8 @@ The [historical measurements](https://github.com/dialect-x/dx/blob/0c1eacb/bench
 
 Run `node bench/eval.mjs` with a current standalone compiler.
 Repeat with `node bench/eval.mjs --timeout 100` to include the per-call deadline in both modes.
+Use `node bench/eval.mjs --type` to check the same expressions without emitting or running their modules.
+The resident check requires exactly the success flag and inferred type.
 Alternate runs on the same host to account for load and engine cache variation.
 Set `DX_COMPILER` to its absolute path to skip checkout rebuild checks.
 The benchmark checks 12 different expressions in separate launcher processes and runs 251 in one resident session starting with those same expressions.

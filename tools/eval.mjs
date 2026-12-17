@@ -7,7 +7,7 @@ import {takeCompiler} from './standalone.mjs'
 
 // Terminal input must stay responsive while Wasm is running.
 // Each worker handles one request at a time and can be discarded independently of the compiler.
-function evaluator(compiler, timeout, terminal) {
+function evaluator(compiler, timeout, terminal, typeOnly) {
   const session = evaluationSession(compiler)
   let worker, active, generation = 0
   function interrupt() {
@@ -40,9 +40,9 @@ function evaluator(compiler, timeout, terminal) {
     interrupt,
     async evaluate(expression) {
       const request = generation
-      const reply = await session.compile(expression)
+      const reply = await (typeOnly ? session.type(expression) : session.compile(expression))
       if (request !== generation) return {ok: false, diagnostic: 'interrupted'}
-      if (!reply.ok) return reply
+      if (!reply.ok || typeOnly) return reply
       if (!terminal) return execute(reply, timeout)
       worker ??= start()
       return new Promise(resolve => {
@@ -55,6 +55,10 @@ function evaluator(compiler, timeout, terminal) {
       worker?.terminate()
     },
   }
+}
+
+function format(reply) {
+  return reply.value === undefined ? reply.type : reply.value + ' : ' + reply.type
 }
 
 async function interact(session, lines, terminal) {
@@ -90,7 +94,7 @@ async function interact(session, lines, terminal) {
       pending = undefined
       if (consumed > cancelled && !reply.empty) {
         if (reply.incomplete) pending = {source, diagnostic: reply.diagnostic}
-        else if (reply.ok) console.log(reply.value + ' : ' + reply.type)
+        else if (reply.ok) console.log(format(reply))
         else console.error(reply.diagnostic)
       }
     }
@@ -106,7 +110,9 @@ async function interact(session, lines, terminal) {
 async function main(args) {
   const compiler = takeCompiler(args)
   let timeout
-  if (args[0] === '--timeout') {
+  const typeOnly = args[0] === '--type'
+  if (typeOnly) args.shift()
+  else if (args[0] === '--timeout') {
     args.shift()
     const ms = args.shift()
     if (!/^[1-9][0-9]*$/.test(ms) || Number(ms) > 2147483647) {
@@ -117,14 +123,17 @@ async function main(args) {
   }
   const help = ['--help', '-h'].includes(args[0])
   if (args.length > 1 || help || (args[0]?.startsWith('--') && args[0] !== '--stdio')) {
-    console.error('Usage: dx eval [--compiler FILE.wasm] [--timeout MS] [EXPR | --stdio]')
-    if (help) console.error('Limit each expression to MS milliseconds of execution after compilation.')
+    console.error('Usage: dx eval [--compiler FILE.wasm] [--type | --timeout MS] [EXPR | --stdio]')
+    if (help) {
+      console.error('Use --type to check the expression and print its type without running it.')
+      console.error('Use --timeout to limit each expression to MS milliseconds of execution after compilation.')
+    }
     return help && args.length === 1 ? 0 : 2
   }
   if (!compiler) throw new Error('dx eval requires a standalone dX compiler')
   const machine = args[0] === '--stdio'
   const terminal = !args.length && process.stdin.isTTY && process.stdout.isTTY
-  const session = evaluator(compiler, timeout, terminal)
+  const session = evaluator(compiler, timeout, terminal, typeOnly)
   try {
     if (args.length && !machine) {
       const reply = await session.evaluate(args[0])
@@ -132,7 +141,7 @@ async function main(args) {
         console.error(reply.diagnostic)
         return 1
       }
-      console.log(reply.value + ' : ' + reply.type)
+      console.log(format(reply))
       return 0
     }
     const lines = createInterface({input: process.stdin, output: process.stdout, terminal: !!terminal, prompt: 'dx> ', crlfDelay: Infinity})

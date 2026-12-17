@@ -192,6 +192,7 @@ async function checkArrayPreviews() {
   // Inspect the actual compiler reply so deeper types cannot silently grow the accessor set.
   const session = evaluationSession(compiler)
   try {
+    assert.deepEqual(await session.type(literal), {ok: true, type: 'v128/T'})
     const simd = await session.compile(literal)
     assert.equal(simd.type, 'v128/T')
     assert.equal(simd.leaf, 'byte-array/T')
@@ -236,6 +237,27 @@ async function checkArrayPreviews() {
   const bytes = compileStandalone(compiler, nested, 'module').toString('base64')
   assert.deepEqual(execute({wasm: bytes, type: arrays(2), depth: 2, leaf: 'i32/T', limit: 16}),
     {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
+}
+
+function checkExpressionTypes() {
+  const fn = '(lambda [(x i32/T)] (+ x 1))'
+  const args = ['eval', '--type']
+  assert.equal(invoke([...args, fn]), '(-> i32/T i32/T)\n')
+  assert.equal(invoke([...args, '(i32// 1 0)']), 'i32/T\n')
+  assert.equal(invoke(args, {input: '(let x 1\n  (+ x 2))\n(\n:cancel\ntrue\n'}), 'i32/T\nbool/T\n')
+  const invalid = '(+ 1\n false)'
+  assert.equal(invoke([...args, invalid], {status: 1}), invoke(['eval', invalid], {status: 1}))
+  assert.match(invoke([...args, '--timeout', '50', '1'], {status: 2}), /Usage: dx eval/)
+  const input = ['(while true ())', '(', '', '(if false unknown 42)', fn, '(ref/null eq/T)'].join('\n')
+  const replies = invoke([...args, '--stdio'], {input, timeout: 15000})
+  assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type: 'unit/T'},
+    {ok: false, diagnostic: '<eval>:1:1: unclosed delimiter, expected )'},
+    {ok: false, diagnostic: 'expected one expression'},
+    {ok: false, diagnostic: "<eval>:1:11: unbound name 'unknown'"},
+    {ok: true, type: '(-> i32/T i32/T)'},
+    {ok: true, type: '(Nullable eq/T)'},
+  ])
 }
 
 function checkEvaluation() {
@@ -862,6 +884,7 @@ async function checkLauncher() {
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
   await checkExecutionLimits()
   checkEvaluation()
+  checkExpressionTypes()
   checkReferencePreviews()
   await checkArrayPreviews()
   const auto = {selected: ''}

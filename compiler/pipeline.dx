@@ -192,18 +192,18 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Plain) (get declared externals))
         signature/format-error))))
 
-; Distinguishes empty input and open groups from a complete expression ready to run.
-(enum Evaluation (Empty) (Incomplete text/T) (Compiled text/T text/T i32/T byte-array/T))
+; Distinguishes unfinished input, checked types and compiled expressions.
+(enum Evaluation (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T text/T i32/T byte-array/T))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
   (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
 
-; Checks one complete expression in isolation and exports its inferred value.
-(fn evaluate [(expression text/T)] (result/T Evaluation text/T)
+; Checks one isolated expression and returns its inferred type or a module that computes its value.
+(fn evaluate [(expression text/T) (type-only bool/T :default false)] (result/T Evaluation text/T)
   (match (reader/read-one expression)
     ((Ok (None)) (variant _ Ok (variant _ Empty)))
-    ((Ok (Some _)) (compile-expression expression))
+    ((Ok (Some _)) (compile-expression expression :type-only type-only))
     ((Err (:as (Unclosed _ _) error))
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
@@ -271,7 +271,7 @@
       (array/of-vector out))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn/private compile-expression [(expression text/T) (helpers text/T :default "")] (result/T Evaluation text/T)
+(fn/private compile-expression [(expression text/T) (helpers text/T :default "") (type-only bool/T :default false)] (result/T Evaluation text/T)
   (let/* [
     (prefix (fresh-prefix expression "dx-eval-"))
     (name (text/format prefix "value"))
@@ -287,6 +287,11 @@
       :map-error (lambda [error] (explain "function" name error))))
     (sig (try/result (body/resolve index target) :map-error report))
     (type (signature/render-type (get sig result)))
+    ; Type queries still check the entire body, including the host bound.
+    (_ (if type-only
+      (do
+        (try/result (graph/check (get prepared graph) index) :map-error report)
+        (return (variant _ Ok (variant _ Typed type)))) ()))
     (layers ((vector/create signature/Type)))
     (leaf (display-leaf (get sig result) layers))
     (depth (vector/length layers))

@@ -17,6 +17,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 
 - Try a closed expression with `./dx eval '(+ 20 22)'` using a current standalone compiler.
   Use `./dx eval` for multiline expressions and `:cancel` to discard unfinished input.
+  Use `./dx eval --type EXPR` to inspect a type without executing the expression, including functions that have no preview.
   Use `./dx eval --timeout 100` for an optional per-expression execution limit in milliseconds.
   For repeated single-line queries use [`./dx eval --stdio`](references/commands.md#evaluating-expressions).
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.

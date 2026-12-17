@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Use [`dx eval --type`](.claude/skills/dx/references/commands.md#evaluating-expressions) to inspect an expression without running it.
+The compiler checks the body and returns the inferred type before planning display accessors or emitting Wasm.
+Functions and opaque references can be inspected even when the evaluator cannot display their values.
+
 The evaluator displays `i31/T` as a signed integer after truncating the source to 31 bits.
 Nullable integer references, text and arrays display `null` when absent, including inside nested arrays.
 An absent array has no length and the compiler still checks whether its element type can be displayed.
@@ -422,10 +426,11 @@ The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a truste
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
 [`./dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) uses a standalone compiler session without directory grants.
-The launcher sends `eval` followed by a JSON string containing the accumulated input.
+The launcher sends `eval` or `eval --type` followed by a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.
 The launcher keeps `--stdio` requests independent and treats an open group as a failed request.
-The compiler checks one form under `:effects []` with an inferred private result and returns its type and Wasm bytes.
+The compiler checks one form under `:effects []` with an inferred private result and returns its type.
+Only value requests also return Wasm bytes.
 The launcher checks for imports and runs each result in a fresh instance.
 The optional [execution deadline](.claude/skills/dx/references/commands.md#execution-deadlines) covers only the call into the expression.
 Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
@@ -2372,10 +2377,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add `dx eval --type` to check a standalone expression and print its inferred type without emitting or executing Wasm.
-Allow well-typed results that have no value preview, including functions.
-Reuse the existing reader, type checker and diagnostic locations for single expressions and resident requests.
-Verify that an expression that would trap yields its type and an invalid expression still reports the error.
+Let `dx eval` and `dx eval --type` opt into a standard library namespace with `--import std/path`.
+Start with pure calls such as `(path/resolve "src/lib" "../main.dx")`.
+Keep the default session free of directory grants and restrict opt-in source loading to the bundled standard library.
+Reject workspace paths and host calls and test both the checkout and a moved installation.
 
 ### Recent progress
 

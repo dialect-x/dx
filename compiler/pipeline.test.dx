@@ -508,6 +508,21 @@
       ((Ok {groups (:array {explicit false count 1} {explicit true first 1 count 4} {explicit false count 1})}) true)
       (_ false))))
 
+(test "expression type queries check the body without requiring a displayable result"
+  (and
+    (match (pipeline/evaluate "(let x 1 (lambda [(y i32/T)] (+ x y)))" :type-only true)
+      ((Ok (Typed "(-> i32/T i32/T)")) true)
+      (_ false))
+    (match (pipeline/evaluate "(array/literal _ (lambda [(x i32/T)] x))" :type-only true)
+      ((Ok (Typed "(array/T (-> i32/T i32/T))")) true)
+      (_ false))
+    (match (pipeline/evaluate "(i32// 1 0)" :type-only true)
+      ((Ok (Typed "i32/T")) true)
+      (_ false))
+    (match (pipeline/evaluate "(lambda [(x i32/T)] i32/T false)" :type-only true)
+      ((Err "<eval>:1:27: lambda result expects i32/T, got bool/T") true)
+      (_ false))))
+
 (test "packed evaluation results add one accessor level and preserve their storage type"
   (and
     (match (pipeline/evaluate "(byte-array/literal 0 128 255)")
