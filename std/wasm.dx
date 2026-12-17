@@ -3126,6 +3126,13 @@
         ((Function _) true)
         (_ false))))))
 
+; A standalone function needs a declaration when an inline FnRef would erase its subtype header.
+(fn/private declared-function [(types TypeSection) (index i32/T)] bool/T
+  (and (singleton-group types index)
+    (match (array/get (get types types) index)
+      ((:as {composite (Function _)} ty) (! (root-type ty)))
+      (_ false))))
+
 (fn/private callback-group [(types TypeSection) (group RecGroup)] bool/T
   (or (function-group types group) (record-callback-group types group)))
 
@@ -4583,7 +4590,7 @@
     (types (get (get bindings interface) types))
     (ty (array/get (get types types) index))
     (sig (match (get ty composite)
-      ((Function sig) :when (root-type ty) sig)
+      ((Function sig) :when (or (root-type ty) (= (get group count) 1)) sig)
       (_ (raise fail))))
     (scope (variant SignatureScope Siblings bindings group (list/prepend index path) depth budget))
     (shape (try/result (signature-layout sig scope)))]
@@ -4605,6 +4612,28 @@
       (text/append out " ->")
       (iter/for-each (iter/range 0 (get results count)) (lambda [i] (slot (result-slot results i))))
       (text/append out ")"))))
+
+; Resolve and validate earlier parents before interning the child.
+; Include the canonical parent name in the key so unrelated signatures cannot merge.
+(fn/private function-options [(bindings DeclarationBindings) (index i32/T) (shape CallSignature)
+  (depth i32/T) (budget SignatureBudget)] (result/T text/T ExpressionError)
+  (let/* [
+    (types (get (get bindings interface) types))
+    (entries (get types types))
+    (ty (array/get entries index))
+    (prefix (if (get ty final) "" " :wasm/open"))
+    (fail (variant ExpressionError UnsupportedSignature))]
+    (match (get ty supertype)
+      ((None) (variant _ Ok prefix))
+      ((Some parent)
+        (let/* [
+          (_ (if (and (i32/less-unsigned parent index) (! (get (array/get entries parent) final))
+            (singleton-group types parent)) () (raise fail)))
+          (group (try/result (result/of-option (type-group types parent) fail)))
+          ([_ base] (try/result (function-member bindings group parent (+ depth 1) budget)))]
+          (if (call-fits types shape base)
+            (variant _ Ok (text/format prefix " :wasm/parent " (get base label)))
+            (raise fail)))))))
 
 ; Intern the complete ordered signature list and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
@@ -4632,11 +4661,13 @@
     (local (new SignatureBudget (get budget left) depth))
     (shapes (try/result (array/try-init count (lambda [i]
       (sibling-shape bindings group (+ first i) (list/empty) depth local)))))
+    (options (if (= count 1) (try/result (function-options bindings first (array/get shapes 0) depth local)) ""))
     (_ (map/put (get groups costs) first
       (pair/make (- (get budget left) (get local left)) (- (get local deepest) depth))))
     (_ (note-depth budget (get local deepest)))
     (_ (set budget left (get local left)))
     (key (text/builder))
+    (_ (text/append key options))
     (_ (array/for-each shapes (lambda [shape] (write-function-key key group shape))))
     (identity (text/of-builder key))
     (base (match (map/get (get groups canonical) identity)
@@ -4652,12 +4683,13 @@
               (do (map/put members index (pair/make index shape))
                 (text/append out (text/format "(fn/type " (get shape label) " "))
                 (write-native-signature out "(FnRef " shape)
+                (text/append out options)
                 (text/append out ")\n")))
             ; Reuse the complete shape so nested references also use canonical indices.
             (match (map/get members (+ base i))
               ((Some canonical) (map/put members index canonical))
               (_ (trap)))))))
-      (if (= first base) (text/append out (text/format "(wasm/rec [" (text/join names " ") "])\n")) ())
+      (if (and (> count 1) (= first base)) (text/append out (text/format "(wasm/rec [" (text/join names " ") "])\n")) ())
       (result/of-option (map/get members target) fail))))
 
 ; Resolve the canonical group even when only a function mentions its named callback.
@@ -4665,7 +4697,7 @@
   (result/T text/T ExpressionError)
   (let types (get (get bindings interface) types)
     (match (type-group types index)
-      ((Some group) :when (function-group types group)
+      ((Some group) :when (or (function-group types group) (declared-function types index))
         (let [_ callback] (try/result (function-member bindings group index 1 (signature-budget)))
           (variant _ Ok (text/format " :wasm/type " (get callback label)))))
       ((Some group) :when (and (record-callback-group types group) (! (inline-visitor types group sig)))
@@ -5194,8 +5226,7 @@
 
 ; Parent inputs must fit the child and child results must fit the parent.
 (fn/private call-fits [(types TypeSection) (child CallSignature) (parent CallSignature)] bool/T
-  (and (text/= (get child label) (get parent label))
-    (= (get (get child parameters) count) (get (get parent parameters) count))
+  (and (= (get (get child parameters) count) (get (get parent parameters) count))
     (iter/all (iter/range 0 (get (get parent parameters) count)) (lambda [i]
       (let/* [
         (from (parameter-type (get parent parameters) i))
@@ -5248,7 +5279,10 @@
       (_ (return (variant result/T Err failure)))))]
     (if (and (or (get dest nullable) (! (get source nullable))) (match (get source heap)
       ((NoFunc) true)
-      ((:or (TypeIndex i) (Exact i)) (function-subtype (body-aggregates ctx) types i target shape))
+      ((:or (TypeIndex i) (Exact i))
+        (if (declared-function types target)
+          (known-call-subtype (body-aggregates ctx) types i target (with shape {label ""}))
+          (function-subtype (body-aggregates ctx) types i target shape)))
       (_ false)))
       (match value
         ((Reference (Null _)) (variant result/T Ok (variant Expression NullCallback shape)))
@@ -5258,8 +5292,11 @@
             ((Reference (Function i _)) (do (try/result (call-signature bindings i))
               (pair/make (named-callback shape (source-function bindings i)) true)))
             (_ (trap))))]
-          (variant result/T Ok (if (and (get dest nullable) widen)
-            (variant Expression Unary (variant Operator Numeric "(ref/nullable ") expr) expr)))))
+          (variant result/T Ok (if (and (declared-function types target)
+            (match (get source heap) ((:or (TypeIndex i) (Exact i)) (!= i target)) (_ false)))
+            (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-annotation dest (get shape label)) " ")) expr)
+            (if (and (get dest nullable) widen)
+              (variant Expression Unary (variant Operator Numeric "(ref/nullable ") expr) expr))))))
       (variant result/T Err failure))))
 
 (fn/private function-operand [(ctx Reconstructor) (value Expression) (position i32/T)] (result/T Expression ExpressionError)
@@ -5620,7 +5657,7 @@
   ; Field reads, local slots and call targets must all use the same type index when two groups share a layout.
   (let/* [
     (types (try/result (recovery-types ctx failure)))
-    (_ (if (function-group types group)
+    (_ (if (or (function-group types group) (declared-function types target))
       (match (get ctx bindings)
         ((Some bindings) (return (function-member bindings group target 1 (signature-budget))))
         (_ (return (raise failure)))) ()))
@@ -5650,10 +5687,22 @@
           (annotation (variant Expression CallbackAnnotation (new RefType false (variant _ TypeIndex target)) shape))
           (callee (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))]
           (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant _ Some params))))
-      ((Link (Reference (Dynamic ref value)) args) :when (match (get ref heap)
-        ((TypeIndex ty) (function-subtype use types ty field-target shape)) (_ false))
-        (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
-          (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant option/T Some params))))
+      ((Link (Reference (Dynamic ref value)) args)
+        (let/* [
+          (source (match (get ref heap)
+            ((TypeIndex ty) ty)
+            (_ (raise (variant ExpressionError UnsupportedOperandType position)))))
+          (callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value))
+          (checked (if (and (!= source target) (declared-function types target))
+            (let/* [
+              (_ (if (known-call-subtype use types source target shape) ()
+                (raise (variant ExpressionError UnsupportedOperandType position))))
+              (group (try/result (result/of-option (type-group types target) failure)))
+              ([_ base] (try/result (resolved-group-callback ctx group target failure)))]
+              (variant Expression Unary (variant Operator Numeric (text/format "(as " (get base label) " ")) callee))
+            (if (function-subtype use types source field-target shape) callee
+              (raise (variant ExpressionError UnsupportedOperandType position)))))]
+          (reconstruct-call offset (variant CallTarget Indirect checked) rest ctx position args arity results tail (variant option/T Some params))))
       ((Link (Reference (Function index {heap (:or (TypeIndex ty) (Exact ty))})) args)
         (let/* [
           (bindings (try/result (result/of-option (get ctx bindings) failure)))
@@ -5819,7 +5868,7 @@
               (match kind
                 ((Some (Func))
                   (match (type-group types index)
-                    ((Some group) :when (callback-group types group)
+                    ((Some group) :when (or (callback-group types group) (declared-function types index))
                       (let/* [
                         ([target shape] (try/result (resolved-group-callback ctx group index fail)))
                         (canonical (new RefType (get ref nullable) (variant HeapType TypeIndex target)))]
@@ -8301,8 +8350,7 @@
       (types (get (get bindings interface) types))
       (sig (try/result (function-type-at types ty) :map-error (lambda [e] (variant DeclarationError Interface (variant InterfaceError Signature e)))))]
       ; Whole-module recovery must retain every function's type.
-      ; A selected body can instead lower a private subtype target to a direct call.
-      (if (or (final-root-type types ty) (grouped-callback types ty))
+      (if (or (singleton-group types ty) (grouped-callback types ty))
         (do (schedule-definition bindings index sig) (schedule-local-functions bindings locals base local))
         (variant result/T Err (variant DeclarationError Expression (variant ExpressionError UnsupportedSignature)))))))
 

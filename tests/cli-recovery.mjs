@@ -1046,7 +1046,6 @@ for (const module of recoveredModules(`(module
 for (const body of [
   '(type $open (sub (func))) (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open))))) (table 1 (ref null $opaque))',
   '(type $open (sub (func))) (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open))))) (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',
-  '(type $base (sub (func))) (func (type $base))',
   '(rec (type $node (struct (field (ref $cb)))) (type $cb (sub (func)))) (func (type $cb))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -1301,10 +1300,22 @@ for (const module of recoveredModules(importedExports, ['record', 'alias', 'samp
   assert.deepEqual(visits, [7, 40, 41, -1])
 }
 
-for (const signature of [
-  '(type $f (sub (func (param i32))))',
-  '(rec (type $f (func (param i32))) (type (struct)))',
-]) {
+// A standalone open import keeps its type through re-export.
+{
+  const [original, rebuilt] = recoveredModules(`(module
+    (type $f (sub (func (param i32))))
+    (import "host" "f" (func (type $f)))
+    (export "field" (func 0)))`)
+  const provider = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
+    input: '(module (type $f (sub (func (param i32)))) (func (export "f") (type $f)))',
+  }))).exports
+  for (const module of [original, rebuilt]) {
+    assert.equal(new WebAssembly.Instance(module, {host: provider}).exports.field, provider.f)
+  }
+}
+
+{
+  const signature = '(rec (type $f (func (param i32))) (type (struct)))'
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
     input: `(module ${signature} (import "host" "f" (func (type $f))) (export "field" (func 0)))`,
   })

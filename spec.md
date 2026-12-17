@@ -32,12 +32,11 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover a `call_ref` through a local of a declared function subtype.
-Start with an open parent taking `eqref`, a final child taking `anyref` and an i32 result.
-Store `ref.func` in a non-null child local and call through the parent after `local.get`.
-The current reader reports `unsupported type for local 0`.
-Preserve the named declarations, subtype edge and static call signature when rebuilding.
-Exercise both ordinary and tail calls against the original Wasm and reject incompatible edges.
+Recover a function subtype passed as a parameter or returned to an independent client.
+A validated module taking `(ref $child)` and calling through its open parent currently fails with an unsupported signature.
+Preserve named types at the function boundary and check the rebuilt module against a separate Wasm provider.
+Cover nullable parameters, a narrower child result and rejected calls in the reverse direction.
+Keep table and global storage checks separate until their initialization and mutation rules are covered.
 
 ## Implementation notes
 
@@ -57,7 +56,12 @@ Every argument must fit the parent’s parameter before it widens for the child.
 The callback tests check argument evaluation order and side effects before a typed null traps.
 Ordinary calls keep the parent’s static result types.
 A tail call checks the parent’s results against the caller before forwarding the child’s results in one step.
-Dynamic callbacks still require matching signatures.
+
+The reader preserves standalone open and derived function declarations for local callbacks.
+The [callback tests](tests/callback-recovery.mjs) cover nullable locals, explicit widening at assignment and ordinary and tail calls through a parent.
+The reader checks the declared edges and charges ancestor signatures against the callback expansion limits.
+Whole-module recovery retains unreferenced open functions while selected recovery only names reachable declarations.
+The [CLI tests](tests/cli-recovery.mjs) link a re-exported open import to its original provider.
 
 Multi-value tail calls check every result slot against its destination.
 The reader binds the call once and widens each reference independently.
