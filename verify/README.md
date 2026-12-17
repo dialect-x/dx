@@ -12,6 +12,25 @@ Each verifier accepts the same options for a focused run.
 The mixed pairs cover record factories, recursive enum values, generic type arguments, native callbacks and scalar arrays.
 Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
 
+## Lexical paths
+
+Run `./dx test tests/path.test.dx` for a bounded check of [path normalization](../std/path.dx).
+The [generator](../tests/path.test.dx) enumerates every sequence of zero through five components drawn from `.`, `..`, `a`, `δ🙂` and `x\y`.
+Each of the 3,906 sequences runs with relative and absolute roots and with plain and repeated separators.
+The empty relative sequence has the same spelling in both separator modes.
+
+The model works right to left and counts the earlier names that unresolved parents must cancel.
+It builds the expected result from the original components without splitting the generated path or calling path helpers.
+Each case checks the exact spelling and idempotence.
+Each nonempty sequence also checks `path/resolve` by appending the last component to a base with repeated separators.
+Run `tests/commands.sh --compiler FILE.wasm paths` to check argument transport and printed results.
+
+To exercise the model against a mutation, copy `std/path.dx` to `candidate.dx` in a temporary directory and place a copy of the test beside it.
+Change the test import to `(import candidate :as path)` and run the copy before changing the candidate.
+Replacing the guarded `Link` arm of `normalize` with `((Link _ rest) rest)` collapses `../..` to `.` and must fail the relative check.
+Restore the original and replace `(if absolute stack (list/prepend part stack))` with `(list/prepend part stack)`.
+The absolute check must fail because `/..` no longer normalizes to `/`.
+
 ## Host access through callbacks
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.

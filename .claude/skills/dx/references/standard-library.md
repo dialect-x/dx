@@ -3273,11 +3273,12 @@ The compiler lowers propagation to an ordinary Wasm return on the error branch.
 Import `std/path` for pure operations on text.
 Only `/` separates components.
 Backslashes and Unicode names are ordinary component text.
-Only `normalize` interprets `.` and `..`.
+`normalize` and `resolve` interpret `.` and `..` without reading the filesystem or following symbolic links.
 
 | Operation | Result |
 | --- | --- |
 | `(path/normalize path)` | Remove repeated separators, trailing separators and `.`. Each `..` cancels the previous ordinary component. Keep excess `..` in relative paths and stop at root in absolute paths. Empty results become `"."` or `"/"` respectively. |
+| `(path/resolve base child)` | Join the child to the base directory and normalize the result. An absolute child replaces the base. Two relative operands produce a relative path. |
 | `(path/join base child)` | An absolute child replaces the base. An empty operand returns the other operand. Otherwise, append the child with a slash if the base needs one. |
 | `(path/parent path)` | Skip trailing separators and remove the last component and its preceding separators. A single relative component or empty path yields `"."`. A root or immediate child of root yields `"/"`. |
 | `(path/file-name path)` | Return `Some` of the final component after skipping trailing separators. An empty path or a string of slashes yields `None`. |
@@ -3287,6 +3288,16 @@ For example, `archive.tar.gz` has extension `gz`, `.env` has no extension and `.
 The operation preserves case and ignores dots in parent directories.
 
 For example, `(path/parent "src//lib/λ.dx/")` yields `"src//lib"` and `(path/join "src" "../lib")` yields `"src/../lib"`.
+
+```dx
+(import std/path)
+(import std/text)
+
+(test "a source path resolves relative to its manifest directory"
+  (and
+    (text/= (path/resolve "project/lib" "../src/./main.dx") "project/src/main.dx")
+    (text/= (path/resolve "project/lib" "/shared/main.dx") "/shared/main.dx")))
+```
 
 ### Path patterns
 

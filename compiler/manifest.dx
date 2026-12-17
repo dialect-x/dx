@@ -77,11 +77,11 @@
         (if (text/starts-with origin "https://")
           (let/* [
             (parts (try/result (https origin)))
-            (dir (path/normalize (path/join (get parts second) raw)))]
+            (dir (path/resolve (get parts second) raw))]
             (if (and (! query) (module/valid-path dir))
               (variant _ Ok (text/format "https://" (get parts first) "/" dir))
               (raise "invalid relative HTTPS repository")))
-          (variant _ Ok (path/normalize (path/join origin raw))))))))
+          (variant _ Ok (path/resolve origin raw)))))))
 
 (fn/private expose [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())

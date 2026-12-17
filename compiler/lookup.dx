@@ -86,7 +86,7 @@
         ((Some items)
           (let name (if (text/starts-with file "std/") (text/format "./" file) file)
             (vector/push items (new InputFile name content)))))))
-    (file (path/normalize (path/join dir "dx.lock")))
+    (file (path/resolve dir "dx.lock"))
     (input (match (cli/read-file-text file)
       ((Ok text) (variant option/T Some text))
       ; WASI Preview 1 returns ENOENT when an editable project has no lockfile.
@@ -227,7 +227,7 @@
           (answers (match query
             ((FetchPlan)
               (let/* [
-                (file (path/normalize (path/join dir "dx.lib")))
+                (file (path/resolve dir "dx.lib"))
                 (data (try/result (manifest/read (try/result (read false file)) input)
                   :map-error (lambda [why] (text/format file ": " why))))]
                 (array/literal text/T (manifest/fetch-plan data))))

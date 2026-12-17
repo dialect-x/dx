@@ -132,7 +132,7 @@
 ; @returns verified snapshots keyed by their workspace directories.
 (fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)] (result/T Plan text/T)
   (let/* [
-    (file (path/normalize (path/join dir "dx.lock")))
+    (file (path/resolve dir "dx.lock"))
     (pins (get root git))
     (snapshots ((map/create text/T Snapshot)))
     (raw (match input
@@ -146,7 +146,7 @@
     (allowed ((set/create text/T)))
     (_ (array/for-each (get root allowed) (lambda [repo] (do (set/insert allowed repo) ()))))
     (_ (array/for-each pins (lambda [pin] (do (set/insert allowed (get pin repository)) ()))))
-    (state (new State file (path/normalize (path/join dir "_build/dx-deps")) load
+    (state (new State file (path/resolve dir "_build/dx-deps") load
       (get doc libraries) allowed (set/create) (set/create) snapshots))
     (bound (try/result (bind state (path/join dir "dx.lib") root (get doc roots) true (list/empty))))
     (_ (try/result (visit state (get bound pending))))]

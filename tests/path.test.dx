@@ -1,3 +1,5 @@
+(import std/array)
+(import std/list)
 (import std/path)
 (import std/option)
 (import std/text)
@@ -13,3 +15,62 @@
 (test "a leading dot alone or an empty suffix supplies no extension"
   (and (absent "") (absent "///") (absent ".") (absent "..")
     (absent "log.") (absent "a.b/child/") (absent ".env") (absent "dir/.env/")))
+
+; Read components from right to left, counting how many earlier names must disappear.
+; Unmatched parents survive only at the start of a relative path.
+(fn/private expected [(reversed (list/T text/T)) (absolute bool/T) (parents i32/T) (suffix text/T)] text/T
+  (match reversed
+    ((Empty)
+      (if absolute (text/format "/" suffix)
+        (if (> parents 0)
+          (expected reversed false (- parents 1) (prefix ".." suffix))
+          (if (text/= suffix "") "." suffix))))
+    ((Link "." rest) (expected rest absolute parents suffix))
+    ((Link ".." rest) (expected rest absolute (+ parents 1) suffix))
+    ((Link name rest)
+      (if (> parents 0)
+        (expected rest absolute (- parents 1) suffix)
+        (expected rest absolute 0 (prefix name suffix))))))
+
+(fn/private prefix [(name text/T) (suffix text/T)] text/T
+  (if (text/= suffix "") name (text/format name "/" suffix)))
+
+(fn/private normalizes [(input text/T) (wanted text/T)] bool/T
+  (let result (path/normalize input)
+    (and (text/= result wanted) (text/= (path/normalize result) result))))
+
+; Generate the raw spelling separately from the components supplied to the model.
+(fn/private cases [(names (array/T text/T)) (reversed (list/T text/T)) (absolute bool/T)
+  (plain text/T) (repeated text/T) (depth i32/T)] bool/T
+  (let wanted (expected reversed absolute 0 "")
+    (and
+      (normalizes plain wanted)
+      (normalizes repeated wanted)
+      (or (= depth 0)
+        (array/all names (lambda [name]
+          (let next (list/prepend name reversed)
+            (and
+              (text/= (path/resolve repeated name) (expected next absolute 0 ""))
+              (cases names next absolute
+                (text/format plain (match reversed ((Empty) "") (_ "/")) name)
+                (text/format repeated name "///")
+                (- depth 1))))))))))
+
+(fn/private check-paths [(absolute bool/T)] bool/T
+  (cases (array/literal _ "." ".." "a" "δ🙂" "x\\y") (list/empty) absolute
+    (if absolute "/" "") (if absolute "//" "") 5))
+
+(test "relative normalization agrees with right-to-left cancellation and is idempotent"
+  (check-paths false))
+
+(test "absolute normalization agrees with root-clamped cancellation and is idempotent"
+  (check-paths true))
+
+(test "resolution normalizes the joined path and lets an absolute child replace its base"
+  (and
+    (text/= (path/resolve "src/lib" "../main.dx") "src/main.dx")
+    (text/= (path/resolve "../src" "../../lib") "../../lib")
+    (text/= (path/resolve "a/b" "/../δ/./x") "/δ/x")
+    (text/= (path/resolve "/a//b/.." "") "/a")
+    (text/= (path/resolve "" "") ".")
+    (text/= (path/join "src/lib" "../main.dx") "src/lib/../main.dx")))

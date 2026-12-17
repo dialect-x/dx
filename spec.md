@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+[Path resolution](.claude/skills/dx/references/standard-library.md#posix-paths) combines a directory and a child path with `path/resolve`.
+The compiler uses it for manifests, dependency snapshots and library sources.
+Use `path/join` when the original spelling of dot components matters.
+
 The effect checker uses callback source locations to narrow the search for a previous invocation of a local helper.
 It still compares the defining scope, callback slots and literal indices before reusing a result.
 
@@ -2358,11 +2362,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend the [path normalization checks](tests/commands/paths.sh) with generated dX tests for the lexical rules in `std/path`.
-Compare the output with an independent model and check idempotence for both absolute and relative paths.
-Keep the command test for argument transport and verify that a changed parent cancellation rule produces a counterexample.
+Extract the relative path calculation in [compiler/library.dx](compiler/library.dx) into `std/path`.
+Handle absolute and relative roots explicitly and report when an unknown parent prevents a lexical answer.
+For each successful result, check that resolving it against the base gives the normalized target.
+Preserve dependency reports across workspace moves and avoid repeated normalization of a shared base.
 
 ### Recent progress
+
+The [path model](verify/README.md#lexical-paths) checks 15,624 normalization cases and 7,810 resolution cases.
+It distinguishes unresolved relative parents from parents clamped at the absolute root.
 
 The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.
 The `captureCollisions` model checks all pairs of three-argument permutations and detects reuse across different slot assignments.

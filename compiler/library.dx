@@ -21,12 +21,9 @@
 
 (struct/private Frame [(owner T) (index i32/T) (seen (set/T text/T))])
 
-(fn/private join [(dir text/T) (name text/T)] text/T
-  (path/normalize (path/join dir name)))
-
 (fn/private read [(load source/Loader) (dir text/T) (parents (list/T text/T))] (result/T T text/T)
   (let/* [
-    (file (join dir "dx.lib"))
+    (file (path/resolve dir "dx.lib"))
     (why (lambda [(message text/T)] text/T (text/format file ": " message)))
     (_ (if (or (text/= dir "..") (text/starts-with dir "../") (text/starts-with dir "/"))
       (raise (why "outside the granted directory")) ()))
@@ -38,7 +35,7 @@
   (match (map/get (get graph snapshots) dir)
     ((Some snapshot)
       (let data (get snapshot manifest)
-        (variant _ Ok (new T dir (join dir "dx.lib") data (list/prepend (get data name) (get owner chain))))))
+        (variant _ Ok (new T dir (path/resolve dir "dx.lib") data (list/prepend (get data name) (get owner chain))))))
     (_ (let/* [
       (child (try/result (read load dir (get owner chain))))
       (data (get child manifest))]
@@ -80,7 +77,7 @@
         (if (= i (array/length edges))
           (do (set/remove active (get owner directory)) (visit graph load active rest))
           (let/* [
-            (dir (join (get owner directory) (get (array/get edges i) directory)))
+            (dir (path/resolve (get owner directory) (get (array/get edges i) directory)))
             (next (list/prepend (with current {index (+ i 1)}) rest))
             (file (get owner file))
             (_ (if (set/insert (get current seen) dir) ()
@@ -142,7 +139,7 @@
           ((None) (variant _ Ok (text/format (get data name) "/" path)))
           ((Some edge)
             (let/* [
-              (dir (join (get caller directory) (get edge directory)))
+              (dir (path/resolve (get caller directory) (get edge directory)))
               (provider (get (lookup (get graph directories) dir) manifest))
               (name (get provider name))]
               (match (text/split-once path "/")
@@ -155,7 +152,7 @@
   (match (text/split-once name "/")
     ((Some parts)
       (let lib (lookup (get graph names) (get parts first))
-        (join (join (get lib directory) (get (get lib manifest) source)) (text/format (get parts second) ".dx"))))
+        (path/resolve (path/resolve (get lib directory) (get (get lib manifest) source)) (text/format (get parts second) ".dx"))))
     (_ (trap))))
 
 ; Resolves aliases and source paths using the library that owns each import.
@@ -190,7 +187,7 @@
     (rows (array/map targets (lambda [item]
       (let/* [
         (name (json/quote (get item name)))
-        (file (join (get lib directory) (get item entry)))
+        (file (path/resolve (get lib directory) (get item entry)))
         (source (json/quote (relative base (parts file) 0)))]
         (match (get item world)
           ((None)
@@ -199,7 +196,7 @@
           ((Some world)
             (let/* [
               (id (json/quote (get world id)))
-              (path (join (get lib directory) (get world directory)))
+              (path (path/resolve (get lib directory) (get world directory)))
               (dir (json/quote (relative base (parts path) 0)))]
               (if json (text/format "{\"name\":" name ",\"component\":" source ",\"world\":" id ",\"path\":" dir "}")
                 (text/format "\n    (target " name " (component " source ") (world " id " (path " dir ")))")))))))))]
@@ -211,7 +208,7 @@
     (lib (lookup (get graph names) name))
     (data (get lib manifest))
     (file (json/quote (relative base (parts (get lib file)) 0)))
-    (source (json/quote (relative base (parts (join (get lib directory) (get data source))) 0)))
+    (source (json/quote (relative base (parts (path/resolve (get lib directory) (get data source))) 0)))
     (pin (pin-info graph (get lib directory) json))
     (targets (target-info lib base json))
     (exports (array/map (get data exposed) json/quote))
@@ -219,7 +216,7 @@
     (dependencies (array/map edges (lambda [edge]
       (let/* [
         (key (json/quote (get edge nickname)))
-        (dir (join (get lib directory) (get edge directory)))
+        (dir (path/resolve (get lib directory) (get edge directory)))
         (target (json/quote (get (get (lookup (get graph directories) dir) manifest) name)))]
         (if json (text/format key ":" target) (text/format "\n    (depend " key " " target ")"))))))]
     (if json

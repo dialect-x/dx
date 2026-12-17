@@ -70,3 +70,8 @@
       ((Empty) (if absolute "/" "."))
       (_ (let relative (text/join (array/of-list (list/reverse parts)) "/")
         (if absolute (join "/" relative) relative))))))
+
+; Resolves a child against a base directory and normalizes the resulting path.
+; An absolute child replaces the base and a relative base stays relative for relative children.
+(fn resolve [(base text/T) (child text/T)] text/T
+  (normalize (join base child)))
