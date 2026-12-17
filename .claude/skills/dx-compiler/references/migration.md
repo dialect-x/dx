@@ -368,6 +368,12 @@ Keep the storage proof restricted to the exact returned expression even when a c
 Check the actual argument at each invocation and keep unknown tails conservative.
 Use `listFolds` and `listPredicates` to verify call order, forwarded predicates and short circuits.
 
+For optional callback searches track the matched parameter by binder identity.
+A repeated declaration may descend only to an existing payload of the previous complete match subject.
+Compare child identity so a new constructor of the same type cannot count as progress.
+Restore the previous subject when returning to the caller.
+Run `listSearch` with `optional`, `nestedOptions` and `optionalRows` after changing this rule.
+
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
 Subtract immutable copies on both sides so an inner copy cannot hide an eager call.

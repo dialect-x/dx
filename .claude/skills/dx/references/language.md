@@ -2486,6 +2486,11 @@ The checker follows a transform such as `(list/map tasks (lambda [f] (f)))` thro
 A predicate in `list/any`, `list/all` or `list/filter` can also invoke each callback it receives.
 A permission must cover all calls that are possible across inputs, even when one execution stops early.
 
+When `list/find` returns an optional callback, the predicate and the caller can invoke it independently.
+Inspecting a position without calling the element and discarding the result needs no permission for that element.
+Calling the selected function must cover all possible matches known to the checker.
+The checker can follow a known finite tail but may reject an indirect call through an unknown tail.
+
 ```dx
 (import std/iter)
 (import/fn read "env" "read" [i32/T] i32/T)

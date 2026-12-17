@@ -881,6 +881,10 @@ Run `node verify/effect.mjs --model listPredicates --mutate` for 24 programs usi
 Run each at three thresholds to compare short circuits with full traversal.
 Check the static permission against all possible calls and each execution against its own host inputs.
 
+Run `node verify/effect.mjs --model listSearch --mutate` for 32 searches and 128 executions.
+Select by position to exercise each possible result without calling the element inside the predicate.
+Select by threshold to check the host calls made during search and optionally call the selected element again.
+
 Run `node verify/effect.mjs --model lazyPulls --mutate` for 80 programs with two independent iterators.
 Each program passes named or inline transforms to `iter/map` and optionally calls the host during setup.
 The model discards both iterators, pulls one, interleaves them or pulls both past exhaustion.

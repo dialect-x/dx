@@ -74,7 +74,7 @@
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
   (indices Indices) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
-  (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
+  (active (map/T Key (list/T (option/T Shape)))) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
@@ -684,7 +684,45 @@
         (same-indices xs ys)))
       (_ false)))))
 
-; Stop cycles by declaration even when recursive calls change their arguments.
+; Only a complete match on a known input can supply a measure for a recursive search.
+(fn/private search-input [(sig function/T) (expr body/Expr) (args Callbacks)] (option/T Shape)
+  (match (get expr op)
+    ((Match {op (Local token)} arms) :when (and (optional-callback (get expr type)) (array/all arms by-tag))
+      (list/find-map args (lambda [arg]
+        (match (get arg value)
+          ((Aggregate (:as {partial false content (Choices _)} shape))
+            :when (ref/same token (get (array/get (get sig parameters) (get arg slot)) token))
+            (variant _ Some shape))
+          (_ (variant _ None))))))
+    (_ (variant _ None))))
+
+(fn/private enter-summary [(factory Factories) (key Key) (sig function/T) (expr body/Expr) (args Callbacks)] bool/T
+  (let/* [
+    (active (get factory active))
+    (prior (option/value-or (map/get active key) (list/empty)))
+    (current (search-input sig expr args))]
+    (if (match prior
+      ((Empty) true)
+      ((Link (Some {content (Choices cases)}) _)
+        (match current
+          ((Some next)
+            (list/any cases (lambda [entry]
+              (list/any (get entry slots) (lambda [slot]
+                (match (get slot value)
+                  ((Aggregate child) (ref/same child next))
+                  (_ false)))))))
+          (_ false)))
+      (_ false))
+      (do (map/put active key (list/prepend current prior)) true)
+      false)))
+
+(fn/private leave-summary [(factory Factories) (key Key)] unit/T
+  (let active (get factory active)
+    (match (map/get active key)
+      ((Some (Link _ (:as (Link _ _) rest))) (map/put active key rest))
+      (_ (do (map/remove active key) ())))))
+
+; Stop cycles by declaration unless a search consumes a known child.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (list/T Parent))] (option/T Known)
   (if (< i (array/length (get call args)))
@@ -707,7 +745,7 @@
         (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
           (same-indices (get entry indices) indices) (same-callbacks (get entry args) args))))
         ((Some entry) (resume-value bindings scope stack (get entry value)))
-        (_ :when (set/insert (get factory active) key)
+        (_ :when (enter-summary factory key sig expr args)
           (let/* [
             (inner (substitutions sig types))
             (active (if (get (get call view) dispatch) (with factory {capture true}) factory))
@@ -1099,7 +1137,7 @@
         (results (get factory results))
         (prior (option/value-or (map/get results key) (list/empty)))]
         (do
-          (set/remove (get factory active) key)
+          (leave-summary factory key)
           (map/put results key (list/prepend (with inputs {value value}) prior))
           (resume-value outer caller rest value))))
     ((Link (Producers choices args prior) rest)
@@ -1222,11 +1260,12 @@
               (resume-value bindings scope next (stored-target scope bindings (get item value))))
             (_ (descend bindings scope (get item value) next))))))))
 
-; Direct callbacks and optional callbacks already have their own target union.
+; Route optional callback matches through the same reachable arms as other enums.
+; Their payloads still merge as direct targets.
 (fn/private aggregate-result [(bindings inference/T) (value body/Expr)] bool/T
   (let type (specialize bindings (get value type))
     (or (demand/callback-array type)
-      (and (match type ({head (Named _)} true) (_ false)) (! (optional-callback type))))))
+      (match type ({head (Named _)} true) (_ false)))))
 
 (fn/private branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (list/T Parent))]
   (option/T Known)
@@ -3288,7 +3327,7 @@
       ((Ok view) (variant _ Some view))
       ; The normal call walk propagates any error.
       (_ (variant _ None))))
-    (set/create) (map/create) false false))
+    (map/create) (map/create) false false))
 
 ; Re-entering a producer can wrap its previous callback in a fresh closure forever.
 ; Use the conservative eager walk on the recursive edge to bound the captured environments.

@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The host effect checker tracks optional callbacks returned by a search such as `list/find`.
+A recursive search may continue when the next input is a known child of the matched value.
+Unknown tails and repeated inputs still prevent a proof.
+The [search model](verify/README.md#host-access-through-callbacks) distinguishes invoking an element inside the predicate from invoking the selected callback later.
+
 The host effect checker follows transforms that invoke callback elements in `list/map` and predicates passed through `list/any`, `list/all` and `list/filter`.
 It distinguishes a direct call inside the traversal step from storing a callback for later.
 Setup calls still count when the list is empty.
@@ -2591,11 +2596,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track the callback returned by a search over a known finite list.
-Invoking the `Some` payload from `(list/find tasks predicate)` currently reports an unresolved call even for an empty list or one containing only pure functions.
-Distinguish the predicate's own effects from the possible results of the search.
-Use a proof that follows a known smaller tail and stops for an unknown tail or a recursive call without progress.
-Check the selected callback against actual execution with empty, pure and mixed inputs.
+Rehearse the next compiler milestone with the self-hosted command, executable scripts, editor support and effect checks.
+Verify a clean rebuild, validate the command and check each standard module independently.
+Compare two packages byte for byte and exercise the installed CLI, offline help and upgrade path.
+Follow the [release workflow](#organization-and-website) for cross-platform verification before tagging.
 
 ### Recent progress
 

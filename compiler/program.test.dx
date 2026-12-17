@@ -6592,6 +6592,34 @@
         ((Err {message message}) (text/contains message "root -> every -> found -> seek -> read -> env.read"))
         (_ false)))))
 
+(test "callback searches require progress through a known child"
+  (let/* [
+    (helpers (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
+      "(fn seek [(jobs Jobs) (stop bool/T)] (option/T (-> i32/T)) "
+      "  (match jobs ((Empty) (variant _ None)) "
+      "    ((Link f rest) (if stop (variant _ Some f) (seek rest stop))))) "))
+    (run (lambda [(items text/T) (next text/T)] (check (text/format
+      (text/replace helpers "(seek rest stop)" next)
+      "(fn root [(unknown Jobs) (stop bool/T)] i32/T :effects [] "
+      "  (match (seek " items " stop) ((Some f) (f)) ((None) 0)))") "")))
+    (first "(variant Jobs Link local (variant Jobs Empty))")
+    (advance "(seek rest stop)")
+    (unknown (lambda [(items text/T) (next text/T)]
+      (match (run items next)
+        ((Err {message message}) (text/contains message "indirect call"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(variant Jobs Empty)" advance))
+      (result/is-ok (run first advance))
+      (match (run "(variant Jobs Link local (variant Jobs Link read (variant Jobs Empty)))" advance)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))
+      (unknown "(variant Jobs Link local unknown)" advance)
+      (unknown first "(seek jobs stop)")
+      (unknown first "(seek (variant Jobs Link f jobs) stop)"))))
+
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
     "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
