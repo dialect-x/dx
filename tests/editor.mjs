@@ -35,6 +35,11 @@ async function request(line = 'check') {
   }
   const query = snapshot => {
     if (mode === 'check') return snapshot.check(entry)
+    if (row === '--with-definition') {
+      if (col === '--select') return snapshot.selectDetails(entry, line.slice('type --with-definition --select '.length))
+      assert.equal(col, '--offsets')
+      return snapshot.detailsAtOffsets(entry, line.split(' ').slice(3).map(Number))
+    }
     if (row === '--select') {
       const method = {type: 'selectTypes', definition: 'selectDefinitions', references: 'selectReferences'}[mode]
       return snapshot[method](entry, line.slice((mode + ' --select ').length))
@@ -601,6 +606,9 @@ async function checkConstructorHoles() {
     assert.deepEqual(await request('type --select (atom _)'), {ok: true, matches:
       offsets.map((start, i) => ({start, end: start + 1, type: types[i]}))})
     assert.deepEqual(await request('type --offsets ' + offsets.join(' ')), {ok: true, types})
+    const holes = await request('type --with-definition --select (atom _)')
+    assert.deepEqual(holes.matches.map(hit => hit.type), types)
+    assert.equal(holes.matches[0].definition, null)
     assert.deepEqual(await request('definition 4 29'), {ok: true, definition: null})
     assert.deepEqual(await request('definition 4 31'), {ok: true, definition: 'app.dx:1:16'})
   }
@@ -669,6 +677,13 @@ try {
   assert.equal((await request('type --select (atom')).ok, false)
   assert.equal((await request('type --select (enclosing (form fn) (atom run))')).ok, false)
   assert.deepEqual(await request('type --select (atom absent)'), {ok: true, matches: []})
+  const paired = batch.replace('definition', 'type --with-definition')
+  const selected = select.replace('definition', 'type --with-definition')
+  assert.deepEqual(await request('type --with-definition --offsets ' + offset + ' ' + (source.indexOf('🙂') + 1)),
+    {ok: false, diagnostic: 'UTF-16 offset splits a surrogate pair'})
+  const hit = {type: '(-> i32/T)', definition: 'dep.dx:1:5'}
+  assert.deepEqual(await request(paired), {ok: true, matches: [hit, {type: null, definition: null}, hit, hit]})
+  assert.deepEqual(await request(selected), {ok: true, matches: [{start: offset, end: offset + 9, ...hit}]})
   const refs = 'references --select (atom dep/value)'
   assert.deepEqual(await request(refs), await request(select))
   assert.deepEqual(await request('references 2 27'), await request('references --offset ' + offset))
@@ -691,6 +706,8 @@ try {
   await compare(false)
   assert.equal((await request(select)).ok, false)
   assert.equal((await request(batch)).ok, false)
+  assert.equal((await request(paired)).ok, false)
+  assert.equal((await request(selected)).ok, false)
   assert.equal((await request('type --offset ' + offset)).ok, false)
   await request('type 2 27')
   await request('definition 2 27')
@@ -698,6 +715,8 @@ try {
   await compare(true)
   assert.deepEqual((await request(batch)).definitions, ['dep.dx:2:5', null, 'dep.dx:2:5', 'dep.dx:2:5'])
   assert.equal((await request(select)).matches[0].definition, 'dep.dx:2:5')
+  assert.equal((await request(selected)).matches[0].definition, 'dep.dx:2:5')
+  assert.equal((await request(paired)).matches[0].definition, 'dep.dx:2:5')
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: 'dep.dx:2:5'})
   writeFileSync(file, '; shifted\n' + source)

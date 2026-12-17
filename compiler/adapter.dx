@@ -38,6 +38,16 @@
   (result/T text/T text/T)
   (pipeline/query-selector (try/result input) expression definition))
 
+; Returns paired types and definitions in the order of the requested UTF-16 offsets.
+(fn query-details [(input (result/T pipeline/Prepared text/T)) (offsets (array/T i32/T))]
+  (result/T text/T text/T)
+  (pipeline/query-details (try/result input) offsets))
+
+; Returns paired types and definitions with the original selected atom spans.
+(fn selector-details [(input (result/T pipeline/Prepared text/T)) (expression text/T)]
+  (result/T text/T text/T)
+  (pipeline/selector-details (try/result input) expression))
+
 ; Finds references from a one-based line and Unicode scalar column.
 (fn references [(input (result/T pipeline/Prepared text/T)) (line i32/T) (column i32/T)]
   (result/T text/T text/T)

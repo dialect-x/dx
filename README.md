@@ -1007,6 +1007,13 @@ For the source above, column 5 is the start of `double`.
 | `project.definitionsAtOffsets('math.dx', [4, 0])` | `{ok: true, definitions: ['math.dx:1:5', null]}` |
 | `project.selectTypes('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, type: '(-> i32/T i32/T)'}]}` |
 | `project.selectDefinitions('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, definition: 'math.dx:1:5'}]}` |
+| `project.detailsAtOffsets('math.dx', [4])` | `{ok: true, matches: [{type: '(-> i32/T i32/T)', definition: 'math.dx:1:5'}]}` |
+| `project.selectDetails('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, type: '(-> i32/T i32/T)', definition: 'math.dx:1:5'}]}` |
+
+Use `detailsAtOffsets` or `selectDetails` when an editor needs both the inferred type and the declaration.
+Both methods return immutable rows with workspace-relative locations.
+Each field can be `null` independently.
+An invalid offset rejects the whole request and leaves the snapshot available for the next query.
 
 To preview an edit to an unsaved buffer, pass a position or a selector and a replacement name.
 

@@ -52,7 +52,7 @@ export function createCompiler(module, standardLibrary) {
     if (field === 'check') return {ok: true}
     const answer = unpack(host.answer(result))
     if (field === 'rename') return {ok: true, source: answer}
-    if (field === 'matches' || field === 'references') {
+    if (field === 'matches' || field === 'references' || field === 'details') {
       return {ok: true, matches: Object.freeze(JSON.parse(answer).map(Object.freeze))}
     }
     if (field === 'types' || field === 'definitions') return {ok: true, [field]: Object.freeze(JSON.parse(answer))}
@@ -84,10 +84,12 @@ export function createCompiler(module, standardLibrary) {
       return host.references(input, position[0], position[1])
     }
     if (field === 'matches') return host['query-selector'](input, pack(position[0]), Number(position[1]))
-    if (field === 'types' || field === 'definitions') {
+    if (field === 'details' && typeof position[0] === 'string') return host['selector-details'](input, pack(position[0]))
+    if (field === 'types' || field === 'definitions' || field === 'details') {
       const values = position[0]
       const buffer = host.units(values.length)
       values.forEach((n, i) => host.write(buffer, i, n))
+      if (field === 'details') return host['query-details'](input, buffer)
       return host['query-offsets'](input, buffer, Number(field === 'definitions'))
     }
     const definition = Number(field === 'definition')
@@ -152,6 +154,15 @@ export function createCompiler(module, standardLibrary) {
       definitionsAtOffsets(path, values, standard = standardLibrary !== undefined) {
         return query('definitions', path, standard, offsets(values))
       },
+      /** Returns paired answers for a nonempty list of UTF-16 offsets in request order. */
+      detailsAtOffsets(path, values, standard = standardLibrary !== undefined) {
+        return query('details', path, standard, offsets(values))
+      },
+      /** Resolves types and definitions for selected atoms in this snapshot. */
+      selectDetails(path, selector, standard = standardLibrary !== undefined) {
+        if (typeof selector !== 'string') throw new TypeError('Expected a selector string')
+        return query('details', path, standard, selector)
+      },
       selectTypes(path, selector, standard = standardLibrary !== undefined) {
         return query('matches', path, standard, selector, false)
       },
@@ -213,6 +224,14 @@ export function createCompiler(module, standardLibrary) {
     },
     definitionsAtOffsets(sources, path, values, standard) {
       return snapshot(sources).definitionsAtOffsets(path, values, standard)
+    },
+    /** Checks the supplied sources for types and definitions at the requested offsets. */
+    detailsAtOffsets(sources, path, values, standard) {
+      return snapshot(sources).detailsAtOffsets(path, values, standard)
+    },
+    /** Checks the supplied sources for types and definitions at selected atoms. */
+    selectDetails(sources, path, selector, standard) {
+      return snapshot(sources).selectDetails(path, selector, standard)
     },
     selectTypes(sources, path, selector, standard) {
       return snapshot(sources).selectTypes(path, selector, standard)

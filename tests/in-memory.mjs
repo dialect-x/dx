@@ -56,6 +56,21 @@ assert.ok(Object.isFrozen(types.matches) && Object.isFrozen(types.matches[0]))
 assert.equal(selected.selectTypes(entry, selector), types)
 assert.deepEqual(compiler.selectDefinitions(edited, entry, selector),
   {ok: true, matches: [{...match, definition: 'helper.dx:1:5'}]})
+const detail = {type: '(-> i32/T)', definition: 'helper.dx:1:5'}
+const details = selected.detailsAtOffsets(entry, hits)
+assert.deepEqual(details, {ok: true, matches: [detail, {type: null, definition: null}, detail]})
+assert.equal(selected.detailsAtOffsets(entry, [...hits]), details)
+assert.deepEqual(compiler.detailsAtOffsets(edited, entry, hits), details)
+const atom = selected.selectDetails(entry, selector)
+assert.deepEqual(atom, {ok: true, matches: [{...match, ...detail}]})
+assert.equal(selected.selectDetails(entry, selector), atom)
+assert.deepEqual(compiler.selectDetails(edited, entry, selector), atom)
+for (const result of [atom, details]) {
+  assert.ok(Object.isFrozen(result) && Object.isFrozen(result.matches) && result.matches.every(Object.isFrozen))
+}
+assert.throws(() => selected.selectDetails(entry, hits), TypeError)
+assert.throws(() => selected.detailsAtOffsets(entry, []), TypeError)
+assert.throws(() => selected.detailsAtOffsets(entry, selector), TypeError)
 const references = selected.selectReferences(entry, selector)
 assert.deepEqual(references, compiler.selectDefinitions(edited, entry, selector))
 assert.equal(selected.selectReferences(entry, selector), references)
@@ -77,6 +92,8 @@ for (const source of [
 ]) {
   const snapshot = compiler.snapshot({[entry]: source})
   const positions = Array.from({length: source.length + 1}, (_, i) => source.length - i)
+  const paired = snapshot.detailsAtOffsets(entry, positions)
+  assert.equal(paired.ok, true, paired.diagnostic)
   for (const mode of ['type', 'definition']) {
     const batch = snapshot[mode + 'sAtOffsets'](entry, positions)
     assert.equal(batch.ok, true, batch.diagnostic)
@@ -84,6 +101,7 @@ for (const source of [
       const single = snapshot[mode + 'AtOffset'](entry, at)
       assert.equal(single.ok, true, single.diagnostic)
       assert.equal(batch[mode + 's'][i], single[mode], mode + ' at ' + at + ' in ' + source)
+      assert.equal(paired.matches[i][mode], single[mode], mode + ' at ' + at + ' in ' + source)
     }
   }
 }
@@ -94,6 +112,7 @@ for (const invalid of [-1, files[entry].length + 1, 4.5, 2 ** 32 + 4, NaN, '4', 
   assert.deepEqual(original.typeAtOffset(entry, invalid), expected)
   assert.deepEqual(original.definitionAtOffset(entry, invalid), expected)
   assert.deepEqual(original.typesAtOffsets(entry, [0, invalid]), expected)
+  assert.deepEqual(original.detailsAtOffsets(entry, [0, invalid]), expected)
 }
 assert.deepEqual(original.typeAt(entry, 99, 1), {ok: true, type: null})
 assert.deepEqual(original.definitionAt(entry, 1, 1), {ok: true, definition: null})

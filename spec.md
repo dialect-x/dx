@@ -20,12 +20,17 @@ One checked snapshot supplies both fields, including for stdin and resident chec
 The fields can be missing independently.
 Selector replies also preserve the original UTF-16 atom spans.
 
+The in-memory adapter exposes `detailsAtOffsets` and `selectDetails` on both the compiler and its snapshots.
+Both use the same dX queries as the CLI and preserve workspace-relative definition paths.
+An invalid offset leaves the last successful checking pass intact.
+
 ## Next small milestone
 
-Expose the same paired queries through the in-memory compiler adapter.
-Reuse the dX implementation and the snapshot cache.
-Compare the adapter with the command on selectors, duplicate offsets, inferred holes and imported definitions.
-Check that an invalid offset returns a diagnostic without poisoning subsequent queries.
+Track callbacks through `list/take` and `list/drop` when the count and the input list are known.
+Today even a two-element list with a literal count of one can report an unresolved indirect call.
+Keep the analysis independent of library names and require a decreasing input before following recursive calls.
+Test negative, zero and oversized counts alongside dynamic counts and setup effects.
+Compare the checker with executed programs that select local and imported callbacks in different orders.
 
 ## Implementation notes
 
