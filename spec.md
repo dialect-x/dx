@@ -354,8 +354,9 @@ Array copies use independent source and destination element types even through a
 The [Linux installer](install.sh) manages a complete release under the user’s home directory.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
-The module pages and search include scalar arithmetic, comparisons, integer bit operations and core array operations.
-The [release test](tests/help.mjs) type-checks the documented built-in calls without imports.
+Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
+Function signatures retain declared `:effects` clauses.
+The [release test](tests/help.mjs) checks the built-in calls without imports, instantiates generic examples and validates the resulting Wasm.
 
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `calls`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
@@ -2327,8 +2328,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Show declared host effect bounds and immutable array operations in standard library help.
-Check lookup, discovery and the generated signatures against the standalone compiler.
+Expose standard library help as S-expressions for scripts and structural queries.
+Use the same signatures, documentation and built-in examples as human-readable help.
+Verify a pipeline that finds functions with explicit empty host bounds without invoking the compiler to generate the catalog.
 
 ### Recent progress
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {builtins} from '../tools/builtin-help.mjs'
-import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 
 const root = resolve(process.argv[2] || '.')
@@ -28,6 +28,13 @@ assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.sort(
 const array = run(['help', 'std/array'])
 assert.match(array, /\(fn \(map A B\)/)
 assert.doesNotMatch(array.split('Built-in operations')[0], /copy-range|fn\/private|\(array\/get /)
+const fixed = run(['help', 'std/immutable-array'])
+assert.match(fixed, /\(immutable-array\/get items index\)  \(-> \(immutable-array\/T A\) i32\/T A\)/)
+assert.doesNotMatch(fixed, /\(immutable-array\/(set|fill|copy|init-)/)
+assert.match(run(['help', 'std/immutable-array/get']), /immutable-array\/maybe-get/)
+assert.match(run(['help', '--search', 'from-elements']), /std\/immutable-array\/from-elements/)
+assert.match(run(['help', 'std/argument/parse']), /\(result\/T Action Error\) :effects \[\]\)\n\n/)
+assert.match(run(['help', 'std/argument']), /\(fn help .* text\/T :effects \[\]\)\n/)
 const detail = run(['help', 'std/array/maybe-get'])
 assert.match(detail, /@param index/)
 assert.equal(detail, run(['help', 'std', 'array', 'maybe-get']))
@@ -47,22 +54,35 @@ assert.match(run(['help', '--search', 'bitwise XOR']), /std\/i32\/\^/)
 if (process.argv[2]) checkExamples()
 
 function checkExamples() {
-  const samples = []
+  const samples = [
+    '(passive-data seed [42 0 0 0])',
+    '(fn identity [(x i32/T)] i32/T x)',
+    '(passive-elements steps (FnRef i32/T i32/T) [identity])',
+  ]
   for (const name of modules) {
     for (const {parameters, call, result} of builtins(name.slice(0, -3))) {
       const id = 'sample-' + samples.length
       const args = Object.entries(parameters).map(([arg, type]) => '(' + arg + ' ' + type + ')')
-      const fn = name === 'array.dx' ? '(' + id + ' A)' : id
-      samples.push('(fn ' + fn + ' [' + args.join(' ') + '] ' + result + ' ' + call + ')')
+      const signature = '[' + args.join(' ') + '] ' + result
+      const generic = /\bA\b/.test(signature)
+      const fn = generic ? '(' + id + ' A)' : id
+      samples.push(`(fn ${fn} ${signature} ${call})`)
+      // A concrete caller forces code generation for each generic array operation.
+      if (generic) {
+        const concrete = signature.replace(/\bA\b/g, 'i32/T')
+        samples.push(`(fn use-${id} ${concrete} (${id} ${Object.keys(parameters).join(' ')}))`)
+      }
     }
   }
   const work = mkdtempSync(join(tmpdir(), 'dx-help-'))
   try {
     const path = join(work, 'example.dx')
     writeFileSync(path, samples.join('\n'), {flag: 'wx'})
-    execFileSync(join(root, 'dx'), ['check', path], {
-      env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work},
-    })
+    const wasm = join(work, 'example.wasm')
+    const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
+    execFileSync(join(root, 'dx'), ['check', path], options)
+    execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
+    assert.ok(WebAssembly.validate(readFileSync(wasm)))
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

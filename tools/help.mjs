@@ -44,7 +44,8 @@ function library(name) {
   for (const {head, markdown, tail, fields} of declarations(source, true)) {
     if (!head || head.split(/[&/]/).includes('private') || ['import', 'impl', 'export'].includes(head)) continue
     const symbol = fields[1].match(/^[ (]*([^\s()]+)/)[1]
-    const limit = head === 'fn' ? 4 : head.endsWith('/opaque') ? 2 : fields.length
+    const limit = head === 'fn' ? (fields[4] === ':effects' ? 6 : 4)
+      : head.endsWith('/opaque') ? 2 : fields.length
     const signature = '(' + fields.slice(0, limit).join(' ') + ')'
     members.push({symbol, signature, doc: markdown || tail})
   }

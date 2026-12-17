@@ -2,7 +2,10 @@
 
 Use `./dx help` to browse commands and `./dx help run` for command syntax.
 List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
-For core array operations and scalar operators, the module page shows the call and its type under built-in operations.
+Use `./dx help std/argument/parse` to see a declared `:effects []` bound.
+Help shows written bounds while `dx effects` follows calls in a checked program.
+For mutable arrays, immutable arrays and scalar operators, the module page shows example calls and their types under built-in operations.
+Compare `./dx help std/immutable-array/get` with `./dx help std/immutable-array/maybe-get` for trapping and checked lookups.
 Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
 

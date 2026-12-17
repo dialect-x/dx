@@ -1,24 +1,42 @@
 // Keep the call and its type together so release checks can compile every example.
-function operation(name, symbol, parameters, result, doc) {
-  const call = '(' + name + '/' + symbol + ' ' + Object.keys(parameters).join(' ') + ')'
+function operation(name, symbol, parameters, result, doc, operands = Object.keys(parameters).join(' ')) {
+  const call = '(' + name + '/' + symbol + ' ' + operands + ')'
   const type = '(-> ' + Object.values(parameters).join(' ') + ' ' + result + ')'
   return {symbol, parameters, result, call, signature: call + '  ' + type, doc}
 }
 
 /** Lists compiler operations available without importing the corresponding standard module. */
 export function builtins(name) {
-  const entry = (symbol, parameters, result, doc) => operation(name, symbol, parameters, result, doc)
-  if (name === 'array') {
-    const items = '(array/T A)'
+  const entry = (...args) => operation(name, ...args)
+  if (name === 'array' || name === 'immutable-array') {
+    const items = `(${name}/T A)`
+    const words = `(${name}/T i32/T)`
+    const steps = `(${name}/T (FnRef i32/T i32/T))`
     const index = 'i32/T'
-    return [
+    const shared = [
       entry('length', {items}, index, 'Returns the number of elements.'),
-      entry('get', {items, index}, 'A', 'Reads a zero-based index and traps if it is out of bounds.\nUse array/maybe-get for a checked lookup.'),
+      entry('get', {items, index}, 'A', `Reads a zero-based index and traps if it is out of bounds.\nUse ${name}/maybe-get for a checked lookup.`),
+      entry('literal', {first: 'A', second: 'A'}, items,
+        'Creates an array from zero or more values in order.\nUse _ for the element type when it can be inferred.', 'A first second'),
+      entry('repeat', {value: 'A', count: index}, items, 'Evaluates the value once and stores it in every slot.'),
+      entry('new-default', {count: index}, words,
+        'Allocates slots with the default value of the element type.\nThis example uses zero-initialized i32/T slots.', 'i32/T count'),
+      entry('from-data', {offset: index, count: index}, words,
+        'Reads numeric elements from a passive data segment.\nThe offset counts bytes and the count measures elements.', 'i32/T seed offset count'),
+      entry('from-elements', {offset: index, count: index}, steps,
+        'Copies references from a passive element segment.\nThis example uses a segment of (FnRef i32/T i32/T) callbacks.', 'steps offset count'),
+    ]
+    if (name === 'immutable-array') return shared
+    return [
+      ...shared,
       entry('set', {items, index, value: 'A'}, 'unit/T', 'Writes a zero-based index and traps if it is out of bounds.'),
-      entry('repeat', {value: 'A', count: index}, items, 'Creates an array with the same value in every slot.'),
       entry('fill', {items, start: index, value: 'A', count: index}, 'unit/T', 'Writes count copies of value starting at start.'),
       entry('copy', {target: items, offset: index, source: items, start: index, count: index}, 'unit/T',
         'Copies count elements from source at start to target at offset, allowing overlap.'),
+      entry('init-data', {target: words, start: index, offset: index, count: index}, 'unit/T',
+        'Copies numeric elements from a passive data segment at a byte offset into existing slots.', 'seed target start offset count'),
+      entry('init-elements', {target: steps, start: index, offset: index, count: index}, 'unit/T',
+        'Copies references from a passive element segment into existing slots.', 'steps target start offset count'),
     ]
   }
   if (!['i32', 'i64', 'f32', 'f64'].includes(name)) return []
