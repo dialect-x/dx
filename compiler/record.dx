@@ -278,6 +278,10 @@
                   "function parameter must accept the parent parameter type"
                   "function result must fit the parent result type"))))))))))))
 
+; Both views can read a callback, and a mutable field also permits writes through either view.
+(fn/private accepts-field-bound [(required Field) (offered Field)] bool/T
+  (or (! (get required checked)) (signature/accepts-bound (get required type) (get offered type))))
+
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
   (slots (array/T Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
@@ -294,7 +298,12 @@
             (bool/= (get actual mutable) (get expected mutable))
             (or (signature/same (get actual type) (get expected type))
               (and (! (get expected mutable)) (try/result (refines ctx (get expected type) (get actual type))))))
-            (variant _ Ok ())
+            (if (and (accepts-field-bound expected actual)
+              (or (! (get expected mutable)) (accepts-field-bound actual expected)))
+              (variant _ Ok ())
+              (raise (signature/problem file (get actual token)
+                (text/format (if (get expected mutable) "mutable " "") "inherited callback field '"
+                  (get actual name) "' must " (if (get expected mutable) "preserve" "satisfy") " the parent effect bound"))))
             (raise (signature/problem file (get actual token)
               "inherited field requires a compatible type, matching packed width and matching mutability")))))))
       (array/try-for-each slots (lambda [slot]

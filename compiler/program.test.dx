@@ -1458,6 +1458,44 @@
         "(x i32/T) (mut y i32/T :packed 8) (z (-> i32/T))")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
 
+(test "read-only inherited callbacks may narrow the allowed host calls"
+  (let/* [
+    (validate (lambda [parent child]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(struct Base [(hook (FnRef i32/T" parent "))] :wasm/open) "
+        "(struct Child [(run (FnRef i32/T" child "))] :wasm/parent Base)") "")))
+    (denied (lambda [bound]
+      (match (validate " :effects [read]" bound)
+        ((Err {message message}) (text/contains message "must satisfy the parent effect bound"))
+        (_ false))))]
+    (and
+      (result/is-ok (validate "" " :effects [tick]"))
+      (result/is-ok (validate " :effects [read tick]" " :effects [read]"))
+      (result/is-ok (validate " :effects [read]" " :effects []"))
+      (denied "")
+      (denied " :effects [tick]")
+      (denied " :effects [read tick]"))))
+
+(test "mutable inherited callbacks have the same effect bound through either view"
+  (let/* [
+    (validate (lambda [parent child]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(struct Base [(mut hook (FnRef i32/T" parent "))] :wasm/open) "
+        "(struct Child [(mut run (FnRef i32/T" child "))] :wasm/parent Base)") "")))
+    (denied (lambda [parent child]
+      (match (validate parent child)
+        ((Err {message message}) (text/contains message "must preserve the parent effect bound"))
+        (_ false))))]
+    (and
+      (result/is-ok (validate "" ""))
+      (result/is-ok (validate " :effects [read tick]" " :effects [tick read]"))
+      (denied "" " :effects []")
+      (denied " :effects []" "")
+      (denied " :effects [read]" " :effects []")
+      (denied " :effects []" " :effects [read]"))))
+
 (test "WasmGC parent continuation fields preserve signatures and heap boundaries"
   (let/* [
     (accepts (lambda [parent child]

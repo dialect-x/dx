@@ -73,10 +73,14 @@ The [effect verifier](verify/effect.mjs) reuses one compiler selection and gives
 The model compares observed host calls and results with its independent predictions.
 Use `node verify/effect.mjs --jobs 1` to limit the verifier to one model at a time.
 
+Inherited read-only callbacks may narrow their allowed host imports.
+Writable callbacks require the same effect bound in both views, including when a declaration uses a type alias.
+The [checker tests](tests/check-session.mjs) revalidate the child after edits to its imported parent.
+
 ## Next small milestone
 
-Enforce callback effect bounds across inherited WasmGC fields.
-Check both read-only refinement and writes through parent and child views.
+Move the public resident checker's request validation into dX.
+Preserve coordinate limits, selector text, source overlays and failure recovery while removing duplicate parsing from the host.
 
 ## Implementation notes
 
@@ -535,7 +539,8 @@ A parent view preserves the identity of a host object or caught exception stored
 External and exception references each have a distinct null-only subtype.
 A read-only reference can narrow to a subtype or become non-null.
 A read-only array field can still hold writable elements.
-A mutable field must preserve its exact type and nullability.
+A mutable field must preserve its exact type, nullability and callback effect bound.
+A read-only callback can strengthen the parent's guarantee by permitting fewer imports.
 Bulk table and array operations can copy a child reference into a slot of any declared ancestor.
 Recovery preserves object identity across active and passive element segments.
 A global initializer can widen an earlier immutable child global to a declared ancestor.

@@ -407,6 +407,25 @@ Resuming through either view consumes the same continuation.
 Store a fresh continuation in a writable slot before resuming again.
 Mutable fields must keep the exact type and nullability because a writer using the parent view can still replace the value.
 
+A read-only `FnRef` field may add an effect bound or narrow the set of permitted imports.
+For example, a child may refine `:effects [read]` to `:effects []`.
+A mutable field must preserve the same bound in both views.
+Import identity determines the set, so aliases and the order of names do not matter.
+Omitting a bound leaves the callback unrestricted and differs from `:effects []`.
+
+```dx
+(struct Handler [(mut callback (FnRef i32/T :effects []))] :wasm/open)
+(struct Button [(mut action (FnRef i32/T :effects []))] :wasm/parent Handler)
+(fn first [] i32/T 1)
+(fn second [] i32/T 2)
+
+(test "an inherited callback can be replaced through the parent"
+  (let button (new Button (ref/func first))
+    (do
+      (set (as Handler button) callback (ref/func second))
+      (= (apply (get button action)) 2))))
+```
+
 Bulk operations can copy references from a child into slots of any declared ancestor.
 This applies to `array/copy`, `array/from-elements`, `array/init-elements`, `table/copy` and `table/init`.
 A nullable source requires a nullable destination even if the range is empty.

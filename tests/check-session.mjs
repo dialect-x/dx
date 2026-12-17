@@ -2684,6 +2684,29 @@ async function checkGrowth() {
 }
 async function checkAnnotations() {
   {
+    // A writer using the parent view can replace the callback read through the child.
+    writeFileSync(file, `(import dep :as p)
+(type/alias Hook (FnRef i32/T :effects [p/read]))
+(struct Child [(mut run Hook)] :wasm/parent p/Base)
+(fn quiet [] i32/T 0)
+(fn root [] i32/T :effects [p/read]
+  (let child (new Child (ref/func quiet))
+    (do
+      (set (as p/Base child) slot (ref/func p/read))
+      (apply (get child run)))))`)
+    for (const bound of [' :effects [read]', ' :effects [tick]', '', ' :effects [read tick]', ' :effects [read]']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Base [(mut slot (FnRef i32/T${bound}))] :wasm/open)`)
+      const valid = bound === ' :effects [read]'
+      await compare(valid, valid ? undefined :
+        `${file}:3:21: mutable inherited callback field 'run' must preserve the parent effect bound`)
+      if (valid) assert.deepEqual(await request('effects root'), {
+        ok: true, effects: '(effects\n  (import/fn "env" "read" (path "root" "p/read")))',
+      })
+    }
+  }
+  {
     // Check every host bound, including examples without named documentation tests.
     const guide = new URL('../.claude/skills/dx/references/language.md', import.meta.url)
     const source = readFileSync(guide, 'utf8')
