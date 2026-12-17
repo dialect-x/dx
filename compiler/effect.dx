@@ -1653,9 +1653,12 @@
       (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
     ((Match subject arms) :when (> (array/length arms) 0)
-      (do
-        (unpack bindings scope subject arms)
-        (array/fold arms ((list/empty Target)) (lambda [items arm]
+      (let selected (if (function/option-result (get subject type))
+        (match (get (reachable-match bindings scope expr) op)
+          ((Match _ subset) subset)
+          (_ arms))
+        (do (unpack bindings scope subject arms) arms))
+        (array/fold selected ((list/empty Target)) (lambda [items arm]
           (union items (targets bindings scope (get arm body)))))))
     ((Let entries value) (do (learn bindings scope entries) (targets bindings scope value)))
     ((Do steps) :when (> (array/length steps) 0)
@@ -2298,6 +2301,31 @@
             (array/literal signature/Type) (list/empty)))))))
     (_ (trap))))
 
+; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
+(fn/private nested-case [(value Known) (part pattern/T)] (option/T bool/T)
+  (if (accepts-all part) (variant _ Some true)
+    (match value
+      ((Aggregate {partial false content (Choices (Link {tag actual slots slots} (Empty)))})
+        (match (get part op)
+          ((Case _ expected _ parts)
+            (if (! (same-case actual expected)) (variant _ Some false)
+              (if (array/all parts accepts-all) (variant _ Some true)
+                (match slots
+                  ((Link {slot 0 value child} (Empty)) :when (= (array/length parts) 1)
+                    (nested-case child (array/get parts 0)))
+                  (_ (variant _ None))))))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+(fn/private nested-arm [(value Known) (arms (array/T body/Arm)) (i i32/T)] (option/T body/Arm)
+  (match (array/maybe-get arms i)
+    ((Some (:as {guard (None) pattern part} arm))
+      (match (nested-case value part)
+        ((Some true) (variant _ Some arm))
+        ((Some false) (nested-arm value arms (+ i 1)))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
 ; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
 ; Retain the subject so its setup and the selected payload bindings are still inspected.
 (fn/private reachable-match [(bindings inference/T) (scope Scope) (expr body/Expr)] body/Expr
@@ -2311,6 +2339,10 @@
               ((Case _ item _ _) (same-case tag item))
               ((Wildcard) true)
               (_ false))))
+            ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
+            (_ expr)))
+        ((Some value) :when (function/option-result (get subject type))
+          (match (nested-arm value arms 0)
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
             (_ expr)))
         (_ expr)))

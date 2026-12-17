@@ -1304,7 +1304,8 @@ The caller still needs permission for any host calls used to construct the argum
 
 A factory can place the row on its returned closure and keep construction host-independent.
 For the unguarded match below, the compiler also infers both rows when you omit all three `:effects` clauses.
-It considers both branches when the outer tag alone cannot settle the nested pattern.
+For a known `Some (Ok local)`, the checker follows the matching callback and excludes a host call confined to the wildcard fallback.
+It keeps both possibilities when a guard or an unknown inner case prevents a decision.
 Evaluating the supplied argument still happens immediately.
 Discarding the closure skips its invocation effects.
 

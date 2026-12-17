@@ -9069,6 +9069,38 @@
         ((Err {message message}) (text/contains message "root -> indirect call"))
         (_ false))))))
 
+(test "optional result rows skip only unreachable fallback imports across a library boundary"
+  (let/* [
+    (dep (text/format
+      "(import std/option) (import std/result) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn later [(task (option/T (result/T i32/T (-> i32/T))) :optional)] (-> i32/T) "
+      "  (lambda [] (match task ((Some (Err f)) (f)) (_ (tick)))))"))
+    (run (lambda [(arg text/T)]
+      (check (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(flag bool/T)] i32/T :effects [] "
+        "  (apply (dep/later :task " arg ")))") dep)))
+    (denied (lambda [(arg text/T) (reason text/T)]
+      (match (apply run arg)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(variant _ Err local)"))
+      (denied "(variant _ Ok 7)" "env.tick")
+      (denied "(if flag (variant _ Err local) (variant _ Ok 7))" "env.tick")
+      (denied "(variant _ Err (if flag local read))" "env.read")
+      (denied "(variant _ Err (do (read) local))" "env.read"))))
+
+(test "optional result rows keep guarded callbacks and fallbacks reachable"
+  (let input (text/format
+    "(import std/option) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn choose [(task (option/T (result/T (-> i32/T) i32/T))) (flag bool/T)] i32/T "
+    "  (match task ((Some (Ok f)) :when flag (f)) (_ (read)))) "
+    "(fn root [(flag bool/T)] i32/T :effects [] "
+    "  (choose (variant _ Some (variant _ Ok (lambda [] 1))) flag))")
+    (match (check input "")
+      ((Err {message message}) (text/contains message "env.read"))
+      (_ false))))
+
 (test "optional result rows retain a host fallback when Some contains the other case"
   (let input (text/format
     "(import std/option) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

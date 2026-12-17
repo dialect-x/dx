@@ -560,6 +560,11 @@ Use the same arguments as `omittedResultRows` and either invoke or discard each 
 Setup calls must occur in both cases and callback calls only on invocation.
 Removing the nested dependency must allow a forbidden host call.
 
+Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
+A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
+Count setup calls separately when the argument itself calls the host.
+The mutation chooses a mismatching arm and must expose a forbidden fallback call.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 Compare a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

@@ -135,6 +135,8 @@ Only a complete option summary without `Some` establishes absence.
 Use the `delayedResultRows` model to compare invocation and discard with and without declared bounds.
 Keep eligibility for moving an unguarded nested match in the effect view separate from selecting a single arm.
 A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` strict.
+Use `nested-arm` to select the first proven match through complete singleton cases and stop at guards or missing evidence.
+Check the callback targets and the ordinary effect walk together with `nestedFallbackRows`.
 When comparing an imported call path, include the namespace as displayed from the caller.
 When widening accepted callback shapes, run both full test files above before bootstrapping.
 Filtering on `host effects` misses rejection tests named for specific row forms.

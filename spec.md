@@ -26,18 +26,20 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Refine the inferred invocation effects of returned closures when the complete nested case is known.
-For a captured optional result matched against `Some (Ok f)` and a wildcard, a known `Some (Ok local)` should exclude an unreachable host fallback.
-Keep the fallback for `None` and `Some (Err …)`.
-Exercise the symmetric error callback, unknown or merged cases, guards and setup effects.
-Use the same arm ordering as the runtime and retain every possible target when evidence is incomplete.
+Generalize nested match selection to user-defined enums in the host effect checker.
+Start with a direct helper matching `(Mail (Run f))` against a wildcard that calls a host import.
+A known `Mail (Run local)` should need only the effects of `local`.
+Exercise the opposite inner and outer cases, partial summaries, guards, branch order and callbacks supplied through a library.
+Use resolved constructor identity and preserve setup effects.
 
 ## Implementation notes
 
 A declared callback row on a returned closure now follows nested options to the selected result case.
 A known absent option or data case contributes no callback invocation and an incomplete summary stays unresolved.
 For an unguarded nested constructor match on a captured optional result, the checker infers separate construction and invocation rows.
-It preserves every potential arm when the outer tag alone cannot decide the match.
+For optional results, the checker follows complete singleton cases through the pattern in source order.
+It keeps the union of possible arms when a guard or incomplete evidence prevents a decision.
+The [nestedFallbackRows model](verify/README.md) checks 160 programs with a host fallback and counts setup and invocation calls.
 The [delayedResultRows model](verify/README.md) compares invocation and discard across 320 programs and checks byte equality between inferred and declared variants.
 
 A parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
