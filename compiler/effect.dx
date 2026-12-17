@@ -252,15 +252,19 @@
     ((Bind) ())
     (_ (project scope part (variant _ Direct (single (variant _ Unknown)))))))
 
+; Every checked write enforces this declaration, including writes through mutable aliases.
+(fn/private stored-permission [(scope Scope) (type signature/Type)] Known
+  (match (signature/permissions type)
+    ((Some allowed) (permitted-value (get scope context) type allowed))
+    (_ (trap))))
+
 ; A case declaration supplies the bound even when the enclosing enum came from a parameter.
 (fn/private project-slots [(scope Scope) (item variant/Case) (parts (array/T pattern/T))
   (slots Callbacks) (partial bool/T)] unit/T
   (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
     (let child (array/get parts i)
       (if (variant/bounded item i)
-        (match (signature/permissions (array/get (get item payload) i))
-          ((Some allowed) (project scope child (permitted-targets allowed)))
-          (_ (trap)))
+        (project scope child (stored-permission scope (array/get (get item payload) i)))
         (match (list/find slots (lambda [slot] (= i (get slot slot))))
           ((Some slot) (project scope child (with-unknown (get slot value) partial)))
           (_ (project-unknown scope child))))))))
@@ -279,9 +283,7 @@
         (match source
           ((Excluded) (project scope (get member pattern) source))
           (_ :when (get (get member field) checked)
-            (match (signature/permissions (get (get member field) type))
-              ((Some allowed) (project scope (get member pattern) (permitted-targets allowed)))
-              (_ (trap))))
+            (project scope (get member pattern) (stored-permission scope (get (get member field) type))))
           ((Aggregate shape)
             (match (select-field shape (get member field) (get member label)
               (lambda [entry] (same-field (get entry field) (get member field))))
@@ -1023,9 +1025,7 @@
         (_ false))
       (returned bindings scope value target args stack))
     ((Get _ _ {checked true type type})
-      (match (signature/permissions type)
-        ((Some allowed) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
-        (_ (trap))))
+      (resume-value bindings scope stack (variant _ Some (stored-permission scope type))))
     ; A standard option already represents its payload as direct targets.
     ((TryOption _ operand _)
       (if (optional-callback (get operand type))

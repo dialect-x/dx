@@ -4965,7 +4965,7 @@
         ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
         (_ false)))))
 
-(test "a bounded result alias can cross a return boundary but cannot escape into storage"
+(test "a bounded result alias can cross checked boundaries but cannot nest inside an option"
   (let accepts (lambda [(code text/T)] bool/T
     (result/is-ok (check (text/format "(import std/result :as r) (import std/option :as o) "
       "(type/alias Task (r/T (FnRef i32/T :effects []) i32/T)) " code) "")))
@@ -4973,7 +4973,7 @@
       (accepts "(fn ignore [(x Task)] i32/T 0)")
       (accepts "(fn make [] Task (variant _ Err 0))")
       (! (accepts "(fn ignore [(x (o/T Task))] i32/T 0)"))
-      (! (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)")))))
+      (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)"))))
 
 (test "a result producer checks explicit returns and fallthrough even without a caller"
   (let verify (lambda [(yes text/T) (no text/T)] bool/T
@@ -5013,6 +5013,41 @@
       (match (check (text/replace source "run [] i32/T :effects [read]" "run [] i32/T :effects []") "")
         ((Err {message message}) (text/contains message "run -> read -> env.read"))
         (_ false)))))
+
+(test "result storage detects inline and late alias contracts before casts and host imports"
+  (let verify (lambda [(decl text/T) (make text/T)] bool/T
+    (let valid (lambda [(body text/T)] bool/T
+      (result/is-ok (check (text/format "(import dep) (import std/result :as r) "
+        "(import/fn read \"env\" \"read\" [] i32/T) " body)
+        (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) " decl))))
+      (let store (text/format "(fn/private make [] dep/Box :effects [] " make ")")
+        (and
+          (valid store)
+          (! (valid (text/replace store "dep/read" "read")))
+          (! (valid "(fn/private unsafe [(x eq/T)] dep/Box (ref/cast dep/Box x))"))
+          (! (valid "(import/fn unsafe \"env\" \"unsafe\" [] dep/Box)"))))))
+    (and
+      (verify "(struct Box [(run (r/T (-> i32/T :effects [read]) i32/T))])"
+        "(new dep/Box (variant _ Ok (lambda [] (dep/read))))")
+      (verify "(enum Box (Run (r/T i32/T (FnRef i32/T :effects [read]))))"
+        "(variant dep/Box Run (variant _ Err (ref/func dep/read)))")
+      (verify "(struct Box [(mut run Task)]) (type/alias Task (r/T i32/T (-> i32/T :effects [read])))"
+        "(new dep/Box (variant _ Err (lambda [] (dep/read))))")
+      (verify "(enum Box (Run Task)) (type/alias Task (r/T (-> i32/T :effects [read]) i32/T))"
+        "(apply (variant/fn dep/Box Run) (variant _ Ok (lambda [] (dep/read))))"))))
+
+(test "storing a result defers a lambda but evaluates its condition and data payload"
+  (let verify (lambda [(value text/T) (eager bool/T)] bool/T
+    (match (check (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(mut run (r/T i32/T (-> i32/T :effects [read])))]) "
+      "(fn/private set-hook [(b Box) (flag bool/T)] unit/T :effects [] "
+      "(let other b (set other run " value ")))") "")
+      ((Ok _) (! eager))
+      ((Err {message message}) (and eager (text/contains message "set-hook -> read -> env.read")))))
+    (and
+      (verify "(if flag (variant _ Err (lambda [] (read))) (variant _ Ok 0))" false)
+      (verify "(if (= (read) 0) (variant _ Err (lambda [] (read))) (variant _ Ok 0))" true)
+      (verify "(if flag (variant _ Err (lambda [] (read))) (variant _ Ok (read)))" true))))
 
 (test "nested callback contracts protect ignored inputs and deferred results across imports"
   (let/* [

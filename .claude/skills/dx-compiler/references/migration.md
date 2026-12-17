@@ -165,8 +165,8 @@ Use `callback-input` in `function.dx` for both named and individual result depen
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
 For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and consecutive standard options.
-Use `signature/written-bound` for wrappers that support storage as well as parameters.
-Resolve fixed standard result cases on parameters and return values and require `function/row-data` on the opposite payload.
+Use `signature/written-bound` for direct callback clauses and chains of options.
+Resolve fixed standard result cases at checked boundaries and require `function/row-data` on the opposite payload.
 Preserve both tags in `effect/permitted-value` so an imported bound survives another `try/result`.
 Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
 Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.
@@ -389,7 +389,10 @@ Only defer directly stored lambdas during invocation analysis and keep their bod
 When a pattern lacks a summary for its container, descend far enough to recover declared bounds on nested fields.
 Check the corresponding Wasm boundaries through `reference/guarded` including imported opaque records and enum payloads.
 Run `node verify/effect.mjs --model fieldBounds --mutate` and compare captured construction with invocation in the self-host suite.
-Use `signature/written-bound` for both the symbol index and field declarations so the Wasm boundary check sees option wrappers too.
+Use `symbol/storage-bound` to detect possible clauses before imports resolve and `function/checked-alias` to verify the standard result identity later.
+Pass every checked field read and payload projection through `effect/stored-permission` so the result tag survives early propagation.
+Run the `resultFields`, `resultWrites` and `resultPayloads` models for imported storage.
+When comparing Wasm bytes across aliases, hold the nominal type declaration fixed because its identity contributes to the emitted type group.
 Resolve presence with the same checks as parameters and read the field bound through `signature/permissions`.
 Exercise both implicit `Present` and explicit `Some` when deferring stored lambdas.
 Run `node verify/effect.mjs --model optionalFields --mutate` for named, positional and copy forms.

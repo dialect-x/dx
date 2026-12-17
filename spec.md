@@ -2,7 +2,8 @@
 
 ## Current bootstrap
 
-A required parameter or return value of type `result/T` accepts a fixed host bound on a closure or native reference in either case.
+A standard result can carry a fixed host bound on a closure or native reference in either case.
+Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
 The opposite case must carry only data.
 
@@ -1824,7 +1825,7 @@ Constrained helpers themselves cannot become native references.
 A required standard result parameter can carry a bounded callback in `Ok` or `Err` when the other case is data-only.
 The checker verifies all possible callbacks before the call even if the helper discards the argument.
 A known opposite case adds no invocation effects.
-Fixed result case contracts are supported on parameters, return values and their type aliases.
+The same contract can be shared across checked boundaries through a type alias.
 
 A parameter may wrap the bounded callback in consecutive standard options, including through a namespace alias.
 A required option takes an explicit value.
@@ -1915,9 +1916,14 @@ A callback bound to a local before a write retains the value read at that point.
 
 Checked fields exclude defaults other than absence and derived construction.
 
+A result field requires an explicit initializer.
+A directly stored callback in `Ok` or `Err` defers its body even when an `if` selects the case.
+The condition and expressions producing the data payload still contribute their immediate effects.
+Reads and destructuring preserve the declared case for subsequent `try/result` propagation.
+
 An enum case can require callback permissions independently at each payload position.
 For example, `(enum Event (Run i32/T (-> i32/T :effects [read])) (Idle))` requires the second payload of `Run` to use at most `read`.
-A slot accepts a closure or native reference directly or inside consecutive standard options.
+A slot accepts a closure or native reference directly, inside consecutive standard options or in one case of a standard result.
 The declaration determines which slots need proofs before generic substitution.
 Direct `variant` construction and immediate `apply` of `variant/fn` check the arguments even if the result is discarded.
 A directly stored lambda can capture values without invoking the host at construction.
@@ -2267,11 +2273,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support fixed callback permissions in one case of a standard result stored in a record field or enum payload.
-Enforce every write through initializers, updates and mutable aliases even if the receiver is discarded.
-Check reads, pattern bindings and propagation against imported inline and aliased storage declarations.
+Separate setup effects from delayed lambda bodies consistently across checked storage expressions.
+Cover nested options and branch choices through `if`, `do` and `match` while retaining effects from conditions, guards and earlier expressions.
+Check that discarded writes still reject forbidden callbacks and compare host traces with inferred effects.
 
 ### Recent progress
+
+The [result storage models](verify/README.md#host-access-through-callbacks) check imported fields and enum payloads with fixed callback permissions in one result case.
+They cover mutable aliases, discarded writes and error propagation through field reads and patterns.
 
 The [resultProducers model](verify/README.md#host-access-through-callbacks) checks fixed permissions on callbacks returned in either standard result case.
 It compares imported closure and native reference factories across explicit returns, fallthrough and early errors.

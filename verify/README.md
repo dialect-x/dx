@@ -667,6 +667,13 @@ The five storage models pair each inline contract with a generic alias declared 
 Compare diagnostics for rejected pairs and require identical Wasm for accepted pairs.
 Replay rejected inputs without bounds to observe the forbidden calls.
 
+Run `node verify/effect.mjs --model resultFields --model resultWrites --model resultPayloads --mutate` for 312 pairs of programs storing a bounded callback inside a standard result.
+Exercise imported fields, copies, writes through aliases and direct and applied constructors with both result cases.
+Check reads through field access and patterns followed by `try/result`.
+A discarded write must satisfy the same bound while requiring no host permission to construct a directly stored lambda.
+Compare the Wasm bytes for inline and aliased forwarding signatures with the same nominal storage type.
+Replay rejected writes with an unchecked storage declaration and confirm that removing each proof lets a forbidden import run.
+
 Run `node verify/effect.mjs --model fieldBounds --mutate` for 144 pairs of immutable record programs.
 Supply a closure or native reference at construction or replace it in a copy.
 Read the field directly, destructure the record or discard it.

@@ -781,6 +781,33 @@ An expression that calls the host to compute the receiver or replacement needs p
 For an optional field, assign `(variant _ Some callback)` or clear it with `(variant _ None)`.
 A local that already holds the previous callback keeps it after assignment.
 
+A record field or enum payload can store a standard result with a bounded callback in one case and data in the other.
+The bound survives field reads, pattern matching and error propagation.
+When an `if` selects between a directly stored lambda and the data case, the condition runs at the write site.
+Calling the lambda later requires the permissions declared on the stored callback.
+
+```dx
+(import std/result :as r)
+
+(type/alias Lookup (r/T i32/T (-> i32/T :effects [])))
+(struct Cache [(mut entry Lookup)])
+(enum Event (Loaded Lookup))
+
+(fn/private resolve [(event Event)] i32/T :effects []
+  (match event
+    ((Loaded (Ok n)) n)
+    ((Loaded (Err fallback)) (fallback))))
+
+(test "a cached fallback survives a write through an alias"
+  (let/* [
+    (cache (new Cache (variant _ Ok 5)))
+    (alias cache)
+    (before (variant Event Loaded (get cache entry)))
+    (_ (set alias entry (variant _ Err (lambda [] 42))))
+    (after (variant Event Loaded (get cache entry)))]
+    (and (= (resolve before) 5) (= (resolve after) 42))))
+```
+
 An enum can store a callback in one case and have no callback in another.
 Declare the bound on the payload that carries it.
 

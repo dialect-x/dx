@@ -543,6 +543,10 @@
   (match (get value op)
     ((:or (Lambda _ _) (Present {op (Lambda _ _)})
       (Variant _ {name "Some"} (:array {op (Lambda _ _)}))) :when checked rest)
+    ((Variant _ {name (:or "Ok" "Err")} (:array {op (Lambda _ _)}))
+      :when (and checked (propagation/is-result (get value type))) rest)
+    ((If test yes no) :when (and checked (propagation/is-result (get value type)))
+      (need test (field-step true yes (field-step true no rest))))
     (_ (need value rest))))
 
 (fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step)) (returned bool/T :default false)] (list/T Step)
