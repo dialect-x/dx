@@ -84,10 +84,14 @@ The effect checker indexes recursive visits by the maximum case depth of their a
 Calls at equal depth retain their full callback identities and breadth-first path order.
 The [pipeline checks](compiler/pipeline.test.dx) exercise two such calls with different host imports.
 
+Resident structural queries reuse unchanged trees up to the [session limits](.claude/skills/dx/references/commands.md#selector-sessions).
+Larger scans still read and validate every selected file without displacing earlier entries.
+The [selector checks](tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
+
 ## Next small milestone
 
-Keep resident structural queries fast when a directory scan exceeds the tree cache.
-Recheck all file contents, report malformed input and reclaim deleted paths.
+Run JSON selection inside the existing dX reader so an installed command can query JSON without a separate helper script.
+Preserve number spellings, duplicate keys, diagnostic offsets and read-only views.
 
 ## Implementation notes
 

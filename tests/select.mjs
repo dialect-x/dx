@@ -7,7 +7,7 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'nod
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {run} from '../tools/select.mjs'
+import {run, selectionSession} from '../tools/select.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
@@ -293,6 +293,42 @@ function checkSourceOutput() {
   assert.equal(readFileSync(file, 'utf8'), input)
 }
 
+function checkCache(limits) {
+  const root = mkdtempSync(join(dir, 'scan-'))
+  const files = ['a.dx', 'b.dx', 'c.dx'].map(name => join(root, name))
+  const reads = []
+  const scan = selectionSession({...session, document(label, source) {
+    reads.push(label)
+    return session.document(label, source)
+  }}, [root], limits)
+  const query = '(atom x)'
+  try {
+    for (const file of files) writeFileSync(file, '(x)', {flag: 'wx'})
+    assert.equal(scan(query).length, 3)
+    assert.deepEqual(reads.splice(0), files)
+    assert.equal(scan('(file)').length, 3)
+    assert.equal(scan('(inside (file "b.dx") (atom x))').length, 1)
+    assert.equal(scan(query).length, 3)
+    assert.deepEqual(reads.splice(0), [files[2]])
+    writeFileSync(files[0], '(y)')
+    assert.equal(scan(query).length, 2)
+    assert.deepEqual(reads.splice(0), [files[0], files[2]])
+    writeFileSync(files[0], '(z')
+    assert.throws(() => scan(query), /a\.dx:1:/)
+    rmSync(files[0])
+    assert.equal(scan(query).length, 2)
+    assert.deepEqual(reads.splice(0), [files[0], files[2]])
+    rmSync(files[1])
+    assert.equal(scan(query).length, 1)
+    writeFileSync(files[0], '(x)', {flag: 'wx'})
+    assert.equal(scan(query).length, 2)
+    assert.equal(scan(query).length, 2)
+    assert.deepEqual(reads, [files[0]])
+  } finally {
+    rmSync(root, {recursive: true, force: true})
+  }
+}
+
 async function checkSession() {
   for (const args of [[], ['-'], ['--write', '.']]) {
     assert.equal(command('select', '--stdio', ...args).status, 2)
@@ -370,6 +406,8 @@ try {
   const build = spawnSync(dx, ['build', ...flags, 'tools/select-span.dx', '-o', spans],
     {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
   assert.equal(build.status, 0, build.stderr)
+  checkCache({maxFiles: 2})
+  checkCache({maxUnits: 6})
   await checkSession()
   {
     writeFileSync(path, `(import std/selector)

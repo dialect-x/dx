@@ -2531,8 +2531,9 @@ A session keeps one reader generation.
 It enumerates directories and reads selected sources again on each request.
 Structural matches and table lookups reuse the same indexed dX document.
 Only identical text reuses a parsed tree, so a same-length edit or a repaired file takes effect immediately.
-The cache retains at most 512 paths and 4,194,304 UTF-16 code units of input.
-Larger files still participate without being cached.
+The cache retains at most 1,024 paths and 8,388,608 UTF-16 code units, counting both input and converted text for JSON views.
+Files beyond either limit still participate without evicting earlier entries in the scan.
+A completed scan releases paths that disappeared from its scope.
 Restart the process to pick up changes to the compiler or reader.
 
 ### Applying a patch

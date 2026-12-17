@@ -156,26 +156,47 @@ function records(path, source, hits) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
-// Re-read every selected file and compare its complete text before reusing a tree.
-// Limit both the number of paths and the total number of retained source units.
-function cachedTrees(session) {
-  const maxUnits = 4 * 1024 * 1024
+function document(session, path, raw) {
+  const adapted = path.endsWith('.json')
+  const source = adapted ? jsonTree(path, raw, session.compiler) : raw
+  const label = adapted ? path + '#sexp' : path
+  return {raw, label, source, roots: session.document(label, source), units: source.length + (adapted ? raw.length : 0)}
+}
+
+/**
+ * Reuses parsed documents across read-only requests over the same paths.
+ * Compares complete file contents before each reuse and bounds both paths and UTF-16 units.
+ */
+export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, maxFiles = 1024} = {}) {
   const entries = new Map()
   let size = 0
   function remove(path) {
-    size -= entries.get(path).source.length
+    size -= entries.get(path).units
     entries.delete(path)
   }
-  return (path, source) => {
-    const old = entries.get(path)
-    if (old) remove(path)
-    const roots = old?.source === source ? old.roots : session.document(path, source)
-    if (source.length <= maxUnits) {
-      entries.set(path, {source, roots})
-      size += source.length
-      while (size > maxUnits || entries.size > 512) remove(entries.keys().next().value)
+  return query => {
+    const request = parse(session, query)
+    const missing = new Set(entries.keys())
+    const matches = []
+    function cached(path, raw) {
+      missing.delete(path)
+      const old = entries.get(path)
+      if (old?.raw === raw) return old
+      if (old) remove(path)
+      const item = document(session, path, raw)
+      // Eviction on overflow would discard every hit on the next ordered scan.
+      if (entries.size < maxFiles && size + item.units <= maxUnits) {
+        entries.set(path, item)
+        size += item.units
+      }
+      return item
     }
-    return roots
+    execute(session, request, paths, {cached}, match => matches.push(match))
+    // Only a completed scan can tell us which paths have disappeared from its scope.
+    if (!request.metadata) for (const path of missing) {
+      if (request.file === undefined || basename(path) === request.file) remove(path)
+    }
+    return matches
   }
 }
 
@@ -202,7 +223,7 @@ export function run(args, session, print) {
   if (spans && (forms || json || write)) throw new Error(usage)
   if (forms && json) throw new Error('--forms requires a read-only query without --json')
   print ??= revised ? text => process.stdout.write(text) : console.log
-  return execute(session, query, paths, {forms, spans, revised, write, check, workspace}, (hit, path) => {
+  return execute(session, parse(session, query), paths, {forms, spans, revised, write, check, workspace}, (hit, path) => {
     if (revised || forms || spans) return print(hit)
     if (json) return print(JSON.stringify(hit))
     if (hit.line === undefined) return print(hit.path)
@@ -211,8 +232,8 @@ export function run(args, session, print) {
   })
 }
 
-function execute(session, query, paths, {forms, spans, revised, write, check, workspace, cached}, emit) {
-  const {replacement, file, metadata, required, plan} = parse(session, query)
+function execute(session, request, paths, {forms, spans, revised, write, check, workspace, cached}, emit) {
+  const {replacement, file, metadata, required, plan} = request
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (check && replacement === undefined) throw new Error('--check requires a replace patch')
@@ -232,9 +253,7 @@ function execute(session, query, paths, {forms, spans, revised, write, check, wo
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
     const raw = sourceText(path === '-' ? 0 : path)
-    const source = adapted ? jsonTree(path, raw, session.compiler) : raw
-    const label = adapted ? path + '#sexp' : path
-    const roots = cached ? cached(label, source) : session.document(label, source)
+    const {label, source, roots} = cached ? cached(path, raw) : document(session, path, raw)
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
     const {nodes, updated} = session.matches(plan, roots, source, replacement, write || check || revised)
@@ -271,13 +290,11 @@ function execute(session, query, paths, {forms, spans, revised, write, check, wo
 
 async function serve(session, paths) {
   if (!paths.length || paths.some(path => path === '-' || path.startsWith('--'))) throw new Error(usage)
-  const cached = cachedTrees(session)
+  const select = selectionSession(session, paths)
   for await (const query of createInterface({input: process.stdin, crlfDelay: Infinity})) {
     let reply
     try {
-      const matches = []
-      execute(session, query, paths, {cached}, match => matches.push(match))
-      reply = {ok: true, matches}
+      reply = {ok: true, matches: select(query)}
     } catch (error) {
       reply = {ok: false, diagnostic: error.message}
     }
