@@ -8,7 +8,7 @@ import {compileStandalone} from '../tools/standalone.mjs'
 
 const [compiler, ucd] = process.argv.slice(2)
 assert(compiler && ucd, 'Usage: node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY')
-assert.equal(process.versions.unicode, '17.0', 'Use a Node runtime with Unicode 17.0 for the independent casing checks')
+assert.equal(process.versions.unicode, '17.0', 'Use a Node runtime with Unicode 17.0 for casing and normalization checks')
 execFileSync(process.execPath, ['tools/unicode.mjs', ucd])
 const file = join(ucd, 'CaseFolding.txt')
 const expected = new Map()
@@ -28,7 +28,8 @@ try {
   writeFileSync(path, '(import std/unicode)\n' + base)
   assert.deepEqual(compile('value'), original)
   console.log('Identical unused import build in bytes:', original.length)
-  const names = ['fold-case', 'uppercase', 'lowercase', 'nfd', 'nfc']
+  const forms = ['nfd', 'nfc', 'nfkd', 'nfkc']
+  const names = ['fold-case', 'uppercase', 'lowercase', ...forms]
   writeFileSync(path, [
     '(import std/unicode)',
     '(memory scratch 1)',
@@ -58,14 +59,18 @@ try {
     assert(end <= memory.length)
     return memory.toString('utf16le', 0, end)
   }
+  const sizes = {}
   for (const name of names) {
     const size = compile(name).length
     assert(size < all.length)
+    sizes[name] = size
     console.log(name, size, 'bytes')
   }
-  for (const s of ['a\ud800Σ', 'a\udc00Σ', 'AΣ\ud800B', '𐐀Σ\u{E0100}A', 'A' + '\u0345'.repeat(8192) + 'Σ']) {
-    assert.equal(convert('nfd', s), s.normalize('NFD'))
-    assert.equal(convert('nfc', s), s.normalize('NFC'))
+  assert(sizes.nfd < sizes.nfc && sizes.nfkd < sizes.nfkc, 'Decomposition should omit composition tables')
+  assert(sizes.nfc < sizes.nfkd, 'Even canonical composition should be smaller than compatibility decomposition')
+  for (const s of ['a\ud800Σ', 'a\udc00Σ', 'AΣ\ud800B', 'ﬃ\ud800Ａ\u030a\udc00①',
+    '𐐀Σ\u{E0100}A', 'A' + '\u0345'.repeat(8192) + 'Σ']) {
+    for (const form of forms) assert.equal(convert(form, s), s.normalize(form.toUpperCase()), form)
     assert.equal(convert('lowercase', s), s.toLowerCase())
     assert.equal(convert('uppercase', s), s.toUpperCase())
   }
@@ -79,7 +84,7 @@ try {
       result += expected.get(i) ?? character
     }
     for (const [name, target] of [
-      ['nfd', source.normalize('NFD')], ['nfc', source.normalize('NFC')],
+      ...forms.map(form => [form, source.normalize(form.toUpperCase())]),
       ['fold-case', result], ['uppercase', source.toUpperCase()], ['lowercase', source.toLowerCase()],
     ]) {
       assert.equal(convert(name, source), target, name + ' at block ' + start)
@@ -97,8 +102,11 @@ try {
     const columns = line.split(';').slice(0, 5).map(field =>
       String.fromCodePoint(...field.trim().split(' ').map(code => parseInt(code, 16))))
     columns.forEach((source, i) => {
-      assert.equal(convert('nfd', source), columns[i < 3 ? 2 : 4], line)
-      assert.equal(convert('nfc', source), columns[i < 3 ? 1 : 3], line)
+      const context = ' column ' + (i + 1) + ' of ' + line
+      assert.equal(convert('nfd', source), columns[i < 3 ? 2 : 4], 'NFD' + context)
+      assert.equal(convert('nfc', source), columns[i < 3 ? 1 : 3], 'NFC' + context)
+      assert.equal(convert('nfkd', source), columns[4], 'NFKD' + context)
+      assert.equal(convert('nfkc', source), columns[3], 'NFKC' + context)
     })
     count++
   }

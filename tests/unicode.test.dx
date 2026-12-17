@@ -18,6 +18,20 @@
   (and (text/= (unicode/nfd "가각힣🙂") "가각힣🙂")
     (text/= (unicode/nfc "가각힣🙂") "가각힣🙂")))
 
+(test "compatibility normalization expands spacing, fractions and styled letters across planes"
+  (and (text/= (unicode/nfkd "\u00a0¼𝔸ﬃ") " 1\u20444Affi")
+    (text/= (unicode/nfkc "\u00a0¼𝔸ﬃ") " 1\u20444Affi")
+    (text/= (unicode/nfkd "") "")
+    (text/= (unicode/nfkc "") "")))
+
+(test "compatibility normalization follows both mapping kinds before ordering marks"
+  (and (text/= (unicode/nfkd "Ǆẛ\u0323") "DZ\u030cs\u0323\u0307")
+    (text/= (unicode/nfkc "Ǆẛ\u0323") "DŽṩ")))
+
+(test "compatibility jamo and halfwidth kana compose across mapping boundaries"
+  (and (text/= (unicode/nfkd "ㄱㅏᆨﾊﾟ") "각ハ\u309a")
+    (text/= (unicode/nfkc "ㄱㅏᆨﾊﾟ") "각パ")))
+
 (test "uppercase expands ligatures and preserves combining marks"
   (and (text/= (unicode/uppercase "Straße ﬃ 𐐨 🙂") "STRASSE FFI 𐐀 🙂")
     (text/= (unicode/uppercase "ıi é e\u0301") "II É E\u0301")

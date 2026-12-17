@@ -16,7 +16,7 @@ function read(name, hash) {
 }
 
 const fold = new Map(), upper = new Map(), lower = new Map()
-const canonical = new Map(), combining = []
+const canonical = new Map(), compatibility = new Map(), combining = []
 for (const line of read('CaseFolding.txt', 'ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183')) {
   const [source, status, target] = line.split('; ')
   if (status === 'C' || status === 'F') fold.set(parseInt(source, 16), target)
@@ -25,7 +25,11 @@ for (const line of read('UnicodeData.txt', '2e1efc1dcb59c575eedf5ccae60f95229f70
   const fields = line.split(';')
   const code = parseInt(fields[0], 16)
   if (Number(fields[3])) combining.push(...scalar(code), Number(fields[3]))
-  if (fields[5] && !fields[5].startsWith('<')) canonical.set(code, fields[5].split(' ').map(s => parseInt(s, 16)))
+  if (fields[5]) {
+    const mapping = fields[5].replace(/^<[^>]+> /, '').split(' ').map(s => parseInt(s, 16))
+    compatibility.set(code, mapping)
+    if (!fields[5].startsWith('<')) canonical.set(code, mapping)
+  }
   if (fields[12]) upper.set(code, fields[12])
   if (fields[13]) lower.set(code, fields[13])
 }
@@ -69,15 +73,26 @@ for (const line of read('DerivedNormalizationProps.txt', '71fd6a206a2c0cdd41feb6
   for (let i = start; i <= end; i++) excluded.add(i)
 }
 
-function expand(code) {
-  return canonical.has(code) ? canonical.get(code).flatMap(expand) : [code]
+function decompositions(name, mappings) {
+  function expand(code) {
+    return mappings.has(code) ? mappings.get(code).flatMap(expand) : [code]
+  }
+  const index = [], pool = [], offsets = new Map()
+  for (const code of mappings.keys()) {
+    assert(code >= 160)
+    const sequence = expand(code)
+    const key = sequence.join(',')
+    if (!offsets.has(key)) {
+      offsets.set(key, pool.length)
+      pool.push(sequence.length, ...sequence.flatMap(scalar))
+    }
+    index.push(...scalar(code), offsets.get(key))
+  }
+  return [literal(name + '-index', index), literal(name + '-pool', pool)]
 }
 
-const index = [], pool = [], pairs = []
+const pairs = []
 for (const [code, direct] of canonical) {
-  const sequence = expand(code)
-  index.push(...scalar(code), pool.length)
-  pool.push(sequence.length, ...sequence.flatMap(scalar))
   if (!excluded.has(code)) {
     assert.equal(direct.length, 2)
     pairs.push([...direct, code])
@@ -139,7 +154,7 @@ assert.equal(parts.length, 2)
 const generated = parts[0] + marker + ' from ' + url + '.\n; See unicode-license.txt.\n' +
   [...tables('fold', fold), ...tables('upper', upper), ...tables('lower', lower),
     literal('case-classes', transitions), literal('combining-classes', combining),
-    literal('decompositions', index), literal('decomposition-pool', pool),
+    ...decompositions('canonical', canonical), ...decompositions('compatibility', compatibility),
     literal('compositions', pairs.flatMap(row => row.flatMap(scalar)))].join('\n')
 if (write) writeFileSync(file, generated)
 else assert(source === generated, 'Regenerate with node tools/unicode.mjs --write')

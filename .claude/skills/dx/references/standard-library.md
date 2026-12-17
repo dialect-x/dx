@@ -2748,11 +2748,18 @@ Canonically equivalent inputs can still differ because folding does no normaliza
 
 Use `unicode/nfd` for canonical decomposition with stable combining-mark order.
 Use `unicode/nfc` to compose the decomposed text where Unicode permits it.
-Both include Hangul syllables and preserve unpaired UTF-16 units.
-Neither expands compatibility characters such as the ligature `ﬃ`.
+Both preserve compatibility distinctions such as the ligature `ﬃ`.
+
+Use `unicode/nfkd` to expand compatibility characters and `unicode/nfkc` to recompose the result canonically.
+These operations can erase meaningful distinctions such as superscript formatting.
+All four forms handle Hangul syllables and preserve unpaired UTF-16 units.
 
 ```dx
 (import std/unicode)
+
+(test "compatibility expansion precedes composition"
+  (and (text/= (unicode/nfkd "ﬃ Ａ\u030a") "ffi A\u030a")
+    (text/= (unicode/nfkc "ﬃ Ａ\u030a") "ffi Å")))
 
 (test "canonical composition reconciles different spellings"
   (text/= (unicode/nfc "e\u0301") (unicode/nfc "é")))

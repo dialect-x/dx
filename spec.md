@@ -32,9 +32,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Complete the Unicode normalization family with `unicode/nfkd` and `unicode/nfkc`.
-Keep compatibility mappings separate so programs using only canonical normalization omit their tables.
-Check all five input columns of the pinned normalization vectors and compare standalone Wasm sizes.
+Add exact normalization predicates for all four Unicode forms.
+Use the pinned quick-check properties and combining classes to decide definite cases without building normalized text.
+Check ambiguous composition cases such as a leading ring versus a ring following an eligible starter.
 
 ## Implementation notes
 
@@ -3052,7 +3052,10 @@ Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` with a Unicode 17.0 No
 The verification bridge passes raw UTF-16 units so malformed input reaches the implementation.
 
 Use `unicode/nfd` and `unicode/nfc` for canonical decomposition and composition.
-The generator expands canonical mappings recursively and excludes forbidden composition pairs.
+Use `unicode/nfkd` and `unicode/nfkc` when compatibility distinctions such as letter width can be discarded.
+The generator expands mappings recursively for each family and shares identical sequences within each pool.
+Only canonical mappings outside the full composition exclusions supply composition pairs.
+Standalone probes for NFD, NFC, NFKD and NFKC occupy 38,415, 50,462, 78,691 and 90,738 bytes respectively.
 The runtime orders marks stably and handles Hangul algorithmically.
 Put `NormalizationTest.txt` in the same directory for the verifier to check every normalization vector.
 The unused-import build remains byte-identical and the case folding probe still occupies 3,971 bytes.
