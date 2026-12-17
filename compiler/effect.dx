@@ -30,7 +30,7 @@
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (struct/private Relay [(item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
-(enum/private InputUse (Unread) (DirectCalls) (Forwarded (list/T Relay)) (OtherUse))
+(enum/private InputUse (Unread) (DirectCalls) (Stored) (Forwarded (list/T Relay)) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -64,14 +64,15 @@
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
-  (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
+  (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (outer (option/T Scope))
   (project (option/T (-> body/Expr body/Expr)))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
-(struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
+(struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))
+  (closures (list/T body/Expr))])
 (type/alias/private Visits (map/T Key (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
   (projections (array/T signature/RowBinding))])
@@ -836,9 +837,12 @@
     ((Link (Success) rest)
       (resume-value bindings scope rest (variant _ Some (variant _ Direct (success-targets value)))))
     ((Link (Argument call i args) rest)
-      (let arg (array/get (get call args) i)
-        (arguments bindings scope call (+ i 1)
-          (factory-argument (get call view) args arg value) rest)))
+      (let/* [
+        (arg (array/get (get call args) i))
+        (view (get call view))
+        (actual (if (stored-argument view arg)
+          (stored-target scope bindings (get arg value)) value))]
+        (arguments bindings scope call (+ i 1) (factory-argument view args arg actual) rest)))
     ((Link (Exits type errors) rest)
       (match errors
         ((Link (Fallback _ reason) more)
@@ -939,6 +943,19 @@
     (descend bindings scope (array/get args i)
       (list/prepend (variant _ CaseSlot type item args i slots) stack))))
 
+; Only the final constructor can transfer its lambda bodies to the caller.
+(fn/private result-tail [(expr body/Expr)] body/Expr
+  (match (get expr op)
+    ((Let _ value) (result-tail value))
+    ((Do steps) :when (> (array/length steps) 0) (result-tail (array/get steps (- (array/length steps) 1))))
+    (_ expr)))
+
+; Widen on recursive paths before a new capture can enclose the previous one.
+(fn/private stored-target [(scope Scope) (bindings inference/T) (expr body/Expr)] (option/T Known)
+  (let target (if (get (get scope factory) recursive) (variant Target Unknown)
+    (variant _ Captured expr bindings scope))
+    (variant _ Some (variant _ Direct (single target)))))
+
 ; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
 (fn/private fields [(bindings inference/T) (scope Scope) (type signature/Type)
   (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stack (list/T Parent))] (option/T Known)
@@ -949,8 +966,14 @@
     (let item (array/get items i)
       (if (get (get item field) mutable)
         (fields bindings scope type items (+ i 1) entries stack)
-        (descend bindings scope (get item value)
-          (list/prepend (variant _ RecordField type items i entries) stack))))))
+        (let next (list/prepend (variant Parent RecordField type items i entries) stack)
+          (match stack
+            ((Link (Restore _ _ _ expr _ _) _)
+              :when (and (! (get (get item field) checked))
+                (match (get (get item value) op) ((Lambda _ _) true) (_ false))
+                (match (get (result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
+              (resume-value bindings scope next (stored-target scope bindings (get item value))))
+            (_ (descend bindings scope (get item value) next))))))))
 
 ; Direct callbacks and optional callbacks already have their own target union.
 (fn/private aggregate-result [(bindings inference/T) (value body/Expr)] bool/T
@@ -1325,7 +1348,7 @@
         (same-method (get known derived) derived)
         (signature/same-types (get (get known origin) types) (get origin types))
         (same-callbacks (get known callbacks) args)))) ()
-      (let next (new Work origin args derived)
+      (let next (new Work origin args derived (list/empty))
         (do
           (map/put seen key (list/prepend next prior))
           (vector/push (get search queue) (variant _ Visit next)))))))
@@ -1361,6 +1384,13 @@
       (unknown search work "expanding generic call")
       (enqueue search (new instance/T item types (variant _ Some origin)) args derived))))
 
+; A recursive invocation can generate fresh record captures with every step.
+; Keep widened summaries out of the cache shared by independent calls.
+(fn/private invocation-factory [(factory Factories) (work Work) (again bool/T)] Factories
+  (if (or again (reentered (get work origin) (get (get work origin) target)))
+    (with factory {recursive true results (map/create)})
+    factory))
+
 ; A chain of closures may call the same inner lambda from many different sites.
 ; Distinguish invocations by both the defining environment and the supplied callbacks.
 (fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
@@ -1373,11 +1403,16 @@
       (and (same-target (get entry target) target) (same-callbacks (get entry args) actual)))) ()
       (match (get expr op)
         ((Lambda params body)
-          (let inner (environment (get scope context) (get search factory) params actual)
+          (let/* [
+            (parents (get work closures))
+            (again (list/any parents (lambda [parent] (ref/same parent expr))))
+            (factory (invocation-factory (get search factory) work again))
+            (next (with work {closures (list/prepend expr parents)}))
+            (inner (environment (get scope context) factory params actual))]
             (do
               (map/put seen at (list/prepend (new Capture target actual) prior))
               (set search local (queue/push (get search local)
-                (variant _ Inspect work body bindings (with inner {outer (variant _ Some scope)})))))))
+                (variant _ Inspect next body bindings (with inner {outer (variant _ Some scope)})))))))
         (_ (trap))))))
 
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
@@ -1430,6 +1465,24 @@
 (struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T)
   (mut nested bool/T) (mut relays (list/T Relay))])
 
+; Count only the original binder inside unbounded, immutable field lambdas.
+; An alias created during setup still counts as an outside read.
+(fn/private stored-reads [(expr body/Expr) (token reader/Form)] i32/T
+  (match (get (result-tail expr) op)
+    ((New items)
+      (let count (array/literal i32/T 0)
+        (do
+          (array/for-each items (lambda [item]
+            (match item
+              ({field {mutable false checked false} value (:as {op (Lambda _ _)} closure)}
+                (demand/inspect closure (lambda [node]
+                  (match (get node op)
+                    ((Local name) :when (ref/same name token) (array/set count 0 (+ 1 (array/get count 0))))
+                    (_ ())))))
+              (_ ()))))
+          (array/get count 0))))
+    (_ 0)))
+
 ; Count every read and account separately for direct calls, copies and named arguments.
 ; A returned value, a store or a capture must keep the eager walk.
 (fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
@@ -1462,7 +1515,7 @@
           (_ ()))))
       (match uses
         ({reads 0} (variant _ Unread))
-        ({nested true} (variant _ OtherUse))
+        ({nested true :reads} (if (= reads (stored-reads expr token)) (variant _ Stored) (variant _ OtherUse)))
         ({:reads :calls} :when (= reads calls) (variant _ DirectCalls))
         ({:reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))
@@ -1485,6 +1538,11 @@
       (_
         (let answer (classify-input (get view checked) slot)
           (do (map/put cache slot answer) answer))))))
+
+(fn/private stored-argument [(view View) (arg body/Argument)] bool/T
+  (match arg
+    ({contract (None) :slot value {op (Lambda _ _)}} (match (input-use view slot) ((Stored) true) (_ false)))
+    (_ false)))
 
 (fn/private direct-only [(view View) (slot i32/T)] bool/T
   (match (input-use view slot) ((DirectCalls) true) (_ false)))
@@ -1556,6 +1614,7 @@
             (match (option/and-then (apply (get (get scope factory) lookup) item actual) factory-body)
               ((Some view)
                 (match (input-use view (get arg slot))
+                  ((Stored) (stored-argument view arg))
                   ((DirectCalls) (or (mapper-argument bindings arg) (data-mapper view actual)))
                   ((Forwarded edges)
                     (let sig (get (get view checked) signature)
@@ -1657,14 +1716,15 @@
 ; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
+  (returned (option/T body/Expr) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
   (let/* [
-    (fresh (and nested (! (reentered (get work origin) (get (get work origin) target)))))
+    (fresh (and nested (! (get (get scope factory) recursive)) (! (reentered (get work origin) (get (get work origin) target)))))
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
       :refine-match (variant _ Some (lambda [node] (reachable-match bindings scope node)))
-      :nested nested :defer-fields true :fallback fallback :forwarders (and helpers fresh) :delay (variant _ Some delay)
+      :nested nested :returned returned :defer-fields true :fallback fallback :forwarders (and helpers fresh) :delay (variant _ Some delay)
       :helpers (if helpers
         (variant _ Some (new demand/Helpers (get scope context)
           (lambda [target slot] (unread-input bindings scope target slot))
@@ -1674,13 +1734,15 @@
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
   (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (helpers bool/T :default false)
+  (returned (option/T body/Expr) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
     (factory (get search factory))
     ; Keep delayed captures separate from the ordinary eager factory cache.
-    (active (if producer (with factory {capture true results (map/create)}) factory))
+    (active (if producer (with factory {capture true results (map/create)})
+      (invocation-factory factory work false)))
     (scope (environment ctx active parameters (get work callbacks) :project fallback))]
-    (inspect-local index search work bindings scope expr helpers (! producer) :fallback fallback)))
+    (inspect-local index search work bindings scope expr helpers (! producer) :returned returned :fallback fallback)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
@@ -2542,9 +2604,7 @@
     (variant _ Ok (body-view entry types index cache resolve))))
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
-  (match (get expr op)
-    ((Let _ value) (factory-tail value))
-    ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
+  (match (get (result-tail expr) op)
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
@@ -2634,7 +2694,7 @@
       ((Ok view) (variant _ Some view))
       ; The normal call walk propagates any error.
       (_ (variant _ None))))
-    (set/create) (map/create) false))
+    (set/create) (map/create) false false))
 
 ; Re-entering a producer can wrap its previous callback in a fresh closure forever.
 ; Use the conservative eager walk on the recursive edge to bound the captured environments.
@@ -2669,6 +2729,9 @@
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
+                :returned (match (result-tail expr)
+                  ((:as {op (New _)} tail) :when (match (factory-body view) ((Some _) true) (_ false)) (variant _ Some tail))
+                  (_ (variant _ None)))
                 :fallback (fallback-view view) :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
@@ -2838,7 +2901,7 @@
         (bindings (substitutions sig types))
         (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
           (queue/empty) (map/create) (map/create) (variant _ None) ""))
-        (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None)))
+        (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None) (list/empty)))
         (result (get sig result))
         (deferred (projects-errors view))
         (errors (if (and (! deferred) (propagation/error-callback result))
@@ -3087,7 +3150,7 @@
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
-    (work (new Work origin (list/empty) (variant _ None)))]
+    (work (new Work origin (list/empty) (variant _ None) (list/empty)))]
     (do
       ; Only the listed callback positions are free in this proof.
       ; The helper must account for every other import itself.

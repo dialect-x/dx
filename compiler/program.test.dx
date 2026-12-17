@@ -3744,12 +3744,24 @@
         "(fn clean [] i32/T :effects [] (use (wrap local)))") ""))
       (match (check (text/format helpers
         "(fn host [] i32/T :effects [] (do (use (wrap local)) (use (wrap read))))") "")
-        ((Err {message "cannot verify :effects []: host -> wrap -> read -> env.read"}) true)
+        ((Err {message "cannot verify :effects []: host -> use -> read -> env.read"}) true)
         (_ false))
       (match (check (text/format helpers
         "(fn host [] i32/T :effects [] (use (eager)))") "")
         ((Err {message "cannot verify :effects []: host -> eager -> read -> env.read"}) true)
         (_ false)))))
+
+(test "recursive invocation of newly wrapped closures widens the growing environment"
+  (let run (lambda [(call text/T)] (check (text/format
+    "(struct H [(run (-> i32/T))]) (fn local [] i32/T 1) "
+    "(fn invoke [(h H)] i32/T (apply (get h run))) "
+    "(fn wrap [(h H)] H (new H (lambda [] " call "))) "
+    "(fn root [] i32/T :effects [] (apply (get (wrap (new H local)) run)))") ""))
+    (array/all (array/literal text/T "(apply (get (wrap (wrap h)) run))" "(invoke (wrap (wrap h)))")
+      (lambda [call]
+        (match (run call)
+          ((Err {message message}) (text/contains message "indirect call"))
+          (_ false))))))
 
 (test "host effects leave bypassed and recursive record returns unresolved"
   (let helpers (text/format
@@ -5002,16 +5014,57 @@
       (bad "(lambda [] (read))" "(do (tick) read)" "make -> tick -> env.tick")
       (bad "[read]))" "[read]) :default read)" "explicit initializer"))))
 
-(test "host effects reject unchecked derivation and keep ordinary field lambdas conservative"
+(test "host effects reject unchecked derivation and distinguish ordinary sibling fields"
   (and
     (! (result/is-ok (check (text/format "(import std/default) "
       "(struct H [(f (-> i32/T :effects []))] :derive [default/T])") "")))
-    (match (check (text/format
+    (let run (lambda [(field text/T)] (check (text/format
       "(import/fn read \"env\" \"read\" [] i32/T) "
       "(struct Hooks [(run (-> i32/T :effects [])) (other (-> i32/T))]) "
-      "(fn/private make [] Hooks :effects [] (new Hooks (lambda [] 42) (lambda [] (read))))") "")
-      ((Err {message message}) (text/contains message "make -> read -> env.read"))
-      (_ false))))
+      "(fn/private make [] Hooks :effects [] (new Hooks (lambda [] 42) (lambda [] (read)))) "
+      "(fn root [] i32/T :effects [] (apply (get (make) " field ")))") ""))
+      (and (result/is-ok (run "run"))
+        (match (run "other")
+          ((Err {message message}) (text/contains message "root -> read -> env.read"))
+          (_ false))))))
+
+(test "opaque factories retain separate captures through imported helpers"
+  (let/* [
+    (dep (text/format
+      "(struct/opaque (T A) [(pull (-> A))]) "
+      "(fn (wrap A) [(f (-> A))] (T A) (let saved f (new T (lambda [] (saved))))) "
+      "(fn (next A) [(item (T A))] A (apply (get item pull)))"))
+    (run (lambda [(name text/T)] (check (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn build [] (dep/T i32/T) :effects [] (dep/wrap read)) "
+      "(fn root [] i32/T :effects [] (let/* [(a (build)) (b (dep/wrap local))] (dep/next " name ")))") dep)))]
+    (and (result/is-ok (run "b"))
+      (match (run "a")
+        ((Err {message message}) (text/contains message "root -> dep/next -> read -> env.read"))
+        (_ false)))))
+
+(test "inline callbacks delay only when every read belongs to a returned field lambda"
+  (let/* [
+    (run (lambda [(setup text/T) (use text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct H [(run (-> i32/T))]) "
+      "(fn wrap [(f (-> i32/T))] H (do " setup " (new H (lambda [] (f))))) "
+      "(fn root [] i32/T :effects [] (let item (wrap (lambda [] (read))) " use "))") "")))]
+    (and
+      (result/is-ok (run "0" "1"))
+      (! (result/is-ok (run "(f)" "1")))
+      (! (result/is-ok (run "0" "(apply (get item run))")))
+      (! (result/is-ok (run "0" "(let saved (array/literal H item) (apply (get (array/get saved 0) run)))"))))))
+
+(test "mutable fields and eager setup retain construction effects"
+  (let run (lambda [(field text/T) (body text/T)] (check (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(struct Hooks [(" field "run (-> i32/T))]) (fn make [] Hooks :effects [] " body ")") ""))
+    (and
+      (! (result/is-ok (run "mut " "(new Hooks (lambda [] (read)))")))
+      (! (result/is-ok (run "" "(do (read) (new Hooks (lambda [] 1)))")))
+      (! (result/is-ok (run "" "(new Hooks (do (read) (lambda [] 1)))")))
+      (result/is-ok (run "" "(do 0 (new Hooks (lambda [] (read))))")))))
 
 (test "host effects check optional fields across namespace and forwarding boundaries"
   (let/* [

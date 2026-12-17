@@ -2240,16 +2240,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate construction from invocation for a closure stored in an immutable field of a returned record.
-Start with `(fn build [] (iter/T i32/T) :effects [] (iter/map (iter/range 0 2) read))` where `read` imports an `i32/T` to `i32/T` host function.
-The checker currently reports `build -> iter/map -> option/map -> read -> env.read` even when the caller discards the iterator.
-In Wasm the host sees no calls at construction and receives `0` at the first pull.
-Use the checked field identity and the captured environment so the rule works for user records too.
-Keep setup effects at construction and check every way a stored closure can be invoked, including through an imported helper.
-Stay conservative for mutable fields, unknown escapes and recursion.
-Verify independent iterators, repeated pulls and exhaustion against host traces.
+Follow a locally saved transform into an immutable field of a returned record.
+In `(let f (lambda [(x i32/T)] (read x)) (iter/map (iter/range 0 2) f))` the checker still charges the host call at construction.
+Compare that spelling with passing the lambda directly and with using an immutable alias of `f`.
+Keep setup calls visible when the same local is also invoked outside the field.
+Check captured variables, shadowing, multiple consumers and recursive uses against Wasm traces.
 
 ### Recent progress
+
+A named factory can defer a lambda in an immutable field of its final record constructor.
+The checker keeps setup effects at construction and resolves the captured environment when a caller invokes the field.
+Both named and inline transforms in `iter/map` can build a stream under `:effects []` and report host access through `iter/next`.
+The [lazyPulls model](verify/README.md#host-access-through-callbacks) checks 80 programs with independent cursors, repeated pulls and exhaustion.
+Recursive field calls that keep creating fresh captures can yield an unresolved call.
 
 [Inline mappers](.claude/skills/dx/references/language.md#mapping-a-known-case) retain their effects through generic helpers and recursive forwarding.
 The verifier compares skipped and active cases with repeated calls, reordered arguments and captured locals.

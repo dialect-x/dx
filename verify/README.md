@@ -681,6 +681,13 @@ A final program exports both a producer and a consumer.
 Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.
 Check that passing the closure inside dX and passing it back through the host each reach the same import exactly once.
 
+Run `node verify/effect.mjs --model lazyPulls --mutate` for 80 programs with two independent iterators.
+Each program passes named or inline transforms to `iter/map` and optionally calls the host during setup.
+The model discards both iterators, pulls one, interleaves them or pulls both past exhaustion.
+It checks the path to the import and the ordered arguments received by the host.
+Each observed value and exhausted pull contributes a digit to the result.
+Replacing the stored closure with an already checked target must expose a forbidden host call in Wasm.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.

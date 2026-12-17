@@ -1939,7 +1939,21 @@ For example, `iter/scan` allocates an accumulator and returns the iterator produ
 
 Here `local` returns 90 without calling the host.
 The transform in `host` calls `read` once per element.
-The checker still inspects initializers and captured lambda bodies.
+A final `new` can store a lambda in an immutable field without running it.
+The checker charges setup expressions to the factory and the lambda body to the caller that invokes the field.
+For example, this function can return a stream without calling the host.
+
+```dx
+(import std/iter)
+(import/fn read "env" "read" [i32/T] i32/T)
+
+(fn build [] (iter/T i32/T) :effects []
+  (iter/map (iter/range 0 2) read))
+```
+
+The first `(iter/next (build))` calls `read` with `0`.
+An inline transform such as `(lambda [x] (read x))` works the same way when the factory uses it only inside the stored lambda.
+Mutable fields and local aliases of an inline transform can still require a conservative bound.
 An early return or a cycle of factory calls can leave a field unresolved.
 
 When an `if` or a guarded `match` returns a record, the checker combines the possible callbacks for each immutable field separately.

@@ -543,9 +543,11 @@
       (Variant _ {name "Some"} (:array {op (Lambda _ _)}))) :when checked rest)
     (_ (need value rest))))
 
-(fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step))] (list/T Step)
+(fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step)) (returned bool/T :default false)] (list/T Step)
   (array/fold items rest (lambda [stack item]
-    (field-step (get (get item field) checked) (get item value) stack))))
+    (match (get item value)
+      ({op (Lambda _ _)} :when (and returned (! (get (get item field) mutable))) stack)
+      (_ (field-step (get (get item field) checked) (get item value) stack))))))
 
 ; A generated lambda can share a source location with another checked expression.
 (fn/private deferred [(uses T) (expr body/Expr)] bool/T
@@ -554,13 +556,13 @@
       ((Some {target (Some saved)}) (ref/same saved expr))
       (_ false))))
 
-(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
+(fn/private inspect-steps [(returned (option/T body/Expr)) (live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
   (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
-      (inspect-steps live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
+      (inspect-steps returned live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
         visit nested defer-fields delay fallback refine-match))
     ((Link (Visit original _) rest)
       ; The mapper and the operand walk must agree on the callback carried by Err.
@@ -579,7 +581,7 @@
         (_ original))
         (do
           (apply visit expr)
-          (inspect-steps live
+          (inspect-steps returned live
             (match (get expr op)
               ((Lambda _ _) :when (or (! nested) (deferred live expr)) rest)
               ((TryOption _ operand (Some reason)) :when defer-fields
@@ -601,7 +603,10 @@
               ((Variant _ {checked checked} args) :when (and defer-fields (> (array/length checked) 0))
                 (iter/fold (iter/range 0 (array/length args)) rest (lambda [stack i]
                   (field-step (array/get checked i) (array/get args i) stack))))
-              ((New items) :when defer-fields (field-steps items rest))
+              ((New items) :when defer-fields
+                (field-steps items rest :returned (match returned
+                  ((Some saved) (ref/same saved expr))
+                  (_ false))))
               ((With base items) :when defer-fields (need base (field-steps items rest)))
               (_ (children live expr true (lambda [_] false) rest true)))
             visit nested defer-fields delay fallback refine-match))))))
@@ -618,6 +623,7 @@
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
+  (returned (option/T body/Expr) :default (variant _ None))
   (helpers (option/T Helpers) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
@@ -630,7 +636,7 @@
         ((Some info) :when (and defer-fields nested)
           (helper-uses (get info context) uses steps (get info capture) defer (ignored-inputs expr (get info unread))))
         (_ ()))
-      (inspect-steps uses steps visit nested defer-fields defer fallback refine-match))))
+      (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

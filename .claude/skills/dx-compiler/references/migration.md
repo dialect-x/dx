@@ -245,6 +245,12 @@ A cycle can reuse a visit with the same type arguments but cannot prove that a m
 Count all reads through local copies and retain the eager walk when any read can escape.
 Check captured inputs with `caseMappers` and edit the imported matching arm in a live checker session.
 Test a helper that calls its mapper and also returns it.
+
+For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
+Keep setup visible and require every read of a delayed inline argument to belong to an immutable field lambda.
+Check recursion through direct field calls as well as named helpers because a closure can create a fresh environment without adding a named call to the path.
+Run `node verify/effect.mjs --model lazyPulls --mutate` to compare checker paths with Wasm calls.
+
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
 When specializing a final match by enum case, first check that the tag alone determines the arm.
 Keep payload slots separate from ordinary parameters and populate each arm in its own scope before computing the fallback.
