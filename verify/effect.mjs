@@ -1,18 +1,22 @@
 // Checks host access through callbacks, static trait methods and structural derivations.
 import assert from 'node:assert/strict'
-import {execFileSync, spawn} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {isAbsolute, join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
+import {localCompiler} from '../tools/local-compiler.mjs'
+import {compilerSession} from '../tools/standalone-session.mjs'
+import {compilerArgs, sourceDiagnostic, sourceLayout} from '../tools/standalone.mjs'
 
 const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
   compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string', multiple: true}, jobs: {type: 'string'},
 }})
-const concurrency = jobs === undefined ? Math.min(4, availableParallelism()) : Number(jobs)
+const concurrency = jobs === undefined
+  ? Math.max(1, Math.min(8, availableParallelism(), Math.floor(process.availableMemory() / 2 ** 30)))
+  : Number(jobs)
 if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Expected --jobs to be a positive integer')
 if (adapter !== undefined && (!adapter || compiler !== undefined)) {
   throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
@@ -6269,39 +6273,33 @@ const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 // A model keeps its own source path across checks, replays and mutation comparisons.
 const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
 
-// A launcher can exit before reading its first request.
-// Collect pipe errors until close so every worker can finish cleanup.
-function trackSession(proc) {
-  let failure
-  const record = error => { failure ??= error }
-  proc.on('error', record)
-  proc.stdin.on('error', record)
-  const closed = new Promise(resolve => proc.once('close', (code, signal) => resolve([code, signal])))
-  return async () => {
-    proc.stdin.end()
-    const status = await closed
-    if (failure) throw failure
-    assert.deepEqual(status, [0, null])
+// Check and replay in separate standalone sessions for each model.
+// Read module bytes directly from the compiler.
+function startSession(command, file) {
+  const layout = sourceLayout(file)
+  const session = compilerSession(compilerArgs(command, layout, 'session'))
+  return {
+    async request(line, evidence) {
+      const reply = await session.request(line, evidence && (raw => evidence.replies.push(raw)))
+      if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+      return reply
+    },
+    finish: session.finish,
   }
 }
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayValues(args, source, count, evidence) {
+async function replayValues(command, source, count, evidence) {
   const file = inputs.get(source)
-  const output = join(work, source.name + '-replay.wasm')
-  const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
-    {stdio: ['pipe', 'pipe', 'inherit']})
-  const finish = trackSession(proc)
-  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const {request, finish} = startSession(command, file)
   let modules = 0, executions = 0, previous
   try {
     for (const {text, sameAsPrevious, replay = text.replace(' :effects []', ''), calls, result, runs = [{calls, result}]} of source()) {
       writeFileSync(file, replay)
-      proc.stdin.write('build\n')
-      const reply = JSON.parse((await lines.next()).value)
+      const reply = await request('module')
       assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
       let reads = 0, ticks = 0
-      const bytes = readFileSync(output)
+      const bytes = Buffer.from(reply.wasm, 'base64')
       if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Equivalent programs emitted different Wasm bytes\n' + text)
       previous = bytes
       evidence?.modules.push(bytes)
@@ -6342,19 +6340,16 @@ async function replayValues(args, source, count, evidence) {
   }
 }
 
-async function verify(args, source, count, mutation = null, evidence) {
+async function verify(command, source, count, mutation = null, evidence) {
   const file = inputs.get(source)
-  const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
-  const finish = trackSession(proc)
-  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const {request, finish} = startSession(command, file)
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
       if ((path !== undefined || report !== undefined) && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
-        proc.stdin.write('effects root\n')
-        const answer = JSON.parse((await lines.next()).value)
+        const answer = await request('effects root')
         const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
         const effects = path
           ? `(effects\n  (${finding} (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
@@ -6366,36 +6361,27 @@ async function verify(args, source, count, mutation = null, evidence) {
         }
         assert.deepEqual(answer, {ok: true, effects: report ?? effects}, text)
         if (helperType) {
-          proc.stdin.write('type 3 5\n')
-          assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true, type: helperType}, text)
+          assert.deepEqual(await request('type 3 5'), {ok: true, type: helperType}, text)
         }
         if (reports) {
           for (const [name, report] of Object.entries(reports)) {
-            proc.stdin.write('effects ' + name + '\n')
-            assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true, effects: report}, text)
+            assert.deepEqual(await request('effects ' + name), {ok: true, effects: report}, text)
           }
         }
       }
       if ((queries || source === openRows || source === rowChoices) && !mutation) {
         writeFileSync(file, replay)
         for (const [position, answer] of queries ?? [['5 5', type]]) {
-          proc.stdin.write('type ' + position + '\n')
-          const reply = (await lines.next()).value
-          evidence?.replies.push(reply)
-          assert.deepEqual(JSON.parse(reply), {ok: true, type: answer}, text)
+          assert.deepEqual(await request('type ' + position, evidence), {ok: true, type: answer}, text)
         }
       }
       writeFileSync(file, text)
-      proc.stdin.write('check\n')
-      const reply = await lines.next()
-      assert.ok(!reply.done, 'checker stopped before answering')
-      evidence?.replies.push(reply.value)
-      const {ok, diagnostic} = JSON.parse(reply.value)
+      const {ok, diagnostic} = await request('check', evidence)
       if (ok) {
         if (mutation === 'bound' && expected) {
           // Stop at the first disallowed host call, even if the program would recurse forever.
           const wasm = join(work, 'witness.wasm')
-          execFileSync('./dx', ['build', ...args, '--module', file, '-o', wasm])
+          execFileSync('./dx', ['build', '--compiler', command, '--module', file, '-o', wasm])
           const reached = new Error('Reached a disallowed import')
           const module = new WebAssembly.Module(readFileSync(wasm))
           const env = Object.fromEntries(WebAssembly.Module.imports(module).map(({name}) =>
@@ -6498,7 +6484,7 @@ async function verify(args, source, count, mutation = null, evidence) {
 }
 
 // An import-free seed can build each checker from the same source snapshot.
-// Run the resulting commands through the regular CLI for every check and replay.
+// The resulting commands use the same session protocol as a command-seeded run.
 function snapshotBuilder(path) {
   const host = createCompiler(new WebAssembly.Module(readFileSync(path)), moduleSnapshot('std'))
   const sources = moduleSnapshot('compiler')
@@ -6512,9 +6498,9 @@ function snapshotBuilder(path) {
 
 // Bootstrap once from the selected command and reuse the compiler for every mutation.
 // A copied lookup.dx would lose the bootstrap heap settings tied to the checkout.
-function mutationBuilder(selected) {
+function mutationBuilder(command) {
   const path = join(work, 'adapter.wasm')
-  execFileSync('./dx', ['build', ...selected, '--module', 'compiler/adapter.dx', '-o', path])
+  execFileSync('./dx', ['build', '--compiler', command, '--module', 'compiler/adapter.dx', '-o', path])
   return snapshotBuilder(path)
 }
 
@@ -6534,9 +6520,14 @@ try {
 (fn (skip A) [(x A) (f (-> A A))] A x)`, {flag: 'wx'})
   for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const build = adapter && snapshotBuilder(adapter)
-  const command = build ? join(work, 'candidate.wasm') : compiler
+  const configured = process.env.DX_COMPILER
+  if (!build && compiler === undefined && configured && !isAbsolute(configured)) {
+    throw new Error('DX_COMPILER must be an absolute path to a trusted compiler')
+  }
+  const command = build ? join(work, 'candidate.wasm') : compiler ?? (configured || localCompiler())
   if (build) build(original, command)
-  const selected = command ? ['--compiler', command] : []
+  if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
+  if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
@@ -6550,10 +6541,10 @@ try {
       const [source, count] = queue.pop()
       const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
       if (evidence) substituted.set(source, evidence)
-      await verify(selected, source, count, null, evidence)
+      await verify(command, source, count, null, evidence)
       programs += count
       if (replay.has(source)) {
-        const runs = await replayValues(selected, source, count, evidence)
+        const runs = await replayValues(command, source, count, evidence)
         executions += runs
         modules += count
       }
@@ -6567,14 +6558,14 @@ try {
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Effect checks failed')
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
-    const compile = build || mutationBuilder(selected)
+    const compile = build || mutationBuilder(command)
     if (chosen.some(([source]) => source === callbacks)) {
       // A report can lose an import even if the checker still enforces the bound.
       const missing = original.replace(reporting, '()')
       assert.notEqual(missing, original)
       const silent = join(work, 'silent.wasm')
       compile(missing, silent)
-      await verify(['--compiler', silent], callbacks, 784, 'report')
+      await verify(silent, callbacks, 784, 'report')
     }
     if (substituted.size) {
       const site = '(discharged index cache search work resolve)'
@@ -6584,8 +6575,8 @@ try {
       for (const [source, baseline] of substituted) {
         const evidence = {modules: [], replies: []}
         const count = baseline.modules.length
-        await verify(['--compiler', concrete], source, count, null, evidence)
-        await replayValues(['--compiler', concrete], source, count, evidence)
+        await verify(concrete, source, count, null, evidence)
+        await replayValues(concrete, source, count, evidence)
         assert.deepEqual(evidence.replies, baseline.replies)
         assert.deepEqual(evidence.modules, baseline.modules)
         console.log(`Matched ${baseline.replies.length} checker replies and ${count} Wasm modules with row substitution disabled`)
@@ -6598,7 +6589,7 @@ try {
       assert.notEqual(mutant, content)
       const output = join(work, source.name + '.wasm')
       compile(mutant, output, file)
-      await verify(['--compiler', output], source, count, 'bound')
+      await verify(output, source, count, 'bound')
     }
   }
 } finally {

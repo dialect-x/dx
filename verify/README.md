@@ -50,9 +50,10 @@ Choose one of `--adapter` and `--compiler` per run.
 
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
 Each selected model runs once and unknown names fail before compilation.
-Independent models run concurrently with up to four workers by default.
+Independent models run concurrently with up to eight workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
-Each model uses separate input and output files and runs its cases in order.
+Each model uses a private input file and runs its cases in order.
+The verifier checks and replays cases in separate Wasmtime sessions and reads emitted modules directly from compiler replies.
 Progress lines from different models can interleave.
 Mutation checks run serially after the selected models pass.
 
@@ -60,7 +61,7 @@ The summary counts checked programs, compiled modules and executions separately.
 Some models only check static decisions and others run the same module with several inputs.
 Each replay model must run every generated program on at least one input.
 
-The [checker comparison](effect.mjs) generates every program in a small language and sends each one through `dx check --stdio`.
+The [checker comparison](effect.mjs) generates every program in a small language and sends each one through the standalone compiler's `session` protocol.
 It requires a host-access diagnostic naming a reachable import outside the declared bound.
 A syntax error or unrelated type error fails the comparison.
 
@@ -662,7 +663,7 @@ The mutation checks that considering only the first element for a computed index
 Run `node verify/effect.mjs --model fields --mutate` for 144 programs that select one of two immutable callback fields.
 Each field holds a local function, a host import or a local function constructed after an immediate host call.
 The generator varies positional and reversed named initializers, direct and aliased receivers, the selected field and the function representation.
-The verifier removes the root bound and builds every case in a single `dx build --module --stdio` session.
+The verifier removes the root bound and requests every module in one replay session.
 It compares both the return value and the number of host calls with the model, including for programs rejected under `:effects []`.
 
 Run `node verify/effect.mjs --model projections --mutate` for 256 programs with a helper that permits one or both immutable callback fields.

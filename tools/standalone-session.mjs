@@ -3,24 +3,38 @@ import {statSync} from 'node:fs'
 import {createInterface} from 'node:readline'
 import {compilerFeatures, compilerArgs, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, standard} from './standalone.mjs'
 
-function start(args, key) {
+/**
+ * Runs a standalone compiler session with fixed grants and one JSON reply per request.
+ * Accepts an optional observer for the original reply line before decoding.
+ */
+export function compilerSession(args) {
   const child = spawn('wasmtime', args)
   const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
   let diagnostic = ''
+  let failure
+  const record = error => { failure ??= error }
   child.stderr.setEncoding('utf8').on('data', chunk => { diagnostic += chunk })
-  child.on('error', error => { diagnostic = error.message })
-  child.stdin.on('error', error => { diagnostic ||= error.message })
-  const closed = new Promise(resolve => child.once('close', resolve))
+  child.on('error', record)
+  child.stdin.on('error', record)
+  const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({code, signal})))
+  const close = () => child.stdin.end()
   return {
-    key,
-    close() { child.stdin.end() },
-    async request(line) {
+    close,
+    async finish() {
+      close()
+      const {code, signal} = await closed
+      if (failure) throw failure
+      if (code !== 0) throw new Error(diagnostic.trimEnd() || 'Standalone compiler exited with ' + (signal ?? code))
+    },
+    async request(line, observe) {
+      if (/[\r\n]/.test(line)) throw new Error('Expected a single request line')
       child.stdin.write(line + '\n')
       const {value, done} = await lines.next()
       if (done) {
         await closed
-        throw new Error(diagnostic.trimEnd() || 'Standalone compiler exited before replying')
+        throw new Error(diagnostic.trimEnd() || failure?.message || 'Standalone compiler exited before replying')
       }
+      observe?.(value)
       return JSON.parse(value)
     },
   }
@@ -42,14 +56,8 @@ export function standaloneSession(compiler, entry, workspace) {
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
     // Keep the JSON payload intact for the compiler's string decoder.
-    checkSource(payload) {
-      if (/[\r\n]/.test(payload)) throw new Error('Expected a single request line')
-      return request('check-source ' + payload)
-    },
-    preview(args) {
-      if (/[\r\n]/.test(args)) throw new Error('Expected a single request line')
-      return request(args)
-    },
+    checkSource(payload) { return request('check-source ' + payload) },
+    preview(args) { return request(args) },
     bindings() { return request('bindings') },
     calls(locals) { return request(locals ? 'calls --bindings' : 'calls') },
     effects(names) { return request('effects ' + names.join(' ')) },
@@ -68,7 +76,7 @@ export function standaloneSession(compiler, entry, workspace) {
       const key = JSON.stringify([args, identity])
       if (worker?.key !== key) {
         close()
-        worker = start(args, key)
+        worker = {key, ...compilerSession(args)}
       }
       const reply = await worker.request(line)
       if ((line === 'build' || line === 'module') && reply.ok) {
@@ -103,7 +111,7 @@ export function evaluationSession(compiler, imports = []) {
   }
   args.push(compiler)
   if (imports.length) args.push('--std')
-  const worker = start([...args, '--entry', 'eval.dx', 'session'])
+  const worker = compilerSession([...args, '--entry', 'eval.dx', 'session'])
   return {
     close: worker.close,
     compile(expression) { return worker.request('eval ' + selection + JSON.stringify(expression)) },
