@@ -1,9 +1,10 @@
 # Reading and writing Wasm binaries in dX
 
 Run `./dx recover FILE` to recover every supported export in binary order, or add export names to recover a subset.
-For a `.wat` file, the launcher runs `wasm-tools parse` before passing the assembled bytes to the same reader.
+For a `.wat` file or explicit `--wat` input, the launcher runs `wasm-tools parse` before passing the assembled bytes to the same reader.
 WAT comments are lost during assembly and reader offsets refer to binary bytes.
 Other file names go directly to the binary reader.
+Pass `-` for binary stdin or `--wat -` for WAT stdin.
 Use `./dx recover --compiler dx.wasm FILE [EXPORT ...]` to build the reader.
 An explicit compiler takes precedence over the absolute path in `DX_COMPILER`.
 An unsupported export in the selection fails the command before it writes source.

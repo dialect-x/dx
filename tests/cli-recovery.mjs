@@ -3,6 +3,7 @@ import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recov
 import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {root, file, compileFile, run, launch, selected as compiler} from './cli-fixture.mjs'
 import {moduleCompiler} from './fixture.mjs'
 import {standaloneReader} from '../tools/reader.mjs'
@@ -10,6 +11,7 @@ import {standaloneReader} from '../tools/reader.mjs'
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
   (fn answer [] i32/T (- (scale 9) 3))`), 42)
+const compile = moduleCompiler(root, compiler)
 const reverseCli = (...names) => launch('recover', join(root, 'out.wasm'), ...names)
 const missing = reverseCli('answer', 'missing')
 assert.equal(missing.status, 1)
@@ -18,6 +20,29 @@ assert.equal(missing.stderr, 'unknown export missing\n')
 const recovered = reverseCli('answer')
 assert.equal(recovered.status, 0, recovered.stderr)
 assert.equal(run('--file', file('recovered.dx', recovered.stdout)), 42)
+{
+  const dx = fileURLToPath(new URL('../dx', import.meta.url))
+  const options = {cwd: root, env: {...process.env, DX_COMPILER: compiler}, encoding: 'utf8'}
+  file('pipe source.dx', '(fn answer [] i32/T 42)\n(fn other [] i32/T 0)')
+  for (const format of ['wasm', 'wat']) {
+    const pipeline = spawnSync('bash', ['-o', 'pipefail', '-c',
+      `"$1" build --module "pipe source.dx" --format "$2" -o - | "$1" recover ${format === 'wat' ? '--wat ' : ''}- answer`,
+      'pipe', dx, format], options)
+    assert.equal(pipeline.status, 0, pipeline.stderr)
+    assert.equal(pipeline.stderr, '')
+    const api = new WebAssembly.Instance(new WebAssembly.Module(compile(pipeline.stdout))).exports
+    assert.equal(api.answer(), 42)
+    assert.equal(api.other, undefined)
+  }
+  const malformed = spawnSync(dx, ['recover', '--wat', '-'], {...options, input: '(module (func bogus))'})
+  assert.equal(malformed.status, 1)
+  assert.equal(malformed.stdout, '')
+  assert.match(malformed.stderr, /bogus/)
+  const source = '(module (func (export "--wat") (result i32) i32.const 42))'
+  const named = launch('recover', '--wat', file('no-extension', source), '--wat')
+  assert.equal(named.status, 0, named.stderr)
+  assert.match(named.stdout, /\(export "--wat" /)
+}
 const shared = file('shared.wat', `(module
   (global $count (mut i32) (i32.const 5))
   (func $bump (param i32) (result i32)
@@ -28,7 +53,6 @@ const shared = file('shared.wat', `(module
   (func $init (drop (call $bump (i32.const 3)))) (start $init)
   (func (export "unused") unreachable))`)
 const binaryPath = join(root, 'out.wasm')
-const compile = moduleCompiler(root, compiler)
 {
   // A quoted export contains binding syntax that the formatter must leave alone.
   const wat = file('branch and loop.wat', `(module

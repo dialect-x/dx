@@ -1224,6 +1224,15 @@ Recovery and checking use the same compiler selection as the launcher.
 )
 ```
 
+To skip the intermediate Wasm file, pipe the build directly into recovery.
+
+```sh
+./dx build --module counter.dx -o - | ./dx recover - increment read
+```
+
+Use `-o -` for stdout and `dx recover -` for binary stdin.
+For a text pipeline use `./dx build --module counter.dx --format wat -o - | ./dx recover --wat -`.
+
 You can also recover WebAssembly text with `./dx recover counter.wat increment read > counter.dx`.
 For `.wat` files, dX runs `wasm-tools parse` and recovers the assembled module.
 WAT source comments do not survive assembly.

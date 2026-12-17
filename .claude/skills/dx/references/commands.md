@@ -47,6 +47,9 @@ Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v1/`.
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
 It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
+Use `-o -` for a one-shot command or module build that writes Wasm or WAT to stdout.
+Build sessions, source maps, components and native builds require file output.
+Use `-o ./-` for a literal file named `-`.
 The standalone compiler supports `--source-map` for portable builds and script runs.
 It maps instructions directly from the binary and requires no WAT assembler for source maps.
 
@@ -111,7 +114,9 @@ See [launch timings](../../../../bench/README.md#source-scripts-with-host-grants
 
 Run `./dx recover module.wasm > module.dx` for a whole module or `./dx recover module.wasm first second` to select exports by name.
 Use `./dx recover module.wat first second` for WebAssembly text.
-Only `.wat` input requires `wasm-tools` on the search path.
+Use `./dx recover -` to read binary stdin or `./dx recover --wat -` to read text stdin.
+The `--wat` flag also selects text for a file without the `.wat` extension.
+Only WAT input requires `wasm-tools` on the search path.
 Assembly drops source comments and reports text errors with the original file name and location.
 The command passes successful output through `std/formatter` so nested bindings follow the same two-space indentation as `dx fmt`.
 The lower-level `std/wasm` functions return compact source for callers that only need to compile or inspect it.

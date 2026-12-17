@@ -32,11 +32,13 @@ function recover(module, binary, names) {
   return message
 }
 
-function readModule(path) {
-  if (!path.endsWith('.wat')) return readFileSync(path)
+function readModule(path, wat) {
+  if (!wat && !path.endsWith('.wat')) return readFileSync(path === '-' ? 0 : path)
   // Keep the filename in assembler diagnostics and accept modules beyond the default 1 MiB pipe limit.
-  const result = spawnSync('wasm-tools', ['parse', '--', path], {maxBuffer: Infinity})
-  if (result.error?.code === 'ENOENT') throw new Error('Recovering .wat files requires wasm-tools on PATH.')
+  const result = spawnSync('wasm-tools', ['parse', '--', path], {
+    stdio: [path === '-' ? 'inherit' : 'ignore', 'pipe', 'pipe'], maxBuffer: Infinity,
+  })
+  if (result.error?.code === 'ENOENT') throw new Error('Recovering WAT requires wasm-tools on PATH.')
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(result.stderr.toString().trimEnd() || `Could not assemble ${path}`)
   return result.stdout
@@ -47,15 +49,17 @@ function readModule(path) {
  * @returns The command status and output streams without exiting the process.
  */
 export function runRecovery(args, loadReader = buildReader) {
-  const usage = 'Usage: dx recover [--compiler FILE.wasm] (FILE.wasm | FILE.wat) [EXPORT ...]\n'
+  const usage = 'Usage: dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...]\n'
   if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
     return {status: 0, stderr: '', stdout: usage + 'Write dX source for the whole module or selected exports to stdout.\n' +
-      'Reading .wat files requires wasm-tools on PATH.\n'}
+      'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).\n'}
   }
-  if (!args.length || args[0].startsWith('-')) return {status: 2, stderr: usage, stdout: ''}
+  const wat = args[0] === '--wat'
+  const [path, ...names] = wat ? args.slice(1) : args
+  if (!path || (path !== '-' && path.startsWith('-'))) return {status: 2, stderr: usage, stdout: ''}
   try {
-    const bytes = readModule(args[0])
-    return {status: 0, stdout: recover(loadReader(), bytes, args.slice(1)) + '\n', stderr: ''}
+    const bytes = readModule(path, wat)
+    return {status: 0, stdout: recover(loadReader(), bytes, names) + '\n', stderr: ''}
   } catch (error) {
     return {status: 1, stderr: error.message + '\n', stdout: ''}
   }

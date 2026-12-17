@@ -936,7 +936,7 @@ async function checkLauncher() {
   assert.notEqual(duplicate.status, 0)
   assert.match(duplicate.stderr, /EEXIST/)
   cpSync(resolve(seed), compiler, {errorOnExist: true, force: false})
-  for (const tool of ['bash', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime']) {
+  for (const tool of ['bash', 'cat', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime']) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
@@ -967,7 +967,12 @@ async function checkLauncher() {
   assert.equal(new WebAssembly.Instance(originalModule).exports.answer(), 42)
   assert.match(invoke(['recover', '--help']), /^Usage: dx recover .*FILE\.wat.*\n.*\n.*wasm-tools/)
   write('answer.wat', '(module (func (export "answer") (result i32) i32.const 42))')
-  assert.equal(invoke(['recover', 'answer.wat'], {status: 1}), 'Recovering .wat files requires wasm-tools on PATH.\n')
+  for (const args of [['answer.wat'], ['--wat', '-']]) {
+    assert.equal(invoke(['recover', ...args], {status: 1, input: '(module)'}), 'Recovering WAT requires wasm-tools on PATH.\n')
+  }
+  for (const args of [['--wat'], ['--unknown'], ['--wat', '--bad']]) {
+    assert.match(invoke(['recover', ...args], {status: 2}), /^Usage: dx recover /)
+  }
   assert.match(invoke(['recover'], {status: 2}), /^Usage: dx recover /)
   assert.match(invoke(['recover', '--compiler'], {status: 2}), /requires FILE.wasm/)
   const recovered = invoke(['recover', '--compiler', compiler, 'answer.wasm', 'answer'],
@@ -979,6 +984,19 @@ async function checkLauncher() {
   assert.match(whole, /\(export "answer" /)
   assert.match(whole, /\(export "other" /)
   assert.equal(invoke(['recover', 'answer.wasm', 'answer', 'missing'], {status: 1}), 'unknown export missing\n')
+  // This distribution has no assembler on PATH.
+  write('-', 'untouched')
+  const bytes = execFileSync(dx, ['build', '--module', 'original.dx', '-o', '-'], {cwd: app, env})
+  assert.deepEqual(bytes, readFileSync(join(app, 'answer.wasm')))
+  assert.equal(readFileSync(join(app, '-'), 'utf8'), 'untouched')
+  assert.equal(invoke(['recover', '-'], {input: bytes}), whole)
+  assert.equal(invoke(['recover', '-', 'answer'], {input: bytes}), recovered)
+  assert.equal(invoke(['recover', '-', 'missing'], {input: bytes, status: 1}), 'unknown export missing\n')
+  assert.equal(invoke(['recover', '-'], {input: '(module)', status: 1}), 'invalid Wasm magic at byte 0\n')
+  assert.equal(invoke(['recover', '-'], {input: '', status: 1}), 'unexpected end of Wasm input at byte 0\n')
+  for (const args of [['--stdio', 'main.dx'], ['main.dx', '--source-map'], ['main.dx', '--format', 'native']]) {
+    assert.match(invoke(['build', ...args, '-o', '-'], {status: 2}), /Standard output requires/)
+  }
   write('recovered.dx', recovered)
   invoke(['build', '--compiler', compiler, '--module', 'recovered.dx'])
   const rebuilt = readFileSync(join(app, 'recovered.wasm'))

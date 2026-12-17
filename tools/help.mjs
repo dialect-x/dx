@@ -4,7 +4,7 @@ import {declarations, moduleHeader} from './documentation.mjs'
 
 const commands = {
   run: 'Run a script, build target or Wasm command.',
-  build: 'Compile a command or library.',
+  build: 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).',
   check: 'Check types and diagnostics.',
   eval: 'Evaluate expressions interactively or from the command line.',
   test: 'Discover and run tests and documentation examples.',
@@ -23,7 +23,7 @@ const commands = {
   effects: 'Explain host access for one or more functions.',
   inspect: 'Inspect a Wasm command and its requested permissions.',
   locate: 'Map Wasm offsets to source positions.',
-  recover: 'Recover dX declarations from Wasm or WAT (.wat requires wasm-tools).',
+  recover: 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).',
   upgrade: 'Update a managed installation to the latest release.',
   help: 'Browse commands and standard library documentation.',
 }

@@ -3,7 +3,10 @@
 ## Current bootstrap
 
 Use `dx recover module.wat` for WebAssembly text or `dx recover module.wasm` for a binary.
-Only the `.wat` path needs `wasm-tools parse`.
+A one-shot core module or command build can write Wasm or WAT to stdout with `-o -`.
+For example, `dx build --module counter.dx -o - | dx recover - increment` recovers one export without an intermediate file.
+Use `dx recover --wat -` to read text from stdin.
+Only WAT input needs `wasm-tools parse`.
 Both inputs use the same dX reader and export selection.
 The [recovery tests](tests/cli-recovery.mjs) rebuild whole modules and selected exports and compare their results.
 
@@ -494,8 +497,10 @@ The build cache checks the seed and compiler input graph including standard libr
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 If the seed is missing, commands that need a compiler stop with setup instructions.
 
-`dx recover [--compiler FILE.wasm] (FILE.wasm | FILE.wat) [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
+`dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
 It uses the launcher’s compiler selection to build the reader and treats the input module as data.
+The `--wat` flag selects WAT for stdin and files regardless of their names.
+The default stdin format is binary, including when the header is malformed.
 A failed selection reports a diagnostic without emitting partial source.
 WAT syntax diagnostics retain the input file name and source location.
 Assembly drops source comments.
@@ -2463,10 +2468,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support recovery from a pipe so scripts can transform a module without an intermediate file.
-Use `dx recover -` with binary input and provide an unambiguous way to request WAT on standard input.
-Keep binary recovery usable without an assembler and preserve export selection and failure diagnostics.
-Check a build, recovery and rebuild pipeline with a real command and verify that malformed input leaves stdout empty.
+Complete the module pipeline by accepting dX source on stdin for one-shot module builds.
+Use `dx build --module - -o -` after `dx recover -` and run the rebuilt module.
+Define how standard imports, relative dependencies and diagnostics work without an entry path.
+Avoid implicit filesystem access outside the selected workspace and keep compiler selection consistent with file builds.
+Cover a failed stage and verify that no partial binary or literal file named `-` is produced.
 
 ### Recent progress
 
