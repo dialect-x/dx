@@ -5262,7 +5262,7 @@
 ; Only admit intrinsics whose first operand evaluates the incoming value.
 (fn/private pipeline-intrinsic [(name text/T)] bool/T
   (match name
-    ((:or "with" "try/result" "try/option"
+    ((:or "apply" "with" "try/result" "try/option"
       "i64/add128" "i64/sub128" "i64/mul-wide" "i64/mul-wide-unsigned"
       "array/get" "array/length" "immutable-array/get" "immutable-array/length"
       "byte-array/get" "byte-array/get-signed" "byte-array/length"
@@ -5371,8 +5371,9 @@
       ((:or "cont/resume" "cont/resume-throw" "cont/resume-throw-ref") (resume scope form items name expected guide))
       ("cont/bind" (continuation scope form items name expected guide))
       ("apply" :when (> (array/length items) 1)
-        (let callee (array/get items 1)
-          (match (get callee value)
+        (let/* [
+          (callee (array/get items 1))
+          (value (try/result (match (get callee value)
             ((Group 40 (:as (:array {value (Symbol (:or "method/bind" "method/ref"))} _ _ _) header))
               (method-call scope form header items name expected guide :call-start 2))
             ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol label)} token)))
@@ -5405,7 +5406,12 @@
                       (try/result (signature/open-type (get scope context) token)) (variant _ None))))
                     (_ (variant _ None)))
                     (immediate-lambda scope form items shape plan expected guide (list/empty))))
-                (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
+                (_ (call scope form items name 2 (try/result (infer scope callee))))))))))]
+          (do
+            (match (get value op)
+              ((Call target _) (signature/report (get scope context) token (get target type)))
+              (_ ()))
+            (variant _ Ok value))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
         (nullable-operation scope form items name expected guide))
       ((:or "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any")

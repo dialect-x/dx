@@ -33,8 +33,9 @@
 (fn range [(form reader/Form)] Range
   (pair/make (get form start) (get form end)))
 
-; Retains the original stage head and its incoming value followed by written arguments.
-(struct Stage [(form reader/Form) (head reader/Form) (args (array/T reader/Form))])
+; Stores the callee and operands in evaluation order.
+; For apply the first operand is the callee itself.
+(struct Stage [(form reader/Form) (head reader/Form) (operands (array/T reader/Form)) (applied bool/T)])
 
 ; Separates checked prefix ranges from written tokens used by binding reports.
 (struct Index [(written (map/T i32/T reader/Form)) (stages (map/T Range Stage))])
@@ -51,9 +52,11 @@
     (result (if last form
       (new reader/Form (get input start) (get stage end)
         (variant _ Group 40 (array/literal _ (array/get parts 0) input stage)))))
-    (args (array/init (array/length terms) (lambda [n] (if (= n 0) input (array/get terms n)))))]
+    (head (array/get terms 0))
+    (applied (match (get head value) ((Symbol "apply") true) (_ false)))
+    (operands (array/init (array/length terms) (lambda [n] (if (= n 0) input (array/get terms n)))))]
     (do
-      (map/put (get index stages) (range result) (new Stage result (array/get terms 0) args))
+      (map/put (get index stages) (range result) (new Stage result (if applied input head) operands applied))
       (if last () (pipeline index form parts (+ i 1) result)))))
 
 ; Indexes pipeline steps in the same pass as the written forms.
@@ -73,12 +76,18 @@
               (_ ())) ()))))
       (variant _ Ok out))))
 
+; Finds the checked value inside nested type annotations.
+(fn unannotated [(form reader/Form)] reader/Form
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "as")} _ value)) (unannotated value))
+    (_ form)))
+
 ; Locates the written callee of a call, explicit application or pipeline stage.
 (fn applied-head [(index Index) (form reader/Form)] (option/T reader/Form)
   (match (map/get (get index stages) (range form))
-    ((Some stage) (variant _ Some (get stage head)))
+    ((Some stage) (variant _ Some (unannotated (get stage head))))
     (_ (match (get form value)
-      ((Group 40 (:array {value (Symbol "apply")} callee :rest)) (variant _ Some callee))
+      ((Group 40 (:array {value (Symbol "apply")} callee :rest)) (variant _ Some (unannotated callee)))
       ((Group 40 (:array callee :rest)) (variant _ Some callee))
       (_ (variant _ None))))))
 

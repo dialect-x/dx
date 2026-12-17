@@ -1123,3 +1123,119 @@
   (match (callback-diagnostics (text/replace (callback-report) "(indirect 249 250)" "(indirect 251 258)"))
     ((Err "expression outside call") true)
     (_ false)))
+
+(fn/private apply-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "p.dx" (text/format
+        "; @returns-unit ms\n"
+        "(fn clock [] i32/T 1)\n"
+        "; @param-unit t s\n"
+        "(fn wait [(t i32/T)] i32/T t)\n"
+        "(fn make [(n i32/T)] (-> i32/T i32/T) (lambda [v] (+ n v)))\n"
+        "(fn run [] i32/T (|> (lambda [v] v) (apply (clock)) wait))\n"
+        "(fn factory [] i32/T (|> 1 make (apply 2)))\n"
+        "(fn force [(f (-> i32/T))] i32/T (|> f apply))\n"
+        "(fn direct [] i32/T (|> wait (apply (clock))))\n"))
+      files)))
+
+(fn/private apply-report [] text/T
+  (text/format
+    "(calls 1 (file 0 \"p.dx\" \"sha256:325f845f7f71ed8beb44f669c721a00fbd27a80953902789e7a35bc70cad84a0\")"
+    " (decl 0 0 59 88 63 67)"
+    " (decl 1 0 19 40 23 28)"
+    " (decl 2 0 89 148 93 97)"
+    " (call 0 166 206 (direct 0) (arg 0 170 200))"
+    " (call 1 170 200 (indirect 170 184) (arg 0 192 199))"
+    " (call 2 192 199 (direct 1))"
+    " (call 3 229 250 (indirect 233 239) (arg 0 247 248))"
+    " (call 4 233 239 (direct 2) (arg 0 233 234))"
+    " (call 5 285 297 (indirect 289 290))"
+    " (call 6 319 344 (direct 0) (arg 0 335 342))"
+    " (call 7 335 342 (direct 1))"
+    " (bindings 1 (file \"p.dx\" \"sha256:325f845f7f71ed8beb44f669c721a00fbd27a80953902789e7a35bc70cad84a0\")"
+    " (bind 0 \"t\" 70 71) (read 0 86 87)"
+    " (bind 1 \"n\" 100 101)"
+    " (bind 2 \"v\" 136 137) (read 2 144 145) (read 1 142 143)"
+    " (bind 3 \"v\" 179 180) (read 3 182 183)"
+    " (bind 4 \"f\" 264 265) (read 4 289 290)))"))
+
+(test "apply stages preserve zero arguments, computed callees and written slot zero"
+  (let files (apply-files)
+    (match (call/try-parse files (apply-report))
+      ((Ok facts)
+        (match (flow/try-prepare facts flow-tag/try-read)
+          ((Ok state)
+            (match (diagnostic/try-parse files (diagnostic/write (diagnostic/collect state 100)))
+              ((Ok {groups (:array {rule (Unit) checked 2 unknown 0 indirect 3 findings (:array
+                {kind (UnitMismatch "ms" "s") primary {start 192 end 199}
+                  steps (:array (Applied {start 170 end 200} {start 170 end 184} 0))}
+                {kind (UnitMismatch "ms" "s") primary {start 335 end 342} steps (:array)})} _)}) true)
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
+(test "apply stages reject the incoming function as a supplied argument"
+  (match (call/try-parse (apply-files)
+    (text/replace (apply-report) "(arg 0 247 248)" "(arg 0 233 239)"))
+    ((Err "expected a complete argument in source order") true)
+    (_ false)))
+
+(test "an annotated apply input resolves the callback inside both annotations"
+  (let/* [
+    (files ((map/create text/T text/T)))
+    (_ (map/put files "typed.dx" (text/format
+      "; @returns-unit ms\n"
+      "(fn clock [] i32/T 1)\n"
+      "; @param-unit t s\n"
+      "(fn wait [(t i32/T)] i32/T t)\n"
+      "(fn run [] i32/T\n"
+      "  (let id (as (-> i32/T i32/T) (lambda [x] x))\n"
+      "    (|> (as (-> i32/T i32/T) id) (apply (clock)) wait)))\n")))
+    (snapshot (text/format
+      "(calls 1 (file 0 \"typed.dx\" \"sha256:b851fc4f1545572489418ece39f345be91d0c063563d358a3e8dffdaa81702a5\")"
+      " (decl 0 0 59 88 63 67)"
+      " (decl 1 0 19 40 23 28)"
+      " (call 0 157 207 (direct 0) (arg 0 161 201))"
+      " (call 1 161 201 (indirect 182 184) (arg 0 193 200))"
+      " (call 2 193 200 (direct 1))"
+      " (bindings 1 (file \"typed.dx\" \"sha256:b851fc4f1545572489418ece39f345be91d0c063563d358a3e8dffdaa81702a5\")"
+      " (bind 0 \"t\" 70 71) (read 0 86 87)"
+      " (bind 1 \"id\" 113 115) (read 1 182 184)"
+      " (bind 2 \"x\" 146 147) (read 2 149 150)))"))]
+    (match (call/try-parse files snapshot)
+      ((Ok facts)
+        (match (units facts 100)
+          ((Ok {checked 1 unknown 0 warnings (:array {flow {steps (Link
+            (Applied {start 161 end 201} {start 137 end 151} 0) (Empty))}})}) true)
+          (_ false)))
+      (_ false))))
+
+(test "annotated arguments retain the inner call in ordinary and pipeline syntax"
+  (let/* [
+    (files ((map/create text/T text/T)))
+    (_ (map/put files "arg.dx" (text/format
+      "; @returns-unit ms\n"
+      "(fn clock [] i32/T 1)\n"
+      "; @param-unit t s\n"
+      "(fn wait [(t i32/T)] i32/T t)\n"
+      "(fn run [] i32/T (|> wait (apply (as i32/T (clock)))))\n"
+      "(fn plain [] i32/T (wait (as i32/T (clock))))\n")))
+    (snapshot (text/format
+      "(calls 1 (file 0 \"arg.dx\" \"sha256:144e10038977ed3087d02a3534a871af4058baa4118a7f195461b0780749b561\")"
+      " (decl 0 0 59 88 63 67)"
+      " (decl 1 0 19 40 23 28)"
+      " (call 0 106 142 (direct 0) (arg 0 132 139))"
+      " (call 1 132 139 (direct 1))"
+      " (call 2 163 188 (direct 0) (arg 0 179 186))"
+      " (call 3 179 186 (direct 1))"
+      " (bindings 1 (file \"arg.dx\" \"sha256:144e10038977ed3087d02a3534a871af4058baa4118a7f195461b0780749b561\")"
+      " (bind 0 \"t\" 70 71) (read 0 86 87)))"))]
+    (match (call/try-parse files snapshot)
+      ((Ok facts)
+        (match (units facts 100)
+          ((Ok {checked 2 unknown 0 warnings (:array
+            {flow {producer {form {start 132}}}}
+            {flow {producer {form {start 179}}}})}) true)
+          (_ false)))
+      (_ false))))

@@ -26,12 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support `apply` as a pipeline stage so `(|> f (apply 42))` checks and runs like `(apply f 42)`.
-Treat the incoming value as the callee and keep the written arguments in their ordinary slots.
-Cover zero arguments, a callback returned by a previous stage, effects, type queries and diagnostics.
-Keep the call snapshot and flow reader consistent with the written callee and synthetic pipeline prefixes.
+Measure the cost and stack depth of long first-argument pipelines against equivalent nested calls.
+Start with named unary functions, generic identity functions and local callbacks.
+Check the CLI and in-memory adapter at the 128-stage boundary and preserve downstream inference, source ranges and the first invalid-stage diagnostic.
+Use the results to replace avoidable recursive checks before raising the limit.
 
 ## Implementation notes
+
+An [`apply` stage](.claude/skills/dx/references/language.md#first-argument-pipelines) invokes the incoming function with only the written arguments.
+The bare stage supplies no arguments.
+Checked calls expose the callee signature at `apply` and the result type at `|>`.
+The flow reader recognizes computed callees and follows type annotations to the checked source ranges.
+The `pipelineApply` effect model exercises 48 programs with zero or one argument.
 
 The [pipeline effect models](verify/README.md#host-access-through-callbacks) compare reports, bounds and ordered host calls for 576 programs.
 The checks cover discarded inputs, mapped errors and option fallbacks and execute a witness for each deliberately missed effect.

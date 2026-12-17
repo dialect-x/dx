@@ -1215,6 +1215,8 @@ File, declaration and call IDs occupy independent spaces within one snapshot.
 Call row order does not indicate execution order.
 Intermediate pipeline calls span the original input through the end of the corresponding stage.
 The last stage spans the whole pipeline.
+For `(|> value make (apply arg))`, the indirect callee spans `value make` and the first argument spans `arg`.
+A bare `apply` stage has no supplied arguments.
 Use the complete range or call ID to distinguish results sharing a start offset.
 An inline lambda stage reports the entire lambda as an indirect callee and the preceding result as its sole argument.
 Query the `lambda` keyword with `dx type` for the checked function signature and the `|>` operator for the pipeline result.

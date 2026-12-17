@@ -70,9 +70,14 @@ An indirect target keeps the callee expression so clients can explain gaps in co
 In `(|> (clock) same wait)`, the result of `clock` spans `(clock)` and the intermediate result spans `(clock) same`.
 The final result spans the whole pipeline.
 Use both endpoints to distinguish sites, including when consuming diagnostic paths or grouping coverage gaps.
-Each stage receives the preceding result in slot zero before its written arguments.
+Ordinary stages receive the preceding result in slot zero before their written arguments.
+An `apply` stage uses that result as its callee and assigns slots only to the written arguments.
+In `(|> 1 make (apply 2))` the indirect target spans `1 make` and slot zero spans `2`.
+A bare `apply` invokes the preceding result without arguments.
+The compiler reports the inner value of an `as` annotation on a callee or supplied argument.
+The reader follows those annotations while still rejecting partial argument spans.
 For an inline lambda the whole lambda form is the indirect target and the preceding result is its only argument.
-Its body has a separate scope and the result remains an unknown producer.
+Its body has a separate scope and can forward an unchanged parameter through a checked summary.
 A stage that performs arithmetic stops the trace as an unknown expression.
 
 Build `(call/index facts)` once and reuse the resulting index for all rules on that snapshot.

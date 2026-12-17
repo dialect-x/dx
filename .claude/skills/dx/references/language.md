@@ -2734,6 +2734,21 @@ The body can capture surrounding bindings and a later stage can constrain the re
       42)))
 ```
 
+Use `apply` to call a function produced by the preceding expression.
+The incoming function evaluates once before the arguments.
+A bare `apply` calls a function with no arguments.
+Use `dx type` on the `apply` keyword to inspect the checked function signature.
+
+```dx
+(fn/private adder [(n i32/T)] (-> i32/T i32/T)
+  (lambda [x] (+ n x)))
+
+(test "call the result of a pipeline stage"
+  (and
+    (= (|> 40 adder (apply 2)) 42)
+    (= (|> (lambda [] 42) apply) 42)))
+```
+
 To supply type arguments, put the specialized function in the call’s first position.
 For example, `(|> value ((id i32/T)))` calls `((id i32/T) value)`.
 Use `_` to infer a type argument from the incoming value.

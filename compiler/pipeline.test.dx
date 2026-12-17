@@ -126,6 +126,16 @@
             (text/contains report "(bind 0 \"x\" 31 32) (read 0 37 38)")))
         (_ false)))))
 
+(test "apply stages report the incoming function separately from written arguments"
+  (let prepared (editor "(fn run [(f (-> i32/T i32/T))] i32/T (|> f (apply 42)))")
+    (and
+      (match (pipeline/query prepared 1 39 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/query prepared 1 45 false) ((Ok "(-> i32/T i32/T)") true) (_ false))
+      (match (pipeline/query prepared 1 42 true) ((Ok "sample.dx:1:11") true) (_ false))
+      (match (pipeline/calls prepared true)
+        ((Ok report) (text/contains report "(call 0 37 54 (indirect 41 42) (arg 0 50 52))"))
+        (_ false)))))
+
 (test "pipeline stages report the same host effects as nested calls"
   (let/* [
     (report (lambda [(expr text/T)]
@@ -137,6 +147,8 @@
     (match normal
       ((Ok expected)
         (and (text/contains expected "env")
+          (match (apply report "(|> read (apply (inc 1)) inc)")
+            ((Ok actual) (text/= actual expected)) (_ false))
           (match (apply report "(|> 1 inc read inc)")
             ((Ok actual) (text/= actual expected)) (_ false))
           (match (apply report "(|> 1 inc (lambda [n] (read n)) inc)")

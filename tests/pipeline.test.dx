@@ -63,6 +63,22 @@
 (fn/private add [(a i32/T) (b i32/T) (log Log)] i32/T
   (do (note log 3) (+ a b)))
 
+(fn/private make-adder [(n i32/T)] (-> i32/T i32/T)
+  (lambda [x] (+ n x)))
+
+(test "apply stages call the incoming value with zero or more written arguments"
+  (let get-answer (lambda [] 42)
+    (and
+      (= (|> get-answer apply) 42)
+      (= (|> 40 make-adder (apply 2)) 42)
+      (= (|> (lambda [a b] (- a b)) (apply 45 3)) 42))))
+
+(test "apply evaluates the incoming callee once before its arguments"
+  (let/* [
+    (log (new Log 0))
+    (answer (|> (note log 1) make-adder (apply (note log 2))))]
+    (and (= answer 3) (= (get log n) 12))))
+
 (test "inline lambda stages infer inputs, capture locals and run once"
   (let/* [
     (log (new Log 0))

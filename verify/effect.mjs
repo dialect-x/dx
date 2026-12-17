@@ -5662,6 +5662,39 @@ function* pipelines() {
   }
 }
 
+// The incoming expression produces the callee before any written argument runs.
+function* pipelineApply() {
+  for (const unary of [false, true]) for (let mask = 0; mask < 8; mask++) {
+    if (!unary && (mask & 2)) continue
+    const read = (i, value) => mask & (1 << i) ? `(read ${value} ${i})` : value
+    const start = read(0, 'input')
+    const argument = unary ? ' ' + read(1, 'input') : ''
+    const body = read(2, unary ? '(+ n x)' : 'n')
+    const runs = [-3, 5].map(input => {
+      const steps = []
+      const evaluate = (i, n) => {
+        if (!(mask & (1 << i))) return n
+        steps.push([n, i])
+        return n + i + 1
+      }
+      const n = evaluate(0, input)
+      const result = evaluate(2, unary ? n + evaluate(1, input) : n)
+      return {input, steps, calls: steps.length, result}
+    })
+    for (const expression of [
+      `(|> ${start} make ${unary ? `(apply${argument})` : 'apply'})`,
+      `(apply (make ${start})${argument})`,
+    ]) {
+      const program = bound => `(import/fn read "env" "read" [i32/T i32/T] i32/T)
+(fn make [(n i32/T)] ${unary ? '(-> i32/T i32/T)' : '(-> i32/T)'}
+  (lambda [${unary ? 'x' : ''}] ${body}))
+(fn root [(input i32/T)] i32/T${bound}
+  ${expression})`
+      yield* pipelineBounds(program, mask ? ['root', 'read'] : null, runs)
+    }
+  }
+}
+
 // Exactly one of the error mapper, missing-value fallback and success stage runs.
 function* pipelineExits() {
   for (let mask = 0; mask < 16; mask++) {
@@ -5706,6 +5739,7 @@ function* pipelineExits() {
 const models = [
   [pipelineExits, 64, '(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))',
     '(need operand rest)', 'compiler/demand.dx'],
+  [pipelineApply, 48, '(_ (need (get arg value) stack))', '(_ stack)', 'compiler/demand.dx'],
   [pipelines, 512, '(_ (need (get arg value) stack))', '(_ stack)', 'compiler/demand.dx'],
   [nestedPulls, 240, '(stores-input factory view types slot (list/empty))',
     '(match (input-use view slot) ((CapturedBy _ _) false) (_ (stores-input factory view types slot (list/empty))))'],
@@ -6221,7 +6255,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, pipelines, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

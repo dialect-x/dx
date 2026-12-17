@@ -717,7 +717,9 @@ In `std/reader.dx`, `field-context` counts the implicit receiver only for a dire
 Check the written occurrences of shorthand fields as well as the runtime result when changing that rule.
 Send other symbol heads through `invoke` with `:stage true` so namespace aliases and shadowing resolve before intrinsic selection.
 Only admit operations whose first operand evaluates the incoming value.
-Use `pipeline-intrinsic` for collection reads, record copies and propagation.
+Use `pipeline-intrinsic` for collection reads, record copies, propagation and `apply`.
+For an `apply` stage the incoming value is the callee and only written arguments consume parameter slots.
+Check `dx calls --bindings` against the flow reader with a computed prefix and an annotated local because `as` leaves the inner callee span in the report.
 Use `value-call` for binary arithmetic, SIMD and ordinary functions.
 Memory instructions name a memory before their runtime arguments, so skip their lookup in a pipeline.
 Keep `try/result` and `try/option` in their enclosing scope so failures return from the correct callback and later arguments stay unevaluated.

@@ -82,8 +82,8 @@ The callback either returns zero without effects or reaches the import immediate
 Consequently four steps suffice to detect every reachable host call in this model, even with mutual recursion.
 The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
 
-Run `node verify/effect.mjs --model pipelines --model pipelineExits --mutate` to compare first-argument pipelines with nested calls.
-Both models check the full unbounded effect report and the verdict under each of `:effects []` and `:effects [read]`.
+Run `node verify/effect.mjs --model pipelines --model pipelineApply --model pipelineExits --mutate` to compare first-argument pipelines with nested calls.
+All three models check the full unbounded effect report and the verdict under each of `:effects []` and `:effects [read]`.
 For a denied program the runtime check removes only the root bound.
 Each host call records the incoming value and operation number before returning their sum plus one.
 The verifier compares the ordered pairs and final result against an independent calculation.
@@ -93,6 +93,11 @@ Each of two stages can be a named function, a local callback, an inline lambda o
 Each stage and the initial input can independently read from the host.
 Discarding a value must preserve the effects that produced it.
 The mutation skips argument traversal in the effect checker and must allow a forbidden read in the pipeline input.
+
+The `pipelineApply` model checks 48 programs on two inputs each.
+A factory returns a closure capturing the initial value.
+The model varies host reads in the initial value, the optional argument and the closure body.
+It checks that the callee evaluates before the argument and that a bare `apply` supplies no argument.
 
 The `pipelineExits` model checks 64 programs on three inputs each.
 An error runs the `try/result` mapper, a missing value runs the `try/option` fallback and a present value reaches the final stage.
