@@ -1893,6 +1893,23 @@ A computed index includes all possible targets, even when you know the runtime v
 Calls made while building the array or evaluating the index always count.
 Mutable array reads can leave an indirect call unresolved.
 
+A generic lookup can forward a literal index unchanged and return the selected callback inside `Some`.
+An out-of-range lookup contributes no callback invocation through the missing slot.
+The checker still accounts for calls written in match arms, including a fallback in the `None` arm.
+
+```dx
+(import std/immutable-array :as fixed)
+
+(fn choose [(other (-> i32/T))] i32/T :effects []
+  (let items (fixed/literal (-> i32/T) (lambda [] 42) other)
+    (match (fixed/maybe-get items 0)
+      ((Some f) (f))
+      ((None) 0))))
+
+(test "safe lookup leaves the unselected callback alone"
+  (= (choose (lambda [] (trap))) 42))
+```
+
 `immutable-array/repeat` evaluates the initializer once, even for a length of zero.
 Repeating a lambda stores the closure and leaves its body for a later call.
 A literal length lets the checker rule out calls beyond the end of the array.

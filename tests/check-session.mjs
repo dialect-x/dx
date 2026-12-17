@@ -4250,6 +4250,19 @@ ${annotation}
       writeFileSync(file, source.replace('(tick)', '1'))
       assert.deepEqual(await request('effects root'), {ok: true, effects: '(effects)'})
     }
+    // The imported helper and array stay unchanged as the selected position moves.
+    for (const index of ['0', '1', '2', 'i', '-1', '0']) {
+      writeFileSync(file, `(import std/immutable-array :as fixed)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [(i i32/T)] i32/T
+  (match (fixed/maybe-get (fixed/literal (-> i32/T) local read) ${index})
+    ((Some f) (f))
+    ((None) -1)))`)
+      const effects = index === '1' || index === 'i'
+        ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
+      assert.deepEqual(await request('effects root'), {ok: true, effects})
+    }
     const batch = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'fold'], {encoding: 'utf8'})
     assert.equal(batch.status, 0, batch.stderr)
     assert.equal(batch.stdout, `(reports

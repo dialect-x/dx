@@ -513,6 +513,11 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
+Run `node verify/effect.mjs --model safeLookup --mutate` for 288 programs that invoke callbacks returned by safe lookup.
+The model compares the standard library with a generic helper and an additional forwarding call.
+Each program runs with two valid and two invalid indices.
+The mutation ignores indices when reusing a cached result and must admit a forbidden import when one caller selects different slots.
+
 Run `node verify/effect.mjs --model repeatedCallbacks --mutate` for 156 programs that store callbacks in repeated immutable arrays.
 Two executions per program check that setup runs once even when a repeat has length zero or its result is discarded.
 The model also checks computed lengths, computed indices and branches that mix repeats with literals.

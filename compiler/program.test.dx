@@ -3641,6 +3641,40 @@
       ((Ok (:array answer)) answer)
       (_ (trap)))))
 
+(test "immutable callback arrays distinguish indices across generic safe lookups"
+  (let/* [
+    (code (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn (find A) [(xs (immutable-array/T A)) (i i32/T)] (option/T A) "
+      "(if (i32/less-unsigned i (immutable-array/length xs)) "
+      "(variant _ Some (immutable-array/get xs i)) (variant _ None))) "
+      "(fn (relay B) [(xs (immutable-array/T B)) (key i32/T)] (option/T B) (find xs key)) "
+      "(fn root [] i32/T (let items (immutable-array/literal (-> i32/T) read local) "
+      "(+ (match (relay items 0) ((Some f) (f)) ((None) -1)) "
+      "(match (relay items 1) ((Some g) (g)) ((None) -1)))))"))
+    (pure (text/replace code "items 0" "items 1"))
+    (absent (text/replace pure "items 1" "items -1"))
+    (mutable (text/replace pure "immutable-array/" "array/"))]
+    (and
+      (text/= (report-effects code "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
+      (text/= (report-effects pure "root") "(effects)")
+      (text/= (report-effects absent "root") "(effects)")
+      (text/= (report-effects mutable "root") "(effects\n  (unresolved \"indirect call\" (path \"root\")))"))))
+
+(test "immutable callback arrays survive generic constructors before safe lookup"
+  (let/* [
+    (code (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn (pair A) [(x A)] (immutable-array/T A) (immutable-array/literal A x x)) "
+      "(fn (find A) [(xs (immutable-array/T A))] (option/T A) "
+      "(if (> (immutable-array/length xs) 1) (variant _ Some (immutable-array/get xs 1)) (variant _ None))) "
+      "(fn root [] i32/T (match (find (pair read)) ((Some f) (f)) ((None) 0)))"))
+    (repeat (text/replace code "immutable-array/literal A x x" "immutable-array/repeat x 2"))
+    (report "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")]
+    (and
+      (text/= (report-effects code "root") report)
+      (text/= (report-effects repeat "root") report))))
+
 (test "immutable callback arrays keep positions distinct across helper calls and unequal branches"
   (let/* [
     (code (text/format

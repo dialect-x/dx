@@ -137,6 +137,45 @@ ${functions.join('\n')}
   }
 }
 
+// Reuse the same array across calls so an index-blind factory cache can mask a reachable import.
+function* safeLookup() {
+  for (const kind of ['named', 'lambda', 'native']) {
+    const type = kind === 'native' ? '(FnRef i32/T)' : '(-> i32/T)'
+    const wrap = name => kind === 'native' ? `(ref/func ${name})`
+      : kind === 'lambda' ? `(lambda [] (${name}))` : name
+    for (const left of targets) for (const right of targets) {
+      for (const lookup of ['fixed/maybe-get', 'lookup', 'relay']) {
+        const invoke = key => `(match (${lookup} items ${key}) ((Some f) (apply f)) ((None) -1))`
+        for (const indices of [['0'], ['1'], ['-1'], ['2'], ['i'], ['(do (read) i)'], ['0', '1'], ['2', 'i']]) {
+          const calls = indices.map(invoke)
+          const body = calls.length === 1 ? calls[0] : `(do ${calls.join(' ')})`
+          const text = `(import std/immutable-array :as fixed)
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn (lookup A) [(xs (fixed/T A)) (key i32/T)] (option/T A)
+  (if (i32/less-unsigned key (fixed/length xs)) (variant _ Some (fixed/get xs key)) (variant _ None)))
+(fn (relay B) [(xs (fixed/T B)) (key i32/T)] (option/T B) (lookup xs key))
+(fn root [(i i32/T)] i32/T :effects []
+  (let items (fixed/literal ${type} ${wrap(left)} ${wrap(right)}) ${body}))`
+          const runs = [-1, 0, 1, 2].map(input => {
+            let calls = 0, result
+            for (const key of indices) {
+              if (key.startsWith('(')) calls++
+              const target = [left, right][key === 'i' || key.startsWith('(') ? input : Number(key)]
+              if (target === 'read') calls++
+              result = target === 'read' ? 7 : target === 'local' ? 42 : -1
+            }
+            return {input, calls, result}
+          })
+          const witness = runs.find(run => run.calls)
+          yield {text, runs, expected: !!witness, input: witness?.input, path: witness ? ['root', 'read'] : null}
+        }
+      }
+    }
+  }
+}
+
 // Evaluate a repeated initializer once even when the array is empty or discarded.
 function* repeatedCallbacks() {
   for (const kind of ['named', 'native', 'lambda']) {
@@ -5175,6 +5214,7 @@ const models = [
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(! (array/get early 0))', 'true'],
+  [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
@@ -5505,7 +5545,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

@@ -75,6 +75,11 @@ Represent a callback read from mutable storage as an explicit `Unknown` target s
 Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
 Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
 
+For generic array helpers, keep potential callback elements eligible before specialization and check the concrete type when following the read.
+Include literal arguments in the factory cache key when a known callback array is present.
+Use binder identity to forward a parameter through a second helper.
+Run `node verify/effect.mjs --model safeLookup --mutate` to check two different reads of the same table in one caller.
+
 For returned lambdas, `effect/row-elements` resolves array bindings inside the lambda and leaves captured arrays for the factory scope.
 Deduplicate by binder and projected index so a first read cannot hide a different slot.
 Keep the index expression's calls in `row-calls` and carry only the literal index or a placeholder for a computed index into the factory.

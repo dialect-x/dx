@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Host effect checks follow callback targets through generic immutable array lookups such as `immutable-array/maybe-get`.
+A literal index forwarded unchanged selects one slot while a computed index includes all possible targets.
+A missing slot supplies no callback, though the checker still includes calls written in fallback arms.
+
 [`std/immutable-array`](std/immutable-array.dx) provides `maybe-get`, `fold` and `try-fold`.
 Use `iter/of-immutable-array` for lazy traversal or `array/of-immutable-array` for independently writable slots.
 Immutable arrays implement both `fold/Foldable` and `fold/TryFold`.
@@ -2323,12 +2327,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve callback targets through generic safe lookup in `immutable-array/maybe-get`.
-Today matching `Some` and invoking its payload can yield an unresolved call even for a known literal.
-Check literal and computed indices, absent values and aliased imports without hard-coding a library function name.
-Keep mutable reads conservative.
+Show declared host effect bounds and immutable array operations in standard library help.
+Check lookup, discovery and the generated signatures against the standalone compiler.
 
 ### Recent progress
+
+The `safeLookup` model compares 288 programs with 1,152 Wasm executions.
+The [compiler tests](compiler/program.test.dx) cover generic construction, different literal indices in one caller and mutable storage.
 
 The [focused test catalog](tools/test-group.dx) now exposes immutable slots through a lazy iterator.
 The [immutable-array tests](tests/immutable-array.test.dx) cover negative and extreme indices, empty input, shared references, stopping on failure and a 100,000-element fold.

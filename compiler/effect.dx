@@ -66,12 +66,15 @@
 ; A factory may need the lexical capture even when ordinary calls use an eager summary.
 (struct/private Alias [(token reader/Form) (value Known) (saved (option/T Known))])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-(struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
+(struct/private Index [(token reader/Form) (value i32/T)])
+(type/alias/private Indices (list/T Index))
+(struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
+  (indices Indices) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
-  (calls (map/T i32/T (list/T Returned))) (outer (option/T Scope))
+  (calls (map/T i32/T (list/T Returned))) (indices Indices) (outer (option/T Scope))
   (project (option/T (-> body/Expr body/Expr)))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
@@ -230,7 +233,7 @@
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ None) (get scope project))
+      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -372,7 +375,7 @@
 
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))] Scope
-  (let scope (new Scope ctx (map/create) factory (map/create) (variant _ None) project)
+  (let scope (new Scope ctx (map/create) factory (map/create) (list/empty) (variant _ None) project)
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
@@ -623,6 +626,38 @@
             expr)))
       (_ expr))))
 
+; Only literal indices and unchanged parameter bindings select a single slot.
+(fn/private known-index [(scope Scope) (expr body/Expr)] (option/T i32/T)
+  (match (get expr op)
+    ((Int i) (variant _ Some i))
+    ((Local token)
+      (match (list/find (get scope indices) (lambda [item] (ref/same (get item token) token)))
+        ((Some item) (variant _ Some (get item value)))
+        (_ (match (get scope outer)
+          ((Some outer) (known-index outer expr))
+          (_ (variant _ None))))))
+    (_ (variant _ None))))
+
+; Keep ordinary factory summaries independent of unrelated scalar arguments.
+(fn/private index-arguments [(scope Scope) (call Invocation) (args Callbacks)] Indices
+  (if (list/any args (lambda [arg]
+    (match (get arg value) ((Aggregate {content (Elements _)}) true) (_ false))))
+    (array/fold (get call args) ((list/empty Index)) (lambda [out arg]
+      (match (known-index scope (get arg value))
+        ((Some i)
+          (let param (array/get (get (get call sig) parameters) (get arg slot))
+            (list/prepend (new Index (get param token) i) out)))
+        (_ out))))
+    (list/empty)))
+
+(fn/private same-indices [(a Indices) (b Indices)] bool/T
+  (match a
+    ((Empty) (match b ((Empty) true) (_ false)))
+    ((Link x xs) (match b
+      ((Link y ys) (and (ref/same (get x token) (get y token)) (= (get x value) (get y value))
+        (same-indices xs ys)))
+      (_ false)))))
+
 ; Stop cycles by declaration even when recursive calls change their arguments.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (list/T Parent))] (option/T Known)
@@ -640,17 +675,21 @@
       (factory (get scope factory))
       (types (get call types))
       (expr (factory-expression call))
+      (indices (index-arguments scope call args))
       (prior (option/value-or (map/get (get factory results) key) (list/empty)))]
       (match (list/find prior (lambda [entry]
-        (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
+        (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
+          (same-indices (get entry indices) indices) (same-callbacks (get entry args) args))))
         ((Some entry) (resume-value bindings scope stack (get entry value)))
         (_ :when (set/insert (get factory active) key)
           (let/* [
             (inner (substitutions sig types))
             (active (if (get (get call view) dispatch) (with factory {capture true}) factory))
-            (next (list/prepend (variant Parent Restore bindings scope key expr types args) stack))]
-            (descend inner (environment (get sig body-context) active (get sig parameters) args
-              :project (fallback-view (get call view))) expr
+            (inputs (new Summary expr types args indices (variant _ None)))
+            (next (list/prepend (variant Parent Restore bindings scope key inputs) stack))
+            (local (environment (get sig body-context) active (get sig parameters) args
+              :project (fallback-view (get call view))))]
+            (descend inner (with local {indices indices}) expr
               (match (get (get call view) errors)
                 ((Empty) next)
                 (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
@@ -810,7 +849,7 @@
   (Exits signature/Type (list/T Exit))
   (Failure signature/Type (option/T body/Expr) Known)
   (Mapped Scope signature/Type variant/Case Known)
-  (Restore inference/T Scope Key body/Expr (array/T signature/Type) Callbacks)
+  (Restore inference/T Scope Key Summary)
   (Read reader/Form record/Field)
   (Element body/Expr)
   (Branches (array/T body/Expr) i32/T (option/T Known))
@@ -963,14 +1002,14 @@
             (list/prepend (new Callback 0 (variant _ Direct (single (variant _ Unknown)))) (list/empty)))
           (_ (list/empty)))))
         (resume-value bindings caller rest (merge-error type normal tag slots))))
-    ((Link (Restore outer caller key expr types args) rest)
+    ((Link (Restore outer caller key inputs) rest)
       (let/* [
         (factory (get caller factory))
         (results (get factory results))
         (prior (option/value-or (map/get results key) (list/empty)))]
         (do
           (set/remove (get factory active) key)
-          (map/put results key (list/prepend (new Summary expr types args value) prior))
+          (map/put results key (list/prepend (with inputs {value value}) prior))
           (resume-value outer caller rest value))))
     ((Link (Producers choices args prior) rest)
       (match (merge-result prior value)
@@ -992,8 +1031,8 @@
       (let selected (match value
         ((Some (Excluded)) value)
         ((Some (Aggregate {content (Elements items) partial partial}))
-          (let choices (match (get index op)
-            ((Int i)
+          (let choices (match (known-index scope index)
+            ((Some i)
               (let position (array/lower-bound-by items (if (< i 0) 2147483647 i) (lambda [run] (get run last)))
                 (match (array/maybe-get items position)
                   ((Some run) (get run targets))
@@ -1076,7 +1115,7 @@
         (fields bindings scope type items (+ i 1) entries stack)
         (let next (list/prepend (variant Parent RecordField type items i entries) stack)
           (match stack
-            ((Link (Restore _ _ _ expr _ _) _)
+            ((Link (Restore _ _ _ {expr expr}) _)
               :when (and (! (get (get item field) checked))
                 (match (get (get item value) op) ((Lambda _ _) true) (_ false))
                 (match (get (result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
@@ -1109,12 +1148,12 @@
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
         ((:as _ type) (demand/callback-array type)))
       (returned bindings scope value target args stack))
-    ((Primitive "array/literal" items) :when (demand/callback-array (get value type))
+    ((Primitive "array/literal" items) :when (demand/callback-array (specialize bindings (get value type)))
       (let elements (array/init (array/length items) (lambda [i]
         (new Run i (element-targets bindings scope (array/get items i)))))
         (resume-value bindings scope stack
           (aggregate (specialize bindings (get value type)) (variant _ Elements elements)))))
-    ((Primitive "array/repeat" (:array item count)) :when (demand/callback-array (get value type))
+    ((Primitive "array/repeat" (:array item count)) :when (demand/callback-array (specialize bindings (get value type)))
       (let/* [
         (last (match (get count op) ((Int n) :when (>= n 0) (- n 1)) (_ 2147483647)))
         (elements (if (< last 0) (array/literal Run)
@@ -1122,7 +1161,7 @@
         (resume-value bindings scope stack
           (aggregate (specialize bindings (get value type)) (variant _ Elements elements)))))
     ((Primitive "array/get" (:array receiver index))
-      (if (demand/callback-array (get receiver type))
+      (if (demand/callback-array (specialize bindings (get receiver type)))
         (descend bindings scope receiver (list/prepend (variant _ Element index) stack))
         ; Preserve unresolved callbacks alongside known targets when merging alternatives.
         (resume-value bindings scope stack (if (tracked value)
@@ -1231,7 +1270,7 @@
 (fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
-    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (variant _ Some outer) (get outer project)))
+    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (list/empty) (variant _ Some outer) (get outer project)))
     (pattern (get arm pattern))
     (base (array/length tokens))
     (extended (match (get pattern op)
@@ -1284,7 +1323,7 @@
     ((Lambda params body)
       :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
-        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ Some scope) (variant _ None)))
+        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (list/empty) (variant _ Some scope) (variant _ None)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
             (param (array/get params slot))
