@@ -1910,6 +1910,20 @@ Here `first` can declare an empty bound because only the second callback calls `
 An out-of-range access traps before invoking a callback.
 An empty host bound gives no guarantee against traps.
 
+The same selection rules apply inside a returned lambda.
+Here `choose` has an empty construction bound and the returned function inherits only the row of `first`.
+Moving the array outside the lambda would move its initialization to construction time.
+
+```dx
+(fn choose [(first (-> i32/T)) (second (-> i32/T))] (-> i32/T) :effects []
+  (lambda []
+    (let items (immutable-array/literal (-> i32/T) first second)
+      (apply (immutable-array/get items 0)))))
+
+(test "the returned closure selects the first callback"
+  (= (apply (choose (lambda [] 42) (lambda [] 0))) 42))
+```
+
 A helper can also invoke a callback stored in an immutable field of a record parameter.
 Use `(call (get h run))` to name an immutable field without a declared bound.
 For a field with its own bound, list its permitted imports instead.

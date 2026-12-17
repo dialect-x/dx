@@ -3692,6 +3692,39 @@
       (text/= (report-effects code "invoke")
         "(effects\n  (import/fn \"env\" \"read\" (path \"invoke\" \"read\")))"))))
 
+(test "immutable callback arrays retain distinct reads through a shared alias inside a returned lambda"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+      "(fn make [(f (-> i32/T))] (-> i32/T i32/T) "
+      "  (lambda [i] (let/* [\n"
+      "    (a (immutable-array/literal (-> i32/T) local (lambda [] (f))))\n"
+      "    (b (if (= i 0) a a))\n"
+      "    (c (select b a (= i 1)))]\n"
+      "    (+ (apply (immutable-array/get c 0)) (apply (immutable-array/get b 1)))))) "
+      "(fn run [] i32/T (apply (make read) 0))"))
+    (first (text/replace code "get b 1" "get b 0"))]
+    (and
+      (text/= (report-effects code "make") "(effects)")
+      (text/= (report-effects code "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (text/= (report-effects first "run") "(effects)"))))
+
+(test "immutable callback arrays defer captured index calls and keep mutable reads unresolved"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [] (-> i32/T) (let xs (immutable-array/repeat read 1) "
+      "  (lambda [] (apply (immutable-array/get xs (do (read) 0)))))) "
+      "(fn run [] i32/T (apply (make)))"))
+    (mutable (text/replace (text/replace code "immutable-array/" "array/") "(do (read) 0)" "0"))]
+    (and
+      (text/= (report-effects code "make") "(effects)")
+      (text/= (report-effects code "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (text/= (report-effects mutable "run")
+        "(effects\n  (unresolved \"indirect call\" (path \"run\")))"))))
+
 (test "immutable callback arrays separate index and element setup from delayed calls"
   (let/* [
     (code (text/format

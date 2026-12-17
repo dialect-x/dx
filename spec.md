@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Returning a lambda that selects a callback from an immutable array preserves the selected callback's effect row.
+Calls inside the lambda, including array initialization and index evaluation, count when the lambda runs.
+A helper that discards the lambda incurs none of those calls.
+
 Host effect checks now follow callbacks through immutable array literals, repeated values, local copies and helper calls.
 A repeated value takes one range in the checker regardless of the requested length.
 A literal index selects one position while a computed index includes every possible callback.
@@ -2315,11 +2319,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow calls through immutable callback arrays inside lambdas passed to effect-polymorphic helpers.
-Check that a chosen element contributes its callback row while length, index and initializer calls stay on the enclosing invocation.
-Keep mutable or unknown sources conservative.
+Add a small `std/immutable-array` module for safe lookup and ordered folds.
+Provide `array/of-immutable-array` for callers that need a mutable copy.
+Use a real caller to check empty input, invalid indices, independent slots and callback effects through the public API.
 
 ### Recent progress
+
+The `arrayClosures` model checks 144 returned closures against 288 Wasm executions.
+It compares construction and invocation reports, inferred rows and execution through direct calls and higher-order helpers.
 
 The `repeatedCallbacks` model checks 156 programs against 312 Wasm executions.
 Compiler tests cover billion-element bounds without allocating runtime arrays and session tests change lengths in a dependency.

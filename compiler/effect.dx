@@ -2545,8 +2545,59 @@
       (variant _ Some target))
     (_ (variant _ None))))
 
-(struct/private RowAlias [(binding body/Binding) (mut used bool/T)])
+(struct/private RowAlias [(binding body/Binding) (mut used bool/T) (reads (option/T (set/T i32/T)))])
 (type/alias/private RowAliases (map/T i32/T (list/T RowAlias)))
+
+(fn/private row-alias [(aliases RowAliases) (token reader/Form)] (option/T RowAlias)
+  (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
+    (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))))
+
+; Collect selected expressions in the lambda's scope before resolving their callback aliases.
+; A captured array stays in the factory scope and only its effect-free projection crosses the lambda.
+(fn/private row-elements [(aliases RowAliases) (read body/Expr) (index body/Expr)
+  (sources (list/T body/Expr)) (pending (list/T body/Expr)) (out (vector/T body/Expr))] (list/T body/Expr)
+  (match sources
+    ((Empty) pending)
+    ((Link source rest)
+      (match (get source op)
+        ((Local token)
+          (match (row-alias aliases token)
+            ; Share each projected index across the entire invocation, including nested closures.
+            ; Reserve -1 for the union of all positions.
+            ((Some {binding binding reads (Some seen)})
+              (let key (match (get index op) ((Int i) (if (< i 0) 2147483647 i)) (_ -1))
+                (row-elements aliases read index
+                  (if (set/insert seen key) (list/prepend (get binding value) rest) rest) pending out)))
+            (_ (let key (match (get index op) ((Int _) index) (_ (with index {op (variant _ Default)})))
+              (do
+                (vector/push out (with read {op (variant _ Primitive "array/get" (array/literal _ source key))}))
+                (row-elements aliases read index rest pending out))))))
+        ((Primitive "array/literal" items)
+          (let next (match (get index op)
+            ((Int i) (match (array/maybe-get items i)
+              ((Some item) (list/prepend item pending))
+              (_ pending)))
+            (_ (list/append (list/of-array items) pending)))
+            (row-elements aliases read index rest next out)))
+        ((Primitive "array/repeat" (:array item count))
+          (let possible (match (get count op)
+            ((Int n) :when (>= n 0) (match (get index op)
+              ((Int i) (and (>= i 0) (< i n)))
+              (_ (> n 0))))
+            (_ true))
+            (row-elements aliases read index rest (if possible (list/prepend item pending) pending) out)))
+        ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+          (row-elements aliases read index (list/prepend yes (list/prepend no rest)) pending out))
+        ((Match _ arms)
+          (row-elements aliases read index (array/fold arms rest (lambda [items arm]
+            (list/prepend (get arm body) items))) pending out))
+        ((Let _ body) (row-elements aliases read index (list/prepend body rest) pending out))
+        ((Do steps) :when (> (array/length steps) 0)
+          (row-elements aliases read index (list/prepend (array/get steps (- (array/length steps) 1)) rest) pending out))
+        (_ (let token (with (get read form) {value (variant _ Symbol "_")})
+          (do
+            (vector/push out (with read {op (variant _ Local token)}))
+            (row-elements aliases read index rest pending out))))))))
 
 ; Resolve only called aliases after collecting all bindings, independent of traversal order.
 ; One visit per binder keeps repeated choices from expanding the same suffix again.
@@ -2557,15 +2608,18 @@
     ((Link expr rest)
       (match (get expr op)
         ((Local token)
-          (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
-            (match (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))
-              ((Some {used true}) (row-targets aliases rest out))
-              ((Some entry)
-                (do
-                  (set entry used true)
-                  (row-targets aliases (list/prepend (get (get entry binding) value) rest) out)))
-              (_ (do (vector/push out expr) (row-targets aliases rest out))))))
-        ((Function _ _) (do (vector/push out expr) (row-targets aliases rest out)))
+          (match (row-alias aliases token)
+            ((Some {used true}) (row-targets aliases rest out))
+            ((Some entry)
+              (do
+                (set entry used true)
+                (row-targets aliases (list/prepend (get (get entry binding) value) rest) out)))
+            (_ (do (vector/push out expr) (row-targets aliases rest out)))))
+        ((:or (Function _ _) (Native _ _)) (do (vector/push out expr) (row-targets aliases rest out)))
+        ; Inspect a stored closure only when its element can be selected.
+        ((Lambda params value) :when (and (signature/row-value (get value type))
+          (array/all params (lambda [param] (signature/row-value (get param type)))))
+          (and (row-calls value out aliases) (row-targets aliases rest out)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           (row-targets aliases (list/prepend yes (list/prepend no rest)) out))
         ((Match _ arms)
@@ -2574,7 +2628,9 @@
         ((Let _ body) (row-targets aliases (list/prepend body rest) out))
         ((Do steps) :when (> (array/length steps) 0)
           (row-targets aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest) out))
-        ; A dynamic element has no known binder.
+        ((Primitive "array/get" (:array receiver index)) :when (demand/callback-array (get receiver type))
+          (row-targets aliases (row-elements aliases expr index (list/prepend receiver (list/empty)) rest out) out))
+        ; A mutable element has no known binder.
         ; Its index calls were collected separately and must stay on invocation.
         ((Primitive "array/get" _)
           (let token (with (get expr form) {value (variant _ Symbol "_")})
@@ -2585,11 +2641,10 @@
 
 ; These arguments cannot carry callback identities between calls.
 ; Accept only operations whose host effects come entirely from their children or a recorded call.
-(fn/private row-calls [(value body/Expr) (targets (vector/T body/Expr))] bool/T
+(fn/private row-calls [(value body/Expr) (targets (vector/T body/Expr)) (aliases RowAliases)] bool/T
   (let/* [
     (complete (array/literal bool/T true))
-    (calls ((vector/create body/Expr)))
-    (aliases ((map/create i32/T (list/T RowAlias))))]
+    (calls ((vector/create body/Expr)))]
     (do
       (demand/inspect value (lambda [node]
         (match (get node op)
@@ -2597,18 +2652,21 @@
           ((Match subject _) :when (signature/row-value (get subject type)) ())
           ((Let entries _)
             (array/for-each entries (lambda [entry]
-              (if (callable (get (get entry value) type))
-                (let/* [
-                  (start (get (get entry token) start))
-                  (prior (option/value-or (map/get aliases start) (list/empty)))]
-                  (map/put aliases start (list/prepend (new RowAlias entry false) prior)))
-                ()))))
+              (let type (get (get entry value) type)
+                (if (or (callable type) (demand/callback-array type))
+                  (let/* [
+                    (start (get (get entry token) start))
+                    (prior (option/value-or (map/get aliases start) (list/empty)))
+                    (reads (if (callable type)
+                      (variant (option/T (set/T i32/T)) None) (variant _ Some (set/create))))]
+                    (map/put aliases start (list/prepend (new RowAlias entry false reads) prior)))
+                  ())))))
           ((Call target args)
             :when (and (signature/row-value (get node type))
               (array/all args (lambda [arg] (signature/row-value (get (get arg value) type)))))
             (vector/push calls target))
           ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Text _) (Vector128 _)
-            (Simd _ _ _) (Function _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
+            (Simd _ _ _) (Function _ _) (Native _ _) (Lambda _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
           (_ (array/set complete 0 false)))) :nested false)
       (and (array/get complete 0) (row-targets aliases (list/of-array (array/of-vector calls)) targets)))))
 
@@ -2621,7 +2679,7 @@
       (let/* [
         (targets ((vector/create body/Expr)))
         (complete (if (array/all params (lambda [param] (signature/row-value (get param type))))
-          (row-calls value targets)
+          (row-calls value targets (map/create))
           (match (get value op)
             ((Do steps) (array/all steps (lambda [step]
               (and (signature/row-value (get step type))

@@ -4218,6 +4218,19 @@ ${annotation}
       const effects = callsRead ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
       assert.deepEqual(await request('effects root'), {ok: true, effects})
     }
+    // An index edit in a returned closure changes its invocation independently of construction.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T (apply (dep/make read local)))`)
+    for (const index of [0, 1, 0]) {
+      writeFileSync(dep, `(fn make [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T)
+  (lambda []
+    (let items (immutable-array/literal (-> i32/T) f g)
+      (apply (immutable-array/get items ${index})))))`)
+      const effects = index === 0 ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
+      assert.deepEqual(await request('effects root'), {ok: true, effects})
+    }
     const batch = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'fold'], {encoding: 'utf8'})
     assert.equal(batch.status, 0, batch.stderr)
     assert.equal(batch.stdout, `(reports

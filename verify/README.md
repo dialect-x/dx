@@ -428,6 +428,11 @@ Compare a directly returned sequence with a closure saved and returned through a
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
 The mutation drops all but one target and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model arrayClosures --mutate` for 144 programs that return a closure selecting an immutable array element.
+Compare the factory's inferred type and empty construction report with the caller's host path.
+Each program runs with two inputs to exercise direct invocation, delegation or discarding the closure.
+The mutation considers only the first element at a computed index and must admit a reachable host call.
+
 Run `node verify/effect.mjs --model resultComposition --mutate` for 120 programs that compose scalar calls, add their results or branch on a scalar input or callback result.
 Exercise aliases, shadowing, nested bindings, unread call results and calls in match subjects and guards.
 Execute each with three inputs to compare actual calls with the inferred union.

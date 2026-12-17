@@ -75,6 +75,11 @@ Represent a callback read from mutable storage as an explicit `Unknown` target s
 Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
 Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
 
+For returned lambdas, `effect/row-elements` resolves array bindings inside the lambda and leaves captured arrays for the factory scope.
+Deduplicate by binder and projected index so a first read cannot hide a different slot.
+Keep the index expression's calls in `row-calls` and carry only the literal index or a placeholder for a computed index into the factory.
+Check both `effects make` and the caller's report because an eager fallback can charge the correct import to the wrong operation.
+
 Use `effect/field-callback` for both field grants and report inputs.
 Keep a result field’s two alternatives separate when joining it with a concrete record and include its case when comparing projected targets.
 Use `effect/case-grant` to leave the ungranted alternative reachable with an unknown target.
