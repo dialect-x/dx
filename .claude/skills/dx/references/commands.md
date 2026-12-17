@@ -62,7 +62,7 @@ If the seed is missing, run `node tools/seed.mjs` in the checkout root.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.
-Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v1/`.
+Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v2/`.
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
 It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
@@ -100,7 +100,7 @@ An entry expression exports a function named `main`.
 The compiler adds no `_start` wrapper.
 Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.
 Native builds and source maps require command mode.
-The standalone launcher keeps plain modules in `_build/dx-modules-v1/` separately from commands.
+The standalone launcher keeps plain modules in `_build/dx-modules-v2/` separately from commands.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.
@@ -1469,7 +1469,8 @@ An explicit exit fails that test.
 Run trusted code only.
 Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
 
-`_build/dx-tests-v1` holds compiled modules and test locations.
+`_build/dx-tests-v2` holds compiled modules and test locations.
+A listing-only record contains no executable bytes and can serve only another listing.
 A cache hit checks the compiler, entry file, transitive file imports and saved record by content.
 Every selected test executes again.
 See [runner checks](../../../../tests/dx-test.mjs).
@@ -2778,7 +2779,7 @@ The host loads one file at a time.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.
-Standalone search caches the compiled matcher in `_build/dx-modules-v1/` and reads fresh input on each invocation.
+Standalone search caches the compiled matcher in `_build/dx-modules-v2/` and reads fresh input on each invocation.
 The reader shared by `select` and `fix`, the source map helper and the Wasm reader use the same cache.
 Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
 A build with `--source-map` still regenerates the command and its positions.

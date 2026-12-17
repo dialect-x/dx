@@ -1,22 +1,25 @@
 // Cache the compiled suite and source locations together.
 // Never cache results.
-import {createHash, randomUUID} from 'node:crypto'
-import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {encodeArtifact, publish, readArtifact} from './artifact.mjs'
+import {createHash} from 'node:crypto'
+import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
 import {compilerArgs, compilerSuite, definitionPath, sourceLayout} from './standalone.mjs'
 import {execFile} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
-const cacheDir = join(root, 'dx-tests-v1')
+const cacheDir = join(root, 'dx-tests-v2')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
 function cached(path, entry, compiler, list, block, layout, matchesFilter) {
   try {
-    const {digest, suite} = JSON.parse(readFileSync(path, 'utf8'))
+    const artifact = readArtifact(path)
+    if (!artifact) return
+    const {metadata: suite, bytes} = artifact
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
-        (!list && suite.wasm === null) || hash(JSON.stringify(suite)) !== digest) return
+        (!list && !bytes.length)) return
     if (suite.workspace !== (layout.library ? layout.root : undefined)) return
     for (const [file, expected] of Object.entries(suite.inputs)) {
       if (expected === null) {
@@ -29,23 +32,11 @@ function cached(path, entry, compiler, list, block, layout, matchesFilter) {
     }
     // Check inputs first so a filter never hides a new test or a dependency error.
     const skip = list || !suite.tests.some(matchesFilter)
-    const module = skip ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
+    const module = skip ? null : new WebAssembly.Module(bytes)
     return {tests: suite.tests, module}
   } catch {
     // Missing inputs need a fresh diagnostic.
     // An unreadable record is a miss.
-  }
-}
-
-function save(path, suite) {
-  const temp = path + '.' + randomUUID()
-  try {
-    mkdirSync(cacheDir, {recursive: true})
-    const digest = hash(JSON.stringify(suite))
-    writeFileSync(temp, JSON.stringify({digest, suite}), {mode: 0o600})
-    renameSync(temp, path)
-  } catch {
-    try { rmSync(temp, {force: true}) } catch {}
   }
 }
 
@@ -84,7 +75,7 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
     // Do not pair old source locations or a replacement compiler with this module.
     if (complete && inputs[entry] === hash(source) && hash(readFileSync(compiler)) === digest) {
-      save(path, {compiler: digest, workspace, inputs, tests, wasm: list ? null : bytes.toString('base64')})
+      publish(path, encodeArtifact({compiler: digest, workspace, inputs, tests}, list ? Buffer.alloc(0) : bytes))
     }
   }
   return {module, tests}
@@ -185,7 +176,7 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
       try {
         const layout = sourceLayout(entry, standalone.workspace)
         const key = block ? entry + '\0' + block.index : entry
-        const path = join(cacheDir, hash('standalone\0' + key) + '.json')
+        const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
         item.result = cached(path, entry, compiler, list, block, layout, matchesFilter)
         if (!item.result) {
           const source = block?.source ?? readFile(file)

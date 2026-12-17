@@ -65,10 +65,14 @@ The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-sh
 Compiling and checking the compiler itself and building its test suites still use 512 MiB.
 See [compiler heap sizing](bench/README.md#compiler-heap-sizing) for the benchmark settings.
 
+The [command, module and test caches](tools/artifact.mjs) store raw Wasm after a JSON metadata line.
+A single SHA-256 digest covers both fields.
+Test listings can reuse executable records, while an entry with no Wasm bytes can serve only another listing.
+
 ## Next small milestone
 
-Reduce warm command and test latency by caching Wasm bytes alongside a small metadata record.
-Verify the entire record on every hit, preserve source and compiler invalidation and keep listing-only entries separate from executable suites.
+Shorten the effect verifier's check and replay cycle by sending requests directly to the standalone compiler.
+Keep independent execution and mutation witnesses and compare every checker reply and emitted module.
 
 ## Implementation notes
 
@@ -1137,11 +1141,11 @@ Calling `_start` runs `main` without repeating module initialization.
 
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 
-Standalone runs and builds without source maps share compiled commands in `_build/dx-standalone-v1/`.
+Standalone runs and builds without source maps share compiled commands in `_build/dx-standalone-v2/`.
 The `build-inputs` query returns the executable and the hashes of the source snapshots checked in that compilation.
 The launcher verifies the compiler bytes, workspace, command record and every input before reuse.
 Library inputs include manifests, the presence and contents of the lockfile and every verified file in pinned dependencies.
-Standalone search, selection, bracket repair, source mapping and Wasm inspection reuse compiled tools in `_build/dx-modules-v1/`.
+Standalone search, selection, bracket repair, source mapping and Wasm inspection reuse compiled tools in `_build/dx-modules-v2/`.
 The `emit-inputs` and `module-inputs` queries report the same source hashes for named exports and declared module exports respectively.
 The cache distinguishes export order and never stores the files being inspected as tool inputs.
 The ordinary `build`, `emit` and `module` queries still emit raw Wasm.

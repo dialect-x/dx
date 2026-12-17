@@ -1,3 +1,4 @@
+import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import {fixtureCommand} from './fixture.mjs'
@@ -13,7 +14,7 @@ const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx tests '))
 function cache(file) {
   const key = createHash('sha256').update('standalone\0' + join(cwd, file)).digest('hex')
-  return join(cacheDir, 'dx-tests-v1', key + '.json')
+  return join(cacheDir, 'dx-tests-v2', key + '.bin')
 }
 const write = (file, source) => writeFileSync(join(cwd, file), source)
 function run(status, ...args) {
@@ -78,7 +79,14 @@ try {
   assert.equal(list.stdout.split('\n').filter(Boolean).length, 5)
   assert.match(list.stdout, /nested\/b\.test\.dx:2:3 broken 🙂/)
   assert.doesNotMatch(list.stdout, /dependency/)
+  // A listing can answer a second list request but cannot execute any checks.
+  const record = cache('a.test.dx')
+  assert.equal(readArtifact(record).bytes.length, 0)
+  utimesSync(record, 100, 100)
+  assert.equal(run(0, '--list', '.', 'a.test.dx').stdout, list.stdout)
+  assert.equal(statSync(record).mtimeMs, 100000)
   const pass = run(0, '--filter', 'state')
+  assert(WebAssembly.validate(readArtifact(record).bytes))
   assert.match(pass.stdout, /2 passed, 0 failed/)
   assert.doesNotMatch(pass.stdout, /after/)
   const failures = run(1)
@@ -89,27 +97,37 @@ try {
   assert.match(run(1, '--filter', 'absent').stderr, /No tests match/)
   assert.match(run(1, 'helper.dx').stderr, /FAIL dependency/)
   // A warm run must re-execute the tests and track dependency bytes.
-  const record = cache('a.test.dx')
   utimesSync(record, 100, 100)
   assert.equal(run(0, 'a.test.dx').stdout, pass.stdout)
   assert.equal(statSync(record).mtimeMs, 100000)
   // An invalid Wasm payload exposes an unnecessary decode even when no test runs.
-  const {suite} = JSON.parse(readFileSync(record))
-  suite.wasm = 'AA=='
-  const digest = createHash('sha256').update(JSON.stringify(suite)).digest('hex')
-  writeFileSync(record, JSON.stringify({suite, digest}))
+  const {metadata, bytes} = readArtifact(record)
+  const invalid = Buffer.of(0)
+  writeFileSync(record, encodeArtifact(metadata, invalid))
   assert.match(run(0, '--filter', 'after').stdout, /1 passed/)
-  assert.equal(JSON.parse(readFileSync(record)).suite.wasm, suite.wasm)
+  assert.deepEqual(readArtifact(record).bytes, invalid)
   assert.equal(run(0, '--filter', 'state').stdout, pass.stdout)
-  assert.notEqual(JSON.parse(readFileSync(record)).suite.wasm, suite.wasm)
+  assert.deepEqual(readArtifact(record).bytes, bytes)
+  // A list hit must also verify the payload even though it skips Wasm compilation.
+  const corrupted = readFileSync(record)
+  corrupted[corrupted.length - 1] ^= 1
+  writeFileSync(record, corrupted)
+  assert.equal(readArtifact(record), undefined)
+  assert.match(run(0, '--list', 'a.test.dx').stdout, /fresh state/)
+  assert.equal(readArtifact(record).bytes.length, 0)
+  assert.equal(run(0, 'a.test.dx').stdout, pass.stdout)
   const stamp = statSync(join(cwd, 'helper.dx')).mtime
   write('helper.dx', '(fn ok [] bool/T false) (test "dependency" true)')
   utimesSync(join(cwd, 'helper.dx'), stamp, stamp)
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
-  const stale = JSON.parse(readFileSync(record))
-  stale.suite.tests = []
-  writeFileSync(record, JSON.stringify(stale))
+  // A renamed test in an otherwise valid header must invalidate the record.
+  const stale = readFileSync(record)
+  const at = stale.indexOf('fresh state')
+  assert(at >= 0)
+  stale.write('stale state', at)
+  writeFileSync(record, stale)
+  assert.equal(readArtifact(record), undefined)
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
   rmSync(join(cwd, 'helper.dx'))
   assert.match(run(1, 'a.test.dx').stderr, /helper.dx/)

@@ -15,7 +15,7 @@ const entry = join(work, 'main.dx')
 const leaf = join(work, 'step0.dx')
 const output = join(work, 'command.wasm')
 const entryKey = createHash('sha256').update(entry).digest('hex')
-const record = join(process.env.DX_CACHE_DIR, 'dx-standalone-v1', entryKey + '.json')
+const record = join(process.env.DX_CACHE_DIR, 'dx-standalone-v2', entryKey + '.bin')
 const rows = {fresh: [], incremental: []}
 
 function build() {

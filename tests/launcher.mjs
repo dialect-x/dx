@@ -825,7 +825,7 @@ function checkWarmRun() {
 }
 
 function checkCommandCache() {
-  const cache = join(checkout, '_build', 'dx-standalone-v1')
+  const cache = join(checkout, '_build', 'dx-standalone-v2')
   const main = join(app, 'main.dx')
   const dependency = join(app, 'answer.dx')
   const standard = join(checkout, 'std/cli.dx')
@@ -881,9 +881,10 @@ function checkCommandCache() {
   writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
   miss()
   rmSync(manifest)
-  const damaged = JSON.parse(readFileSync(record))
-  damaged.artifact.wasm = ''
-  writeFileSync(record, JSON.stringify(damaged))
+  const damaged = readFileSync(record)
+  assert.deepEqual(damaged.subarray(-bytes.length), bytes)
+  damaged[damaged.length - 1] ^= 1
+  writeFileSync(record, damaged)
   miss()
   writeFileSync(record, '{')
   miss()
@@ -1453,7 +1454,7 @@ async function checkLauncher() {
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
-  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v1', 'dx-standalone-v1', 'dx-tests-v1'])
+  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v2'])
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 

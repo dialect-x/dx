@@ -1,8 +1,9 @@
-import {createHash, randomUUID} from 'node:crypto'
-import {lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {cacheDir} from './cache-dir.mjs'
+import {encodeArtifact, publish, readArtifact} from './artifact.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
@@ -26,23 +27,12 @@ function current(inputs, entry, library, locate) {
 
 function load(path, key, entry, library, locate) {
   try {
-    const {digest, artifact} = JSON.parse(readFileSync(path, 'utf8'))
-    if (artifact.key !== key || hash(JSON.stringify(artifact)) !== digest) return
-    if (current(artifact.inputs, entry, library, locate)) return artifact
+    const artifact = readArtifact(path)
+    if (!artifact || artifact.metadata.key !== key) return
+    const {inputs} = artifact.metadata
+    if (current(inputs, entry, library, locate)) return {bytes: artifact.bytes, inputs}
   } catch {
     // A missing source or unreadable record needs a fresh compiler diagnostic.
-  }
-}
-
-function publish(path, contents) {
-  const temp = path + '.' + randomUUID()
-  try {
-    mkdirSync(dirname(path), {recursive: true})
-    writeFileSync(temp, contents, {flag: 'wx', mode: 0o600})
-    renameSync(temp, path)
-  } catch {
-    // Compilation also works in a read-only installation.
-    try { rmSync(temp, {force: true}) } catch {}
   }
 }
 
@@ -54,10 +44,10 @@ export function cachedWasm(compiler, entry, layout, query, names, locate, build)
   const key = hash(JSON.stringify([compilerHash, layout, query, names]))
   // Several tools can request different exports from the same file.
   const path = query === 'build'
-    ? join(cacheDir, 'dx-standalone-v1', hash(entry) + '.json')
-    : join(cacheDir, 'dx-modules-v1', hash(JSON.stringify([entry, query, names])) + '.json')
+    ? join(cacheDir, 'dx-standalone-v2', hash(entry) + '.bin')
+    : join(cacheDir, 'dx-modules-v2', hash(JSON.stringify([entry, query, names])) + '.bin')
   const hit = load(path, key, entry, layout.library, locate)
-  if (hit) return {bytes: Buffer.from(hit.wasm, 'base64'), inputs: hit.inputs, compilerHash}
+  if (hit) return {...hit, compilerHash}
 
   // Compile with the bytes that identified this request even if another build replaces the seed.
   const work = mkdtempSync(join(tmpdir(), 'dx seed-'))
@@ -66,9 +56,7 @@ export function cachedWasm(compiler, entry, layout, query, names, locate, build)
     writeFileSync(seed, binary, {flag: 'wx'})
     const {inputs, wasm} = JSON.parse(build(seed))
     const bytes = Buffer.from(wasm, 'base64')
-    const artifact = {key, inputs, wasm}
-    const digest = hash(JSON.stringify(artifact))
-    publish(path, JSON.stringify({digest, artifact}))
+    publish(path, encodeArtifact({key, inputs}, bytes))
     return {bytes, inputs, compilerHash}
   } finally {
     rmSync(work, {recursive: true, force: true})
