@@ -32,6 +32,44 @@ function walk(start, velocity, ticks, limit) {
   return position
 }
 
+function booleans() {
+  const cwd = join(dir, 'flags')
+  mkdirSync(cwd)
+  const run = (...args) => execFileSync(resolve('dx'), args, {cwd})
+  const source = join(cwd, 'flag.dx')
+  const contract = join(cwd, 'flag.wit')
+  const output = join(cwd, 'flag.component.wasm')
+  writeFileSync(join(cwd, 'dx.lib'), `(library "flags"
+    (target flag (component "flag.dx") (world "dx:probe/probe@0.1.0" (path "."))))`, {flag: 'wx'})
+  writeFileSync(contract, `package dx:probe@0.1.0;
+world probe {
+  export signal: func(enabled: bool);
+  export invert: func(value: bool) -> bool;
+}`, {flag: 'wx'})
+  writeFileSync(source, `(fn/private signal [(enabled bool/T)] unit/T ())
+(export/values "signal" signal)
+(fn invert [(value bool/T)] bool/T
+  (do (apply (ref/values signal) value) (! value)))`, {flag: 'wx'})
+  run('check', '--target', 'flag')
+  run('build', '--target', 'flag')
+  execFileSync('wasm-tools', ['validate', output])
+  const invoke = call => execFileSync('wasmtime', ['run', '--invoke', call, output], {encoding: 'utf8'}).trim()
+  assert.equal(invoke('signal(true)'), '()')
+  assert.equal(invoke('signal(false)'), '()')
+  assert.equal(invoke('invert(true)'), 'false')
+  assert.equal(invoke('invert(false)'), 'true')
+
+  // Lowering a WIT import also needs a structural signature when dX takes a typed reference to it.
+  writeFileSync(contract, `package dx:probe@0.1.0;
+world probe {
+  import source: func(enabled: bool) -> bool;
+  export answer: func(enabled: bool) -> bool;
+}`)
+  writeFileSync(source, `(import/fn read "$root" "source" [bool/T] bool/T)
+(fn answer [(enabled bool/T)] bool/T (apply (ref/func read) enabled))`)
+  run('check', '--target', 'flag')
+}
+
 function targets() {
   const root = join(dir, 'workspace')
   const app = join(root, 'app')
@@ -114,6 +152,7 @@ try {
   execFileSync('wasm-tools', [...encode, '-o', component], {input})
   execFileSync('wasm-tools', ['validate', component])
   targets()
+  booleans()
   const min = -2147483648
   const max = 2147483647
   for (const [expected, ...args] of [

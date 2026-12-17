@@ -700,7 +700,9 @@ Both operations rebuild from current dX and WIT inputs and validate the export s
 A failed build preserves an existing output.
 Use a component host to invoke the result.
 Component targets support one-shot Wasm output without source maps.
-Use `dx build --module ENTRY.dx` to inspect the core module separately.
+Use `bool/T` directly for WIT `bool` parameters and results.
+Use `export/values` for a function with no WIT result.
+An ordinary `dx build --module ENTRY.dx` retains dX callback markers that the component target adapts at the boundary.
 
 ## Inspecting library dependencies
 

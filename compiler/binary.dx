@@ -401,16 +401,17 @@
       (array/for-each results (lambda [result] (value out result)))
       (array/of-vector out))))
 
-(fn/private tag-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
+; Interns a standalone function type without a recursive group or identity markers.
+(fn structural-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
   (type-index (get heap indices) (get heap entries) (function-type params results)))
 
 ; Registers a host tag before numbering local exception tags.
 (fn import-tag [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] unit/T
-  (vector/push (get heap tag-imports) (new TagImport owner name (tag-type heap params results))))
+  (vector/push (get heap tag-imports) (new TagImport owner name (structural-type heap params results))))
 
 ; Registers a tag with its own identity even when another tag carries the same types.
 (fn add-tag [(heap Heap) (params (array/T Value)) (results (array/T Value))] unit/T
-  (vector/push (get heap tags) (tag-type heap params results)))
+  (vector/push (get heap tags) (structural-type heap params results)))
 
 ; Encodes the result types of a handler block with no inputs.
 (fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T

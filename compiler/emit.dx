@@ -41,7 +41,7 @@
 (struct/private Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
 (enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
-(struct/private Plan [(command bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
+(struct/private Plan [(command bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T body/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) i32/T))
@@ -3132,6 +3132,10 @@
     ({head (Builtin) name (:or "bool/T" "unit/T")} true)
     (_ false)))
 
+(fn/private boolean-boundary [(sig function/T) (slots (array/T signature/Type))] bool/T
+  (let boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T"))
+    (or (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type)))))))
+
 ; Repeated references share a declaration but distinct declarations can observe different host values.
 (fn/private host-binding [(plan Plan) (sig function/T)] (result/T HostBinding signature/Error)
   (let/* [
@@ -3153,6 +3157,9 @@
               (array/literal signature/Type) (array/literal signature/Type type))))
           (results (try/result (array/try-map slots lower)))
           (signature (match (get sig native)
+            ; Boolean imports already pass through a normalizing dX entry when taken by reference.
+            (_ :when (and (get plan component) (boolean-boundary sig slots))
+              (binary/structural-type (get plan heap) params results))
             ((Some named) (match (try/result (lower named))
               ((Ref index) index)
               (_ (trap))))
@@ -3179,12 +3186,10 @@
       (array/of-vector out))))
 
 (fn/private direct-slot [(sig function/T) (binding HostBinding) (native bool/T) (reexport bool/T)] bool/T
-  (let/* [
-    (slots (get binding slots))
-    (boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T")))]
+  (let slots (get binding slots)
     (! (or (and (! native) (! reexport) (= (array/length slots) 0))
       (and native (= (array/length slots) 1))
-      (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type))))))))
+      (boolean-boundary sig slots)))))
 
 ; Only cross the boundary directly when no boolean normalization or unit conversion is needed.
 (fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (reexport bool/T :default false)]
@@ -3596,7 +3601,39 @@
 ; Binds a Wasm label to a dX function and its result convention.
 (struct Export [(label text/T) (target symbol/Definition) (native bool/T)])
 
-(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)]
+; Canonical lifting requires a standalone function type even when the dX entry also serves as a typed callback.
+(fn/private component-slot [(plan Plan) (sig function/T) (index i32/T) (results (array/T signature/Type))]
+  (result/T binary/FunctionSlot signature/Error)
+  (let/* [
+    (params (get sig parameters))
+    (_ (if (or (array/any params (lambda [p] (marked (get p type)))) (array/any results marked)
+      (match (get sig native) ((Some _) true) (_ false))) ()
+      (return (variant _ Ok (variant _ Local index)))))
+    (lower (lambda [(type signature/Type)] (storage/value (get plan types) (signature/underlying type))))
+    (inputs (try/result (array/try-map params (lambda [p] (lower (get p type))))))
+    (outputs (try/result (array/try-map results lower)))
+    (heap (get plan heap))
+    (type (binary/structural-type heap inputs outputs))
+    ; Component adapters use a function type here and closure adapters use their record type.
+    (key (pair/make index type))
+    (_ (match (map/get (get plan adapters) key)
+      ((Some known) (return (variant _ Ok (variant _ Local known))))
+      (_ ())))
+    (code ((vector/create i32/T)))
+    (queue (get plan queue))
+    (slot (vector/length queue))]
+    (do
+      (iter/for-each (iter/range 0 (array/length params)) (lambda [i] (load code i)))
+      (vector/push code 18)
+      (binary/function-index code index)
+      (binary/declare-function heap slot type)
+      (map/put (get plan adapters) key slot)
+      (vector/push queue (variant _ Callback
+        (new binary/Function inputs (variant _ I32) (array/literal _) (array/of-vector code)) "component"))
+      (variant _ Ok (variant _ Local slot)))))
+
+(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)
+  (component bool/T :default false)]
   (result/T binary/FunctionSlot signature/Error)
   (let/* [
     (_ (match (try/result (direct-host plan target native :reexport true))
@@ -3619,7 +3656,8 @@
       (let index (enqueue queue (variant _ Entry instance) 0)
         (do (if (and (! wrapper) (array/any (body/arrow sig) marked))
           (binary/declare-function (get plan heap) index (try/result (boundary-type plan sig false))) ())
-          (variant _ Ok (variant _ Local index))))
+          (if component (component-slot plan sig index (array/literal _ (get sig result)))
+            (variant _ Ok (variant _ Local index)))))
       (let/* [
         (source (get target source))
         (token (get target token))
@@ -3632,11 +3670,12 @@
         (base (match (try/result (storage/value (get plan types) type))
           ((Ref base) base)
           (_ (trap))))
-        (work (variant Work Unpack instance (array/get parts (- (array/length parts) 1))))
-        (index (enqueue queue work 0))]
+        (output (array/get parts (- (array/length parts) 1)))
+        (index (enqueue queue (variant _ Unpack instance output) 0))]
         (do
           (binary/declare-function (get plan heap) index base)
-          (variant _ Ok (variant _ Local index)))))))
+          (if component (component-slot plan sig index (get output args))
+            (variant _ Ok (variant _ Local index))))))))
 
 ; Retains the resolved declaration so export validation and lowering use the same target.
 (enum ExternalTarget (Global cell/T) (Table body/Table) (Tag body/Tag))
@@ -3709,8 +3748,8 @@
         ((Tag tag) (new binary/External label (variant _ Tag)
           (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
 
-; Selects named functions, a plain module interface or a WASI command wrapper.
-(enum Mode (Selected) (Plain) (Command))
+; Selects named functions, a module interface, a component core or a WASI command wrapper.
+(enum Mode (Selected) (Plain) (Component) (Command))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
@@ -3729,7 +3768,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan command (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index
+    (plan (new Plan command (match mode ((Component) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
@@ -3742,7 +3781,7 @@
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
           () (raise (signature/problem (get target source) (get target token) "a command requires (fn main [] unit/T ...) as its entry point"))))
       ()))
-    (plain (match mode ((Plain) true) (_ false)))
+    (plain (match mode ((:or (Plain) (Component)) true) (_ false)))
     (labels ((vector/create text/T)))
     (_ (if plain
       (array/for-each (get (get (get checked-graph entry) body) declarations) (lambda [form]
@@ -3754,7 +3793,7 @@
     ; Reserve exported entries before initializers take references so they share function identity.
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native)
-        :wrapper (and command (text/= (get item label) "_start")))))))
+        :component (get plan component) :wrapper (and command (text/= (get item label) "_start")))))))
     (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
     (data (try/result (array/try-map (memory/initializers (get plan memories)) (lambda [item] (data-segment plan item)))))
     (slots (try/result (retain-externals plan externals)))

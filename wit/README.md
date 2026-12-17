@@ -50,6 +50,10 @@ To inspect the intermediate files, build the same component in a temporary direc
 
 Embedding records the interface in a core module.
 Component construction checks that the module implements the selected world.
+The motion example uses only integer signatures and needs no adaptation.
+For a WIT `bool`, declare the parameter or result as `bool/T` and use a component target.
+The target adapts dX callback signatures to standalone core function types before embedding.
+For manual assembly with these adapters, use the decoded `wasm` from the [component-inputs query](../.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command).
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` to check the round trip and rejection cases.
 
 ## Viewport

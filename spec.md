@@ -34,10 +34,14 @@ Batched test compilation rereads each source and shares parsed documents and UTF
 Each suite rebuilds its namespaces and declarations.
 The [changing import test](tests/dx-test.mjs) compares module bytes, input hashes and diagnostics with independent compilations after edits and recovery.
 
+Component targets accept `bool/T` for WIT Boolean parameters and results.
+Use `export/values` when the WIT function returns no values.
+The [component checks](tests/component.mjs) exercise both Boolean inputs and call through a typed dX reference.
+
 ## Next small milestone
 
-Support WIT Boolean parameters and results directly on dX component targets.
-Keep the callback types of ordinary modules distinct and exercise both component construction and calls.
+Use the dX compiler's line index to report test coordinates for both listing and execution.
+Remove the duplicate JavaScript scan and compare diagnostics across CRLF, lone carriage returns and supplementary characters.
 
 ## Implementation notes
 
@@ -4342,6 +4346,8 @@ The standalone component test checks scalar results against the core module and 
 [Named components](.claude/skills/dx/references/commands.md#named-components) support one local WIT package without dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and directory through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
+The `component-inputs` query emits standalone core signatures for Boolean imports and forwards marked exports through an adapter shared by aliases.
+Typed dX references and ordinary core modules retain their original function identities.
 Checks discard the bytes and builds publish only after validation.
 Direct commands and plain modules remain independent of component tooling.
 

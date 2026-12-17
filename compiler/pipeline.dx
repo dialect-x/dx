@@ -180,7 +180,8 @@
       (variant _ Ok exports))))
 
 ; Emits a plain module with implicit functions and explicit exports.
-(fn plain-module [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+; Uses structural function types at the canonical ABI boundary for component targets.
+(fn plain-module [(input source/Program) (index symbol/T) (component bool/T :default false)] (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
     (items (try/result (graph/check input index) :map-error signature/format-error))
@@ -198,7 +199,8 @@
                   (variant _ Ok (vector/push exports (new emit/Export name (try/result (export-target index start name)) false))))
                 (_ (variant _ Ok ())))))))))
       (vector/fold (get declared functions) () (lambda [_ item] (vector/push exports item)))
-      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Plain) (get declared externals))
+      (result/map-error (emit/module start index items (array/of-vector exports)
+        (if component (variant _ Component) (variant _ Plain)) (get declared externals))
         signature/format-error))))
 
 ; Distinguishes unfinished input, checked types and compiled expressions.

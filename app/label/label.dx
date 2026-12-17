@@ -56,8 +56,7 @@
     (do (global/set cursor 0) count)))
 
 ; Checks whether the first input starts with the second.
-; Returns the canonical ABI boolean as an unmarked i32/T.
-(fn starts-with [(offset i32/T) (length i32/T) (start i32/T) (size i32/T)] i32/T
+(fn starts-with [(offset i32/T) (length i32/T) (start i32/T) (size i32/T)] bool/T
   (if (and (valid offset length) (valid start size)
     (or (= length 0) (= size 0) (<= (+ offset length) start) (<= (+ start size) offset)))
     (let/* [
@@ -65,7 +64,7 @@
       (prefix (decode start size))]
       (do
         (global/set cursor 0)
-        (if (text/starts-with label prefix) 1 0)))
+        (text/starts-with label prefix)))
     (trap)))
 
 ; The input is valid UTF-8, so the first scalar ends before the next leading byte.

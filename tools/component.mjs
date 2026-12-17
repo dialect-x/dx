@@ -54,7 +54,7 @@ let layout
 try {
   layout = sourceLayout(entry, workspace)
   const files = snapshot(layout.root, work)
-  const {wasm, inputs} = JSON.parse(compileStandalone(compiler, entry, 'module-inputs', {layout}))
+  const {wasm, inputs} = JSON.parse(compileStandalone(compiler, entry, 'component-inputs', {layout}))
   const embedded = tool(['component', 'embed', '--world', world, work, '-'], Buffer.from(wasm, 'base64'))
   const bytes = tool(['component', 'new', '-'], embedded)
   tool(['validate', '-'], bytes)

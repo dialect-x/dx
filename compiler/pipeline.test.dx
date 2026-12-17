@@ -451,6 +451,26 @@
     (compiled (if command (pipeline/command input index) (pipeline/plain-module input index)))]
     (match compiled ((Ok bytes) bytes) (_ (trap)))))
 
+(test "component lifts use a standalone signature while ordinary exports retain their callback marker"
+  (let/* [
+    (prepared (editor (text/format "(fn/private signal [(b bool/T)] unit/T ())\n"
+      "(export/values \"signal\" signal) (export/values \"notify\" signal)")))
+    (core (match (pipeline/plain-module (get prepared graph) (get prepared index) :component true)
+      ((Ok bytes) bytes) (_ (trap))))]
+    (and
+      (match (wasm/type-section (output prepared false))
+        ((Ok {groups (:array {explicit true count 2})}) true)
+        (_ false))
+      (match (wasm/type-section core)
+        ((Ok {groups (:array {explicit true count 2} {explicit false count 1})}) true)
+        (_ false))
+      (match (wasm/function-type-indices core)
+        ((Ok (:array 0 2)) true)
+        (_ false))
+      (match (wasm/exports core)
+        ((Ok (Link {name "signal" index 1} (Link {name "notify" index 1} (Empty)))) true)
+        (_ false)))))
+
 (test "commands require a local public monomorphic main with no arguments and a unit result"
   (let/* [
     (rejects (lambda [(code text/T) (expected text/T)]

@@ -30,7 +30,8 @@ Inspect the actual table entry from the host and call it through the erased tabl
 
 When a WIT lift rejects two apparently identical core signatures, inspect their recursion groups with `wasm-tools print`.
 A dX boolean signature can have a marker sibling that makes it distinct from the canonical scalar signature.
-For WIT `bool`, expose an ordinary `i32/T` adapter returning zero or one and verify the lifted boolean with [the component host](../../../../tests/component-string.c).
+Component targets use standalone function signatures for Boolean imports and forward marked exports through a structural entry.
+Keep the original entry for dX callback recovery and verify both paths with [component tests](../../../../tests/component.mjs) and [native callbacks](../../../../verify/native-callbacks.mjs).
 
 For direct command emission, compare compiled bytes with an equivalent program stripped of unused declarations.
 Place a dead function before a live target and an unread binding before a live local.

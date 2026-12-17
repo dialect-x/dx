@@ -25,7 +25,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -46,6 +46,7 @@
     ((Mapped) "mapped-build")
     ((Plain) "module")
     ((ModuleInputs) "module-inputs")
+    ((ComponentInputs) "component-inputs")
     ((Tests) "tests")
     ((TestList) "test-list")
     ((Deps) "deps")
@@ -63,7 +64,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -207,7 +208,7 @@
   (reuse (option/T source/Cache) :optional)]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
+    (all (match query ((:or (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -275,7 +276,7 @@
           (_ (variant option/T Some (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read source"))))))
       (_ (variant _ None))))
     (original (try/result (program request (match query
-      ((:or (Tests) (TestList) (BuildInputs) (EmitInputs) (ModuleInputs)) (variant _ Some files))
+      ((:or (Tests) (TestList) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs)) (variant _ Some files))
       (_ (variant _ None))) :reuse reuse :overlay overlay)))
     (prepared (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0)))))
     (input (get prepared graph))
@@ -349,10 +350,11 @@
           (bytes (try/result (pipeline/command input index (variant _ Some mapping))))]
           (variant _ Ok (variant _ Lines (array/literal text/T
             (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"positions\":" (line-map/json mapping) "}"))))))
-      ((:or (BuildInputs) (EmitInputs) (ModuleInputs))
+      ((:or (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs))
         (let bytes (try/result (match query
           ((BuildInputs) (pipeline/command input index))
           ((EmitInputs) (pipeline/emit-entry input index start names))
+          ((ComponentInputs) (pipeline/plain-module input index :component true))
           (_ (pipeline/plain-module input index))))
           (variant _ Ok (variant _ Lines (array/literal text/T
             (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
@@ -692,6 +694,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ CheckSource) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ CheckSource) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/rest "name" "Local or qualified names. Omit for check, check-source, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit.")
       run)))

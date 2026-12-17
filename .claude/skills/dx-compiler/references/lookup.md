@@ -95,6 +95,8 @@ Use `node tests/bootstrap.mjs lib/dx.wasm` to exercise the command and the in-me
 
 The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
 Use `emit-inputs` with an ordered list of function names or `module-inputs` without names for the same report on a tool module.
+For manual component assembly use `component-inputs` without names and pass the decoded `wasm` to `wasm-tools component embed`.
+It adapts marked signatures for the canonical ABI while `module-inputs` preserves dX callback identity on ordinary exports.
 Hash the snapshots read during compilation, including files verified by library resolution.
 Reading the files again after compilation can associate new source with stale code.
 Keep the report outside the binary and compare its decoded bytes with the raw `build` query.
