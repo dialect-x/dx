@@ -6518,6 +6518,28 @@
         ((Err {message message}) (text/contains message "env.read"))
         (_ false)))))
 
+(test "a recursive traversal invokes its step with each known callback"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
+      "(fn visit [(items Jobs) (sum i32/T) (k (-> i32/T (-> i32/T) i32/T))] i32/T "
+      "  (match items ((Empty) sum) ((Link f rest) (visit rest (k sum f) k)))) "))
+    (run (lambda [(tail text/T) (step text/T)] (check (text/format helpers
+      "(fn root [(unknown Jobs)] i32/T :effects [] "
+      "  (visit (variant Jobs Link local " tail ") 0 (lambda [s f] " step ")))") "")))
+    (call "(+ s (f))")
+    (host "(variant Jobs Link read (variant Jobs Empty))")]
+    (and
+      (result/is-ok (run "(variant Jobs Empty)" call))
+      (result/is-ok (run host "(+ s 1)"))
+      (match (run host call)
+        ((Err {message message}) (text/contains message "root -> visit -> visit -> read -> env.read"))
+        (_ false))
+      (match (run "unknown" call)
+        ((Err {message message}) (text/contains message "indirect call"))
+        (_ false)))))
+
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
     "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "

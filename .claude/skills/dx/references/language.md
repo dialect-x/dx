@@ -2477,6 +2477,11 @@ For a known finite list, invoking the callback returned by `(list/head (list/tai
 You can repeat `list/tail` to reach later elements.
 Calling a callback from an unknown tail can still produce an unresolved indirect call.
 
+A step such as `(lambda [sum f] (+ sum (f)))` in `(list/fold tasks 0 step)` uses the effects of the callbacks it invokes.
+An empty list never invokes the step.
+A step that counts items without calling them needs no permission for the stored callbacks.
+The same rules apply to `list/for-each`.
+
 ```dx
 (import std/iter)
 (import/fn read "env" "read" [i32/T] i32/T)

@@ -872,6 +872,10 @@ The longer lists select the first, middle or last callback after merging two cal
 Execute both branches to distinguish equal-depth lists that differ in the selected callback.
 Check both invocation orders, repeated calls and the exact sequence of host inputs.
 
+Run `node verify/effect.mjs --model listFolds --mutate` for 40 traversals over lists of callbacks.
+Compare named, inline and locally bound steps, a step that ignores the callback and an inline visitor.
+Check empty and mixed lists against both the result and the sequence of host arguments.
+
 Run `node verify/effect.mjs --model lazyPulls --mutate` for 80 programs with two independent iterators.
 Each program passes named or inline transforms to `iter/map` and optionally calls the host during setup.
 The model discards both iterators, pulls one, interleaves them or pulls both past exhaustion.

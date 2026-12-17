@@ -359,6 +359,11 @@ On recursive calls retain at most one repeated case with direct callbacks.
 Use case depth only to reject unequal shapes and test equal depths with different leaves through shared branches.
 Run the `listTails`, `arms` and `caseMappers` models together after changing branch selection.
 
+For recursive traversals distinguish a directly invoked step from forwarding alone.
+Require a tag match without guards, data results for the step and traversal and the same declaration, specialization and callback slot on every forwarding edge.
+Check the actual argument at each invocation and keep unknown tails conservative.
+Use `listFolds` to verify the order of calls and compare named, inline and saved steps.
+
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
 Subtract immutable copies on both sides so an inner copy cannot hide an eager call.

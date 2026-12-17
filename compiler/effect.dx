@@ -30,7 +30,7 @@
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
-(enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay) (Forwarded (list/T Relay)) (OtherUse))
+(enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -1867,7 +1867,7 @@
         ({nested false :reads :calls} :when (= reads calls) (variant _ DirectCalls))
         ({nested false :reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))
-          (variant _ Forwarded edges))
+          (variant _ Forwarded edges (> calls 0)))
         ({:reads copies count} :when (> reads count)
           (nested-use (result-tail expr) (- reads count) ours))
         (_ (variant _ OtherUse))))))
@@ -1895,7 +1895,7 @@
   (slot i32/T) (seen (list/T symbol/Definition))] bool/T
   (match (input-use view slot)
     ((Stored) true)
-    ((:or (CapturedBy edge) (Forwarded (Link edge (Empty))))
+    ((:or (CapturedBy edge) (Forwarded (Link edge (Empty)) _))
       (let checked (get view checked)
         (match (get checked body)
           ((Some expr) :when (and (ref/same (get edge call) (result-tail expr))
@@ -1944,6 +1944,24 @@
         (and (array/all arms by-tag) (simple (get checked signature) actual)))
       (_ false))))
 
+; A traversal can invoke a step and pass it unchanged to the same specialized slot.
+(fn/private recursive-step [(view View) (actual (array/T signature/Type)) (slot i32/T) (edges (list/T Relay))] bool/T
+  (let/* [
+    (checked (get view checked))
+    (sig (get checked signature))
+    (bindings (substitutions sig actual))]
+    (and (function/row-data (get sig body-context) (specialize bindings (get sig result)))
+      (match (signature/underlying (specialize bindings (get (array/get (get sig parameters) slot) type)))
+        ({head (Builtin) name "->" :args} :when (> (array/length args) 0)
+          (function/row-data (get sig body-context) (array/get args (- (array/length args) 1))))
+        (_ false))
+      (match (get checked body)
+        ((Some {op (Match {op (Local _)} arms)}) (array/all arms by-tag))
+        (_ false))
+      (list/all edges (lambda [edge]
+        (and (ref/same (get edge item) (get sig definition)) (= slot (get edge slot))
+          (signature/same-types actual (array/map (get edge types) (lambda [t] (specialize bindings t))))))))))
+
 ; Follow every forwarded slot before delaying a mapper.
 ; A recursive edge can revisit a slot but cannot certify a chain without a matching callee.
 (fn/private mapper-paths [(factory Factories) (pending (list/T Relay))
@@ -1964,7 +1982,7 @@
                     (match (input-use view slot)
                       ((DirectCalls) :when (data-mapper view types)
                         (mapper-paths factory rest seen true))
-                      ((Forwarded edges) :when (simple sig types)
+                      ((Forwarded edges _) :when (simple sig types)
                         (mapper-paths factory (specialized-relays sig types edges rest) seen matched))
                       (_ false)))))
               (_ false))))))))
@@ -1989,9 +2007,10 @@
                   ((Stored) true)
                   ((CapturedBy _) (stores-input (get scope factory) view actual (get arg slot) (list/empty)))
                   ((DirectCalls) (or (mapper-argument bindings arg) (data-mapper view actual)))
-                  ((Forwarded edges)
+                  ((Forwarded edges calls)
                     (let sig (get (get view checked) signature)
                       (or (stores-input (get scope factory) view actual (get arg slot) (list/empty))
+                        (and calls (recursive-step view actual (get arg slot) edges))
                         (and (simple sig actual)
                           (mapper-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false)))))
                   (_ false)))

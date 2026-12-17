@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The host effect checker follows inline and saved steps through `list/fold` and `list/for-each` over finite lists of callbacks.
+It checks the body with the element supplied at each invocation.
+An empty traversal skips the step, while invoking a callback from an unknown tail still requires a proof.
+The [traversal model](verify/README.md#host-access-through-callbacks) compares named, inline and saved steps with Wasm execution.
+
 The host effect checker follows finite chains of enum payloads through immutable constructors and known branches.
 Repeated `list/tail` calls can select a callback at any known position without requiring the effects of its siblings.
 The [list model](verify/README.md#host-access-through-callbacks) checks both branches of a choice between equal-length lists with different closures.
@@ -2581,11 +2586,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track callback elements through a higher-order traversal of a finite list.
-Start with `(list/fold tasks 0 (lambda [sum f] (+ sum (f))))` where the last task is either pure or calls a host import.
-Both currently report an unresolved indirect call while a step that ignores the task reports no effects.
-Compare named and inline steps, empty lists and unknown tails.
-Keep the proof independent of the library function’s spelling and verify the actual order of calls.
+Resolve inline transforms that invoke callback elements through `list/map`.
+The equivalent fold can already prove which elements run, but `(list/map tasks (lambda [f] (f)))` currently reports an unresolved indirect call.
+Follow captures inside the step supplied by the mapping helper without delaying unrelated setup or treating an escaping closure as a traversal.
+Check empty, pure and mixed lists and compare the resulting sequence as well as host call order.
 
 ### Recent progress
 
