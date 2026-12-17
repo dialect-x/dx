@@ -4518,6 +4518,10 @@ For example, `{"x":1.0,"x":[null,true]}` becomes `(object (field "x" (number "1.
 Both conversion and writing return `TooDeep` if the output tree exceeds depth 128, counting the root at zero and including field nodes and leaves.
 The lazy walker itself has no depth limit or cycle detection.
 
+`sexp/json-view` takes JSON text and returns the printed S-expression without a trailing newline.
+It returns `(result/T text/T text/T)` with a UTF-16 offset for invalid JSON or a diagnostic if the tree exceeds the depth limit.
+The [JSON command](../../../../tools/json-sexp.dx) and `dx select` share this conversion.
+
 ### Directed graphs
 
 Import `std/digraph`.

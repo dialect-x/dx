@@ -465,6 +465,27 @@ try {
   const view = command('select', '(form number)', 'value.json')
   assert.equal(view.status, 0, view.stderr)
   assert.match(view.stdout, /9007199254740993/)
+  assert.equal(session.jsonView('value.json', '"🙂"', 7), '"🙂"\n')
+  assert.throws(() => session.jsonView('value.json', '"🙂"', 6), /output limit/)
+  assert.throws(() => session.jsonView('value.json', 'null', 5), /output limit/)
+  {
+    const file = join(dir, 'value.json')
+    let conversions = 0
+    const select = selectionSession({...session, jsonView(label, source) {
+      conversions++
+      return session.jsonView(label, source)
+    }}, [file])
+    assert.equal(select('(form number)')[0].path, file + '#sexp')
+    assert.equal(select('(form field)')[0].text, '(field "x" (number "9007199254740993"))')
+    assert.equal(conversions, 1)
+    writeFileSync(file, '{"x":9007199254740992}')
+    assert.equal(select('(form number)')[0].text, '(number "9007199254740992")')
+    writeFileSync(file, '["🙂",]')
+    assert.throws(() => select('(atom missing)'), /value\.json: invalid JSON at UTF-16 offset 6/)
+    writeFileSync(file, 'true')
+    assert.equal(select('(form bool)')[0].text, '(bool "true")')
+    assert.equal(conversions, 4)
+  }
   const large = ';' + '🙂'.repeat(20000) + '\n(fn name [] unit/T ())'
   writeFileSync(join(dir, 'large.dx'), large, {flag: 'wx'})
   const match = command('select', '(form fn name)', 'large.dx')

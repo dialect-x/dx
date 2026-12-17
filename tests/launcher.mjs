@@ -1393,6 +1393,12 @@ async function checkLauncher() {
   assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:5\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx'], auto), 'main.dx\n')
   assert.match(invoke(['select', '(form fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(fn get/)
+  writeFileSync(join(app, 'prices.json'), '{"p":1.00,"p":9007199254740993}', {flag: 'wx'})
+  assert.equal(invoke(['select', '--forms', '(form number)', 'prices.json'], auto),
+    '(number "1.00")\n(number "9007199254740993")\n')
+  writeFileSync(join(app, 'prices.json'), '["🙂",]')
+  assert.equal(invoke(['select', '(form)', 'prices.json'], {...auto, status: 2}),
+    'prices.json: invalid JSON at UTF-16 offset 6\n')
   const missing = join(work, 'missing.wasm')
   invoke(['check', '--compiler', compiler, 'main.dx'], {selected: missing})
   assert.match(invoke(['check', 'main.dx'], {selected: missing, status: 2}), /DX_COMPILER/)

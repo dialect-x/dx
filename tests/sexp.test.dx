@@ -45,6 +45,19 @@
       (round-trip (text/format open "(z )" close) (text/format open "(z)" close))
       (rejects (text/format "(b " s ")")))))
 
+(test "JSON views preserve repeated keys, number spellings and UTF-16 error offsets"
+  (and
+    (match (sexp/json-view "{\"x\":1.00,\"x\":9007199254740993}")
+      ((Ok "(object (field \"x\" (number \"1.00\")) (field \"x\" (number \"9007199254740993\")))") true)
+      (_ false))
+    (match (sexp/json-view "[\"🙂\",]")
+      ((Err "invalid JSON at UTF-16 offset 6") true)
+      (_ false))
+    (match (sexp/json-view (text/format
+      (text/join (array/repeat "{\"x\":" 64) "") "true" (text/join (array/repeat "}" 64) "")))
+      ((Err "tree too deep") true)
+      (_ false))))
+
 (test "JSON string scanner starts at a quote and preserves the following delimiter"
   (and
     (match (json/try-read-string-at "  \"🍋\"," 2) ((Ok ["🍋" 6]) true) (_ false))

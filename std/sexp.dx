@@ -84,6 +84,15 @@
 ; Converts objects into ordered field nodes and preserves number spellings.
 (fn of-json [(value json/T)] (result/T T Error) (convert value 0))
 
+; Renders a JSON document as a single S-expression without a trailing newline.
+; Preserves duplicate keys and number spellings and reports invalid JSON at its UTF-16 offset.
+(fn json-view [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (value (try/result (json/read source)
+      :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))
+    (tree (try/result (of-json value) :map-error (lambda [_] "tree too deep")))]
+    (result/map-error (write tree) (lambda [_] "cannot encode tree"))))
+
 (fn/private space [(scalar i32/T)] bool/T
   (match scalar ((:or 9 10 13 32) true) (_ false)))
 

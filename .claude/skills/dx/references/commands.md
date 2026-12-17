@@ -2735,12 +2735,13 @@ Source selectors on directories read `.dx`, `.sexp` and `dx.lib` by default.
 Use `-` to read dX or S-expression text from stdin.
 Writes require one explicit regular source file.
 
-Directly naming a `.json` file or using its exact basename in a directory query runs the [JSON adapter](../../../../tools/json-sexp.dx) on its contents.
+Directly naming a `.json` file or using its exact basename in a directory query creates a JSON view in the dX reader.
 This view is read-only.
 A path ending in `#sexp` identifies positions in the generated S-expression.
 `(form field "name")` matches a quoted string as the second item.
 JSON keys remain data even when they contain syntax.
-Use the adapter directly to inspect its output.
+The generated view may occupy up to 64 MiB of UTF-8 including its final newline.
+Use the [JSON adapter](../../../../tools/json-sexp.dx) directly to inspect the same rendering in a checkout.
 
 The JSON lines from `--json` include the written head and, when available, the name of a form.
 The [import report](../../../../compiler/dependency.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../std/reader.dx).

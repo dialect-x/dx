@@ -3,6 +3,7 @@
 (import std/array)
 (import std/result)
 (import std/selector)
+(import std/sexp)
 
 ; Receives one written form in closing order.
 (import/fn report "reader" "range" [i32/T i32/T] unit/T)
@@ -32,6 +33,10 @@
 
 ; Counts UTF-16 code units for the host buffer.
 (fn length [(message text/T)] i32/T (text/code-unit-length message))
+
+; Converts the JSON input buffer to a read-only S-expression view.
+(fn json-view [(size i32/T)] (result/T text/T text/T)
+  (sexp/json-view (input 0 size)))
 
 ; Compiles a source selector for reuse across files.
 (fn query [(size i32/T)] (result/T selector/T text/T)

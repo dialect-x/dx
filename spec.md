@@ -88,10 +88,13 @@ Resident structural queries reuse unchanged trees up to the [session limits](.cl
 Larger scans still read and validate every selected file without displacing earlier entries.
 The [selector checks](tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
 
+The bundled reader uses `sexp/json-view` for read-only selection on JSON documents.
+The [distribution tests](tests/launcher.mjs) check exact number spellings and diagnostic offsets outside the checkout.
+
 ## Next small milestone
 
-Run JSON selection inside the existing dX reader so an installed command can query JSON without a separate helper script.
-Preserve number spellings, duplicate keys, diagnostic offsets and read-only views.
+Compile file scopes, selectors and simultaneous replacements as one dX request.
+Preserve original replacement text and reject patches that mix file scopes before opening any files.
 
 ## Implementation notes
 
@@ -5309,8 +5312,8 @@ The final module builds `compiler/lookup.dx` from memory and must reproduce the 
 The final generation must observe edits and deletions at the same path, report errors at the expected locations and compile a valid program again.
 The [tool checks](tests/compiler-tools.mjs) verify diagnostics against the same fixtures through the command and its rebuilt adapter.
 
-The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
-The test supplies a source graph with the actual command and a small result reader.
+The rebuilt compiler also compiles the pure `sexp/json-view` function used by [the JSON adapter](tools/json-sexp.dx).
+The test supplies a small result reader and the actual standard library.
 It checks that no host imports survive and compares output and status with the production command on the scanner corpus, duplicate fields, malformed JSON and excessive nesting.
 The rebuilt compiler also emits the command’s `main` with the WASI imports for reading, writing and exiting.
 The parent process runs it in Wasmtime and compares output, error messages and exit status with the production command.

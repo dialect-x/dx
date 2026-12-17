@@ -44,21 +44,21 @@ assert.equal(example({[path]: source}, true)(7), 42)
 
 // Read a fallible result without prescribing its WasmGC representation in JavaScript.
 const probe = `
-(import json-sexp)
+(import std/sexp)
 (import std/result)
 (fn status [(r (result/T text/T text/T))] i32/T
   (match r ((Ok _) 0) ((Err _) 1)))
 (fn output [(r (result/T text/T text/T))] text/T
   (match r ((Ok value) value) ((Err message) message)))`
-const project = {'tools/json-sexp.dx': conversion, 'tools/probe.dx': probe}
-const names = ['json-sexp/convert', 'status', 'output']
+const project = {'tools/probe.dx': probe}
+const names = ['sexp/json-view', 'status', 'output']
 const {bytes, error} = rebuilt.compile(project, 'tools/probe.dx', names, true)
 assert.ifError(error)
 const module = new WebAssembly.Module(bytes)
 assert.deepEqual(WebAssembly.Module.imports(module), [])
 const tool = new WebAssembly.Instance(module).exports
 for (const {input, status, output} of cases) {
-  const result = tool['json-sexp/convert'](rebuilt.pack(input))
+  const result = tool['sexp/json-view'](rebuilt.pack(input))
   assert.equal(tool.status(result), status)
   assert.equal(rebuilt.unpack(tool.output(result)) + '\n', output)
 }

@@ -1,10 +1,8 @@
 import {compileStandalone, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {rangesOf, standaloneReader} from './reader.mjs'
-import {spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
-import {fileURLToPath} from 'node:url'
 import {basename, join} from 'node:path'
 import {lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
@@ -130,15 +128,6 @@ export function* files(paths, file, metadata) {
   for (const root of paths) yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false)
 }
 
-function jsonTree(path, input, compiler) {
-  const dx = fileURLToPath(new URL('../dx', import.meta.url))
-  const script = fileURLToPath(new URL('./json-sexp.dx', import.meta.url))
-  const output = spawnSync(dx, ['run', ...(compiler ? ['--compiler', compiler] : []), script], {input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024})
-  if (output.error) throw output.error
-  if (output.status !== 0) throw new Error(path + ': ' + output.stderr.trim())
-  return output.stdout
-}
-
 function records(path, source, hits) {
   let line = 1, column = 1, index = 0
   return hits.map(({start, end, head, name}) => {
@@ -158,7 +147,7 @@ const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--form
 
 function document(session, path, raw) {
   const adapted = path.endsWith('.json')
-  const source = adapted ? jsonTree(path, raw, session.compiler) : raw
+  const source = adapted ? session.jsonView(path, raw) : raw
   const label = adapted ? path + '#sexp' : path
   return {raw, label, source, roots: session.document(label, source), units: source.length + (adapted ? raw.length : 0)}
 }

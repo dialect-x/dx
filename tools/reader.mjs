@@ -8,7 +8,7 @@ import {toolModule} from './standalone.mjs'
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
-    'ranges', 'length', 'copy-text', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
+    'ranges', 'length', 'copy-text', 'json-view', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
     'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'format', 'repair', 'edit-error', 'edit-source',
   ])
   let ranges, hits, text
@@ -59,6 +59,17 @@ export function standaloneReader(compiler) {
     },
     repair(label, source) {
       return edit(api.repair, label, source)
+    },
+    jsonView(label, source, maxBytes = 64 * 1024 * 1024) {
+      load(source)
+      const result = api['json-view'](source.length)
+      const error = api['edit-error'](result)
+      if (api.length(error)) throw new Error(label + ': ' + decode(error))
+      // Include the final newline in the same output budget as the JSON command.
+      const value = api['edit-source'](result)
+      const view = api.length(value) < maxBytes ? decode(value) + '\n' : undefined
+      if (view === undefined || Buffer.byteLength(view) > maxBytes) throw new Error(label + ': JSON view exceeds output limit')
+      return view
     },
     compileSelector(source) {
       load(source)
