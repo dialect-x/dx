@@ -2757,7 +2757,7 @@ async function checkAnnotations() {
         const queries = ['check', 'type 4 11', 'effects root']
         const replies = freshReplies(queries)
         assert.deepEqual(replies[0], {ok: true})
-        assert.equal(replies[1].type, `(-> dep/Box (-> i32/T :effects [(row (get 0 ${field}))]))`)
+        assert.equal(replies[1].type, `(-> dep/Box (-> i32/T :effects [(row (get 0 ${field}))]) :effects [])`)
         assert.equal(replies[2].effects, field === 'local' ? '(effects)'
           : '(effects\n  (import/fn "env" "read" (path "root" "read")))')
         if (previous) assert.deepEqual(replies, previous)
@@ -2780,7 +2780,7 @@ async function checkAnnotations() {
       if (field === 'remote') assert.match(replies[0].diagnostic, /root -> read -> env\.read/)
       else {
         assert.deepEqual(replies[0], {ok: true})
-        assert.equal(replies[1].type, '(-> dep/Box (-> i32/T :effects [(row (get 0 local))]))')
+        assert.equal(replies[1].type, '(-> dep/Box (-> i32/T :effects [(row (get 0 local))]) :effects [])')
         assert.equal(replies[2].effects, '(effects)')
       }
       for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
@@ -2928,7 +2928,7 @@ async function checkAnnotations() {
       } else if (body === '(relay f)') {
         assert.deepEqual(reply, {ok: true})
         assert.deepEqual(await request('type 3 5'), {
-          ok: true, type: '(-> (-> i32/T) (-> i32/T) :effects [])',
+          ok: true, type: '(-> (-> i32/T) (-> i32/T :effects []) :effects [])',
         })
       } else assert.match(reply.diagnostic, /delay -> dep\/relay -> dep\/forward -> dep\/tick -> env\.tick/)
     }
@@ -3544,6 +3544,44 @@ async function checkAnnotations() {
       }
     }
 
+    // Discarding a closure runs setup alone, even through an alias of its factory.
+    for (const declared of [false, true]) {
+      const bound = name => declared ? ` :effects [${name}]` : ''
+      writeFileSync(dep, `(import/fn open "env" "open" [] i32/T)
+(import/fn read "env" "read" [] i32/T)
+(fn make [] (-> i32/T${bound('read')})${bound('open')}
+  (do (open) (lambda [] (read))))`)
+      const source = `(import dep :as api)
+(fn discard [] i32/T :effects [api/open] (let job (api/make) 0))
+(fn direct [] i32/T :effects [api/open api/read] (apply (api/make)))
+(fn alias [] i32/T :effects [api/open api/read]
+  (let via api/make (apply (via))))`
+      writeFileSync(file, source)
+      const type = '(-> (-> i32/T :effects [api/read]) :effects [api/open])'
+      for (const [line, token] of [[3, 'api/make'], [5, 'via'], [5, 'api/make']]) {
+        const column = source.split('\n')[line - 1].indexOf(token) + 1
+        assert.deepEqual(await request(`type ${line} ${column}`), {ok: true, type})
+      }
+      const output = join(dir, 'factory.wasm')
+      const built = spawnSync(dx, ['build', ...selected, '--module', file, '-o', output])
+      assert.equal(built.status, 0, built.stderr.toString())
+      const trace = []
+      const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output)), {env: {
+        open() { trace.push('open'); return 1 },
+        read() { trace.push('read'); return 42 },
+      }})
+      assert.equal(instance.exports.discard(), 0)
+      assert.deepEqual(trace.splice(0), ['open'])
+      for (const name of ['direct', 'alias']) {
+        assert.equal(instance.exports[name](), 42)
+        assert.deepEqual(trace.splice(0), ['open', 'read'])
+      }
+      writeFileSync(file, source.replace('[api/open api/read]\n', '[api/open]\n'))
+      assert.match((await request()).diagnostic, /alias -> api\/read -> env.read/)
+      writeFileSync(file, source.replace('[api/open]', '[]'))
+      assert.match((await request()).diagnostic, /discard -> api\/make -> api\/open -> env.open/)
+    }
+
     // Each use of the same imported helper instantiates its callback row independently.
     for (const row of ['', ' :effects [(row E)]']) {
       writeFileSync(dep, `(fn invoke [(f (-> i32/T${row}))] i32/T${row} (f))`)
@@ -3811,7 +3849,7 @@ async function checkAnnotations() {
           assert.match((await request()).diagnostic, /run -> api\/tick -> env.tick/)
         } else {
           const imported = wrap(`(${kind} i32/T :effects [api/read])`)
-          assert.deepEqual(await request('type 3 48'), {ok: true, type: `(-> ${imported})`})
+          assert.deepEqual(await request('type 3 48'), {ok: true, type: `(-> ${imported} :effects [])`})
           assert.deepEqual(await request('effects run'), {
             ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "api/read")))'
           })
@@ -4271,7 +4309,7 @@ ${annotation}
       for (const grant of [permit(i), '']) {
         writeFileSync(dep, save(grant))
         assert.deepEqual(await request('check'), {ok: true})
-        const type = `(-> (immutable-array/T (-> i32/T)) (-> i32/T :effects [(row (immutable-array/get 0 ${i}))]))`
+        const type = `(-> (immutable-array/T (-> i32/T)) (-> i32/T :effects [(row (immutable-array/get 0 ${i}))]) :effects [])`
         assert.deepEqual(await request('type 4 27'), {ok: true, type})
         const effects = i ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
         assert.deepEqual(await request('effects root'), {ok: true, effects})

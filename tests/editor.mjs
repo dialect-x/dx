@@ -521,7 +521,7 @@ async function checkInheritedItems() {
   const item = '(type/of r/Read Item T)'
   for (const [use, type] of [
     ['2 6', `(-> T ${item})`], ['2 34', item], ['2 50', item], ['5 41', item],
-    ['6 41', `(-> (array/T ${item}))`], ['7 38', '(-> (array/T bool/T) (-> (array/T bool/T)))'],
+    ['6 41', `(-> (array/T ${item}))`], ['7 38', '(-> (array/T bool/T) (-> (array/T bool/T) :effects []) :effects [])'],
   ]) {
     assert.deepEqual(await request('type ' + use), {ok: true, type})
   }

@@ -1267,7 +1267,7 @@
       "(fn pass [(f (o/T (Hook i32/T)))] (o/T (o/T (FnRef i32/T :effects [read]))) f)"))
     (query (wrapper-query code))
     (nested "(o/T (o/T (FnRef i32/T :effects [read])))")]
-    (and (text/= (query 4 5) (text/format "(-> " nested " " nested ")"))
+    (and (text/= (query 4 5) (text/format "(-> " nested " " nested " :effects [])"))
       (text/= (query 4 12) nested))))
 
 (test "optional contract aliases display the specialized payload inside the option"
@@ -1628,18 +1628,33 @@
     "(do (tick) (lambda [] (apply (immutable-array/get (get box xs) 1)))))")
     3 5 "(-> Box (-> i32/T :effects [(row (immutable-array/get (get 0 xs) 1))]) :effects [tick])" false))
 
+(test "factory creation and invocation retain independent closed host rows"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn pure [] (-> i32/T) (lambda [] 7))\n"
+    "(fn later [] (-> i32/T) (lambda [] (read)))\n"
+    "(fn now [] (-> i32/T) (do (read) (lambda [] 7)))\n"
+    "(fn native [] (FnRef i32/T) (ref/func read))\n"
+    "(fn unknown [(make (-> (-> i32/T)))] (-> i32/T) (make))")
+    (and
+      (at code 2 5 "(-> (-> i32/T :effects []) :effects [])" false)
+      (at code 3 5 "(-> (-> i32/T :effects [read]) :effects [])" false)
+      (at code 4 5 "(-> (-> i32/T :effects []) :effects [read])" false)
+      (at code 5 5 "(-> (FnRef i32/T :effects [read]) :effects [])" false)
+      (at code 6 5 "(-> (-> (-> i32/T) :effects [(row 0)]) (-> i32/T) :effects [(row 0)])" false))))
+
 (test "inferred field rows combine with callback slots and hide incomplete choices"
   (let/* [
     (box "(struct Box [(run (-> i32/T)) (mut edit (-> i32/T))])\n")
     (choose "(fn choose [(h Box) (x bool/T)] (-> i32/T) ")
     (see (lambda [(body text/T) (expected text/T)]
       (at (text/format box choose body ")") 2 5 expected false)))
-    (one "(-> Box bool/T (-> i32/T :effects [(row (get 0 run))]))")
-    (unknown "(-> Box bool/T (-> i32/T))")]
+    (one "(-> Box bool/T (-> i32/T :effects [(row (get 0 run))]) :effects [])")
+    (unknown "(-> Box bool/T (-> i32/T) :effects [])")]
     (and
       (see "(if x (get h run) (get h run))" one)
       (see "(if x (get h run) (get h edit))" unknown)
-      (see "(lambda [] (apply (get h edit)))" unknown)
+      (see "(lambda [] (apply (get h edit)))" "(-> Box bool/T (-> i32/T))")
       (at (text/format box
         "(fn both [(h Box) (g (-> i32/T)) (x bool/T)] (-> i32/T) "
         "(if x (lambda [] (apply (get h run))) g))") 2 5

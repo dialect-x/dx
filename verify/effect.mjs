@@ -473,7 +473,7 @@ function* inferredFields() {
 (fn helper [(box ${type})] (${output} i32/T :effects [${grant}]) :effects [] ${body})
 (fn root [] i32/T${bound} (apply (helper ${nested ? `(new Outer ${value})` : value})))`
         const replay = program('')
-        const queries = [['5 5', `(-> ${type} (${output} i32/T :effects [(row ${field.replace('box', '0')})]))`]]
+        const queries = [['5 5', `(-> ${type} (${output} i32/T :effects [(row ${field.replace('box', '0')})]) :effects [])`]]
         yield* compareFieldContracts({text: program(' :effects []'), expected: !!calls, path, queries, calls,
           result: calls ? 7 : 42, replay, unbounded: replay, bound: [], via: ''}, grant)
       }
@@ -506,7 +506,7 @@ function* delayedFields(inferred = false) {
 (fn root [(flag bool/T)] i32/T${bound}
   (apply (helper ${nested ? `(new Outer ${value})` : value})))`
       const replay = program(tag, '')
-      const queries = [['6 5', `(-> ${type} (-> i32/T :effects [(row ${field.replace('box', '0')} ${tag})]))`]]
+      const queries = [['6 5', `(-> ${type} (-> i32/T :effects [(row ${field.replace('box', '0')} ${tag})]) :effects [])`]]
       const common = {runs, input: Number(tag === 'Ok'), path, queries, replay, unbounded: replay}
       if (inferred) {
         yield* compareFieldContracts({...common, text: program(tag, ' :effects []'), expected, bound: [], via: ''},
@@ -1168,7 +1168,7 @@ function* pairedProducers() {
           report: expected ? undefined : used
             ? '(effects\n  (import/fn "env" "read" (path "root" "read"))\n  (import/fn "env" "tick" (path "root" "tick")))'
             : '(effects)',
-          queries: expected ? undefined : [['5 5', `(-> bool/T ${type})`]]}
+          queries: expected ? undefined : [['5 5', `(-> bool/T ${type} :effects [])`]]}
       }
     }
   }
@@ -1199,7 +1199,7 @@ function* resultProducers() {
         replay: expected ? text.replace(' :effects [factory/read]', '') : text,
         path: expected ? undefined : used ? ['root', 'factory/read'] : null,
         reports: {make: '(effects)'},
-        queries: expected ? undefined : [['3 5', `(-> bool/T ${type})`]]}
+        queries: expected ? undefined : [['3 5', `(-> bool/T ${type} :effects [])`]]}
     }
   }
 }
@@ -4154,7 +4154,7 @@ function* chainedResults() {
           const row = slot => slot ? ` :effects [(row ${slot})]` : ''
           const g = row(eager || returned === 1 ? 1 : 0)
           const h = row(returned === 2 ? 2 : 0)
-          const outputType = type.replace('(-> i32/T)', `(-> i32/T${row(returned)})`)
+          const outputType = type.replace('(-> i32/T)', `(-> i32/T${row(returned) || ' :effects []'})`)
           const effects = eager ? row(1) : ' :effects []'
           const queries = [['4 5', `(-> i32/T (-> i32/T${g}) (-> i32/T${h}) ${outputType}${effects})`]]
           yield {text, replay, runs, path, queries, expected: !!path}
@@ -4477,7 +4477,7 @@ function* enumClosures(dispatch) {
     const ref = name => kind === '->' ? name : `(ref/func ${name})`
     const parameter = dispatch ? `(task ${task})` : ''
     const result = dispatch ? `(-> ${task} i32/T)` : '(-> i32/T)'
-    const queries = [['5 5', `(-> ${task} ${result})`]]
+    const queries = [['5 5', `(-> ${task} ${result} :effects [])`]]
     for (const a of ['local', 'read']) for (const b of ['local', 'read']) {
       const left = `(variant _ Left ${ref(a)} ${ref(b)})`
       const right = `(variant _ Right ${ref(a)} ${ref(b)})`

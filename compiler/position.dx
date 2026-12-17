@@ -206,14 +206,14 @@
       (match (signature/underlying input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
         (_ false))))
-    (dual (match (propagation/parts result)
-      ((Some {success success failure failure}) (and (candidate success) (candidate failure)))
+    (factory (match (signature/underlying (row-type result))
+      ({head (Builtin) name (:or "->" "FnRef")} true)
       (_ false)))
     (row-input (lambda [(input signature/Type)] bool/T
       (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
     (projected (array/any inputs (lambda [input]
       (or (record/is-record (signature/underlying input)) (demand/callback-array input)))))
-    (_ (if (or dual projected (array/any inputs row-input)) ()
+    (_ (if (or projected factory (array/any inputs row-input)) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
@@ -221,8 +221,8 @@
     (supported (lambda [(row signature/Effects)] bool/T
       (array/all (get row slots) (lambda [slot]
         (and (< slot (array/length inputs)) (apply row-input (array/get inputs slot)))))))
-    (inferred (option/filter (get rows result) (lambda [row]
-      (and (or (> (array/length (get row slots)) 0) (> (array/length (get row calls)) 0)) (supported row)))))
+    ; A closed callback row describes invocation independently of construction.
+    (inferred (option/filter (get rows result) supported))
     (cases (option/filter (get rows cases) (lambda [pair]
       (and (supported (get pair success)) (supported (get pair failure))))))
     (slots (match inferred
@@ -244,7 +244,7 @@
         (array/any distinct (lambda [split] split)) (match cases ((Some _) true) (_ false))
         (> (array/length slots) 0) (> (array/length (get row slots)) 0)
         (> (array/length (get row calls)) 0)
-        (and (> (array/length (get row imports)) 0) (match inferred ((Some _) true) (_ false))))
+        factory)
         (supported row)))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
@@ -265,7 +265,7 @@
             (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
           (paths (signature/projection-labels (set/values labels) (get row calls)))
           (effects (signature/effect-labels paths (get row slots) (get row projections)))]
-          (text/format "(-> " (text/join (array/map marked (lambda [input] (render q input))) " ") " "
+          (text/format "(-> " (text/join (array/map marked (lambda [input] (text/format (render q input) " "))) "")
             (render q output) " :effects [" effects "])")))
       (_ (arrow q marked output)))))
 

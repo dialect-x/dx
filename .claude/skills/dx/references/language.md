@@ -1879,6 +1879,11 @@ When a helper ignores an unrestricted callback, `dx type` can show `:effects []`
 If the helper only calls a host import such as `read`, its own row shows `:effects [read]`.
 Each call through a local alias of an imported helper specializes the row independently.
 
+For a factory, read the outer arrow for creation and the inner arrow for invocation.
+For example, `(-> (-> i32/T :effects [read]) :effects [open])` allows the factory to call `open` and the returned closure to call `read`.
+Discarding the closure skips its invocation.
+An empty outer row says nothing about the effects of a returned callback whose own arrow is unannotated.
+
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.
 With supported built-in type arguments, `dx type` can include imports from the selected trait implementation.
 For example, one specialization can show `:effects [(row 0)]` while another shows `:effects [read (row 0)]`.
