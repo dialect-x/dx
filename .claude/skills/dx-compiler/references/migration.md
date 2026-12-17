@@ -788,6 +788,8 @@ Use disassembly for structural checks and allow numeric indices where debug name
 Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, section spans and error offsets from fixed bytes.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
+Standalone callback, GC and CLI recovery suites precompile the selected compiler once per run and keep each fixture in its own process.
+When measuring a change to fixture setup, compare the ordered input sources as well as the elapsed time and assertions.
 When testing an exact index, assemble a fixed input and check the execution of the compiler's output separately.
 Tree shaking can remove earlier entries without changing the result.
 Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.

@@ -51,15 +51,16 @@ if (names.length === 1 && names[0] === '--list') {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
   try {
     let compile = adapter ? memoryFixtures(adapter).compile : undefined
-    // The full interface group spreads precompilation over hundreds of modules.
+    // These groups each compile enough independent modules to amortize a shared image.
     const fullInterface = names.includes('wasm-interface')
+    const precompile = fullInterface || names.includes('callback-recovery') || names.includes('gc-recovery')
     const included = fullInterface
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))
       : []
     for (const name of names) {
       if (included.includes(name) || cliGroups.includes(name)) continue
       const start = performance.now()
-      compile ??= moduleCompiler(work, selected, {precompile: fullInterface})
+      compile ??= moduleCompiler(work, selected, {precompile})
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
       }

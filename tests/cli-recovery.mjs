@@ -11,7 +11,7 @@ import {standaloneReader} from '../tools/reader.mjs'
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
   (fn answer [] i32/T (- (scale 9) 3))`), 42)
-const compile = moduleCompiler(root, compiler)
+const compile = moduleCompiler(root, compiler, {precompile: true})
 const reverseCli = (...names) => launch('recover', join(root, 'out.wasm'), ...names)
 const missing = reverseCli('answer', 'missing')
 assert.equal(missing.status, 1)

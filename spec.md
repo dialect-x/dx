@@ -32,10 +32,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Shorten the feedback loop for CLI recovery tests.
-Measure the cost of compiling recovered source separately from parsing and execution.
-Reuse compiler setup where it dominates and compare cold and warm timings on the same cases.
-Keep checks through the public launcher for argument handling, status and diagnostics.
+Extend offline help to a local dX module so a caller can inspect its public API without building or running the project.
+Reuse the standard library’s human-readable and S-expression formats.
+Check public and private declarations, Markdown comments, paths with spaces and a selector pipeline over the result.
 
 ## Implementation notes
 
