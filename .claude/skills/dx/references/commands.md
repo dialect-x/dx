@@ -234,7 +234,10 @@ The `--stdio` input is one raw dX expression per line.
 Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
-Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T` or nested arrays of these types.
+Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, packed arrays or nested arrays of these types.
+Mutable and immutable packed arrays display each unsigned byte with two hexadecimal digits and each unsigned 16-bit element with four.
+For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
+Each packed element costs one slot in the same budget as an ordinary array element.
 A preview reads up to 16 array slots in total, visiting children from left to right before advancing to the next sibling.
 An array stored in a slot costs one slot even when empty.
 The outermost array costs no slots.

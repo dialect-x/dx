@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+`dx eval` displays unsigned hexadecimal elements for mutable and immutable byte and 16-bit arrays.
+Packed values participate in the same 16-slot budget as nested ordinary arrays.
+
 [XML tokenization](.claude/skills/dx/references/standard-library.md#xml) preserves original source spans and resolves namespaces without host access.
 
 `./dx search -i` matches Unicode case folds while reporting original lines.
@@ -2245,12 +2248,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend `dx eval` previews to packed byte arrays.
-Use a bounded hexadecimal display with length and truncation metadata in the resident protocol.
-Share the existing slot budget inside nested arrays and cover empty, clipped and consecutive replies.
-Keep the preview implementation shared between the command and resident evaluation paths.
+Extend host effect rows to callbacks inside nested standard options.
+Check that both an outer `None` and a known `Some None` contribute no callback invocation effects.
+Keep effects from evaluating the argument and preserve the path to a disallowed host import.
+Compare inferred and explicit bounds through a library boundary and verify the emitted command with a host trace.
 
 ### Recent progress
+
+[Evaluation previews](.claude/skills/dx/references/commands.md#evaluating-expressions) now read packed arrays through unsigned WasmGC accessors.
+The [launcher checks](tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
+The [pipeline checks](compiler/pipeline.test.dx) verify the packed type and accessor depth.
 
 [XML tokens](std/xml.dx) preserve ordered mixed content, names, attributes and original UTF-16 spans.
 The tokenizer uses an explicit element stack and persistent namespace scopes.

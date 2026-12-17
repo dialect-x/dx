@@ -102,6 +102,10 @@ async function checkArrayPreviews() {
     [nest('"' + prefix + '🌱"', 2), '(array/T text/T)', 1, '[["' + prefix + '"…]]', true],
     [nest('true', 3), '(array/T (array/T bool/T))', 1, '[[[true]]]'],
     ['(array/repeat 7 16)', 'i32/T', 16, '[' + Array(16).fill(7).join(' ') + ']'],
+    ['(array/repeat (byte-array/repeat 255 8) 3)', 'byte-array/T', 3,
+      '[[' + '0xff '.repeat(7) + '0xff] [' + '0xff '.repeat(6) + '… 2 more] … 1 more]', true],
+    ['(array/literal _ (immutable-u16-array/literal 255) (immutable-u16-array/literal))',
+      'immutable-u16-array/T', 2, '[[0x00ff] []]'],
     ['(array/repeat 7 123456)', 'i32/T', 123456, '[' + '7 '.repeat(16) + '… 123440 more]', true],
   ]
   const input = cases.map(([expr]) => expr).join('\n')
@@ -112,6 +116,21 @@ async function checkArrayPreviews() {
 
   assert.equal(invoke(['eval', nest('7', 2)]), '[[7]] : (array/T (array/T i32/T))\n')
   assert.equal(invoke(['eval', nest('7', 28)]), '['.repeat(17) + '… 1 more' + ']'.repeat(17) + ' : ' + arrays(28) + '\n')
+
+  const packed = [
+    ['(byte-array/literal)', 'byte-array/T', 0, '[]'],
+    ['(byte-array/repeat 255 123456)', 'byte-array/T', 123456, '[' + '0xff '.repeat(16) + '… 123440 more]', true],
+    ['(immutable-byte-array/literal 0 10 128 511)', 'immutable-byte-array/T', 4, '[0x00 0x0a 0x80 0xff]'],
+    ['(u16-array/literal 0 255 32768 65535)', 'u16-array/T', 4, '[0x0000 0x00ff 0x8000 0xffff]'],
+    ['(immutable-u16-array/repeat 1 16)', 'immutable-u16-array/T', 16, '[' + '0x0001 '.repeat(15) + '0x0001]'],
+    ['(immutable-array/repeat (byte-array/literal 42) 1)', '(immutable-array/T byte-array/T)', 1, '[[0x2a]]'],
+  ]
+  const lines = invoke(['eval', '--stdio'], {input: packed.map(([expr]) => expr).join('\n')})
+  assert.deepEqual(lines.trimEnd().split('\n').map(line => JSON.parse(line)),
+    packed.map(([, type, length, value, truncated = false]) => ({ok: true, type, length, truncated, value})))
+  assert.equal(invoke(['eval', '(byte-array/literal 0 10 255)']), '[0x00 0x0a 0xff] : byte-array/T\n')
+  assert.equal(invoke(['eval', nest('(byte-array/literal 1)', 16)]),
+    '['.repeat(17) + '… 1 more' + ']'.repeat(17) + ' : ' + '(array/T '.repeat(16) + 'byte-array/T' + ')'.repeat(16) + '\n')
 
   // Inspect the actual compiler reply so deeper types cannot silently grow the accessor set.
   const session = evaluationSession(compiler)

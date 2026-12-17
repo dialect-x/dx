@@ -211,11 +211,18 @@
 ; Limits the total number of array slots read while displaying one result.
 (fn preview-limit [] i32/T 16)
 
+(fn/private packed-array [(name text/T)] bool/T
+  (match name
+    ((:or "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T") true)
+    (_ false)))
+
 ; Validate the complete type even when the preview cannot reach its leaf.
 (fn/private display-leaf [(type signature/Type) (layers (vector/T signature/Type))] text/T
   (match (signature/underlying type)
     ((:as {head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} layer)
       (do (vector/push layers layer) (display-leaf item layers)))
+    ((:as {head (Builtin) name label} layer) :when (packed-array label)
+      (do (vector/push layers layer) label))
     (_ (signature/render-type type))))
 
 (struct/private Accessor [(name text/T) (body text/T)])
@@ -234,14 +241,17 @@
           (if (<= i (preview-limit))
             (let/* [
               (suffix (text/of-i32 i))
-              (t (signature/render-type (array/get (get layer args) 0)))
+              (label (get layer name))
+              (packed (packed-array label))
+              (prefix (if packed (text/slice label 0 (- (text/code-unit-length label) 1)) "array/"))
+              (t (if packed "i32/T" (signature/render-type (array/get (get layer args) 0))))
               (arg (text/format " [(a " (signature/render-type layer) ")"))]
               (do
                 (vector/push out (new Accessor (text/format "size" suffix)
-                  (text/format arg "] i32/T (array/length a)")))
+                  (text/format arg "] i32/T (" prefix "length a)")))
                 (if (< i (preview-limit))
                   (vector/push out (new Accessor (text/format "item" suffix)
-                    (text/format arg " (i i32/T)] " t " (array/get a i)"))) ()))) ())
+                    (text/format arg " (i i32/T)] " t " (" prefix "get a i)"))) ()))) ())
           (+ i 1))))
       (array/of-vector out))))
 
@@ -267,6 +277,7 @@
     (depth (vector/length layers))
     (_ (match leaf
       ((:or "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T" "text/T") ())
+      (_ :when (packed-array leaf) ())
       (_ (raise (text/format "cannot display evaluation result of type " type)))))
     (strings (and (text/= leaf "text/T") (<= depth (preview-limit))))
     (accessors (if (or strings (> depth 0)) (display-helpers layers strings) (array/literal Accessor)))

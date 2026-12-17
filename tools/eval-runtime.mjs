@@ -6,6 +6,10 @@ const maxTextUnits = 128
 function display(type, api, value, preview) {
   switch (type) {
     case 'unit/T': return '()'
+    case 'byte-array/T':
+    case 'immutable-byte-array/T': return '0x' + value.toString(16).padStart(2, '0')
+    case 'u16-array/T':
+    case 'immutable-u16-array/T': return '0x' + value.toString(16).padStart(4, '0')
     case 'bool/T': return value ? 'true' : 'false'
     case 'text/T': {
       const size = api.length(value)

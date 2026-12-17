@@ -109,6 +109,8 @@ dx> (let x 6
 42 : i32/T
 dx> (= 42 42)
 true : bool/T
+dx> (byte-array/literal 0 10 255)
+[0x00 0x0a 0xff] : byte-array/T
 dx> (array/literal _ 3 5 8)
 [3 5 8] : (array/T i32/T)
 dx> (array/repeat (array/literal _ 1 2) 2)

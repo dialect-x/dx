@@ -454,6 +454,15 @@
       ((Ok {groups (:array {explicit false count 1} {explicit true first 1 count 4} {explicit false count 1})}) true)
       (_ false))))
 
+(test "packed evaluation results add one accessor level and preserve their storage type"
+  (and
+    (match (pipeline/evaluate "(byte-array/literal 0 128 255)")
+      ((Ok (Compiled "byte-array/T" "byte-array/T" 1 _)) true)
+      (_ false))
+    (match (pipeline/evaluate "(array/repeat (immutable-u16-array/literal 65535) 2)")
+      ((Ok (Compiled "(array/T immutable-u16-array/T)" "immutable-u16-array/T" 2 _)) true)
+      (_ false))))
+
 (test "evaluation stops before following a required recursive element forever"
   (match (pipeline/evaluate "(recursive-array/literal/required)")
     ((Err "cannot display evaluation result of type recursive-array/Required") true)
