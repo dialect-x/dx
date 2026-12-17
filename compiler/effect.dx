@@ -29,7 +29,8 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
-(enum/private InputUse (Unread) (DirectCalls) (OtherUse))
+(struct/private Relay [(item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
+(enum/private InputUse (Unread) (DirectCalls) (Forwarded (list/T Relay)) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -1426,26 +1427,54 @@
           (_ ())))
       ((:or (Unknown) (FromFactory _ _) (FromInput _)) (unknown search work "indirect call"))))))
 
-(struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut nested bool/T)])
+(struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T)
+  (mut nested bool/T) (mut relays (list/T Relay))])
 
-; Count every read, including references captured inside nested lambdas.
+; Count every read and account separately for direct calls, copies and named arguments.
+; A returned value, a store or a capture must keep the eager walk.
+(fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
+  (let/* [
+    (uses (new Uses 0 0 0 false (list/empty)))
+    (copies ((map/create i32/T (list/T body/Binding))))
+    (ours (lambda [(value body/Expr)]
+      (match (get (original-input copies value) op)
+        ((Local name) (ref/same name token))
+        (_ false))))]
+    (do
+      (demand/inspect expr (lambda [node]
+        (match (get node op)
+          ((Lambda _ _) (set uses nested true))
+          ((Local _) :when (ours node) (set uses reads (+ 1 (get uses reads))))
+          ((Let entries _)
+            (array/for-each entries (lambda [entry]
+              (if (ours (get entry value))
+                (do
+                  (remember-copy copies entry)
+                  (set uses copies (+ 1 (get uses copies))))
+                ()))))
+          ((Call {op (Function item types)} args)
+            (array/for-each args (lambda [arg]
+              (match arg
+                ({contract (None) omitted false :slot :value} :when (ours value)
+                  (set uses relays (list/prepend (new Relay item types slot) (get uses relays))))
+                (_ ())))))
+          ((Call target _) :when (ours target) (set uses calls (+ 1 (get uses calls))))
+          (_ ()))))
+      (match uses
+        ({reads 0} (variant _ Unread))
+        ({nested true} (variant _ OtherUse))
+        ({:reads :calls} :when (= reads calls) (variant _ DirectCalls))
+        ({:reads :calls copies count relays (:as (Link _ _) edges)}
+          :when (= reads (+ calls (+ count (list/length edges))))
+          (variant _ Forwarded edges))
+        (_ (variant _ OtherUse))))))
+
 (fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse
   (let sig (get checked signature)
     (match (get checked body)
       ((Some expr) :when (! (signature/bounded (get sig result)))
         (match (array/maybe-get (get sig parameters) slot)
-          ((Some {token token projection (None)})
-            (let uses (new Uses 0 0 false)
-              (do
-                (demand/inspect expr (lambda [node]
-                  (match (get node op)
-                    ((Lambda _ _) (set uses nested true))
-                    ((Local name) :when (ref/same name token) (set uses reads (+ 1 (get uses reads))))
-                    ((Call {op (Local name)} _) :when (ref/same name token) (set uses calls (+ 1 (get uses calls))))
-                    (_ ()))))
-                (if (= (get uses reads) 0) (variant _ Unread)
-                  (if (and (! (get uses nested)) (= (get uses reads) (get uses calls)))
-                    (variant _ DirectCalls) (variant _ OtherUse))))))
+          ((Some {token token projection (None)}) (parameter-uses expr token))
           (_ (variant _ OtherUse))))
       (_ (variant _ OtherUse)))))
 
@@ -1485,8 +1514,38 @@
         (and (array/all arms by-tag) (simple (get checked signature) actual)))
       (_ false))))
 
-; A mapper used only as a callee cannot escape into the result or a nested lambda.
-; Delay its body so the invocation sees the actual case of the data argument.
+; Follow every forwarded slot before delaying a mapper.
+; A recursive edge can revisit a slot but cannot certify a chain without a matching callee.
+(fn/private mapper-paths [(factory Factories) (pending (list/T Relay))
+  (seen (map/T (pair/T Key i32/T) (array/T signature/Type))) (matched bool/T)] bool/T
+  (match pending
+    ((Empty) matched)
+    ((Link {:item :types :slot} rest)
+      (let key (pair/make (symbol/result-key item) slot)
+        (match (map/get seen key)
+          ((Some prior) (if (signature/same-types prior types)
+            (mapper-paths factory rest seen matched) false))
+          (_
+            (match (option/and-then (apply (get factory lookup) item types) factory-body)
+              ((Some view)
+                (let sig (get (get view checked) signature)
+                  (do
+                    (map/put seen key types)
+                    (match (input-use view slot)
+                      ((DirectCalls) :when (data-mapper view types)
+                        (mapper-paths factory rest seen true))
+                      ((Forwarded edges) :when (simple sig types)
+                        (mapper-paths factory (specialized-relays sig types edges rest) seen matched))
+                      (_ false)))))
+              (_ false))))))))
+
+(fn/private specialized-relays [(sig function/T) (types (array/T signature/Type)) (edges (list/T Relay))
+  (rest (list/T Relay))] (list/T Relay)
+  (let bindings (substitutions sig types)
+    (list/fold edges rest (lambda [pending edge]
+      (list/prepend (with edge {types (array/map (get edge types) (lambda [t] (specialize bindings t)))}) pending)))))
+
+; Keep captured inputs in their defining scope until the invocation supplies the data case.
 (fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
   (match arg
     ({contract (None) value {op (:or (Local _) (Lambda _ _)) type type}}
@@ -1496,8 +1555,13 @@
           (let actual (array/map types (lambda [type] (specialize bindings type)))
             (match (option/and-then (apply (get (get scope factory) lookup) item actual) factory-body)
               ((Some view)
-                (and (or (mapper-argument bindings arg) (data-mapper view actual))
-                  (direct-only view (get arg slot))))
+                (match (input-use view (get arg slot))
+                  ((DirectCalls) (or (mapper-argument bindings arg) (data-mapper view actual)))
+                  ((Forwarded edges)
+                    (let sig (get (get view checked) signature)
+                      (and (simple sig actual)
+                        (mapper-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false))))
+                  (_ false)))
               (_ false))))
         (_ false)))
     (_ false)))
@@ -2099,18 +2163,20 @@
           (_ value))))
     (_ value)))
 
+(fn/private remember-copy [(copies Copies) (entry body/Binding)] unit/T
+  (let/* [
+    (start (get (get entry token) start))
+    (prior (option/value-or (map/get copies start) (list/empty)))
+    (copy (with entry {value (original-input copies (get entry value))}))]
+    (map/put copies start (list/prepend copy prior))))
+
 ; Flatten copies in binding order and stop at any setup, even in an unread binding.
 (fn/private copied-op [(copies Copies) (expr body/Expr)] body/Op
   (match (get expr op)
     ((Let entries rest)
       :when (array/all entries (lambda [entry]
         (match (get (get entry value) op)
-          ((Local _)
-            (let/* [
-              (start (get (get entry token) start))
-              (prior (option/value-or (map/get copies start) (list/empty)))
-              (copy (with entry {value (original-input copies (get entry value))}))]
-              (do (map/put copies start (list/prepend copy prior)) true)))
+          ((Local _) (do (remember-copy copies entry) true))
           (_ false))))
       (copied-op copies rest))
     ; Only the dispatcher test inspects this subject.

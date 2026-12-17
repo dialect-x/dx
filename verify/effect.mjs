@@ -3441,30 +3441,37 @@ function* caseMappers() {
       ['4 5', `(-> (-> i32/T i32/T) ${type})`],
       ['5 5', `(-> (-> i32/T i32/T :effects [(row 0)]) ${type} :effects [(row 0)])`],
     ]
-    for (const style of ['direct', 'wrapper', 'inline']) for (const mode of ['active', 'inactive', 'choice']) {
+    for (const style of ['direct', 'wrapper', 'inline', 'wrapped', 'twice']) for (const mode of ['active', 'inactive', 'choice']) {
+      const inline = style === 'inline' || style === 'wrapped' || style === 'twice'
+      const wrapped = style === 'wrapper' || style === 'wrapped'
       for (const host of [false, true]) for (const setup of ['none', 'value', 'callback']) {
-        if (style === 'inline' && setup === 'callback') continue
+        if (inline && setup === 'callback') continue
         const value = mode === 'active' ? active : mode === 'inactive' ? inactive : `(if flag ${active} ${inactive})`
         const mapper = host ? 'read' : 'local'
-        const callback = style === 'inline' ? `(lambda [n] (${mapper} n))` : mapper
-        const target = style === 'wrapper' ? 'wrap' : name
+        const callback = inline ? '(lambda [n] (captured n))' : mapper
+        const target = wrapped ? 'wrap' : name
         const arg = setup === 'value' ? `(do (read 0) ${value})` : value
         const fn = setup === 'callback' ? `(do (read 0) ${callback})` : callback
+        const call = style === 'twice' ? `(relay ${arg} ${fn} true)` : `(${target} ${arg} ${fn})`
+        const body = inline ? `(let captured ${mapper} ${call})` : call
         const text = `(import std/${optional ? 'option' : 'result'})
 (import/fn read "env" "read" [i32/T] i32/T)
 (fn wrap [(task ${type}) (f (-> i32/T i32/T))] ${type} (let saved task (${name} saved f)))
 (fn skip [(f (-> i32/T i32/T))] ${type} (wrap ${inactive} f))
 (fn take [(f (-> i32/T i32/T))] ${type} (wrap ${active} f))
 (fn local [(n i32/T)] i32/T (+ n 1))
+(fn relay [(task ${type}) (g (-> i32/T i32/T)) (again bool/T)] ${type}
+  (if again (relay task g false)
+    (let saved g (do (wrap task saved) (wrap :f saved :task task)))))
 (fn root [(flag bool/T)] i32/T :effects []
-  (match (${target} ${arg} ${fn}) ${arms}))`
+  (match ${body} ${arms}))`
         const runs = [0, 1].map(input => {
           const selected = mode === 'choice' ? !!input : mode === 'active'
-          return {input, calls: Number(selected && host) + Number(setup !== 'none'),
+          return {input, calls: Number(selected && host) * (style === 'twice' ? 2 : 1) + Number(setup !== 'none'),
             result: selected ? host ? 7 : 4 : 5}
         })
         const expected = runs.some(run => run.calls)
-        const via = style === 'wrapper' ? ['wrap', name] : [name]
+        const via = style === 'twice' ? ['relay', 'wrap', name] : wrapped ? ['wrap', name] : [name]
         const path = setup !== 'none' ? ['root', 'read'] : expected ? ['root', ...via, 'read'] : null
         yield {text, replay: text.replace(' :effects []', ''), runs, expected, path, input: 1, queries}
       }
@@ -3938,7 +3945,7 @@ ${wrap}
 }
 
 const models = [
-  [caseMappers, 144, '(same-case tag item)', '(! (same-case tag item))'],
+  [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
   [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
   [projectedInputs, 48, '(select-field shape key (get step site) (lambda [item] (same-field (get item field) key)))',
     '(select-field shape key (get step site) (lambda [item] (= (get (get item field) index) 0)))'],

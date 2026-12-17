@@ -1769,6 +1769,8 @@ A closed dispatcher matching a copy of its own input selects the case separately
 For an ordinary match with a known tag, the invocation check can select the first matching arm when every arm has an irrefutable payload and no guard.
 The checker retains evaluation of the subject and arguments and checks written callback contracts independently.
 This lets a pure caller pass a host callback to `result/map` for a known `Err` while the general helper type still includes the callback row.
+An inline mapper can keep its captured environment through named wrappers that forward it to a checked match.
+The checker follows immutable copies and labeled argument slots and falls back to eager checking when the callback can escape.
 A cycle alone cannot establish a callback dependency.
 A returned callback can declare a dependency on either named result case or both.
 The checker verifies this promise separately from construction and substitutes only the permitted cases when the callback runs.
@@ -2238,17 +2240,22 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow inline mappers through wrappers that only forward them to a checked callee.
-In the [known case example](.claude/skills/dx/references/language.md#mapping-a-known-case), introduce `(fn adjust [(task (result/T i32/T i32/T)) (f (-> i32/T i32/T))] (result/T i32/T i32/T) (result/map task f))`.
-Calling `(adjust (variant _ Err 5) read)` works but replacing `read` with `(lambda [x] (read x))` reports an eager host call.
-Keep the actual captured environment until invocation when every use of the callback is accounted for.
-Cover active and unknown cases, returned callbacks, repeated use and recursive forwarding.
-Compare reports, type queries and host traces with the direct call.
+Separate construction from invocation for a closure stored in an immutable field of a returned record.
+Start with `(fn build [] (iter/T i32/T) :effects [] (iter/map (iter/range 0 2) read))` where `read` imports an `i32/T` to `i32/T` host function.
+The checker currently reports `build -> iter/map -> option/map -> read -> env.read` even when the caller discards the iterator.
+In Wasm the host sees no calls at construction and receives `0` at the first pull.
+Use the checked field identity and the captured environment so the rule works for user records too.
+Keep setup effects at construction and check every way a stored closure can be invoked, including through an imported helper.
+Stay conservative for mutable fields, unknown escapes and recursion.
+Verify independent iterators, repeated pulls and exhaustion against host traces.
 
 ### Recent progress
 
+[Inline mappers](.claude/skills/dx/references/language.md#mapping-a-known-case) retain their effects through generic helpers and recursive forwarding.
+The verifier compares skipped and active cases with repeated calls, reordered arguments and captured locals.
+
 [Known cases](.claude/skills/dx/references/language.md#mapping-a-known-case) refine callback effects through ordinary enum matches.
-The [caseMappers model](verify/README.md#host-access-through-callbacks) compares 144 programs against the standard library.
+The [caseMappers model](verify/README.md#host-access-through-callbacks) compares 216 programs against the standard library.
 
 [Deferred matches](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) distinguish a captured value from a same-named argument through local copies.
 The [effect verifier](verify/README.md#host-access-through-callbacks) checks both paths and accepts repeated `--model` selections.

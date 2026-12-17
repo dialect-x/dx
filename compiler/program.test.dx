@@ -6622,6 +6622,47 @@
       (reject input (text/replace dependency "((Go _) (f)) (_ 5)" "((Stop 1) 5) (_ (f))") path)
       (reject input (text/replace dependency "((Go _) (f)) (_ 5)" "((Stop _) :when false 5) (_ (f))") path))))
 
+(test "generic forwarding preserves callback slots through aliases and reordered arguments"
+  (let/* [
+    (dep (text/format
+      "(enum (Task T) (Go T) (Stop)) "
+      "(fn (choose T) [(task (Task T)) (f (-> T i32/T))] i32/T "
+      "  (match task ((Go x) (f x)) (_ 5))) "
+      "(fn (relay T) [(task (Task T)) (f (-> T i32/T))] i32/T "
+      "  (let saved f (choose :f saved :task task)))"))
+    (input (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [i32/T] i32/T) "
+      "(fn run [(other (dep/Task i32/T))] i32/T :effects [] "
+      "  (dep/relay (variant (dep/Task i32/T) Stop) (lambda [x] (read x))))"))
+    (reject (lambda [(arg text/T)]
+      (match (check (text/replace input "(variant (dep/Task i32/T) Stop)" arg) dep)
+        ((Err {message message}) (text/contains message "run -> dep/relay -> dep/choose -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check input dep))
+      (reject "(variant _ Go 1)")
+      (reject "other"))))
+
+(test "forwarding to a skipped branch cannot hide an escaping mapper"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Task (Go) (Stop)) "
+      "(fn choose [(task Task) (f (-> i32/T))] i32/T (match task ((Go) (f)) (_ 0))) "
+      "(struct Box [(mut saved (-> i32/T))]) "
+      "(fn relay [(f (-> i32/T))] "))
+    (reject (lambda [(body text/T) (use text/T)]
+      (match (check (text/format prefix body ") (fn run [] i32/T :effects [] " use ")") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (reject "(-> i32/T) (do (choose (variant _ Stop) f) f)"
+        "(apply (relay (lambda [] (read))))")
+      (reject "i32/T (let saved f (do (choose (variant _ Stop) saved) (apply (get (new Box saved) saved))))"
+        "(relay (lambda [] (read)))")
+      (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
+        "(relay (lambda [] (read)))"))))
+
 (test "selecting a match arm keeps the subject and guard effects"
   (let/* [
     (input (text/format

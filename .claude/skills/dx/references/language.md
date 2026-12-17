@@ -950,11 +950,20 @@ The same rule applies to `result/map-error` on `Ok` and `option/map` on `None`.
 (fn skipped [] (result/T i32/T i32/T) :effects []
   (result/map (variant _ Err 5) read))
 
+(fn adjust [(task (result/T i32/T i32/T)) (f (-> i32/T i32/T))] (result/T i32/T i32/T)
+  (result/map task f))
+
+(fn wrapped [] (result/T i32/T i32/T) :effects []
+  (adjust (variant _ Err 5) (lambda [x] (read x))))
+
 (fn possible [(input (result/T i32/T i32/T))] (result/T i32/T i32/T) :effects [read]
   (result/map input read))
 ```
 
 The helper’s general type still includes the callback row.
+In `wrapped` the checker follows the inline callback through `adjust` to the match in `result/map`.
+Changing `Err` to `Ok` requires permission for `read`.
+A wrapper that stores or returns the callback can require a conservative check of its body.
 At a call the checker can select one arm when the tag is known and no guard or payload pattern can reject the case.
 It still checks explicit callback contracts and the effects of evaluating both arguments.
 For example, replacing `read` in `skipped` with `(do (read 0) read)` requires permission for the immediate call.

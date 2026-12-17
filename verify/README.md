@@ -377,9 +377,11 @@ Save both the payload before wrapping and the entire option after wrapping.
 Count initializer calls separately from unconditional setup when only the present branch saves a closure.
 The mutation ignores a present callback and must expose an undeclared host call.
 
-Run `node verify/effect.mjs --model caseMappers --mutate` for 144 programs and 288 executions.
+Run `node verify/effect.mjs --model caseMappers --mutate` for 216 programs and 432 executions.
 Exercise `result/map`, `result/map-error` and `option/map` directly and through a wrapper.
 Compare the general row with calls that always invoke the callback or always skip it.
+Forward a captured callback through a recursive helper that copies it and calls the wrapper twice with different argument orders.
+Require one setup call when supplied and two callback calls only for the active case.
 Check the import path and call count when constructing either argument reads from the host.
 The mutation inverts case selection and must let a forbidden call reach the host.
 

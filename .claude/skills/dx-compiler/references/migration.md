@@ -240,6 +240,10 @@ Use the same specialization for the effect walk, factory eligibility and type qu
 Test scalar and callback errors in both orders and execute an early failure that invokes the error payload.
 For an unmapped `try/result`, merge only the operand’s `Err` slots into the enclosing result under its specialized type.
 When deferring a mapper to a helper, use the same eligibility check for binding the argument and skipping the eager visit.
+Track each forwarded argument by declaration and checked slot and specialize the next call with the current bindings.
+A cycle can reuse a visit with the same type arguments but cannot prove that a mapper exists.
+Count all reads through local copies and retain the eager walk when any read can escape.
+Check captured inputs with `caseMappers` and edit the imported matching arm in a live checker session.
 Test a helper that calls its mapper and also returns it.
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
 When specializing a final match by enum case, first check that the tag alone determines the arm.

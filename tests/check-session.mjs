@@ -2753,6 +2753,26 @@ async function checkAnnotations() {
       }
     }
 
+    // The same inline closure can be skipped or invoked after an edit two calls away.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn apply-one [(f (-> i32/T i32/T))] i32/T
+  (dep/relay (variant _ Err 3) (lambda [n] (f n))))
+(fn root [] i32/T :effects [] (apply-one read))`)
+    for (const tag of ['Ok', 'Err', 'Ok']) {
+      writeFileSync(dep, `(import std/result)
+(fn relay [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
+  (use :f f :value value))
+(fn use [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
+  (match value ((${tag} n) (f n)) (_ 5)))`)
+      const reply = await request()
+      if (tag === 'Err') assert.match(reply.diagnostic, /root -> apply-one -> dep\/relay -> dep\/use -> read -> env\.read/)
+      else {
+        assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request('type 3 5'), {ok: true, type: '(-> (-> i32/T i32/T) i32/T)'})
+      }
+    }
+
     // A body-only edit can invalidate a deferred callback even when the helper signature stays fixed.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)
