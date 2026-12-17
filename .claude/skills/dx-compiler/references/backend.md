@@ -183,6 +183,8 @@ When adding support for a nested type, check the rejection cases in [Wasm interf
 For a recursive visitor, give the positive WAT fixture an explicit `(type $visit)` on the function.
 Repeat the signature inline in a negative case and check that recovery rejects the distinct singleton type.
 Test a callback as the only path to the concrete type so a direct parameter cannot hide a missing declaration or cause an unrelated import rejection.
+For indirect calls, test an empty erased table where the call alone names the child type.
+Resolve the declaration before checking cached ancestor signatures so a segment or initializer cannot mask a missing dependency.
 
 For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-bodies`.
 When changing callback signatures, include `wasm-interface` and test both a named target and an imported global.

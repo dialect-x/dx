@@ -3282,6 +3282,12 @@
   (let types (get (get bindings interface) types)
     (or (accepts-entry types expected actual)
       (match expected
+        ((Callback {type dest}) :when (declared-callback types dest)
+          (match actual
+            ((Callback {type source})
+              (and (or (get dest nullable) (! (get source nullable)))
+                (callback-accepts-heap (variant _ Body bindings) types (get source heap) (get dest heap))))
+            (_ false)))
         ((Gc {heap (TypeIndex parent) nullable optional} _)
           (match actual
             ((Gc {heap (TypeIndex child) nullable source-nullable} _)
@@ -3832,6 +3838,8 @@
       (do (need-global bindings index)
         (variant _ Ok (entry-text (match dest
           ((Gc target label) (widen-slot ref target label read))
+          ((Callback {type target shape {:label}}) :when (declared-callback types target)
+            (widen-slot ref target label read))
           (_ read)))))
       (variant _ Err fail))))
 
@@ -3901,21 +3909,16 @@
 ; Tables, segments and globals need visible names even for records nested inside signatures.
 (fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (reference-slot bindings ref (variant _ Exposed bindings false) fail))
+  (reference-slot bindings ref (variant _ Exposed bindings false) fail :allow-subtypes true))
 
 (fn/private declared-callback [(types TypeSection) (ref RefType)] bool/T
   (match (get ref heap) ((TypeIndex i) (declared-function types i)) (_ false)))
-
-; Global declarations retain their own function type even when the initializer is narrower.
-(fn/private global-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
-  (result/T SlotType ExpressionError)
-  (reference-slot bindings ref (variant _ Exposed bindings false) fail :allow-subtypes true))
 
 (fn/private reference-slot [(bindings DeclarationBindings) (ref RefType) (use AggregateUse) (fail ExpressionError)
   (allow-subtypes bool/T :default false)] (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
-    ; Table entries and aggregate fields still need separate transfer checks.
+    ; Aggregate fields still need separate transfer checks.
     (_ (if (and (! allow-subtypes) (declared-callback types ref)) (raise fail) ()))
     (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
@@ -4104,7 +4107,13 @@
       ((Link (RefFunc i) (Link (End) (Empty)))
         (let source (try/result (function-reference-heap interface i fail))
           (if (callback-accepts-heap (variant _ Body bindings) (get interface types) source target)
-            (table-function-name bindings i element) (variant _ Err fail))))
+            (match slot
+              ((Callback {type ref shape {:label}}) :when (and (declared-callback (get interface types) ref)
+                (match source ((:or (Exact child) (TypeIndex child))
+                  (match target ((TypeIndex parent) (!= child parent)) (_ false))) (_ false)))
+                (variant _ Ok (text/format "(as " (gc-annotation ref label) " " (try/result (table-function-name bindings i false)) ")")))
+              (_ (table-function-name bindings i element)))
+            (variant _ Err fail))))
       ((Link (RefNull heap) (Link (End) (Empty)))
         :when (match slot ((:or (Continuation _) (Gc {heap (TypeIndex _)} _)) true) (_ false))
         (let source (try/result (storage-slot bindings (new RefType true heap) fail))
@@ -4164,13 +4173,15 @@
               (fail (variant ExpressionError UnsupportedTable index))
               (start (try/result (segment-offset bytes bindings offset false fail)))
               (slot (try/result (storage-slot bindings (get segment type) fail)))
+              (typed (declared-callback (get (get bindings interface) types) (get segment type)))
               (names ((vector/create text/T)))
               (out (get bindings source))]
               (do (try/result (write-table bytes bindings index))
                 (if (accepts-transfer bindings (table-slot bindings index) slot) () (return (variant _ Err fail)))
-                (try/result (element-item-names bytes bindings (get segment items) slot (table-slot bindings index) fail names))
+                (try/result (element-item-names bytes bindings (get segment items) slot (if typed slot (table-slot bindings index)) fail names))
                 (text/append out "(elements ") (text/append out (source-table bindings index))
                 (text/append out " ") (text/append out start)
+                (if typed (do (text/append out " ") (write-slot-type out slot)) ())
                 (text/append out " [")
                 (text/append out (text/join (array/of-vector names) " "))
                 (text/append out "])\n"))))
@@ -4788,7 +4799,7 @@
       (text/append out "\" ")
       (match ty
         ((Reference ref)
-          (write-slot-type out (try/result (global-slot bindings ref
+          (write-slot-type out (try/result (storage-slot bindings ref
             (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
         (_ (try/result (write-import-type out (direct-scope bindings false) ty))))
       (text/append out ")\n")
@@ -5383,7 +5394,7 @@
         (let/* [
           (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
           (bindings (try/result (result/of-option (get ctx bindings) bad)))
-          (slot (try/result (global-slot bindings dest bad)))]
+          (slot (try/result (storage-slot bindings dest bad)))]
           (slot-operand ctx slot value position)))
       ((Vector _) (slot-operand ctx (variant SlotType Vector) value position))
       ((Float wide _) (slot-operand ctx (variant SlotType Float wide) value position))
@@ -6483,10 +6494,13 @@
             (checked (try/result (signature-layout sig scope) :map-error (lambda [_] failure)))
             (shape (if (final-root-type types target) checked
               (match entry
-                ((:or (Callback _) (Erased _) (Gc {heap (NoFunc)} _)) :when (grouped-callback types target)
+                ((:or (Callback _) (Erased _) (Gc {heap (NoFunc)} _)) :when (or (grouped-callback types target) (declared-function types target))
                   (let/* [
                     (group (try/result (result/of-option (type-group types target) failure)))
-                    ([_ callback] (try/result (resolved-group-callback ctx group target failure)))]
+                    ([_ callback] (try/result (resolved-group-callback ctx group target failure)))
+                    (_ (match (get ctx bindings)
+                      ((Some bindings) :when (! (stable-parents bindings target)) (raise failure))
+                      (_ ())))]
                     (if (text/= (get callback label) "") (return (raise failure)) callback)))
                 (_ (return (raise failure))))))
             (params (get shape parameters))
@@ -6499,8 +6513,15 @@
               ((Link slot args)
                 (match entry
                   ; Wasm permits a different call signature.
-                  ; Distinct final root signatures cannot match, but the index must still be read.
-                  ((Callback cb) :when (! (same-signature shape (get cb shape)))
+                  ; A parent table may contain a child and a child always satisfies its parent.
+                  ; Only unrelated types guarantee a trap after reading the index.
+                  ((Callback cb) :when (! (or (same-signature shape (get cb shape))
+                    (and (declared-function types target) (declared-callback types (get cb type))
+                      (let/* [
+                        (from (get (get cb type) heap))
+                        (to (variant HeapType TypeIndex target))
+                        (use (body-aggregates ctx))]
+                        (or (callback-accepts-heap use types from to) (callback-accepts-heap use types to from))))))
                     (do (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
                       (trapping-call ctx position args shape tail (variant Expression Fragment "(trap)"))))
                   (_ (reconstruct-call offset (variant CallTarget TableSlot name slot shape) rest ctx position args (get params count)
@@ -8095,7 +8116,7 @@
                 (try/result (write-indexed-global bindings reader i ty mutable init)))
               ((Callback ty mutable init)
                 (let/* [
-                  (slot (try/result (global-slot bindings ty
+                  (slot (try/result (storage-slot bindings ty
                     (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))))
                   (expr (match init
                     ((Seed index) (global-reference reader index))
@@ -8267,7 +8288,7 @@
     (interface (get bindings interface))
     (types (get interface types))
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))
-    (slot (try/result (global-slot bindings ty failure)))]
+    (slot (try/result (storage-slot bindings ty failure)))]
     (do
       (match init
         ((Seed seed)
@@ -8315,7 +8336,7 @@
         ((:or (Callback ty _ _) (ImportedCallback _ ty)) :when (indexed-storage types ty) ())
         ((Callback ty _ init) (try/result (check-callback-global reader bindings index ty init true)))
         ((ImportedCallback _ ty)
-          (do (try/result (global-slot bindings ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
+          (do (try/result (storage-slot bindings ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
         ((:or (Allocation _ _ _) (ConvertedGlobal _ _ _) (ImportedGc _ _) (GcNull _ _) (GcAlias _ _ _ _) (PackedGlobal _ _ _)) ())
         ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _)) ())
         (_ (return (variant result/T Err (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))

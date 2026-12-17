@@ -1520,7 +1520,12 @@ For a local target with zero or multiple results, recovery writes `(ref/values n
 Repeated references have the same identity.
 If the recovered function is also exported, its `export/values` entry shares that identity.
 
+For a standalone open or derived callback, recovery writes the active segment’s declared type between the offset and the entries.
+A child segment can initialize a parent table without changing the parent type seen by readers.
+The [callback table tests](../../../../tests/callback-recovery.mjs) check shared updates, null entries and runtime dispatch after two recovery passes.
+
 A mismatched `call_indirect` signature on a typed table is valid Wasm.
+When the requested signature and the element type are related by inheritance, the reader preserves the requested type so the runtime can check the chosen entry.
 For distinct final signatures, preserve evaluation order, read the indexed slot for the bounds check, then trap.
 This includes an ordinary signature whose parameters and results match a named table entry.
 A mismatched `table.copy` is invalid before execution.

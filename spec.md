@@ -32,13 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover typed tables with open or derived callback entries.
-A validated table of nullable parent references with an active segment of child functions fails with `unsupported table at index 0` in selected and whole-module recovery.
-Preserve the segment’s element type and the static signature of `call_indirect`.
-Compare reads, writes, null traps and out-of-bounds behavior against an independent Wasm client.
-Keep mutable tables invariant across imports even when individual entries can widen.
+Recover a standalone open or derived callback stored in a record or array.
+A valid `struct.new` with a child function in a parent field currently fails recovery at the constructor.
+Preserve the field’s declared type across reads and writes, including nullable callbacks.
+Check immutable covariance, mutable invariance and invalid downcasts with executable round trips.
+Retain the separate rules for recursive groups where a callback refers back to its record.
 
 ## Implementation notes
+
+Active element segments accept an optional reference type between the offset and the entries.
+The compiler validates the entries against that type and the segment against the table before emitting the declared segment type.
+A typed table call can request a related named signature and the runtime checks the selected entry.
+The [callback table tests](tests/callback-recovery.mjs) compare original and rebuilt providers and consumers, including shared updates, active and passive initialization, tail calls and traps.
 
 Callback globals retain their declared function type when the initializer is a child.
 The reader emits explicit widening for initializers and assignments and keeps reads of open and derived globals at their declared type.

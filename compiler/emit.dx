@@ -3683,7 +3683,7 @@
     (target (get item target))
     (state (module-state plan (get target item)))
     (index (try/result (table-slot state target 0)))
-    (type (try/result (layout state (get target type))))
+    (type (try/result (layout state (get item type))))
     (_ (try/result (offset-code state (get item offset))))
     (entries (try/result (array/try-map (get item entries) (lambda [entry] (constant-code state entry)))))]
     (variant _ Ok (new binary/Elements index type (array/of-vector (get state out)) entries))))

@@ -273,7 +273,9 @@
                   (do (try/result (body/resolve-elements index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol "passive-elements")}))
                   (raise (signature/problem (get unit source) form "expected an element segment name")))
-                ((Group 40 (:array {value (Symbol "elements")} token offset {value (Group 91 items)}))
+                ((Group 40 (:or
+                  (:array {value (Symbol "elements")} token offset {value (Group 91 items)})
+                  (:array {value (Symbol "elements")} token offset _ {value (Group 91 items)})))
                   (variant _ Ok (vector/push (get group elements)
                     (try/result (body/active-elements index owner (get unit source) form token offset items)))))
                 ((Group 40 (:array {value (Symbol "elements")} :rest))

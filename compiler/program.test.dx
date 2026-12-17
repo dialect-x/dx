@@ -1739,6 +1739,23 @@
       (! (accept "(fn/type A (FnRef []) :wasm/parent A :wasm/open)"))
       (! (accept "(fn/type A (FnRef []) :wasm/parent A :wasm/parent A)")))))
 
+(test "typed active elements widen to a table while dispatch keeps the requested signature"
+  (let accept (lambda [body]
+    (result/is-ok (check (text/format
+      "(fn/type Base (FnRef (Nullable eq/T) i32/T) :wasm/open) "
+      "(fn/type Child (FnRef (Nullable any/T) i32/T) :wasm/parent Base) "
+      "(fn child [(x (Nullable any/T))] i32/T :wasm/type Child 1) "
+      "(table t (Nullable Base) 2) (table u (Nullable Child) 1) " body) "")))
+    (and
+      (accept "(elements t 0 Child [child])")
+      (accept "(elements t 0 (Nullable Child) [child (ref/null Child)])")
+      (accept "(fn run [] i32/T (table/call t 0 [(Nullable any/T)] i32/T :wasm/type Child (ref/null any/T)))")
+      (accept "(fn run [] i32/T (table/call u 0 [(Nullable eq/T)] i32/T :wasm/type Base (ref/null eq/T)))")
+      (! (accept "(elements t 0 Child [(ref/null Child)])"))
+      (! (accept "(elements u 0 Base [])"))
+      (! (accept "(elements t 0 i32/T [])"))
+      (! (accept "(fn run [] i32/T (table/call u 0 [(Nullable any/T)] i32/T :wasm/type Base (ref/null any/T)))")))))
+
 (test "named table calls check identity, arguments and the erased boundary"
   (let accept (lambda [call]
     (result/is-ok (check (text/format

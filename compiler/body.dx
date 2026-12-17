@@ -48,7 +48,7 @@
 (struct Function [(signature function/T) (body (option/T Expr))])
 
 ; Initializes consecutive slots in a table at instantiation.
-(struct Elements [(target Table) (offset memory/Offset) (entries (array/T Expr))])
+(struct Elements [(target Table) (offset memory/Offset) (type signature/Type) (entries (array/T Expr))])
 ; Keeps the type and defining token of a passive element segment across namespace aliases.
 (struct Passive [(token reader/Form) (type signature/Type) (entries (array/T Expr))])
 ; Selects the source of a bulk array allocation or update.
@@ -2895,11 +2895,17 @@
   (token reader/Form) (offset reader/Form) (items (array/T reader/Form))] (result/T Elements signature/Error)
   (let/* [
     (target (try/result (resolve-table index owner file token)))
-    (type (get target type))
     (item (new symbol/Definition file owner token form false))
-    (scope (table-scope index item (signature/context index item owner) type))
-    (start (try/result (memory/offset index owner file offset)))]
-    (variant _ Ok (new Elements target start (try/result (entries scope items type))))))
+    (ctx (signature/context index item owner))
+    (scope (table-scope index item ctx (get target type)))
+    (start (try/result (memory/offset index owner file offset)))
+    (type (match (get form value)
+      ((Group 40 (:array _ _ _ annotation _))
+        (let declared (try/result (reference-type ctx annotation))
+          (do (try/result (check-transfer scope annotation "elements" (get target type) declared))
+            declared)))
+      (_ (get target type))))]
+    (variant _ Ok (new Elements target start type (try/result (entries scope items type))))))
 
 (enum/private TableSource (Local (option/T reader/Form)) (Host text/T text/T))
 (struct/private TableHeader [(annotation reader/Form) (minimum reader/Form) (maximum (option/T reader/Form)) (source TableSource)])
@@ -3010,16 +3016,21 @@
     (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value entry slot false)))))
       (raise (error scope form "invalid table call result slot")) ()))]
     (match (reference/heap type)
-      ((:as {head (Builtin) name "FnRef" args actual} callback)
+      ((:as {head (Builtin) name "FnRef"} callback)
         (let/* [
-          (_ (match named
-            ((Some declared) :when (! (signature/same declared callback))
-              (raise (error scope (array/get items 6) ":wasm/type conflicts with the table element type")))
-            (_ ())))
+          (dispatch (match named
+            ((Some declared)
+              (let ctx (get scope context)
+                (if (or (signature/same declared callback)
+                  (try/result (record/widens ctx declared callback))
+                  (try/result (record/widens ctx callback declared))) declared
+                  (raise (error scope (array/get items 6) ":wasm/type conflicts with the table element type")))))
+            (_ callback)))
+          (actual (get dispatch args))
           (void (and unit (text/= (get (array/get actual (- (array/length actual) 1)) name) "[values]")))
           (written (if void (try/result (signature/native-parts parts)) native))
           (_ (try/result (check-dispatch scope items actual written)))]
-          (variant _ Ok callback)))
+          (variant _ Ok dispatch)))
       ({head (Builtin) name (:or "non-null-funcref" "nofunc/T")}
         (let/* [
           (_ (try/result (iter/try-for-each (iter/range 0 last) (lambda [i]

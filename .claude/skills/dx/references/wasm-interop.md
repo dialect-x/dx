@@ -1332,14 +1332,16 @@ Use `[]` for zero parameters.
 Boolean, numeric, vector, text and funcref types each denote one Wasm value.
 For example, `(table/call callbacks slot [i32/T bool/T] bool/T n active)` calls a predicate.
 The compiler checks the written signature against a typed table, including a nullable `FnRef`.
-For a table of [named callbacks](types.md#named-native-callbacks), the table supplies the exact type used by `call_indirect`.
+For a table of [named callbacks](types.md#named-native-callbacks), the table supplies the default type used by `call_indirect`.
 For example, `(table/call readers 0 [] (Nullable extern/T))` uses the grouped type `Read` if the table was declared as `(table readers Read 1 :init (ref/func read))`.
 The self-hosted checker locates an incorrect parameter count at the parameter list.
 For equal counts it reports the first mismatched parameter or result at the call site, even when a type comes from an alias.
 For `funcref` or `non-null-funcref`, each call supplies its own signature.
 Place `:wasm/type Name` after the written result and before the arguments to specify the exact type for `table/call` or `table/call-values`.
 For example, `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` checks that `Step` has one i32 parameter and one i32 result.
-On a typed table the annotation must agree with the element type.
+On a typed table the annotation can name the element type, an ancestor or a descendant.
+The written parameter and result types must match that annotation.
+A call requesting a child type traps if the slot only holds a parent function.
 On an erased table the ordinary parameter and result restrictions still apply.
 A call traps if the chosen slot holds an ordinary function with the same signature but a different Wasm type identity.
 See the [mixed table example](../../../../tests/native-results.test.dx) for a scalar and a three-result call through the same table.
@@ -1409,10 +1411,27 @@ Active and typed passive element segments accept function names and `(ref/null F
 Copying from a matching non-null table to a nullable one is valid.
 A mutable table import must match both signature and nullability.
 
-Active element segments take their target table’s signature.
+Active element segments default to the target table’s element type.
+To preserve a more specific type, put it between the offset and the list of entries.
+Each entry must fit the segment type and that type must fit the table even when the segment is empty.
+
+```dx
+(fn/type Step (FnRef i32/T i32/T) :wasm/open)
+(fn/type Increment (FnRef i32/T i32/T) :wasm/parent Step)
+
+(fn/private inc [(x i32/T)] i32/T :wasm/type Increment
+  (+ x 1))
+
+(table steps (Nullable Step) 2)
+(elements steps 0 Increment [inc])
+
+(test "an active child segment populates a parent table"
+  (= (table/call steps 0 [i32/T] i32/T :wasm/type Step 41) 42))
+```
+
 Declare a typed passive segment with `(passive-elements initial (FnRef i32/T i32/T) [handler])` and load it with `table/init`.
 Each named function must match.
-A typed segment or table can supply entries to a table with the same signature or to a general function table.
+A typed segment or table can supply entries to a table of the same type, a declared ancestor or a general function reference type.
 A general source cannot supply entries to a signature-specific destination, even for a zero-length transfer.
 For example, a source of type `funcref` might contain a function with a different signature.
 The compiler points to the source table or segment and reports the destination’s required element type alongside the source type.
