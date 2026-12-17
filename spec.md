@@ -5,7 +5,7 @@
 [`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
 Each case keeps a shortest call path even when both bind the same effect row.
 For a visible immutable result field, the report includes the field path before the case.
-A helper can grant both cases with `(call (get box task))`.
+A helper can grant both cases with `(call (get box task))` or only the error callback with `(call (get box task) Err)`.
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
@@ -1978,6 +1978,9 @@ A `(call f)` entry allows the helper to invoke its named callback parameter `f` 
 The parameter can be a function, a native function reference or a standard option containing either.
 A `(call (get h run))` entry permits the same callback types in an immutable field `run` of parameter `h` without its own bound.
 A path such as `(call (get (get h left) run))` can traverse multiple immutable fields visible from the declaration.
+For a standard result field, a trailing `Ok` or `Err` restricts the grant to that case and requires a callback in its payload.
+The opposite case remains reachable and invoking its callback requires a separate grant.
+A grant for the entire field overlaps either case and repeating any grant is an error.
 Each path needs its own entry even when two paths select the same field on different parents.
 The report names the parameter followed by each field in selection order.
 For example, `(callback "h" "left" "run" (path "invoke"))` identifies the dependency of `invoke`.
@@ -2298,11 +2301,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a helper to grant just one case of a result field in its host bound.
-Check that invoking the other case fails even when the caller supplies a pure callback.
-Reject duplicate and overlapping grants and keep the case visible in diagnostics.
+Support `(call task Ok)` and `(call task Err)` for direct result parameters in function bodies and returned callback bounds.
+Check for overlap with named rows and whole-parameter grants.
+Verify that invoking a returned closure charges only the selected callback to the caller.
 
 ### Recent progress
+
+The [resultFieldCases model](verify/README.md#host-access-through-callbacks) checks each grant separately and both orders of complementary grants.
+The [compiler tests](compiler/program.test.dx) reject overlapping permissions and wrong-case calls through forwarding helpers.
 
 The [resultFieldPaths model](verify/README.md#host-access-through-callbacks) checks result callbacks reached through nested record fields.
 The [session tests](tests/check-session.mjs) change a field’s visibility and mutability without changing the caller.

@@ -4069,6 +4069,29 @@ ${wrappers.join('\n')}
         })
       }
     }
+    // Changing only the grant must invalidate a previously checked body.
+    for (const grant of ['Ok', 'Err', 'Ok']) {
+      const annotation = `  :effects [(call (get box task) ${grant})]`
+      writeFileSync(file, `(import std/result)
+(struct Box [(task (result/T (-> i32/T) (-> i32/T)))])
+(fn run [(box Box)] i32/T
+${annotation}
+  (match (get box task) ((Ok f) (f)) ((Err _) 0)))`)
+      const column = annotation.indexOf('task') + 1
+      const queries = grant === 'Ok' ? ['effects run', 'check', 'type 4 ' + column, 'definition 4 ' + column] : ['check']
+      const replies = freshReplies(queries)
+      if (grant === 'Ok') {
+        assert.deepEqual(replies, [
+          {ok: true, effects: '(effects\n  (callback "box" "task" (case "Ok") (path "run")))'},
+          {ok: true}, {ok: true, type: '(result/T (-> i32/T) (-> i32/T))'},
+          {ok: true, definition: file + ':2:15'},
+        ])
+      } else {
+        assert.ok(replies[0].diagnostic.endsWith('cannot verify ' + annotation.trim() + ': run -> indirect call'))
+      }
+      for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+    }
+
     // A case projection must not outlive a change to the field's visibility or mutability.
     writeFileSync(file, `(import dep :as api)
 (struct Outer [(inner api/Box)])

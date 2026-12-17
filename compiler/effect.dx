@@ -2018,6 +2018,42 @@
       ((Some result) result)
       (_ (trap)))))
 
+; Keep the written field path and its optional case together in diagnostics.
+(fn/private field-label [(source text/T) (entry reader/Form)] text/T
+  (match (get entry value)
+    ((Group 40 (:as (:array _ arg :rest) parts))
+      (let path (text/slice source (get arg start) (get arg end))
+        (match parts
+          ((:array _ _ {value (Symbol tag)}) (text/format path " " tag))
+          (_ path))))
+    (_ (trap))))
+
+; An omitted case stays reachable with an unknown target until a complementary grant covers it.
+(fn/private field-grant [(sig function/T) (entry reader/Form) (label reader/Form) (field record/Field)
+  (binder reader/Form) (path (list/T Step)) (prior (option/T Known))] (result/T Known signature/Error)
+  (let/* [
+    (ctx (get sig body-context))
+    (type (signature/underlying (get field type)))
+    (tag (match (get entry value)
+      ((Group 40 (:array _ _ (:as {value (Symbol (:as (:or "Ok" "Err") name))} site)))
+        (if (and (propagation/is-result type) (row-parameter sig type)
+          (or (propagation/callback-pair type) (text/= name (result-callback-case type)))) name
+          (raise (signature/error ctx site (text/format "expected a result field with a callback in " name)))))
+      ((Group 40 (:array _ _ site)) (raise (signature/error ctx site "expected Ok or Err in a callback field permission")))
+      (_ "")))
+    (_ (match prior
+      ((None) :when (! (text/= tag ""))
+        (return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag))))))
+      ((None) ())
+      ((Some _) :when (and (! (text/= tag "")) (match (case-targets prior tag)
+        ((Link (Unknown) (Empty)) true)
+        (_ false))) ())
+      (_ (raise (signature/error ctx label (text/format "duplicate callback effect "
+        (field-label (get (signature/source ctx) text) entry)))))))]
+    (match (field-callback sig type (single (variant _ Projected binder path "")))
+      ((Some value) (variant _ Ok value))
+      (_ (raise (signature/error ctx label (text/format (get field name) " is not a callback field")))))))
+
 ; Insert exactly one path into the argument summary, preserving previously authorized siblings.
 (fn/private authorize [(index symbol/T) (sig function/T) (binder reader/Form) (type signature/Type)
   (labels Labels) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
@@ -2047,23 +2083,18 @@
             (do
               (if (get field checked)
                 (raise (signature/problem file label "a bounded callback field needs no call permission")) ())
-              (match (field-callback sig (signature/underlying (get field type)) (single (variant _ Projected binder next "")))
-                ((None) (raise (signature/problem file label (text/format key " is not a callback field"))))
-                ((Some target)
-                  (match previous
-                    ((Some _) (raise (signature/problem file label (text/format "duplicate callback effect "
-                      (text/slice (get file text) (get written start) (get written end))))))
-                    (_ (variant _ Ok (list/fold pending target rebuild-grant))))))))
+              (let target (try/result (field-grant sig written label field binder next previous))
+                (variant _ Ok (list/fold pending target rebuild-grant)))))
           (_ (authorize index sig binder (get field type) rest next previous written pending)))))))
 
 ; Authorize this binder only while checking the helper's own declaration.
 ; Calls from another root supply actual targets through the ordinary callback slots.
-(fn/private delegate [(index symbol/T) (sig function/T) (entry reader/Form) (written reader/Form)
+(fn/private delegate [(index symbol/T) (sig function/T) (entry reader/Form)
   (token reader/Form) (labels Labels) (calls Callbacks)] (result/T Callbacks signature/Error)
   (match (get token value)
     ((Group 40 (:array {value (Symbol "get")} parent (:as {value (Symbol key)} label)))
-      (delegate index sig entry written parent (list/prepend (pair/make label key) labels) calls))
-    ((Symbol name) (authorize-parameter index sig written token name labels calls))
+      (delegate index sig entry parent (list/prepend (pair/make label key) labels) calls))
+    ((Symbol name) (authorize-parameter index sig entry token name labels calls))
     (_ (raise (signature/problem (get (get sig definition) source) entry
       "expected a host function name, (call parameter) or (call (get parameter field))")))))
 
@@ -2160,8 +2191,10 @@
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
           ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} site)))
             (authorize-row sig site name calls))
+          ((Group 40 (:array {value (Symbol "call")} (:as {value (Group 40 (:array {value (Symbol "get")} _ _))} arg) _))
+            (delegate index sig entry arg (list/empty) calls))
           ((Group 40 (:array {value (Symbol "call")} arg))
-            (delegate index sig entry arg arg (list/empty) calls))
+            (delegate index sig entry arg (list/empty) calls))
           (_ (raise (signature/problem file entry "expected a host function name, (call parameter) or (call (get parameter field))"))))))))]
     (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
@@ -2185,8 +2218,8 @@
       (match (get entry value)
         ((Symbol name) name)
         ((Group 40 (:array {value (Symbol kind)} {value (Symbol name)})) (text/format "(" kind " " name ")"))
-        ((Group 40 (:array _ arg))
-          (text/format "(call " (text/slice (get (get root source) text) (get arg start) (get arg end)) ")"))
+        ((Group 40 (:array _ _ :rest))
+          (text/format "(call " (field-label (get (get root source) text) entry) ")"))
         (_ (trap))))))]
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots) (get bound projections)) "]: " (text/join chain " -> ") " -> " reason))))

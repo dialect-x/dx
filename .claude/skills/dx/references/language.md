@@ -1889,7 +1889,7 @@ Changing the body of `invoke` to call `other` would require its own `(call (get 
 List both entries if the helper may call either field.
 Each field can hold a function, a native function reference or either wrapped in consecutive `option/T` layers.
 A field can also hold a standard result with a callback in either or both cases.
-A single `call` entry covers both callbacks in that field.
+An unqualified `(call (get box task))` covers both callbacks in that field.
 A known data case contributes no callback calls.
 
 ```dx
@@ -1907,6 +1907,31 @@ A known data case contributes no callback calls.
 (test "a nested field can supply a recovery callback"
   (= (run (new Request (new Task (variant _ Err (lambda [] 7))))) 7))
 ```
+
+Append `Ok` or `Err` to grant only the callback in that case.
+The helper below can invoke the recovery callback.
+Calling the success callback would fail the check even if every caller supplied a pure function.
+
+```dx
+(import std/result)
+
+(struct Box [(task (result/T (-> i32/T) (-> i32/T)))])
+
+(fn/private recover [(box Box)] i32/T
+  :effects [(call (get box task) Err)]
+  (match (get box task)
+    ((Ok _) 0)
+    ((Err retry) (retry))))
+
+(test "a case grant permits only recovery"
+  (and
+    (= (recover (new Box (variant _ Ok (lambda [] (trap))))) 0)
+    (= (recover (new Box (variant _ Err (lambda [] 7)))) 7)))
+```
+
+The selected case must carry a callback.
+Listing both cases individually is equivalent to granting the entire field.
+The checker rejects repeated cases and overlaps with a whole-field grant.
 
 For a nested callback, write a `get` for each field from the parameter to the callback.
 Every field on the path must be immutable and visible in the declaring namespace.

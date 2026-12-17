@@ -66,6 +66,9 @@ For reports use the querying namespace when inspecting record fields so an impor
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
 Use `effect/field-callback` for both field grants and report inputs.
 Keep a result field’s two alternatives separate when joining it with a concrete record and include its case when comparing projected targets.
+Use `effect/case-grant` to leave the ungranted alternative reachable with an unknown target.
+Only a complementary grant can fill that target.
+Use `--model resultFieldCases --mutate` to check that widening one grant to the whole field exposes a forbidden call.
 Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.
 Use `default/row-leaf` to find a closure or native reference under consecutive standard options.
 Use `default/with-row-leaf` to preserve the wrappers when marking the callback for type queries.

@@ -4230,6 +4230,51 @@
         (_ false))
       (result/is-ok (check (text/replace helpers "(call (get h right))" "(call (get h right)) (call (get h left))") "")))))
 
+(test "case permissions on result fields reject overlapping grants in either order"
+  (let/* [
+    (ok "(call (get box task) Ok)")
+    (err "(call (get box task) Err)")
+    (whole "(call (get box task))")
+    (code (lambda [(grants text/T)] (text/format
+      "(import std/result) (struct Box [(task (result/T (-> i32/T) (FnRef i32/T)))]) "
+      "(fn run [(box Box)] i32/T :effects [" grants "] "
+      "  (match (get box task) ((Ok f) (f)) ((Err g) (apply g))))")))
+    (join (lambda [(a text/T) (b text/T)] (text/format a " " b)))
+    (duplicate (lambda [(a text/T) (b text/T)] bool/T
+      (match (check (code (join a b)) "")
+        ((Err {message message}) (text/contains message "duplicate callback effect (get box task)"))
+        (_ false))))]
+    (and
+      (result/is-ok (check (code (join ok err)) ""))
+      (result/is-ok (check (code (join err ok)) ""))
+      (duplicate ok ok)
+      (duplicate err err)
+      (duplicate whole err)
+      (duplicate ok whole)
+      (duplicate (join err ok) err))))
+
+(test "a nested result field grant checks the helper independently of a pure caller"
+  (let/* [
+    (code (text/format
+      "(import std/result :as r) (type/alias Task (r/T i32/T (-> i32/T))) "
+      "(struct Box [(task Task) (other (-> i32/T))]) (struct Outer [(inner Box)]) "
+      "(fn invoke [(box Box)] i32/T (match (get box task) ((Ok n) n) ((Err f) (f)))) "
+      "(fn run [(o Outer)] i32/T :effects [(call (get (get o inner) task) Err)] (invoke (get o inner))) "
+      "(fn root [] i32/T :effects [] (run (new Outer (new Box (variant _ Err (lambda [] 7)) (lambda [] 0)))))"))
+    (paired (text/replace (text/replace code "i32/T (-> i32/T)))" "(-> i32/T) (-> i32/T)))") "((Ok n) n)" "((Ok n) 0)"))
+    (reject (lambda [(source text/T) (reason text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check paired ""))
+      (reject (text/replace paired "task) Err" "task) Ok")
+        "cannot verify :effects [(call (get (get o inner) task) Ok)]: run -> invoke -> indirect call")
+      (reject (text/replace code "task) Err" "task) Ok") "callback in Ok")
+      (reject (text/replace code "task) Err" "other) Err") "callback in Err")
+      (reject (text/replace code "task) Err" "task) Missing") "expected Ok or Err"))))
+
 (test "result field permissions follow a nested alias and keep the selected case"
   (let/* [
     (code (text/format

@@ -521,6 +521,12 @@ The model varies direct and aliased reads, ordinary functions and native referen
 Only the 128 callers that select the local function satisfy the empty bound.
 Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
 
+Run `node verify/effect.mjs --model resultFieldCases --mutate` for 768 programs and 1,536 executions.
+Check each case permission separately and both orders of complementary permissions.
+Diagnose a missing grant on the helper with an unrestricted caller and replay the same body with a whole-field grant.
+Require both orders of complementary permissions to emit identical Wasm.
+Widening a single case to the entire field must allow an executable forbidden read.
+
 Run `node verify/effect.mjs --model resultFieldPaths --mutate` for 192 programs and 384 executions.
 Select one or both result callbacks through a direct or nested field using a read or a record pattern.
 Check the reported field and case against each selected arm and compare the caller’s bound with the observed host calls.

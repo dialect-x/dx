@@ -202,8 +202,14 @@ function* projections() {
   }
 }
 
-// A field permission covers both alternatives while the report follows the arms that actually call.
-function* resultFieldPaths() {
+// Compare one case and both orders of complementary grants against the same calls.
+function* resultFieldCases() {
+  yield* resultFieldPaths(true)
+}
+
+function* resultFieldPaths(caseGrants = false) {
+  // Start the mutation replay with a reachable host call in either case.
+  const candidates = caseGrants ? [...targets].reverse() : targets
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
   for (const ok of ['->', 'FnRef']) for (const err of ['->', 'FnRef']) {
     for (const nested of [false, true]) for (const pattern of [false, true]) {
@@ -211,7 +217,7 @@ function* resultFieldPaths() {
       const field = nested ? '(get (get box inner) task)' : '(get box task)'
       const source = nested ? '(get box inner)' : 'box'
       const tag = nested ? 'Outer' : 'Box'
-      for (const mask of [1, 2, 3]) for (const success of targets) for (const failure of targets) {
+      for (const mask of [1, 2, 3]) for (const success of candidates) for (const failure of candidates) {
         const cases = [mask & 2 && 'Err', mask & 1 && 'Ok'].filter(Boolean)
         const rows = cases.map(name => `(callback "box" ${fields} (case "${name}") (path "helper"))`)
         const reports = {helper: `(effects\n  ${rows.join('\n  ')})`}
@@ -232,8 +238,21 @@ function* resultFieldPaths() {
           return {input, calls: Number(!!called && name === 'read'), result: !called ? 0 : name === 'read' ? 7 : 42}
         })
         const expected = runs.some(run => run.calls)
-        yield {text, expected, reports, path: expected ? ['root', 'helper', 'read'] : null,
-          runs, input: runs[1].calls}
+        const path = expected ? ['root', 'helper', 'read'] : null
+        if (caseGrants) {
+          const whole = `(call ${field})`
+          const replay = text.replace(' :effects []', '')
+          const grant = name => `(call ${field} ${name})`
+          for (const names of [['Ok'], ['Err'], ['Ok', 'Err'], ['Err', 'Ok']]) {
+            const missing = cases.find(name => !names.includes(name))
+            const permission = names.map(grant).join(' ')
+            const checked = (missing ? replay : text).replace(whole, permission)
+            const valid = missing ? replay : replay.replace(whole, permission)
+            yield {text: checked, expected: !!missing || expected, reports, path, runs, replay: valid, unbounded: valid,
+              slot: missing ? permission : null, input: missing ? Number(missing === 'Ok') : runs[1].calls,
+              sameAsPrevious: names.length === 2 && names[0] === 'Err'}
+          }
+        } else yield {text, expected, reports, path, runs, input: runs[1].calls}
       }
     }
   }
@@ -4932,6 +4951,7 @@ const models = [
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (TryResult _ _ _) (TryOption _ _ _))'],
+  [resultFieldCases, 768, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
   [resultFieldPaths, 192, '(list/append shared extras)', 'shared'],
   [paths, 128, '(same-field (get x field) (get y field))',
     '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
@@ -5155,6 +5175,8 @@ async function verify(args, source, count, mutation = null, evidence) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === relayRows && slot === 'forwarder') {
           assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
+        } else if (source === resultFieldCases && slot) {
+          assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === mixedForwardRows && slot) {
           const label = slot === 'alias' ? 'alias receiver' : 'callback'
           assert.ok(diagnostic.includes(label + ' input 0.0 must accept'), text + '\n' + diagnostic)
@@ -5274,7 +5296,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, fields, projections, resultFieldPaths, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, fields, projections, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()
