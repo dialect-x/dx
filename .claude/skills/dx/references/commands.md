@@ -253,7 +253,19 @@ The `--stdio` input is one raw dX expression per line.
 Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
-Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.
+Results can be `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.
+An `i31/T` result displays the low 31 bits as a signed integer from -1073741824 through 1073741823.
+Nullable integer references, text and arrays show `null` for an absent value.
+Present values keep their usual display, so the text `"null"` remains distinct from `null`.
+Widening an integer reference to `eq/T` loses its display type.
+
+```console
+$ ./dx eval '(i31/from-i32 1073741824)'
+-1073741824 : i31/T
+$ ./dx eval '(array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 0)))'
+[null 0] : (array/T (Nullable i31/T))
+```
+
 The type `v128/T` preserves the bits without recording which lane shape produced them.
 The evaluator shows all 16 bytes in increasing byte-lane order, starting with the low byte of the first lane.
 For example, each copy of `42` below occupies four bytes.
@@ -267,13 +279,14 @@ Mutable and immutable packed arrays display each unsigned byte with two hexadeci
 For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
 Each packed element costs one slot in the same budget as an ordinary array element.
 A preview reads up to 16 array slots in total, visiting children from left to right before advancing to the next sibling.
-An array stored in a slot costs one slot even when empty.
+An array stored in a slot costs one slot even when empty or absent.
 The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.
 Each text element shows up to 128 UTF-16 code units without splitting a surrogate pair.
 A clipped string has an ellipsis outside its closing quote.
 A vector inside an array costs one slot for the vector and one per displayed byte.
-Array and vector replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+An absent outer array has value `null` in display text and omits length and truncation metadata.
+Present array and vector replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 
 ```sh
 printf '%s\n' '(array/literal i32/T)' '(array/repeat 7 18)' '(array/repeat (array/repeat 7 8) 3)' | ./dx eval --stdio

@@ -11,6 +11,7 @@ function display(type, api, value, preview) {
     case 'u16-array/T':
     case 'immutable-u16-array/T': return '0x' + value.toString(16).padStart(4, '0')
     case 'bool/T': return value ? 'true' : 'false'
+    case '(Nullable text/T)':
     case 'text/T': {
       const size = api.length(value)
       const count = preview ? Math.min(size, maxTextUnits) : size
@@ -28,6 +29,7 @@ function display(type, api, value, preview) {
 
 function render(reply, api, value) {
   const {type, depth, leaf, limit} = reply
+  if (value === null) return {ok: true, type, value: 'null'}
   if (depth === undefined) return {ok: true, type, value: display(type, api, value)}
   const preview = {ok: true, type, length: api.size0(value), truncated: false}
   let remaining = limit
@@ -38,8 +40,9 @@ function render(reply, api, value) {
     while (i < length && remaining > 0) {
       remaining--
       const child = api['item' + level](items, i++)
-      parts.push(level + 1 === depth ? display(leaf, api, child, preview)
-        : array(child, level + 1, api['size' + (level + 1)](child)))
+      if (child === null) parts.push('null')
+      else if (level + 1 === depth) parts.push(display(leaf, api, child, preview))
+      else parts.push(array(child, level + 1, api['size' + (level + 1)](child)))
     }
     if (i < length) {
       preview.truncated = true

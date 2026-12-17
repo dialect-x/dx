@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+The evaluator displays `i31/T` as a signed integer after truncating the source to 31 bits.
+Nullable integer references, text and arrays display `null` when absent, including inside nested arrays.
+An absent array has no length and the compiler still checks whether its element type can be displayed.
+
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) displays `v128/T` as 16 hexadecimal bytes in lane order.
 The generated Wasm binds each vector once and packs its bytes before returning to the host.
 Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
@@ -2368,9 +2372,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend `dx eval` to display `i31/T` and `(Nullable i31/T)` as signed integers or `null`.
-Check the sign boundary, truncation from `i32/T`, absent values and nested arrays.
-Keep other opaque reference types out of the display path and test recovery after an unsupported result.
+Add `dx eval --type` to check a standalone expression and print its inferred type without emitting or executing Wasm.
+Allow well-typed results that have no value preview, including functions.
+Reuse the existing reader, type checker and diagnostic locations for single expressions and resident requests.
+Verify that an expression that would trap yields its type and an invalid expression still reports the error.
 
 ### Recent progress
 

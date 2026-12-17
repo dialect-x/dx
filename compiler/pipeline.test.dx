@@ -517,6 +517,21 @@
       ((Ok (Compiled "(array/T immutable-u16-array/T)" "immutable-u16-array/T" 2 _)) true)
       (_ false))))
 
+(test "nullable evaluation preserves the type and counts only actual array layers"
+  (and
+    (match (pipeline/evaluate "(i31/from-i32 -1)")
+      ((Ok (Compiled "i31/T" "i31/T" 0 _)) true)
+      (_ false))
+    (match (pipeline/evaluate "(ref/null i31/T)")
+      ((Ok (Compiled "(Nullable i31/T)" "i31/T" 0 _)) true)
+      (_ false))
+    (match (pipeline/evaluate "(ref/null (array/T (Nullable i31/T)))")
+      ((Ok (Compiled "(Nullable (array/T (Nullable i31/T)))" "i31/T" 1 _)) true)
+      (_ false))
+    (match (pipeline/evaluate "(ref/null (array/T eq/T))")
+      ((Err "cannot display evaluation result of type (Nullable (array/T eq/T))") true)
+      (_ false))))
+
 (test "SIMD evaluation preserves the result type and exposes only packed bytes at the leaf"
   (and
     (match (pipeline/evaluate "(i32x4/splat 42)")

@@ -129,6 +129,13 @@ function help() {
   console.log(commands[topic] + '\n')
   if (topic === 'upgrade') return console.log('dx upgrade  (quick installs only)')
   if (topic === 'help') return console.log('dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM}]')
+  if (topic === 'eval') {
+    console.log("Try dx eval '(i31/from-i32 -1)' or omit the expression for an interactive session.")
+    console.log('Each expression starts with fresh bindings and can use builtins without imports.')
+    console.log('Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.')
+    console.log('Array and SIMD previews share a 16-slot budget per result.')
+    console.log('Nullable integers, text and arrays display null when absent.\n')
+  }
   if (topic === 'run') {
     console.log('Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.')
     console.log('Use a .dx filename or an extensionless name with a shebang.\n')

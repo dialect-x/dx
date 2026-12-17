@@ -219,6 +219,8 @@
 ; Validate the complete type even when the preview cannot reach its leaf.
 (fn/private display-leaf [(type signature/Type) (layers (vector/T signature/Type))] text/T
   (match (signature/underlying type)
+    ; A null reference ends the preview before the host calls the underlying accessors.
+    ({head (Builtin) name "Nullable" args (:array inner)} (display-leaf inner layers))
     ((:as {head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} layer)
       (do (vector/push layers layer) (display-leaf item layers)))
     ((:as {head (Builtin) name "v128/T"} layer)
@@ -289,7 +291,7 @@
     (leaf (display-leaf (get sig result) layers))
     (depth (vector/length layers))
     (_ (match leaf
-      ((:or "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T" "text/T") ())
+      ((:or "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T" "text/T") ())
       (_ :when (packed-array leaf) ())
       (_ (raise (text/format "cannot display evaluation result of type " type)))))
     (strings (and (text/= leaf "text/T") (<= depth (preview-limit))))

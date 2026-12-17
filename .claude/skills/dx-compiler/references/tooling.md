@@ -81,6 +81,9 @@ Infer the result type before generating accessors for text and array previews.
 Generate helpers only for supported concrete types and check them together with the expression before emission.
 Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
 Validate the leaf even when the array is too deep to display it.
+Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
+Check for null before reading lengths or text units and charge the containing slot even when a child is absent.
+Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends the leaf type, depth and shared slot limit for arrays and SIMD previews.
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.

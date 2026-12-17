@@ -77,6 +77,36 @@ async function checkExecutionLimits() {
   assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
 }
 
+function checkReferencePreviews() {
+  assert.equal(invoke(['eval', '(i31/from-i32 1073741824)']), '-1073741824 : i31/T\n')
+  assert.equal(invoke(['eval', '(ref/null i31/T)']), 'null : (Nullable i31/T)\n')
+  const words = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
+  const cases = [
+    ...words.map(n => [`(i31/from-i32 ${n})`, 'i31/T', String(n << 1 >> 1)]),
+    ['(ref/null i31/T)', '(Nullable i31/T)', 'null'],
+    ['(ref/nullable (i31/from-i32 0))', '(Nullable i31/T)', '0'],
+    ['(ref/null text/T)', '(Nullable text/T)', 'null'],
+    ['(ref/nullable "null")', '(Nullable text/T)', '"null"'],
+    ['(ref/null (array/T i32/T))', '(Nullable (array/T i32/T))', 'null'],
+    ['(ref/nullable (array/literal i32/T))', '(Nullable (array/T i32/T))', '[]', 0],
+    ['(array/literal _ (ref/null byte-array/T) (ref/nullable (byte-array/literal 42)))',
+      '(array/T (Nullable byte-array/T))', '[null [0x2a]]', 2],
+    ['(array/literal _ (ref/null text/T) (ref/nullable "null"))', '(array/T (Nullable text/T))', '[null "null"]', 2],
+    ['(immutable-array/repeat (array/repeat (ref/null i31/T) 5) 3)', '(immutable-array/T (array/T (Nullable i31/T)))',
+      '[[null null null null null] [null null null null null] [null null null … 2 more]]', 3, true],
+    ['(ref/null eq/T)', '(Nullable eq/T)'],
+    ['(eq/of-ref (i31/from-i32 1))', 'eq/T'],
+    ['(array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 -1)))', '(array/T (Nullable i31/T))', '[null -1]', 2],
+  ]
+  const input = cases.map(([expr]) => expr).join('\n')
+  const replies = invoke(['eval', '--timeout', '100', '--stdio'], {input})
+  assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)),
+    cases.map(([, type, value, length, truncated = false]) => {
+      if (value === undefined) return {ok: false, diagnostic: 'cannot display evaluation result of type ' + type}
+      return length === undefined ? {ok: true, type, value} : {ok: true, type, value, length, truncated}
+    }))
+}
+
 async function checkArrayPreviews() {
   const prefix = 'x'.repeat(127)
   const nest = (value, depth) => '(array/literal _ '.repeat(depth) + value + ')'.repeat(depth)
@@ -832,6 +862,7 @@ async function checkLauncher() {
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
   await checkExecutionLimits()
   checkEvaluation()
+  checkReferencePreviews()
   await checkArrayPreviews()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)
