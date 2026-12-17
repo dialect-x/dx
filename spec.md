@@ -32,9 +32,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Reduce repeated compiler startup in `dx test` without broadening access to source files.
-Compare cold suites, unchanged runs and single-file edits with the same compiler and test output.
-Keep the diagnostics for broken imports and isolated workspaces intact.
+Measure how much time sibling test suites spend parsing and hashing shared sources.
+Reuse work inside a batch only after checking the current source content.
+Compare the module bytes, input hashes and diagnostics with independent invocations after an imported file changes.
 
 ## Implementation notes
 
@@ -1884,7 +1884,11 @@ Run `./dx test` to discover `*.test.dx` files recursively from the working direc
 Pass a file explicitly to run tests in any dX source or Markdown document.
 
 [Test compilation](bench/README.md#test-runner-feedback) uses up to eight workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
-Each uncached suite invokes the standalone dX compiler with its own workspace grants.
+Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
+Each group contains at most four entries.
+Library suites, documentation blocks, listings and large compiler suites keep separate invocations.
+The compiler builds an independent source graph per suite and returns its module or diagnostic before processing the next entry.
+The [command tests](tests/dx-test.mjs) compare the framed bytes with individual compilations across an intervening failure.
 The runner executes the selected cases in discovery order with a fresh instance per case.
 Use `./dx test --jobs 1` for a serial comparison.
 

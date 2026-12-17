@@ -4,8 +4,8 @@ import {createHash, randomUUID} from 'node:crypto'
 import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
-import {Worker} from 'node:worker_threads'
+import {compilerArgs, compilerSuite, definitionPath, sourceLayout} from './standalone.mjs'
+import {execFile} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
 const cacheDir = join(root, 'dx-tests-v1')
@@ -61,9 +61,7 @@ function exportedTests(module) {
 
 // Both queries use half-open UTF-16 ranges in declaration order.
 // Report columns in Unicode scalars and treat CRLF as a single line break.
-function standaloneSuite({compiler, digest}, {file, block, entry, list, path, layout}) {
-  const source = block?.source ?? readFile(file)
-  const bytes = compileStandalone(compiler, entry, list ? 'test-list' : 'tests', {block, layout})
+function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const rows = list ? report.tests : exportedTests(module)
@@ -97,13 +95,57 @@ function standaloneSuite({compiler, digest}, {file, block, entry, list, path, la
   return {module, tests}
 }
 
-/**
- * Creates a test compiler that tracks input hashes for cache validation.
- */
-export function suiteCompiler(standalone) {
-  return job => {
-    try { return standaloneSuite(standalone, job) }
-    catch (error) { return {error: error.message} }
+// Each invocation gets only the original entry's workspace and standard library grants.
+function compile(compiler, group) {
+  const {layout, list, block} = group[0]
+  const names = group.length === 1 ? [] : ['--', '--batch', ...group.slice(1).map(job => job.layout.file)]
+  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, block)
+  return new Promise((resolve, reject) => {
+    const child = execFile('wasmtime', args, {encoding: 'buffer', maxBuffer: 256 * 1024 * 1024},
+      (error, stdout, stderr) => {
+        if (error) reject(new Error(stderr.toString().trimEnd() || error.message))
+        else resolve(stdout)
+      })
+    child.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error) })
+    child.stdin.end(block?.source)
+  })
+}
+
+function frames(bytes, count) {
+  if (count === 1) return [bytes]
+  let at = 0
+  const results = Array.from({length: count}, () => {
+    const end = bytes.indexOf(10, at)
+    const header = bytes.toString('utf8', at, end)
+    if (end < at || !/^-?[1-9][0-9]*$/.test(header)) throw new Error('Invalid test frame')
+    const size = Number(header)
+    at = end + 1 + Math.abs(size)
+    if (at > bytes.length) throw new Error('Truncated test frame')
+    const data = bytes.subarray(end + 1, at)
+    return size < 0 ? {error: decoder.decode(data)} : data
+  })
+  if (at !== bytes.length) throw new Error('Unexpected trailing test output')
+  return results
+}
+
+async function compileGroup(standalone, group) {
+  let results
+  try {
+    const bytes = await compile(standalone.compiler, group)
+    results = frames(bytes, group.length)
+  } catch (error) {
+    // Retry independently only when the selected seed predates the batch protocol.
+    if (group.length > 1 && error.message === 'tests takes no names or --from') {
+      for (const job of group) await compileGroup(standalone, [job])
+    } else {
+      for (const job of group) job.finish({error: error.message})
+    }
+    return
+  }
+  for (const [i, job] of group.entries()) {
+    const result = results[i]
+    try { job.finish(Buffer.isBuffer(result) ? standaloneSuite(standalone, job, result) : result) }
+    catch (error) { job.finish({error: error.message}) }
   }
 }
 
@@ -120,37 +162,21 @@ function* batches(entries, size) {
   if (batch.length) yield batch
 }
 
-// A worker claims the next miss as soon as it is free.
-// Resolve each position separately so an early test need not wait for a later file.
-function startWorker(data) {
-  const worker = new Worker(new URL('./test-worker.mjs', import.meta.url), {workerData: data})
-  let active, failure, queue
-  function next() {
-    if (!queue.length) return
-    if (failure) {
-      for (const task of queue.splice(0)) task.finish({failure})
-      return
-    }
-    active = queue.shift()
-    worker.postMessage(active.job)
+// Keep the large compiler suites independent so a single batch cannot hold up the queue.
+// Only loose files under identical grants can share a compiler process.
+function groups(queue, jobs) {
+  const limit = Math.min(4, Math.ceil(queue.length / jobs))
+  const pending = []
+  let previous
+  for (const job of queue) {
+    const {root, file, library} = job.layout
+    const shared = !job.list && !job.block && !library && !compilerSuite(join(root, file))
+    const group = pending.at(-1)
+    if (shared && root === previous && group.length < limit) group.push(job)
+    else pending.push([job])
+    previous = shared ? root : undefined
   }
-  function fail(error) {
-    failure = error
-    if (active) complete({failure})
-  }
-  function complete(result) {
-    const {finish} = active
-    active = undefined
-    finish(result)
-    next()
-  }
-  worker.on('error', fail)
-  worker.on('exit', code => fail(new Error('Test compiler worker exited with status ' + code)))
-  worker.on('message', complete)
-  return {
-    drain(tasks) { queue = tasks; next() },
-    stop: () => worker.terminate(),
-  }
+  return pending
 }
 
 /**
@@ -160,45 +186,34 @@ function startWorker(data) {
 export async function* compileTests(entries, list, jobs, standalone, matchesFilter) {
   const compiler = hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
-  const workers = []
-  let serial
-  try {
-    for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
-      const queue = []
-      for (const item of batch) {
-        if (item.error !== undefined) continue
-        const {file, block} = item
-        const entry = resolve(file)
-        let layout
-        try { layout = sourceLayout(entry, standalone.workspace) }
-        catch (error) { item.error = error.message; continue }
+  for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
+    const queue = []
+    for (const item of batch) {
+      if (item.error !== undefined) continue
+      const {file, block} = item
+      const entry = resolve(file)
+      try {
+        const layout = sourceLayout(entry, standalone.workspace)
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.json')
         item.result = cached(path, entry, compiler, list, block, layout, matchesFilter)
         if (!item.result) {
-          Object.assign(item, {entry, path, list, layout})
-          queue.push(item)
+          const source = block?.source ?? readFile(file)
+          const {promise, resolve: finish} = Promise.withResolvers()
+          item.result = promise
+          queue.push({entry, path, list, layout, block, source, finish})
         }
-      }
-      if (queue.length === 1 && !workers.length) {
-        serial ??= suiteCompiler(standalone)
-        queue[0].result = serial(queue[0])
-      } else if (queue.length) {
-        while (workers.length < Math.min(jobs, queue.length)) workers.push(startWorker(standalone))
-        const tasks = []
-        for (const item of queue) {
-          const job = {...item}
-          item.result = new Promise(finish => tasks.push({job, finish}))
-        }
-        for (const worker of workers) worker.drain(tasks)
-      }
-      for (const item of batch) {
-        const result = await item.result
-        if (result?.failure) throw result.failure
-        yield {file: item.file, error: item.error, result}
-      }
+      } catch (error) { item.error = error.message }
     }
-  } finally {
-    await Promise.all(workers.map(worker => worker.stop()))
+    const pending = groups(queue, jobs)
+    async function work() {
+      while (pending.length) await compileGroup(standalone, pending.shift())
+    }
+    const active = Array.from({length: Math.min(jobs, pending.length)}, work)
+    try {
+      for (const item of batch) yield {file: item.file, error: item.error, result: await item.result}
+    } finally {
+      await Promise.all(active)
+    }
   }
 }

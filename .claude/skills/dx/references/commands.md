@@ -1376,6 +1376,8 @@ The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to eight available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Use `--jobs 1` for serial compilation or `--jobs N` for a positive limit.
 The runner prepares at most 32 suites at a time.
+Up to four uncached loose files in one directory can share a compiler invocation.
+A serial run compiles each file independently.
 Test execution, output and diagnostics follow discovery order.
 The cache stores compiled suites and source locations.
 Every selected case runs again, including on a cache hit.

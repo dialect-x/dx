@@ -365,6 +365,13 @@ Keep the listing path independent of Wasm emission and compare names and positio
 Keep test declaration parsing in `test-case.dx` so position queries can check test bodies without importing the emitter.
 Run `./dx test compiler/position.test.dx` to verify seed references and helper calls.
 Follow `suite/compile` for test exports, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
+
+Use `--entry a.test.dx tests -- --batch b.test.dx c.test.dx` to compile sibling suites within one set of directory grants.
+Each response starts with a signed decimal byte count and LF.
+A positive count introduces the original Wasm module and a negative count introduces a UTF-8 diagnostic of the indicated absolute length.
+A failed suite leaves later entries runnable.
+Run `tests/commands.sh dx-test` to compare the bytes with separate compilations and check serial and parallel output.
+Keep the large compiler suites independent when tuning group sizes and measure elapsed time alongside CPU time.
 An entry with no tests emits a valid module with no function exports.
 For Markdown, pass the padded block to `--std --entry guide/example.md --test-block tests` on stdin.
 Keep `source/load` callable with the same three Wasm arguments when adding another source input.

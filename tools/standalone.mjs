@@ -69,6 +69,11 @@ export const bootstrapHeap = 'gc-heap-initial-size=' + 512 * 1024 * 1024
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
 const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(compilerDir, name)))
 
+/** Identifies compiler suites that need a dedicated process with a larger WasmGC heap. */
+export function compilerSuite(entry) {
+  return dirname(entry) === compilerDir && entry.endsWith('.test.dx')
+}
+
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
 export function compilerArgs(compiler, layout, query, names = [], block = false) {
   const {root, file, library} = layout
@@ -76,8 +81,7 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
   const entry = join(root, file)
   const bootstrap = bootstrapEntries.has(entry) &&
     (query === 'check' || query === 'check-source' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
-  const suite = (query === 'tests' || query === 'test-list') && !block &&
-    dirname(entry) === compilerDir && entry.endsWith('.test.dx')
+  const suite = (query === 'tests' || query === 'test-list') && !block && compilerSuite(entry)
   return ['run', '-W', compilerFeatures, ...(bootstrap || suite ? ['-O', bootstrapHeap] : []),
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]

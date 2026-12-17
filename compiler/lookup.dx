@@ -643,8 +643,27 @@
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
+; Frames each suite independently so a diagnostic cannot consume a later module.
+(fn/private test-batch [(entry Input) (names (array/T text/T)) (at i32/T)] unit/T
+  (if (= at (array/length names)) ()
+    (let current (if (= at 0) entry (with entry {entry (variant _ Some (array/get names at))}))
+      (do
+        (match (batch current (variant _ None) (variant _ Tests) (array/literal text/T))
+          ((Ok (Module data)) (do (cli/println (byte-array/length data)) (cli/write-bytes data)))
+          ((Err message)
+            (match (utf8/encode message)
+              ((Ok bytes)
+                (do (cli/println (text/format "-" (byte-array/length bytes))) (cli/write-bytes bytes)))
+              (_ (trap))))
+          (_ (trap)))
+        (test-batch entry names (+ at 1))))))
+
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
+    ((Tests) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
+      (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
+      (match owner ((None) true) (_ false)))
+      (test-batch entry names 0))
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
         (match owner ((None) true) (_ false)) (= (array/length names) 0))

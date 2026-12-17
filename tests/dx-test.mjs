@@ -1,10 +1,11 @@
 import {cacheDir} from '../tools/cache-dir.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
@@ -267,6 +268,26 @@ try {
   assert.match(trace.stderr, /case 1 of 100, replay with --seed 37 --cases 1/)
   assert.equal(run(1, '--seed', '37', '--cases', '1', 'a.test.dx').stderr,
     trace.stderr.replace('case 1 of 100', 'case 1 of 1'))
+  // Each frame must match a fresh compiler invocation, including UTF-8 diagnostic bytes.
+  if (process.env.DX_COMPILER) {
+    const compiler = resolve(process.env.DX_COMPILER)
+    const compile = (file, ...names) => compileStandalone(compiler, join(cwd, file), 'tests', {names})
+    const first = 'first.test.dx', middle = 'second λ.test.dx', last = 'third suite.test.dx'
+    writeFileSync(join(cwd, first), '(fn/private local [] bool/T true) (test "first" (local))', {flag: 'wx'})
+    writeFileSync(join(cwd, middle), '(test "error" 0)', {flag: 'wx'})
+    writeFileSync(join(cwd, last), '(fn/private local [] i32/T 3) (test "third" (= (local) 3))', {flag: 'wx'})
+    let diagnostic
+    assert.throws(() => compile(middle), error => {
+      diagnostic = Buffer.from(error.message)
+      return error.message.includes(middle)
+    })
+    const a = compile(first), b = compile(last)
+    assert.deepEqual(compile(first, '--', '--batch', middle, last), Buffer.concat([
+      Buffer.from(a.length + '\n'), a,
+      Buffer.from(-diagnostic.length + '\n'), diagnostic,
+      Buffer.from(b.length + '\n'), b,
+    ]))
+  }
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))
