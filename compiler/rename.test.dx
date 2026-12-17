@@ -1,10 +1,28 @@
+(import pipeline)
 (import rename)
+(import source)
 (import std/result)
 (import std/text)
 
 (fn/private preview [(code text/T) (column i32/T) (name text/T)] (result/T text/T text/T)
   (rename/preview "sample.dx" (lambda [_] (variant _ Ok code)) false (variant _ None)
     (variant _ Coordinates 1 column) name))
+
+(test "stream rename rechecks against the original import snapshot"
+  (let/* [
+    (code "(import base) (fn f [(x i32/T)] i32/T (base/id x))")
+    (input (source/single (new source/Source "<stdin>" code)
+      :read (lambda [_] (variant _ Ok "(fn id [(n i32/T)] i32/T n)"))))]
+    (match input
+      ((Ok graph)
+        (match (pipeline/prepare graph "function" "")
+          ((Ok before)
+            (match (rename/preview-prepared before "<stdin>" true (variant _ None)
+              (variant _ Coordinates 1 23) "v" :stream true)
+              ((Ok "(import base) (fn f [(v i32/T)] i32/T (base/id v))") true)
+              (_ false)))
+          (_ false)))
+      (_ false))))
 
 (test "local rename preserves shadowing and shifts later binders across CRLF and Unicode"
   (match (preview "(fn f [(x i32/T)] i32/T\r\n  (let x (+ x 1) (do \"🙂 x\" x))) ; x" 9 "amount")

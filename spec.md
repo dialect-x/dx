@@ -8,13 +8,18 @@ The [release run](https://github.com/dialect-x/dx/actions/runs/50065282510) chec
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 
+The single-source commands `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` accept `-` for stdin.
+Diagnostics and local definitions retain `<stdin>`.
+Standard imports work directly and loose local imports require `--workspace DIR`.
+Rename rechecks edited text against the original dependency snapshot.
+The external project checks pipe a rename into a check and verify that a rejected edit leaves stdout empty.
+Resident sessions require a file because requests use stdin.
+
 ## Next small milestone
 
-Let `dx check` and the single-source inspection commands read a program from `-` like `dx build --module -`.
-Use the existing compiler input stream so a generated example needs no temporary source file.
-Keep `<stdin>` in diagnostics and local definition locations.
-Exercise standard imports, selector queries and invalid input without granting access to the working directory by default.
-Keep resident sessions file-based because their requests already use standard input.
+Let a single batched query return both the type and definition at each requested position.
+Share preparation across both answers and compare the results with separate queries on files and stdin.
+Cover Unicode text, missing positions and references to imported declarations.
 
 ## Implementation notes
 

@@ -1013,6 +1013,32 @@ async function checkLauncher() {
     assert.deepEqual(readFileSync(join(app, 'stream.wasm')), streamed)
     assert.match(invoke(stdin, {input: Buffer.from([255]), status: 1}), /^<stdin>: invalid UTF-8 at byte 0/)
     assert.match(invoke(['build', '--module', '--stdio', '-'], {status: 2}), /cannot share stdin/)
+
+    const check = ['check', '-']
+    assert.equal(invoke(check, {input: streamedSource}), '')
+    assert.match(invoke(check, {input: local, status: 1}), /^<stdin>:1:1: original\.dx: not found/)
+    assert.equal(invoke(['check', '--workspace', '.', '-'], {input: local}), '')
+    assert.match(invoke(['check', '--stdio', '-'], {status: 2}), /cannot share stdin/)
+    assert.match(invoke(check, {input: '', status: 1}), /<stdin>: empty source stream/)
+    assert.match(invoke(check, {input: Buffer.from([255]), status: 1}), /<stdin>: invalid UTF-8 at byte 0/)
+    assert.match(invoke(check, {input: '\n(fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
+
+    const input = '(fn root [(x i32/T)] i32/T (+ x 1))\n'
+    const location = '<stdin>:1:12'
+    assert.equal(invoke(['type', '-', '1', '5'], {input}), '(-> i32/T i32/T)\n')
+    assert.deepEqual(JSON.parse(invoke(['definition', '-', '--offsets', '11', '30'], {input})), [location, location])
+    assert.deepEqual(JSON.parse(invoke(['references', '-', '1', '31'], {input})), [
+      {start: 11, end: 12, definition: location}, {start: 30, end: 31, definition: location}
+    ])
+    assert.equal(invoke(['effects', '-', 'root'], {input}), '(effects)\n')
+    assert.match(invoke(['bindings', '-'], {input}), /\(file "<stdin>"/)
+    assert.match(invoke(['calls', '--bindings', '-'], {input}), /\(file 0 "<stdin>"/)
+    const edited = invoke(['rename', '-', '--select', '(inside (form +) (atom x))', 'amount'], {input})
+    assert.equal(edited, input.replaceAll('x', 'amount'))
+    assert.equal(invoke(check, {input: edited}), '')
+    assert.match(invoke(['rename', '-', '1', '9', 'y'], {
+      input: '(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))', status: 1
+    }), /<stdin>:.*would change the binding/)
   }
   assert.equal(readFileSync(join(app, '-'), 'utf8'), 'untouched')
   assert.equal(invoke(['recover', '-'], {input: bytes}), whole)

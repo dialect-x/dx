@@ -1,5 +1,6 @@
 import {execFileSync} from 'node:child_process'
-import {realpathSync, statSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, realpathSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cachedWasm, saveRun} from './standalone-cache.mjs'
@@ -27,8 +28,22 @@ export function sourceLayout(entry, workspace) {
   return library ? {root, file: join(prefix, basename(entry)), library} : {root: dir, file: basename(entry), library}
 }
 
+/** Runs a synchronous source query with an isolated import root for piped input. */
+export function withSourceLayout(entry, workspace, query, emptyRoot) {
+  if (entry !== '-') return query(sourceLayout(entry, workspace))
+  // The compiler expects two preopens even when only standard imports are available.
+  const scratch = workspace || emptyRoot ? null : mkdtempSync(join(tmpdir(), 'dx-stdin-'))
+  try {
+    const root = realpathSync(workspace || emptyRoot || scratch)
+    return query({stdin: true, root, file: '<stdin>'})
+  } finally {
+    if (scratch) rmdirSync(scratch)
+  }
+}
+
 /** Resolves a definition relative to the same grants used to read its source. */
 export function definitionPath(answer, layout) {
+  if (layout.stdin && answer.startsWith('<stdin>:')) return answer
   return resolve(answer.startsWith('std/') ? dirname(standard) : layout.root, answer)
 }
 
@@ -222,11 +237,15 @@ export function printWat(binary, output) {
 export function runStandalone(compiler, workspace, entry, output, format, option, checkout) {
   let layout
   try {
-    // A stream has no project directory or stable path for the file cache.
-    // The private output directory is empty until the compiler returns.
-    layout = entry === '-' && option === '--module'
-      ? {stdin: true, root: realpathSync(workspace || dirname(output)), file: '<stdin>'}
-      : sourceLayout(entry, workspace)
+    // Module builds already have a private empty directory until the compiler returns.
+    withSourceLayout(entry, workspace, run, output && dirname(output))
+  } catch (error) {
+    const message = error.stderr?.toString().trimEnd() || error.message
+    console.error(layout ? sourceDiagnostic(message, layout) : message)
+    process.exitCode = 1
+  }
+  function run(source) {
+    layout = source
     const mapped = option === '--source-map'
     if (!output) {
       compileStandalone(compiler, entry, 'check', {layout})
@@ -254,10 +273,6 @@ export function runStandalone(compiler, workspace, entry, output, format, option
         name.startsWith('compiler/') ? resolve(compilerDir, '..', name) : definitionPath(name, layout))
     }
     console.log(...flags)
-  } catch (error) {
-    const message = error.stderr?.toString().trimEnd() || error.message
-    console.error(layout ? sourceDiagnostic(message, layout) : message)
-    process.exitCode = 1
   }
 }
 

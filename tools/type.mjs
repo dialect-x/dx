@@ -1,6 +1,5 @@
 import {coordinate} from './coordinate.mjs'
-import {resolve} from 'node:path'
-import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
+import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const snapshot = mode === 'bindings' || mode === 'calls'
@@ -9,7 +8,7 @@ const rename = mode === 'rename'
 const references = mode === 'references' || rename
 const syntax = snapshot ? '' : effects ? '{NAME [NAME ...] | --select QUERY}' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
   : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] ${mode === 'calls' ? '[--bindings] ' : ''}FILE ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] ${mode === 'calls' ? '[--bindings] ' : ''}(FILE | -) ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -22,6 +21,7 @@ if (withBindings) args.shift()
 const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
+  console.log('Use - to read dX from stdin. Use --workspace DIR for local imports.')
   if (snapshot) {
     if (mode === 'calls') console.log('Use --bindings to include local bindings and reads from the same check.')
     const facts = mode === 'calls' ? 'calls, targets and argument slots' : 'local bindings and reads'
@@ -60,14 +60,12 @@ if (workspace === '' || !file || !validRequest()) {
   console.error(usage)
   process.exit(2)
 }
-function query() {
-  const entry = resolve(file)
-  const layout = sourceLayout(entry, workspace)
+function query(layout) {
   try {
-    if (snapshot) return compileStandalone(standalone, entry, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
-    if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', ...args.slice(1)], layout}).toString().trimEnd()
+    if (snapshot) return compileStandalone(standalone, file, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
+    if (effects) return compileStandalone(standalone, file, mode, {names: ['--', ...args.slice(1)], layout}).toString().trimEnd()
     const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
-    const answer = compileStandalone(standalone, entry, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
+    const answer = compileStandalone(standalone, file, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
     if (rename) return JSON.parse(answer)
     if (references) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
     if (!definition || !answer) return answer
@@ -80,11 +78,12 @@ function query() {
 }
 
 try {
-  const result = query()
+  const result = withSourceLayout(file, workspace, query)
   if (rename) process.stdout.write(result)
   else if (result) console.log(result)
   else {
-    const location = offset ? `${file} at UTF-16 offset ${column}` : `${file}:${value}:${column}`
+    const label = file === '-' ? '<stdin>' : file
+    const location = offset ? `${label} at UTF-16 offset ${column}` : `${label}:${value}:${column}`
     console.error(effects ? `No effect report for ${value}` : `${location}: no ${mode} at this position`)
     process.exitCode = 1
   }

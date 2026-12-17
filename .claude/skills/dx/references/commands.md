@@ -51,6 +51,13 @@ Use `-o -` for a one-shot command or module build that writes Wasm or WAT to std
 Build sessions, source maps, components and native builds require file output.
 Use `-o ./-` for a literal file named `-`.
 
+Use `-` as the source for `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` to inspect generated code.
+Diagnostics and local definitions use `<stdin>`.
+For multiple positions in one generated program use `dx definition - --offsets N ...` or `dx type - --offsets N ...` to share the compiler startup and check.
+Count offsets in UTF-16 code units, including comments and line endings.
+Use `--workspace DIR` to grant local imports.
+Pipe the preview from `dx rename - LINE COLUMN NAME` into `dx check -` to check an edit without a temporary file.
+
 Use `dx build --module -` to read a single dX module from stdin.
 Output defaults to stdout, including with `--format wat`.
 Use `-o FILE` to save the result.

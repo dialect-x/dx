@@ -244,12 +244,19 @@
         (match names
           ((:array row col name) :when (match owner ((None) true) (_ false))
             (let/* [
-              (entry (match (get request entry) ((Some path) path) (_ (raise "rename requires --entry"))))
-              (resolver (if (get request library)
-                (variant option/T Some (library/resolver (try/result (libraries (path/parent entry) (variant _ None)))))
-                (variant _ None)))
-              (code (try/result (rename/preview entry (lambda [file] (read (get request separate) file))
-                (get request standard) resolver (anchor row col) name)))]
+              (code (try/result (match (get request entry)
+                ((Some entry)
+                  (let resolver (if (get request library)
+                    (variant option/T Some (library/resolver (try/result (libraries (path/parent entry) (variant _ None)))))
+                    (variant _ None))
+                    (rename/preview entry (lambda [file] (read (get request separate) file))
+                      (get request standard) resolver (anchor row col) name)))
+                ((None)
+                  (let/* [
+                    (input (try/result (program request (variant _ None))))
+                    (before (try/result (pipeline/prepare input "function" "")))]
+                    (rename/preview-prepared before "<stdin>" (get request separate) (variant _ None)
+                      (anchor row col) name :stream true))))))]
               (return (variant _ Ok (variant _ Lines (array/literal text/T (json/quote code)))))))
           (_ (raise "rename expects a position and replacement name without --from"))))
       ((:or (Deps) (DepsJson))

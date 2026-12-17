@@ -1245,6 +1245,18 @@ Use `./dx build --workspace . --module -` to resolve local imports from the curr
 Diagnostics identify the piped source as `<stdin>`.
 An empty stream fails the build so a failed recovery cannot silently produce an empty module.
 
+You can also pipe source into `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings`.
+For example, rename a parameter and check the edited program without writing a file.
+
+```sh
+printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
+  ./dx rename - --select '(inside (form +) (atom x))' amount |
+  ./dx check -
+```
+
+Use `--workspace DIR` before `-` to allow imports from that directory.
+Use a file for a resident `--stdio` session because requests use stdin.
+
 Use `-o -` for stdout and `dx recover -` for binary stdin.
 For a text pipeline use `./dx build --module counter.dx --format wat -o - | ./dx recover --wat -`.
 

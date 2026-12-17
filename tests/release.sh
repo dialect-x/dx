@@ -68,6 +68,16 @@ chmod +x greet
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help
 dx check main.dx
+# Check a generated program without writing source to the project.
+printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
+  dx rename - --select '(inside (form +) (atom x))' amount |
+  dx check -
+if dx rename - 1 9 y >preview 2>diagnostic <<< '(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))'; then
+  echo 'Expected rename to reject capture' >&2
+  exit 1
+fi
+[[ ! -s preview ]]
+grep -q '^<stdin>:.*would change the binding' diagnostic
 # Exercise resident tools through the installed launcher in a project outside the bundle.
 printf '%s\n' check 'type 5 34' 'definition 5 34' 'effects main' | dx check --stdio main.dx | node -e '
   const assert = require("node:assert/strict")

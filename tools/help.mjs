@@ -166,6 +166,9 @@ function help() {
     console.log('Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.')
     console.log('Nullable integers, text and arrays display null when absent.\n')
   }
+  if (['check', 'type', 'definition', 'references', 'rename', 'effects', 'bindings', 'calls'].includes(topic)) {
+    console.log('Use - to read dX from stdin. Use --workspace DIR for local imports.\n')
+  }
   if (topic === 'build') {
     console.log('Use --module - to read dX from stdin and write to stdout unless -o FILE is given.')
     console.log('Standard imports work directly. Use --workspace DIR before --module for local imports.\n')
