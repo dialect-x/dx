@@ -706,6 +706,28 @@
         ((Err "cannot display evaluation result of type (lookalike/T i32/T)") true)
         (_ false)))))
 
+(test "vector previews call public accessors through transitive imports"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok "(import std/vector) (fn get [] (vector/T i32/T) (vector/one 42))"))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/vector.dx" (variant _ Ok (text/format
+          "(import std/option) (struct/opaque (T A) [(item A)]) "
+          "(fn (one A) [(v A)] (T A) (new T v)) (fn (length A) [(v (T A))] i32/T 1) "
+          "(fn (maybe-get A) [(v (T A)) (i i32/T)] (option/T A) (variant _ Some (get v item)))")))
+        ("std/other.dx" (variant _ Ok "(struct (T A) [(item A)])"))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/other") load (pipeline/evaluation-cache))))]
+    (and
+      (match (pipeline/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(std/vector/T i32/T)" (Vector 0 (Leaf "i32/T")) _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(new (other/T i32/T) 1)" :imports imports)
+        ((Err "cannot display evaluation result of type (other/T i32/T)") true)
+        (_ false)))))
+
 (test "list previews preserve transitive names and reject lookalike enums"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

@@ -26,11 +26,14 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `dx eval` previews to growable `std/vector` values using public length and indexed access.
-Share the slot budget across nested containers and report the logical length independently of the backing capacity.
-Keep the raw Wasm SIMD byte display distinct from a standard vector.
+Reduce the time from compiler edits to verified self-hosting.
+Measure the independent checks after the clean example build and overlap suitable work with isolated caches and a bounded worker count.
+Compare serial and parallel results, including diagnostics, test inventory and failure cleanup.
 
 ## Implementation notes
+
+`dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.
+The reported length counts appended elements and the shared display budget applies to nested vector elements.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) displays standard lists in order as `(list item ...)`.
 Each element shares the 16-slot budget with nested containers.

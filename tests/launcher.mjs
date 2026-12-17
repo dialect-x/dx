@@ -79,6 +79,7 @@ async function checkExecutionLimits() {
 
 async function checkPreviews() {
   checkOptionPreviews()
+  await checkVectorPreviews()
   await checkListPreviews()
   await checkPairPreviews()
   await checkResultPreviews()
@@ -291,6 +292,40 @@ function checkOptionPreviews() {
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   assert.deepEqual(execute({wasm, type: option, shape: ['option', 0, 'i32/T'], limit: 16}),
     {ok: true, type: option, value: '(Some 42)', truncated: false})
+}
+
+async function checkVectorPreviews() {
+  const args = ['eval', '--import', 'std/vector', '--import', 'std/iter']
+  const range = n => '(vector/of-iter (iter/range 0 ' + n + '))'
+  const type = '(vector/T i32/T)'
+  const nest = n => '(array/literal _ '.repeat(n) + range(3) + ')'.repeat(n)
+  const prefix = Array.from({length: 16}, (_, i) => i).join(' ')
+  assert.equal(invoke([...args, range(3)]), '(vector 0 1 2) : ' + type + '\n')
+  const input = ['((vector/create i32/T))', range(3), range(16), range(19), nest(16),
+    '(array/repeat ' + range(14) + ' 2)', range(1), '((vector/create (-> i32/T)))',
+    '(let v ((vector/create v128/T)) (do (vector/push v (i32x4/splat 1)) v))'].join('\n')
+  const replies = invoke([...args, '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  const vector = (length, value, truncated = false) => ({ok: true, type, length, value, truncated})
+  assert.deepEqual(replies.slice(0, 4), [
+    vector(0, '(vector)'), vector(3, '(vector 0 1 2)'),
+    vector(16, '(vector ' + prefix + ')'), vector(19, '(vector ' + prefix + ' … 3 more)', true),
+  ])
+  assert.equal(replies[4].value, '['.repeat(16) + '(vector … 3 more)' + ']'.repeat(16))
+  assert.deepEqual(replies[5], {ok: true, type: '(array/T ' + type + ')', length: 2, truncated: true,
+    value: '[(vector 0 1 2 3 4 5 6 7 8 9 10 11 12 13) (vector … 14 more)]'})
+  assert.deepEqual(replies[6], vector(1, '(vector 0)'))
+  assert.deepEqual(replies[7], {ok: false, diagnostic: 'cannot display evaluation result of type (vector/T (-> i32/T))'})
+  assert.deepEqual(replies[8], {ok: true, type: '(vector/T v128/T)', length: 1, truncated: true,
+    value: '(vector [' + '0x01 0x00 0x00 0x00 '.repeat(3) + '0x01 0x00 0x00 … 1 more])'})
+  const session = evaluationSession(compiler, ['std/vector', 'std/iter'])
+  try {
+    const deep = await session.compile(nest(16))
+    const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
+    const names = WebAssembly.Module.exports(module).map(item => item.name)
+    assert.ok(names.includes('size16') && !names.includes('item16'))
+  } finally {
+    session.close()
+  }
 }
 
 async function checkListPreviews() {

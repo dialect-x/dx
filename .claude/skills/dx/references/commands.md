@@ -344,6 +344,15 @@ Mutable and immutable packed arrays display each unsigned byte with two hexadeci
 For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
 Each packed element costs one slot in the same budget as an ordinary array element.
 A preview reads up to 16 slots in total, visiting children from left to right before advancing to the next sibling.
+A growable `std/vector` displays its items in order and reports the logical length even when some items are omitted.
+Each item uses one slot before the evaluator visits its contents.
+The outermost vector costs no slots.
+
+```console
+$ ./dx eval --import std/vector --import std/iter '(vector/of-iter (iter/range 0 3))'
+(vector 0 1 2) : (vector/T i32/T)
+```
+
 A standard list shows `(list)` when empty and `(list 3 1 2)` for three items in that order.
 Each item uses one slot before the evaluator visits its contents.
 A remaining tail appears as `…` without a count.
@@ -370,7 +379,7 @@ The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.
 Each text element shows up to 128 UTF-16 code units without splitting a surrogate pair.
 A clipped string has an ellipsis outside its closing quote.
-A vector inside an array costs one slot for the vector and one per displayed byte.
+A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
 Present array and vector replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 

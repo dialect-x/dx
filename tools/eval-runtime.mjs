@@ -82,6 +82,7 @@ function render(reply, api, value) {
       preview.truncated = true
       parts.push('… ' + (length - i) + ' more')
     }
+    if (kind === 'vector') return ['(vector', ...parts].join(' ') + ')'
     return '[' + parts.join(' ') + ']'
   }
   preview.value = visit(value, shape)

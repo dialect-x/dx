@@ -9,13 +9,14 @@
 (fn limit [] i32/T 16)
 
 ; Describes the display type and the typed accessor group at each reachable container.
-(enum Shape (Leaf text/T) (Items i32/T Shape) (Linked i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape) (Cut))
+(enum Shape (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Linked i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape) (Cut))
 
 ; Encodes the bounded shape for the evaluation host.
 (fn encode [(shape Shape)] text/T
   (match shape
     ((Leaf name) (json/quote name))
     ((Items id child) (text/format "[\"array\"," id "," (encode child) "]"))
+    ((Vector id child) (text/format "[\"vector\"," id "," (encode child) "]"))
     ((Linked id child) (text/format "[\"list\"," id "," (encode child) "]"))
     ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
     ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
@@ -49,13 +50,16 @@
   (let id (get state next)
     (do (set state next (+ id 1)) id)))
 
-(fn/private sequence [(state State) (id i32/T) (depth i32/T) (type text/T) (prefix text/T) (item text/T)] unit/T
+(fn/private sequence [(state State) (id i32/T) (depth i32/T) (type text/T) (prefix text/T) (item text/T)
+  (checked bool/T :default false)] unit/T
   (let arg (text/format "[(a " type ")")
     (do
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "length a)"))
       (if (< depth (limit))
         (add state (text/format "item" id)
-          (text/format arg " (i i32/T)] " (payload item (text/format "(" prefix "get a i)")))) ()))))
+          (text/format arg " (i i32/T)] " (payload item (if checked
+            (text/format "(match (" prefix "maybe-get a i) ((Some v) v) ((None) (trap)))")
+            (text/format "(" prefix "get a i)"))))) ()))))
 
 (fn/private extract [(state State) (name text/T) (arg text/T) (tag text/T) (type signature/Type)] unit/T
   (add state name (text/format arg
@@ -88,6 +92,14 @@
           (do
             (if visible (sequence state id depth (signature/render-type layer) "array/" (signature/render-type item)) ())
             (variant _ Ok (variant _ Items id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/vector" token {value (Symbol "T")}}) name name args (:array item)}
+        (let/* [
+          (id (group state))
+          (child (try/result (visit state item next)))
+          (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))]
+          (do
+            (if visible (sequence state id depth (signature/render-type layer) prefix (signature/render-type item) :checked true) ())
+            (variant _ Ok (variant _ Vector id (if (< depth (limit)) child (variant _ Cut)))))))
       ({head (Named {owner "std/list" token {value (Symbol "T")}}) args (:array item)}
         (let/* [
           (id (group state))
@@ -152,14 +164,14 @@
               (variant _ Result id (variant _ Cut) (variant _ Cut)))))))
       (_ (raise "cannot display evaluation result")))))
 
-; Only generated signatures see the private aliases for transitive dependencies.
+; Only generated helpers see the private aliases for transitive dependencies.
 (fn/private qualify [(source text/T) (prefix text/T) (name text/T)] text/T
   (let/* [
     (path (text/format "std/" name))
-    (type (text/format path "/T"))
+    (namespace-prefix (text/format path "/"))
     (alias (text/format prefix name))]
-    (if (text/contains source type)
-      (text/format "(import " path " :as " alias ")\n" (text/replace source type (text/format alias "/T")))
+    (if (text/contains source namespace-prefix)
+      (text/format "(import " path " :as " alias ")\n" (text/replace source namespace-prefix (text/format alias "/")))
       source)))
 
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
@@ -178,5 +190,5 @@
     (source (text/join (array/of-vector (get state functions)) "\n"))]
     (variant _ Ok (new Plan name shape (array/of-vector (get state names))
       (if (text/= source "") ""
-        (array/fold (array/literal _ "option" "result" "pair" "list") source
+        (array/fold (array/literal _ "option" "result" "pair" "list" "vector") source
           (lambda [code module] (qualify code prefix module))))))))
