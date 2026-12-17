@@ -355,7 +355,7 @@ An `apply` call takes the full nested value.
 ```
 
 A required `result/T` parameter can carry a bounded closure or native reference in either `Ok` or `Err`.
-The other case must carry [data only](#values-in-callback-rows).
+The other case can carry [data](#values-in-callback-rows) or another callback with its own fixed bound.
 The caller checks every possible callback even if the helper ignores the parameter.
 Constructing the data case needs no callback proof, though its own host calls still count.
 
@@ -682,10 +682,15 @@ The `None` branch can still perform work that needs permission from the producer
 Forward the entire option to a required option parameter with the same or a broader allowance.
 Matching and invoking a possible payload requires its declared permissions.
 
-A function can return a bounded callback in either case of a standard result when the other case holds only data.
+A function can return a bounded callback in either or both cases of a standard result.
+For example, `(r/T (-> i32/T :effects [read]) (-> i32/T :effects [retry]))` allows only `read` through the success callback and only `retry` through the error callback.
+The caller needs both permissions if it invokes whichever callback arrives.
+A caller that invokes only the success callback needs just `read` in addition to any effects of constructing the result.
 Put the permission list on the callback itself.
 The producer checks explicit returns, the final value and any error callbacks supplied by `try/result`, `:map-error` or `try/option :error`.
 These checks apply even when nobody uses the result.
+An inline error mapper runs during propagation.
+If the mapper returns a callback, its body runs only when invoked.
 
 ```dx
 (import std/result :as r)
@@ -798,7 +803,7 @@ An expression that calls the host to compute the receiver or replacement needs p
 For an optional field, assign `(variant _ Some callback)` or clear it with `(variant _ None)`.
 A local that already holds the previous callback keeps it after assignment.
 
-A record field or enum payload can store a standard result with a bounded callback in one case and data in the other.
+A record field or enum payload can store a standard result with independent callback bounds in one or both cases.
 The bound survives field reads, pattern matching and error propagation.
 Choosing a callback requires permission for the setup calls at the write site.
 Invoking the stored callback later requires its declared permissions.

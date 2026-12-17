@@ -87,7 +87,7 @@
 (struct/private Inference [(params (array/T function/Parameter)) (imports (vector/T symbol/Definition))
   (slots (set/T i32/T)) (projections (vector/T signature/RowBinding)) (compose bool/T) (mut complete bool/T)])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report) (Infer Inference))
-(enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope))
+(enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope bool/T))
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
 (type/alias/private Schemes (map/T Key (list/T Scheme)))
 (struct/private Capture [(target Target) (args Callbacks)])
@@ -337,12 +337,15 @@
 
 ; Preserve the tag when a bounded result flows into a match or another early return.
 (fn/private permitted-value [(ctx signature/Context) (type signature/Type) (bound signature/Effects)] Known
-  (let allowed (permitted-targets bound)
-    (if (propagation/is-result type)
-      (match (case-grant ctx type (result-callback-case type) allowed)
+  (match (propagation/parts type)
+    ((Some {success success failure failure})
+      (match (result-input ctx type (lambda [name]
+        (match (get (if (text/= name "Ok") success failure) permissions)
+          ((Some grant) (permitted-targets grant))
+          (_ (variant Known Direct (single (variant _ Unknown)))))))
         ((Ok value) value)
-        (_ (variant _ Direct (single (variant _ Unknown)))))
-      allowed)))
+        (_ (variant _ Direct (single (variant _ Unknown))))))
+    (_ (permitted-targets bound))))
 
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))] Scope
@@ -1425,7 +1428,7 @@
 ; A chain of closures may call the same inner lambda from many different sites.
 ; Distinguish invocations by both the defining environment and the supplied callbacks.
 (fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
-  (scope Scope) (actual Callbacks)] unit/T
+  (scope Scope) (actual Callbacks) (producer bool/T :default false)] unit/T
   (let/* [
     (at (get (get expr form) start))
     (seen (get search captures))
@@ -1437,13 +1440,15 @@
           (let/* [
             (parents (get work closures))
             (again (list/any parents (lambda [parent] (ref/same parent expr))))
-            (factory (invocation-factory (get search factory) work again))
+            (factory (if (and producer (! again))
+              (with (get search factory) {capture true results (map/create)})
+              (invocation-factory (get search factory) work again)))
             (next (with work {closures (list/prepend expr parents)}))
             (inner (environment (get scope context) factory params actual))]
             (do
               (map/put seen at (list/prepend (new Capture target actual) prior))
               (set search local (queue/push (get search local)
-                (variant _ Inspect next body bindings (with inner {outer (variant _ Some scope)})))))))
+                (variant _ Inspect next body bindings (with inner {outer (variant _ Some scope)}) (or again (! producer))))))))
         (_ (trap))))))
 
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
@@ -1821,7 +1826,7 @@
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
     ((Call target args) (call search work bindings scope target args delay))
-    ((TryResult _ operand (Some target))
+    ((TryResult destination operand (Some target))
       (let args (match (known-value bindings scope operand)
         ((Some (Aggregate {partial false content (Choices cases)}))
           (match (error-case cases)
@@ -1830,7 +1835,11 @@
         (_ (list/empty)))
         (match (get target op)
           ((Lambda _ _)
-            (capture search work (variant _ Captured target bindings scope) target bindings scope args))
+            ; The return proof checks the delayed callback, while the mapper still runs on failure.
+            (let producer (match (propagation/parts destination)
+              ((Some {failure {permissions (Some _)}}) true)
+              (_ false))
+              (capture search work (variant _ Captured target bindings scope) target bindings scope args producer)))
           (_ (invoke search work (targets bindings scope target) args)))))
     ((Method decl name receiver extra inputs args)
       (let/* [
@@ -2830,8 +2839,8 @@
     (do
       (try/result (iter/try-for-each pending (lambda [job] (result/T unit/T signature/Error)
         (match job
-          ((Inspect work body types inner)
-            (variant _ Ok (inspect-local index search work types inner body true true)))
+          ((Inspect work body types inner nested)
+            (variant _ Ok (inspect-local index search work types inner body true nested)))
           ((Visit work)
             (match (get work derived)
               ((Some derived) (inspect-derived index search work derived))
@@ -3210,6 +3219,20 @@
   (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)
   (failure (option/T Exit) :default (variant _ None))]
   (result/T unit/T signature/Error)
+  (match (propagation/parts contract)
+    ((Some {success {permissions (Some ok)} failure {permissions (Some err)}})
+      (do
+        (match failure
+          ((None) (try/result (prove-case index cache resolve root scope bindings value contract ok label failure "Ok")))
+          (_ ()))
+        (prove-case index cache resolve root scope bindings value contract err label failure "Err")))
+    (_ (prove-case index cache resolve root scope bindings value contract permissions label failure (result-callback-case contract)))))
+
+; Prove only the selected payload so one case cannot authorize its sibling.
+(fn/private prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
+  (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)
+  (failure (option/T Exit)) (tag text/T)]
+  (result/T unit/T signature/Error)
   (let/* [
     (site (get value form))
     (allowed (get permissions imports))
@@ -3235,7 +3258,7 @@
           ((Some exit)
             (let stack (list/prepend (variant Parent Exits contract (list/prepend exit (list/empty))) (list/empty))
               (resume-value bindings scope stack (aggregate contract (variant _ Choices (list/empty)))))))
-          (result-callback-case contract))
+          tag)
         (targets bindings scope value))
         (list/of-array (try/result (array/try-map slots (lambda [(slot i32/T)] (result/T Callback signature/Error)
           (let/* [

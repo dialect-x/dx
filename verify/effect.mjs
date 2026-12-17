@@ -757,6 +757,49 @@ function* factoryLibrary() {
   for (const {code} of boundedResultFactories()) yield code
 }
 
+// Each result case owns one host grant, including when an early exit supplies the error.
+function* pairedProducers() {
+  const callback = (kind, name) => kind === '->' ? `(lambda [] (${name}))` : `(ref/func ${name})`
+  for (const left of ['->', 'FnRef']) for (const right of ['->', 'FnRef']) {
+    const type = `(r/T (${left} i32/T :effects [read]) (${right} i32/T :effects [tick]))`
+    for (const [yes, no] of [['read', 'read'], ['tick', 'tick'], ['read', 'tick']]) {
+      const ok = `(variant _ Ok ${callback(left, yes)})`
+      const error = callback(right, no)
+      const err = `(variant _ Err ${error})`
+      const option = '(if flag (variant (o/T i32/T) Some 1) (variant _ None))'
+      const source = '(if flag (variant (r/T i32/T i32/T) Ok 1) (variant _ Err 0))'
+      const paths = [
+        `(if flag ${ok} ${err})`,
+        `(if flag (return ${ok}) ${err})`,
+        `(do (try/option ${option} :error ${error}) ${ok})`,
+        `(do (try/result ${source} :map-error (lambda [n] ${error})) ${ok})`,
+      ]
+      for (const body of paths) for (const used of [true, false]) for (const alias of [false, true]) {
+        const consume = used ? '(match (make flag) ((Ok f) (apply f)) ((Err g) (apply g)))' : '(do (make flag) 0)'
+        const text = `(import std/result :as r)
+(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn make [(flag bool/T)] ${alias ? 'Task' : type} ${body})
+(fn root [(flag bool/T)] i32/T ${consume})` + (alias ? `\n(type/alias Task ${type})` : '')
+        const expected = yes === no
+        const runs = [0, 1].map(input => {
+          const read = (input ? yes : no) === 'read'
+          return {input, calls: Number(used && read), ticks: Number(used && !read), result: !used ? 0 : read ? 7 : 11}
+        })
+        yield {text, expected, runs, input: Number(yes === 'tick'), bound: [yes === 'tick' ? 'read' : 'tick'],
+          denied: [yes], sameAsPrevious: alias,
+          replay: expected ? text.replace(' :effects [read]', '').replace(' :effects [tick]', '') : text,
+          reports: {make: '(effects)'},
+          report: expected ? undefined : used
+            ? '(effects\n  (import/fn "env" "read" (path "root" "read"))\n  (import/fn "env" "tick" (path "root" "tick")))'
+            : '(effects)',
+          queries: expected ? undefined : [['5 5', `(-> bool/T ${type})`]]}
+      }
+    }
+  }
+}
+
 function* resultProducers() {
   for (const {tag, other, name, base, type} of boundedResultFactories()) {
     const call = `(factory/${base} flag)`
@@ -1338,6 +1381,13 @@ function* resultStorageTypes() {
 function* resultStorageLibrary() {
   yield '(import std/result :as r)'
   yield '(import/fn read "env" "read" [] i32/T)'
+  yield '(import/fn tick "env" "tick" [] i32/T)'
+  yield '(type/alias Pair (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])))'
+  for (const [prefix, type] of [['Paired', 'Pair'], ['PlainPaired', '(r/T (-> i32/T) (FnRef i32/T))']]) {
+    yield `(struct ${prefix}Box [(run ${type})])`
+    yield `(struct ${prefix}Cell [(mut run ${type})])`
+    yield `(enum ${prefix}Event (Run ${type}))`
+  }
   for (const {id, type} of resultStorageTypes()) {
     for (const [prefix, field] of [['Inline', type('i32/T', ' :effects [read]')],
       ['Alias', `(Task${id} i32/T)`], ['Plain', type('i32/T', '')]]) {
@@ -1346,6 +1396,49 @@ function* resultStorageLibrary() {
       yield `(enum ${prefix}Event${id} (Run ${field}))`
     }
     yield `(type/alias (Task${id} A) ${type('A', ' :effects [read]')})`
+  }
+}
+
+// Store the same mixed callback pair through immutable, mutable and enum boundaries.
+function* pairedStorage() {
+  for (const write of ['set', 'new', 'with', 'variant', 'apply']) {
+    const event = write === 'variant' || write === 'apply'
+    for (const mode of ['both', 'ok', 'err', 'drop']) {
+      const success = mode === 'both' || mode === 'ok'
+      const failure = mode === 'both' || mode === 'err'
+      for (const [yes, no, setup] of [['read', 'read', false], ['tick', 'tick', false],
+        ['read', 'tick', true], ['read', 'tick', false]]) {
+        const expected = yes === no
+        const choice = `(if flag (variant _ Ok (lambda [] (store/${yes}))) (variant _ Err (ref/func store/${no})))`
+        const value = setup ? `(do (store/tick) ${choice})` : choice
+        const initial = '(variant _ Ok (lambda [] 0))'
+        const init = {
+          set: `(let b (new store/PairedCell ${initial}) (do (let alias b (set alias run ${value})) b))`,
+          new: `(new store/PairedBox ${value})`,
+          with: `(with (new store/PairedBox ${initial}) {run ${value}})`,
+          variant: `(variant store/PairedEvent Run ${value})`,
+          apply: `(apply (variant/fn store/PairedEvent Run) ${value})`,
+        }[write]
+        const stored = event ? '(match b ((Run task) task))' : '(get b run)'
+        const consume = mode === 'drop' ? '0'
+          : `(match ${stored} ((Ok f) ${success ? '(f)' : '0'}) ((Err g) ${failure ? '(apply g)' : '0'}))`
+        const grants = [success && 'store/read', (failure || setup) && 'store/tick'].filter(Boolean)
+        const effects = expected ? '' : ` :effects [${grants.join(' ')}]`
+        const text = `(import store)
+(import std/result :as r)
+(fn root [(flag bool/T)] i32/T${effects} (let b ${init} ${consume}))`
+        const runs = [0, 1].map(input => {
+          const used = input ? success : failure
+          const read = (input ? yes : no) === 'read'
+          return {input, calls: Number(used && read), ticks: Number(setup) + Number(used && !read),
+            result: !used ? 0 : read ? 7 : 11}
+        })
+        yield {text, expected, runs, input: Number(yes === 'tick'), denied: [yes],
+          slot: event ? "callback payload 'Run[1]'" : "callback field 'run'",
+          bound: [yes === 'tick' ? 'store/read' : 'store/tick'],
+          replay: expected ? text.replaceAll('store/Paired', 'store/PlainPaired') : text}
+      }
+    }
   }
 }
 
@@ -4451,7 +4544,7 @@ const models = [
   [savedMappers, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [libraryMappers, 48, '((Empty) (targets bindings scope (get arg value)))', '((Empty) (list/empty))'],
   [forwardedErrors, 48, '(variant _ Propagate operand target mapper)', '(variant _ Propagate operand target (variant _ None))'],
-  [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args)', '()'],
+  [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args producer)', '()'],
   [mappedResults, 48, '(list/prepend (variant _ Propagate operand target mapper) (get view errors))',
     '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view errors))'],
   [intermediateResults, 384, '(variant _ Direct (success-targets value))', '(variant _ Direct (list/empty))'],
@@ -4527,6 +4620,8 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
+  [pairedProducers, 192, '(prove-case index cache resolve root scope bindings value contract err label failure "Err")',
+    '(variant (result/T unit/T signature/Error) Ok ())'],
   [resultProducers, 128, '(errors (if (propagation/error-callback (get sig result))', '(errors (if false'],
   [optionalProducers, 432, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
@@ -4540,6 +4635,7 @@ const models = [
     '(if false\n                    (vector/push pending'],
   [payloadBounds, 448, '(if (variant/bounded item i)\n                    (vector/push pending',
     '(if false\n                    (vector/push pending'],
+  [pairedStorage, 80, '(field-proof pending field value)', '()'],
   [resultWrites, 144, '(field-proof pending field value)', '()'],
   [fieldWrites, 336, '(field-proof pending field value)', '()'],
   [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
@@ -4778,7 +4874,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         }
         accepted++
       } else {
-        const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers
+        const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields || source === resultWrites
         if ((source === distinctRows || source === returnedCases) && !bound) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
@@ -4802,6 +4898,10 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === helperRows) {
           const suffix = forbidden.includes('read') ? 'use -> read -> env.read' : 'root -> helper -> tick -> env.tick'
           assert.ok(diagnostic.endsWith(suffix), text + '\n' + diagnostic)
+        } else if (source === pairedStorage) {
+          const [name] = forbidden
+          const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
+          assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
         } else if (producer || field || source === constructorAliases || source === payloadBounds || source === resultPayloads || source === permissions || source === native || source === optionalBounds || source === nestedBounds || source === resultBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
@@ -4873,7 +4973,7 @@ function mutationBuilder(selected) {
 }
 
 try {
-  if ([resultFields, resultWrites, resultPayloads].some(model => inputs.has(model))) {
+  if ([resultFields, resultWrites, resultPayloads, pairedStorage].some(model => inputs.has(model))) {
     writeFileSync(join(work, 'store.dx'), [...resultStorageLibrary()].join('\n'), {flag: 'wx'})
   }
   if (inputs.has(resultProducers)) writeFileSync(join(work, 'factory.dx'), [...factoryLibrary()].join('\n'), {flag: 'wx'})
@@ -4893,8 +4993,8 @@ try {
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
-    resultFields, resultWrites, resultPayloads, storageSetup, constructorAliases])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
+    resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.

@@ -166,16 +166,20 @@ Run the `optionalRows` model to compare immediate calls, returned closures and d
 
 For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and consecutive standard options.
 Use `signature/written-bound` for direct callback clauses and chains of options.
-Resolve fixed standard result cases at checked boundaries and require `function/row-data` on the opposite payload.
+Resolve fixed standard result cases at checked boundaries.
+Require `function/row-data` only on an unbounded sibling of a fixed callback.
+Use the individual payload permissions for proofs and alias checks because `signature/permissions` returns only one representative bound.
 Preserve both tags in `effect/permitted-value` so an imported bound survives another `try/result`.
 Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
 Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.
-In `effect/prove`, project the selected case with `case-targets` so a known data case contributes no calls and an unknown target still needs proof.
+Run `--model pairedProducers --model inlineMappers --mutate` to compare setup reports with host traces and verify both the mapper and the callback it returns.
+In `effect/prove-case`, project the selected case with `case-targets` so a known data case contributes no calls and an unknown target still needs proof.
 Run `--model resultBounds --mutate` to check that removing the argument proof exposes a forbidden host call.
 Check that an unrelated generic container breaks the chain and a supplied optional argument adds just one outer layer.
 Use `--model nestedBounds --mutate` to check imported helpers with inline and aliased permissions.
 Keep all other generic arguments on the ordinary annotation path.
 For storage, flag possible contracts during symbol collection even when only a later alias spells out the bound.
+Run `--model pairedStorage --mutate` to exercise different permissions on each result case through a mutable alias.
 Resolve actual field and payload guarantees with `function/storage-type`.
 Unwrap checked aliases without stripping a generic substitution that separates a caller’s bound from a declaration.
 Run the storage models in [the verification guide](../../../../verify/README.md) and check alias-only programs against both casts and host imports.

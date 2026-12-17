@@ -10,10 +10,10 @@ File handling and Markdown fence selection remain in the host.
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
 
-A standard result can carry a fixed host bound on a closure or native reference in either case.
+Each case of a standard result can carry its own fixed host bound on a closure or native reference.
 Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
-The opposite case must carry only data.
+When only one case has a bound, the other must carry only data.
 
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
 A supplied `:optional` argument adds exactly one outer `Some`.
@@ -1891,7 +1891,8 @@ For example, `(option/T (-> i32/T :effects [read]))` requires every possible `So
 Returning `None` requires no callback proof but still checks the expressions evaluated to construct it.
 A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
-A standard result may carry a fixed callback permission in either case when the opposite case carries only data.
+A standard result may carry independent fixed callback permissions in both cases.
+An inline error mapper pays for immediate host access during propagation and checks any returned callback against the error case’s own bound.
 The producer checks each explicit return and the final value separately.
 For an error callback it also checks each propagated `Err`, mapped error and `try/option` fallback.
 A caller can propagate the declared bound through another result without invoking the callback.
@@ -2284,11 +2285,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check independent fixed callback permissions on both cases of a returned standard result.
-Start with direct closures and aliases, including discarded results and early failures.
-Compare allowed and rejected producers with host traces before extending the rule to stored values.
+Allow a returned standard result to delegate a success callback’s effects to a named input with `(call f)`.
+Start with a data-only error payload and a direct callback parameter.
+Verify that construction stays independent of invocation and the delegated imports follow the caller through matching and propagation.
+Keep parameter and storage permissions fixed unless an explicit row binder provides a checked dependency.
 
 ### Recent progress
+
+The [pairedProducers model](verify/README.md#host-access-through-callbacks) checks independent fixed permissions on both result cases through inline and aliased signatures.
+The [pairedStorage model](verify/README.md#host-access-through-callbacks) exercises imported fields, mutable aliases and enum payloads with separate setup and invocation counts.
+The [compiler tests](compiler/program.test.dx) cover forwarding across imports, discarded writes, alias widening and immediate effects of inline error mappers.
 
 [Batch formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) handles mixed source and Markdown inputs in argument order.
 The [editing checks](tests/select.mjs) cover failed batches and the [packaged launcher](tests/launcher.mjs) accepts paths containing spaces.
@@ -3943,7 +3949,7 @@ The dependency says nothing about the arguments passed to that input or the valu
 Only the proof of a returned callback can use these permissions.
 Construction, field initialization and passing a callback to another checked function have their own obligations.
 A standard option can wrap either result.
-Record fields check direct and optional callback bounds at construction, replacement and assignment through aliases.
+Record fields check direct, option-wrapped and result-wrapped callback bounds at construction, replacement and assignment through aliases.
 Enum payloads check the same bounds at construction and carry them into case patterns.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.

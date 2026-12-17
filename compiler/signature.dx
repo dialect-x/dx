@@ -875,7 +875,8 @@
 (fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
   (make-type ctx token name items))
 
-; Reads the guarantee on a direct callback, a chain of options or one checked result case.
+; Reads a representative bound for a checked boundary.
+; For two fixed result callbacks, check the permissions on each payload separately.
 (fn permissions [(type Type)] (option/T Effects)
   (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
@@ -903,6 +904,15 @@
 
 ; Checks whether a receiving slot promises every restriction needed by a helper.
 (fn accepts-bound [(required Type) (offered Type)] bool/T
+  (match required
+    ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
+      :when (and (bounded ok) (bounded err))
+      (match (underlying offered)
+        ({args (:array success failure)} (and (accepts-bound ok success) (accepts-bound err failure)))
+        (_ false)))
+    (_ (accepts-single-bound required offered))))
+
+(fn/private accepts-single-bound [(required Type) (offered Type)] bool/T
   (match (permissions required)
     ((None) true)
     ((Some (:as {imports allowed slots required-slots} wanted))

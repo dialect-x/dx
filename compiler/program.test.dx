@@ -4934,7 +4934,7 @@
       (valid "(option/T (option/T (FnRef i32/T :effects [])))")
       (! (valid "(option/T (Box (FnRef i32/T :effects [])))")))))
 
-(test "fixed result inputs require data in the opposite case"
+(test "fixed result inputs require data or a fixed callback in the opposite case"
   (let accepts (lambda [(input text/T)] bool/T
     (result/is-ok (check (text/format
       "(import std/result :as r) (import std/option :as o) "
@@ -4947,7 +4947,7 @@
       (! (accepts "(r/T Hook Hidden)"))
       (! (accepts "(r/T Hook (FnRef i32/T))"))
       (! (accepts "(r/T (-> i32/T) Hook)"))
-      (! (accepts "(r/T Hook Hook)"))
+      (accepts "(r/T Hook Hook)")
       (! (accepts "(Box Hook i32/T)")))))
 
 (test "fixed result permissions survive helper aliases and reject unknown callbacks"
@@ -4975,6 +4975,50 @@
       (! (accepts "(fn ignore [(x (o/T Task))] i32/T 0)"))
       (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)"))))
 
+(test "a returned result keeps each callback grant across imports and propagation"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Task (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick]))) "
+      "(fn make [(flag bool/T)] Task :effects [] "
+      "(if flag (return (variant _ Ok read)) (variant _ Err (ref/func tick))))"))
+    (source (text/format "(import dep) (import std/result :as r) "
+      "(fn pass [(flag bool/T)] dep/Task :effects [] (variant _ Ok (try/result (dep/make flag)))) "
+      "(fn run [(flag bool/T)] i32/T :effects [dep/read] "
+      "(match (pass flag) ((Ok f) (f)) ((Err _) 0)))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source dep))
+      (bad "((Err _) 0)" "((Err g) (apply g))" "dep/tick")
+      (bad "[dep/read]" "[dep/tick]" "dep/read")
+      (bad "dep/Task" "(r/T (-> i32/T :effects [dep/read]) (FnRef i32/T :effects []))"
+        "returned callback must be host-independent"))))
+
+(test "fixed callback grants on both result cases protect discarded arguments and storage"
+  (let/* [
+    (header (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (r/T (-> i32/T :effects [read]) (-> i32/T :effects []))) "
+      "(struct Box [(mut task Task)]) (enum Job (Run Task)) "
+      "(fn ignore [(task Task)] i32/T 0) "))
+    (verify (lambda [(prefix text/T) (label text/T)] bool/T
+      (let source (text/format header "(fn run [] i32/T (do (" prefix " (variant _ Ok read)) 0))")
+        (and (result/is-ok (check source ""))
+          (match (check (text/replace source "Ok read" "Err read") "")
+            ((Err {message message}) (text/contains message (text/format label " must be host-independent")))
+            (_ false))))))]
+    (and
+      (verify "ignore" "callback argument 'task'")
+      (verify "new Box" "callback field 'task'")
+      (verify "set (new Box (variant _ Ok read)) task" "callback field 'task'")
+      (verify "variant Job Run" "callback payload 'Run[1]'")
+      (match (check (text/format header "(fn run [] i32/T "
+        "(let (wide (-> (r/T (-> i32/T :effects [read]) (-> i32/T :effects [read])) i32/T)) ignore 0))") "")
+        ((Err {message message}) (text/contains message "alias widens"))
+        (_ false)))))
+
 (test "a result producer checks explicit returns and fallthrough even without a caller"
   (let verify (lambda [(yes text/T) (no text/T)] bool/T
     (match (check (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
@@ -4984,6 +5028,23 @@
       (_ false)))
     (let bad "(variant _ Ok (ref/func read))"
       (and (verify bad "(variant _ Err 0)") (verify "(variant _ Err 0)" bad)))))
+
+(test "an error mapper charges setup immediately and the returned callback on invocation"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [] (r/T (-> i32/T :effects []) (-> i32/T :effects [read])) :effects [tick] "
+      "(do (try/result (variant (r/T i32/T i32/T) Err 0) "
+      ":map-error (lambda [n] (do (tick) (lambda [] (read))))) (variant _ Ok (lambda [] 1))))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "make") "(effects\n  (import/fn \"env\" \"tick\" (path \"make\" \"tick\")))")
+      (bad "[tick]" "[]" "make -> tick -> env.tick")
+      (bad "[read]" "[]" "returned callback must be host-independent"))))
 
 (test "a result producer checks fallback and mapped error callbacks at their own exits"
   (let verify (lambda [(value text/T)] bool/T

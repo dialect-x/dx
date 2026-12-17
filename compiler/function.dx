@@ -481,7 +481,7 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
-; A result can promise one direct callback when the opposite case carries only data.
+; Each bounded result payload must be a direct callback with fixed permissions.
 (fn/private result-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))] (result/T signature/Type signature/Error)
   (let type (if (> (signature/callback-bound site) 0)
     (try/result (callback-type (signature/index ctx) ctx site))
@@ -500,9 +500,9 @@
       (let/* [
         (ok (try/result (result-payload ctx success holes)))
         (err (try/result (result-payload ctx failure holes)))]
-        (if (or (and (signature/bounded ok) (! (row-data ctx err)))
-          (and (signature/bounded err) (! (row-data ctx ok))))
-          (raise (signature/error ctx written "the opposite result case must carry only data for a fixed callback bound"))
+        (if (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))
+          (and (signature/bounded err) (! (signature/bounded ok)) (! (row-data ctx ok))))
+          (raise (signature/error ctx written "the opposite result case must carry data or a fixed callback bound"))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err)))))
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")

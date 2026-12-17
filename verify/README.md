@@ -656,6 +656,17 @@ Check the displayed return type and the separate effect reports for construction
 Replay both flag values with the result matched or discarded.
 Skipping the early error proof must let a forbidden call run.
 
+Run `node verify/effect.mjs --model pairedProducers --mutate` for 192 programs with independent permissions on `Ok` and `Err`.
+Vary closure and native reference representations independently, then return branches directly, exit explicitly or propagate a fallback or mapped error.
+Compare inline and aliased contracts, query the producer type and check separate reports for construction and use.
+Replay both inputs with the result matched or discarded and count each host call.
+Skipping the error case proof must let a callback invoke the success case’s import.
+
+Run `node verify/effect.mjs --model pairedStorage --mutate` for 80 writes of a closure or native reference to imported storage.
+Compare construction, replacement, mutation through an alias and direct or indirect enum construction.
+Exercise both inputs while invoking either callback, selecting just one case or discarding the result.
+Check that setup still runs on discard and that removing the assignment proof permits a forbidden host call.
+
 Run `node verify/effect.mjs --model optionalProducers --mutate` for 144 groups of three optional callback results.
 Compare a written contract with an alias of the callback and an alias of the complete option.
 Vary the callback representation, permissions, early return and which branch supplies a payload.
