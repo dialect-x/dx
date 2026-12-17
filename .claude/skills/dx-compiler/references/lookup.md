@@ -138,8 +138,10 @@ Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs
 Use an absolute compiler path because the fixtures run outside the checkout.
 
 The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through shared memory.
-The adapter returns written forms in closing order for syntax inspection and patch validation.
-For source queries it retains opaque WasmGC references to a compiled query and an indexed document.
+The adapter returns written forms in closing order for syntax inspection.
+For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
+Use `query-info` for the file scope, required literal and original replacement strings.
+Check a file-scoped patch against both the selector library and the installed command after changing request handling.
 Only matches cross the host callback in source order, with optional head and name ranges.
 The patch adapter reports matches after validation and copies edited text to shared memory only for writes.
 Size the buffer for the output before copying and reacquire its view after memory growth.

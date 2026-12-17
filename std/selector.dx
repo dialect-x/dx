@@ -2,6 +2,7 @@
 ; Offsets refer to the original source including comments and whitespace.
 
 (import std/array)
+(import std/equal)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -522,12 +523,15 @@
 ; Pairs a compiled selector with one replacement form.
 (struct Rule [(query T) (replacement text/T)])
 
+(fn/private rule [(source text/T) (query reader/Form) (value reader/Form)] (result/T Rule text/T)
+  (let plan (try/result (compile-query source query))
+    (variant _ Ok (new Rule plan (text/slice source (get value start) (get value end))))))
+
 (fn/private compile-rule [(source text/T) (clause reader/Form) (max-selector i32/T)] (result/T Rule text/T)
   (match (get clause value)
     ((Group 40 (:array {value (Symbol "replace")} query value))
       (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
-        (let plan (try/result (compile-query source query))
-          (variant _ Ok (new Rule plan (text/slice source (get value start) (get value end)))))))
+        (rule source query value)))
     (_ (raise "Expected (replace SELECTOR FORM)"))))
 
 ; Compiles a nonempty `(patch (replace SELECTOR FORM) ...)` for use with `try-replace-many`.
@@ -543,6 +547,77 @@
           (if (> count max-rules) (raise "Too many selectors")
             (array/try-init count (lambda [i] (compile-rule source (array/get items (+ i 1)) max-selector))))))
       (_ (raise "Expected (patch (replace SELECTOR FORM) ...)")))))
+
+; Distinguishes a file listing, a source query and a simultaneous patch.
+(enum Action (Files) (Select T) (Replace (array/T Rule)))
+
+; Pairs an optional exact basename filter with an operation on each selected file.
+(struct Request [(file (option/T text/T)) (action Action)])
+
+(fn/private file-name [(items (array/T reader/Form))] (result/T (option/T text/T) text/T)
+  (match items
+    ((:array _) (variant _ Ok (variant _ None)))
+    ((:array _ {value (Text name)}) (variant _ Ok (variant _ Some name)))
+    (_ (raise "Expected (file) or (file \"basename\")"))))
+
+(struct/private Target [(file (option/T text/T)) (form reader/Form)])
+
+; Remove only the outer file scope so nested selectors keep their original spans.
+(fn/private target [(expr reader/Form)] (result/T Target text/T)
+  (match (get expr value)
+    ((Group 40 (:as (:array {value (Symbol "inside")}
+      {value (Group 40 (:as (:array {value (Symbol "file")} :rest) scope))} :rest) items))
+      (if (= (array/length items) 2) (raise "Expected a selector inside file")
+        (let/* [
+          (file (try/result (file-name scope)))
+          (inner (if (= (array/length items) 3) (array/get items 2)
+            (with expr {value (variant _ Group 40 (array/filter-indexed items (lambda [i _] (! (= i 1)))))})))]
+          (variant _ Ok (new Target file inner)))))
+    ((Group 40 (:array {value (Symbol "file")} :rest)) (raise "File selectors are read-only"))
+    (_ (variant _ Ok (new Target (variant _ None) expr)))))
+
+(struct/private Change [(target Target) (value reader/Form)])
+
+(fn/private change [(expr reader/Form)] (result/T Change text/T)
+  (match (get expr value)
+    ((Group 40 (:array {value (Symbol "replace")} query value))
+      (variant _ Ok (new Change (try/result (target query)) value)))
+    (_ (raise "Expected (replace SELECTOR FORM)"))))
+
+; Validate every scope before compiling any of the source patterns.
+(fn/private patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
+  (if (or (= (array/length clauses) 0)
+    (! (array/all clauses (lambda [expr] (match (get expr value)
+      ((Group 40 (:array {value (Symbol "replace")} :rest)) true)
+      (_ false))))))
+    (raise "Expected (patch (replace SELECTOR FORM) ...)")
+    (let/* [
+      (changes (try/result (array/try-map clauses change)))
+      (file (get (get (array/get changes 0) target) file))
+      (_ (if (array/all changes (lambda [item] (equal/same file (get (get item target) file)))) ()
+        (raise "A patch requires source selectors with the same file scope")))
+      (rules (try/result (array/try-map changes (lambda [item]
+        (rule source (get (get item target) form) (get item value))))))]
+      (variant _ Ok (new Request file (variant _ Replace rules))))))
+
+; Compiles a file listing, a source selector or a patch without reading any files.
+; Accepts an outer `(inside (file "basename") ...)` filter shared by all replacement clauses.
+(fn try-parse-request [(source text/T)] (result/T Request text/T)
+  (let doc (try/result (parse "<selector>" source))
+    (match (get doc roots)
+      ((:array expr)
+        (match (get expr value)
+          ((Group 40 (:as (:array {value (Symbol "file")} :rest) items))
+            (variant _ Ok (new Request (try/result (file-name items)) (variant _ Files))))
+          ((Group 40 (:as (:array {value (Symbol "patch")} :rest) items))
+            (patch-request source (array/filter-indexed items (lambda [i _] (> i 0)))))
+          ((Group 40 (:array {value (Symbol "replace")} :rest))
+            (patch-request source (array/literal _ expr)))
+          (_ (let/* [
+            (item (try/result (target expr)))
+            (query (try/result (compile-query source (get item form))))]
+            (variant _ Ok (new Request (get item file) (variant _ Select query)))))))
+      (_ (raise "Expected one selector or patch")))))
 
 ; Records a match in the original document and the zero-based rule that selected it.
 (struct Edit [(form reader/Form) (replacement text/T) (rule i32/T)])

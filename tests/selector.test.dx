@@ -395,6 +395,45 @@
       (match (selector/try-replace-many (array/literal selector/Rule (rule "(atom absent)" "a b")) doc)
         ((Err reason) (text/contains reason "one replacement")) (_ false)))))
 
+(test "selection requests distinguish file listings and scoped source queries"
+  (and
+    (match (selector/try-parse-request "(file)") ((Ok {file (None) action (Files)}) true) (_ false))
+    (match (selector/try-parse-request "(file \"\")") ((Ok {file (Some "") action (Files)}) true) (_ false))
+    (match (selector/try-parse-request "(inside (file \"a\\u0020b.dx\") (form f) (atom x))")
+      ((Ok {file (Some "a b.dx") action (Select query)})
+        (match (spans-of query (read "x (f x) (g x)")) ((:array {start 5 end 6}) true) (_ false)))
+      (_ false))
+    (match (selector/try-parse-request "(inside (file) (name (form fn)))")
+      ((Ok {file (None) action (Select query)})
+        (match (spans-of query (read "(fn (id A) _)")) ((:array {start 5 end 7}) true) (_ false)))
+      (_ false))))
+
+(test "file-scoped replacements preserve internal spelling and original match order"
+  (let expr (text/format "(patch (replace (inside (file \"x.dx\") (atom y)) [🙂  a])"
+    " (replace (inside (file \"x.dx\") (atom x)) ; comment\n \"\\u0062\"))")
+    (and
+      (match (selector/try-parse-request expr)
+        ((Ok {file (Some "x.dx") action (Replace rules)})
+          (match (selector/try-replace-many rules (read "x y"))
+            ((Ok {source "\"\\u0062\" [🙂  a]" edits (:array {rule 1} {rule 0})}) true)
+            (_ false)))
+        (_ false))
+      (match (selector/try-parse-request "(replace (atom x) y)")
+        ((Ok {file (None) action (Replace (:array {replacement "y"}))}) true)
+        (_ false))
+      (match (selector/try-parse-patch expr) ((Err _) true) (_ false)))))
+
+(test "selection requests reject mixed scopes before compiling selectors"
+  (and
+    (match (selector/try-parse-request
+      "(patch (replace (inside (file \"x.dx\") (invalid)) a) (replace (atom y) b))")
+      ((Err "A patch requires source selectors with the same file scope") true)
+      (_ false))
+    (array/all (array/literal text/T "" "(file) (file)" "(file x)" "(inside (file))"
+      "(replace (file) y)" "(patch)" "(patch (atom x))" "(patch (replace (atom x)))"
+      "(patch (replace (inside (file \"\") (atom x)) a) (replace (atom y) b))")
+      (lambda [text] (match (selector/try-parse-request text) ((Err _) true) (_ false))))))
+
 (test "patch syntax compiles enclosing and token selectors against original spans"
   (let expr "(patch (replace (enclosing (form g) (atom x)) ; before\n [x  y]) (replace (atom z) x))"
     (match (selector/try-parse-patch expr)

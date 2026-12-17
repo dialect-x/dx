@@ -2649,7 +2649,7 @@ A malformed patch, overlap or exceeded limit returns `-32602` without partial ed
 
 Use `selector/try-parse-patch` for the same syntax in a script.
 Table queries work on unsaved buffers in `dx/select`, `dx/replace` and `dx/patch`.
-File scopes require the CLI.
+These single-document operations reject file scopes.
 
 ```dx
 (import std/selector)
@@ -2664,6 +2664,21 @@ File scopes require the CLI.
 (test "compile an unsaved buffer patch"
   (match (preview "(patch (replace (atom y) x) (replace (atom x) y))" "(f x y)")
     ((Ok {source "(f y x)" edits (:array {rule 1} {rule 0})}) true)
+    (_ false)))
+```
+
+Use `selector/try-parse-request` to compile the full `dx select` syntax in a tool that handles files.
+The returned `selector/Request` has an optional exact basename in `file` and an `action` of `Files`, `Select query` or `Replace rules`.
+The parser reads no files.
+Apply the filter before loading documents, skip the contents for `Files` and use `selector/try-select-forms` or `selector/try-replace-many` for the other actions.
+All clauses in a patch must agree on the file filter.
+
+```dx
+(import std/selector)
+
+(test "prepare a rename for matching source files"
+  (match (selector/try-parse-request "(replace (inside (file \"item.dx\") (atom old)) fresh)")
+    ((Ok {file (Some "item.dx") action (Replace (:array {replacement "fresh"}))}) true)
     (_ false)))
 ```
 

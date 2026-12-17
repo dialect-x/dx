@@ -1,6 +1,6 @@
 import {compileStandalone, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
-import {rangesOf, standaloneReader} from './reader.mjs'
+import {standaloneReader} from './reader.mjs'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {basename, join} from 'node:path'
@@ -30,79 +30,6 @@ export function replaceFile(path, before, after) {
     unlinkSync(temp)
     throw error
   }
-}
-
-// The compiler emits children before parents.
-// Keep only written forms so queries never see synthetic list/map heads introduced by reader sugar.
-function tree(session, path, source) {
-  const roots = []
-  for (const [start, end] of rangesOf(session, path, source)) {
-    const group = '([{'.includes(source[start])
-    const children = []
-    if (group) {
-      while (roots.length && roots.at(-1).start > start) children.push(roots.pop())
-      children.reverse()
-    }
-    const atom = group || source[start] === '"' ? null : source.slice(start, end)
-    const head = source[start] === '(' ? children[0]?.atom : null
-    const name = children[1]?.atom ?? children[1]?.children[0]?.atom
-    const literal = source[start] === '"' ? JSON.parse(source.slice(start, end)) : undefined
-    roots.push({start, end, group, atom, head, name, literal, children})
-  }
-  return roots
-}
-
-function parse(session, query) {
-  const roots = tree(session, '<selector>', query)
-  if (roots.length !== 1) throw new Error('Expected one selector or patch')
-  const [root] = roots
-  if (root.head === 'patch') {
-    const clauses = root.children.slice(1)
-    if (!clauses.length || clauses.some(item => item.head !== 'replace')) {
-      throw new Error('Expected (patch (replace SELECTOR FORM) ...)')
-    }
-    const rules = clauses.map(item => parseClause(query, item))
-    const file = rules[0].file
-    if (rules.some(rule => !rule.expression || rule.file !== file)) {
-      throw new Error('A patch requires source selectors with the same file scope')
-    }
-    return {file, ...session.compilePatch(rules)}
-  }
-  const rule = parseClause(query, root)
-  if (!rule.expression) return rule
-  const compiled = rule.replacement === undefined ? session.compileSelector(rule.expression) : session.compilePatch([rule])
-  return {file: rule.file, ...compiled}
-}
-
-function parseClause(query, selector) {
-  let replacement
-  if (selector.head === 'replace') {
-    if (selector.children.length !== 3) throw new Error('Expected (replace SELECTOR FORM)')
-    const [, target, value] = selector.children
-    selector = target
-    replacement = query.slice(value.start, value.end)
-  }
-  let file, scoped
-  if (selector.head === 'inside' && selector.children[1]?.head === 'file') {
-    const [, scope, ...rest] = selector.children
-    if (!rest.length) throw new Error('Expected a selector inside file')
-    file = fileName(scope)
-    if (rest.length > 1) scoped = '(inside ' + query.slice(rest[0].start, rest.at(-1).end) + ')'
-    selector = rest.length === 1 ? rest[0] : {...selector, children: [selector.children[0], ...rest]}
-  } else if (selector.head === 'file') {
-    if (replacement !== undefined) throw new Error('File selectors are read-only')
-    return {file: fileName(selector), metadata: true}
-  }
-  const expression = scoped ?? query.slice(selector.start, selector.end)
-  return {replacement, file, expression}
-}
-
-function fileName(expr) {
-  if (expr.children.length === 1) return undefined
-  if (expr.children.length !== 2 || expr.children[1].literal === undefined) {
-    throw new Error('Expected (file) or (file "basename")')
-  }
-  return expr.children[1].literal
 }
 
 // Directory searches enter source files by default.
@@ -164,7 +91,7 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
     entries.delete(path)
   }
   return query => {
-    const request = parse(session, query)
+    const request = session.compileRequest(query)
     const missing = new Set(entries.keys())
     const matches = []
     function cached(path, raw) {
@@ -212,7 +139,7 @@ export function run(args, session, print) {
   if (spans && (forms || json || write)) throw new Error(usage)
   if (forms && json) throw new Error('--forms requires a read-only query without --json')
   print ??= revised ? text => process.stdout.write(text) : console.log
-  return execute(session, parse(session, query), paths, {forms, spans, revised, write, check, workspace}, (hit, path) => {
+  return execute(session, session.compileRequest(query), paths, {forms, spans, revised, write, check, workspace}, (hit, path) => {
     if (revised || forms || spans) return print(hit)
     if (json) return print(JSON.stringify(hit))
     if (hit.line === undefined) return print(hit.path)
@@ -245,7 +172,7 @@ function execute(session, request, paths, {forms, spans, revised, write, check, 
     const {label, source, roots} = cached ? cached(path, raw) : document(session, path, raw)
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
-    const {nodes, updated} = session.matches(plan, roots, source, replacement, write || check || revised)
+    const {nodes, updated} = session.matches(plan, roots, source, write || check || revised)
     if (forms || spans) {
       const file = spans ? JSON.stringify(label) : null
       for (const {start, end} of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))

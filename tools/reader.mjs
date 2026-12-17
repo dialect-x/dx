@@ -8,8 +8,8 @@ import {toolModule} from './standalone.mjs'
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
-    'ranges', 'length', 'copy-text', 'json-view', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
-    'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'format', 'repair', 'edit-error', 'edit-source',
+    'ranges', 'length', 'copy-text', 'json-view', 'query', 'query-error', 'query-info', 'document', 'document-error',
+    'find-matches', 'format', 'repair', 'edit-error', 'edit-source',
   ])
   let ranges, hits, text
   const api = new WebAssembly.Instance(module, {
@@ -71,19 +71,11 @@ export function standaloneReader(compiler) {
       if (view === undefined || Buffer.byteLength(view) > maxBytes) throw new Error(label + ': JSON view exceeds output limit')
       return view
     },
-    compileSelector(source) {
+    compileRequest(source) {
       load(source)
       const plan = api.query(source.length)
       check(api['query-error'](plan))
-      return {plan, required: decode(api['required-token'](plan))}
-    },
-    compilePatch(rules) {
-      const clauses = rules.map(({expression, replacement}) => '(replace ' + expression + ' ' + replacement + ')')
-      const source = '(patch ' + clauses.join(' ') + ')'
-      load(source)
-      const plan = api['compile-patch'](source.length)
-      check(api['plan-error'](plan))
-      return {plan, required: decode(api['patch-token'](plan)), replacement: rules.map(rule => rule.replacement)}
+      return {plan, ...JSON.parse(decode(api['query-info'](plan)))}
     },
     document(label, source) {
       load(source, label)
@@ -91,15 +83,11 @@ export function standaloneReader(compiler) {
       check(api['document-error'](doc))
       return doc
     },
-    matches(plan, doc, source, replacement, write) {
+    matches(plan, doc, source, write) {
       hits = []
       text = source
       try {
-        if (replacement === undefined) {
-          check(api['find-matches'](plan, doc))
-          return {nodes: hits}
-        }
-        const patch = api['apply-patch'](plan, doc)
+        const patch = api['find-matches'](plan, doc)
         check(api['edit-error'](patch))
         // A preview needs only the original hits and the requested replacement.
         const updated = write && hits.length ? decode(api['edit-source'](patch)) : undefined

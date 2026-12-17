@@ -1393,6 +1393,9 @@ async function checkLauncher() {
   assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:5\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx'], auto), 'main.dx\n')
   assert.match(invoke(['select', '(form fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(fn get/)
+  const scope = '(inside (file "answer.dx") (atom 42))'
+  assert.equal(invoke(['select', '--source', '(replace ' + scope + ' (+ 1  41))', 'answer.dx'], auto),
+    '(fn get [] i32/T (+ 1  41))\n')
   writeFileSync(join(app, 'prices.json'), '{"p":1.00,"p":9007199254740993}', {flag: 'wx'})
   assert.equal(invoke(['select', '--forms', '(form number)', 'prices.json'], auto),
     '(number "1.00")\n(number "9007199254740993")\n')

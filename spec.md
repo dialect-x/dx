@@ -91,10 +91,13 @@ The [selector checks](tests/select.mjs) exercise both limits, same-length edits,
 The bundled reader uses `sexp/json-view` for read-only selection on JSON documents.
 The [distribution tests](tests/launcher.mjs) check exact number spellings and diagnostic offsets outside the checkout.
 
+The structural reader compiles listings, source selectors and patches once with `selector/try-parse-request`.
+The [selector library](std/selector.dx) checks that every replacement has the same file scope and keeps each replacement's original spelling.
+
 ## Next small milestone
 
-Compile file scopes, selectors and simultaneous replacements as one dX request.
-Preserve original replacement text and reject patches that mix file scopes before opening any files.
+Reuse checked record fields and enum cases for declarations without type arguments within a single compiler pass.
+Preserve visible type names, opaque access checks, storage requirements and source reports.
 
 ## Implementation notes
 
