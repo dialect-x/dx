@@ -58,10 +58,13 @@ The [pipeline checks](compiler/pipeline.test.dx) cover unrelated declarations at
 Its optional definition paths use the same locations as the JSON queries.
 The launcher supplies display roots independently of the compiler's directory grants.
 
+WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
+Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
+
 ## Next small milestone
 
-Reduce repeated type comparisons while assigning WasmGC layouts for generic records, arrays and callbacks.
-Preserve equality across aliases, recursive groups and distinct specializations with similar argument types.
+Measure Wasmtime heap sizing for ordinary queries, resident sessions and parallel test builds.
+Reduce garbage collection during compiler work while tracking peak memory per worker and keeping runtime grants unchanged.
 
 ## Implementation notes
 

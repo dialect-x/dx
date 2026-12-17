@@ -734,6 +734,16 @@
           {final true supertype (Some 0) composite (Struct _)} _)}) true)
       (_ false))))
 
+(test "layout distinguishes nested arguments with the same head and reuses aliases"
+  (let bytes (output (editor (text/format
+    "(struct (Box A) [(item A)]) "
+    "(type/alias Rows (array/T i32/T)) "
+    "(fn keep [(a (Box Rows)) (b (Box (array/T i64/T)))] (Box (array/T i32/T)) a)")) false)
+    (match (wasm/type-section bytes)
+      ((Ok {types (:array {composite (Array _)} {composite (Struct _)}
+        {composite (Array _)} {composite (Struct _)} {composite (Function _)})}) true)
+      (_ false))))
+
 (test "deep record layouts assign every dependency before its user without recursive groups"
   (let/* [
     (depth 3000)
