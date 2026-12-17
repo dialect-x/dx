@@ -79,6 +79,21 @@
           (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
       (_ false))))
 
+; The parameter keeps the narrower type even though the returned reference is widened.
+(test "a callback parameter can return through its open parent"
+  (let bytes (binary (byte-array/literal
+    1 23 3 80 0 96 1 109 1 110 79 1 0 96 1 110 1 109 96 1 100 1 1 100 0
+    3 2 1 2
+    7 6 1 2 117 112 0 0
+    10 6 1 4 0 32 0 11))
+    (match (wasm/declaration bytes "up")
+      ((Ok source)
+        (and
+          (text/contains source "[(p0 R0000000001)] R0000000000")
+          (text/contains source "(as R0000000000 p0)")
+          (text/contains source ":wasm/parent R0000000000")))
+      (_ false))))
+
 ; The local holds a child that accepts anyref while call_ref requests the parent taking eqref.
 (test "a local callback widens to its declared parent at the call"
   (let bytes (binary (byte-array/literal

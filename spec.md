@@ -32,13 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover a function subtype passed as a parameter or returned to an independent client.
-A validated module taking `(ref $child)` and calling through its open parent currently fails with an unsupported signature.
-Preserve named types at the function boundary and check the rebuilt module against a separate Wasm provider.
-Cover nullable parameters, a narrower child result and rejected calls in the reverse direction.
-Keep table and global storage checks separate until their initialization and mutation rules are covered.
+Recover an immutable callback global declared with an open parent and initialized with a child function.
+Both selected and whole-module recovery currently report `unsupported global type at index 0` for a valid exported global of this kind.
+Preserve the declared type on reads and exports, including a nullable imported global supplied by another module.
+Check that calling a parent as a child remains invalid even when the initializer is a child.
+Follow with mutable globals and typed table entries.
 
 ## Implementation notes
+
+The reader preserves named callback subtypes in parameters and results, including nested callbacks and multiple results.
+The [boundary tests](tests/callback-recovery.mjs) link a separate provider and client before and after two recovery passes.
+Equivalent derived types share a declaration only when their parent chains agree.
+An import cannot hide a nominal record in an ancestor by widening its parameter in a child signature.
 
 Named function types support `:wasm/parent Base` and `:wasm/open :wasm/parent Base`.
 The checker resolves ancestors in their declaring namespaces and checks parameter contravariance and result covariance across the native slot lists.

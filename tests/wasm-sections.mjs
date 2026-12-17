@@ -5734,15 +5734,26 @@ export function checkFunctionInterface(compile, work) {
       assert.equal(WebAssembly.validate(invalid), false)
       assert.equal(recover(invalid, 'run'), error)
     }
-    for (const type of ['(ref null $base)', '(ref null $struct)', '(ref null $external)']) {
-      const unsupported = assemble(`(module
-        (type $struct (struct))
+    for (const [type, name] of [['$base', '$callback'], ['$external', '$factory']]) {
+      const open = assemble(`(module
         (type $base (sub (func)))
         (type $external (func (result (ref null $base))))
-        (func (export "run") (result i32 ${type}) unreachable))`)
-      execFileSync('wasm-tools', ['validate'], {input: unsupported})
-      assert.equal(recover(unsupported, 'run'), 'signature')
+        (func $callback (type $base))
+        (func $factory (type $external) ref.func $callback)
+        (elem declare func $callback $factory)
+        (func (export "run") (result i32 (ref null ${type})) i32.const 42 ref.func ${name}))`)
+      for (const bytes of [open, compile(recover(open, 'run'))]) {
+        const [answer, callback] = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run()
+        assert.equal(answer, 42)
+        const invoke = type === '$base' ? callback : callback()
+        assert.equal(invoke(), undefined)
+      }
     }
+    const unsupported = assemble(`(module
+      (type $struct (struct))
+      (func (export "run") (result i32 (ref null $struct)) unreachable))`)
+    execFileSync('wasm-tools', ['validate'], {input: unsupported})
+    assert.equal(recover(unsupported, 'run'), 'signature')
   }
 
   {

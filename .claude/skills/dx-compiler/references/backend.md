@@ -178,7 +178,8 @@ For recovered function references, read and rebuild the generated binary a secon
 The compiler may introduce typed locals or block results absent from the original.
 Exercise calls after both passes.
 To isolate a nested signature mismatch, keep the outer import signature fixed and vary just one callback slot in its record.
-When adding support for a nested type, check the rejection cases in [callback recovery](../../../../tests/callback-recovery.mjs), [GC recovery](../../../../tests/gc-recovery.mjs) and [CLI recovery](../../../../tests/cli-recovery.mjs).
+For a dX byte fixture, derive the section lengths and payloads with `wasm-tools parse FILE.wat | wasm-tools strip --all | od -An -tu1` when custom sections are irrelevant.
+When adding support for a nested type, check the rejection cases in [Wasm interfaces](../../../../tests/wasm-sections.mjs), [callback recovery](../../../../tests/callback-recovery.mjs), [GC recovery](../../../../tests/gc-recovery.mjs) and [CLI recovery](../../../../tests/cli-recovery.mjs).
 For a recursive visitor, give the positive WAT fixture an explicit `(type $visit)` on the function.
 Repeat the signature inline in a negative case and check that recovery rejects the distinct singleton type.
 Test a callback as the only path to the concrete type so a direct parameter cannot hide a missing declaration or cause an unrelated import rejection.

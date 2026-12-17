@@ -3360,6 +3360,27 @@
         (_ (stable-slot bindings (parameter-type params 0))))))]
     (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable visibility slots writable widths))))
 
+; A child can widen away a nominal parameter that still contributes to its parent's identity.
+; The parent chain has already been validated and interned by function-member.
+(fn/private stable-parents [(bindings DeclarationBindings) (index i32/T)] bool/T
+  (let types (get (get bindings interface) types)
+    (match (get (array/get (get types types) index) supertype)
+      ((None) true)
+      ((Some parent)
+        (match (map/get (get (get bindings functions) members) parent)
+          ((Some [base shape]) (and (stable-signature bindings shape) (stable-parents bindings base)))
+          (_ false))))))
+
+(fn/private stable-signature [(bindings DeclarationBindings) (shape CallSignature)] bool/T
+  (let/* [
+    (params (get shape parameters))
+    (results (get shape result))]
+    (and
+      (iter/all (iter/range 0 (get params count)) (lambda [i]
+        (stable-slot bindings (parameter-type params i))))
+      (iter/all (iter/range 0 (get results count)) (lambda [i]
+        (stable-slot bindings (result-slot results i)))))))
+
 ; Wrapping a record in a callback array cannot supply the missing package identity.
 (fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
   (match slot
@@ -3367,13 +3388,9 @@
       (match (map/get (get bindings aggregates) child)
         ((Some layout) (get layout abi-stable))
         (_ false)))
-    ((:or (Callback {shape {parameters params result results}})
-      (Continuation {shape {parameters params result results}}))
-      (and
-        (iter/all (iter/range 0 (get params count)) (lambda [i]
-          (stable-slot bindings (parameter-type params i))))
-        (iter/all (iter/range 0 (get results count)) (lambda [i]
-          (stable-slot bindings (result-slot results i))))))
+    ((Callback {type {heap (TypeIndex index)} :shape})
+      (and (stable-signature bindings shape) (stable-parents bindings index)))
+    ((:or (Callback {:shape}) (Continuation {:shape})) (stable-signature bindings shape))
     (_ true)))
 
 ; A later signature can expose a layout seen earlier in a body.
@@ -3885,7 +3902,13 @@
 
 (fn/private reference-slot [(bindings DeclarationBindings) (ref RefType) (use AggregateUse) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (let scope (variant SignatureScope Direct (get (get bindings interface) types) use (signature-budget))
+  (let/* [
+    (types (get (get bindings interface) types))
+    ; Storage needs its own initializer and mutation checks before allowing subtype slots.
+    (_ (match (get ref heap)
+      ((TypeIndex index) :when (declared-function types index) (raise fail))
+      (_ ())))
+    (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
       (lambda [error]
         (match error
@@ -4458,7 +4481,7 @@
     (boundary (match use ((:or (Exposed _ true) (TableCall _)) true) (_ false)))
     (types (get (get bindings interface) types))
     (group (try/result (result/of-option (type-group types target) fail)))
-    (_ (if (function-group types group)
+    (_ (if (or (function-group types group) (declared-function types target))
       (let/* [
         ([index shape] (try/result (function-member bindings group target depth budget)))
         (ref (new RefType nullable (variant HeapType TypeIndex index)))
@@ -4504,7 +4527,7 @@
                 ((Some (Cont)) (return (continuation-slot (variant SignatureScope Module types budget use) types i ref fail)))
                 ((Some (:as (:or (Struct) (Array)) kind))
                   (return (signature-aggregate use i kind (get ref nullable))))
-                ((Some (Func)) :when (grouped-callback types i)
+                ((Some (Func)) :when (or (grouped-callback types i) (declared-function types i))
                   (return (signature-visitor use i (get ref nullable) 1 budget)))
                 (_ (variant SignatureScope Module types budget use)))))
           ((Inside types parent depth budget use)
@@ -4515,7 +4538,7 @@
                     (return (continuation-slot scope types i ref fail)))
                   ((Some (:as (:or (Struct) (Array)) kind)) :when (callback-aggregate types i parent)
                     (return (signature-aggregate use i kind (get ref nullable))))
-                  ((Some (Func)) :when (grouped-callback types i)
+                  ((Some (Func)) :when (or (grouped-callback types i) (declared-function types i))
                     (return (signature-visitor use i (get ref nullable) (+ depth 1) budget)))
                   (_ scope)))
               (_ scope)))
@@ -4718,6 +4741,7 @@
       ; Resolve every alias before opening the import in the shared output.
       (shape (try/result (signature-layout sig (direct-scope bindings true))))
       (native (try/result (native-annotation bindings (get item type-index) sig)))
+      (_ (if (stable-parents bindings (get item type-index)) () (raise (variant ExpressionError UnsupportedSignature))))
       (pair-result (> (get (get shape result) count) 1))]
       (do (match (get entry descriptor) ((Function _) ()) (_ (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
         (if (and (text/= native "") (! (final-root-type types (get item type-index)))) (return (variant result/T Err (variant ExpressionError UnsupportedSignature))) ())
@@ -5238,6 +5262,23 @@
   (let sig (try/option (option/of-result (function-type-at types i)))
     (option/of-result (callback-layout types i sig use))))
 
+; Duplicate derived types can occupy different indices even when their parent chains are identical.
+; Compare the canonical declarations before walking past a matching ancestor.
+(fn/private same-derived [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T)] bool/T
+  (let/* [
+    (bindings (match use
+      ((:or (Body b) (Exposed b _) (TableCall b)) b)
+      (_ (return false))))
+    (canonical (lambda [(index i32/T)] (option/T i32/T)
+      (let group (try/option (type-group types index))
+        (if (declared-function types index)
+          (let [base _] (try/option (option/of-result (function-member bindings group index 1 (signature-budget))))
+            (variant _ Some base))
+          (variant _ None)))))]
+    (match (canonical source)
+      ((Some a) (match (canonical target) ((Some b) (= a b)) (_ false)))
+      (_ false))))
+
 ; Check each declared edge because two compatible endpoints can hide an invalid intermediate type.
 ; Unrelated roots still require the ordinary function identity check.
 (fn/private known-call-subtype [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T)
@@ -5245,6 +5286,11 @@
   (let/* [
     (entries (get types types))
     (ty (match (array/maybe-get entries source) ((Some ty) ty) (_ (return false))))
+    (_ (match (get ty supertype)
+      ((Some _) :when (and (!= source target) (match (get (array/get entries target) supertype) ((Some _) true) (_ false))
+        (same-derived use types source target))
+        (return (match actual ((Some shape) (same-signature shape expected)) (_ true))))
+      (_ ())))
     (parent (match (get ty supertype)
       ((Some parent) :when (!= source target)
         (if (and (i32/less-unsigned parent source) (! (get (array/get entries parent) final)))
