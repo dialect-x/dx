@@ -32,13 +32,20 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support `:wasm/parent` on named function types with an open parent.
-Check parameter contravariance, result covariance and matching arity before emitting a subtype edge.
-Reject cycles and final parents and verify parent ordering in the emitted type section.
-Link a Wasm client that calls a child through the parent type.
-Follow with recovery of calls through a local holding a declared function subtype.
+Recover a `call_ref` through a local of a declared function subtype.
+Start with an open parent taking `eqref`, a final child taking `anyref` and an i32 result.
+Store `ref.func` in a non-null child local and call through the parent after `local.get`.
+The current reader reports `unsupported type for local 0`.
+Preserve the named declarations, subtype edge and static call signature when rebuilding.
+Exercise both ordinary and tail calls against the original Wasm and reject incompatible edges.
 
 ## Implementation notes
+
+Named function types support `:wasm/parent Base` and `:wasm/open :wasm/parent Base`.
+The checker resolves ancestors in their declaring namespaces and checks parameter contravariance and result covariance across the native slot lists.
+Use `(as Base child)` to widen a typed reference explicitly.
+The emitter orders parents before children and rejects the reverse order in explicit recursion groups.
+The [independent Wasm client](tests/cli-array-recovery.mjs) imports a child as its parent and exercises direct and indirect calls.
 
 Named function types accept a trailing `:wasm/open` on both public and private declarations.
 Functions annotated with `:wasm/type` and their typed references retain the non-final root.

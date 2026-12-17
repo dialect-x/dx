@@ -89,6 +89,24 @@ The option changes the Wasm type even when the parameter and result types stay t
     (= (apply step 41) 42)))
 ```
 
+Declare a subtype with `:wasm/parent Parent` or an extensible subtype with `:wasm/open :wasm/parent Parent`.
+A child must accept every argument the parent accepts and return values that fit the parent’s results.
+Parameter and result counts stay fixed, including for empty and multiple native results.
+Use `as` to widen a child reference explicitly.
+If both types appear in a `wasm/rec` group, put the parent first.
+
+```dx
+(fn/type/private Transform (FnRef (Nullable eq/T) (Nullable any/T)) :wasm/open)
+(fn/type/private Clear (FnRef (Nullable any/T) (Nullable eq/T)) :wasm/parent Transform)
+
+(fn/private clear [(input (Nullable any/T))] (Nullable eq/T) :wasm/type Clear
+  (ref/null eq/T))
+
+(test "a child callback accepts a call through its parent"
+  (let transform (as Transform (ref/func clear))
+    (ref/is-null (apply transform (ref/null eq/T)))))
+```
+
 Use `ref/values` when the named type ends with a result list.
 An empty list drops the dX unit value and a list of two or more results unpacks a right-nested `pair/T`.
 Use `ref/func` for a single result, including `unit/T` when the client expects an i32.

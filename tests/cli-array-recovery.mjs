@@ -58,6 +58,39 @@ const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
   assert.throws(() => new WebAssembly.Instance(client, {dx: {...api, step: api.plain}}), WebAssembly.LinkError)
 }
 
+// Import the child as its parent and dispatch through a widened dX reference.
+{
+  const declarations = `(fn/type Child (FnRef (Nullable any/T) (Nullable eq/T)) :wasm/parent Parent)
+    (fn/type Parent (FnRef (Nullable eq/T) (Nullable any/T)) :wasm/open)
+    (fn child [(x (Nullable any/T))] (Nullable eq/T) :wasm/type Child (ref/null eq/T))
+    (fn up [] Parent (as Parent (ref/func child)))
+    (fn call [(x (Nullable eq/T))] (Nullable any/T) (apply (up) x))`
+  const bytes = compile(declarations)
+  execFileSync('wasm-tools', ['validate'], {input: bytes})
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const client = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module
+    (type $parent (sub (func (param eqref) (result anyref))))
+    (import "dx" "child" (func $child (type $parent)))
+    (import "dx" "up" (func $up (result (ref $parent))))
+    (import "dx" "call" (func $call (param eqref) (result anyref)))
+    (func (export "run") (result i32)
+      i32.const 1 ref.i31 call $child ref.is_null
+      i32.const 2 ref.i31 call $up call_ref $parent ref.is_null i32.add
+      i32.const 3 ref.i31 call $call ref.is_null i32.add))`}))
+  assert.equal(new WebAssembly.Instance(client, {dx: api}).exports.run(), 3)
+  const grouped = compile(declarations + ' (wasm/rec [Parent Child])')
+  execFileSync('wasm-tools', ['validate'], {input: grouped})
+  const printed = execFileSync('wasm-tools', ['print'], {input: grouped, encoding: 'utf8'})
+  assert.match(printed, /\(sub final 0 \(func \(param anyref\) \(result eqref\)\)\)/)
+  const reversed = dx(declarations + ' (wasm/rec [Child Parent])')
+  assert.equal(reversed.status, 1)
+  assert.match(reversed.stderr, /parent before its child/)
+  const cycle = dx(`(fn/type Root (FnRef i32/T) :wasm/open :wasm/parent Child)
+(fn/type Child (FnRef i32/T) :wasm/open :wasm/parent Root)`)
+  assert.equal(cycle.status, 1)
+  assert.match(cycle.stderr, /:2:54: cycle in WasmGC parents/)
+}
+
 // A single unit is still an i32, even when a sibling definition drops its unit result.
 {
   const bytes = compile(`(fn/type Notify (FnRef []))

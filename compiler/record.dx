@@ -39,20 +39,29 @@
 
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
 (fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
-  (match (get type head)
-    ((Named (:as {form {value (Group 40 (:or
-      (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
-      (:array {value (Symbol tag)} head _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} token :rest)))}} item))
-      (let/* [
-        (declaration (try/result (signature/declaration-context ctx item head (or (text/= tag "struct") (text/= tag "array/type")))))
-        (base (signature/underlying (try/result (signature/annotation declaration token))))]
-        (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
-          (raise (signature/error declaration token "WasmGC parent and child must be non-generic"))
-          (if (and (signature/open-layout base) (if (signature/named-array type) (signature/named-array base) (is-record base)))
-            (variant _ Ok (variant _ Some base))
-            (raise (signature/error declaration token (if (signature/named-array type)
-              "WasmGC parent must be an array declared with :wasm/open"
-              "WasmGC parent must be a record declared with :wasm/open")))))))
+  (match type
+    ((:or {head (Named item)} {native-id (Some item)})
+      (match (get (get item form) value)
+        ((Group 40 (:or
+          (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
+          (:array {value (Symbol tag)} head _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} token :rest)))
+          (let/* [
+            (declaration (try/result (signature/declaration-context ctx item head (or (text/= tag "struct") (text/= tag "array/type") (text/= tag "fn/type")))))
+            (base (signature/underlying (try/result (signature/annotation declaration token))))]
+            (match type
+              ({native-id (Some _)}
+                (match base
+                  ({native-id (Some _)} :when (signature/open-layout base)
+                    (variant _ Ok (variant _ Some (with base {source (get item source) token token}))))
+                  (_ (raise (signature/error declaration token "WasmGC parent must be a function declared with :wasm/open")))))
+              (_ (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
+                (raise (signature/error declaration token "WasmGC parent and child must be non-generic"))
+                (if (and (signature/open-layout base) (if (signature/named-array type) (signature/named-array base) (is-record base)))
+                  (variant _ Ok (variant _ Some base))
+                  (raise (signature/error declaration token (if (signature/named-array type)
+                    "WasmGC parent must be an array declared with :wasm/open"
+                    "WasmGC parent must be a record declared with :wasm/open")))))))))
+        (_ (variant _ Ok (variant _ None)))))
     (_ (variant _ Ok (variant _ None)))))
 
 ; Links one member to the next and retains the requested binary order.
@@ -97,7 +106,7 @@
   (match (try/result (parent ctx type))
     ((None) (variant _ Ok (list/reverse seen)))
     ((Some base)
-      (let file (match (get type head) ((Named item) (get item source)) (_ (trap)))
+      (let file (match type ((:or {head (Named item)} {native-id (Some item)}) (get item source)) (_ (trap)))
         (if (or (signature/same-head origin base) (list/any seen (lambda [t] (signature/same-head t base))))
           (raise (signature/problem file (get base token) "cycle in WasmGC parents"))
           (if (= depth 63)
@@ -205,7 +214,10 @@
 (fn/private nullable [(type signature/Type)] bool/T
   (match (signature/underlying type) ({head (Builtin) name (:or "Nullable" "funcref")} true) (_ false)))
 
-; Checks whether an explicit view can widen a record or array reference.
+(fn/private named-callback [(type signature/Type)] bool/T
+  (match (get type native-id) ((Some _) true) (_ false)))
+
+; Checks whether an explicit view can widen a record, array or named function reference.
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
@@ -213,7 +225,8 @@
     (target (field-heap expected))]
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
       (if (array-reference source) (signature/same source target)
-        (and (or (and (is-record source) (is-record target)) (and (signature/named-array source) (signature/named-array target)))
+        (and (or (and (is-record source) (is-record target)) (and (signature/named-array source) (signature/named-array target))
+          (and (named-callback source) (named-callback target)))
           (or (signature/same source target)
             (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))))
 
@@ -231,6 +244,39 @@
           ({head (Builtin) name "eq/T"}
             (and (data-reference source) (match source ({head (Builtin) name "any/T"} false) (_ true))))
           (_ (try/result (widens ctx expected actual)))))))))
+
+; Flattens the native result list while preserving the parameter prefix.
+(fn callback-slots [(type signature/Type)] (array/T signature/Type)
+  (let/* [
+    (parts (get type args))
+    (count (- (array/length parts) 1))]
+    (match (array/get parts count)
+      ({head (Builtin) name "[values]" args slots}
+        (array/init (+ count (array/length slots)) (lambda [i]
+          (if (< i count) (array/get parts i) (array/get slots (- i count))))))
+      (_ parts))))
+
+; Checks every declaration even if no function uses the child.
+(fn check-callback [(ctx signature/Context) (type signature/Type)] (result/T unit/T signature/Error)
+  (match (try/result (ancestors ctx type))
+    ((Empty) (variant _ Ok ()))
+    ((Link base _)
+      (let/* [
+        (count (- (array/length (get type args)) 1))
+        (child (callback-slots type))
+        (parent (callback-slots base))]
+        (if (or (!= (array/length (get base args)) (+ count 1)) (!= (array/length child) (array/length parent)))
+          (raise (signature/problem (get type source) (get type token) "WasmGC function subtype requires matching parameter and result counts"))
+          (iter/try-for-each (iter/range 0 (array/length child)) (lambda [i]
+            (let/* [
+              (slot (array/get child i))
+              (other (array/get parent i))]
+              (if (or (signature/same slot other)
+                (if (< i count) (try/result (refines ctx slot other)) (try/result (refines ctx other slot))))
+                (variant _ Ok ())
+                (raise (signature/problem (get slot source) (get slot token) (if (< i count)
+                  "function parameter must accept the parent parameter type"
+                  "function result must fit the parent result type"))))))))))))
 
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)

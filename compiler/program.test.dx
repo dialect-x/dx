@@ -1697,6 +1697,48 @@
       (! (accept "(fn/type F (FnRef i32/T) :unknown)"))
       (! (accept "(fn/type F (FnRef i32/T) :wasm/open) (fn f [(x F)] (FnRef i32/T) x)")))))
 
+(test "function subtype parameters widen and every result narrows"
+  (let accept (lambda [parent child]
+    (result/is-ok (check (text/format "(fn/type Base (FnRef " parent ") :wasm/open) "
+      "(fn/type Derived (FnRef " child ") :wasm/parent Base)") "")))
+    (and
+      (accept "(Nullable eq/T) (Nullable any/T)" "(Nullable any/T) (Nullable eq/T)")
+      (accept "eq/T [any/T (Nullable eq/T)]" "(Nullable any/T) [eq/T eq/T]")
+      (accept "i32/T []" "i32/T []")
+      (! (accept "any/T i32/T" "eq/T i32/T"))
+      (! (accept "(Nullable eq/T) i32/T" "eq/T i32/T"))
+      (! (accept "eq/T" "(Nullable eq/T)"))
+      (! (accept "[i32/T eq/T]" "[i32/T any/T]"))
+      (! (accept "i32/T []" "i32/T unit/T"))
+      (! (accept "i32/T []" "i32/T"))
+      (! (accept "i32/T" "bool/T"))
+      (! (accept "i64/T i32/T" "i32/T i32/T")))))
+
+(test "function parents resolve across aliases and namespaces and require explicit widening"
+  (let/* [
+    (library (text/format "(fn/type Root (FnRef i32/T) :wasm/open) (type/alias Base Root) "
+      "(fn/type Mid (FnRef i32/T) :wasm/open :wasm/parent Base)"))
+    (accept (lambda [body] (result/is-ok (check (text/format
+      "(import dep) (fn/type Leaf (FnRef i32/T) :wasm/parent dep/Mid) " body) library))))]
+    (and
+      (accept "(fn up [(x Leaf)] dep/Root (as dep/Root x))")
+      (accept "(fn up [(x (Nullable Leaf))] (Nullable dep/Mid) (as (Nullable dep/Mid) x))")
+      (! (accept "(fn bad [(x Leaf)] dep/Root x)"))
+      (! (accept "(fn bad [(x dep/Root)] Leaf (as Leaf x))"))
+      (! (accept "(fn bad [(x (Nullable Leaf))] dep/Root (as dep/Root x))")))))
+
+(test "function parents reject final roots, cycles, private leaks and malformed options"
+  (let accept (lambda [code] (result/is-ok (check code "")))
+    (and
+      (! (accept "(fn/type A (FnRef []) :wasm/open :wasm/parent A)"))
+      (! (accept "(fn/type A (FnRef []) :wasm/open :wasm/parent B) (fn/type B (FnRef []) :wasm/open :wasm/parent A)"))
+      (! (accept "(fn/type A (FnRef [])) (fn/type B (FnRef []) :wasm/parent A)"))
+      (! (accept "(struct A [] :wasm/open) (fn/type B (FnRef []) :wasm/parent A)"))
+      (! (accept "(fn/type/private A (FnRef []) :wasm/open) (fn/type B (FnRef []) :wasm/parent A)"))
+      (! (accept "(fn/type A (FnRef []) :wasm/parent)"))
+      (! (accept "(fn/type A (FnRef []) :wasm/parent A :wasm/open)"))
+      (! (accept "(fn/type A (FnRef []) :wasm/parent A :wasm/parent A)")))))
+
 (test "named table calls check identity, arguments and the erased boundary"
   (let accept (lambda [call]
     (result/is-ok (check (text/format

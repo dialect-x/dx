@@ -276,10 +276,13 @@
                     ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body) :rest)
                       (do
                         (match forms
-                          ((:or (:array _ _ _) (:array _ _ _ {value (Keyword "wasm/open")})) ())
+                          ((:or (:array _ _ _)
+                            (:array _ _ _ {value (Keyword "wasm/open")})
+                            (:array _ _ _ {value (Keyword "wasm/parent")} _)
+                            (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _)) ())
                           ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
-                            (raise (problem (get item source) extra "unexpected option after :wasm/open")))
-                          (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open after FnRef signature"))))
+                            (raise (problem (get item source) extra "expected :wasm/parent Base after :wasm/open")))
+                          (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open or :wasm/parent Base after FnRef signature"))))
                         (match (try/result (expand ctx token item params args body contract))
                           ((Alias _ value) (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))
                           (_ (trap)))))
