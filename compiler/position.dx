@@ -192,8 +192,8 @@
   (match (propagation/parts type)
     ((Some {type base success success failure failure})
       (with base {args (array/literal _
-        (with-row success (get rows success))
-        (with-row failure (get rows failure)))}))
+        (if (signature/bounded success) success (with-row success (get rows success)))
+        (if (signature/bounded failure) failure (with-row failure (get rows failure))))}))
     (_ type)))
 
 ; A row variable belongs to one argument position in this arrow.
@@ -208,14 +208,16 @@
     (dual (match (propagation/parts result)
       ((Some {success success failure failure}) (and (candidate success) (candidate failure)))
       (_ false)))
-    (_ (if (or dual (array/any inputs (lambda [input] (apply candidate (row-type input))))) ()
+    (row-input (lambda [(input signature/Type)] bool/T
+      (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
+    (_ (if (or dual (array/any inputs row-input)) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
       (_ (new effect/Rows (variant _ None) (variant _ None) (variant _ None)))))
     (supported (lambda [(row signature/Effects)] bool/T
       (array/all (get row slots) (lambda [slot]
-        (and (< slot (array/length inputs)) (apply candidate (row-type (array/get inputs slot))))))))
+        (and (< slot (array/length inputs)) (apply row-input (array/get inputs slot)))))))
     (inferred (option/filter (get rows result) (lambda [row]
       (and (> (array/length (get row slots)) 0) (supported row)))))
     (cases (option/filter (get rows cases) (lambda [pair]

@@ -355,7 +355,7 @@ An `apply` call takes the full nested value.
 ```
 
 A required `result/T` parameter can carry a bounded closure or native reference in either `Ok` or `Err`.
-The other case can carry [data](#values-in-callback-rows) or another callback with its own fixed bound.
+The other case can carry [data](#values-in-callback-rows) or another callback with a fixed bound or a named row.
 The caller checks every possible callback even if the helper ignores the parameter.
 Constructing the data case needs no callback proof, though its own host calls still count.
 
@@ -1255,7 +1255,25 @@ Use `(call task)` in the enclosing function to allow the effects of that paramet
 The callback in slot zero of `invoke` contributes `(row 0)` to the inferred host effects.
 For this signature a known `Err` contributes no callback calls.
 When either case is possible, the bound must cover the callback and any imports needed to construct either case.
-When only one case binds a row, the other payload must contain only data.
+On a required function parameter, one case can bind a row while the other carries data or a callback with a fixed bound.
+The caller must satisfy the fixed bound even when the function ignores that case.
+Here only the success callback can contribute host calls because the fallback must be pure.
+
+```dx
+(import std/result)
+
+(fn/private resolve [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [])))] i32/T
+  :effects [(row E)]
+  (match task
+    ((Ok run) (run))
+    ((Err fallback) (fallback))))
+
+(test "mixed result callbacks select the supplied case"
+  (and
+    (= (resolve (variant _ Ok (lambda [] 42))) 42)
+    (= (resolve (variant _ Err (lambda [] 7))) 7)))
+```
+
 A fallback can instead live in `Err` when `Ok` carries data.
 
 ```dx

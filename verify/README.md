@@ -656,6 +656,10 @@ Check the displayed return type and the separate effect reports for construction
 Replay both flag values with the result matched or discarded.
 Skipping the early error proof must let a forbidden call run.
 
+Run `node verify/effect.mjs --model mixedResultInputs --mutate` for 320 programs that mix a named row with a fixed callback bound on a required result parameter.
+Private helpers exercise each case separately, both cases and neither case while the exported entry takes only a boolean.
+The mutation skips the fixed argument check and exposes a forbidden host call.
+
 Run `node verify/effect.mjs --model independentResults --mutate` for 160 programs with two returned callbacks.
 Vary closure and native reference types independently and use individual dependencies, named rows or a fixed bound on either side.
 Check the types of both producers and the host trace for invoking just one case or discarding the result.

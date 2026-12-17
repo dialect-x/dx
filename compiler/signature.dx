@@ -906,7 +906,7 @@
 (fn accepts-bound [(required Type) (offered Type)] bool/T
   (match required
     ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
-      :when (and (bounded ok) (bounded err))
+      :when (or (bounded ok) (bounded err))
       (match (underlying offered)
         ({args (:array success failure)} (and (accepts-bound ok success) (accepts-bound err failure)))
         (_ false)))

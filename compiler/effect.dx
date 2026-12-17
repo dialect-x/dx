@@ -343,8 +343,10 @@
   (match (propagation/parts type)
     ((Some {success {permissions (Some ok)} failure {permissions (Some err)}})
       (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
+    ((Some {success {permissions (Some ok)}}) (array/literal Contract (new Contract "Ok" ok)))
+    ((Some {failure {permissions (Some err)}}) (array/literal Contract (new Contract "Err" err)))
     (_ (match (signature/permissions type)
-      ((Some bound) (array/literal Contract (new Contract (if (propagation/is-result type) (result-callback-case type) "") bound)))
+      ((Some bound) (array/literal Contract (new Contract "" bound)))
       (_ (array/literal Contract))))))
 
 ; Preserve the tag when a bounded result flows into a match or another early return.
@@ -373,6 +375,7 @@
         (let token (get param token)
           (match (signature/permissions (get param type))
             ((Some (:as {imports (:array) slots (:array) calls (:array)} bound))
+              :when (text/= (function/open-case (get param type)) "")
               (bind scope token (permitted-value ctx (get param type) bound (list/empty))))
             ; A concrete caller can supply a narrower target than the abstract allowance.
             ((Some allowed) :when (match (lookup scope token) ((None) true) (_ false))
@@ -2075,7 +2078,10 @@
 (fn/private case-grant [(ctx signature/Context) (type signature/Type) (tag text/T) (allowed Known)]
   (result/T Known signature/Error)
   (result-input ctx type (lambda [name]
-    (if (text/= name tag) allowed (variant Known Direct (single (variant _ Unknown)))))))
+    (if (text/= name tag) allowed
+      (match (signature/permissions type)
+        ((Some fixed) :when (text/= tag (function/open-case type)) (permitted-targets fixed))
+        (_ (variant Known Direct (single (variant _ Unknown)))))))))
 
 ; Complementary grants cover the whole slot while overlapping grants are duplicates.
 (fn/private authorize-row [(sig function/T) (site reader/Form) (name text/T) (calls Callbacks)]
@@ -2887,6 +2893,13 @@
     (token (get param token))
     (type (signature/underlying (get param type)))]
     (match (get type head)
+      (_ :when (! (text/= (function/open-case type) ""))
+        (let/* [
+          (tag (function/open-case type))
+          (target (if display (variant Target CaseInput (new signature/RowBinding slot tag)) (variant _ Delegated token)))]
+          (match (case-grant (get sig body-context) type tag (variant _ Direct (single target)))
+            ((Ok value) (variant _ Some value))
+            (_ (variant _ None)))))
       (_ :when (signature/bounded type) (variant _ None))
       (_ :when (and display (function/distinct-rows type))
         (match (result-input (get sig body-context) type (lambda [tag]
@@ -3058,7 +3071,7 @@
               :when (match invocation ((Some _) true) (_ false)) (row-parameter sig type))
             ((:as _ param) :when (and
               (or (function/row-data (get sig body-context) (specialize bindings (get sig result))) (callback-parameter (get sig result)))
-              (wrapped-row-input sig param bindings)) true)
+              (or (and compose (! (text/= (function/open-case (get param type)) ""))) (wrapped-row-input sig param bindings))) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name (:or "->" "FnRef")} true)
               (_ false)))

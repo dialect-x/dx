@@ -18,7 +18,8 @@ Construction needs its own permissions and propagation preserves the callback’
 Each case of a standard result can carry its own fixed host bound on a closure or native reference.
 Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
-When only one case has a bound, the other must carry only data.
+A required result parameter can combine a fixed bound in one case with a named row in the other.
+The caller must satisfy the fixed bound even when the callee ignores that case.
 
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
 A supplied `:optional` argument adds exactly one outer `Some`.
@@ -2291,11 +2292,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a required result parameter to bind a named row in one case and require a fixed callback bound in the other.
-Check the fixed case even when the callee ignores it and substitute the named row only for the case that declares it.
-Verify direct and forwarded calls, displayed types and the effect of swapping the two cases.
+Support the same mix of fixed and named callback effects in higher-order helper signatures.
+Check both case orders and reject helpers that widen a fixed permission or move the named row to the other case.
 
 ### Recent progress
+
+The [mixedResultInputs model](verify/README.md#host-access-through-callbacks) checks direct and forwarded result arguments with a named row in one case and a fixed callback bound in the other.
+It checks both case orders, including helpers that discard the argument.
 
 The [independentResults model](verify/README.md#host-access-through-callbacks) checks two returned callbacks with different dependencies or a fixed bound on either case.
 The [compiler tests](compiler/program.test.dx) also reject cross-case grants in local aliases and early fallbacks.
@@ -3974,7 +3977,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
-If just one case binds a row, the opposite payload must contain only data.
+On a required function parameter the opposite payload can carry data or a callback with a fixed host bound.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 A shared name or `(call task)` covers both payloads.
 Only a shared name ties the two inputs together for inference.

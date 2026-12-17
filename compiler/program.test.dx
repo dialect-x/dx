@@ -3289,6 +3289,26 @@
       (reject "i32/T))]" "i32/T) :optional)]" "default or optional marker")
       (reject "result/T" "Either" "unsupported type annotation"))))
 
+(test "mixed result inputs enforce fixed callbacks independently of forwarded rows"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (type/alias Hook (-> i32/T :effects [])) "
+      "(fn delay [(task (r/T Hook (-> i32/T :effects [(row E)])))] "
+      "(-> i32/T :effects [(row E)]) :effects [] (match task ((Ok f) f) ((Err g) g)))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 7) "
+      "(fn root [] i32/T :effects [] (apply (dep/delay (variant _ Ok local))))"))
+    (reject (lambda [(value text/T) (reason text/T)] bool/T
+      (match (check (text/replace code "Ok local" value) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject "Ok read" "callback argument 'task'")
+      (reject "Err read" "env.read")
+      (result/is-ok (check (text/replace code "(apply (dep/delay (variant _ Ok local)))"
+        "(let _ (dep/delay (variant _ Err read)) 1)") dep)))))
+
 (test "shared result rows specialize both cases independently across imports"
   (let/* [
     (dep (text/format

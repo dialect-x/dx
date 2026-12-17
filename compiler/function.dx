@@ -298,6 +298,16 @@
         (pair-tag success failure name))
       (_ (if (binder-matches arrow name) (variant _ Some "") (variant _ None))))))
 
+; Identifies the open case when the other callback has a fixed bound.
+(fn open-case [(type signature/Type)] text/T
+  (match (propagation/parts type)
+    ((Some {success success failure failure}) :when (propagation/callback-pair type)
+      (match (get success permissions)
+        ((Some _) :when (! (signature/bounded failure)) "Err")
+        ((None) :when (signature/bounded failure) "Ok")
+        (_ "")))
+    (_ "")))
+
 ; Keeps callback cases independent unless both payloads explicitly bind the same row.
 (fn distinct-rows [(type signature/Type)] bool/T
   (match (propagation/parts type)
@@ -409,7 +419,9 @@
     ((Group 40 (:array {value (Symbol kind)} success failure))
       :when (and (or (> (signature/callback-bound success) 0) (> (signature/callback-bound failure) 0))
         (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
-      (if (> (signature/callback-bound success) 0) success failure))
+      (match (row-binder success)
+        ((Some _) success)
+        (_ (if (> (signature/callback-bound failure) 0) failure success))))
     (_ input)))
 
 ; A bound on the helper belongs to its own inputs when they introduce row names.
@@ -663,7 +675,8 @@
       (_ (trap)))))
 
 ; Resolve a named wrapper once and retain the plain form for higher-order contracts.
-(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
+(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)
+  (parameter bool/T :default false)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
   (let/* [
     (children (match (get input value) ((Group 40 children) children) (_ (trap))))
@@ -679,11 +692,18 @@
           (_ false)))
       (_ false)))
     (plain (with input {value (variant _ Group 40 updated)}))
-    (type (try/result (signature/annotation ctx plain)))]
-    (if (and (! paired) (propagation/callback-pair type))
+    (type (match children
+      ((:array (:as {value (Symbol kind)} head) ok err) :when (and parameter (! paired))
+        (let/* [
+          (open (try/result (signature/annotation ctx (array/get updated (+ slot 1)))))
+          (other (try/result (result-payload ctx (if (= slot 0) err ok) (variant _ None) (variant _ None))))]
+          (try/result (signature/callback-wrapper ctx head kind (if (= slot 0)
+            (array/literal signature/Type open other) (array/literal signature/Type other open))))))
+      (_ (try/result (signature/annotation ctx plain)))))]
+    (if (and (! paired) (propagation/callback-pair type) (text/= (open-case type) ""))
       (raise (signature/error ctx input (if (= slot 1)
-        "a result callback row requires a callback-free success type or rows on both callbacks"
-        "a result callback row requires a callback-free error type or rows on both callbacks")))
+        "a result callback row requires a callback-free success type or a bound on the success callback"
+        "a result callback row requires a callback-free error type or a bound on the error callback")))
       (variant _ Ok (pair/make plain type)))))
 
 ; Preserve the binder on the callback itself, including inside a standard wrapper.
@@ -702,11 +722,11 @@
     (match (row-binder arrow)
       ((Some name) :when (! (ref/same arrow written))
         (let/* [
-          ([_ type] (try/result (unbound-wrapper ctx written arrow)))
+          ([_ type] (try/result (unbound-wrapper ctx written arrow :parameter true)))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
           (slot (payload-index written arrow))
-          (payload (row-input ctx type))
+          (payload (if (propagation/callback-pair type) (array/get (get type args) slot) (row-input ctx type)))
           (_ (if (ref/same payload type)
             (raise (signature/error ctx written
               (if (= slot 1)
@@ -717,7 +737,7 @@
           (do
             (array/set args slot (default/with-row-leaf (array/get args slot) marked))
             (match (get written value)
-              ((Group 40 (:array _ _ err)) :when (propagation/callback-pair type)
+              ((Group 40 (:array _ _ err)) :when (and (propagation/callback-pair type) (! (signature/bounded type)))
                 (array/set args 1 (with (array/get args 1) {token err})))
               (_ ()))
             (variant _ Ok (with type {args args})))))
