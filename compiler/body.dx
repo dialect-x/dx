@@ -5837,14 +5837,15 @@
     (stage (array/get items (- count 1)))
     (parts (match (get stage value)
       ((Symbol _) (array/literal reader/Form stage))
-      ((Group 40 (:as (:array {value (Symbol _)} :rest) args)) args)
+      ((Group 40 (:as (:array {value (:or (Symbol _) (Group 40 (:array {value (Symbol _)} _ :rest)))} :rest) args)) args)
       (_ (raise (error scope stage "expected a function name or a call as a pipeline stage")))))
-    (token (array/get parts 0))
-    (name (match (get token value) ((Symbol value) value) (_ (trap))))
+    (head (array/get parts 0))
     (args (array/init (+ (array/length parts) 1) (lambda [i]
-      (match i (0 token) (1 input) (_ (array/get parts (- i 1)))))))
+      (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
     (call (with form {value (variant _ Group 40 args)}))]
-    (ordinary-call scope call args name expected guide)))
+    (match (get head value)
+      ((Symbol name) (ordinary-call scope call args name expected guide))
+      (_ (infer scope call expected :guide guide)))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))

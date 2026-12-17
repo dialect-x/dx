@@ -26,14 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support explicit generic arguments on pipeline stages using the existing call syntax.
-Compare `(|> value ((id i32/T)))` with `((id i32/T) value)` for inference, diagnostics and editor queries.
-Cover a generic function with a phantom type, imported aliases and later labeled arguments.
-Keep stage names and type arguments at their written source positions.
+Support value-first array reads such as `(|> values array/length)` and `(|> values (array/get 0))`.
+Compare ordinary and piped reads for aliases, shadowing, evaluation order and diagnostics.
+Keep type positions and binding forms out of the pipeline argument plan.
 
 ## Implementation notes
 
 [First-argument pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines) accept bare function names and calls with trailing arguments.
+An explicit stage such as `(|> value ((id i32/T)))` checks like `((id i32/T) value)`.
+Type holes, labeled arguments and editor queries use the ordinary generic call rules.
 The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.
 The [runtime tests](tests/pipeline.test.dx) cover input evaluation, early return, callbacks, parameter defaults and nested generic inference.
 A pipeline currently accepts up to 128 stages because the checker processes them as nested calls.

@@ -34,6 +34,20 @@
       (at code 4 32 "sample.dx:1:5")
       (at code 5 5 "sample.dx:4:8"))))
 
+(test "explicit generic stages resolve the same function and type alias as nested calls"
+  (let code (text/format
+    "(type/alias Count i32/T)\n"
+    "(fn (id T) [(x T)] T x)\n"
+    "(fn regular [(x Count)] Count ((id Count) x))\n"
+    "(fn piped [(x Count)] Count (|> x ((id Count))))")
+    (and
+      (at code 3 33 "(-> i32/T i32/T)" false)
+      (at code 4 37 "(-> i32/T i32/T)" false)
+      (at code 3 33 "sample.dx:2:6")
+      (at code 4 37 "sample.dx:2:6")
+      (at code 3 36 "sample.dx:1:13")
+      (at code 4 40 "sample.dx:1:13"))))
+
 (test "private type annotations resolve through an inline namespace alias"
   (let code (text/format
     "(namespace lib :as m\n"

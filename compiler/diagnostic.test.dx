@@ -55,6 +55,17 @@
       (apply check (text/format "(|> 1 " (text/join (array/repeat "inc" 129) " ") ")")
         534 "split pipelines longer than 128 stages with let/*"))))
 
+(test "explicit pipeline stages locate errors on the written input, function and type"
+  (let check (lambda [(expr text/T) (at i32/T) (message text/T)]
+    (reports (text/format "(fn (id T) [(x T)] T x)\n(fn f [] i32/T " expr ")")
+      (text/format "main.dx:2:" at ": " message)))
+    (and
+      (apply check "(|> 1 ((id i32/T bool/T)))" 24 "'id' expects 1 type argument, got 2")
+      (apply check "(|> 1 ((id Missing)))" 27 "unknown type 'Missing'")
+      (apply check "(|> 1 ((id bool/T)))" 20 "argument 1 of 'id' expects bool/T, got i32/T")
+      (apply check "(|> 1 ((id)))" 22 "expected a function name or a call as a pipeline stage")
+      (apply check "(|> 1 ((id i32/T) 2))" 24 "'id' expects 1 argument, got 2"))))
+
 (test "private traits and aliases stay hidden across namespace boundaries"
   (let dep (text/format "(namespace dep :as d (trait/private Read (read [Self] i32/T)) "
     "(type/alias/private Count i32/T)) ")

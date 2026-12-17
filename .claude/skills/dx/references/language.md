@@ -2720,7 +2720,19 @@ For example, `(|> items iter/distinct (iter/take 3) array/of-iter)` means `(arra
 The input runs once before the remaining arguments of the first call.
 Each stage finishes before the next stage evaluates its arguments.
 A return from the input skips the remaining calls.
-Stages support named functions with inferred type arguments, local callbacks, named arguments and default parameters.
+Stages support named functions, local callbacks, named arguments and default parameters.
+To supply type arguments, put the specialized function in the call’s first position.
+For example, `(|> value ((id i32/T)))` calls `((id i32/T) value)`.
+Use `_` to infer a type argument from the incoming value.
+
+```dx
+(import std/pair :as p)
+
+(test "pair a number with an explicitly typed flag"
+  (let pair (|> 42 ((p/make _ bool/T) :second true))
+    (and (= (get pair first) 42) (get pair second))))
+```
+
 The ordinary i32 operators `+`, `-`, `*` and comparisons work as stages too.
 Use ordinary expression syntax for special forms and intrinsic operations such as `array/length`.
 A pipeline needs an input and at least one stage.

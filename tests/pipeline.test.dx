@@ -1,11 +1,21 @@
 (import std/array)
 (import std/iter)
 (import std/option)
+(import std/pair :as p)
 
 (fn/private (id A) [(value A)] A value)
 
 (fn/private plus [(n i32/T) (amount i32/T :default 1)] i32/T
   (+ n amount))
+
+(fn/private (mark Phantom) [(value i32/T)] i32/T value)
+
+(test "explicit stages supply a phantom type and preserve the input through specialization"
+  (= (|> 42 ((mark bool/T)) ((id i32/T))) ((id i32/T) ((mark bool/T) 42))))
+
+(test "partially explicit stages use aliases and later named arguments"
+  (let result (|> 42 ((p/make _ bool/T) :second true) ((id (p/T i32/T bool/T))))
+    (and (= (get result first) 42) (get result second))))
 
 (test "pipelines infer iterator stages and keep first occurrences"
   (let items (iter/of-array (array/literal i32/T 5 5 7 4 4 1 8 9))
