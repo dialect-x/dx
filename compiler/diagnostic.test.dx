@@ -55,6 +55,15 @@
       (apply check (text/format "(|> 1 " (text/join (array/repeat "inc" 129) " ") ")")
         534 "split pipelines longer than 128 stages with let/*"))))
 
+(test "pipeline reads check the receiver, index and arity without accepting type or binding positions"
+  (and
+    (rejects "(|> 4 array/length)" 5 "expected an array, got i32/T")
+    (rejects "(|> (array/repeat 0 2) (array/get false))"
+      35 "argument 2 of 'array/get' expects i32/T, got bool/T")
+    (rejects "(|> 1 array/get)" 7 "'array/get' expects 2 arguments, got 1")
+    (rejects "(|> 1 (let 2 3))" 8 "unbound name 'let'")
+    (rejects "(|> i32/T (array/literal 1))" 12 "unbound name 'array/literal'")))
+
 (test "explicit pipeline stages locate errors on the written input, function and type"
   (let check (lambda [(expr text/T) (at i32/T) (message text/T)]
     (reports (text/format "(fn (id T) [(x T)] T x)\n(fn f [] i32/T " expr ")")

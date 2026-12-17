@@ -26,8 +26,8 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support value-first array reads such as `(|> values array/length)` and `(|> values (array/get 0))`.
-Compare ordinary and piped reads for aliases, shadowing, evaluation order and diagnostics.
+Support record field reads such as `(|> point (get x))` and chained projections.
+Reuse ordinary field lookup, preserve private field diagnostics and check definition queries on the written label.
 Keep type positions and binding forms out of the pipeline argument plan.
 
 ## Implementation notes
@@ -35,6 +35,8 @@ Keep type positions and binding forms out of the pipeline argument plan.
 [First-argument pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines) accept bare function names and calls with trailing arguments.
 An explicit stage such as `(|> value ((id i32/T)))` checks like `((id i32/T) value)`.
 Type holes, labeled arguments and editor queries use the ordinary generic call rules.
+Pipelines accept indexed array reads, array lengths, text slices, UTF-16 code unit reads and qualified binary arithmetic.
+Resolve namespace aliases before selecting an intrinsic so a local namespace can still define its own `array/length`.
 The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.
 The [runtime tests](tests/pipeline.test.dx) cover input evaluation, early return, callbacks, parameter defaults and nested generic inference.
 A pipeline currently accepts up to 128 stages because the checker processes them as nested calls.

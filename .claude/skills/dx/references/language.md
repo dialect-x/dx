@@ -2734,7 +2734,23 @@ Use `_` to infer a type argument from the incoming value.
 ```
 
 The ordinary i32 operators `+`, `-`, `*` and comparisons work as stages too.
-Use ordinary expression syntax for special forms and intrinsic operations such as `array/length`.
+Qualified binary arithmetic also works for i32, i64, f32 and f64 values.
+Array stages support `length` and `get` on mutable and immutable arrays, including packed arrays with `get-signed`.
+Text stages support `text/slice`, `text/code-unit-at` and `text/code-unit-length`.
+Use ordinary expression syntax for special forms and constructors such as `let` and `array/literal`.
+
+```dx
+(import std/array)
+(import std/text)
+
+(test "measure part of the second word"
+  (= (|> (array/literal text/T "first" "second")
+    (array/get 1)
+    (text/slice 1 4)
+    text/code-unit-length
+    (i32/* 2)) 6))
+```
+
 A pipeline needs an input and at least one stage.
 Split pipelines longer than 128 stages with `let/*` so the nested argument checker stays within its stack budget.
 

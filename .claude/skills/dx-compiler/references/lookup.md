@@ -706,7 +706,10 @@ Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmti
 ### Checking pipeline stages
 
 In `compiler/body.dx`, `pipe-input` nests earlier stages and `pipe-call` inserts the previous result after the call head.
-Send a symbol head to `ordinary-call` so a special form cannot consume the input in a binding or type position.
+Send a symbol head through `invoke` with `:stage true` so namespace aliases and shadowing resolve before intrinsic selection.
+Only admit operations whose first operand evaluates the incoming value.
+Use `pipeline-read` for collection reads and `maybe-binary-type` for scalar arithmetic.
+Fall back to `ordinary-call` for other names so special forms cannot consume the input in a binding or type position.
 Keep a specialized head intact and pass the reconstructed call to `infer` for ordinary generic argument checking.
 Retain the written stage token and arguments so symbol lookup, rename and diagnostic locations refer to the original text.
 Preserve the complete pipeline span for the final expression so a binding can find cursors in its initializer.

@@ -5247,8 +5247,19 @@
     (_ (raise (error scope (array/get header 0) (if (or (text/= name "method/static") (text/= name "method/ref"))
       "expected a trait, method and type" "expected a trait, method and receiver"))))))
 
+; Only admit intrinsics whose first operand evaluates the incoming value.
+(fn/private pipeline-read [(name text/T)] bool/T
+  (match name
+    ((:or "array/get" "array/length" "immutable-array/get" "immutable-array/length"
+      "byte-array/get" "byte-array/get-signed" "byte-array/length"
+      "immutable-byte-array/get" "immutable-byte-array/get-signed" "immutable-byte-array/length"
+      "u16-array/get" "u16-array/get-signed" "u16-array/length"
+      "immutable-u16-array/get" "immutable-u16-array/get-signed" "immutable-u16-array/length"
+      "text/code-unit-length" "text/code-unit-at" "text/slice") true)
+    (_ false)))
+
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (written text/T) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))]
+  (guide (option/T signature/Constructor)) (stage bool/T :default false)]
   (result/T Expr signature/Error)
   (let/* [
     (token (array/get items 0))
@@ -5257,6 +5268,10 @@
       (_ (return (ordinary-call scope form items written expected guide)))))
     (name (scalar-name resolved))]
     (match name
+      (_ :when (and stage (! (pipeline-read name)))
+        (match (maybe-binary-type name)
+          ((Some family) (binary-expression scope form items name written family))
+          (_ (ordinary-call scope form items written expected guide))))
       ("try" (try-expression scope form items expected guide))
       ("throw"
         (let/* [
@@ -5844,7 +5859,7 @@
       (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
     (call (with form {value (variant _ Group 40 args)}))]
     (match (get head value)
-      ((Symbol name) (ordinary-call scope call args name expected guide))
+      ((Symbol name) (invoke scope call args name expected guide :stage true))
       (_ (infer scope call expected :guide guide)))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))

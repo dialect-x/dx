@@ -1,7 +1,10 @@
 (import std/array)
+(import std/immutable-array :as frozen)
+(import std/i64 :as wide)
 (import std/iter)
 (import std/option)
 (import std/pair :as p)
+(import std/text :as t)
 
 (fn/private (id A) [(value A)] A value)
 
@@ -23,6 +26,13 @@
       ((:array 5 7 4 1 8) true)
       (_ false))))
 
+(test "qualified arithmetic stages preserve operand order and scalar widths"
+  (and
+    (= (|> 21 (i32/* 3) (i32/- 21)) 42)
+    (wide/= (|> (wide/literal "84") (wide// (wide/literal "2"))) (wide/literal "42"))
+    (f32/= (|> (f32/literal "40") (f32/+ (f32/literal "2"))) (f32/literal "42"))
+    (f64/= (|> (f64/literal 21) (f64/* (f64/literal 2))) (f64/literal 42))))
+
 (test "a later argument supplies a type for the initial constructor"
   (= (|> (variant _ None) id (option/value-or 40) plus (plus :amount 1)) 42))
 
@@ -43,6 +53,29 @@
     (log (new Log 0))
     (n (|> (note log 1) (add (note log 2) log) (+ (note log 4))))]
     (and (= n 7) (= (get log n) 1234))))
+
+(test "array stages read the result of an iterator chain and respect aliases"
+  (let items (array/literal i32/T 10 20 30)
+    (and
+      (= (|> items iter/of-array ((iter/take i32/T) 2) array/of-iter array/length) 2)
+      (= (|> items (array/get 1) (+ 22)) 42)
+      (= (|> (frozen/literal i32/T 42) (frozen/get 0)) 42)
+      (= (|> (frozen/literal i32/T 42) frozen/length) 1))))
+
+(test "packed reads preserve signedness and text stages count UTF-16 code units"
+  (and
+    (= (|> (byte-array/literal 255) (byte-array/get-signed 0)) -1)
+    (= (|> (immutable-byte-array/literal 255) (immutable-byte-array/get 0)) 255)
+    (= (|> (u16-array/literal 65535) (u16-array/get 0)) 65535)
+    (= (|> (immutable-u16-array/literal 65535) (immutable-u16-array/get-signed 0)) -1)
+    (= (|> "a🚀b" (t/slice 1 3) t/code-unit-length) 2)
+    (= (|> "abc" (t/code-unit-at 1)) 98)))
+
+(test "an array stage evaluates its input once before the index"
+  (let/* [
+    (log (new Log 0))
+    (n (|> (array/literal i32/T (note log 1) 0 42) (array/get (note log 2))))]
+    (and (= n 42) (= (get log n) 12))))
 
 (fn/private exit [(log Log)] i32/T
   (|> (return 42) (add (note log 1) log) plus))
