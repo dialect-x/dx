@@ -2721,6 +2721,19 @@ The input runs once before the remaining arguments of the first call.
 Each stage finishes before the next stage evaluates its arguments.
 A return from the input skips the remaining calls.
 Stages support named functions, local callbacks, named arguments and default parameters.
+An inline `lambda` stage takes exactly one parameter.
+The incoming value supplies its type unless the parameter has an annotation.
+The body can capture surrounding bindings and a later stage can constrain the result.
+
+```dx
+(test "transform a value with a captured factor"
+  (let factor 2
+    (= (|> 20
+      (+ 1)
+      (lambda [x] (* x factor)))
+      42)))
+```
+
 To supply type arguments, put the specialized function in the call’s first position.
 For example, `(|> value ((id i32/T)))` calls `((id i32/T) value)`.
 Use `_` to infer a type argument from the incoming value.

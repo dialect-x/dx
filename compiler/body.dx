@@ -2237,11 +2237,22 @@
                 (_ problem))))
           (_ (applied-problem scope problem binder tokens args state types))))))
     (_ (try/result (check-annotation scope target ascription)))]
-    (do (try/result (validate scope name (get (get target type) args) args 0))
+    (do
+      (try/result (validate scope name (get (get target type) args) args 0))
+      ; An immediately applied lambda has a single checked signature at its keyword.
+      (match items
+        ((:array _ {value (Group 40 (:array (:as {value (Symbol "lambda")} token) :rest))} :rest)
+          :when (= start 2) (signature/report (get scope context) token (get target type)))
+        (_ ()))
       (variant _ Ok (new Applied target args)))))
 
 (struct/private LambdaSite [(form reader/Form) (items (array/T reader/Form)) (shape lambda-type/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))])
+
+(fn/private application-name [(items (array/T reader/Form))] text/T
+  (match (get (array/get items 0) value)
+    ((Symbol "lambda") "pipeline lambda")
+    (_ "apply")))
 
 ; An unannotated unary parameter supplies no hint to its operand.
 ; Check that operand in the caller before entering the pending lambda bodies.
@@ -2259,10 +2270,11 @@
               (list/prepend (new LambdaSite form items shape expected guide) stack))))
           (_ ())))
       (_ ()))
-    (let result (try/result (applied-lambda scope scope items "apply" 2 shape plan expected guide))
+    (let result (try/result (applied-lambda scope scope items (application-name items) 2 shape plan expected guide))
       (list/try-fold stack (invocation scope form (get result target) (get result args))
         (lambda [(arg Expr) (site LambdaSite)] (result/T Expr signature/Error)
-          (let result (try/result (applied-lambda scope scope (get site items) "apply" 2 (get site shape)
+          (let result (try/result (applied-lambda scope scope (get site items)
+            (application-name (get site items)) 2 (get site shape)
             (variant _ None) (get site expected) (get site guide) :operand (variant _ Some arg)))
             (variant _ Ok (invocation scope (get site form) (get result target) (get result args)))))))))
 
@@ -5859,13 +5871,23 @@
       ((Group 40 (:as (:array {value (:or (Symbol _) (Group 40 (:array {value (Symbol _)} _ :rest)))} :rest) args)) args)
       (_ (raise (error scope stage "expected a function name or a call as a pipeline stage")))))
     (head (array/get parts 0))
-    (args (array/init (+ (array/length parts) 1) (lambda [i]
-      (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
-    (call (with form {value (variant _ Group 40 args)}))
-    (value (try/result (match (get head value)
-      ((:or (Symbol "get") (Group _ _)) (infer scope call expected :guide guide))
-      ((Symbol name) (invoke scope call args name expected guide :stage true))
-      (_ (trap)))))
+    (value (try/result (match (get stage value)
+      ((Group 40 (:array {value (Symbol "lambda")} :rest))
+        (match (lambda-type/parse stage)
+          ((Some shape)
+            (if (= (array/length (get shape tokens)) 2)
+              (immediate-lambda scope form (array/literal reader/Form head stage input) shape
+                (variant _ None) expected guide (list/empty))
+              (raise (error scope (get shape header) "a pipeline lambda expects one parameter"))))
+          (_ (raise (error scope stage "expected a lambda body with an optional result type")))))
+      (_ (let/* [
+        (args (array/init (+ (array/length parts) 1) (lambda [i]
+          (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
+        (call (with form {value (variant _ Group 40 args)}))]
+        (match (get head value)
+          ((:or (Symbol "get") (Group _ _)) (infer scope call expected :guide guide))
+          ((Symbol name) (invoke scope call args name expected guide :stage true))
+          (_ (trap))))))))
     (token (array/get items 0))]
     ; Synthetic prefixes reuse the outer operator but begin after its written span.
     (do

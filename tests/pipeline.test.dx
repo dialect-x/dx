@@ -63,6 +63,22 @@
 (fn/private add [(a i32/T) (b i32/T) (log Log)] i32/T
   (do (note log 3) (+ a b)))
 
+(test "inline lambda stages infer inputs, capture locals and run once"
+  (let/* [
+    (log (new Log 0))
+    (x 20)
+    (answer (|> (note log 1)
+      (lambda [value] (do (note log 2) (+ value x)))
+      (lambda [(x i32/T)] i32/T (do (note log 3) (+ x x)))
+      id))]
+    (and (= answer 42) (= (get log n) 123))))
+
+(test "a typed inline stage guides its input and a later call guides its result"
+  (and
+    (= (|> (variant _ None)
+      (lambda [(opt (option/T i32/T))] (option/value-or opt 42))) 42)
+    (= (|> 42 (lambda [value] (variant _ Some value)) (option/value-or 0)) 42)))
+
 (test "the input and each stage run once in written order"
   (let/* [
     (log (new Log 0))

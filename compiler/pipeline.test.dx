@@ -114,6 +114,18 @@
       (text/= (adapter/answer again) (text/format "[{" fields "}]"))
       (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
 
+(test "pipeline lambdas preserve the callee, argument and binder locations"
+  (let prepared (editor "(fn f [] i32/T (|> 21 (lambda [x] (* x 2))))")
+    (and
+      (match (pipeline/query prepared 1 17 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/query prepared 1 24 false) ((Ok "(-> i32/T i32/T)") true) (_ false))
+      (match (pipeline/query prepared 1 38 true) ((Ok "sample.dx:1:32") true) (_ false))
+      (match (pipeline/calls prepared true)
+        ((Ok report)
+          (and (text/contains report "(call 0 15 43 (indirect 22 42) (arg 0 19 21))")
+            (text/contains report "(bind 0 \"x\" 31 32) (read 0 37 38)")))
+        (_ false)))))
+
 (test "pipeline stages report the same host effects as nested calls"
   (let/* [
     (report (lambda [(expr text/T)]
@@ -126,6 +138,8 @@
       ((Ok expected)
         (and (text/contains expected "env")
           (match (apply report "(|> 1 inc read inc)")
+            ((Ok actual) (text/= actual expected)) (_ false))
+          (match (apply report "(|> 1 inc (lambda [n] (read n)) inc)")
             ((Ok actual) (text/= actual expected)) (_ false))))
       (_ false))))
 

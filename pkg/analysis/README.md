@@ -71,6 +71,8 @@ In `(|> (clock) same wait)`, the result of `clock` spans `(clock)` and the inter
 The final result spans the whole pipeline.
 Use both endpoints to distinguish sites, including when consuming diagnostic paths or grouping coverage gaps.
 Each stage receives the preceding result in slot zero before its written arguments.
+For an inline lambda the whole lambda form is the indirect target and the preceding result is its only argument.
+Its body has a separate scope and the result remains an unknown producer.
 A stage that performs arithmetic stops the trace as an unknown expression.
 
 Build `(call/index facts)` once and reuse the resulting index for all rules on that snapshot.

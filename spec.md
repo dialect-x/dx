@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support a unary inline lambda as a pipeline stage, as in `(|> 21 (lambda [x] (* x 2)))`.
-Reuse the checked `apply` path for inference, effects and execution.
-Verify source queries, call snapshots, flow analysis, single evaluation and diagnostics for incorrect arity.
+Extend the [flow checker](pkg/analysis/README.md) to recognize immediately applied identity lambdas through checked parameter bindings.
+Cover `apply` and inline pipeline stages with captures, shadowing and multiple branches.
+Treat a transformation or an unresolved parameter as unknown and keep the original callee span in the explanation.
 
 ## Implementation notes
+
+[Pipeline stages](.claude/skills/dx/references/language.md#first-argument-pipelines) accept a unary inline lambda.
+The checker applies the lambda directly to the incoming value, preserving argument inference and callback effects.
+Type queries on the keyword of an immediately applied lambda show its checked signature.
 
 The [flow checker](pkg/analysis/README.md#linking-nested-results-to-parameters) resolves chains of direct helpers that return one parameter unchanged.
 Each rule builds its own return slots so explicit annotations stop only the corresponding rule.

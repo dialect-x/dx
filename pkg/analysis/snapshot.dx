@@ -44,7 +44,7 @@
   (let/* [
     (stage (array/get parts i))
     (terms (match (get stage value)
-      ((Symbol _) (array/literal _ stage))
+      ((:or (Symbol _) (Group 40 (:array {value (Symbol "lambda")} :rest))) (array/literal _ stage))
       ((Group 40 (:as (:array _ :rest) items)) items)
       (_ (return ()))))
     (last (= (+ i 1) (array/length parts)))

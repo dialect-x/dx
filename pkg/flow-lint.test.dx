@@ -921,3 +921,32 @@
             {flow {producer {id 19} consumer {id 17}}})} true)
           (_ false))))
     (_ false)))
+
+; The checked target spans the entire lambda and the parameter belongs to its own scope.
+(test "an inline lambda stage keeps its input separate from the body"
+  (let/* [
+    (files ((map/create text/T text/T)))
+    (_ (map/put files "pipe.dx" (text/format
+      "; @returns-unit ms\n"
+      "(fn clock [] i32/T 1)\n"
+      "; @param-unit t s\n"
+      "(fn wait [(t i32/T)] i32/T t)\n"
+      "(fn run [] i32/T (|> (clock) (lambda [x] (+ x 1)) wait))\n")))
+    (snapshot (text/format
+      "(calls 1 (file 0 \"pipe.dx\" \"sha256:1cdf4731f016163d5ef21e422c63c217e55d2fc6995f666a2079125bbad77663\")"
+      " (decl 0 0 59 88 63 67)"
+      " (decl 1 0 19 40 23 28)"
+      " (call 0 106 144 (direct 0) (arg 0 110 138))"
+      " (call 1 110 138 (indirect 118 138) (arg 0 110 117))"
+      " (call 2 110 117 (direct 1))"
+      " (bindings 1 (file \"pipe.dx\" \"sha256:1cdf4731f016163d5ef21e422c63c217e55d2fc6995f666a2079125bbad77663\")"
+      " (bind 0 \"t\" 70 71) (read 0 86 87)"
+      " (bind 1 \"x\" 127 128) (read 1 133 134)))"))]
+    (match (call/try-parse files snapshot)
+      ((Ok facts)
+        (match (units facts 100)
+          ((Ok {indirect 1 checked 0 unknown 1 warnings (:array)
+            details (:array {reason (Unlabeled {producer {form {start 110 end 138}
+              target (Indirect {start 118 end 138}) inputs (:array {slot 0 value (Some {start 110 end 117})})}})})}) true)
+          (_ false)))
+      (_ false))))
