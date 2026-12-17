@@ -298,8 +298,9 @@ function checkReader(min, max, pack, read) {
           (new Frame 0 0 false xs))))
     (_ (trap))))
 (fn items [(frame Frame)] (vector/T Form) (get frame items))
-(fn fields [(frame Frame)] bool/T (field-context (get frame items)))
-(fn group [(frame Frame) (at i32/T) (c i32/T)] Frame (open-group frame at c))
+(fn parents [(s text/T)] (list/T Frame)
+  (if (= (text/code-unit-length s) 0) ((list/empty Frame))
+    (list/prepend (parent s) ((list/empty Frame)))))
 (fn describe [(frame Frame)] text/T
   (text/format (get frame start) "/" (get frame close) "/" (get frame fields) "/"
     (vector/length (get frame items)) "/"
@@ -360,17 +361,21 @@ function checkReader(min, max, pack, read) {
   }
   const fields = emit('field-context')
   const group = emit('open-group')
-  for (const input of ['', 'new', 'new Pair', 'with', 'with base', 'with base extra', '42', 'other']) {
-    const frame = host.parent(pack(input))
-    const fieldContext = ['new', 'new Pair', 'with base'].includes(input)
-    assert.equal(fields(host.items(frame)), Number(fieldContext), input)
-    for (const c of [40, 91, 123]) {
-      const at = input.length + 1
-      const result = read(host.describe(group(frame, at, c)))
-      const shorthand = c === 123 && fieldContext
-      const head = c === 91 ? 'list' : shorthand ? ':fields' : 'map'
-      const first = c === 40 ? '0/' : `1/${at}/${at + 1}/${head}`
-      assert.equal(result, `${at}/${c === 40 ? 41 : c + 2}/${shorthand}/${first}`, input)
+  for (const outer of ['', '|>', '|> value', 'other value']) {
+    const parents = host.parents(pack(outer))
+    for (const input of ['', 'new', 'new Pair', 'with', 'with base', 'with base extra', '42', 'other']) {
+      const frame = host.parent(pack(input))
+      const fieldContext = ['new', 'new Pair', 'with base'].includes(input) ||
+        (input === 'with' && outer === '|> value')
+      assert.equal(fields(host.items(frame), parents), Number(fieldContext), outer + ' / ' + input)
+      for (const c of [40, 91, 123]) {
+        const at = input.length + 1
+        const result = read(host.describe(group(frame, parents, at, c)))
+        const shorthand = c === 123 && fieldContext
+        const head = c === 91 ? 'list' : shorthand ? ':fields' : 'map'
+        const first = c === 40 ? '0/' : `1/${at}/${at + 1}/${head}`
+        assert.equal(result, `${at}/${c === 40 ? 41 : c + 2}/${shorthand}/${first}`, outer + ' / ' + input)
+      }
     }
   }
   const integer = emit('maybe-i32')
