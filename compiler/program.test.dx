@@ -1687,6 +1687,16 @@
       (! (accept "(fn f [] Values (array/literal i32/T 1))"))
       (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
 
+(test "named function roots accept a single trailing open option"
+  (let accept (lambda [source] (result/is-ok (check source "")))
+    (and
+      (accept "(fn/type F (FnRef i32/T) :wasm/open)")
+      (accept "(fn/type/private F (FnRef i32/T) :wasm/open) (fn/private read [] i32/T :wasm/type F 42)")
+      (! (accept "(fn/type F (FnRef i32/T) :wasm/open :wasm/open)"))
+      (! (accept "(fn/type F :wasm/open (FnRef i32/T))"))
+      (! (accept "(fn/type F (FnRef i32/T) :unknown)"))
+      (! (accept "(fn/type F (FnRef i32/T) :wasm/open) (fn f [(x F)] (FnRef i32/T) x)")))))
+
 (test "named table calls check identity, arguments and the erased boundary"
   (let accept (lambda [call]
     (result/is-ok (check (text/format

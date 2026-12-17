@@ -32,13 +32,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support `:wasm/open` on `fn/type` and `fn/type/private` declarations for a non-final WebAssembly function root.
-Preserve the declared identity on `:wasm/type` functions and typed references.
-Test the emitted type section and link against an independent Wasm client that expects an open root.
-Keep ordinary function types final and reject duplicate or misplaced options.
-Follow with `:wasm/parent` and recovery of calls through a local holding a declared function subtype.
+Support `:wasm/parent` on named function types with an open parent.
+Check parameter contravariance, result covariance and matching arity before emitting a subtype edge.
+Reject cycles and final parents and verify parent ordering in the emitted type section.
+Link a Wasm client that calls a child through the parent type.
+Follow with recovery of calls through a local holding a declared function subtype.
 
 ## Implementation notes
+
+Named function types accept a trailing `:wasm/open` on both public and private declarations.
+Functions annotated with `:wasm/type` and their typed references retain the non-final root.
+The [linking test](tests/cli-array-recovery.mjs) calls both through an independent Wasm client and rejects a final function with the same signature in the open import.
 
 Known function references and typed nulls can call a parent signature through declared subtypes with wider reference parameters and narrower reference results.
 Recovery checks each edge for parameter and result compatibility, equal arity and a non-final parent.

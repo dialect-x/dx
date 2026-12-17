@@ -273,16 +273,31 @@
               (match tag
                 ((:or "fn/type" "fn/type/private")
                   (match forms
-                    ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body))
-                      (match (try/result (expand ctx token item params args body contract))
-                        ((Alias _ value) (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))
-                        (_ (trap))))
+                    ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body) :rest)
+                      (do
+                        (match forms
+                          ((:or (:array _ _ _) (:array _ _ _ {value (Keyword "wasm/open")})) ())
+                          ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
+                            (raise (problem (get item source) extra "unexpected option after :wasm/open")))
+                          (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open after FnRef signature"))))
+                        (match (try/result (expand ctx token item params args body contract))
+                          ((Alias _ value) (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))
+                          (_ (trap)))))
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
                     (raise (error ctx token "invalid type alias"))))
                 (_ (variant _ Ok (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
+
+; Reports whether a declared WasmGC type allows subtypes.
+(fn open-layout [(type Type)] bool/T
+  (match (underlying type)
+    ((:or {head (Named item)} {native-id (Some item)})
+      (match (get (get item form) value)
+        ((Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest)) true)
+        (_ false)))
+    (_ false)))
 
 ; Recognizes a declared WasmGC array after alias resolution.
 (fn named-array [(type Type)] bool/T

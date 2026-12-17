@@ -74,6 +74,21 @@ Place the annotation after the result and any `:effects` list and before `:prior
 The exported function and `(ref/func empty)` both use the named type's position in the group.
 An unannotated function with the same signature retains its own Wasm type.
 
+Function types are final by default.
+Append `:wasm/open` once after the signature of `fn/type` or `fn/type/private` when a Wasm client expects a non-final function type.
+The option changes the Wasm type even when the parameter and result types stay the same.
+
+```dx
+(fn/type/private Step (FnRef i32/T i32/T) :wasm/open)
+
+(fn/private increment [(x i32/T)] i32/T :wasm/type Step
+  (+ x 1))
+
+(test "an open callback retains its declared type"
+  (let step (ref/func increment)
+    (= (apply step 41) 42)))
+```
+
 Use `ref/values` when the named type ends with a result list.
 An empty list drops the dX unit value and a list of two or more results unpacks a right-nested `pair/T`.
 Use `ref/func` for a single result, including `unit/T` when the client expects an i32.

@@ -38,6 +38,26 @@ const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
   }
 }
 
+// Identical parameters and results must not collapse open and final roots.
+{
+  const bytes = compile(`(fn/type Step (FnRef i32/T i32/T) :wasm/open)
+    (fn step [(x i32/T)] i32/T :wasm/type Step (+ x 1))
+    (fn callback [] Step (ref/func step))
+    (fn plain [(x i32/T)] i32/T x)`)
+  const printed = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+  assert.match(printed, /\(sub \(func \(param i32\) \(result i32\)\)\)/)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const client = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module
+    (type $step (sub (func (param i32) (result i32))))
+    (import "dx" "step" (func $step (type $step)))
+    (import "dx" "callback" (func $callback (result (ref $step))))
+    (import "dx" "plain" (func $plain (param i32) (result i32)))
+    (func (export "run") (result i32)
+      i32.const 40 call $plain call $step call $callback call_ref $step))`}))
+  assert.equal(new WebAssembly.Instance(client, {dx: api}).exports.run(), 42)
+  assert.throws(() => new WebAssembly.Instance(client, {dx: {...api, step: api.plain}}), WebAssembly.LinkError)
+}
+
 // A single unit is still an i32, even when a sibling definition drops its unit result.
 {
   const bytes = compile(`(fn/type Notify (FnRef []))

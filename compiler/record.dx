@@ -25,12 +25,6 @@
       (_ false)))
     (_ false)))
 
-; Reports whether the aggregate requests a non-final WasmGC type.
-(fn open-layout [(type signature/Type)] bool/T
-  (match (get type head)
-    ((Named {form {value (Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest))}}) true)
-    (_ false)))
-
 (fn/private check-options [(item symbol/Definition) (forms (array/T reader/Form)) (at i32/T)]
   (result/T unit/T signature/Error)
   (if (= at (array/length forms)) (variant _ Ok ())
@@ -54,7 +48,7 @@
         (base (signature/underlying (try/result (signature/annotation declaration token))))]
         (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
           (raise (signature/error declaration token "WasmGC parent and child must be non-generic"))
-          (if (and (open-layout base) (if (signature/named-array type) (signature/named-array base) (is-record base)))
+          (if (and (signature/open-layout base) (if (signature/named-array type) (signature/named-array base) (is-record base)))
             (variant _ Ok (variant _ Some base))
             (raise (signature/error declaration token (if (signature/named-array type)
               "WasmGC parent must be an array declared with :wasm/open"

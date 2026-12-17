@@ -49,6 +49,7 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 | Sessions, caches, source maps, runner and codecs | [Tooling](references/tooling.md) |
 
 Start with the smallest affected test and exercise the usual entry point.
+When a compiler enum changes shape, search test fixtures for inferred constructors such as `(variant _ Native` and run the defining module’s suite before bootstrapping.
 Run broader checks at integration boundaries.
 Use `tests/commands.sh --list` for command groups.
 Keep compiler sources stable during the full Wasm suite.

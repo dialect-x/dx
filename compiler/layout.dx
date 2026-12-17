@@ -161,12 +161,14 @@
       (match (assigned state callback)
         ((Ref index) (variant binary/Shape Continuation index))
         (_ (trap))))
-    ((Native parts) (variant binary/Shape Native (- (array/length (get (get node type) args)) 1) (array/map parts (lambda [part] (assigned state part)))))
+    ((Native parts)
+      (variant binary/Shape Native (- (array/length (get (get node type) args)) 1)
+        (array/map parts (lambda [part] (assigned state part))) (signature/open-layout (get node type))))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element) (! (array-type/immutable (get (get node type) name)))))
     ((Fields fields parent) (variant binary/Shape Aggregate (signature/named-array (get node type)) (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))
-      (record/open-layout (get node type))
+      (signature/open-layout (get node type))
       (option/map parent (lambda [base]
         (match (assigned state base) ((Ref index) index) (_ (trap)))))))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
@@ -224,7 +226,7 @@
       ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
         (let item (member state root)
           (set root index (match (get item shape)
-            ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
+            ((:or (Closure _) (Native _ _ _) (Continuation _)) (trap))
             ((Aggregate is-array fields open parent)
               (binary/aggregate-type heap fields (get item marker) :is-array is-array :open open :parent parent))
             ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
