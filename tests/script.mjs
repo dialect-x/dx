@@ -1,3 +1,4 @@
+import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -18,6 +19,14 @@ export function checkScripts(command) {
 function exercise(command, script) {
   const launcher = fileURLToPath(new URL('../dx', import.meta.url))
   const write = (name, source) => writeFileSync(join(script, name), source, {flag: 'wx'})
+  // Compare annotation variants in fresh instances of the same compiled command.
+  const compiler = new WebAssembly.Module(readFileSync(command))
+  const moduleBytes = name => fixtureCommand(compiler, script, join(script, name + '.dx'), 'module')
+  function compareModules(name) {
+    const bytes = moduleBytes(name)
+    assert.deepEqual(bytes, moduleBytes('plain-' + name), name)
+    return new WebAssembly.Module(bytes)
+  }
   write('local.dx', '(fn code [] i32/T 17)')
   write('main.dx', `(import local)
 (import std/cli)
@@ -97,12 +106,9 @@ function exercise(command, script) {
     '(let local invoke (apply local (lambda [] (+ n 1))))'))
   write('strengthened.dx', constrained.replaceAll(' :effects []', '').replace('(invoke (lambda [] (+ n 1)))',
     '(let (local (-> (-> i32/T :effects []) i32/T)) invoke (local (lambda [] (+ n 1))))'))
-  for (const name of ['constrained', 'ordinary', 'alias', 'strengthened']) {
-    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
-  }
-  const constrainedBytes = readFileSync(join(script, 'constrained.wasm'))
+  const constrainedBytes = moduleBytes('constrained')
   for (const name of ['ordinary', 'alias', 'strengthened']) {
-    assert.deepEqual(constrainedBytes, readFileSync(join(script, name + '.wasm')))
+    assert.deepEqual(constrainedBytes, moduleBytes(name), name)
   }
   const constrainedModule = new WebAssembly.Module(constrainedBytes)
   assert.equal(new WebAssembly.Instance(constrainedModule).exports.run(41), 42)
@@ -139,12 +145,7 @@ function exercise(command, script) {
 (fn run [(n i32/T)] i32/T (pass invoke n))`
   write('higher.dx', higher)
   write('plain-higher.dx', higher.replaceAll(' :effects []', ''))
-  for (const name of ['higher', 'plain-higher']) {
-    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
-  }
-  const helperBytes = readFileSync(join(script, 'higher.wasm'))
-  assert.deepEqual(helperBytes, readFileSync(join(script, 'plain-higher.wasm')))
-  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(helperBytes)).exports.run(41), 42)
+  assert.equal(new WebAssembly.Instance(compareModules('higher')).exports.run(41), 42)
   for (const [kind, argument, call] of [['->', 'read', '(f)'], ['FnRef', '(ref/func read)', '(apply f)']]) {
     for (const mode of ['', 'optional', 'default']) {
       const modifier = mode === 'default' ? ':default (variant _ None)' : ':optional'
@@ -162,12 +163,7 @@ function exercise(command, script) {
       write('plain-' + base + '.dx', mode === 'default'
         ? plain.replace(' ' + modifier, '').replace('(use)', '(use (variant option/T None))')
         : plain)
-      for (const name of [base, 'plain-' + base]) {
-        invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
-      }
-      const bytes = readFileSync(join(script, base + '.wasm'))
-      assert.deepEqual(bytes, readFileSync(join(script, 'plain-' + base + '.wasm')))
-      const module = new WebAssembly.Module(bytes)
+      const module = compareModules(base)
       assert.equal(new WebAssembly.Instance(module, {env: {read: () => 42}}).exports.run(), 42)
       write('export-' + base + '.dx', permitted + '\n(export "use" use)')
       assert.match(invoke('check', ['export-' + base + '.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
@@ -185,12 +181,7 @@ function exercise(command, script) {
   function producerModule(base, source) {
     write(base + '.dx', source)
     write('plain-' + base + '.dx', source.replaceAll(/ :effects \[[^\]]*\]/g, ''))
-    for (const name of [base, 'plain-' + base]) {
-      invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
-    }
-    const bytes = readFileSync(join(script, base + '.wasm'))
-    assert.deepEqual(bytes, readFileSync(join(script, 'plain-' + base + '.wasm')))
-    return new WebAssembly.Module(bytes)
+    return compareModules(base)
   }
   const producerEvents = []
   const consumer = new WebAssembly.Instance(producerModule('producer', producer), {env: {
@@ -440,12 +431,7 @@ ${constrained}
     write(base + '.dx', source)
     write('plain-' + base + '.dx', source.replace(' :effects []', ''))
     assert.equal(invoke('effects', ['plain-' + base + '.dx', 'sum'], 0).stdout, '(effects)\n')
-    for (const name of [base, 'plain-' + base]) {
-      invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
-    }
-    const bytes = readFileSync(join(script, base + '.wasm'))
-    assert.deepEqual(bytes, readFileSync(join(script, 'plain-' + base + '.wasm')))
-    const sumModule = new WebAssembly.Module(bytes)
+    const sumModule = compareModules(base)
     assert.deepEqual(WebAssembly.Module.imports(sumModule), [])
     assert.equal(new WebAssembly.Instance(sumModule).exports.sum(), expected)
   }

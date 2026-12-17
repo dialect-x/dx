@@ -75,11 +75,16 @@ export function commandResult(module, work, args, {preopens = {}, input = '', wr
   }
 }
 
-/** Returns the binary output of a compiler query on one loose fixture. */
-export function fixtureCommand(module, work, entry, query, names = [], written) {
+/** Runs one compiler query against a loose fixture and returns both streams and the exit status. */
+export function fixtureResult(module, work, entry, query, names = [], written) {
   const {root, file} = sourceLayout(entry)
   const args = ['--std-preopen', '--entry', file, query, ...names]
-  const result = commandResult(module, work, args, {preopens: {'.': root, std: standard}, written})
+  return commandResult(module, work, args, {preopens: {'.': root, std: standard}, written})
+}
+
+/** Returns the binary output of a compiler query on one loose fixture. */
+export function fixtureCommand(module, work, entry, query, names = [], written) {
+  const result = fixtureResult(module, work, entry, query, names, written)
   if (result.status) throw new Error(result.stderr.toString().trimEnd() || 'Compiler exited with ' + result.status)
   return result.stdout
 }

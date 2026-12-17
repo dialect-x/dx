@@ -26,23 +26,25 @@ groups.set('component-string', [process.execPath, 'tests/component-string.mjs', 
 groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command])
 groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
 groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs'])
-const signatures = [process.execPath, '--disable-warning=ExperimentalWarning', 'tests/signatures.mjs', '--compiler', command]
+const wasi = [process.execPath, '--disable-warning=ExperimentalWarning']
+const signatures = [...wasi, 'tests/signatures.mjs', '--compiler', command]
 groups.set('signature-queries', signatures)
 for (const name of emissionGroups) {
   groups.set(name + '-emission', [...signatures, '--' + name])
 }
 for (const [name, checks] of Object.entries(standaloneEditGroups)) {
-  groups.set(name, [process.execPath, '--disable-warning=ExperimentalWarning', 'tests/check-session.mjs', '--compiler', command,
+  groups.set(name, [...wasi, 'tests/check-session.mjs', '--compiler', command,
     ...checks.map(check => '--' + check)])
 }
 for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
-  groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', command])
+  const node = name === 'script' || name === 'command-exports' ? wasi : [process.execPath]
+  groups.set(name, [...node, `tests/${name}.mjs`, '--compiler', command])
 }
 for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'median', 'search-cache', 'source-ranges', 'supervise', 'format-errors', 'test-report', 'tree-tools']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 groups.set('completion', ['bash', 'tests/completion.bash'])
-groups.set('dx-test', [process.execPath, '--disable-warning=ExperimentalWarning', 'tests/dx-test.mjs'])
+groups.set('dx-test', [...wasi, 'tests/dx-test.mjs'])
 groups.set('doc-test', [process.execPath, 'tests/doc-test.mjs'])
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
