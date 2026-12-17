@@ -4240,6 +4240,20 @@ ${annotation}
         assert.deepEqual(await request('effects root'), {ok: true, effects})
       }
     }
+    // Keep the array fixed and alternate the forwarded argument in an imported helper.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T :effects []
+  (dep/relay (immutable-array/literal (-> i32/T) read local) 0 1))`)
+    for (const key of ['second', 'first', '(+ second 0)', 'second']) {
+      writeFileSync(dep, `(type/alias Table (immutable-array/T (-> i32/T)))
+(fn run [(xs Table) (i i32/T)] i32/T (apply (immutable-array/get xs i)))
+(fn relay [(xs Table) (first i32/T) (second i32/T)] i32/T (run :i ${key} :xs xs))`)
+      const reply = await request('check')
+      if (key === 'second') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> dep\/relay -> dep\/run -> read -> env\.read/)
+    }
     // Reordering the supplier's callbacks changes the caller without changing either signature.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

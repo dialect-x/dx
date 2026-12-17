@@ -4446,6 +4446,47 @@
           (text/format "(effects"
             "\n  (import/fn \"env\" \"read\" (path \"root\" \"choose\" \"invoke\" \"read\"))" missing))))))
 
+(test "ordinary calls preserve literal indices through named arguments and shadowing"
+  (let/* [
+    (code (text/format
+      "(type/alias Table (immutable-array/T (-> i32/T))) "
+      "(fn invoke [(xs Table) (key i32/T) (extra i32/T)] i32/T (apply (immutable-array/get xs key))) "
+      "(fn relay [(xs Table) (i i32/T) (key i32/T)] i32/T (invoke :extra i :key key :xs xs)) "
+      "(fn root [(xs Table)] i32/T :effects [(call (immutable-array/get xs 1))] (relay xs 0 1))"))
+    (shadow (text/replace code "(apply (immutable-array/get xs key))"
+      "(let key 0 (apply (immutable-array/get xs key)))"))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "root")
+        "(effects\n  (callback \"xs\" (index 1) (path \"root\" \"relay\" \"invoke\")))")
+      (! (result/is-ok (check shadow "")))
+      (! (result/is-ok (check (text/replace code "relay xs 0 1" "relay xs 1 0") "")))
+      (! (result/is-ok (check (text/replace code "relay xs 0 1" "relay xs 0 (+ 0 1)") ""))))))
+
+(test "recursive calls revisit swapped indices and converge when the indices repeat"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn swap [(xs (immutable-array/T (-> i32/T))) (i i32/T) (j i32/T) (done bool/T)] i32/T "
+      "(if done (apply (immutable-array/get xs i)) (swap xs j i true))) "
+      "(fn root [] i32/T (swap (immutable-array/literal (-> i32/T) read local) 1 0 false))"))]
+    (and
+      (text/= (report-effects code "root")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"swap\" \"swap\" \"read\")))")
+      (text/= (report-effects (text/replace code "1 0 false" "1 1 false") "root") "(effects)"))))
+
+(test "local helpers distinguish literal indices on repeated calls to one closure"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn root [] i32/T "
+      "(let items (immutable-array/literal (-> i32/T) read local) "
+      "(let pick (lambda [(xs (immutable-array/T (-> i32/T))) (i i32/T)] (apply (immutable-array/get xs i))) "
+      "(do (pick items 1) (pick items 0)))))"))]
+    (and
+      (text/= (report-effects code "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
+      (text/= (report-effects (text/replace code "items 0" "items 1") "root") "(effects)"))))
+
 (test "immutable array grants authorize only selected positions on the named parameter"
   (let/* [
     (prefix (text/format

@@ -82,8 +82,9 @@ Check the mixed success and error cases in `compiler/program.test.dx` whenever y
 Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
 
 For generic array helpers, keep potential callback elements eligible before specialization and check the concrete type when following the read.
-Include literal arguments in the factory cache key when a known callback array is present.
-Use binder identity to forward a parameter through a second helper.
+Include literal arguments in the factory, named call and local capture cache keys when a known callback array is present.
+Use argument slots before entering the callee and binder identity inside it so reordered arguments and shadowing stay distinct.
+Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` to exercise both call caches.
 Run `node verify/effect.mjs --model safeLookup --mutate` to check two different reads of the same table in one caller.
 
 For returned lambdas, `effect/row-elements` resolves array bindings inside the lambda and leaves captured arrays for the factory scope.

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+The checker follows literal indices passed alongside immutable callback arrays to named helpers and local lambdas.
+Forwarding an unchanged parameter preserves the index, including through calls with reordered named arguments.
+A computed index still includes all possible callbacks and any effects of computing the index itself.
+
 A helper can declare `(call (immutable-array/get xs 1))` on its own body or on a returned callback.
 The receiver can be a named parameter or a path through immutable record fields.
 Only the named slot is permitted and the caller remains responsible for its actual host imports.
@@ -2345,12 +2349,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a literal index passed unchanged to an ordinary helper that immediately invokes an immutable array element.
-Keep two calls with different indices distinct during traversal and reuse the existing factory index tracking where possible.
-Check a forwarded parameter, a computed index, a recursive call and an unrelated scalar argument.
+Follow a literal index passed to a local lambda that captures an immutable callback array.
+Keep the capture’s setup effects independent of the selected slot and distinguish repeated calls with different indices.
+Avoid specializing unrelated scalar helpers and check that escaped lambdas still receive conservative analysis.
 
 ### Recent progress
 
+The `helperIndices` and `lambdaIndices` models exercise 216 programs with 432 Wasm executions.
 The `indexedInputs` model compares 64 pairs of annotated and inferred programs and detects a shifted array index.
 The `indexedGrants` model checks 48 programs and detects a grant extended to a neighboring slot.
 The `safeLookup` model compares 288 programs with 1,152 Wasm executions.

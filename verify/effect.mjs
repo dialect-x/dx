@@ -137,6 +137,47 @@ ${functions.join('\n')}
   }
 }
 
+// The array and its element identities stay fixed while the selected index changes.
+function* indexCalls(route) {
+  for (const kind of ['named', 'lambda', 'native']) {
+    const type = kind === 'native' ? '(FnRef i32/T)' : '(-> i32/T)'
+    const wrap = name => kind === 'native' ? `(ref/func ${name})`
+      : kind === 'lambda' ? `(lambda [] (${name}))` : name
+    const params = `[(xs (immutable-array/T ${type})) (key i32/T) (extra i32/T)]`
+    const body = '(apply (immutable-array/get xs key))'
+    for (const left of targets) for (const right of targets) {
+      for (const keys of [['0'], ['1'], ['0', '1'], ['1', '0'], ['0', 'i'], ['(do (read) i)']]) {
+        const calls = keys.map(key => `(${route} items ${key} 0)`)
+        const invoke = calls.length === 1 ? calls[0] : `(do ${calls.join(' ')})`
+        const result = route === 'pick' ? `(let pick (lambda ${params} ${body}) ${invoke})` : invoke
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn run ${params} i32/T ${body})
+(fn relay ${params} i32/T (run :key key :extra extra :xs xs))
+(fn root [(i i32/T)] i32/T :effects []
+  (let items (immutable-array/literal ${type} ${wrap(left)} ${wrap(right)}) ${result}))`
+        const runs = [0, 1].map(input => {
+          const chosen = keys.map(key => [left, right][key === '0' || key === '1' ? Number(key) : input])
+          const calls = chosen.filter(name => name === 'read').length + keys.filter(key => key.startsWith('(')).length
+          return {input, calls, result: chosen.at(-1) === 'read' ? 7 : 42}
+        })
+        const witness = runs.find(run => run.calls)
+        const via = route === 'pick' || keys[0].startsWith('(') ? [] : route === 'run' ? ['run'] : ['relay', 'run']
+        yield {text, runs, expected: !!witness, input: witness?.input, path: witness ? ['root', ...via, 'read'] : null}
+      }
+    }
+  }
+}
+
+function* helperIndices() {
+  yield* indexCalls('run')
+  yield* indexCalls('relay')
+}
+
+function* lambdaIndices() {
+  yield* indexCalls('pick')
+}
+
 // Reuse the same array across calls so an index-blind factory cache can mask a reachable import.
 function* safeLookup() {
   for (const kind of ['named', 'lambda', 'native']) {
@@ -5161,15 +5202,15 @@ const models = [
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],
-  [helperResults, 70, '(invoke search work calls actual)', '()'],
+  [helperResults, 70, '(invoke search work calls actual indices)', '()'],
   [genericHelperRows, 60, '(invoke search work choices (list/empty))', '()'],
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
   [relayChoices, 96, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
   [inlineRelays, 60, '(ref/same saved expr)', 'false'],
-  [relayRows, 96, '(invoke search work (targets bindings scope target) actual)',
-    '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual)))'],
+  [relayRows, 96, '(invoke search work (targets bindings scope target) actual (index-arguments scope args actual))',
+    '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual (index-arguments scope args actual))))'],
   [mixedForwardRows, 256, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
   [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
@@ -5267,6 +5308,8 @@ const models = [
   [factories, 40, '(! (array/get early 0))', 'true'],
   [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
   [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
+  [helperIndices, 144, '(same-indices (get known indices) indices)', 'true'],
+  [lambdaIndices, 72, '(same-indices indices (get entry indices))', 'true'],
   [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
@@ -5281,7 +5324,8 @@ const models = [
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
-  [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
+  [forwarding, 2048, '(and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))',
+    '(same-known (get x value) (get y value) seen)'],
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
   [derived, 112, '(same-method (get known derived) derived)', 'true'],
@@ -5598,7 +5642,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, helperIndices, lambdaIndices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

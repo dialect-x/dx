@@ -66,7 +66,9 @@
 ; A factory may need the lexical capture even when ordinary calls use an eager summary.
 (struct/private Alias [(token reader/Form) (value Known) (saved (option/T Known))])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-(struct/private Index [(token reader/Form) (value i32/T)])
+; Calls use parameter slots until the callee supplies its lexical binders.
+(struct/private Index [(slot i32/T) (value i32/T)])
+(struct/private BoundIndex [(token reader/Form) (value i32/T)])
 (type/alias/private Indices (list/T Index))
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
   (indices Indices) (value (option/T Known))])
@@ -74,11 +76,11 @@
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
-  (calls (map/T i32/T (list/T Returned))) (indices Indices) (outer (option/T Scope))
+  (calls (map/T i32/T (list/T Returned))) (indices (list/T BoundIndex)) (outer (option/T Scope))
   (project (option/T (-> body/Expr body/Expr)))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
-(struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))
+(struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T Derivation))
   (closures (list/T body/Expr))])
 (type/alias/private Visits (map/T Key (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
@@ -98,7 +100,7 @@
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope bool/T))
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
 (type/alias/private Schemes (map/T Key (list/T Scheme)))
-(struct/private Capture [(target Target) (args Callbacks)])
+(struct/private Capture [(target Target) (args Callbacks) (indices Indices)])
 (struct/private Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (mut local (queue/T Job)) (seen Visits)
   (captures (map/T i32/T (list/T Capture)))
   (mut unknown (option/T Work)) (mut reason text/T)])
@@ -379,8 +381,12 @@
       (_ (result-targets bound args))))))
 
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
-  (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))] Scope
-  (let scope (new Scope ctx (map/create) factory (map/create) (list/empty) (variant _ None) project)
+  (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))
+  (indices Indices :default (variant _ Empty))] Scope
+  (let/* [
+    (bound (list/map indices (lambda [item]
+      (new BoundIndex (get (array/get parameters (get item slot)) token) (get item value)))))
+    (scope (new Scope ctx (map/create) factory (map/create) bound (variant _ None) project))]
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
@@ -643,15 +649,16 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-; Keep ordinary factory summaries independent of unrelated scalar arguments.
-(fn/private index-arguments [(scope Scope) (call Invocation) (args Callbacks)] Indices
-  (if (list/any args (lambda [arg]
-    (match (get arg value) ((Aggregate {type type}) (demand/callback-array type)) (_ false))))
-    (array/fold (get call args) ((list/empty Index)) (lambda [out arg]
+; Keep calls without callback arrays independent of scalar arguments.
+; Forward only existing literals so recursion cannot manufacture new index values.
+(fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)] Indices
+  (if (list/any known (lambda [arg]
+    (match (get arg value)
+      ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
+      (_ false))))
+    (array/fold args ((list/empty Index)) (lambda [out arg]
       (match (known-index scope (get arg value))
-        ((Some i)
-          (let param (array/get (get (get call sig) parameters) (get arg slot))
-            (list/prepend (new Index (get param token) i) out)))
+        ((Some i) (list/prepend (new Index (get arg slot) i) out))
         (_ out))))
     (list/empty)))
 
@@ -659,7 +666,7 @@
   (match a
     ((Empty) (match b ((Empty) true) (_ false)))
     ((Link x xs) (match b
-      ((Link y ys) (and (ref/same (get x token) (get y token)) (= (get x value) (get y value))
+      ((Link y ys) (and (= (get x slot) (get y slot)) (= (get x value) (get y value))
         (same-indices xs ys)))
       (_ false)))))
 
@@ -680,7 +687,7 @@
       (factory (get scope factory))
       (types (get call types))
       (expr (factory-expression call))
-      (indices (index-arguments scope call args))
+      (indices (index-arguments scope (get call args) args))
       (prior (option/value-or (map/get (get factory results) key) (list/empty)))]
       (match (list/find prior (lambda [entry]
         (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
@@ -693,8 +700,8 @@
             (inputs (new Summary expr types args indices (variant _ None)))
             (next (list/prepend (variant Parent Restore bindings scope key inputs) stack))
             (local (environment (get sig body-context) active (get sig parameters) args
-              :project (fallback-view (get call view))))]
-            (descend inner (with local {indices indices}) expr
+              :project (fallback-view (get call view)) :indices indices))]
+            (descend inner local expr
               (match (get (get call view) errors)
                 ((Empty) next)
                 (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
@@ -1557,7 +1564,7 @@
       (_ false)))))
 
 (fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
-  (derived (option/T Derivation) :default (variant _ None))] unit/T
+  (indices Indices :default (variant _ Empty)) (derived (option/T Derivation) :default (variant _ None))] unit/T
   (let/* [
     (key (symbol/result-key (get origin target)))
     (seen (get search seen))
@@ -1565,9 +1572,10 @@
     (if (list/any prior (lambda [known]
       (and (ref/same (get (get known origin) target) (get origin target))
         (same-method (get known derived) derived)
+        (same-indices (get known indices) indices)
         (signature/same-types (get (get known origin) types) (get origin types))
         (same-callbacks (get known callbacks) args)))) ()
-      (let next (new Work origin args derived (list/empty))
+      (let next (new Work origin args indices derived (list/empty))
         (do
           (map/put seen key (list/prepend next prior))
           (vector/push (get search queue) (variant _ Visit next)))))))
@@ -1599,11 +1607,12 @@
         ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))))
 
 (fn/private follow [(search Search) (work Work) (item symbol/Definition)
-  (types (array/T signature/Type)) (args Callbacks) (derived (option/T Derivation) :default (variant _ None))] unit/T
+  (types (array/T signature/Type)) (args Callbacks) (derived (option/T Derivation) :default (variant _ None))
+  (indices Indices :default (variant _ Empty))] unit/T
   (let origin (get work origin)
     (if (and (> (array/length types) 0) (instance/expanding origin item types))
       (unknown search work "expanding generic call")
-      (enqueue search (new instance/T item types (variant _ Some origin)) args derived))))
+      (enqueue search (new instance/T item types (variant _ Some origin)) args indices derived))))
 
 ; A recursive invocation can generate fresh record captures with every step.
 ; Keep widened summaries out of the cache shared by independent calls.
@@ -1615,13 +1624,14 @@
 ; A chain of closures may call the same inner lambda from many different sites.
 ; Distinguish invocations by both the defining environment and the supplied callbacks.
 (fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
-  (scope Scope) (actual Callbacks) (producer bool/T :default false)] unit/T
+  (scope Scope) (actual Callbacks) (producer bool/T :default false) (indices Indices :default (variant _ Empty))] unit/T
   (let/* [
     (at (get (get expr form) start))
     (seen (get search captures))
     (prior (option/value-or (map/get seen at) (list/empty)))]
     (if (list/any prior (lambda [entry]
-      (and (same-target (get entry target) target) (same-callbacks (get entry args) actual)))) ()
+      (and (same-target (get entry target) target) (same-indices indices (get entry indices))
+        (same-callbacks (get entry args) actual)))) ()
       (match (get expr op)
         ((Lambda params body)
           (let/* [
@@ -1631,9 +1641,9 @@
               (with (get search factory) {capture true results (map/create)})
               (invocation-factory (get search factory) work again)))
             (next (with work {closures (list/prepend expr parents)}))
-            (inner (environment (get scope context) factory params actual))]
+            (inner (environment (get scope context) factory params actual :indices indices))]
             (do
-              (map/put seen at (list/prepend (new Capture target actual) prior))
+              (map/put seen at (list/prepend (new Capture target actual indices) prior))
               (set search local (queue/push (get search local)
                 (variant _ Inspect next body bindings (with inner {outer (variant _ Some scope)}) (or again (! producer))))))))
         (_ (trap))))))
@@ -1651,11 +1661,12 @@
         (_ (set out complete false))))
     (_ (set out complete false))))
 
-(fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
+(fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)
+  (indices Indices :default (variant _ Empty))] unit/T
   (list/for-each items (lambda [item]
     (match item
       ((Dependency target) (invoke search work (single target) (list/empty)))
-      ((CheckedHelper calls _) (invoke search work calls actual))
+      ((CheckedHelper calls _) (invoke search work calls actual indices))
       ((CaseInput input)
         (match (get search mode)
           ((Collect report)
@@ -1676,9 +1687,9 @@
               (invoke search work (result-input-targets shape) (list/empty))
               (invoke search work (case-targets (variant _ Some value) tag) (list/empty))))
           (_ (unknown search work "indirect call"))))
-      ((Named decl types) (follow search work decl types actual))
+      ((Named decl types) (follow search work decl types actual :indices indices))
       ((:or (Closure) (Produced _) (Matched _) (ProducedShape _)) ())
-      ((Captured expr types outer) (capture search work item expr types outer actual))
+      ((Captured expr types outer) (capture search work item expr types outer actual :indices indices))
       ((Projected token path tag)
         (match (get search mode)
           ((Infer out) (infer-field out token path tag))
@@ -1916,7 +1927,7 @@
       (if (match (get mapper op) ((Lambda _ _) (apply delay target arg)) (_ false))
         (list/prepend (new Callback (get arg slot) (variant _ Direct (single (variant _ Captured mapper bindings scope)))) out)
         (add-argument out arg (known-value bindings scope mapper))))))
-    (invoke search work (targets bindings scope target) actual)))
+    (invoke search work (targets bindings scope target) actual (index-arguments scope args actual))))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
   (match (get (get item form) value)
@@ -1926,11 +1937,11 @@
 
 (fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
-  (extra (array/T signature/Type)) (args Callbacks)] unit/T
+  (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
   (let unresolved (lambda [] (unknown search work (text/format "trait method " name)))
     (if (instance/closed receiver)
       (match (trait/resolve-method index decl name receiver inputs output extra)
-        ((Ok (Direct target types)) (follow search work target types args))
+        ((Ok (Direct target types)) (follow search work target types args :indices indices))
         ; Emission builds a literal array of payload-free cases without invoking user code.
         ((Ok (Values)) ())
         ((Ok (:as (:or (Equality) (Hash) (Ordering) (DefaultRecord) (Generate _)) dispatch))
@@ -2025,7 +2036,7 @@
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)})
       (invocation-factory factory work false)))
-    (scope (environment ctx active parameters (get work callbacks) :project fallback))]
+    (scope (environment ctx active parameters (get work callbacks) :project fallback :indices (get work indices)))]
     (inspect-local index search work bindings scope expr helpers (! producer) :returned returned :fallback fallback)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
@@ -2052,9 +2063,10 @@
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
         (actual (array/init (array/length args)
-          (lambda [i] (new body/Argument i false (variant _ None) (array/get args i) (variant _ None)))))]
+          (lambda [i] (new body/Argument i false (variant _ None) (array/get args i) (variant _ None)))))
+        (known (callbacks bindings scope actual))]
         (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
-          (apply-type (get expr type)) (array/map extra apply-type) (callbacks bindings scope actual))))
+          (apply-type (get expr type)) (array/map extra apply-type) known (index-arguments scope actual known))))
     ((Try _ handlers)
       (array/for-each handlers (lambda [handler]
         (match (get handler tag)
@@ -3340,7 +3352,7 @@
         (bindings (substitutions sig types))
         (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
           (queue/empty) (map/create) (map/create) (variant _ None) ""))
-        (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None) (list/empty)))
+        (work (new Work (new instance/T root types (variant _ None)) calls (list/empty) (variant _ None) (list/empty)))
         (result (get sig result))
         (deferred (projects-errors view))
         (errors (if (and (! deferred) (propagation/error-callback result))
@@ -3616,7 +3628,7 @@
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
-    (work (new Work origin (list/empty) (variant _ None) (list/empty)))]
+    (work (new Work origin (list/empty) (list/empty) (variant _ None) (list/empty)))]
     (do
       ; Only the listed callback positions are free in this proof.
       ; The helper must account for every other import itself.

@@ -167,23 +167,36 @@
     ({head (Builtin) name "->"} true)
     (_ false)))
 
+; An immutable array can supply individual callbacks to a local helper.
+(fn/private array-input [(type signature/Type) (accept (option/T (-> signature/Type bool/T)) :optional)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name "immutable-array/T" args (:array element)}
+      (match (signature/underlying element)
+        ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
+          (match accept ((Some check) (callback-data args check)) (_ true)))
+        (_ false)))
+    (_ false)))
+
 ; Flags possible helper calls without expanding aggregate types during body checking.
 (fn helper-candidate [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (match (array/find-index args closure-input)
+      (match (array/find-index args (lambda [arg] (or (closure-input arg) (array-input arg))))
         ((Some slot) (< slot (- (array/length args) 1)))
         (_ false)))
     (_ false)))
 
 ; Checks a candidate against the data visible where the helper is used.
 (fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
-  (and (helper-candidate type) (helper-shape ctx type (lambda [arg] (row-data ctx arg)))))
+  (and (helper-candidate type) (helper-shape ctx type (lambda [arg] (row-data ctx arg)) :arrays true)))
 
-(fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+; A local call can replay array reads, while a written row slot still requires a callback.
+(fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))
+  (arrays bool/T :default false)] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (let callback (lambda [(arg signature/Type)] (helper-callback ctx arg accept))
+      (let callback (lambda [(arg signature/Type)]
+        (or (helper-callback ctx arg accept) (and arrays (array-input arg :accept accept))))
         (and (> (array/length args) 1)
           (apply accept (array/get args (- (array/length args) 1)))
           (array/any args callback)

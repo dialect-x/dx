@@ -1925,6 +1925,23 @@ Host calls made while constructing the closure belong to the helper itself.
     (= 42 (apply (save (new Box items))))))
 ```
 
+When a helper receives both the array and a literal index, the checker follows the index through unchanged parameter references.
+Named arguments use their parameter positions even when written out of order.
+Two calls on the same array can therefore have different host effects.
+Computing a new index such as `(+ key 0)` makes the checker consider every slot again.
+
+```dx
+(fn run [(xs (immutable-array/T (-> i32/T))) (key i32/T)] i32/T
+  (apply (immutable-array/get xs key)))
+
+(fn first [(xs (immutable-array/T (-> i32/T)))] i32/T
+  :effects [(call (immutable-array/get xs 0))]
+  (run :key 0 :xs xs))
+
+(test "a forwarded literal selects only the first callback"
+  (= 42 (first (immutable-array/literal (-> i32/T) (lambda [] 42) (lambda [] (trap))))))
+```
+
 A generic lookup can forward a literal index unchanged and return the selected callback inside `Some`.
 An out-of-range lookup contributes no callback invocation through the missing slot.
 The checker still accounts for calls written in match arms, including a fallback in the `None` arm.
