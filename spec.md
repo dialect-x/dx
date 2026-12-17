@@ -2,7 +2,8 @@
 
 ## Current bootstrap
 
-A required standard result parameter accepts a fixed host bound on a closure or native reference in either case.
+A required parameter or return value of type `result/T` accepts a fixed host bound on a closure or native reference in either case.
+The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
 The opposite case must carry only data.
 
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
@@ -1823,7 +1824,7 @@ Constrained helpers themselves cannot become native references.
 A required standard result parameter can carry a bounded callback in `Ok` or `Err` when the other case is data-only.
 The checker verifies all possible callbacks before the call even if the helper discards the argument.
 A known opposite case adds no invocation effects.
-The fixed result case contract is confined to parameters and their type aliases.
+Fixed result case contracts are supported on parameters, return values and their type aliases.
 
 A parameter may wrap the bounded callback in consecutive standard options, including through a namespace alias.
 A required option takes an explicit value.
@@ -1881,6 +1882,10 @@ For example, `(option/T (-> i32/T :effects [read]))` requires every possible `So
 Returning `None` requires no callback proof but still checks the expressions evaluated to construct it.
 A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
+A standard result may carry a fixed callback permission in either case when the opposite case carries only data.
+The producer checks each explicit return and the final value separately.
+For an error callback it also checks each propagated `Err`, mapped error and `try/option` fallback.
+A caller can propagate the declared bound through another result without invoking the callback.
 The result annotation cannot introduce a callback bound through an arbitrary generic container.
 
 A record field can require a closure or native reference with a declared host bound.
@@ -2262,11 +2267,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support a fixed host bound on a callback returned in one case of a standard result.
-Check explicit returns, fallthrough and early error propagation even when the caller drops the result.
-Compare inferred targets with both branches of an imported factory and retain the data-only restriction on the opposite case.
+Support fixed callback permissions in one case of a standard result stored in a record field or enum payload.
+Enforce every write through initializers, updates and mutable aliases even if the receiver is discarded.
+Check reads, pattern bindings and propagation against imported inline and aliased storage declarations.
 
 ### Recent progress
+
+The [resultProducers model](verify/README.md#host-access-through-callbacks) checks fixed permissions on callbacks returned in either standard result case.
+It compares imported closure and native reference factories across explicit returns, fallthrough and early errors.
 
 The [resultBounds model](verify/README.md#host-access-through-callbacks) checks fixed callback permissions on either case of a standard result parameter.
 It compares direct and aliased declarations, ignored arguments and setup calls against host traces.

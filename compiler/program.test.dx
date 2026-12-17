@@ -4965,15 +4965,54 @@
         ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
         (_ false)))))
 
-(test "a bounded result alias cannot escape into returned or stored values"
+(test "a bounded result alias can cross a return boundary but cannot escape into storage"
   (let accepts (lambda [(code text/T)] bool/T
     (result/is-ok (check (text/format "(import std/result :as r) (import std/option :as o) "
       "(type/alias Task (r/T (FnRef i32/T :effects []) i32/T)) " code) "")))
     (and
       (accepts "(fn ignore [(x Task)] i32/T 0)")
-      (! (accepts "(fn make [] Task (variant _ Err 0))"))
+      (accepts "(fn make [] Task (variant _ Err 0))")
       (! (accepts "(fn ignore [(x (o/T Task))] i32/T 0)"))
       (! (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)")))))
+
+(test "a result producer checks explicit returns and fallthrough even without a caller"
+  (let verify (lambda [(yes text/T) (no text/T)] bool/T
+    (match (check (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(flag bool/T)] (r/T (FnRef i32/T :effects []) i32/T) "
+      "(if flag (return " yes ") " no "))") "")
+      ((Err {message message}) (text/contains message "make -> read -> env.read"))
+      (_ false)))
+    (let bad "(variant _ Ok (ref/func read))"
+      (and (verify bad "(variant _ Err 0)") (verify "(variant _ Err 0)" bad)))))
+
+(test "a result producer checks fallback and mapped error callbacks at their own exits"
+  (let verify (lambda [(value text/T)] bool/T
+    (let source (text/format "(import std/option :as o) (import std/result :as r) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(v (o/T i32/T))] (r/T i32/T (-> i32/T :effects [])) "
+      "(variant _ Ok " value "))")
+      (and
+        (result/is-ok (check (text/replace source ":effects []" ":effects [read]") ""))
+        (match (check source "")
+          ((Err {message message}) (text/contains message "returned callback must be host-independent"))
+          (_ false)))))
+    (and
+      (verify "(try/option v :error read)")
+      (verify "(try/result (variant (r/T i32/T i32/T) Err 0) :map-error (lambda [x] read))")
+      (verify "(try/result (variant (r/T i32/T (-> i32/T)) Err read))"))))
+
+(test "a result callback grant survives propagation and remains required at invocation"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (r/T i32/T (-> i32/T :effects [read]))) "
+      "(fn pass [(x Task)] Task :effects [] (variant _ Ok (try/result x))) "
+      "(fn run [] i32/T :effects [read] "
+      "(match (pass (variant _ Err read)) ((Ok n) n) ((Err f) (f))))"))]
+    (and
+      (result/is-ok (check source ""))
+      (match (check (text/replace source "run [] i32/T :effects [read]" "run [] i32/T :effects []") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
 
 (test "nested callback contracts protect ignored inputs and deferred results across imports"
   (let/* [

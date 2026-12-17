@@ -734,6 +734,59 @@ function* producerCases(native) {
   }
 }
 
+// The imported factory stays checked when replaying rejected forwarding functions.
+function* boundedResultFactories() {
+  for (const tag of ['Err', 'Ok']) for (const kind of ['->', 'FnRef']) for (const name of ['tick', 'read']) {
+    const other = tag === 'Err' ? 'Ok' : 'Err'
+    const base = [tag.toLowerCase(), kind === '->' ? 'closure' : 'native', name].join('-')
+    const wrap = host => {
+      const item = `(${kind} i32/T :effects [${host}])`
+      return tag === 'Err' ? `(r/T i32/T ${item})` : `(r/T ${item} i32/T)`
+    }
+    const callback = kind === '->' ? `(lambda [] (${name}))` : `(ref/func ${name})`
+    const code = `(fn ${base} [(flag bool/T)] ${wrap(name)} :effects []
+  (if flag (return (variant _ ${tag} ${callback})) (variant _ ${other} 5)))`
+    yield {tag, other, name, base, type: wrap('factory/read'), code}
+  }
+}
+
+function* factoryLibrary() {
+  yield '(import std/result :as r)'
+  yield '(import/fn read "env" "read" [] i32/T)'
+  yield '(import/fn tick "env" "tick" [] i32/T)'
+  for (const {code} of boundedResultFactories()) yield code
+}
+
+function* resultProducers() {
+  for (const {tag, other, name, base, type} of boundedResultFactories()) {
+    const call = `(factory/${base} flag)`
+    const paths = [
+      `(variant _ Ok (try/result ${call}))`,
+      `(variant _ Ok (try/result ${call} :map-error (lambda [e] e)))`,
+      `(if flag (return ${call}) (variant _ ${other} 5))`,
+      call,
+    ]
+    for (const body of paths) for (const used of [true, false]) for (const alias of [false, true]) {
+      const consume = used ? `(match (make flag) ((${tag} f) (apply f)) ((${other} n) n))` : '(do (make flag) 0)'
+      const text = `(import factory)
+(import std/result :as r)
+(fn make [(flag bool/T)] ${alias ? 'Task' : type} ${body})
+(fn root [(flag bool/T)] i32/T ${consume})` + (alias ? `\n(type/alias Task ${type})` : '')
+      const expected = name === 'tick'
+      const runs = [0, 1].map(input => {
+        const active = used && Boolean(input)
+        return {input, calls: Number(active && !expected), ticks: Number(active && expected),
+          result: !used ? 0 : !active ? 5 : expected ? 11 : 7}
+      })
+      yield {text, expected, runs, input: 1, bound: ['factory/read'], denied: ['tick'], sameAsPrevious: alias,
+        replay: expected ? text.replace(' :effects [factory/read]', '') : text,
+        path: expected ? undefined : used ? ['root', 'factory/read'] : null,
+        reports: {make: '(effects)'},
+        queries: expected ? undefined : [['3 5', `(-> bool/T ${type})`]]}
+    }
+  }
+}
+
 // Only the present branch can invoke a callback, but both branches construct the option.
 function* optionalProducers() {
   for (const bound of [[], ['read']]) for (const native of [false, true]) {
@@ -4337,6 +4390,7 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
+  [resultProducers, 128, '(errors (if (propagation/error-callback (get sig result))', '(errors (if false'],
   [optionalProducers, 432, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [nativeProducers, 288, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
@@ -4579,7 +4633,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         }
         accepted++
       } else {
-        const producer = source === producers || source === nativeProducers || source === optionalProducers
+        const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
         if ((source === distinctRows || source === returnedCases) && !bound) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
@@ -4611,7 +4665,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           const prefix = producer
             ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
             : `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
-          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
+          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + (source === resultProducers ? 'factory/' : '') + name + ' -> env.' + name)), text + '\n' + diagnostic)
         } else if (source === contracts || source === aliases || source === higher) {
           assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
           assert.ok(diagnostic.endsWith(source === higher ? 'pass -> read -> env.read' : 'root -> read -> env.read'), text + '\n' + diagnostic)
@@ -4674,6 +4728,7 @@ function mutationBuilder(selected) {
 }
 
 try {
+  if (inputs.has(resultProducers)) writeFileSync(join(work, 'factory.dx'), [...factoryLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(resultBounds)) writeFileSync(join(work, 'task.dx'), [...resultLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedBounds)) writeFileSync(join(work, 'guard.dx'), [...guardLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedOptions)) writeFileSync(join(work, 'nested-hook.dx'),
@@ -4690,7 +4745,7 @@ try {
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.

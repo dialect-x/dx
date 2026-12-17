@@ -166,7 +166,10 @@ Run the `optionalRows` model to compare immediate calls, returned closures and d
 
 For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and consecutive standard options.
 Use `signature/written-bound` for wrappers that support storage as well as parameters.
-Resolve fixed standard result cases only on the parameter path and require `function/row-data` on the opposite payload.
+Resolve fixed standard result cases on parameters and return values and require `function/row-data` on the opposite payload.
+Preserve both tags in `effect/permitted-value` so an imported bound survives another `try/result`.
+Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
+Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.
 In `effect/prove`, project the selected case with `case-targets` so a known data case contributes no calls and an unknown target still needs proof.
 Run `--model resultBounds --mutate` to check that removing the argument proof exposes a forbidden host call.
 Check that an unrelated generic container breaks the chain and a supplied optional argument adds just one outer layer.

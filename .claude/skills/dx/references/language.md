@@ -682,6 +682,33 @@ The `None` branch can still perform work that needs permission from the producer
 Forward the entire option to a required option parameter with the same or a broader allowance.
 Matching and invoking a possible payload requires its declared permissions.
 
+A function can return a bounded callback in either case of a standard result when the other case holds only data.
+Put the permission list on the callback itself.
+The producer checks explicit returns, the final value and any error callbacks supplied by `try/result`, `:map-error` or `try/option :error`.
+These checks apply even when nobody uses the result.
+
+```dx
+(import std/result :as r)
+(import std/option :as o)
+
+(type/alias Lookup (r/T i32/T (-> i32/T :effects [])))
+
+(fn/private lookup [(value (o/T i32/T))] Lookup :effects []
+  (variant _ Ok (try/option value :error (lambda [] 42))))
+
+(fn/private forward [(value (o/T i32/T))] Lookup :effects []
+  (variant _ Ok (try/result (lookup value))))
+
+(fn/private resolve [(value (o/T i32/T))] i32/T :effects []
+  (match (forward value)
+    ((Ok n) n)
+    ((Err fallback) (fallback))))
+
+(test "an early error preserves the fallback callback"
+  (and (= (resolve (variant _ Some 5)) 5)
+    (= (resolve (variant _ None)) 42)))
+```
+
 A record can keep a callback for later use.
 Put the bound on the field and supply its value explicitly.
 
