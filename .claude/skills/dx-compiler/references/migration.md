@@ -164,7 +164,10 @@ Compare `dx type` with valid source for empty and multiple results because the i
 Use `callback-input` in `function.dx` for both named and individual result dependencies.
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
-For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and one standard option.
+For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and consecutive standard options.
+Keep `signature/written-bound` in sync with `signature/permissions` so symbol collection notices the same wrappers as the proof checker.
+Check that an unrelated generic container breaks the chain and a supplied optional argument adds just one outer layer.
+Use `--model nestedBounds --mutate` to check imported helpers with inline and aliased permissions.
 Keep all other generic arguments on the ordinary annotation path.
 For storage, flag possible contracts during symbol collection even when only a later alias spells out the bound.
 Resolve actual field and payload guarantees with `function/storage-type`.

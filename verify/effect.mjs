@@ -1395,6 +1395,63 @@ function* inlineConstructorAliases() {
   }
 }
 
+// Compare explicit types with a generic alias declared in the receiving library.
+function* guardHelpers() {
+  for (const kind of ['->', 'FnRef']) for (const mode of ['invoke', 'defer', 'ignore']) {
+    const base = mode + (kind === 'FnRef' ? '-native' : '-closure')
+    const alias = kind === 'FnRef' ? 'Native' : 'Hook'
+    const signature = (name, type, checked) => {
+      const call = '(match f ((Some (Some g)) (apply g)) (_ 0))'
+      const output = mode === 'defer' ? (checked ? '(-> i32/T :effects [read]) :effects []' : '(-> i32/T)') : 'i32/T'
+      const body = mode === 'ignore' ? '0' : mode === 'defer' ? `(lambda [] ${call})` : call
+      return `(fn ${name} [(f (o/T ${type}) :optional)] ${output} ${body})`
+    }
+    yield {base, kind, mode, code: [
+      signature(base, `(o/T (${kind} i32/T :effects [read]))`, true),
+      signature(base + '-alias', `(${alias} i32/T)`, true),
+      signature(base + '-unchecked', `(o/T (${kind} i32/T))`, false),
+    ]}
+  }
+}
+
+function* guardLibrary() {
+  yield '(import std/option :as o)'
+  yield '(import/fn read "env" "read" [] i32/T)'
+  for (const {code} of guardHelpers()) yield* code
+  yield '(type/alias (Hook A) (o/T (-> A :effects [read])))'
+  yield '(type/alias (Native A) (o/T (FnRef A :effects [read])))'
+}
+
+function* nestedBounds() {
+  for (const {base, kind, mode} of guardHelpers()) {
+    for (const target of ['tick', 'guard/read', 'local', 'absent', 'omitted']) {
+      const callback = kind === 'FnRef' ? `(ref/func ${target})` : target
+      const value = target === 'absent' ? '(variant _ None)' : `(variant _ Some ${callback})`
+      for (const indirect of [false, true]) for (const alias of [false, true]) {
+        const omitted = target === 'omitted'
+        const setup = !omitted && target !== 'tick'
+        const arg = setup ? `(do (tick) ${value})` : value
+        const helper = 'guard/' + base + (alias ? '-alias' : '')
+        const call = indirect ? `(apply ${helper} ${omitted ? '(variant _ None)' : `(variant _ Some ${arg})`})`
+          : `(${helper}${omitted ? '' : ' :f ' + arg})`
+        const text = `(import std/option)
+(import guard)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T :effects [guard/read tick] ${mode === 'defer' ? `(apply ${call})` : call})`
+        const expected = target === 'tick'
+        const used = mode !== 'ignore'
+        const calls = Number(used && target === 'guard/read')
+        const ticks = Number(setup) + Number(used && expected)
+        const result = used && target === 'local' ? 42 : used && expected ? 11 : calls * 7
+        yield {text, expected, bound: ['guard/read'], denied: ['tick'], runs: [{calls, ticks, result}],
+          replay: expected ? text.replace(helper, 'guard/' + base + '-unchecked').replace(' :effects [guard/read tick]', '') : text,
+          sameAsPrevious: alias}
+      }
+    }
+  }
+}
+
 function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
@@ -4241,6 +4298,7 @@ const models = [
   [fieldWrites, 336, '(field-proof pending field value)', '()'],
   [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
   [fieldBounds, 288, '(field-proof pending (get input field) (get input value))', '()'],
+  [nestedBounds, 120, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [optionalBounds, 576, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
@@ -4492,7 +4550,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === helperRows) {
           const suffix = forbidden.includes('read') ? 'use -> read -> env.read' : 'root -> helper -> tick -> env.tick'
           assert.ok(diagnostic.endsWith(suffix), text + '\n' + diagnostic)
-        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds) {
+        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds || source === nestedBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
             : source === payloadBounds ? `callback payload 'Run[${slot}]'`
@@ -4563,6 +4621,7 @@ function mutationBuilder(selected) {
 }
 
 try {
+  if (inputs.has(nestedBounds)) writeFileSync(join(work, 'guard.dx'), [...guardLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedOptions)) writeFileSync(join(work, 'nested-hook.dx'),
     [...nestedLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows) || inputs.has(unusedData)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
@@ -4577,7 +4636,7 @@ try {
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.

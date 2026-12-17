@@ -605,6 +605,13 @@ Choose between typed references with `if` or an aliased `select` and vary the bo
 Check each flag value even when the helper discards its argument.
 Treating every native reference as host-independent must let a forbidden call execute.
 
+Run `node verify/effect.mjs --model nestedBounds --mutate` for 60 pairs of imported helpers with two option layers.
+Compare inline and aliased bounds on closures and native references through direct calls and `apply`.
+Pass an omitted argument, an explicit inner `None`, a local callback, a permitted import or a forbidden import.
+Check argument setup separately from invoking, delaying or ignoring the callback.
+Replay rejected programs through the unchecked helper and compare emitted bytes for equivalent declarations.
+Removing argument checks must allow a forbidden import to run.
+
 Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 groups of three programs with a bounded callback in a standard option.
 Compare inline bounds, generic payload aliases and aliases of the whole option.
 For rejected cases remove the permission clause while keeping each alias in place for the runtime comparison.

@@ -308,7 +308,7 @@ For multiple native results, write the result slots before the bound as in `(FnR
 Keep the precise reference type until the checked call.
 A runtime cast can recover a signature but cannot establish a host permission.
 
-For a callback that can be absent, put the bound inside one standard option.
+For a callback that can be absent, put the bound on the callback inside the standard option.
 
 ```dx
 (import std/option)
@@ -331,7 +331,30 @@ An omitted callback or a known `None` cannot invoke a host function.
 Constructing the option can still perform host calls.
 The checker verifies every possible payload even when the helper ignores its argument.
 
-In the self-hosted compiler, use a type alias for a fixed callback contract shared by a producer and a consumer.
+You can put the callback inside several standard options.
+Each layer can represent a separate decision.
+For example, omitting a hook can inherit a default while supplying `None` disables it.
+A direct call with `:optional` supplies the outermost wrapper, so the caller passes the inner option.
+An `apply` call takes the full nested value.
+
+```dx
+(import std/option :as o)
+
+(type/alias Hook (o/T (o/T (-> i32/T :effects []))))
+
+(fn/private choose [(hook Hook :optional)] i32/T :effects []
+  (match hook
+    ((None) 10)
+    ((Some (None)) 0)
+    ((Some (Some f)) (f))))
+
+(test "a nested option distinguishes inherited, disabled and supplied hooks"
+  (and (= (choose) 10)
+    (= (choose :hook (variant _ None)) 0)
+    (= (choose :hook (variant _ Some (lambda [] 42))) 42)))
+```
+
+A fixed callback contract can be shared by a producer and a consumer through a type alias.
 
 ```lisp
 (import std/option :as o)
@@ -616,7 +639,7 @@ Here the first list describes the two Wasm results and the second names the perm
 An explicit type hint on the returned reference preserves the permission check.
 After erasure, a cast or null check cannot establish a host permission.
 
-A producer that sometimes has no callback can return one standard option.
+A producer can return a callback inside one or more standard options.
 Write the permission list on the callback inside the option.
 
 ```dx
@@ -662,7 +685,7 @@ Writing `(apply (get hooks run))` has the same requirement.
 Replacing the field with `(with hooks {run read})` checks the new value even if nobody invokes it.
 Keep records with checked fields inside dX and export an entry point such as `run`.
 
-For a hook that may be absent, wrap its callback type in one standard option.
+For a hook that may be absent, wrap its callback type in one or more standard options.
 
 ```dx
 (import std/option)
@@ -737,7 +760,7 @@ Here the second payload of `Run` may call `read`.
 The helper `make` must check what it supplies to the constructor.
 For direct construction, write `(variant Event Run 3 read)` or `(apply (variant/fn Event Run) 3 read)`.
 The checker verifies the payload even if the program never calls `handle`.
-You can also use a `FnRef` or wrap either callback in one `option/T`.
+You can also use a `FnRef` or wrap either callback in consecutive `option/T` layers.
 Keep these enums inside dX and expose entry points that take and return ordinary values.
 
 A local constructor alias checks each supplied callback at its call site.
@@ -1613,7 +1636,7 @@ With supported built-in type arguments, `dx type` can include imports from the s
 For example, one specialization can show `:effects [(row 0)]` while another shows `:effects [read (row 0)]`.
 The declaration can still show a plain arrow when it needs a type argument to resolve the method.
 
-Each `(call f)` must name a distinct parameter whose type is a function such as `(-> A B)` or `(FnRef A B)`, optionally wrapped in one `option/T`.
+Each `(call f)` must name a distinct parameter whose type is a function such as `(-> A B)` or `(FnRef A B)`, optionally wrapped in consecutive `option/T` layers.
 Aliases work as well.
 An unconstrained type variable alone cannot establish that the payload is callable.
 A local binding that shadows `f` receives no permission from the parameter.
@@ -1639,7 +1662,7 @@ For a field with its own bound, list its permitted imports instead.
 Here `local` stores `read` in `other` and never calls it.
 Changing the body of `invoke` to call `other` would require its own `(call (get h other))` entry.
 List both entries if the helper may call either field.
-Each field can hold a function, a native function reference or either wrapped in one `option/T`.
+Each field can hold a function, a native function reference or either wrapped in consecutive `option/T` layers.
 For a nested callback, write a `get` for each field from the parameter to the callback.
 Every field on the path must be immutable and visible in the declaring namespace.
 The caller must still cover any host calls made by the supplied callback.

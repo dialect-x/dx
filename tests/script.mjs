@@ -351,6 +351,36 @@ function exercise(command, script) {
   assert.match(invoke('build', ['--module', 'public-payload.dx', '-o', 'payload-export.wasm'], 1).stderr,
     /cannot export a function with checked callback fields or payloads/)
 
+  const nestedHook = `(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+(type/alias Hook (o/T (o/T (o/T (FnRef i32/T :effects [read])))))
+(struct State [(mut hook Hook)])
+(enum Action (Set Hook))
+(fn/private make [] Hook :effects []
+  (variant _ Some (variant _ Some (variant _ Some (ref/func read)))))
+(fn/private invoke [(state State)] i32/T :effects [read]
+  (match (get state hook)
+    ((Some (Some (Some f))) (apply f))
+    (_ 0)))
+(fn/private update [(state State) (action Action)] unit/T :effects []
+  (match action ((Set value) (set state hook value))))
+(fn root [] i32/T :effects [read]
+  (let/* [
+    (state (new State (variant _ None)))
+    (alias state)
+    (_ (update state (variant Action Set (make))))
+    (n (invoke alias))
+    (_ (update alias (variant Action Set (variant _ Some (variant _ None)))))]
+    (+ n (invoke state))))`
+  let nestedReads = 0
+  const nestedApi = new WebAssembly.Instance(producerModule('nested-hook', nestedHook), {
+    env: {read() { nestedReads++; return 42 }},
+  }).exports
+  assert.equal(nestedApi.root(), 42)
+  assert.equal(nestedReads, 1)
+  write('export-nested.dx', nestedHook + '\n(export "update" update)')
+  assert.match(invoke('check', ['export-nested.dx'], 1).stderr, /cannot export a function with checked callback fields or payloads/)
+
   const constructorAliases = `(import/fn read "env" "read" [] i32/T)
 (enum (Event A) (Run A (-> i32/T :effects [read])) (Idle))
 (fn/private (use A) [(e (Event A))] i32/T :effects [read]

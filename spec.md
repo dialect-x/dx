@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
+A supplied `:optional` argument adds exactly one outer `Some`.
+
 Callback parameters can bind a host effect row beneath consecutive standard options.
 Type queries preserve every wrapper and place the row on the innermost arrow or native reference.
 
@@ -1814,7 +1817,7 @@ Ascribing `funcref`, `non-null-funcref` or a nullable type hides the more precis
 A cast or null check alone cannot prove what a callback may call.
 Constrained helpers themselves cannot become native references.
 
-A parameter may wrap the bounded callback in one standard option, including through a namespace alias.
+A parameter may wrap the bounded callback in consecutive standard options, including through a namespace alias.
 A required option takes an explicit value.
 With `:optional`, a direct call can omit the argument or supply its payload by label.
 An `apply` call takes the full option in either case.
@@ -1823,7 +1826,7 @@ Omission and known absence contribute no invocation effects.
 The expressions constructing the option still contribute their own effects.
 With `:default (variant _ None)`, omission supplies the absent case and a written argument must be a full option.
 The declaration and any checked alias must agree on how arguments are supplied.
-Other defaults, nested options and other containers cannot carry this guarantee.
+Other defaults and unrelated generic containers cannot carry this guarantee.
 
 The guarantee applies to a named declaration or a local alias of that declaration.
 An unannotated `let` or `let/*` alias preserves every requirement and specializes generic declarations at each use.
@@ -1865,12 +1868,12 @@ Recursive construction can conservatively count nested lambda bodies when the sa
 A native producer can return `(ref/func read)` or use `ref/values` for multiple slots such as `(FnRef [i32/T i32/T] :effects [fetch])`.
 A matching type annotation preserves the producer’s permission set.
 A runtime cast can recover an erased signature but cannot prove its host access.
-A result may wrap either representation in one standard option, including through a namespace alias.
+A result may wrap either representation in consecutive standard options, including through a namespace alias.
 For example, `(option/T (-> i32/T :effects [read]))` requires every possible `Some` payload to satisfy the declared bound.
 Returning `None` requires no callback proof but still checks the expressions evaluated to construct it.
 A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
-The result annotation cannot introduce a callback bound through a nested option or an arbitrary container.
+The result annotation cannot introduce a callback bound through an arbitrary generic container.
 
 A record field can require a closure or native reference with a declared host bound.
 For example, `(struct Hooks [(run (-> i32/T :effects [read]))])` permits `read` when invoking `run`.
@@ -1880,7 +1883,7 @@ The body of a directly stored lambda is checked separately from construction.
 Computing an initializer still counts toward the enclosing function’s effects.
 The checker can conservatively count a lambda bound to a local before storage.
 
-One standard option can wrap a checked field callback, including through an import alias.
+Consecutive standard options can wrap a checked field callback, including through an import alias.
 A required option field takes an explicit option.
 With `:optional`, named construction accepts the payload and omission supplies `None`.
 With `:default (variant _ None)`, named construction accepts a full option and omission supplies `None`.
@@ -1901,7 +1904,7 @@ Checked fields exclude defaults other than absence and derived construction.
 
 An enum case can require callback permissions independently at each payload position.
 For example, `(enum Event (Run i32/T (-> i32/T :effects [read])) (Idle))` requires the second payload of `Run` to use at most `read`.
-A slot accepts a closure or native reference directly or inside one standard option.
+A slot accepts a closure or native reference directly or inside consecutive standard options.
 The declaration determines which slots need proofs before generic substitution.
 Direct `variant` construction and immediate `apply` of `variant/fn` check the arguments even if the result is discarded.
 A directly stored lambda can capture values without invoking the host at construction.
@@ -2251,12 +2254,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend fixed callback permissions on function parameters to consecutive standard options.
-Start with explicit arrows and native references, then check aliases and optional arguments.
-Reject a disallowed callback even when the callee ignores the parameter.
-Check each absent case, argument setup and a deferred invocation through an imported function.
+Support a fixed host bound on a callback in one case of a standard result parameter.
+Require the other case to carry only data and keep existing row-polymorphic result behavior intact.
+Check each case, branch choices, aliases and ignored arguments through an imported helper.
+Compare closure and native reference diagnostics with host traces and reject a callback-bearing opposite case.
 
 ### Recent progress
+
+[Fixed callback contracts](.claude/skills/dx/references/language.md#host-access-bounds) now check every present payload beneath nested options.
+The [nestedBounds model](verify/README.md#host-access-through-callbacks) compares imported helpers with inline and aliased contracts.
+The [program tests](compiler/program.test.dx) check discarded constructors, record updates, mutable assignments and returns.
 
 [Callback rows](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option) retain the original parameter slot across nested options.
 [Generated checks](verify/README.md#host-access-through-callbacks) compare inferred and written rows on imported helpers, including concrete host calls and setup effects.
@@ -2919,11 +2926,11 @@ The [snapshot benchmark](bench/README.md#flow-rules) compares both rules togethe
 `dx calls` now resolves chains of immutable aliases to a named function or native reference by binder identity.
 A parameter or a conditional choice remains indirect even if it shadows a known alias.
 
-Written helper rows now support [native callbacks](.claude/skills/dx/references/language.md#native-callbacks-in-helper-rows) directly or in one standard option.
+Written helper rows now support [native callbacks](.claude/skills/dx/references/language.md#native-callbacks-in-helper-rows) directly or in consecutive standard options.
 Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
 The [directHelperRows and optionalHelperRows models](verify/README.md#host-access-through-callbacks) compare closures with native references returning zero, one or two values.
 
-Written helper rows now accept [closures in one standard option](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option).
+Written helper rows now accept [closures in consecutive standard options](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option).
 A shared name can bind direct and wrapped inputs together.
 The [optionalHelperRows model](verify/README.md#host-access-through-callbacks) checks named and inline helpers over present, absent and conditional callbacks.
 Inline matches resolve payloads in the scope of each invocation.
@@ -3158,7 +3165,7 @@ The checker follows a locally saved forwarding closure into a direct or optional
 Calling an alias before returning the closure charges construction as well.
 Passing an alias to another consumer or storing it in a mutable field keeps the conservative construction check.
 
-The checker infers invocation rows for a closure or native reference returned inside one standard option.
+The checker infers invocation rows for a closure or native reference returned inside consecutive standard options.
 The type query puts the row on the payload and preserves the option around it.
 The same callback slot can pass through an optional parameter and an optional result.
 
@@ -3270,11 +3277,11 @@ Run `./dx test --cases 1000 tests/range-map.test.dx` to check replacements and r
 Use `tests/commands.sh --compiler FILE.wasm command-references` to check unused standard library imports.
 
 Record fields and enum payloads now enforce fixed callback contracts written through type aliases.
-The checker follows aliases across namespaces and through one standard option, even if no field or payload spells out its permissions.
+The checker follows aliases across namespaces and through consecutive standard options, even if no field or payload spells out its permissions.
 The [program tests](compiler/program.test.dx) cover writes through another reference and prevent generic substitution from granting a storage guarantee.
 The [effect models](verify/README.md) compare 920 pairs of inline and aliased declarations.
 
-A fixed callback contract alias can now describe an input or a returned callback, directly or inside one standard option.
+A fixed callback contract alias can now describe an input or a returned callback, directly or inside consecutive standard options.
 An alias can also name the entire option.
 The [program tests](compiler/program.test.dx) check host identity across namespaces and private result inference.
 The [effect models](verify/README.md) compare the contracts with inline bounds for ignored arguments, early returns and deferred calls.
@@ -3660,7 +3667,7 @@ Required native callbacks now accept empty and named effect bounds, including mu
 The [native model](verify/README.md#host-access-through-callbacks) checks both outcomes and runs a counterexample after treating native targets as host-independent.
 The [self-host suite](tests/script.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
 
-Required and optional parameters now accept a bounded callback in one standard option.
+Required and optional parameters now accept a bounded callback in consecutive standard options.
 The [optionalBounds model](verify/README.md#host-access-through-callbacks) checks both representations and counts host calls after replay.
 
 A bounded callback in a standard option can default to `(variant _ None)`.
@@ -3682,7 +3689,7 @@ Immutable record fields now support direct closure and native callback bounds.
 The [fieldBounds model](verify/README.md#host-access-through-callbacks) verifies initializers and replacements including discarded records.
 The self-host suite compares emitted bytes and checks the timing of host calls for captured and replaced callbacks.
 
-Immutable callback fields now accept one standard option with explicit values, an optional payload or an absent default.
+Immutable callback fields accept consecutive standard options with explicit values, an optional payload or an absent default.
 The [optionalFields model](verify/README.md#host-access-through-callbacks) checks both representations against host counters.
 The self-host suite compares annotated and unannotated bytes and checks that clearing a closure and installing a native reference runs only the replacement.
 
@@ -3690,7 +3697,7 @@ Mutable callback fields now check assignments through direct and aliased receive
 The [fieldWrites model](verify/README.md#host-access-through-callbacks) covers closures and native references with and without an option.
 The self-host suite checks that a callback read before reassignment still invokes the earlier value.
 
-Enum cases now support callback bounds directly and inside one standard option.
+Enum cases now support callback bounds directly and inside consecutive standard options.
 The [payloadBounds model](verify/README.md#host-access-through-callbacks) checks both payload positions and observes the results and host calls of each program.
 The self-host suite checks a constructor passed to a helper with two independently bounded callback parameters.
 
@@ -3876,7 +3883,7 @@ General row unification and quantification in the type checker remain planned.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Function types can carry concrete upper bounds on host access.
-Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
+Required callbacks and callbacks inside consecutive standard options support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
 A result bound may combine fixed host imports with `(call f)` for an individual callback or `(row E)` for a group of direct, optional or result-wrapped callbacks.
 Each slot or result case may occur only once in the bound, including when a named row overlaps an individual dependency.
@@ -3964,7 +3971,7 @@ A type alias for a callback arrow can carry fixed host imports and local row pos
 Check each alias body with its own type variables and resolve permissions in its declaring namespace.
 A parameter using an alias enforces the expanded contract, including through another alias or a typed local binding.
 Fixed callback contracts also work on function results, record fields and enum payloads.
-Each position accepts one standard option around a fixed contract.
+Each position accepts consecutive standard options around a fixed contract.
 A helper row that depends on input positions still requires a checked parameter.
 The checker rejects contract aliases inside arbitrary generic containers.
 
@@ -4014,7 +4021,7 @@ Check each argument against the parameter contract and inspect each direct targe
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
 For a helper over supported data and callbacks over that data, a slot is unused only if every possible target leaves the corresponding parameter unread.
-The proof covers a direct closure or one standard option around it, including an implicit wrapper for a supplied optional argument.
+The proof covers a direct closure or consecutive standard options around it, including an implicit wrapper for a supplied optional argument.
 Check aggregate visibility in the lexical context of the call, including when a captured lambda runs in another function.
 Follow named declarations across imports and use the checked parameter slot even when arguments are reordered.
 Missing bodies and unknown targets prevent the proof.

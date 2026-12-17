@@ -864,22 +864,22 @@
         (if (>= i 1) (match (get (array/get parts i) value) ((Keyword "effects") i) (_ 0)) 0)))
     (_ 0)))
 
-; Detects a written callback clause before resolving a possible standard option wrapper.
+; Detects a callback clause before name resolution verifies each enclosing option.
 (fn written-bound [(part reader/Form)] bool/T
   (or (> (callback-bound part) 0)
     (match (get part value)
-      ((Group 40 (:array _ child)) (> (callback-bound child) 0))
+      ((Group 40 (:array _ child)) (written-bound child))
       (_ false))))
 
 ; Resolves a standard option around a callback whose permissions have already been checked.
 (fn callback-option [(ctx Context) (token reader/Form) (name text/T) (item Type)] (result/T Type Error)
   (make-type ctx token name (array/literal Type item)))
 
-; Reads the guarantee on a direct callback or the payload of one standard option.
+; Reads the guarantee on a direct callback or beneath consecutive standard options.
 (fn permissions [(type Type)] (option/T Effects)
   (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
-      (get item permissions))
+      (permissions item))
     (_ (get type permissions))))
 
 ; Recognizes a callback guarantee retained on a checked annotation.

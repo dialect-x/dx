@@ -1250,6 +1250,16 @@
       (text/= (query 7 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)")
       (text/= (query 9 5) "(-> (o/T (-> (-> i32/T) i32/T)) i32/T)"))))
 
+(test "nested fixed bounds preserve the defining import and every option in type queries"
+  (let/* [
+    (code (text/format "(import std/option :as o)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias (Hook A) (o/T (FnRef A :effects [read])))\n"
+      "(fn pass [(f (o/T (Hook i32/T)))] (o/T (o/T (FnRef i32/T :effects [read]))) f)"))
+    (query (wrapper-query code))
+    (nested "(o/T (o/T (FnRef i32/T :effects [read])))")]
+    (and (text/= (query 4 5) (text/format "(-> " nested " " nested ")"))
+      (text/= (query 4 12) nested))))
+
 (test "optional contract aliases display the specialized payload inside the option"
   (let/* [
     (code (text/format "(import std/option :as o)\n(import/fn read \"env\" \"read\" [] i32/T)\n"

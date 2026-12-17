@@ -4737,8 +4737,10 @@
       (valid "Maybe")
       (valid "(o/T Safe)")
       (! (valid "(o/T Helper)"))
-      (! (valid "(o/T Maybe)"))
-      (! (valid "(o/T (o/T Safe))"))
+      (valid "(o/T Maybe)")
+      (valid "(o/T (o/T Safe))")
+      (! (valid "(o/T (o/T Helper))"))
+      (! (valid "(o/T (Box Safe))"))
       (! (valid "(Box Safe)"))
       (! (valid "(array/T Maybe)")))))
 
@@ -4749,7 +4751,8 @@
     (and
       (valid "(Box (-> i32/T))")
       (! (valid "(Box (-> i32/T :effects []))"))
-      (! (valid "(option/T (option/T (-> i32/T :effects [])))"))
+      (valid "(option/T (option/T (-> i32/T :effects [])))")
+      (! (valid "(option/T (Box (-> i32/T :effects [])))"))
       (! (valid "(pair/T i32/T (FnRef i32/T :effects []))")))))
 
 (test "host effects check native callback parameters and preserve exact import paths"
@@ -4920,7 +4923,7 @@
         ((Err {message message}) (text/contains message "returned callback must be host-independent"))
         (_ false)))))
 
-(test "host effects only accept a result bound inside one standard option"
+(test "host effects accept nested standard options around a result bound"
   (let valid (lambda [(type text/T)] bool/T
     (result/is-ok (check (text/format
       "(import std/option) (enum (Box A) (Some A) (None)) (fn make [] " type " (variant _ None))") "")))
@@ -4928,7 +4931,53 @@
       (valid "(Box (-> i32/T))")
       (valid "(option/T (FnRef i32/T :effects []))")
       (! (valid "(Box (-> i32/T :effects []))"))
-      (! (valid "(option/T (option/T (FnRef i32/T :effects [])))")))))
+      (valid "(option/T (option/T (FnRef i32/T :effects [])))")
+      (! (valid "(option/T (Box (FnRef i32/T :effects [])))")))))
+
+(test "nested callback contracts protect ignored inputs and deferred results across imports"
+  (let/* [
+    (dep (text/format "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias (Hook A) (o/T (o/T (-> A :effects [read])))) "
+      "(fn ignore [(f (Hook i32/T) :optional)] i32/T 0) "
+      "(fn later [(f (Hook i32/T))] (-> i32/T :effects [read]) :effects [] "
+      "  (lambda [] (match f ((Some (Some g)) (g)) (_ 0))))"))
+    (prefix "(import std/option) (import dep) (import/fn tick \"env\" \"tick\" [] i32/T) ")
+    (run (lambda [(code text/T)] (check (text/format prefix "(fn root [] i32/T :effects " code ")") dep)))
+    (bad (lambda [(code text/T) (path text/T)] bool/T
+      (match (run code)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (run "[] (+ (dep/ignore) (dep/ignore :f (variant _ None)))"))
+      (result/is-ok (run "[] (do (dep/later (variant _ Some (variant _ Some dep/read))) 0)"))
+      (bad "[tick] (dep/ignore :f (variant _ Some tick))" "callback argument 'f' exceeds its permitted effects")
+      (bad "[] (dep/ignore :f (do (tick) (variant _ None)))" "root -> tick -> env.tick")
+      (bad "[] (apply (dep/later (variant _ Some (variant _ Some dep/read))))" "root -> dep/read -> env.read"))))
+
+(test "nested callback bounds check every write and return even without an invocation"
+  (let/* [
+    (prefix (text/format "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 1) "))
+    (check-site (lambda [(site text/T) (label text/T)] bool/T
+      (let/* [
+        (body (text/replace site "VALUE" "(variant _ Some (variant _ Some (ref/func read)))"))
+        (test (lambda [(kind text/T)] bool/T
+          (let code (text/format prefix (text/replace body "TYPE" kind)
+            (if (text/= kind "(o/T Alias)") " (type/alias Alias (o/T (FnRef i32/T :effects [])))" ""))
+            (and
+              (result/is-ok (check (text/replace code "ref/func read" "ref/func local") ""))
+              (match (check code "")
+                ((Err {message message}) (and (text/contains message label) (text/contains message "read -> env.read")))
+                (_ false))))))]
+        (and
+          (test "(o/T (o/T (FnRef i32/T :effects [])))")
+          (test "(o/T Alias)")))))]
+    (and
+      (check-site "(fn make [] TYPE VALUE)" "returned callback")
+      (check-site "(enum Event (Run TYPE)) (fn root [] unit/T (do (variant Event Run VALUE) ()))" "callback payload 'Run[1]'")
+      (check-site "(struct Box [(run TYPE)]) (fn root [] unit/T (do (new Box VALUE) ()))" "callback field 'run'")
+      (check-site "(struct Box [(run TYPE)]) (fn root [(b Box)] unit/T (do (with b {run VALUE}) ()))" "callback field 'run'")
+      (check-site "(struct Box [(mut run TYPE)]) (fn root [(b Box)] unit/T (set b run VALUE))" "callback field 'run'"))))
 
 (test "host effects never promote a substituted callback to a storage contract"
   (let/* [

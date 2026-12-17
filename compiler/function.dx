@@ -384,14 +384,13 @@
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
-; Resolves a callback bound directly or inside one standard option.
+; Resolves a callback bound directly or inside consecutive standard options.
 (fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
   (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
-      :when (and (> (signature/callback-bound child) 0)
-        (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
-      (signature/callback-option ctx head kind (try/result (callback-type index ctx child :parameters parameters))))
+      :when (symbol/imports index (signature/owner ctx) kind "std/option" "T")
+      (signature/callback-option ctx head kind (try/result (contract-type index ctx child :parameters parameters))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
 ; A chain of standard options can bind one callback row at its innermost arrow.
@@ -481,7 +480,7 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
-; A standard option can carry a single fixed callback contract across a function boundary.
+; Only standard options can carry a fixed callback contract through multiple wrappers.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
@@ -489,11 +488,11 @@
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
       (let payload (if (> (signature/callback-bound child) 0)
         (try/result (callback-type (signature/index ctx) ctx child))
-        (try/result (outer-alias ctx child holes)))
+        (try/result (checked-alias ctx child holes)))
         (do
           (match (signature/permissions payload)
-            ((Some {slots (:array) calls (:array)}) :when (match (default/payload payload) ((None) true) (_ false)) ())
-            ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside one standard option")))
+            ((Some {slots (:array) calls (:array)}) ())
+            ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-option ctx head kind payload))))
     (_ (outer-alias ctx written holes))))
