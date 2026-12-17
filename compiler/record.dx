@@ -8,7 +8,10 @@
 (import symbol)
 (import std/array)
 (import std/bool)
+(import std/iter)
 (import std/list)
+(import std/map)
+(import std/pair)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -57,6 +60,38 @@
               "WasmGC parent must be an array declared with :wasm/open"
               "WasmGC parent must be a record declared with :wasm/open")))))))
     (_ (variant _ Ok (variant _ None)))))
+
+; Links one member to the next and retains the requested binary order.
+(struct GroupMember [(members (array/T signature/Type)) (next signature/Type)])
+
+; Maps local type declarations to explicit Wasm recursion groups.
+(type/alias Groups (map/T (pair/T text/T text/T) GroupMember))
+
+; Registers a group of concrete declarations in their written order.
+(fn register-group [(groups Groups) (index symbol/T) (owner text/T) (file source/Source)
+  (form reader/Form) (items (array/T reader/Form))] (result/T unit/T signature/Error)
+  (let/* [
+    (count (- (array/length items) 1))
+    (_ (if (< count 2) (raise (signature/problem file form "wasm/rec expects at least two types")) ()))
+    (members (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
+      (let/* [
+        (token (array/get items (+ i 1)))
+        (invalid (signature/problem file token "wasm/rec expects local record or array declarations"))
+        (name (match (get token value) ((Symbol name) name) (_ (raise invalid))))
+        (item (try/result (symbol/lookup index owner (variant _ Type) name) :map-error (lambda [_] invalid)))
+        (_ (if (text/= owner (get item owner)) () (raise invalid)))
+        (ctx (signature/context index item owner))
+        (type (try/result (signature/annotation ctx token)))]
+        (if (or (is-record type) (signature/named-array type)) (variant _ Ok type) (raise invalid)))))))]
+    (iter/try-for-each (iter/range 0 count) (lambda [i]
+      (let/* [
+        (type (array/get members i))
+        (item (match (get type head) ((Named item) item) (_ (trap))))
+        (key (symbol/result-key item))]
+        (if (map/contains groups key)
+          (raise (signature/problem file (get type token) "type already belongs to a Wasm recursion group"))
+          (variant _ Ok (map/put groups key (new GroupMember members
+            (array/get members (if (= (+ i 1) count) 0 (+ i 1))))))))))))
 
 ; Follow resolved declarations so aliases cannot hide a cycle.
 (fn/private chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)

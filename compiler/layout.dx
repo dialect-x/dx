@@ -23,13 +23,13 @@
 
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
-(struct/opaque T [(entry text/T) (symbols symbol/T) (heap binary/Heap)
+(struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
   (nodes (map/T (pair/T text/T text/T) (list/T Node))) (mut count i32/T) (mut stack (list/T Node))])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
-(fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap)] T
-  (new T entry symbols heap (map/create) 0 (list/empty)))
+(fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
+  (new T groups entry symbols heap (map/create) 0 (list/empty)))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
@@ -192,28 +192,53 @@
       (_ index))
       (do (vector/push members node) (reserve next node)))))
 
-(fn/private finish [(state T) (root Node)] unit/T
+(fn/private group-member [(state T) (type signature/Type)] (option/T record/GroupMember)
+  (match (get type head)
+    ((Named item) :when (> (map/size (get state groups)) 0) (map/get (get state groups) (symbol/result-key item)))
+    (_ (variant _ None))))
+
+; An explicit group may join components but cannot split a real cycle.
+(fn/private finish [(state T) (root Node)] (result/T unit/T signature/Error)
   (let/* [
     (heap (get state heap))
-    (nodes (pop-group state root (vector/create)))]
-    (if (and (= (array/length nodes) 1) (! (get root cycle)))
-      (let item (member state root)
-        (set root index (match (get item shape)
-          ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
-          ((Aggregate is-array fields open parent)
-            (binary/aggregate-type heap fields (get item marker) :is-array is-array :open open :parent parent))
-          ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
-          ((Array element writable) (match (get root shape)
-            ((Array type) (binary/array-type heap element (get type name) :writable writable))
-            (_ (trap)))))))
-      (let/* [
-        (ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type))))))
-        (members ((vector/create Node)))]
-        (do
-          (array/sort-with ordered (node-order))
-          (array/fold ordered (binary/next-index heap)
-            (lambda [index entry] (reserve-member state members index (get entry node))))
-          (binary/group heap (array/map (array/of-vector members) (lambda [node] (member state node)))))))))
+    (nodes (pop-group state root (vector/create)))
+    (explicit (if (= (map/size (get state groups)) 0) (variant _ None)
+      (array/find-map nodes (lambda [node] (group-member state (get node type))))))]
+    (match explicit
+      ((Some {members types})
+        (let/* [
+          (first (array/get types 0))
+          (_ (if (= (array/length types) (array/length nodes)) ()
+            (raise (signature/problem (get first source) (get first token) "wasm/rec must contain the entire recursive component"))))
+          (ordered (array/map types (lambda [type] (match (known state type) ((Some node) node) (_ (trap))))))
+          (_ (try/result (array/try-fold ordered (binary/next-index heap)
+            (lambda [index node]
+              (match (get node shape)
+                ((Fields _ (Some base)) :when (match (known state base)
+                  ((Some parent) (< (get parent index) 0))
+                  (_ true))
+                  (let type (get node type)
+                    (raise (signature/problem (get type source) (get type token) "wasm/rec requires the parent before its child"))))
+                (_ (variant _ Ok (reserve index node))))))))]
+          (variant _ Ok (binary/group heap (array/map ordered (lambda [node] (member state node)))))))
+      ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
+        (let item (member state root)
+          (set root index (match (get item shape)
+            ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
+            ((Aggregate is-array fields open parent)
+              (binary/aggregate-type heap fields (get item marker) :is-array is-array :open open :parent parent))
+            ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
+            ((Array element writable) (match (get root shape)
+              ((Array type) (binary/array-type heap element (get type name) :writable writable))
+              (_ (trap)))))))
+        (let/* [
+          (ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type))))))
+          (members ((vector/create Node)))]
+          (do
+            (array/sort-with ordered (node-order))
+            (array/fold ordered (binary/next-index heap)
+              (lambda [index entry] (reserve-member state members index (get entry node))))
+            (binary/group heap (array/map (array/of-vector members) (lambda [node] (member state node))))))))))))
 
 (struct/private Frame [(node Node) (path (list/T signature/Type)) (mut pending (list/T signature/Type))])
 
@@ -257,7 +282,10 @@
         (map/put (get state nodes) head (list/prepend node
           (match (map/get (get state nodes) head) ((Some items) items) (_ (list/empty))))))
       (set state stack (list/prepend node (get state stack)))
-      (variant _ Ok (new Frame node next (dependencies shape))))))
+      ; A ring of layout dependencies retains every declared peer even for a single selected export.
+      (variant _ Ok (new Frame node next (match (group-member state type)
+        ((Some member) (list/prepend (get member next) (dependencies shape)))
+        (_ (dependencies shape))))))))
 
 ; A new child contributes its low link on return.
 ; An edge to an active node uses its discovery order instead.
@@ -266,7 +294,7 @@
     ((Empty) (variant _ Ok ()))
     ((Link {node parent pending (Empty)} rest)
       (do
-        (if (= (get parent low) (get parent order)) (finish state parent) ())
+        (if (= (get parent low) (get parent order)) (try/result (finish state parent)) ())
         (match rest
           ((Link {node caller} _) :when (< (get parent low) (get caller low))
             (set caller low (get parent low)))

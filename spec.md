@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types.md#explicit-wasmgc-recursion-groups) to keep independent records or declared arrays together in binary order.
+Selecting a single export preserves its complete group, including members that have no incoming field references.
+Ordinary dX declarations continue to use automatic grouping.
+
 A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.
 Recovery emits positional declarations when expanding structural aliases would reorder a recursion group or merge distinct members.
 This preserves final arrays before records, permuted array layouts and standalone arrays that share their slots with a recursive member.
@@ -2501,11 +2505,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve explicitly grouped WasmGC records that do not form a single strongly connected component.
-Start with two independent final records in one recursion group and a function returning the first.
-Keep both members in the original order through selected export recovery and verify the result by linking an independent consumer.
-Use an explicit layout declaration for these groups and retain automatic grouping for ordinary dX types.
-Reject unsupported group shapes until the emitter can preserve their identity.
+Preserve a WasmGC group containing a record and an independent final function signature used by a field.
+Start with a record holding a non-null callback that returns an external reference.
+Keep the callback in its original type slot and distinct from an identical signature outside the group.
+Verify selected export recovery and invocation with an independently assembled client.
+Reject layouts where the compiler would merge or split the declared signatures.
 
 ### Recent progress
 

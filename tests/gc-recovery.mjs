@@ -2408,10 +2408,22 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct))))',
     '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $open))))) (type $open (sub (func))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
-    const unsupported = assemble(`(module ${type}
-      (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
-    assert.ok(WebAssembly.validate(unsupported), type)
-    assert.equal(recover(unsupported, 'run'), 'invalid')
+    const input = assemble(`(module ${type}
+      (func (export "run") (result (ref 0)) struct.new_default 0))`)
+    assert.ok(WebAssembly.validate(input), type)
+    const source = recover(input, 'run')
+    if (type.includes('(func)')) {
+      assert.equal(source, 'signature')
+      continue
+    }
+    assert.match(source, /\(wasm\/rec /)
+    const client = new WebAssembly.Module(assemble(`(module ${type}
+      (import "api" "run" (func $run (result (ref 0))))
+      (func (export "test") (result i32) call $run ref.is_null))`))
+    for (const bytes of [input, compile(source)]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(new WebAssembly.Instance(client, {api}).exports.test(), 0)
+    }
   }
 }
 
@@ -3028,7 +3040,12 @@ function checkCallbackRecordGroups(compile, recover, recoverAll) {
   ]) {
     const raw = assemble(`(module ${group} (type $id (func (result (ref $a))))
       (func (export "run") (param (ref $id)) (result i32) local.get 0 call_ref $id ref.is_null))`)
-    assert.equal(recover(raw, 'run'), 'signature')
+    const source = recover(raw, 'run')
+    if (group.includes('(func)')) assert.equal(source, 'signature')
+    else {
+      assert.match(source, /\(wasm\/rec /)
+      assert.ok(WebAssembly.validate(compile(source)))
+    }
   }
 }
 
@@ -3827,7 +3844,9 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
   const disconnected = assemble(`(module (rec (type (array (mut i32))) (type (struct)))
     (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
   assert.ok(WebAssembly.validate(disconnected))
-  assert.equal(recover(disconnected, 'run'), 'invalid')
+  const grouped = recover(disconnected, 'run')
+  assert.match(grouped, /\(wasm\/rec /)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(grouped))).exports.run(), 1)
   const data = assemble(`(module
     (type $words (array (mut i32)))
     (type $vectors (array (mut v128)))

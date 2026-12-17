@@ -129,7 +129,7 @@
       "i31/from-i32" "if/let" "if/likely" "if/unlikely" "import/fn" "import/global" "import/memory" "import/table"
       "import/tag" "import/values" "method/bind" "method/ref" "method/static" "module/exports" "module/name" "ref/cast" "ref/func"
       "ref/is-null" "ref/null" "ref/null-func" "ref/nullable" "ref/require-non-null" "ref/same" "ref/test"
-      "ref/values" "array/type" "array/type/private" "struct/opaque" "struct/private" "table/call" "table/call-values" "table/copy" "table/fill"
+      "ref/values" "wasm/rec" "array/type" "array/type/private" "struct/opaque" "struct/private" "table/call" "table/call-values" "table/copy" "table/fill"
       "table/get" "table/grow" "table/init" "table/set" "table/size" "text/code-unit-at" "text/code-unit-length"
       "text/from-code-units" "text/slice" "trait/private" "try/option" "try/result" "type/alias"
       "type/alias/private" "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"

@@ -743,10 +743,12 @@ The [linking tests](../../../../tests/gc-recovery.mjs) pass records between inde
 A multi-member recursion group can contain mutually recursive records and declared arrays in either order.
 Keep the finality and parent of every member in the group’s layout key.
 Changing only the second member from final to open also changes the Wasm type of the first member.
-All members must be reachable from one another through fields, array elements or parent links within the group.
+Check whether every member can reach every other member through fields, array elements or parent links.
 For example, a field in the parent can point to the child while the child’s parent declaration supplies the return edge.
 Include isolated members in the count.
-The compiler emits each strongly connected component as its own group, so accepting a disconnected group would change Wasm type identity.
+When the group contains independent components, recovery emits [`wasm/rec`](types.md#explicit-wasmgc-recursion-groups) and lists all records and declared arrays in binary order.
+The [linking tests](../../../../tests/cli-array-recovery.mjs) rebuild each export separately and pass both results to a consumer expecting the original group.
+Groups with a disconnected function signature remain unsupported.
 Resolve references to earlier groups first.
 Compare the entire ordered group using relative positions for internal references, then reuse equivalent groups by member position.
 Exposing one member in a signature exposes the whole group.

@@ -1687,6 +1687,22 @@
       (! (accept "(fn f [] Values (array/literal i32/T 1))"))
       (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
 
+(test "explicit Wasm recursion groups require distinct local concrete type declarations"
+  (let accept (lambda [group]
+    (result/is-ok (check (text/format
+      "(import dep) (struct A []) (struct/private B []) (array/type C byte-array/T) "
+      "(type/alias Alias A) (struct (Box T) [(value T)]) " group) "(struct D [])")))
+    (and
+      (accept "(wasm/rec [B A C])")
+      (! (accept "(wasm/rec [A])"))
+      (! (accept "(wasm/rec [A A])"))
+      (! (accept "(wasm/rec [B C]) (wasm/rec [A B])"))
+      (! (accept "(wasm/rec [A Unknown])"))
+      (! (accept "(wasm/rec [A dep/D])"))
+      (! (accept "(wasm/rec [A Alias])"))
+      (! (accept "(wasm/rec [A Box])"))
+      (! (accept "(wasm/rec [A i32/T])")))))
+
 (test "declared arrays and records cannot inherit across heap kinds"
   (and
     (! (result/is-ok (check "(struct R [] :wasm/open) (array/type A (array/T i32/T) :wasm/parent R)" "")))

@@ -2870,7 +2870,7 @@
   (let digits (text/of-i32 index)
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
-(struct/private Visibility [(mut exposed bool/T)])
+(struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup))])
 (struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
@@ -2881,7 +2881,7 @@
 
 ; Resolve earlier groups first.
 ; References inside a group use relative positions until the entire ordered group has been compared.
-(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T))
+(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T Visibility))
 
 (fn/private dependency [(types TypeSection) (index i32/T) (pending (list/T AggregateTask))] (list/T AggregateTask)
   (match (indexed-heap-kind types index)
@@ -3010,7 +3010,8 @@
     (_ (match graph
       ((Some edges) :when has-callback (digraph/connect edges end (- end 1)))
       (_ false)))
-    (emit (list/prepend (variant AggregateTask Emit group members) rest))
+    (visibility (new Visibility false (variant _ None)))
+    (emit (list/prepend (variant AggregateTask Emit group members visibility) rest))
     ; Resolve earlier aggregates mentioned only by callback slots before constructing the record.
     (dependencies (match callback
       ((Some sig) (signature-dependencies types first sig emit))
@@ -3029,13 +3030,13 @@
             ((Some parent) (list/prepend (variant AggregateTask Visit parent array-member) tasks))
             (_ tasks)))]
           (aggregate-dependencies types group i graph fields next fail))))))]
-    ; A group that would split into multiple compiler components would silently change its Wasm identity.
-    ; Check both directions from one root.
+    ; A disconnected group needs explicit layout edges between its declared members.
+    ; Inline callback signatures cannot be listed as independent declarations.
     (match graph
-      ((Some edges)
-        (if (and (= count (digraph/size edges)) (digraph/is-strongly-connected edges))
-          (variant _ Ok pending) (variant _ Err fail)))
-      ((None) (variant _ Ok pending)))))
+      ((Some edges) :when (or (!= count (digraph/size edges)) (! (digraph/is-strongly-connected edges)))
+        (if has-callback (variant _ Err fail)
+          (do (set visibility explicit (variant _ Some group)) (variant _ Ok pending))))
+      (_ (variant _ Ok pending)))))
 
 ; dX emits a parent chain followed by its native callback.
 ; The callback must refer back to the last record.
@@ -3137,8 +3138,8 @@
     ((Empty) (variant _ Ok ()))
     ((Link task rest)
       (let next (match task
-        ((Emit group members)
-          (do (try/result (resolve-group bindings group members fail)) rest))
+        ((Emit group members visibility)
+          (do (try/result (resolve-group bindings group members visibility fail)) rest))
         ((Inspect index)
           (if (set/insert seen index)
             (let types (get (get bindings interface) types)
@@ -3164,16 +3165,17 @@
         (result/of-option (map/get (get bindings aggregates) index) fail)))))
 
 (fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup)
-  (count i32/T) (fail ExpressionError)] (result/T unit/T ExpressionError)
+  (count i32/T) (visibility Visibility) (fail ExpressionError)] (result/T unit/T ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
     (end (+ (get group first) count))
     (start (first-structural-array types (get group first) end))
     (arrays (- end start))
     ; Use positional names throughout when expanding aliases would reorder or merge members.
-    (positional (and (> arrays 1)
-      (! (ordered-arrays types group start (array/repeat 0 arrays) 0 -1 false false))))
-    (visibility (new Visibility false))
+    (positional (match (get visibility explicit)
+      ((Some _) true)
+      (_ (and (> arrays 1)
+        (! (ordered-arrays types group start (array/repeat 0 arrays) 0 -1 false false))))))
     ; Earlier members supply parent layouts before the whole group has a canonical identity.
     (prior ((vector/create AggregateLayout)))
     (_ (try/result (iter/try-for-each (iter/range 0 count)
@@ -3365,7 +3367,15 @@
               (match (get layout parent)
                 ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
                 (_ ()))
-              (text/append out ")\n"))))))))
+              (text/append out ")\n")
+              (match (get (get layout visibility) explicit)
+                ((Some group) :when (= (+ (get layout index) 1) (+ (get group first) (get group count)))
+                  (do (text/append out "(wasm/rec [")
+                    (iter/for-each (iter/range 0 (get group count)) (lambda [i]
+                      (do (if (= i 0) () (text/append out " "))
+                        (text/append out (source-aggregate bindings (+ (get group first) i))))))
+                    (text/append out "])\n")))
+                (_ ())))))))))
 
 (fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (fields (list/T FieldType)) (is-array bool/T)
   (i i32/T) (slots (map/T i32/T SlotType)) (writable (set/T i32/T)) (widths (map/T i32/T i32/T)) (fail ExpressionError)]

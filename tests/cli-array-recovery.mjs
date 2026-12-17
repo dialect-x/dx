@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {root, selected as compiler} from './cli-fixture.mjs'
+import {root, dx, selected as compiler} from './cli-fixture.mjs'
 import {moduleCompiler} from './fixture.mjs'
 import {recoveryFixtures} from './recovery-fixtures.mjs'
 
@@ -10,6 +10,48 @@ mkdirSync(root, {recursive: true})
 const compile = moduleCompiler(root, compiler)
 const binaryPath = join(root, 'out.wasm')
 const {reverse} = recoveryFixtures(root, compiler, compile)
+
+{
+  // An explicit group may retain an extra sibling but cannot omit a cycle or reverse a parent link.
+  for (const [types, message] of [
+    ['(struct A [(c (Nullable C))]) (struct B []) (struct C [(a (Nullable A))])', /entire recursive component/],
+    ['(struct A [] :wasm/parent B) (struct B [] :wasm/open)', /parent before its child/],
+  ]) {
+    const result = dx(`${types} (wasm/rec [A B]) (fn f [(x A)] A x)`)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, message)
+  }
+  // Selecting one export must preserve independent siblings even when no instruction uses them.
+  const types = '(rec (type $first (struct (field i32))) (type $second (struct (field i64))))'
+  const input = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (func (export "make") (result (ref $first)) i32.const 42 struct.new $first)
+    (func (export "other") (result (ref $second)) i64.const 17 struct.new $second))`})
+  const reader = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "api" "make" (func $make (result (ref $first))))
+    (import "api" "other" (func $other (result (ref $second))))
+    (func (export "read") (result i32)
+      call $make struct.get $first 0 call $other struct.get $second 0 i32.wrap_i64 i32.add))`}))
+  const api = {}
+  for (const name of ['make', 'other']) {
+    writeFileSync(binaryPath, input)
+    const result = reverse(name)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\(wasm\/rec \[R0000000000 R0000000001\]\)/)
+    const rebuilt = compile(result.stdout)
+    execFileSync('wasm-tools', ['validate'], {input: rebuilt})
+    api[name] = new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports[name]
+  }
+  assert.equal(new WebAssembly.Instance(reader, {api}).exports.read(), 59)
+  // Source order, name length and first use all put B first without the layout declaration.
+  const direct = compile(`
+    (struct B [(value i64/T)])
+    (struct First [(value i32/T)])
+    (wasm/rec [First B])
+    (fn other [] B (new B (i64/literal "17")))
+    (fn make [] First (new First 42))`)
+  const exports = new WebAssembly.Instance(new WebAssembly.Module(direct)).exports
+  assert.equal(new WebAssembly.Instance(reader, {api: exports}).exports.read(), 59)
+}
 
 for (const [base, child] of [['anyref', 'eqref'], ['(mut anyref)', '(mut anyref)']]) {
   const types = `

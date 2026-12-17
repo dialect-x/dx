@@ -19,6 +19,29 @@ For example, `(import std/byte-array :as bytes)` gives you `bytes/T`, `bytes/get
 With `(import std/array :as a)` and `(import std/text :as s)`, write `(a/T s/T)` for an array of strings.
 Generated WAT uses WebAssembly’s native type names.
 
+## Explicit WasmGC recursion groups
+
+Use `wasm/rec` when an external module expects several records or declared arrays in one recursion group even though their fields do not form a cycle.
+Wasm includes the entire ordered group in each member's type identity.
+
+```dx
+(struct Detail [(value i64/T)])
+(struct Header [(count i32/T)])
+(wasm/rec [Header Detail])
+
+; Creates the first member of the external group.
+(fn make [] Header (new Header 42))
+```
+
+The list determines binary order independently of declaration order and first use.
+Reaching `Header` keeps `Detail` in the emitted group even if the selected function never constructs one.
+An entirely unused group can still be omitted.
+
+List at least two distinct local, non-generic records or declared arrays.
+Each declaration can belong to only one explicit group.
+Place parents before children and include every member of a recursive cycle.
+Keep ordinary declarations ungrouped when automatic grouping already matches the intended layout.
+
 ## Declared WasmGC arrays
 
 Use `array/type` to give a WasmGC array a distinct dX type.
