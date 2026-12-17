@@ -4608,6 +4608,31 @@ function* delayedPayloads() {
   }
 }
 
+// Read two stored callbacks in either order through the list accessors.
+function* listTails() {
+  for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
+    for (const calls of ['a', 'b', 'ab', 'ba', 'abb']) {
+      const get = key => `(match (list/head ${key === 'a' ? 'tasks' : '(list/tail tasks)'}) ((None) 0) ((Some f) (f)))`
+      const sum = [...calls].reduce((acc, key) => `(+ ${acc} ${get(key)})`, '0')
+      const text = `(import std/list)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn local [(n i32/T)] i32/T (+ n 1))
+(fn delay [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] (list/T (-> i32/T))
+  (list/prepend (lambda [] (f 3)) (list/prepend (lambda [] (g 5)) (list/empty))))
+(fn root [] i32/T :effects [] (let tasks (delay ${first} ${second}) ${sum}))`
+      const readInputs = []
+      let result = 0
+      for (const key of calls) {
+        const [target, n] = key === 'a' ? [first, 3] : [second, 5]
+        if (target === 'read') readInputs.push(n)
+        result += target === 'read' ? 7 : n + 1
+      }
+      const path = readInputs.length ? ['root', 'read'] : null
+      yield {text, expected: !!path, path, runs: [{result, calls: readInputs.length, readInputs}]}
+    }
+  }
+}
+
 function* lazyPulls() {
   for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
     for (const inline of [false, true]) for (const setup of [false, true]) for (const pulls of ['', 'a', 'b', 'aba', 'aaabbb']) {
@@ -5294,6 +5319,7 @@ const models = [
   [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
   [delayedPayloads, 176, '(resume-value bindings scope next (stored-target scope bindings value))',
     '(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
+  [listTails, 20, '(same-case tag item)', '(! (same-case tag item))'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
   [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
@@ -5445,7 +5471,7 @@ const models = [
   [whole, 128, '(merge-known prior value seen)',
     '(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))'],
   [tags, 192, '(list/append shared extras)', 'shared'],
-  [arms, 256, '(array/map arms (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get arms 0) body))'],
+  [arms, 256, '(array/map selected (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get selected 0) body))'],
   [branches, 256, '(union first second)', 'first'],
   [payloads, 128, '(same-case item other)', 'true'],
   [alternatives, 128, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
@@ -5792,7 +5818,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

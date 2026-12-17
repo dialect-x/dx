@@ -21,6 +21,9 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
   Use the [reference checkout](references/migration.md#reproducing-the-reference-checks) for independent comparisons.
   Unset `DX_COMPILER` to exercise automatic rebuilds from `lib/dx.wasm`.
   Restart resident sessions after editing the compiler.
+  Run compiler unit tests from the checkout containing the implementation under test.
+  `DX_COMPILER` selects the binary that compiles the suite, while `compiler/program.test.dx` imports the checkout’s own compiler sources.
+  Run effect models from that same directory so mutation checks see the matching source.
   [Migration](references/migration.md) maps each stage to its files, query commands and tests.
 - **New language behavior.**
   Implement it once in `compiler/*.dx`.

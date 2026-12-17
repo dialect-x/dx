@@ -867,6 +867,9 @@ Run `node verify/effect.mjs --model delayedPayloads --mutate` for 176 programs r
 Compare direct constructors with `list/prepend` and a helper that swaps two arguments and copies one through an immutable binding.
 Compare the setup call with the ordered inputs observed when the caller discards the result, invokes either slot or calls the same head twice.
 
+Run `node verify/effect.mjs --model listTails --mutate` for 20 programs reading two callbacks through `list/head` and `list/tail`.
+Check both invocation orders, repeated calls and the exact sequence of host inputs.
+
 Run `node verify/effect.mjs --model lazyPulls --mutate` for 80 programs with two independent iterators.
 Each program passes named or inline transforms to `iter/map` and optionally calls the host during setup.
 The model discards both iterators, pulls one, interleaves them or pulls both past exhaustion.

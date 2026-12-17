@@ -731,11 +731,20 @@
       (list/fold (get shape nested) (include-type types (get shape type)) include-type))
     (_ types)))
 
-; Cut a recursive edge without losing callbacks on sibling fields.
+; Retain one recursive case with direct callbacks, as in the second link of a list.
+; The parent then records its own type in nested so the next repetition is cut.
 ; Compare specialized types so Box (Box Hooks) can still contain Box Hooks.
 (fn/private repeats [(child Known) (type signature/Type)] bool/T
   (match child
-    ((Aggregate shape) (or (signature/same (get shape type) type) (has-type (get shape nested) type)))
+    ((Aggregate shape)
+      (or (has-type (get shape nested) type)
+        (and (signature/same (get shape type) type)
+          (! (match (get shape content)
+            ((Choices cases)
+              (list/any cases (lambda [entry]
+                (list/any (get entry slots) (lambda [slot]
+                  (match (get slot value) ((Direct _) true) (_ false)))))))
+            (_ false))))))
     (_ false)))
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
@@ -1252,9 +1261,11 @@
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
       (branches bindings scope (array/literal _ yes no) stack))
-    ((Match subject arms) :when (and (> (array/length arms) 0) (aggregate-result bindings value))
-      (do (unpack bindings scope subject arms)
-        (branches bindings scope (array/map arms (lambda [arm] (get arm body))) stack)))
+    ((Match _ arms) :when (and (> (array/length arms) 0) (aggregate-result bindings value))
+      (let selected (match (get (reachable-match bindings scope value) op)
+        ((Match _ subset) subset)
+        (_ arms))
+        (branches bindings scope (array/map selected (lambda [arm] (get arm body))) stack)))
     ((Let entries result) :when (aggregate-result bindings value)
       (do (learn bindings scope entries) (descend bindings scope result stack)))
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))

@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+A two-element list of callbacks keeps separate host effects for the head and the head of the tail.
+The checker keeps one repeated enum case with direct callbacks and selects a known branch when summarizing a helper such as `list/tail`.
+The [list model](verify/README.md#host-access-through-callbacks) compares both invocation orders with actual host input sequences.
+Unknown tails and calls beyond the retained prefix can still require an indirect call diagnostic.
+
 A helper such as `list/prepend` can forward a callback unchanged into an immutable enum payload.
 The host effect checker follows immutable aliases and argument positions through generic helpers.
 The [effect model](verify/README.md#host-access-through-callbacks) compares direct constructors with helpers that reorder their inputs.
@@ -2575,9 +2580,12 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track the second callback of a finite list through `list/head` after `list/tail`.
-A factory that prepends a host callback to a singleton pure callback currently reports an unresolved indirect call when the caller invokes only the second callback.
-Compare both orders, preserve conservative answers for unknown tails and bound recursive shape growth.
+Make effect tracking for finite callback lists independent of their length.
+A third link currently loses the second link as well because the checker drops the entire repeated child.
+Separate finite construction from recursive growth and test the same list through repeated tail calls, unknown inputs and recursive builders.
+Keep analysis bounded for shared values and helpers that create fresh captures on every call.
+Start in `CaseSlot` by preserving a child with the same specialized enum type and known choices only outside recursive invocations.
+Check substitution, merging and cache reuse before relaxing any other recursion guards.
 
 ### Recent progress
 

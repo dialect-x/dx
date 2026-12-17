@@ -351,6 +351,11 @@ Count an unchanged argument or its immutable alias in an unchecked payload as on
 Keep direct calls and ordinary forwarding distinct from storage when a helper contains no lambdas.
 Use `delayedPayloads` to compare independent slots and repeated calls.
 
+Use the same reachable arms for host calls and returned values.
+A known nonempty list cannot return itself through the empty branch of `list/tail`.
+Retain one recursive case with direct callbacks and stop when its nested types already contain the parent.
+Run the `listTails`, `arms` and `caseMappers` models together after changing branch selection.
+
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
 Subtract immutable copies on both sides so an inner copy cannot hide an eager call.

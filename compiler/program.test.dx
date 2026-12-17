@@ -6477,6 +6477,27 @@
         ((Err {message message}) (text/contains message "root -> read -> env.read"))
         (_ false)))))
 
+(test "the second callback survives a known nonempty case while deeper calls stay conservative"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
+      "(fn tail [(jobs Jobs)] Jobs (match jobs ((Empty) jobs) ((Link _ rest) rest))) "
+      "(fn run [(jobs Jobs)] i32/T (match jobs ((Empty) 0) ((Link f _) (f)))) "))
+    (run (lambda [(jobs text/T)] (check (text/format helpers
+      "(fn root [] i32/T :effects [] (run (tail " jobs ")))") "")))]
+    (and
+      (result/is-ok (run "(variant Jobs Link read (variant Jobs Link local (variant Jobs Empty)))"))
+      (match (run "(variant Jobs Link local (variant Jobs Link read (variant Jobs Empty)))")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))
+      (match (run "(tail (variant Jobs Link local (variant Jobs Link local (variant Jobs Link read (variant Jobs Empty)))))")
+        ((Err {message message}) (text/contains message "indirect call"))
+        (_ false))
+      (result/is-ok (check (text/format helpers
+        "(fn loop [(jobs Jobs)] i32/T :effects [] "
+        "  (let next (variant Jobs Link local jobs) (+ (run next) (loop next))))") "")))))
+
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
     "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
