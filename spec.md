@@ -5,6 +5,7 @@
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
 File handling and Markdown fence selection remain in the host.
+`dx fmt` shares one Wasm instance across all supplied paths and checks every input before writing changes.
 
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
@@ -2283,11 +2284,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow `dx fmt` to check or format several files with one editing module instance.
-Keep diagnostics in argument order, preserve Markdown prose and surface every failed path in check mode.
-Measure a typical multi-file edit against separate processes and test the packaged launcher.
+Check independent fixed callback permissions on both cases of a returned standard result.
+Start with direct closures and aliases, including discarded results and early failures.
+Compare allowed and rejected producers with host traces before extending the rule to stored values.
 
 ### Recent progress
+
+[Batch formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) handles mixed source and Markdown inputs in argument order.
+The [editing checks](tests/select.mjs) cover failed batches and the [packaged launcher](tests/launcher.mjs) accepts paths containing spaces.
 
 [Delimiter repair](.claude/skills/dx/references/commands.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
 The reader checks both the original and the proposed source.

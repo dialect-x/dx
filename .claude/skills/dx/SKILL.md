@@ -40,7 +40,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 - For repeated structural lookups and patch previews, send one S-expression per line to [`dx select --stdio`](references/commands.md#selector-sessions).
 - For repeated command edits, use [`dx build --stdio`](references/commands.md#build-sessions) and close stdin when finished.
   Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
-- Format one file with `./dx fmt FILE` or check the whole checkout with `node tools/indent-dx.mjs --check`.
+- Format related files together with `./dx fmt FILE...` or check the whole checkout with `node tools/indent-dx.mjs --check`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).
   Use [pkg/](../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.

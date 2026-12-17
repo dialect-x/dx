@@ -5,7 +5,8 @@
 Keep source layout in [std/formatter.dx](../../../../std/formatter.dx) and text transfer in [compiler/span.dx](../../../../compiler/span.dx).
 Use the reader’s lexical boundaries and report every diagnostic against the original input.
 Check both output and a second pass with `./dx test tests/formatter.test.dx`.
-Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging` for paths, unchanged files on errors, Markdown fences and distributed entry points.
+Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
+Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
 Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse one Wasm instance across the checkout.
 A fresh checkout needs the trusted seed before this check.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.

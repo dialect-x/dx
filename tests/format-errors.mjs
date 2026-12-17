@@ -25,6 +25,25 @@ try {
       assert.equal(readFileSync(path, 'utf8'), source)
     }
   }
+  writeFileSync(path, ']')
+  const valid = join(cwd, 'valid.dx')
+  const before = '(f\nx)'
+  writeFileSync(valid, before, {flag: 'wx'})
+  for (const args of [[], ['--check'], ['valid.dx', '--check'], ['valid.dx', '--unknown']]) {
+    const result = spawnSync(dx, ['fmt', ...args], {cwd, encoding: 'utf8'})
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /dx fmt .*FILE\.\.\./)
+    assert.equal(readFileSync(valid, 'utf8'), before)
+  }
+  for (const flags of [[], ['--check']]) {
+    const result = spawnSync(dx, ['fmt', ...flags, 'missing.dx', 'bad input.dx', 'valid.dx'], {cwd, encoding: 'utf8'})
+    assert.equal(result.status, 1)
+    const lines = result.stderr.trimEnd().split('\n')
+    assert.match(lines[0], /^missing\.dx: .*ENOENT/)
+    assert.equal(lines[1], "bad input.dx:1:1: unexpected ']'")
+    assert.deepEqual(lines.slice(2), flags.length ? ['valid.dx'] : [])
+    assert.equal(readFileSync(valid, 'utf8'), before)
+  }
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

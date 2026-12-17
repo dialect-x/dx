@@ -364,10 +364,25 @@ try {
   const guide = join(dir, 'example.md')
   const blocks = ['  Keep prose.', '```dx', '(a', 'b', '```', '```js', '(a', 'b', '```', '']
   writeFileSync(guide, blocks.join('\r\n'), {flag: 'wx'})
-  assert.equal(command('fmt', 'example.md').status, 0)
+  const second = join(dir, 'second file.dx')
+  writeFileSync(second, compact.join('\r\n'), {flag: 'wx'})
+  const paths = ['example.md', 'code.dx', 'second file.dx']
+  const diagnostic = "code.dx:2:17: expected ')', found ']'\n"
+  for (const mode of [[], ['--check']]) {
+    const failed = command('fmt', ...mode, ...paths)
+    assert.equal(failed.status, 1)
+    assert.equal(failed.stdout, '')
+    assert.equal(failed.stderr, mode.length ? 'example.md\n' + diagnostic + 'second file.dx\n' : diagnostic)
+    assert.equal(readFileSync(guide, 'utf8'), blocks.join('\r\n'))
+    assert.equal(read(), malformed)
+    assert.equal(readFileSync(second, 'utf8'), compact.join('\r\n'))
+  }
+  writeFileSync(path, expanded.join('\r\n'))
+  assert.equal(command('fmt', ...paths).status, 0)
   blocks[3] = '  b'
   assert.equal(readFileSync(guide, 'utf8'), blocks.join('\r\n'))
-  assert.equal(command('fmt', '--check', 'example.md').status, 0)
+  assert.equal(readFileSync(second, 'utf8'), expanded.join('\r\n'))
+  assert.equal(command('fmt', '--check', ...paths).status, 0)
   comparePatch('🙂 (g x x)(g x) ; hi\r\n', '(replace (enclosing (form g) (atom x)) [🙂])',
     '🙂 [🙂][🙂] ; hi\r\n')
   comparePatch('(g)(g)', '(replace (form g) atom)', /merge/)

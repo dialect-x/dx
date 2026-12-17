@@ -844,7 +844,12 @@ async function checkLauncher() {
     [offset, 'fail.dx', 2, column])
   assert.equal(map.findEntry(0, offset + 1).originalColumn, body.indexOf('(do'))
   assert.ok(trace.includes('dX source locations\n  0: fail.dx:3:' + (column + 1) + '\n'), trace)
-  invoke(['fmt', '--check', 'main.dx'], {selected: missing})
+  write('another file.dx', '(fn other [] i32/T\n1)')
+  const formatPaths = ['main.dx', 'another file.dx']
+  assert.equal(invoke(['fmt', '--check', ...formatPaths], {status: 1, selected: missing}), 'another file.dx\n')
+  invoke(['fmt', ...formatPaths], {selected: missing})
+  assert.equal(readFileSync(join(app, 'another file.dx'), 'utf8'), '(fn other [] i32/T\n  1)')
+  invoke(['fmt', '--check', ...formatPaths], {selected: missing})
 
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
     '-c', 'core.hooksPath=/dev/null', ...args], {cwd: provider, env, encoding: 'utf8'}).trim()

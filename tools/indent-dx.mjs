@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 let check, session
+const changes = new Map()
 const ignored = new Set(['_build', 'node_modules'])
 
 function visit(dir) {
@@ -52,7 +53,7 @@ function formatSource(path, label, markdown) {
     console.error(label)
     process.exitCode = 1
   } else {
-    writeFileSync(path, formatted)
+    changes.set(path, formatted)
   }
 }
 
@@ -62,13 +63,17 @@ if (import.meta.main) {
     const compiler = takeCompiler(args) ?? join(root, 'lib/dx.wasm')
     check = args[0] === '--check'
     if (check) args.shift()
-    if (args.length > 1) {
-      console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE]')
+    if (args.some(path => !path || path.startsWith('--'))) {
+      console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE...]')
       process.exitCode = 2
     } else {
       session = standaloneReader(compiler)
       if (!args.length) visit(root)
-      else formatFile(args[0], args[0], /\.md$/i.test(args[0]))
+      else for (const path of args) formatFile(path, path, /\.md$/i.test(path))
+      // Read and format every input before writing the first change.
+      if (!process.exitCode) {
+        for (const [path, formatted] of changes) writeFileSync(path, formatted)
+      }
     }
   } catch (error) {
     console.error(error.message)

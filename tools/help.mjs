@@ -10,7 +10,7 @@ const commands = {
   test: 'Discover and run tests and documentation examples.',
   deps: 'List dependencies.',
   fetch: 'Fetch dependencies and check the lockfile.',
-  fmt: 'Format dX source.',
+  fmt: 'Format or check dX files and Markdown examples.',
   search: 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).',
   select: 'Query or edit source forms.',
   fix: 'Preview or apply delimiter repairs.',

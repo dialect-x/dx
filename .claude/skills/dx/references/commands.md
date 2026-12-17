@@ -284,13 +284,23 @@ In a session it fails only the current request.
 
 ## Formatting and checking
 
-Use `./dx fmt FILE` to format one source file with two-space indentation.
-`./dx fmt --check FILE` prints the path on stderr and exits with status 1 if formatting would change it.
-Both resolve relative paths from the caller’s working directory.
+Use `./dx fmt FILE...` to format one or more files with two-space indentation.
+Pass related files together to share one Wasm instance, for example `./dx fmt std/formatter.dx tests/formatter.test.dx README.md`.
+You can mix source files and [Markdown examples](#testing-markdown).
+Paths resolve from the caller’s working directory.
+
+`./dx fmt --check FILE...` leaves files unchanged.
+It prints each path that needs formatting and any diagnostics to stderr in argument order.
+It exits with status 1 if any input needs formatting or fails to load or format.
+
+Write mode reads and formats every input before changing any file.
+An input error leaves the entire batch untouched.
+A filesystem failure during writing can leave earlier files updated.
+
 Formatting uses the cached [dX formatter](standard-library.md#source-formatting) built with `lib/dx.wasm`.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 The formatter can run while the compiler under development fails to build.
-An unexpected, mismatched or unclosed delimiter or an unterminated string stops formatting before any write.
+An unexpected, mismatched or unclosed delimiter or an unterminated string in dX source prevents all writes.
 Both modes return status 1 with a path, one-based line and Unicode scalar column in the original input.
 Use `dx check` for full syntax and type checking.
 
