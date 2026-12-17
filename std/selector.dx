@@ -10,7 +10,8 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
+(enum/private Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T)
+  (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T) (Clause text/T text/T reader/Form))
 (struct/private Step [(direct bool/T) (pattern Pattern)])
 
 ; Holds a compiled query reusable across documents.
@@ -58,6 +59,10 @@
       (alternatives source (list/prepend expr (list/empty)) (vector/create)))
     ((Group 40 (:array {value (Symbol "atom")} arg))
       (variant _ Ok (variant _ Atom (try/result (required source arg)))))
+    ((Group 40 (:array {value (Symbol "clause")} {value (Keyword key)} value))
+      (variant _ Ok (variant _ Clause key source value)))
+    ((Group 40 (:array {value (Symbol "clause")} :rest))
+      (raise "Expected (clause :keyword VALUE)"))
     ((Group 40 (:array {value (Symbol "form")})) (variant _ Ok (variant _ Group)))
     ((Group 40 (:array {value (Symbol "form")} head))
       (variant _ Ok (variant _ Head (try/result (required source head)))))
@@ -96,7 +101,7 @@
 (fn/private groups-only [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules groups-only))
-    ((:or (Group) (Head _) (Named _ _) (Quoted _ _)) true)
+    ((:or (Group) (Head _) (Named _ _) (Quoted _ _) (Clause _ _ _)) true)
     (_ false)))
 
 (fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
@@ -153,6 +158,7 @@
         (_ (shared-token rules (required-by (array/get rules 0))))))
     ((:or (Group) (At _) (Path _)) "")
     ((:or (Head key) (Atom key) (Quoted key _)) key)
+    ((Clause key _ _) (text/format ":" key))
     ((Named key name) (longer key name))))
 
 ; Returns the longest literal token every match requires somewhere in the document.
@@ -168,6 +174,39 @@
     ((Group _ (:array _ first :rest)) (token source first))
     (_ (token source item))))
 
+; Compare the written spelling of leaves and the shape of groups without recursing on depth.
+(struct/private Compare [(left (array/T reader/Form)) (right (array/T reader/Form)) (index i32/T)])
+
+(fn/private same-value [(source text/T) (left reader/Form) (query text/T) (right reader/Form)
+  (pending (list/T Compare))] bool/T
+  (match (get left value)
+    ((Group opener items)
+      (match (get right value)
+        ((Group other values)
+          (and (= opener other) (= (array/length items) (array/length values))
+            (compare-next source query (list/prepend (new Compare items values (if (= opener 40) 0 1)) pending))))
+        (_ false)))
+    (_ (and (text/= (text/slice source (get left start) (get left end))
+      (text/slice query (get right start) (get right end)))
+      (compare-next source query pending)))))
+
+(fn/private compare-next [(source text/T) (query text/T) (pending (list/T Compare))] bool/T
+  (match pending
+    ((Empty) true)
+    ((Link {left left right right index i} rest)
+      (if (= i (array/length left)) (compare-next source query rest)
+        (same-value source (array/get left i) query (array/get right i)
+          (list/prepend (new Compare left right (+ i 1)) rest))))))
+
+(fn/private clause [(source text/T) (items (array/T reader/Form)) (i i32/T)
+  (key text/T) (query text/T) (value reader/Form)] bool/T
+  (and (< (+ i 1) (array/length items))
+    (or (match (get (array/get items i) value)
+      ((Keyword name) :when (text/= name key)
+        (same-value source (array/get items (+ i 1)) query value (list/empty)))
+      (_ false))
+      (clause source items (+ i 1) key query value))))
+
 ; Short-circuit without allocating a predicate closure for every form in the document.
 (fn/private matches-any [(source text/T) (form reader/Form) (rules (array/T Pattern)) (i i32/T)] bool/T
   (and (< i (array/length rules))
@@ -179,6 +218,10 @@
     ((At start) (= start (get form start)))
     ((Path offset) (and (<= (get form start) offset) (< offset (get form end))))
     ((Atom word) (text/= word (token source form)))
+    ((Clause key query value)
+      (match (get form value)
+        ((Group opener items) (clause source items (if (= opener 40) 0 1) key query value))
+        (_ false)))
     ((Group) (match (get form value) ((Group _ _) true) (_ false)))
     (_ (match (get form value)
       ((Group 40 (:array first :rest))

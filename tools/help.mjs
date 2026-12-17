@@ -29,7 +29,8 @@ const commands = {
 }
 const root = new URL('../std/', import.meta.url)
 const usage = readFileSync(0, 'utf8').split('\n')[0].replace(/^Usage: dx /, '').split(' | dx ')
-const topics = process.argv.slice(2)
+const sexp = process.argv[2] === '--sexp'
+const topics = process.argv.slice(sexp ? 3 : 2)
 const modules = readdirSync(root).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 
@@ -52,20 +53,33 @@ function library(name) {
   return {header: moduleHeader(source)?.markdown, members: members.concat(builtins(name))}
 }
 
+// Keep declarations as queryable forms and quote prose so examples cannot create matches.
+function moduleForm(name, header, members) {
+  const lines = ['(module ' + JSON.stringify('std/' + name)]
+  if (header) lines.push('  (doc ' + JSON.stringify(header) + ')')
+  for (const {symbol, signature, doc, call} of members) {
+    lines.push('  (member ' + JSON.stringify('std/' + name + '/' + symbol),
+      '    ' + (call ? '(builtin ' + signature + ')' : signature),
+      '    (doc ' + JSON.stringify(doc) + '))')
+  }
+  return lines.join('\n') + ')'
+}
+
 function showLibrary(name, symbol) {
   if (!modules.includes(name)) fail('Unknown module std/' + name + '. Try dx help std.')
-  const {header, members} = library(name)
+  const mod = library(name)
+  const members = symbol ? mod.members.filter(item => item.symbol === symbol) : mod.members
+  if (symbol && !members.length) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
+  if (sexp) return console.log(moduleForm(name, mod.header, members))
   if (symbol) {
-    const found = members.filter(item => item.symbol === symbol)
-    if (!found.length) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
-    for (const item of found) {
+    for (const item of members) {
       if (item.call) console.log('Built-in operation (no import required)\n')
       console.log(item.signature + '\n\n' + item.doc)
     }
     return
   }
   console.log('(import std/' + name + ')\n')
-  if (header) console.log(header + '\n')
+  if (mod.header) console.log(mod.header + '\n')
   let builtIn = false
   for (const item of members) {
     if (item.call && !builtIn) {
@@ -78,27 +92,32 @@ function showLibrary(name, symbol) {
 
 function help() {
   const [topic, arg, member] = topics
+  if (sexp && topic !== 'std' && !topic?.startsWith('std/') && topic !== '--search') {
+    fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM}')
+  }
   if (!topics.length || (topics.length === 1 && ['-h', '--help'].includes(topic))) {
     console.log('Usage: dx COMMAND [OPTIONS]\n')
     for (const [name, summary] of Object.entries(commands)) console.log('  ' + name.padEnd(13) + summary)
-    console.log('\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --search TERM')
+    console.log('\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --search TERM\ndx help --sexp std')
     return
   }
   if (topic === '--search' && arg && topics.length === 2) {
     const term = arg.toLowerCase()
     let hits = 0
     for (const name of modules) {
-      for (const {symbol, doc} of library(name).members) {
-        const path = 'std/' + name + '/' + symbol
-        if (!(path + ' ' + doc).toLowerCase().includes(term)) continue
-        console.log(path + '  ' + doc.split('\n')[0])
-        hits++
-      }
+      const {header, members} = library(name)
+      const found = members.filter(({symbol, doc}) =>
+        ('std/' + name + '/' + symbol + ' ' + doc).toLowerCase().includes(term))
+      if (!found.length) continue
+      hits += found.length
+      if (sexp) console.log(moduleForm(name, header, found))
+      else for (const {symbol, doc} of found) console.log('std/' + name + '/' + symbol + '  ' + doc.split('\n')[0])
     }
     if (!hits) fail('No standard library documentation matches ' + arg + '.')
     return
   }
   if (topic === 'std' && topics.length === 1) {
+    if (sexp) return modules.forEach(name => showLibrary(name))
     console.log('Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n')
     for (const name of modules) console.log('std/' + name)
     return
@@ -109,7 +128,7 @@ function help() {
   if (topics.length !== 1 || !Object.hasOwn(commands, topic)) fail('Unknown help topic. Try dx help.')
   console.log(commands[topic] + '\n')
   if (topic === 'upgrade') return console.log('dx upgrade  (quick installs only)')
-  if (topic === 'help') return console.log('dx help [COMMAND | std[/MODULE[/SYMBOL]] | --search TERM]')
+  if (topic === 'help') return console.log('dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM}]')
   if (topic === 'run') {
     console.log('Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.')
     console.log('Use a .dx filename or an extensionless name with a shebang.\n')

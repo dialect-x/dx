@@ -9,6 +9,21 @@ Compare `./dx help std/immutable-array/get` with `./dx help std/immutable-array/
 Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
 
+Add `--sexp` before the library topic or `--search` to get one `(module "std/NAME" ...)` form per matching module.
+An optional `(doc "MARKDOWN")` header precedes the members.
+Each `(member "std/NAME/SYMBOL" SIGNATURE (doc "MARKDOWN"))` contains a declaration without its body or a `(builtin CALL TYPE)` example.
+Documentation stays inside strings so examples in the prose cannot match a declaration query.
+Modules appear in name order and members retain declaration order followed by built-ins.
+
+```sh
+./dx help --sexp std/immutable-array
+./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -
+./dx help --sexp std | ./dx select --forms '(enclosing (form member) (child (form member) (clause :effects [])))' -
+```
+
+The last command finds members with an explicit empty host bound on the signature itself.
+Using `child` excludes nested callbacks that declare their own bounds.
+
 Run `dx upgrade` only through the [managed launcher](../../../../README.md#quick-install).
 Use a temporary home and `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives.
 Check the installed command from outside the checkout so a local launcher cannot mask missing files.
@@ -2076,10 +2091,15 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(form cli/println)` | Parenthesized forms headed by `cli/println` |
 | `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
 | `(atom cli/println)` | Exact unquoted tokens, including uses as values |
+| `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
 | `(any (form fn) (form fn/private))` | Public and private function declarations |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
 | `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
+
+A `clause` pattern matches its containing group once, even when the pair occurs more than once.
+The value comparison preserves delimiters, token spelling and order while ignoring comments, whitespace and commas.
+For example, `(clause :effects [read])` matches `:effects [ read ]` and excludes `:effects [read write]`.
 
 Use `any` with two or more patterns at a single step.
 Each alternative can be an `atom`, `form`, `at`, `path` or another `any`.

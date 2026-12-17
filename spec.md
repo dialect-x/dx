@@ -354,6 +354,8 @@ Array copies use independent source and destination element types even through a
 The [Linux installer](install.sh) manages a complete release under the user’s home directory.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
+[`dx help --sexp std`](.claude/skills/dx/references/commands.md) emits module and member forms with queryable signatures and quoted Markdown.
+Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.
 Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
 Function signatures retain declared `:effects` clauses.
 The [release test](tests/help.mjs) checks the built-in calls without imports, instantiates generic examples and validates the resulting Wasm.
@@ -2328,9 +2330,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose standard library help as S-expressions for scripts and structural queries.
-Use the same signatures, documentation and built-in examples as human-readable help.
-Verify a pipeline that finds functions with explicit empty host bounds without invoking the compiler to generate the catalog.
+Let structural selectors extract string values such as qualified member paths from help results.
+Match decoded text while preserving original spelling in selected output.
+Check escaped strings, documentation containing code and the distinction between text and unquoted symbols.
 
 ### Recent progress
 

@@ -49,6 +49,29 @@ assert.match(run(['help', 'std/i64/*']), /\(i64\/\* left right\)  \(-> i64\/T i6
 assert.match(run(['help', 'std/f64//']), /Divides left by right/)
 assert.match(run(['help', '--search', 'bitwise XOR']), /std\/i32\/\^/)
 
+// Catalog generation must work before installation of a compiler.
+const catalog = run(['help', '--sexp', 'std'])
+assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]),
+  modules.map(name => name.slice(0, -3)))
+assert.doesNotMatch(catalog, /^  \(member "std\/array\/copy-range"|^    \(fn\/private /m)
+assert.match(catalog, /^  \(member "std\/argument\/Spec"\n    \(struct\/opaque Spec\)$/m)
+assert.match(catalog, /^\(module "std\/serial"\n  \(doc "Dispatches .*\\n/m)
+const symbol = run(['help', '--sexp', 'std/array/maybe-get'])
+assert.equal(symbol, run(['help', '--sexp', 'std', 'array', 'maybe-get']))
+const [signature, doc] = detail.trimEnd().split(/\n\n(.*)/s)
+assert.equal(symbol, `(module "std/array"
+  (member "std/array/maybe-get"
+    ${signature}
+    (doc ${JSON.stringify(doc)})))
+`)
+assert.match(run(['help', '--sexp', 'std/f64//']), /\(builtin \(f64\/\/ left right\)  \(-> f64\/T f64\/T f64\/T\)\)/)
+const search = run(['help', '--sexp', '--search', 'MAYBE-GET'])
+assert.deepEqual([...search.matchAll(/^  \(member "(.+)"$/gm)].map(match => match[1]),
+  run(['help', '--search', 'MAYBE-GET']).trimEnd().split('\n').map(line => line.split('  ')[0]))
+for (const args of [[], ['run'], ['std/array/copy-range'], ['std/../dx'], ['--search', 'absent-symbol-for-test']]) {
+  run(['help', '--sexp', ...args], 2)
+}
+
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
 if (process.argv[2]) checkExamples()
@@ -80,6 +103,14 @@ function checkExamples() {
     writeFileSync(path, samples.join('\n'), {flag: 'wx'})
     const wasm = join(work, 'example.wasm')
     const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
+    const select = query => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
+      {...options, input: catalog, encoding: 'utf8'})
+    const bounded = select('(enclosing (form member) (child (form member) (clause :effects [])))')
+    const paths = [...bounded.matchAll(/^\(member "(.+)"$/gm)].map(match => match[1])
+    assert.ok(paths.includes('std/argument/help') && paths.includes('std/argument/parse'))
+    for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
+    assert.equal(select('(child (form member "std/f64//") (form builtin))'),
+      '(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n')
     execFileSync(join(root, 'dx'), ['check', path], options)
     execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
     assert.ok(WebAssembly.validate(readFileSync(wasm)))

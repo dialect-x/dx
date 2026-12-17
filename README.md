@@ -17,6 +17,7 @@ dx help
 
 Browse the standard library offline with `dx help std`.
 Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
+Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list public function signatures.
 Use `dx help run` for command options.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 [Review the installer](install.sh) or [install manually](#use-dx-outside-the-checkout).

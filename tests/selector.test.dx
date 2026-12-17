@@ -181,9 +181,40 @@
       (= 1 (count doc "(enclosing (form a) (form a))"))
       (= 0 (count doc "(inside (form b) (form a))")))))
 
+(test "clause selectors match only adjacent keyword and value pairs at the same level"
+  (let doc (read (text/format
+    "(member (fn a [] T :effects [ ; nothing\n ])) "
+    "(member (fn b [(f (-> T :effects []))] T)) "
+    "(member (fn c [] T :effects [read])) (member (fn d [] T)) "
+    "(doc \":effects []\") (other :effects x []) (other :effects)"))
+    (and
+      (= (count doc "(clause :effects [])") 2)
+      (= (count doc "(enclosing (form member) (child (form member) (clause :effects [])))") 1)
+      (= (count doc "(enclosing (clause :effects []) (atom T))") 2)
+      (= (count doc "(clause :effects [read])") 1)
+      (text/= (selector/required-token (parse "(clause :effects [])")) ":effects")
+      (! (selector/selects-atoms (parse "(clause :effects [])"))))))
+
+(test "clause values preserve delimiters, leaf spellings and sibling order"
+  (let doc (read (text/format
+    "(a :x [1, (f \"x\") {:n 2}]) (b :x [1 (f x) {:n 2}]) "
+    "(c :x [1.0 (f \"x\") {:n 2}]) (d :x [1 (f \"x\") [:n 2]]) "
+    "(e :x (1 (f \"x\") {:n 2})) (f :x [1 {:n 2} (f \"x\")]) "
+    "(g :x 0 :x 1 :x 1) (new Item {:field})"))
+    (and
+      (= (count doc "(clause :x [1 (f \"x\") {:n 2}])") 1)
+      (= (count doc "(clause :x 1)") 1)
+      (= (count doc "(clause :fields field)") 0)
+      (= (count doc "(any (clause :x 0) (clause :x 1))") 1))))
+
+(test "deep clause values use bounded call stack space"
+  (let value (text/format (text/join (array/repeat "[" 2048) "") "x" (text/join (array/repeat "]" 2048) ""))
+    (= (count (read (text/format "(a :data " value ")")) (text/format "(clause :data " value ")")) 1)))
+
 (test "invalid selectors and broken source return errors"
   (and
     (array/fold (array/literal _ "" "(form) (form)" "(atom \"x\")" "(inside (form))"
+      "(clause key [])" "(clause :key)" "(clause :key x y)"
       "(child (form) x)" "(form (x))" "(enclosing (atom x) (form))" "(replace (form) y)" "(")
       true (lambda [ok expr] (and ok (match (selector/try-parse expr) ((Err _) true) (_ false)))))
     (match (selector/try-read "bad.dx" "(ok) [")
