@@ -1899,6 +1899,53 @@ function* distinctRows() {
   yield* casePermissions(false)
 }
 
+// Each branch has a different host target, even when one permission is fixed.
+function* independentResults() {
+  const arrow = (kind, grant) => `(${kind} i32/T${grant ? ` :effects [${grant}]` : ''})`
+  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
+  for (const left of ['->', 'FnRef']) for (const right of ['->', 'FnRef']) {
+    for (const mode of ['call', 'row', 'fixed-ok', 'fixed-err']) {
+      const fixedOk = mode === 'fixed-ok', fixedErr = mode === 'fixed-err'
+      const f = arrow(left, mode === 'row' ? '(row A)' : '')
+      const g = arrow(right, mode === 'row' ? '(row B)' : '')
+      const ok = arrow(left, fixedOk ? 'read' : mode === 'row' ? '(row A)' : '(call f)')
+      const err = arrow(right, fixedErr ? 'tick' : mode === 'row' ? '(row B)' : '(call g)')
+      const markedF = arrow(left, fixedOk ? '' : '(row 0)')
+      const markedG = arrow(right, fixedErr ? '' : '(row 1)')
+      const result = `(r/T ${fixedOk ? ok : markedF} ${fixedErr ? err : markedG})`
+      const signature = `(-> ${markedF} ${markedG} bool/T ${result} :effects [])`
+      const params = `[(f ${f}) (g ${g}) (flag bool/T)] (r/T ${ok} ${err}) :effects []`
+      const success = fixedOk ? ref(left, 'read') : 'f'
+      const failure = fixedErr ? ref(right, 'tick') : 'g'
+      const program = `(import std/result :as r)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn make ${params} (if flag (return (variant _ Ok ${success})) (variant _ Err ${failure})))
+(fn pass ${params} (variant _ Ok (try/result (make f g flag))))`
+      for (const name of ['pass', 'make']) for (const use of ['err', 'ok', 'drop']) {
+        const call = `(${name} ${ref(left, fixedOk ? 'tick' : 'read')} ${ref(right, fixedErr ? 'read' : 'tick')} flag)`
+        const arms = use === 'ok' ? '((Ok h) (apply h)) ((Err _) 0)' : '((Ok _) 0) ((Err h) (apply h))'
+        const body = use === 'drop' ? `(do ${call} 0)` : `(match ${call} ${arms})`
+        const replay = `${program}
+(fn root [(flag bool/T)] i32/T ${body})`
+        const runs = [0, 1].map(input => {
+          const calls = Number(use === 'ok' && input === 1)
+          const ticks = Number(use === 'err' && input === 0)
+          return {input, calls, ticks, result: calls * 7 + ticks * 11}
+        })
+        const target = use === 'ok' ? 'read' : 'tick'
+        const report = use === 'drop' ? '(effects)' : `(effects\n  (import/fn "env" "${target}" (path "root" "${target}")))`
+        for (const expected of use === 'drop' ? [false] : [true, false]) {
+          const bound = use === 'drop' ? [] : [expected ? (target === 'read' ? 'tick' : 'read') : target]
+          const text = replay.replace('bool/T)] i32/T ', `bool/T)] i32/T :effects [${bound.join(' ')}] `)
+          yield {text, replay, expected, runs, input: Number(use === 'ok'), bound, denied: [target], via: '',
+            unbounded: replay, report, queries: [['4 5', signature], ['5 5', signature]]}
+        }
+      }
+    }
+  }
+}
+
 // The written dependency follows the selected payload through a second result producer.
 function* delegatedResults() {
   for (const tag of ['Ok', 'Err']) for (const kind of ['->', 'FnRef']) {
@@ -4657,14 +4704,13 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
-  [pairedProducers, 192, '(prove-case index cache resolve root scope bindings value contract err label failure "Err")',
+  [pairedProducers, 192, '(new Contract "Ok" ok) (new Contract "Err" err)', '(new Contract "Ok" ok)'],
+  [resultProducers, 128, '(errors (if (text/= tag "Err")', '(errors (if false'],
+  [optionalProducers, 432, '(apply verify value (variant _ None))',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [resultProducers, 128, '(errors (if (propagation/error-callback (get sig result))', '(errors (if false'],
-  [optionalProducers, 432, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
+  [nativeProducers, 288, '(apply verify value (variant _ None))',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [nativeProducers, 288, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
-    '(variant (result/T unit/T signature/Error) Ok ())'],
-  [producers, 288, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
+  [producers, 288, '(apply verify value (variant _ None))',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [constructorAliases, 192, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "alias") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
@@ -4735,8 +4781,9 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
-  [delegatedResults, 80, '(case-grant (get sig body-context) type (result-callback-case type) targets)',
-    '(case-grant (get sig body-context) type (result-callback-case type) (variant Known Direct (list/empty)))'],
+  [independentResults, 160, '(result-targets grant args)',
+    '(if (text/= name "Err") (variant Known Direct (list/empty)) (result-targets grant args))'],
+  [delegatedResults, 80, '(result-targets grant args)', '(variant Known Direct (list/empty))'],
   [returnedCases, 56, '(case-targets (variant _ Some actual) tag)', '(list/empty)'],
   [distinctRows, 56, '(text/= name tag) allowed', 'true allowed'],
   [pairedRows, 576, '(union (case-targets value "Ok") (case-targets value "Err"))', '(case-targets value "Err")'],
@@ -5030,7 +5077,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, independentResults, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

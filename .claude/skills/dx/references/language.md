@@ -683,7 +683,8 @@ Forward the entire option to a required option parameter with the same or a broa
 Matching and invoking a possible payload requires its declared permissions.
 
 A function can return a callback that depends on an input inside either case of a standard result.
-Write `(call f)` or a named row on the returned callback and use a [data-only payload](#values-in-callback-rows) for the other case.
+Write `(call f)` or a named row on the returned callback.
+The other case can hold [data](#values-in-callback-rows) or a callback with its own bound.
 The producer can return an error without calling `f`.
 Forwarding the result with `try/result` preserves the dependency until invocation.
 
@@ -707,7 +708,29 @@ Forwarding the result with `try/result` preserves the dependency until invocatio
   (and (= (run true) 42) (= (run false) 0)))
 ```
 
+When both cases carry callbacks, each can depend on a different input.
+Here `Ok` delegates to `run` and `Err` delegates to `recover`.
+The checker verifies each case separately, including errors returned early by `try/result` or `try/option`.
+
+```dx
+(import std/result :as r)
+
+(fn/private choose [(ready bool/T) (run (-> i32/T)) (recover (-> i32/T))]
+  (r/T (-> i32/T :effects [(call run)]) (-> i32/T :effects [(call recover)]))
+  :effects []
+  (if ready (variant _ Ok run) (variant _ Err recover)))
+
+(fn/private resolve [(ready bool/T)] i32/T :effects []
+  (match (choose ready (lambda [] 42) (lambda [] 7))
+    ((Ok task) (task))
+    ((Err fallback) (fallback))))
+
+(test "each case returns its own callback"
+  (and (= (resolve true) 42) (= (resolve false) 7)))
+```
+
 A function can return a callback with fixed permissions in either or both cases of a standard result.
+A fixed bound on one case can accompany an input dependency on the other.
 For example, `(r/T (-> i32/T :effects [read]) (-> i32/T :effects [retry]))` allows only `read` through the success callback and only `retry` through the error callback.
 The caller needs both permissions if it invokes whichever callback arrives.
 A caller that invokes only the success callback needs just `read` in addition to any effects of constructing the result.

@@ -201,9 +201,6 @@
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
   (types (array/T signature/Type) :default (array/literal _))] text/T
   (let/* [
-    (written (match (signature/permissions result)
-      ((Some bound) (array/map (get bound calls) (lambda [dep] (get (get dep binding) slot))))
-      (_ (array/literal i32/T))))
     (candidate (lambda [(input signature/Type)] bool/T
       (match (signature/underlying input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
@@ -223,7 +220,14 @@
       (and (> (array/length (get row slots)) 0) (supported row)))))
     (cases (option/filter (get rows cases) (lambda [pair]
       (and (supported (get pair success)) (supported (get pair failure))))))
-    (slots (match inferred ((Some row) (get row slots)) (_ written)))
+    (slots (match inferred
+      ((Some row) (get row slots))
+      (_ (let written ((set/create i32/T))
+        (do
+          (array/for-each (effect/contracts-of result) (lambda [entry]
+            (array/for-each (get (get entry permissions) calls) (lambda [dep]
+              (do (set/insert written (get (get dep binding) slot)) ())))))
+          (set/values written))))))
     (output (match cases
       ((Some pair) (mark-cases result pair))
       (_ (match inferred ((Some row) (with-row result row)) (_ result)))))

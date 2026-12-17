@@ -501,14 +501,10 @@
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
       (let/* [
         (ok (try/result (result-payload ctx success holes parameters)))
-        (err (try/result (result-payload ctx failure holes parameters)))
-        (delegates (lambda [(item signature/Type)] bool/T
-          (match (get item permissions) ((Some {calls (:array _ :rest)}) true) (_ false))))
-        (_ (if (and (signature/bounded ok) (signature/bounded err) (or (delegates ok) (delegates err)))
-          (raise (signature/error ctx written "a delegated result callback requires data in the opposite case")) ()))]
+        (err (try/result (result-payload ctx failure holes parameters)))]
         (if (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))
           (and (signature/bounded err) (! (signature/bounded ok)) (! (row-data ctx ok))))
-          (raise (signature/error ctx written "the opposite result case must carry data or a fixed callback bound"))
+          (raise (signature/error ctx written "the opposite result case must carry data or a bounded callback"))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err)))))
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")

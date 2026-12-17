@@ -5010,6 +5010,45 @@
         ((Err {message message}) (text/contains message "returned callback exceeds"))
         (_ false)))))
 
+(test "each returned result case gets its own grants even on discard"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(f (-> i32/T)) (g (-> i32/T)) (x (o/T i32/T))] "
+      "(r/T (-> i32/T :effects [(call f)]) (-> i32/T :effects [(call g)])) :effects [] "
+      "(let a f (do (try/option x :error (lambda [] (g))) (variant _ Ok (lambda [] (a)))))) "
+      "(fn skip [] i32/T :effects [] (do (make tick tick (variant _ None)) 0))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (bad "(lambda [] (g))" "(lambda [] (a))" "cannot verify :effects [(call g)]")
+      (bad "let a f" "let a g" "cannot verify :effects [(call f)]")
+      (bad "[(call g)]" "[tick]" "cannot verify :effects [tick]")
+      (bad "[(call f)]" "[]" "returned callback must be host-independent")
+      (bad "(do (try/option" "(do (f) (try/option" "cannot verify :effects []")
+      (result/is-ok (check (text/replace source "(call f)" "(call f) (call g)") "")))))
+
+(test "a fixed success bound leaves a delegated error intact across imports"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(f (-> i32/T)) (flag bool/T)] "
+      "(r/T (-> i32/T :effects [tick]) (-> i32/T :effects [(call f)])) :effects [] "
+      "(if flag (variant _ Ok tick) (variant _ Err f)))"))
+    (source (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(flag bool/T)] i32/T :effects [read] "
+      "(match (dep/make read flag) ((Ok _) 0) ((Err run) (run))))"))]
+    (and
+      (result/is-ok (check source dep))
+      (match (check (text/replace source "[read]" "[dep/tick]") dep)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace source "((Ok _) 0)" "((Ok f) (f))") dep)
+        ((Err {message message}) (text/contains message "root -> dep/tick -> env.tick"))
+        (_ false)))))
+
 (test "a result callback can only name dependencies at a return boundary"
   (let rejects (lambda [(decl text/T)] bool/T
     (let source (text/format "(import std/result :as r) "
@@ -5020,7 +5059,7 @@
       (rejects "(struct Box [(f (-> i32/T)) (x Task)])")
       (rejects "(enum Job (Run Task))")
       (rejects "(type/alias Alias Task) (fn make [(f (-> i32/T))] Alias (variant _ Ok f))")
-      (rejects "(fn make [(f (-> i32/T))] (r/T (-> i32/T :effects [(call f)]) (-> i32/T :effects [])) (variant _ Ok f))"))))
+      (rejects "(fn make [(f (-> i32/T))] (r/T (-> i32/T :effects [(call f)]) (-> i32/T)) (variant _ Ok f))"))))
 
 (test "a returned result keeps each callback grant across imports and propagation"
   (let/* [

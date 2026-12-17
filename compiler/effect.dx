@@ -255,7 +255,7 @@
 ; Every checked write enforces this declaration, including writes through mutable aliases.
 (fn/private stored-permission [(scope Scope) (type signature/Type)] Known
   (match (signature/permissions type)
-    ((Some allowed) (permitted-value (get scope context) type allowed))
+    ((Some allowed) (permitted-value (get scope context) type allowed (list/empty)))
     (_ (trap))))
 
 ; A case declaration supplies the bound even when the enclosing enum came from a parameter.
@@ -335,17 +335,33 @@
         (variant _ Direct (array/fold imports inputs (lambda [items item]
           (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))))
 
+; Associates a checked callback bound with its result case or an empty tag for a direct or optional callback.
+(struct Contract [(tag text/T) (permissions signature/Effects)])
+
+; Lists the separate obligations on a checked boundary in success and error order.
+(fn contracts-of [(type signature/Type)] (array/T Contract)
+  (match (propagation/parts type)
+    ((Some {success {permissions (Some ok)} failure {permissions (Some err)}})
+      (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
+    (_ (match (signature/permissions type)
+      ((Some bound) (array/literal Contract (new Contract (if (propagation/is-result type) (result-callback-case type) "") bound)))
+      (_ (array/literal Contract))))))
+
 ; Preserve the tag when a bounded result flows into a match or another early return.
-(fn/private permitted-value [(ctx signature/Context) (type signature/Type) (bound signature/Effects)] Known
+(fn/private permitted-value [(ctx signature/Context) (type signature/Type) (bound signature/Effects)
+  (args Callbacks)] Known
   (match (propagation/parts type)
     ((Some {success success failure failure})
       (match (result-input ctx type (lambda [name]
         (match (get (if (text/= name "Ok") success failure) permissions)
-          ((Some grant) (permitted-targets grant))
+          ((Some (:as {calls (:array)} grant)) (permitted-targets grant))
+          ((Some grant) (result-targets grant args))
           (_ (variant Known Direct (single (variant _ Unknown)))))))
         ((Ok value) value)
         (_ (variant _ Direct (single (variant _ Unknown))))))
-    (_ (permitted-targets bound))))
+    (_ (match (get bound calls)
+      ((:array) (permitted-targets bound))
+      (_ (result-targets bound args))))))
 
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))] Scope
@@ -357,10 +373,10 @@
         (let token (get param token)
           (match (signature/permissions (get param type))
             ((Some (:as {imports (:array) slots (:array) calls (:array)} bound))
-              (bind scope token (permitted-value ctx (get param type) bound)))
+              (bind scope token (permitted-value ctx (get param type) bound (list/empty))))
             ; A concrete caller can supply a narrower target than the abstract allowance.
             ((Some allowed) :when (match (lookup scope token) ((None) true) (_ false))
-              (bind scope token (permitted-value ctx (get param type) allowed)))
+              (bind scope token (permitted-value ctx (get param type) allowed (list/empty))))
             (_ ())))))
       scope)))
 
@@ -538,8 +554,9 @@
   (match (option/and-then (apply (get (get scope factory) lookup) item types) factory-body)
     ((Some (:as {checked {signature sig body (Some expr)}} view))
       (match (signature/permissions (get sig result))
-        ((Some (:as {calls (:array)} allowed))
-          (resume-value bindings scope stack (variant _ Some (permitted-value (get sig body-context) (get sig result) allowed))))
+        ((Some allowed)
+          :when (array/all (contracts-of (get sig result)) (lambda [entry] (= (array/length (get (get entry permissions) calls)) 0)))
+          (resume-value bindings scope stack (variant _ Some (permitted-value (get sig body-context) (get sig result) allowed (list/empty)))))
         ; A closed dispatcher has one environment per specialization regardless of the discarded inputs.
         (_ :when (get view dispatch)
           (arguments bindings scope (new Invocation sig expr view types (array/literal body/Argument)) 0 (list/empty) stack))
@@ -601,15 +618,8 @@
       (sig (get call sig))
       (_ (match (signature/permissions (get sig result))
         ((Some bound)
-          (let/* [
-            (type (get sig result))
-            (targets (result-targets bound args))
-            (value (if (propagation/is-result type)
-              (match (case-grant (get sig body-context) type (result-callback-case type) targets)
-                ((Ok tagged) (variant (option/T Known) Some tagged))
-                (_ (variant _ None)))
-              (variant _ Some targets)))]
-            (return (resume-value bindings scope stack value))))
+          (let value (permitted-value (get sig body-context) (get sig result) bound args)
+            (return (resume-value bindings scope stack (variant _ Some value)))))
         (_ ())))
       (key (symbol/result-key (get sig definition)))
       (factory (get scope factory))
@@ -3222,21 +3232,6 @@
     (vector/push pending (new Obligation value (get field type)
       (text/format "callback field '" (get field name) "'"))) ()))
 
-; Check invocation separately from evaluating the expression that produces the callback.
-; A caller's own host permissions cannot discharge an argument's stronger requirement.
-(fn/private prove [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
-  (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)
-  (failure (option/T Exit) :default (variant _ None))]
-  (result/T unit/T signature/Error)
-  (match (propagation/parts contract)
-    ((Some {success {permissions (Some ok)} failure {permissions (Some err)}})
-      (do
-        (match failure
-          ((None) (try/result (prove-case index cache resolve root scope bindings value contract ok label failure "Ok")))
-          (_ ()))
-        (prove-case index cache resolve root scope bindings value contract err label failure "Err")))
-    (_ (prove-case index cache resolve root scope bindings value contract permissions label failure (result-callback-case contract)))))
-
 ; Prove only the selected payload so one case cannot authorize its sibling.
 (fn/private prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
   (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)
@@ -3320,29 +3315,29 @@
           (let ordered (array/sorted-by (array/of-vector pending) (lambda [entry]
             (get (get (get entry argument) form) start)))
             (try/result (array/try-for-each ordered (lambda [entry]
-              (let allowed (match (signature/permissions (get entry type)) ((Some imports) imports) (_ (trap)))
-                (prove index cache resolve (get sig definition) scope bindings (get entry argument) (get entry type) allowed (get entry label)))))))
-          (match (signature/permissions (get sig result))
-            ((Some allowed)
-              (let/* [
-                ; Grants for a returned value must never discharge an argument or field obligation.
-                (calls (try/result (array/try-fold (get allowed calls) ((list/empty Callback)) (lambda [acc dep]
-                  (grant-binding sig (get dep binding) acc (get dep entry))))))
-                (scope (match calls
-                  ((Empty) scope)
-                  (_ (environment (get sig body-context) factory (get sig parameters) calls))))
-                (errors (if (propagation/error-callback (get sig result))
-                  (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
-                (values (exits bindings scope expr :errors errors))
-                (_ (match errors
-                  ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
-                    (let site (match exit ((:or (Propagate value _ _) (Fallback value _)) value))
-                      (prove index cache resolve (get sig definition) scope bindings site (get sig result) allowed
-                        "returned callback" :failure (variant _ Some exit)))))))
-                  (_ ())))]
-                (array/try-for-each values (lambda [value]
-                  (prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")))))
-            (_ (variant _ Ok ()))))))
+              (array/try-for-each (contracts-of (get entry type)) (lambda [bound]
+                (prove-case index cache resolve (get sig definition) scope bindings (get entry argument)
+                  (get entry type) (get bound permissions) (get entry label) (variant _ None) (get bound tag))))))))
+          ; Each return case gets its own grants and local bindings.
+          (array/try-for-each (contracts-of (get sig result)) (lambda [bound]
+            (let/* [
+              (allowed (get bound permissions))
+              (tag (get bound tag))
+              (calls (try/result (array/try-fold (get allowed calls) ((list/empty Callback)) (lambda [acc dep]
+                (grant-binding sig (get dep binding) acc (get dep entry))))))
+              (inner (environment (get sig body-context) factory (get sig parameters) calls))
+              (errors (if (text/= tag "Err")
+                (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
+              (values (exits bindings inner expr :errors errors))
+              (verify (lambda [(value body/Expr) (failure (option/T Exit))] (result/T unit/T signature/Error)
+                (prove-case index cache resolve (get sig definition) inner bindings value (get sig result)
+                  allowed "returned callback" failure tag)))
+              (_ (match errors
+                ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
+                  (let site (match exit ((:or (Propagate value _ _) (Fallback value _)) value))
+                    (apply verify site (variant _ Some exit)))))))
+                (_ ())))]
+              (array/try-for-each values (lambda [value] (apply verify value (variant _ None))))))))))
     (_ (variant _ Ok ()))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.

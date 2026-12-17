@@ -11,7 +11,8 @@ Checked storage separates setup effects from delayed lambda bodies through branc
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
 
 A returned standard result can delegate a callback’s host effects to enclosing parameters with `(call f)` or `(row E)`.
-The callback may be in `Ok` or `Err` when the opposite payload is data.
+Each of `Ok` and `Err` can delegate independently, including when the other case has a fixed bound.
+The checker verifies each returned callback in a separate scope and checks propagated errors with the error case’s grants.
 Construction needs its own permissions and propagation preserves the callback’s dependency.
 
 Each case of a standard result can carry its own fixed host bound on a closure or native reference.
@@ -1895,7 +1896,8 @@ For example, `(option/T (-> i32/T :effects [read]))` requires every possible `So
 Returning `None` requires no callback proof but still checks the expressions evaluated to construct it.
 A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
-A standard result may carry independent fixed callback permissions in both cases.
+A standard result may carry independent callback permissions in both cases.
+In a declared return type, either case can use fixed permissions, input dependencies or a combination of both.
 An inline error mapper pays for immediate host access during propagation and checks any returned callback against the error case’s own bound.
 The producer checks each explicit return and the final value separately.
 For an error callback it also checks each propagated `Err`, mapped error and `try/option` fallback.
@@ -2289,11 +2291,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow independent callback dependencies in both cases of a returned standard result.
-Prove each case in its own scope and preserve the other case’s fixed permissions when only one delegates.
-Verify the displayed input rows and compare host traces for direct calls, early errors, forwarding and discard.
+Allow a required result parameter to bind a named row in one case and require a fixed callback bound in the other.
+Check the fixed case even when the callee ignores it and substitute the named row only for the case that declares it.
+Verify direct and forwarded calls, displayed types and the effect of swapping the two cases.
 
 ### Recent progress
+
+The [independentResults model](verify/README.md#host-access-through-callbacks) checks two returned callbacks with different dependencies or a fixed bound on either case.
+The [compiler tests](compiler/program.test.dx) also reject cross-case grants in local aliases and early fallbacks.
 
 The [delegatedResults model](verify/README.md#host-access-through-callbacks) follows a closure or native reference through a returned result and another producer.
 It checks reported effects and types against execution for both named rows and individual callback dependencies.
