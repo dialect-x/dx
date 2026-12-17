@@ -390,7 +390,8 @@
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (symbol/imports index (signature/owner ctx) kind "std/option" "T")
-      (signature/callback-option ctx head kind (try/result (contract-type index ctx child :parameters parameters))))
+      (signature/callback-wrapper ctx head kind
+        (array/literal signature/Type (try/result (contract-type index ctx child :parameters parameters)))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
 ; A chain of standard options can bind one callback row at its innermost arrow.
@@ -470,7 +471,7 @@
 (fn alias-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (if (> (signature/callback-bound written) 0)
     (parameter-type (signature/index ctx) ctx written)
-    (checked-alias ctx written)))
+    (checked-alias ctx written :input true)))
 
 ; Expand the outer alias chain without allowing contracts in ordinary type arguments.
 (fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))] (result/T signature/Type signature/Error)
@@ -480,10 +481,29 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
-; Only standard options can carry a fixed callback contract through multiple wrappers.
+; A result parameter can promise one direct callback when the opposite case carries only data.
+(fn/private result-payload [(ctx signature/Context) (site reader/Form)] (result/T signature/Type signature/Error)
+  (let type (if (> (signature/callback-bound site) 0)
+    (try/result (callback-type (signature/index ctx) ctx site))
+    (try/result (outer-alias ctx site (variant _ None))))
+    (match (get type permissions)
+      ((None) :when (! (signature/bounded type)) (variant _ Ok type))
+      ((Some {slots (:array) calls (:array)}) (variant _ Ok type))
+      (_ (raise (signature/error ctx site "expected a direct fixed callback contract in a standard result"))))))
+
+; Only a checked parameter can enforce a result case contract.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
-  (holes (option/T signature/Holes) :default (variant _ None))] (result/T signature/Type signature/Error)
+  (holes (option/T signature/Holes) :default (variant _ None)) (input bool/T :default false)] (result/T signature/Type signature/Error)
   (match (get written value)
+    ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
+      :when (and input (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
+      (let/* [
+        (ok (try/result (result-payload ctx success)))
+        (err (try/result (result-payload ctx failure)))]
+        (if (or (and (signature/bounded ok) (! (row-data ctx err)))
+          (and (signature/bounded err) (! (row-data ctx ok))))
+          (raise (signature/error ctx written "the opposite result case must carry only data for a fixed callback bound"))
+          (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err)))))
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
       (let payload (if (> (signature/callback-bound child) 0)
@@ -494,8 +514,11 @@
             ((Some {slots (:array) calls (:array)}) ())
             ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
-          (signature/callback-option ctx head kind payload))))
-    (_ (outer-alias ctx written holes))))
+          (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))
+    (_ (let type (try/result (outer-alias ctx written holes))
+      (if (and (! input) (signature/bounded type) (propagation/is-result type))
+        (raise (signature/error ctx written "a bounded result callback requires a checked parameter"))
+        (variant _ Ok type))))))
 
 ; Resolves a field or payload contract at the declaration that checks all writes.
 ; A positional helper row needs a call boundary and cannot be stored as a fixed permission.
@@ -522,7 +545,7 @@
             (if (= (+ i 1) count) (signature/annotation ctx site) (parameter-type index ctx site)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
     (_ :when (signature/written-bound written) (contract-type index ctx written true))
-    (_ (checked-alias ctx written))))
+    (_ (checked-alias ctx written :input true))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.
 (fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
@@ -576,7 +599,7 @@
     (_ (if (or (constrained parts)
       (array/any params (lambda [param] (helper (get param type))))
       (iter/any (iter/range 1 (- (array/length parts) 1)) (lambda [i]
-        (match (checked-alias ctx (array/get parts i))
+        (match (checked-alias ctx (array/get parts i) :input true)
           ((Ok type) (signature/bounded type))
           (_ false))))) ()
       (return (variant _ Ok (variant _ None)))))

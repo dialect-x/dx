@@ -3213,7 +3213,9 @@
     (do
       ; Only the listed callback positions are free in this proof.
       ; The helper must account for every other import itself.
-      (invoke search work (targets bindings scope value)
+      (invoke search work (if (propagation/is-result contract)
+        (case-targets (known-value bindings scope value) (result-callback-case contract))
+        (targets bindings scope value))
         (list/of-array (try/result (array/try-map slots (lambda [(slot i32/T)] (result/T Callback signature/Error)
           (let/* [
             (tag (signature/row-case permissions slot))

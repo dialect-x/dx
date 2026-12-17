@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+A required standard result parameter accepts a fixed host bound on a closure or native reference in either case.
+The opposite case must carry only data.
+
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
 A supplied `:optional` argument adds exactly one outer `Some`.
 
@@ -1817,6 +1820,11 @@ Ascribing `funcref`, `non-null-funcref` or a nullable type hides the more precis
 A cast or null check alone cannot prove what a callback may call.
 Constrained helpers themselves cannot become native references.
 
+A required standard result parameter can carry a bounded callback in `Ok` or `Err` when the other case is data-only.
+The checker verifies all possible callbacks before the call even if the helper discards the argument.
+A known opposite case adds no invocation effects.
+The fixed result case contract is confined to parameters and their type aliases.
+
 A parameter may wrap the bounded callback in consecutive standard options, including through a namespace alias.
 A required option takes an explicit value.
 With `:optional`, a direct call can omit the argument or supply its payload by label.
@@ -2254,12 +2262,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support a fixed host bound on a callback in one case of a standard result parameter.
-Require the other case to carry only data and keep existing row-polymorphic result behavior intact.
-Check each case, branch choices, aliases and ignored arguments through an imported helper.
-Compare closure and native reference diagnostics with host traces and reject a callback-bearing opposite case.
+Support a fixed host bound on a callback returned in one case of a standard result.
+Check explicit returns, fallthrough and early error propagation even when the caller drops the result.
+Compare inferred targets with both branches of an imported factory and retain the data-only restriction on the opposite case.
 
 ### Recent progress
+
+The [resultBounds model](verify/README.md#host-access-through-callbacks) checks fixed callback permissions on either case of a standard result parameter.
+It compares direct and aliased declarations, ignored arguments and setup calls against host traces.
 
 [Fixed callback contracts](.claude/skills/dx/references/language.md#host-access-bounds) now check every present payload beneath nested options.
 The [nestedBounds model](verify/README.md#host-access-through-callbacks) compares imported helpers with inline and aliased contracts.

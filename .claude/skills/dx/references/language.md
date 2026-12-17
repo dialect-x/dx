@@ -354,6 +354,26 @@ An `apply` call takes the full nested value.
     (= (choose :hook (variant _ Some (lambda [] 42))) 42)))
 ```
 
+A required `result/T` parameter can carry a bounded closure or native reference in either `Ok` or `Err`.
+The other case must carry [data only](#values-in-callback-rows).
+The caller checks every possible callback even if the helper ignores the parameter.
+Constructing the data case needs no callback proof, though its own host calls still count.
+
+```dx
+(import std/result :as r)
+
+(type/alias (Task A) (r/T (-> A :effects []) i32/T))
+
+(fn/private resolve [(task (Task i32/T))] i32/T :effects []
+  (match task
+    ((Ok run) (run))
+    ((Err code) code)))
+
+(test "a result carries a host-independent task or an error code"
+  (and (= (resolve (variant _ Ok (lambda [] 42))) 42)
+    (= (resolve (variant _ Err 5)) 5)))
+```
+
 A fixed callback contract can be shared by a producer and a consumer through a type alias.
 
 ```lisp

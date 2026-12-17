@@ -4934,6 +4934,47 @@
       (valid "(option/T (option/T (FnRef i32/T :effects [])))")
       (! (valid "(option/T (Box (FnRef i32/T :effects [])))")))))
 
+(test "fixed result inputs require data in the opposite case"
+  (let accepts (lambda [(input text/T)] bool/T
+    (result/is-ok (check (text/format
+      "(import std/result :as r) (import std/option :as o) "
+      "(enum (Box A B) (Ok A) (Err B)) (struct Hidden [(run (-> i32/T))]) "
+      "(type/alias Hook (-> i32/T :effects [])) "
+      "(fn ignore [(f " input ")] i32/T 0)") "")))
+    (and
+      (accepts "(r/T Hook (o/T i32/T))")
+      (accepts "(r/T i32/T Hook)")
+      (! (accepts "(r/T Hook Hidden)"))
+      (! (accepts "(r/T Hook (FnRef i32/T))"))
+      (! (accepts "(r/T (-> i32/T) Hook)"))
+      (! (accepts "(r/T Hook Hook)"))
+      (! (accepts "(Box Hook i32/T)")))))
+
+(test "fixed result permissions survive helper aliases and reject unknown callbacks"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (type/alias (Hook A) (-> A :effects [])) "
+      "(type/alias (Task A) (r/T i32/T (Hook A))) "
+      "(fn ignore [(f (Task i32/T))] i32/T 0)"))
+    (source (lambda [(arg text/T)] text/T
+      (text/format "(import dep) (import std/result :as r) (fn run [(g (-> i32/T))] i32/T "
+        "(let call dep/ignore (call " arg ")))")))]
+    (and
+      (result/is-ok (check (source "(variant _ Ok 1)") dep))
+      (result/is-ok (check (source "(variant _ Err (lambda [] 42))") dep))
+      (match (check (source "(variant _ Err g)") dep)
+        ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
+        (_ false)))))
+
+(test "a bounded result alias cannot escape into returned or stored values"
+  (let accepts (lambda [(code text/T)] bool/T
+    (result/is-ok (check (text/format "(import std/result :as r) (import std/option :as o) "
+      "(type/alias Task (r/T (FnRef i32/T :effects []) i32/T)) " code) "")))
+    (and
+      (accepts "(fn ignore [(x Task)] i32/T 0)")
+      (! (accepts "(fn make [] Task (variant _ Err 0))"))
+      (! (accepts "(fn ignore [(x (o/T Task))] i32/T 0)"))
+      (! (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)")))))
+
 (test "nested callback contracts protect ignored inputs and deferred results across imports"
   (let/* [
     (dep (text/format "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "

@@ -1083,6 +1083,16 @@
     (lambda [(line i32/T) (column i32/T)] text/T
       (match (position/query input index line column false) ((Ok answer) answer) (_ (trap))))))
 
+(test "fixed result permissions are displayed on the selected callback"
+  (let query (wrapper-query (text/format
+    "(import std/result :as r)\n"
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn run [(f (r/T (-> i32/T :effects [read]) i32/T))] i32/T 0)\n"
+    "(fn fail [(f (r/T i32/T (FnRef i32/T :effects [])))] i32/T 0)"))
+    (and
+      (text/= (query 3 5) "(-> (r/T (-> i32/T :effects [read]) i32/T) i32/T)")
+      (text/= (query 4 5) "(-> (r/T i32/T (FnRef i32/T :effects [])) i32/T)"))))
+
 (test "an explicit shared result row keeps one slot on both callbacks and the call"
   (let query (wrapper-query (text/format
     "(import std/result :as r)\n"

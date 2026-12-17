@@ -1422,6 +1422,58 @@ function* guardLibrary() {
   yield '(type/alias (Native A) (o/T (FnRef A :effects [read])))'
 }
 
+function* resultGuards() {
+  for (const tag of ['Ok', 'Err']) for (const kind of ['->', 'FnRef']) for (const used of [true, false]) {
+    const base = [used ? 'invoke' : 'ignore', tag.toLowerCase(), kind === '->' ? 'closure' : 'native'].join('-')
+    const alias = tag + (kind === '->' ? 'Closure' : 'Native')
+    const other = tag === 'Ok' ? 'Err' : 'Ok'
+    const wrap = item => tag === 'Ok' ? `(r/T ${item} i32/T)` : `(r/T i32/T ${item})`
+    const body = used ? `(match f ((${tag} g) (apply g)) ((${other} n) n))` : '0'
+    const helper = (suffix, type) => `(fn ${base}${suffix} [(f ${type})] i32/T ${body})`
+    yield {base, tag, other, kind, used, code: [
+      ...(used ? [`(type/alias (${alias} A) ${wrap(`(${kind} A :effects [read])`)})`] : []),
+      helper('', wrap(`(${kind} i32/T :effects [read])`)),
+      helper('-alias', `(${alias} i32/T)`),
+      helper('-unchecked', wrap(`(${kind} i32/T)`)),
+    ]}
+  }
+}
+
+function* resultLibrary() {
+  yield '(import std/result :as r)'
+  yield '(import/fn read "env" "read" [] i32/T)'
+  for (const {code} of resultGuards()) yield* code
+}
+
+function* resultBounds() {
+  for (const {base, tag, other, kind, used} of resultGuards()) {
+    for (const target of ['tick', 'task/read', 'local']) for (const mode of ['choice', 'present', 'absent']) {
+      const callback = kind === 'FnRef' ? `(ref/func ${target})` : target
+      const present = `(variant _ ${tag} ${callback})`
+      const setup = mode === 'absent'
+      const absent = `(variant _ ${other} ${setup ? '(' + target + ')' : '5'})`
+      const value = mode === 'choice' ? `(if flag ${present} ${absent})` : mode === 'present' ? present : absent
+      for (const alias of [false, true]) {
+        const helper = 'task/' + base + (alias ? '-alias' : '')
+        const text = `(import std/result :as r)
+(import task)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [(flag bool/T)] i32/T :effects [task/read tick] (${helper} ${value}))`
+        const expected = target === 'tick' && mode !== 'absent'
+        const runs = [0, 1].map(input => {
+          const active = mode === 'choice' ? Boolean(input) : mode === 'present'
+          const ticks = Number((setup || used && active) && target === 'tick')
+          const calls = Number((setup || used && active) && target === 'task/read')
+          return {input, calls, ticks, result: !used ? 0 : !active && !setup ? 5 : ticks ? 11 : calls ? 7 : 42}
+        })
+        yield {text, expected, bound: ['task/read'], denied: ['tick'], runs, input: 1, sameAsPrevious: alias,
+          replay: expected ? text.replace(helper, 'task/' + base + '-unchecked').replace(' :effects [task/read tick]', '') : text}
+      }
+    }
+  }
+}
+
 function* nestedBounds() {
   for (const {base, kind, mode} of guardHelpers()) {
     for (const target of ['tick', 'guard/read', 'local', 'absent', 'omitted']) {
@@ -4280,8 +4332,8 @@ const models = [
   [localRows, 96, '(list/any items delayed-helper)',
     '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
-  [helperRows, 198, '(invoke search work (targets bindings scope value)\n',
-    '(invoke search work (if (> (array/length slots) 0) (list/empty) (targets bindings scope value))\n'],
+  [helperRows, 198, '(targets bindings scope value))\n        (list/of-array',
+    '(if (> (array/length slots) 0) (list/empty) (targets bindings scope value)))\n        (list/of-array'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
@@ -4298,6 +4350,7 @@ const models = [
   [fieldWrites, 336, '(field-proof pending field value)', '()'],
   [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
   [fieldBounds, 288, '(field-proof pending (get input field) (get input value))', '()'],
+  [resultBounds, 144, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [nestedBounds, 120, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [optionalBounds, 576, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
@@ -4550,7 +4603,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === helperRows) {
           const suffix = forbidden.includes('read') ? 'use -> read -> env.read' : 'root -> helper -> tick -> env.tick'
           assert.ok(diagnostic.endsWith(suffix), text + '\n' + diagnostic)
-        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds || source === nestedBounds) {
+        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds || source === nestedBounds || source === resultBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
             : source === payloadBounds ? `callback payload 'Run[${slot}]'`
@@ -4621,6 +4674,7 @@ function mutationBuilder(selected) {
 }
 
 try {
+  if (inputs.has(resultBounds)) writeFileSync(join(work, 'task.dx'), [...resultLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedBounds)) writeFileSync(join(work, 'guard.dx'), [...guardLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedOptions)) writeFileSync(join(work, 'nested-hook.dx'),
     [...nestedLibrary()].join('\n'), {flag: 'wx'})
@@ -4636,7 +4690,7 @@ try {
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.
