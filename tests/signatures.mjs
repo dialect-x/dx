@@ -940,6 +940,21 @@ function checkCallbacks(pack, read) {
     (impl Key i32/T (value wrong))
     (fn f [] i32/T (method Key value 1))`
   assert.match(query(mismatch, 1, {kind: 'emit'}), /'wrong' cannot implement 'value'.*expected result i32\/T, got bool\/T/)
+  // The inner closure copies a captured binder before the original name is shadowed.
+  compareEmission(`(fn/private save [(f (-> i32/T i32/T))] (-> i32/T i32/T)
+      (lambda [x]
+        (let saved f
+          (let f (lambda [(n i32/T)] i32/T (+ n 1))
+            (f (saved x))))))
+    (fn f [(x i32/T)] i32/T
+      (apply (save (lambda [y] (- x y))) 3))`, [[0], [9]], {results: [-2, 7]})
+  // A computed target runs exactly once before the argument reads the same field.
+  compareEmission(`(struct Counter [(mut n i32/T)])
+    (fn/private choose [(c Counter)] (-> i32/T i32/T)
+      (do (set c n (+ (get c n) 1)) (lambda [x] (+ x (get c n)))))
+    (fn f [(n i32/T)] i32/T
+      (let c (new Counter n)
+        (apply (choose c) (get c n))))`, [[0], [5]], {results: [2, 12]})
   // Exchange closures with the same public signature across module boundaries.
   const source = `(fn make [(n i32/T)] (-> i32/T bool/T) (lambda [x] (< x n)))
     (fn invoke [(p (-> i32/T bool/T)) (x i32/T)] bool/T (p x))

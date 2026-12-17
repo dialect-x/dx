@@ -103,10 +103,19 @@
           (let/* [
             (outer (try/result (slot parent token type 0)))
             (value (try/result (layout state type)))
-            (local (+ (get state parameters) (vector/length (get state locals))))]
-            (do (vector/push (get state locals) value)
+            ; Different binders can share one immutable slot in the parent.
+            (existing (vector/find (get state captures) (lambda [item]
+              (and (= outer (get item outer)) (equal/same value (get item type))))))
+            (local (match existing
+              ((Some item) (get item local))
+              (_
+                (let index (+ (get state parameters) (vector/length (get state locals)))
+                  (do
+                    (vector/push (get state locals) value)
+                    (vector/push (get state captures) (new Capture outer index value))
+                    index)))))]
+            (do
               (vector/push (get state slots) (new Binding token local))
-              (vector/push (get state captures) (new Capture outer local value))
               (variant _ Ok local))))))))
 
 (fn/private opcode [(name text/T)] (option/T i32/T)
@@ -602,12 +611,21 @@
         (local-steps state results (list/prepend (variant _ Evaluate body tail) rest))
         (let/* [
           (binding (array/get bindings i))
-          (after (match (get state live)
-            ((Some live) :when (! (demand/reads live (get binding token))) (variant LocalStep Drop))
-            (_ (variant LocalStep Save binding))))]
-          (local-steps state results (list/prepend (variant _ Evaluate (get binding value) false)
-            (list/prepend after
-              (list/prepend (variant _ Bind bindings (+ i 1) body tail) rest)))))))
+          (value (get binding value))
+          (next (list/prepend (variant LocalStep Bind bindings (+ i 1) body tail) rest))]
+          (match (get state live)
+            ((Some live) :when (! (demand/reads live (get binding token)))
+              (local-steps state results (list/prepend (variant _ Evaluate value false)
+                (list/prepend (variant _ Drop) next))))
+            (_ (match (get value op)
+              ; Resolve a live copy in this function so outer inputs still become captures.
+              ((Local token)
+                (let index (try/result (slot state token (get value type) 0))
+                  (do
+                    (vector/push (get state slots) (new Binding (get binding token) index))
+                    (local-steps state results next))))
+              (_ (local-steps state results (list/prepend (variant _ Evaluate value false)
+                (list/prepend (variant _ Save binding) next))))))))))
     ((Link (Save binding) rest)
       (let index (try/result (store state (get (get binding value) type)))
         (do (vector/push (get state slots) (new Binding (get binding token) index))
@@ -1917,12 +1935,19 @@
         (variant _ Ok (if (and (! tail) (text/= (get (concrete state result) name) "bool/T"))
           (normalize-boolean out) ()))))))
 
-; Save the callee once before evaluating arguments.
-; A dynamic error mapper takes its argument from the saved failure payload.
+; Resolve an immutable binder before the arguments and save a computed callee exactly once.
+(fn/private callee-slot [(state State) (callee body/Expr) (base i32/T)] (result/T i32/T signature/Error)
+  (match (get callee op)
+    ((Local token) (slot state token (get callee type) 0))
+    (_ (do
+      (try/result (expression state callee false))
+      (variant _ Ok (save state (variant _ Ref base)))))))
+
+; Pattern bindings can use nullable storage for a non-null callback.
 (fn/private invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
   (base i32/T) (tail bool/T)] unit/T
   (let out (get state out)
-    (do (load out local)
+    (do (read-slot state local)
       (if native () (do (gc out 2 base) (binary/unsigned out 0)))
       (mark state out site)
       (instruction-hints state site)
@@ -1953,7 +1978,7 @@
         (_ (try/result (expression state arg false)))
         (slot (try/result (store state (get chain type))))
         (step (lambda [(site reader/Form)] unit/T
-          (do (if native () (load out local))
+          (do (if native () (read-slot state local))
             (load out slot)
             (invoke-saved state site native local base false)
             (vector/push out 33) (binary/unsigned out slot))))
@@ -1985,9 +2010,8 @@
     (native (text/= (get (signature/underlying type) name) "FnRef"))
     (multiple (and native (vector-result (get type args))))
     (base (try/result (callback-index state type)))
-    (_ (try/result (expression state callee false)))
-    (local (save state (variant _ Ref base)))]
-    (do (if native () (load out local))
+    (local (try/result (callee-slot state callee base)))]
+    (do (if native () (read-slot state local))
       (match payload
         ((Some index) (load out index))
         ((None)

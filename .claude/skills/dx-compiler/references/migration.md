@@ -706,6 +706,9 @@ After a trapping fill or copy, verify the entire destination still matches its i
 Use distinct source and destination arrays as well as overlapping ranges on one array.
 
 Run `tests/commands.sh --compiler FILE.wasm callbacks-emission` for closure captures and cross-module invocation.
+Resolve a local by binder identity in the current function before sharing its slot.
+Use `read-slot` for a non-null callback because a matched reference can occupy nullable storage.
+When sharing captures, compare both the parent slot and its Wasm representation and keep a binding for each token.
 If you change a closure layout, check both directions against the independent Wasm fixture in `checkCallbacks`.
 Verify that the host still rejects a function with a different result type that shares the same Wasm storage.
 

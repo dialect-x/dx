@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Immutable local copies reuse the original Wasm slot.
+Calls through a local closure or native callback use that slot directly.
+Nested closures store one capture per outer slot and Wasm representation.
+A computed callee still runs once before its arguments.
+
 Calls and record constructors can fill omitted defaults directly on the Wasm stack when supplied arguments or fields follow declaration order.
 The compiler preserves written evaluation order when names appear out of order.
 
@@ -2228,14 +2233,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Avoid redundant Wasm locals for immutable copies of a callback parameter.
-Build `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` with `dx build --module` and compare it with the direct body `(f)`.
-The copy currently adds a local and a store, increasing the module from 72 to 76 bytes.
-Reuse the input slot when the checked value and Wasm representation permit it.
-Keep initializers with effects and preserve captures, shadowing and argument order.
-Compare emitted bytes, runtime host calls and the self-built compiler.
+Infer deferred effects when a closure copies a captured result before matching it.
+In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), wrap the match in `(let saved task (match saved ...))`.
+The written return contract works but omitting the inner `:effects [(row F)]` rejects construction with `delay -> relay -> forward -> indirect call`.
+Preserve the dependency on `(row 1 Err)` across local copies without confusing a shadowing argument with the captured input.
+Check hidden setup effects, declaration and call-site queries and execution of both cases.
 
 ### Recent progress
+
+[Emitter tests](compiler/pipeline.test.dx) compare callback aliases with direct calls and verify that nested captures share storage.
+A standalone `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` now matches the direct version at 65 bytes, down from 76.
 
 [Deferred callbacks](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain their inferred result case through local copies of the callback and its arguments.
 The verifier checks 96 additional pairs with local copies and a runtime choice of case.

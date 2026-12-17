@@ -366,6 +366,30 @@
         ((Ok (Link {name "pick" index 0} (Empty))) true)
         (_ false)))))
 
+(test "immutable copies and calls reuse callback and argument slots"
+  (let check (lambda [(kind text/T)]
+    (let/* [
+      (compile (lambda [(body text/T)]
+        (output (editor (text/format
+          "(fn forward [(f (" kind " i32/T i32/T i32/T)) (x i32/T) (y i32/T)] i32/T " body ")")) false)))
+      (direct (compile "(apply f x y)"))
+      (copies (compile "(let/* [(saved f) (a x) (b y)] (let f saved (apply f a b)))"))]
+      (and (equal/same direct copies)
+        (match (wasm/defined-functions copies)
+          ((Ok (:array item))
+            (match (wasm/body-locals copies (get item body))
+              ((Ok {groups (Empty)}) true)
+              (_ false)))
+          (_ false)))))
+    (and (check "->") (check "FnRef"))))
+
+(test "a nested closure captures each immutable input slot once"
+  (let compile (lambda [(body text/T)]
+    (output (editor (text/format "(fn save [(f (-> i32/T)) (g (-> i32/T))] (-> (-> i32/T)) " body ")")) false))
+    (equal/same
+      (compile "(lambda [] (lambda [] (+ (f) (- (f) (g)))))")
+      (compile "(let run f (lambda [] (lambda [] (+ (run) (- (f) (g))))))"))))
+
 (test "equivalent signatures share a type and adjacent locals follow the two parameters"
   (let bytes (output (editor (text/format
     "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
