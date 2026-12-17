@@ -270,6 +270,7 @@ For example, the two `path` fields below have the same type but belong to differ
 ```
 
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
+Use `./dx search -i STRASSE` to find spellings such as `Straße` and print the original lines.
 
 Use [structural editing](.claude/skills/dx/references/commands.md#structural-editing) to find calls and preview changes without matching comments or string contents.
 
@@ -1252,4 +1253,6 @@ We accept contributions under the same dedication.
 Please add your name or GitHub handle to [AUTHORS.md](AUTHORS.md) with your first contribution.
 
 Third-party material keeps its own license.
+The case folding tables in [std/unicode](std/unicode.dx) derive from [Unicode 17.0.0](https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt) under the [Unicode License v3](unicode-license.txt).
+
 The [WebAssembly specification test fixtures](tests/fixtures/wasm-spec) are distributed under [Apache 2.0](tests/fixtures/wasm-spec/LICENSE).

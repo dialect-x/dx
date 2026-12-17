@@ -40,6 +40,12 @@ try {
   check(['-l', 'a'.repeat(65535), 'tree'], 0, 'tree/🙂 folder/β\n')
   check(['-l', 'aaaab', '.', 'x.txt'], 0,
     'a b.dx\ntree/z\ntree/🙂 folder/β\nx.txt\nx.txt\n')
+  check(['-i', 'STRASSE', '-'], 0, '-:2:🙂Straße\n-:3:STRASSE\n', 'x\r\n🙂Straße\rSTRASSE')
+  check(['--ignore-case', 'ß', '-'], 0, '-:1:ss\n', 'ss')
+  check(['-l', '-i', '𐐀', '-'], 0, '-\n', '𐐨\n𐐨')
+  check(['-i', '-l', 'AAAAB', 'tree'], 0, 'tree/z\ntree/🙂 folder/β\n')
+  check(['-i', 'é', '-'], 1, '', 'e\u0301')
+  check(['--', '-i', '-'], 0, '-:2:-i\n', '-I\n-i')
   check(['no results'], 1, '')
   check(['missing', 'absent'], 2, '')
   check([''], 2, '')

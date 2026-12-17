@@ -9,11 +9,15 @@ import {takeCompiler, toolModule} from './standalone.mjs'
  */
 export function search(args, print = console.log) {
   const compiler = takeCompiler(args)
-  const list = args[0] === '-l'
-  if (list) args.shift()
+  let list = false, fold = false
+  while (['-l', '-i', '--ignore-case'].includes(args[0])) {
+    if (args.shift() === '-l') list = true
+    else fold = true
+  }
+  const encoding = fold ? 'utf16le' : 'utf8'
   if (args[0] === '--') args.shift()
   const [term, ...paths] = args
-  if (!term || /[\r\n]/.test(term)) throw new Error('Usage: dx search [--compiler FILE.wasm] [-l] TERM [PATH ...]')
+  if (!term || /[\r\n]/.test(term)) throw new Error('Usage: dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]')
   if (!paths.length) {
     paths.push('.')
     if (existsSync('.claude/skills')) paths.push('.claude/skills')
@@ -21,7 +25,7 @@ export function search(args, print = console.log) {
   const profile = process.env.DX_SEARCH_PROFILE === '1'
   const ready = performance.now()
   const module = toolModule(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
-    ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
+    [...(fold ? ['folded-pattern', 'scan-folded'] : ['pattern', 'scan']), 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
   const loaded = performance.now()
   let root, current, count = 0
   const api = new WebAssembly.Instance(module, {search: {
@@ -36,7 +40,7 @@ export function search(args, print = console.log) {
     visit(path) { scan(normalize(fromPath(path))) },
     hit(line, start, end) {
       count++
-      print(list ? current : `${current}:${line}:${Buffer.from(api.memory.buffer, start, end - start).toString()}`)
+      print(list ? current : `${current}:${line}:${Buffer.from(api.memory.buffer, start, end - start).toString(encoding)}`)
     },
   }}).exports
   function reserve(size) {
@@ -59,15 +63,17 @@ export function search(args, print = console.log) {
     new Uint8Array(api.memory.buffer, offset, bytes.length).set(bytes)
   }
   const instantiated = performance.now()
-  const needle = Buffer.from(term)
+  const needle = Buffer.from(term, encoding)
   copy(needle, 0)
-  const pattern = api.pattern(needle.length)
+  const pattern = fold ? api['folded-pattern'](needle.length) : api.pattern(needle.length)
   function scan(path) {
     current = path
     const bytes = readFileSync(current === '-' ? 0 : current)
     if (bytes.includes(0)) return
-    copy(bytes, needle.length)
-    api.scan(pattern, bytes.length, list)
+    const data = fold ? Buffer.from(bytes.toString(), encoding) : bytes
+    copy(data, needle.length)
+    if (fold) api['scan-folded'](pattern, needle.length, data.length, list)
+    else api.scan(pattern, data.length, list)
   }
   for (root of paths) {
     if (root !== '-' && lstatSync(root).isDirectory()) api.walk(toPath(root))

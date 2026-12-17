@@ -2631,6 +2631,18 @@ Adjacent ASCII whitespace produces no empty tokens.
 For example, `"🙂  x"` yields spans [0, 1) and [3, 4).
 `text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.
 
+Use [std/unicode](../../../../std/unicode.dx) for locale-independent full case folding with Unicode 17.0.0.
+`unicode/fold-case` produces a comparison key and `unicode/equal-ignore-case` compares two keys computed from the inputs.
+Folding can expand a scalar into several characters, so offsets in a key need not correspond to source offsets.
+Canonically equivalent inputs can still differ because folding does no normalization.
+
+```dx
+(import std/unicode)
+
+(test "full case folding expands sharp s"
+  (unicode/equal-ignore-case "Straße" "STRASSE"))
+```
+
 The character predicates in [std/ascii](../../../../std/ascii.dx) accept i32 character codes.
 `ascii/is-whitespace` recognizes space and codes 9 through 13.
 `ascii/is-digit` recognizes the ten ASCII decimal digits.

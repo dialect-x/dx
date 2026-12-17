@@ -3,6 +3,8 @@
 (import std/directory)
 (import std/iter)
 (import std/result)
+(import std/text)
+(import std/unicode)
 (import std/vector)
 
 ; Enumerates a directory during a search.
@@ -11,7 +13,7 @@
 ; Schedules a file for scanning.
 ; Passes its path to the host.
 (import/fn visit "search" "visit" [text/T] unit/T)
-; The host copies the UTF-8 pattern and then one file into linear memory.
+; The host copies the pattern and then one file into linear memory.
 
 ; Forwards a matching line to the host.
 ; Supplies its one-based line number and half-open byte range in memory.
@@ -70,6 +72,27 @@
 (fn path-text [(base i32/T) (size i32/T)] text/T
   (let units (array/init size (lambda [i] (memory/load-u16 scratch (+ base (* i 2)))))
     (text/from-code-units units 0 size)))
+
+; Folds the UTF-16 pattern once for the entire search.
+(fn folded-pattern [(size i32/T)] text/T
+  (unicode/fold-case (path-text 0 (i32/>>> size 1))))
+
+(fn/private folded-lines [(needle text/T) (end i32/T) (first bool/T) (at i32/T) (start i32/T) (line i32/T)] unit/T
+  (let code (if (= at end) -1 (memory/load-u16 scratch at))
+    (if (or (= code -1) (= code 10) (= code 13))
+      (let/* [
+        (source (path-text start (i32/>>> (- at start) 1)))
+        (found (text/contains (unicode/fold-case source) needle))
+        (_ (if found (hit line start at) ()))]
+        (if (or (= at end) (and first found)) ()
+          (let next (if (and (= code 13) (< (+ at 2) end) (= (memory/load-u16 scratch (+ at 2)) 10))
+            (+ at 4) (+ at 2))
+            (folded-lines needle end first next next (+ line 1)))))
+      (folded-lines needle end first (+ at 2) start line))))
+
+; Matches folded text and reports byte offsets into the original UTF-16 input.
+(fn scan-folded [(needle text/T) (base i32/T) (size i32/T) (first bool/T)] unit/T
+  (folded-lines needle (+ base size) first base base 1))
 
 ; Sizes a path transfer.
 ; @returns the number of UTF-16 code units in the path.

@@ -1,0 +1,19 @@
+(import std/ascii)
+(import std/unicode)
+
+(test "full folding expands ligatures and keeps ASCII comparisons separate"
+  (and (unicode/equal-ignore-case "Straße" "STRASSE")
+    (text/= (unicode/fold-case "ﬃẞ") "ffiss")
+    (! (ascii/equal-ignore-case "ß" "ss"))))
+
+(test "default folding preserves combining marks without normalization"
+  (and (unicode/equal-ignore-case "Σς" "σσ")
+    (text/= (unicode/fold-case "İI") "i\u0307i")
+    (! (unicode/equal-ignore-case "é" "e\u0301"))
+    (! (unicode/equal-ignore-case "I" "ı"))))
+
+(test "case folding is idempotent across planes and empty strings"
+  (let folded (unicode/fold-case "𐐀🙂ꭰΣß")
+    (and (text/= folded "𐐨🙂Ꭰσss")
+      (text/= folded (unicode/fold-case folded))
+      (text/= (unicode/fold-case "") ""))))

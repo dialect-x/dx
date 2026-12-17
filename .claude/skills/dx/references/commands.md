@@ -2368,10 +2368,13 @@ A read or import error stops the report before it prints any names.
 
 ### Literal search
 
-`./dx search [-l] [--] TERM [PATH ...]` matches one nonempty UTF-8 literal per query.
+`./dx search [-i] [-l] [--] TERM [PATH ...]` matches one nonempty UTF-8 literal per query.
 It prints each matching line once as path, one-based line number and text.
 It handles LF, CR and CRLF.
-Use `-l` for one path per matching file, `--` before a literal `-l` and `-` as a path to read stdin.
+Use `-l` for one path per matching file, `--` before a literal flag and `-` as a path to read stdin.
+Use `-i` or `--ignore-case` to match a substring of each line after Unicode full case folding.
+For example, `./dx search -i STRASSE` finds `Straße` and prints its original spelling.
+This mode decodes UTF-8 with replacement for invalid sequences and leaves normalization unchanged.
 Exit codes are 0 for matches, 1 for none and 2 for errors.
 
 With no paths the command searches the current directory and its `.claude/skills` if present.

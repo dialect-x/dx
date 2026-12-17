@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+`./dx search -i` matches Unicode case folds while reporting original lines.
+The default scanner still matches literal bytes.
+
 Immutable local copies reuse the original Wasm slot.
 Calls through a local closure or native callback use that slot directly.
 Nested closures store one capture per outer slot and Wasm representation.
@@ -2240,14 +2243,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add Unicode case folding for text comparisons as a separate standard library module.
-Keep ASCII protocol operations unchanged.
-Start with locale-independent full case folding and compare every published mapping with a pinned Unicode data file.
-Cover multi-character folds, supplementary characters, empty inputs and idempotence.
-Use the same operation in a real tool and check that unrelated commands retain no Unicode tables.
-Keep table generation reproducible and record the data version and license.
+Start the XML work with a pure tokenizer for elements, attributes and text.
+Preserve source spans and distinguish quoted delimiters from markup.
+Report malformed input at the first offending offset and reject external resources.
+Check mixed content, non-ASCII names and truncated inputs before adding namespace resolution.
 
 ### Recent progress
+
+[Unicode case folding](std/unicode.dx) uses the common and full mappings from [Unicode 17.0.0](https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt) under the [Unicode License v3](unicode-license.txt).
+Run `node tools/unicode.mjs --write CaseFolding.txt` to regenerate the tables from the pinned input or omit the path to fetch it.
+Run `node verify/unicode.mjs COMPILER.wasm CaseFolding.txt` to check reproducibility, every scalar, idempotence and removal of unused tables.
+The [search tests](tests/search.mjs) exercise full folding across line endings and paths.
 
 [Structural queries](.claude/skills/dx/references/commands.md#structural-editing) accept `any` at one step, including the scope of an enclosing query.
 Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.
