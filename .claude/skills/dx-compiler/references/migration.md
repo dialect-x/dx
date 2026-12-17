@@ -625,6 +625,9 @@ When a refactor moves a mutation site, update the verifier and replay that mutat
 
 For `:or`, isolate bindings in a separate scope per alternative.
 The guard and body use the first alternative’s tokens.
+Select an alternative only when all earlier alternatives definitely fail and that alternative definitely matches.
+Follow `:as` through its child for selection and keep the alias token for projection.
+Compare `aliasedEnumArms` and `alternativeEnumArms` with `nestedEnumArms`, including the case where both tasks can run.
 Use `pattern/corresponding` to find each name in later alternatives and combine values with `effect/merge-known` before binding the shared token.
 Start with `Excluded` so an impossible alternative leaves a possible one unchanged.
 A missing binding is unknown and must never act like an excluded case.

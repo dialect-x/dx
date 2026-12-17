@@ -570,6 +570,11 @@ The first model compares invocation and discard across 160 programs that capture
 The second passes each message at invocation in 80 programs and surrounds the tested call with harmless calls to the same closure.
 Losing a deferred target or reusing an earlier invocation’s argument must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model aliasedEnumArms --model alternativeEnumArms --mutate` to check the same 320 programs per model with `:as` bindings and overlapping `:or` patterns.
+Match the enclosing message, a nested task and a callback under aliases.
+Reverse the alternatives when both tasks can run and check the first matching callback against the emitted Wasm.
+The mutations accept an alias without checking its child or project bindings from the wrong alternative.
+
 Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
 A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
 Count setup calls separately when the argument itself calls the host.

@@ -241,12 +241,28 @@
         (if (get shape partial) value
           (variant _ Aggregate (with shape {partial true})))))))
 
+(enum/private Choice (Selected pattern/Alternative) (NoMatch) (Undecided))
+
+; Stop at the first uncertain pattern because it may hide a later match.
+(fn/private selected-choice [(source Known) (choices (array/T pattern/Alternative)) (i i32/T)] Choice
+  (match (array/maybe-get choices i)
+    ((Some choice)
+      (match (nested-case source (get choice pattern))
+        ((Some true) (variant _ Selected choice))
+        ((Some false) (selected-choice source choices (+ i 1)))
+        (_ (variant _ Undecided))))
+    (_ (variant _ NoMatch))))
+
 ; Each alternative has its own tokens but the guard and body refer to the first set.
 ; An unknown alternative must not disappear behind an earlier known callback.
 (fn/private project-choices [(scope Scope) (choices (array/T pattern/Alternative)) (source Known)] unit/T
   (let/* [
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
+    ; Keep the original binder tokens even when only a later alternative can match.
+    (choices (match (selected-choice source choices 0)
+      ((Selected choice) (array/literal _ choice))
+      (_ choices)))
     (scopes (array/map choices (lambda [choice]
       (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project))
         (do (project local (get choice pattern) source) local)))))
@@ -2319,6 +2335,12 @@
     (match value
       ((Aggregate {partial false content (Choices (Link {tag actual slots slots} (Empty)))})
         (match (get part op)
+          ((Alias child _) (nested-case value child))
+          ((Or choices)
+            (match (selected-choice value choices 0)
+              ((Selected _) (variant _ Some true))
+              ((NoMatch) (variant _ Some false))
+              ((Undecided) (variant _ None))))
           ((Case _ expected _ parts)
             (if (! (same-case actual expected)) (variant _ Some false)
               (nested-parts parts slots 0)))
@@ -3213,6 +3235,8 @@
 ; Selecting one arm by the outer tag alone still requires by-tag.
 (fn/private deferred-pattern [(part pattern/T)] bool/T
   (match (get part op)
+    ((Alias child _) (deferred-pattern child))
+    ((Or choices) (array/all choices (lambda [choice] (deferred-pattern (get choice pattern)))))
     ((Case _ _ _ parts) (array/all parts deferred-pattern))
     (_ (accepts-all part))))
 

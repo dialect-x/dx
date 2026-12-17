@@ -4701,6 +4701,45 @@
         ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
         (_ false)))))
 
+(test "nested enum aliases preserve the matched value and shadow outer callbacks"
+  (let/* [
+    (dep (text/format
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task) (Empty)) "
+      "(fn save [(msg Inbox)] (-> i32/T) (lambda [] "
+      "  (match msg ((:as (Mail (:as (Run (:as _ f)) task)) msg) (f)) (_ 0)))) "
+      "(fn call [(msg Inbox) (f (-> i32/T))] i32/T "
+      "  (match msg ((Mail (:as (Run _) task)) (match task ((Run f) (f)) (_ 0))) (_ (f))))"))
+    (run (lambda [(body text/T)]
+      (check (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(other dep/Task)] i32/T :effects [] " body ")") dep)))
+    (bad (lambda [(body text/T) (why text/T)]
+      (match (apply run body)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(dep/call (variant _ Mail (variant _ Run local)) read)"))
+      (result/is-ok (run "(let _ (dep/save (variant _ Mail (variant _ Run read))) 0)"))
+      (bad "(dep/call (variant _ Empty) read)" "env.read")
+      (bad "(apply (dep/save (variant _ Mail (variant _ Run read))))" "env.read")
+      (bad "(apply (dep/save (variant _ Mail other)))" "indirect call"))))
+
+(test "nested enum alternatives bind the first match and keep uncertain alternatives"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task Task) (Empty)) "
+      "(fn choose [(msg Inbox)] i32/T "
+      "  (match msg ((:or (Mail (Run f) _) (Mail _ (Run f))) (f)) (_ 0))) "
+      "(fn root [(first Task)] i32/T :effects [] (choose (variant _ Mail "))
+    (run (lambda [(args text/T)] (check (text/format prefix args ")))") "")))]
+    (and
+      (result/is-ok (run "(variant _ Run local) (variant _ Run read)"))
+      (result/is-ok (run "(variant _ Stop) (variant _ Run local)"))
+      (match (run "(variant _ Stop) (variant _ Run read)")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))
+      (! (result/is-ok (run "first (variant _ Run local)"))))))
+
 (test "host effects align callback names across alternatives with different binding orders"
   (let helpers (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "

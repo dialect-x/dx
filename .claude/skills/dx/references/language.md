@@ -2343,6 +2343,9 @@ The guard calls only the selected callback.
 ```
 
 The checker matches names even if their positions differ between alternatives.
+An `:as` binding preserves the nested pattern and makes the matched value available alongside its parts.
+When the constructor tags establish which `:or` alternative matches first, only its bindings supply callback targets.
+For example, `(:or (Mail (Run f) _) (Mail _ (Run f)))` uses the left callback when both tasks are runnable.
 When several alternatives remain possible, the report includes the union of their callback targets.
 Any unknown callback among them keeps the call unresolved.
 

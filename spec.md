@@ -26,12 +26,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Preserve nested enum effect inference through `:as` patterns.
-Binding the entire message or an inner task alongside its callback should leave construction, invocation and discard effects unchanged.
-Check direct helpers, captures and dispatchers against equivalent unaliased patterns.
-Exercise an alias read in the arm body, shadowing, missing payload information and a host fallback.
+Follow nested constructor patterns through immutable record fields in the host effect checker.
+Given a known record containing `Run local`, matching `{task (Run f)}` should exclude an unreachable host fallback.
+Use resolved field identity regardless of written field order.
+Exercise aliases, conflicting alternatives, stale mutable fields, guards, unknown payloads and argument setup.
 
 ## Implementation notes
+
+Nested enum matches keep their inferred host effects through `:as` aliases.
+For overlapping `:or` alternatives the first proven match supplies the bindings, using the original tokens shared by the guard and body.
+If an earlier alternative is unresolved the checker keeps all possible callback targets.
+The [aliasedEnumArms and alternativeEnumArms models](verify/README.md) exercise 640 programs across direct calls, captured messages and repeated invocations.
 
 Returned closures can defer unguarded nested enum matches on immutable captures or their own inputs.
 The checker keeps argument setup immediate and checks each invocation against its own message.
