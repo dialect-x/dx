@@ -1337,10 +1337,15 @@ For example, `(table/call readers 0 [] (Nullable extern/T))` uses the grouped ty
 The self-hosted checker locates an incorrect parameter count at the parameter list.
 For equal counts it reports the first mismatched parameter or result at the call site, even when a type comes from an alias.
 For `funcref` or `non-null-funcref`, each call supplies its own signature.
+Place `:wasm/type Name` after the written result and before the arguments to specify the exact type for `table/call` or `table/call-values`.
+For example, `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` checks that `Step` has one i32 parameter and one i32 result.
+On a typed table the annotation must agree with the element type.
+On an erased table the ordinary parameter and result restrictions still apply.
+A call traps if the chosen slot holds an ordinary function with the same signature but a different Wasm type identity.
 See the [mixed table example](../../../../tests/native-results.test.dx) for a scalar and a three-result call through the same table.
 dX normalizes boolean results used in expressions.
 Tail calls forward results directly, so hand-written Wasm entries must return 0 or 1 for booleans.
-On an erased table a `unit/T` result denotes a Wasm function with zero results.
+On an erased table a `unit/T` result denotes a Wasm function with zero results unless an explicit named signature declares a single unit slot.
 For example, `(table/call callbacks slot [] unit/T)` runs a host callback and produces dX unit.
 The i32 slot evaluates before the arguments.
 A runtime signature mismatch, null entry or out-of-range slot traps after the arguments run.

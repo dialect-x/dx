@@ -2465,7 +2465,8 @@
                 (text/append out table)
                 (text/append out " ") (write-expression (list/prepend slot ((list/empty Expression))) out)
                 (text/append out " [") (write-parameter-types out (get shape parameters) 0)
-                (text/append out "] ") (write-result-type out (get shape result))))
+                (text/append out "] ") (write-result-type out (get shape result))
+                (if (text/= (get shape label) "") () (text/append out (text/format " :wasm/type " (get shape label))))))
             ((Indirect callee) (do (text/append out "(apply ") (write-expression (list/prepend callee ((list/empty Expression))) out))))
             (write-arguments args out) (write-expression rest out)))
         ((Bulk head args)
@@ -6158,7 +6159,7 @@
             (checked (try/result (signature-layout sig scope) :map-error (lambda [_] failure)))
             (shape (if (final-root-type types target) checked
               (match entry
-                ((Callback _) :when (record-callback-member types target)
+                ((:or (Callback _) (Erased _) (Gc {heap (NoFunc)} _)) :when (record-callback-member types target)
                   (let/* [
                     (group (try/result (result/of-option (type-group types target) failure)))
                     ([_ callback] (try/result (resolved-record-callback ctx group failure)))]

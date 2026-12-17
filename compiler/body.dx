@@ -2978,13 +2978,20 @@
 
 ; Keeps the dispatch signature separate from the table's storage type.
 (fn/private table-signature [(scope Scope) (items (array/T reader/Form)) (type signature/Type)
-  (parts (array/T signature/Type)) (multiple bool/T)] (result/T signature/Type signature/Error)
+  (annotation (option/T reader/Form)) (parts (array/T signature/Type)) (multiple bool/T)] (result/T signature/Type signature/Error)
   (let/* [
     (entry (symbol/entry (get scope index)))
     (last (- (array/length parts) 1))
     (result (signature/underlying (array/get parts last)))
     (unit (text/= (get result name) "unit/T"))
     (form (array/get items 4))
+    (named (match annotation
+      ((Some token)
+        (let declared (signature/underlying (try/result (signature/annotation (get scope context) token)))
+          (match (get declared native-id)
+            ((Some _) (variant (option/T signature/Type) Some declared))
+            (_ (raise (error scope token ":wasm/type expects a named fn/type"))))))
+      (_ (variant _ None))))
     (native (if multiple (try/result (signature/native-parts parts "table/call-values" :pair-only true)) parts))
     (slots (get (array/get native last) args))
     (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value entry slot false)))))
@@ -2992,6 +2999,10 @@
     (match (reference/heap type)
       ((:as {head (Builtin) name "FnRef" args actual} callback)
         (let/* [
+          (_ (match named
+            ((Some declared) :when (! (signature/same declared callback))
+              (raise (error scope (array/get items 6) ":wasm/type conflicts with the table element type")))
+            (_ ())))
           (void (and unit (text/= (get (array/get actual (- (array/length actual) 1)) name) "[values]")))
           (written (if void (try/result (signature/native-parts parts)) native))
           (_ (try/result (check-dispatch scope items actual written)))]
@@ -3004,8 +3015,16 @@
                 (raise (error scope (get param token) "invalid table call parameter"))))))))
           (_ (if (or multiple (function/abi-value entry result true)) ()
             (raise (error scope form "invalid table call result"))))
-          (expected (if unit (try/result (signature/native-parts parts)) native))]
-          (variant _ Ok (signature/make (get scope source) form "FnRef" (variant _ Builtin) expected))))
+          ; An explicit single unit occupies one slot while the default erased call drops unit.
+          (void (and unit (match named
+            ((Some {args actual}) (text/= (get (array/get actual (- (array/length actual) 1)) name) "[values]"))
+            (_ true))))
+          (expected (if void (try/result (signature/native-parts parts)) native))]
+          (match named
+            ((Some declared)
+              (do (try/result (check-dispatch scope items (get declared args) expected))
+                (variant _ Ok declared)))
+            (_ (variant _ Ok (signature/make (get scope source) form "FnRef" (variant _ Builtin) expected))))))
       (_ (raise (error scope (array/get items 1) "expected a function table"))))))
 
 ; Checks the written argument count before resolving a table or its initializer.
@@ -3022,7 +3041,13 @@
     ((:array _ _ position {value (Group 91 params)} written :rest)
       (let/* [
         (count (- (array/length params) 1))
-        (target (try/result (table-target scope form items name 5 count)))
+        (annotation (match items
+          ((:array _ _ _ _ _ {value (Keyword "wasm/type")} token :rest) (variant (option/T reader/Form) Some token))
+          ((:array _ _ _ _ _ (:as {value (Keyword "wasm/type")} keyword))
+            (raise (error scope keyword "expected a type after :wasm/type")))
+          (_ (variant _ None))))
+        (start (match annotation ((Some _) 7) (_ 5)))
+        (target (try/result (table-target scope form items name start count)))
         (type (get target type))
         (index (builtin scope form "i32/T"))
         (slot (try/result (infer scope position (variant _ Some index))))
@@ -3031,8 +3056,8 @@
         (result (try/result (signature/annotation ctx written)))
         (parts (try/result (array/try-init (+ count 1) (lambda [i]
           (if (= i count) (variant _ Ok result) (signature/annotation ctx (array/get params (+ i 1))))))))
-        (callback (try/result (table-signature scope items type parts (text/= name "table/call-values"))))
-        (args (try/result (arguments scope items 5 name count (lambda [i] (array/get parts i)))))
+        (callback (try/result (table-signature scope items type annotation parts (text/= name "table/call-values"))))
+        (args (try/result (arguments scope items start name count (lambda [i] (array/get parts i)))))
         (operands (array/init (+ count 1) (lambda [i] (if (= i 0) slot (array/get args (- i 1))))))]
         (variant _ Ok (strict-operation form result (variant Op Indirect target callback operands) operands))))
     (_ (raise (error scope form "expected a table, slot, parameter types and result")))))

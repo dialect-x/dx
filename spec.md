@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named callback](.claude/skills/dx/references/types.md#named-native-callbacks) in an erased function table.
+The annotation also works on `table/call-values`.
+Recovery retains the named type and checks the written argument and result types.
+The [mixed table tests](tests/cli-array-recovery.mjs) check both directions of a runtime signature mismatch and distinguish a single unit from zero results.
+
 Recovery preserves ordinary and tail calls through a table of [named callbacks](.claude/skills/dx/references/types.md#named-native-callbacks).
 The [dispatch tests](tests/cli-array-recovery.mjs) exercise imported functions returning zero, one or several results.
 Calling a named table entry with a distinct ordinary signature still traps before invoking the host.
@@ -2529,10 +2534,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support named callback dispatch through an erased `funcref` table.
-Give the call site an explicit type annotation and verify it against the written parameters and result.
-Preserve the selected type index during recovery and keep the existing boundary checks.
-Put a grouped callback and an ordinary function of identical signature in adjacent slots and check both successful calls and both mismatches.
+Recover a WasmGC group consisting entirely of independent final function types.
+Start with two identical signatures occupying distinct slots and preserve both slots when selecting only one export.
+Link original and rebuilt functions to the same independently assembled client and reject swapped functions.
+Keep ordinary singleton signatures separate from these grouped members.
 
 ### Recent progress
 

@@ -1439,7 +1439,7 @@ An invalid offset reports `UnsupportedTable` for elements or `DataSection` for d
 When widening recovery, check both the source compiler and the recovered call.
 Reuse `signature-layout` for direct and indirect calls.
 Exercise the original and rebuilt consumers against the same independently assembled provider, including a runtime mismatch.
-A multi-type recursion group must remain unsupported until recovery can preserve its identity.
+Reject a recursion group if the recovered call would lose its type identity.
 
 Match `(TableSize index)` in a body to read the unsigned table index.
 The byte span limits both the prefixed opcode and the index.
@@ -1456,8 +1456,9 @@ Unknown indices, unsupported initializer expressions and unsupported table types
 Expression-only recovery also reports this error because it has no table declarations.
 
 Match `(CallIndirect opcode-offset type-index table-index)` or `(ReturnCallIndirect opcode-offset type-index table-index)` for table calls.
-Recovery accepts a final, parentless singleton function type or a [named callback](types.md#named-native-callbacks) on a typed table.
-For named dispatch the table supplies the group identity that the parameter and result types alone cannot express.
+Recovery accepts a final, parentless singleton function type or a [named callback](types.md#named-native-callbacks).
+A recovered `table/call` or `table/call-values` carries `:wasm/type` for a named callback so its group identity survives even when the table stores erased references.
+The [mixed table test](../../../../tests/cli-array-recovery.mjs) invokes both a grouped callback and an ordinary function of the same signature and checks that swapping slots traps.
 The [cross-module tests](../../../../tests/cli-array-recovery.mjs) cover imported entries, ordinary dispatch and tail calls with zero or multiple results.
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
 Parameters and results can also reference arrays whose element types preserve identity across modules.

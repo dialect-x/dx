@@ -11,6 +11,33 @@ const compile = moduleCompiler(root, compiler)
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
 
+// Erasing the table element type must not erase the dispatch instruction's type.
+{
+  const wat = `(module
+    (rec (type $box (struct (field (ref $named))))
+      (type $named (func (param i32) (result i32))))
+    (type $ordinary (func (param i32) (result i32)))
+    (func $first (type $named) local.get 0 i32.const 1 i32.add)
+    (func $second (type $ordinary) local.get 0 i32.const 2 i32.add)
+    (table 2 funcref)
+    (elem (i32.const 0) func $first $second)
+    (func (export "named") (param i32) (result i32)
+      i32.const 40 local.get 0 call_indirect (type $named))
+    (func (export "ordinary") (param i32) (result i32)
+      i32.const 40 local.get 0 return_call_indirect (type $ordinary)))`
+  for (const names of [[], ['named'], ['ordinary']]) {
+    for (const mod of recoveredModules(wat, names)) {
+      const api = new WebAssembly.Instance(mod).exports
+      for (const [slot, name] of ['named', 'ordinary'].entries()) {
+        if (names.length && name !== names[0]) continue
+        assert.equal(api[name](slot), 41 + slot)
+        assert.throws(() => api[name](1 - slot), WebAssembly.RuntimeError)
+        assert.throws(() => api[name](2), WebAssembly.RuntimeError)
+      }
+    }
+  }
+}
+
 // A single unit is still an i32, even when a sibling definition drops its unit result.
 {
   const bytes = compile(`(fn/type Notify (FnRef []))
@@ -18,12 +45,20 @@ const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
     (wasm/rec [Notify Single])
     (fn notify [] unit/T :wasm/type Notify ())
     (fn single [] unit/T :wasm/type Single ())
+    (table slots funcref 2)
+    (elements slots 0 [(ref/values notify) single])
+    (fn no-result [(i i32/T)] unit/T (table/call slots i [] unit/T :wasm/type Notify))
+    (fn one-result [(i i32/T)] unit/T (table/call slots i [] unit/T :wasm/type Single))
     (fn boxed [] unit/T (notify))`)
   execFileSync('wasm-tools', ['validate'], {input: bytes})
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   assert.equal(api.notify(), undefined)
   assert.equal(api.single(), 0)
   assert.equal(api.boxed(), 0)
+  assert.equal(api['no-result'](0), 0)
+  assert.equal(api['one-result'](1), 0)
+  assert.throws(() => api['no-result'](1), WebAssembly.RuntimeError)
+  assert.throws(() => api['one-result'](0), WebAssembly.RuntimeError)
   const invalid = dx(`(fn/type Single (FnRef unit/T))
     (fn/private single [] unit/T :wasm/type Single ())
     (export/values "single" single)`)
@@ -73,6 +108,9 @@ for (const multiple of [false, true]) {
     (import "api" "step" (func $step (type $cb)))
     (export "again" (func $step))
     (table 1 (ref $cb) ref.func $step)
+    (table $erased 1 funcref)
+    (elem (table $erased) (i32.const 0) func $step)
+    (func (export "erased") ${results} i32.const 19 i32.const 0 call_indirect $erased (type $cb))
     (func (export "tail") ${results} i32.const 2 i32.const 0 return_call_indirect (type $cb))
     (elem declare func $step)
     (func (export "run") ${results}
@@ -80,12 +118,14 @@ for (const multiple of [false, true]) {
   const provider = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: wat}))
   for (const mod of recoveredModules(consumer)) {
     const api = new WebAssembly.Instance(provider).exports
-    const {again, run, tail} = new WebAssembly.Instance(mod, {api}).exports
+    const {again, run, tail, erased} = new WebAssembly.Instance(mod, {api}).exports
     assert.equal(again, api.step)
     assert.deepEqual(run(), multiple ? [21, 9007199254740993n] : undefined)
     assert.equal(api.count(), 21)
     assert.deepEqual(tail(), multiple ? [23, 9007199254740993n] : undefined)
     assert.equal(api.count(), 23)
+    assert.deepEqual(erased(), multiple ? [42, 9007199254740993n] : undefined)
+    assert.equal(api.count(), 42)
   }
   for (const names of [[], ['step', 'make', 'count']]) {
     for (const mod of recoveredModules(wat, names)) {

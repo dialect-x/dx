@@ -1687,6 +1687,25 @@
       (! (accept "(fn f [] Values (array/literal i32/T 1))"))
       (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
 
+(test "named table calls check identity, arguments and the erased boundary"
+  (let accept (lambda [call]
+    (result/is-ok (check (text/format
+      "(fn/type Read (FnRef i32/T i32/T)) (fn/type Other (FnRef i32/T i32/T)) "
+      "(fn/type Predicate (FnRef i32/T bool/T)) (struct Local []) (fn/type Hidden (FnRef Local i32/T)) "
+      "(table t funcref 1) (table u (Nullable Read) 1) "
+      "(fn run [] i32/T (table/call " call "))") "")))
+    (and
+      (accept "t 0 [i32/T] i32/T :wasm/type Read 1")
+      (accept "u 0 [i32/T] i32/T :wasm/type Read 1")
+      (! (accept "u 0 [i32/T] i32/T :wasm/type Other 1"))
+      (! (accept "t 0 [i32/T] i32/T :wasm/type Local 1"))
+      (! (accept "t 0 [i32/T] i32/T :wasm/type Predicate 1"))
+      (! (accept "t 0 [i32/T] i32/T :wasm/type Read true"))
+      (! (accept "t 0 [bool/T] i32/T :wasm/type Read true"))
+      (! (accept "t 0 [] i32/T :wasm/type Read"))
+      (! (accept "t 0 [] i32/T :wasm/type"))
+      (! (accept "t 0 [Local] i32/T :wasm/type Hidden (new Local)")))))
+
 (test "named imports check host types and retain their effect requirements"
   (let/* [
     (read "(fn/type Read (FnRef i32/T)) (struct Box [(cb Read)]) (wasm/rec [Box Read]) ")
