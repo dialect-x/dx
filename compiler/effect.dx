@@ -3285,12 +3285,16 @@
         (array/all (get result imports) (lambda [decl] (permits allowed decl))))
       (_ false))))
 
-; Reports reachable host imports, callback dependencies and unresolved operations as a tagged tree.
-(fn report [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
+; Shares resolved bodies across the batch while each root gets its own shortest paths.
+(fn reports [(index symbol/T) (items (array/T body/Function)) (owner text/T) (roots (array/T symbol/Definition))
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T (array/T text/T) signature/Error)
+  (let cache (bodies items)
+    (array/try-map roots (lambda [root] (report index cache owner root resolve)))))
+
+(fn/private report [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)]
   (result/T text/T signature/Error)
   (let/* [
-    (cache (bodies items))
     (checked (get (try/result (checked-body index cache root resolve (array/literal _))) checked))
     (out (new Report index owner (get (get checked signature) parameters) (set/create) (set/create)))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)

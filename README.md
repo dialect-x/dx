@@ -210,7 +210,7 @@ Run `./dx test std/comment.dx` separately to check its examples.
 ## Finding and editing code
 
 Run [`./dx effects app/hello.dx main`](.claude/skills/dx/references/commands.md#querying-host-access) to trace a function’s host imports without running it.
-Try `./dx effects app/serve.dx respond` to see how a request handler can stay independent of its network host.
+Try `./dx effects app/serve.dx main respond` to compare the server with its host-independent request handler in one check.
 
 Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.
 Try `12 69` to trace `problem` back to the match pattern on line 11.

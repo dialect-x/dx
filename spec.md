@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Run `dx effects FILE NAME [NAME ...]` to trace several functions in one checked graph.
+The [command guide](.claude/skills/dx/references/commands.md#querying-host-access) shows how to filter the named reports with `dx select`.
+
 [`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
 Each case keeps a shortest call path even when both bind the same effect row.
 For a visible immutable result field, the report includes the field path before the case.
@@ -2305,12 +2308,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use the effect checker to inspect several entry points in one command.
-Share a checked program across the queries and emit a named S-expression for each report.
-Compare the results and timings against separate invocations on real standard library functions.
-Keep the single-name output stable and diagnose missing names before printing any partial output.
+Resolve the two indirect calls in `dx effects app/serve.dx main respond` through checked bounds on private argument conversions.
+Verify that a host-dependent replacement fails and compare compiled Wasm before and after the change.
 
 ### Recent progress
+
+Multiple effect queries share checked function bodies and keep separate paths for each report.
+For a local timing comparison, run `dx effects std/iter.dx next fold find any all map filter take` and compare with eight separate calls using the same compiler.
+The session tests check repeated names, missing names and edits in an imported namespace.
 
 The [inferredFields model](verify/README.md#host-access-through-callbacks) compares inferred and written dependencies through record fields.
 The live session test switches the selected field in an imported helper and compares both forms with fresh queries.

@@ -18,8 +18,8 @@ try {
       else if (request === 'calls') reply = await session.calls(false)
       else if (request === 'calls --bindings') reply = await session.calls(true)
       else if (selection) reply = await session.check({kind: selection[1], selector: selection[2]})
-      else if (parts.length === 2 && parts[0] === 'effects' && parts[1]) {
-        reply = await session.effects(parts[1])
+      else if (parts.length >= 2 && parts[0] === 'effects' && parts.every(Boolean)) {
+        reply = await session.effects(parts.slice(1))
       } else if (parts.length >= 3 && ['type', 'definition'].includes(parts[0]) &&
         parts[1] === '--offsets' && parts.slice(2).every(n => coordinate(n, 0))) {
         reply = await session.check({kind: parts[0], offsets: parts.slice(2).map(Number)})
@@ -29,7 +29,7 @@ try {
       } else if (parts.length === 3 && position && coordinate(parts[1]) && coordinate(parts[2])) {
         reply = await session.check({kind: parts[0], line: Number(parts[1]), column: Number(parts[2])})
       } else reply = {ok: false, diagnostic:
-        'expected check, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}
+        'expected check, bindings, calls [--bindings], effects NAME [NAME ...], references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}
     } catch (error) {
       if (!(error instanceof SourceError)) throw error
       reply = {ok: false, diagnostic: error.message}

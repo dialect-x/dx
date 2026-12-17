@@ -3637,7 +3637,9 @@
     (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
     (items (match (program/check input index) ((Ok value) (get value functions)) (_ (trap))))
     (root (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap))))]
-    (match (effect/report index items (get input entry) root program/check-definition) ((Ok answer) answer) (_ (trap)))))
+    (match (effect/reports index items (get input entry) (array/literal _ root) program/check-definition)
+      ((Ok (:array answer)) answer)
+      (_ (trap)))))
 
 (test "host effects choose a shortest path through cycles and omit unused imports"
   (let report (report-effects (text/format

@@ -715,6 +715,18 @@ The greeting command reaches several imports, including this row.
 (import/fn "wasi_snapshot_preview1" "proc_exit" (path "main" "cli/println" "cli/exit"))
 ```
 
+Pass several names to check the program once and compare entry points.
+The result contains one `(report "name" (effects ...))` per request inside a single `(reports ...)` tree.
+Repeated names stay in request order.
+An unknown or inaccessible name fails the entire request without writing a partial report.
+
+```sh
+./dx effects std/iter.dx next fold
+./dx effects app/serve.dx main respond | ./dx select --forms '(form unresolved)' -
+```
+
+The second command shows unresolved calls together with their paths from the queried entry points.
+
 Parse the full report with `sexp/try-read`.
 The children of `effects` are sorted by their printed form.
 
@@ -740,7 +752,7 @@ A report can contain all three kinds of findings.
 Only an empty report establishes host independence under the checker’s rules.
 Use `dx inspect FILE.wasm` for runtime requirements after compilation.
 
-Send `effects NAME` to `./dx check --stdio FILE` for repeated queries.
+Send `effects NAME [NAME ...]` to `./dx check --stdio FILE` for repeated queries.
 The reply carries the report as a string, for example `{"ok":true,"effects":"(effects)"}`.
 An unknown name or invalid program produces a diagnostic and leaves the session open.
 

@@ -43,7 +43,7 @@ export function standaloneSession(compiler, entry, workspace) {
     },
     bindings() { return request('bindings') },
     calls(locals) { return request(locals ? 'calls --bindings' : 'calls') },
-    effects(name) { return request('effects ' + name) },
+    effects(names) { return request('effects ' + names.join(' ')) },
     build(module) { return request(module ? 'module' : 'build') },
   }
 

@@ -390,15 +390,22 @@
   (let pass (try/result (whole prepared))
     (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests) locals)))
 
-; Inspects the host dependencies of one visible function without emitting code.
-(fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)
+; Reports host dependencies in request order after resolving every name in one checked graph.
+(fn effects [(prepared Prepared) (owner text/T) (names (array/T text/T))] (result/T text/T text/T)
   (let/* [
     (pass (try/result (whole prepared)))
     (index (symbol/without-cursors (get pass index)))
-    (items (get pass functions))
-    (root (try/result (symbol/lookup index owner (variant _ Function) name)
-      :map-error (lambda [error] (explain "function" name error))))]
-    (result/map-error (effect/report index items owner root graph/check-definition) signature/format-error)))
+    (roots (try/result (array/try-map names (lambda [name]
+      (result/map-error (symbol/lookup index owner (variant _ Function) name)
+        (lambda [error] (explain "function" name error)))))))
+    (reports (try/result (effect/reports index (get pass functions) owner roots graph/check-definition)
+      :map-error signature/format-error))]
+    (match reports
+      ((:array answer) (variant _ Ok answer))
+      (_ (let entries (array/init (array/length names) (lambda [i]
+        (text/format "  (report " (json/quote (array/get names i)) " "
+          (text/replace (array/get reports i) "\n" "\n  ") ")")))
+        (variant _ Ok (text/format "(reports\n" (text/join entries "\n") ")")))))))
 
 ; Looks up a type or definition using one-based Unicode scalar coordinates.
 (fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)

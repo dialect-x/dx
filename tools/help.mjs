@@ -20,7 +20,7 @@ const commands = {
   rename: 'Rename a binding and its references.',
   bindings: 'List bindings in a source file.',
   calls: 'Inspect calls in a source file.',
-  effects: 'Explain host access for a function.',
+  effects: 'Explain host access for one or more functions.',
   inspect: 'Inspect a Wasm command and its requested permissions.',
   locate: 'Map Wasm offsets to source positions.',
   recover: 'Recover dX declarations from Wasm.',

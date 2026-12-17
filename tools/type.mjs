@@ -7,7 +7,7 @@ const snapshot = mode === 'bindings' || mode === 'calls'
 const effects = mode === 'effects'
 const rename = mode === 'rename'
 const references = mode === 'references' || rename
-const syntax = snapshot ? '' : effects ? 'NAME' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
+const syntax = snapshot ? '' : effects ? 'NAME [NAME ...]' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
   : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
 const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] ${mode === 'calls' ? '[--bindings] ' : ''}FILE ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
 const definition = mode === 'definition'
@@ -38,7 +38,7 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
   if (!effects) console.log('Use --offsets N ... for a JSON array of answers in request order with null for misses.')
   if (!effects) console.log('Use --select QUERY to resolve atom matches with their UTF-16 spans in a single snapshot.')
   console.log(effects
-    ? 'Report host imports, callback dependencies and unresolved calls for a function as an S-expression.'
+    ? 'Report host imports, callback dependencies and unresolved calls.\nPass several names for a single (reports ...) tree in request order.'
     : definition
       ? 'Print the source path, line and column of a binding, function, field, enum case, type, trait or trait member referenced at a one-based position.'
       : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
@@ -49,7 +49,7 @@ const batch = value === '--offsets' && !effects
 const select = value === '--select' && !effects
 function validRequest() {
   if (snapshot) return args.length === 1
-  if (effects) return args.length === 2 && value
+  if (effects) return args.length >= 2 && args.slice(1).every(Boolean)
   if (batch) return !references && args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
   if (rename ? args.length !== 4 || !args[3] : args.length !== 3) return false
   if (select) return Boolean(column)
@@ -64,7 +64,7 @@ function query() {
   const layout = sourceLayout(entry, workspace)
   try {
     if (snapshot) return compileStandalone(standalone, entry, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
-    if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
+    if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', ...args.slice(1)], layout}).toString().trimEnd()
     const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
     const answer = compileStandalone(standalone, entry, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
     if (rename) return JSON.parse(answer)

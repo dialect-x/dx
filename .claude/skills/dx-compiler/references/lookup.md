@@ -31,7 +31,7 @@ Check output and source-map aliases against the rebuilt compiler once its path i
 Use the local compiler test to catch extra process launches and the [payment benchmark](../../../../bench/README.md#structured-text-and-dependency-edits) to measure edit latency.
 Clearing `_build` keeps the seed intact.
 
-Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
+Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
@@ -201,7 +201,8 @@ Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source loc
 For an edited standard module, copy the launcher and tools beside the test library so the standalone launcher recognizes it as installed.
 An unrelated project directory named `std` must remain local.
 Compare `./dx definition --compiler dx.wasm app/hello.dx 6 6` with the same command without the compiler flag.
-The standalone `effects NAME` query checks the graph through `pipeline/effects` and resolves one visible function in the entry namespace.
+The standalone `effects NAME [NAME ...]` query resolves every function in the entry namespace through `pipeline/effects` before tracing any of them.
+Share the body cache across roots in `effect/reports` and start a fresh traversal for each root to preserve independent paths.
 Return the same [S-expression](../../dx/references/commands.md#querying-host-access) in the session’s JSON `effects` string.
 Exercise dependency edits with `node tests/check-session.mjs --compiler FILE.wasm --annotations`.
 

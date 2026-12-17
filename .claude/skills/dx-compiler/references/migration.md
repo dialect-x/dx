@@ -43,7 +43,7 @@ Follow the set only when called and compare it independently of branch order in 
 Collect callback targets from the results of `if`, `match`, `select`, `let` and `do` in `effect/targets`.
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
-Both `effect/check` and `effect/report` use `effect/walk`.
+Both `effect/check` and `effect/reports` use `effect/walk`.
 Enforcement rejects an uncovered import and remembers the first unresolved call as a fallback diagnostic.
 Collection continues after each finding and uses a fresh visit set for the queried root.
 Use `TraceCases` to preserve the case of each result callback in reports even when `DisplayRows` shares a row or `WholeSlots` summarizes the parameter.

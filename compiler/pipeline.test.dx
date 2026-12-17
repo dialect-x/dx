@@ -35,6 +35,29 @@
         (_ false))
       (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
 
+(test "effect batches preserve duplicate roots and isolate paths in one editor pass"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn run [] i32/T (read)) (fn pure [] i32/T 42)")))
+    (owner (get (get prepared graph) entry))
+    (single (pipeline/effects prepared owner (array/literal _ "pure")))
+    (pass (match (saved prepared) ((Some pass) pass) (_ (trap))))
+    (batch (pipeline/effects prepared owner (array/literal _ "run" "pure" "read" "pure")))
+    (missing (pipeline/effects prepared owner (array/literal _ "pure" "missing" "run")))]
+    (and
+      (match single ((Ok "(effects)") true) (_ false))
+      (match batch
+        ((Ok tree)
+          (text/= tree (text/format
+            "(reports\n  (report \"run\" (effects\n    (import/fn \"env\" \"read\" (path \"run\" \"read\"))))"
+            "\n  (report \"pure\" (effects))"
+            "\n  (report \"read\" (effects\n    (import/fn \"env\" \"read\" (path \"read\"))))"
+            "\n  (report \"pure\" (effects)))")))
+        (_ false))
+      (match missing ((Err "unknown function missing") true) (_ false))
+      (match (saved prepared) ((Some next) (ref/same pass next)) (_ false)))))
+
 (test "editor checks and binding reports reuse one type diagnostic"
   (let/* [
     (prepared (editor "(fn f [] i32/T false)"))

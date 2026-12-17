@@ -4157,6 +4157,16 @@ ${annotation}
       const expected = {ok: true, effects: `(effects\n  (${finding} (path "run" "api/invoke")))`}
       assert.deepEqual(freshReplies([query]), [expected])
       assert.deepEqual(await request(query), expected)
+      const batch = 'effects api/invoke run api/invoke'
+      const imported = await request('effects api/invoke')
+      assert.equal(imported.ok, true)
+      const entry = (name, tree) => `  (report "${name}" ${tree.replaceAll('\n', '\n  ')})`
+      const first = entry('api/invoke', imported.effects)
+      const reports = {ok: true, effects: `(reports\n${first}\n${entry('run', expected.effects)}\n${first})`}
+      assert.deepEqual(await request(batch), reports)
+      assert.deepEqual(await request('effects run missing api/invoke'), {ok: false, diagnostic: 'unknown function missing'})
+      assert.deepEqual(await request(batch), reports)
+      assert.deepEqual(freshReplies([batch]), [reports])
     }
 
     // A visible parent cannot expose the fields of an opaque child.
@@ -4190,6 +4200,19 @@ ${annotation}
         })
       }
     }
+    const batch = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'fold'], {encoding: 'utf8'})
+    assert.equal(batch.status, 0, batch.stderr)
+    assert.equal(batch.stdout, `(reports
+  (report "next" (effects
+    (callback "items" "pull" (path "next"))))
+  (report "fold" (effects
+    (callback "items" "pull" (path "fold" "next"))
+    (callback "step" (path "fold")))))
+`)
+    const missing = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'missing', 'fold'], {encoding: 'utf8'})
+    assert.equal(missing.status, 1)
+    assert.equal(missing.stdout, '')
+    assert.match(missing.stderr, /unknown function missing/)
     const fold = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'fold'], {encoding: 'utf8'})
     assert.equal(fold.status, 0, fold.stderr)
     assert.equal(fold.stdout, '(effects\n  (callback "items" "pull" (path "fold" "next"))' +
@@ -5269,7 +5292,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME [NAME ...], references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries) {
   const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
