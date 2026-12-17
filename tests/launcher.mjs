@@ -195,15 +195,13 @@ async function checkArrayPreviews() {
     assert.deepEqual(await session.type(literal), {ok: true, type: 'v128/T'})
     const simd = await session.compile(literal)
     assert.equal(simd.type, 'v128/T')
-    assert.equal(simd.leaf, 'byte-array/T')
-    assert.equal(simd.depth, 1)
+    assert.deepEqual(simd.shape, ['array', 0, 'byte-array/T'])
     const compiled = new WebAssembly.Module(Buffer.from(simd.wasm, 'base64'))
     assert.deepEqual(WebAssembly.Module.imports(compiled), [])
     assert.deepEqual(WebAssembly.Module.exports(compiled).map(item => item.name).sort(), ['item0', 'size0', 'value'])
     const pair = await session.compile(nest('true', 2))
     assert.equal(pair.type, '(array/T (array/T bool/T))')
-    assert.equal(pair.leaf, 'bool/T')
-    assert.equal(pair.depth, 2)
+    assert.deepEqual(pair.shape, ['array', 0, ['array', 1, 'bool/T']])
     const deep = await session.compile(nest('"x"', 28))
     const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
     assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -225,7 +223,7 @@ async function checkArrayPreviews() {
 (fn size0 [(a (array/T i32/T))] i32/T 123456)
 (fn item0 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
-  assert.deepEqual(execute({wasm, type: '(array/T i32/T)', depth: 1, leaf: 'i32/T', limit: 16}), results.at(-1))
+  assert.deepEqual(execute({wasm, type: '(array/T i32/T)', shape: ['array', 0, 'i32/T'], limit: 16}), results.at(-1))
 
   // Both lengths exceed the backing arrays so an overread at either level traps.
   const nested = join(work, 'nested.dx')
@@ -235,7 +233,7 @@ async function checkArrayPreviews() {
 (fn size1 [(a (array/T i32/T))] i32/T 18)
 (fn item1 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
   const bytes = compileStandalone(compiler, nested, 'module').toString('base64')
-  assert.deepEqual(execute({wasm: bytes, type: arrays(2), depth: 2, leaf: 'i32/T', limit: 16}),
+  assert.deepEqual(execute({wasm: bytes, type: arrays(2), shape: ['array', 0, ['array', 1, 'i32/T']], limit: 16}),
     {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
 }
 
@@ -282,8 +280,58 @@ function checkOptionPreviews() {
 (fn some0 [(a (option/T i32/T))] bool/T (match a ((Some _) true) ((None) false)))
 (fn item0 [(a (option/T i32/T))] i32/T (match a ((Some v) v) ((None) (trap))))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
-  assert.deepEqual(execute({wasm, type: option, depth: 1, leaf: 'i32/T', limit: 16}),
+  assert.deepEqual(execute({wasm, type: option, shape: ['option', 0, 'i32/T'], limit: 16}),
     {ok: true, type: option, value: '(Some 42)', truncated: false})
+}
+
+async function checkResultPreviews() {
+  const args = ['eval', '--import', 'std/utf8']
+  const decoded = '(std/result/T text/T i32/T)'
+  assert.equal(invoke([...args, '(utf8/decode (byte-array/literal 65))']), '(Ok "A") : ' + decoded + '\n')
+  assert.equal(invoke([...args, '(utf8/decode (byte-array/literal 65 255))']), '(Err 1) : ' + decoded + '\n')
+  const type = '(result/T (array/T i32/T) (option/T text/T))'
+  const ok = `(variant ${type} Ok (array/literal _ 1 2))`
+  const err = `(variant ${type} Err (variant _ Some "bad"))`
+  const nest = value => '(array/literal _ '.repeat(16) + value + ')'.repeat(16)
+  const unsupported = '(result/T i32/T (-> i32/T i32/T))'
+  const input = [ok, err, `(array/literal _ ${ok} ${err})`, nest(err),
+    `(variant ${unsupported} Ok (i32// 1 0))`, '(variant (result/T i32/T bool/T) Err false)'].join('\n')
+  const output = invoke(['eval', '--import', 'std/result', '--import', 'std/option', '--timeout', '100', '--stdio'], {input})
+  assert.deepEqual(output.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type, value: '(Ok [1 2])', truncated: false},
+    {ok: true, type, value: '(Err (Some "bad"))', truncated: false},
+    {ok: true, type: `(array/T ${type})`, value: '[(Ok [1 2]) (Err (Some "bad"))]', length: 2, truncated: false},
+    {ok: true, type: '(array/T '.repeat(16) + type + ')'.repeat(16), length: 1, truncated: true,
+      value: '['.repeat(16) + '(Err …)' + ']'.repeat(16)},
+    {ok: false, diagnostic: 'cannot display evaluation result of type ' + unsupported},
+    {ok: true, type: '(result/T i32/T bool/T)', value: '(Err false)', truncated: false},
+  ])
+  const session = evaluationSession(compiler, ['std/result', 'std/option'])
+  try {
+    assert.deepEqual((await session.compile(ok)).shape, ['result', 0, ['array', 1, 'i32/T'], ['option', 2, 'text/T']])
+    const deep = await session.compile(nest(err))
+    let shape = deep.shape
+    for (let i = 0; i < 16; i++) shape = shape[2]
+    assert.deepEqual(shape, ['result', 16, null, null])
+    const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
+    assert.deepEqual(WebAssembly.Module.exports(module).map(item => item.name).filter(name => name.endsWith('16')), ['is-ok16'])
+  } finally {
+    session.close()
+  }
+
+  // Both evaluating twice and reading the inactive branch trap.
+  const path = join(work, 'outcome.dx')
+  writeFileSync(path, `(import std/result)
+(global (mut evaluated) bool/T false)
+(fn value [] (result/T i32/T bool/T)
+  (if (global/get evaluated) (trap)
+    (do (global/set evaluated true) (variant _ Err true))))
+(fn is-ok0 [(a (result/T i32/T bool/T))] bool/T (match a ((Ok _) true) ((Err _) false)))
+(fn ok0 [(a (result/T i32/T bool/T))] i32/T (trap))
+(fn err0 [(a (result/T i32/T bool/T))] bool/T (match a ((Err v) v) (_ (trap))))`, {flag: 'wx'})
+  const wasm = compileStandalone(compiler, path, 'module').toString('base64')
+  assert.deepEqual(execute({wasm, type: '(result/T i32/T bool/T)', shape: ['result', 0, 'i32/T', 'bool/T'], limit: 16}),
+    {ok: true, type: '(result/T i32/T bool/T)', value: '(Err true)', truncated: false})
 }
 
 async function checkEvaluationEdits() {
@@ -1009,6 +1057,7 @@ async function checkLauncher() {
   checkEvaluation()
   checkEvaluationImports()
   checkOptionPreviews()
+  await checkResultPreviews()
   await checkEvaluationEdits()
   checkExpressionTypes()
   checkReferencePreviews()

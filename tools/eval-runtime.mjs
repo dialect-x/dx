@@ -28,32 +28,34 @@ function display(type, api, value, preview) {
 }
 
 function render(reply, api, value) {
-  const {type, depth, leaf, limit} = reply
+  const {type, shape, limit} = reply
   if (value === null) return {ok: true, type, value: 'null'}
-  if (depth === undefined) return {ok: true, type, value: display(type, api, value)}
+  if (typeof shape === 'string') return {ok: true, type, value: display(shape, api, value)}
   const preview = {ok: true, type, truncated: false}
   let remaining = limit
-  function visit(items, level) {
+  function visit(items, node) {
     if (items === null) return 'null'
-    if (level === depth) return display(leaf, api, items, preview)
-    const some = api['some' + level]
-    if (some) {
-      if (!some(items)) return '(None)'
+    if (typeof node === 'string') return display(node, api, items, preview)
+    const [kind, id, child, failure] = node
+    if (kind === 'option' || kind === 'result') {
+      if (kind === 'option' && !api['some' + id](items)) return '(None)'
+      const tag = kind === 'option' ? 'Some' : api['is-ok' + id](items) ? 'Ok' : 'Err'
       if (!remaining) {
         preview.truncated = true
-        return '(Some …)'
+        return '(' + tag + ' …)'
       }
       remaining--
-      return '(Some ' + visit(api['item' + level](items), level + 1) + ')'
+      const read = api[(tag === 'Some' ? 'item' : tag.toLowerCase()) + id]
+      return '(' + tag + ' ' + visit(read(items), tag === 'Err' ? failure : child) + ')'
     }
-    const length = api['size' + level](items)
-    if (level === 0) preview.length = length
+    const length = api['size' + id](items)
+    if (node === shape) preview.length = length
     const parts = []
     let i = 0
     // Charge every slot before reading it, including empty child arrays.
     while (i < length && remaining > 0) {
       remaining--
-      parts.push(visit(api['item' + level](items, i++), level + 1))
+      parts.push(visit(api['item' + id](items, i++), child))
     }
     if (i < length) {
       preview.truncated = true
@@ -61,7 +63,7 @@ function render(reply, api, value) {
     }
     return '[' + parts.join(' ') + ']'
   }
-  preview.value = visit(value, 0)
+  preview.value = visit(value, shape)
   return preview
 }
 

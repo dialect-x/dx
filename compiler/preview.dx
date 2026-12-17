@@ -1,0 +1,143 @@
+(import signature)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Limits the total number of slots read while displaying one result.
+(fn limit [] i32/T 16)
+
+; Describes the display type and the typed accessor group at each reachable container.
+(enum Shape (Leaf text/T) (Items i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Cut))
+
+; Encodes the bounded shape for the evaluation host.
+(fn encode [(shape Shape)] text/T
+  (match shape
+    ((Leaf name) (json/quote name))
+    ((Items id child) (text/format "[\"array\"," id "," (encode child) "]"))
+    ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
+    ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
+    ((Cut) "null")))
+
+; Keeps the original type spelling and generated helpers together across compiler passes.
+(struct Plan [(type text/T) (shape Shape) (names (array/T text/T)) (source text/T)])
+
+(struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
+  (functions (vector/T text/T)) (prefix text/T)])
+
+(fn/private add [(state State) (name text/T) (body text/T)] unit/T
+  (do
+    (vector/push (get state names) name)
+    (vector/push (get state functions) (text/format "(fn " (get state prefix) name " " body ")"))))
+
+; Bind the vector once inside Wasm because a host call cannot return a raw SIMD value.
+(fn/private vector-bytes [(source text/T)] text/T
+  (let lanes (array/init 16 (lambda [i]
+    (text/format "(i8x16/extract-lane v " i ")")))
+    (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
+
+(fn/private payload [(type text/T) (read text/T)] text/T
+  (if (text/= type "v128/T")
+    (text/format "byte-array/T " (vector-bytes read))
+    (text/format type " " read)))
+
+; Each branch gets its own accessors even when the branches share a depth.
+(fn/private group [(state State)] i32/T
+  (let id (get state next)
+    (do (set state next (+ id 1)) id)))
+
+(fn/private sequence [(state State) (id i32/T) (depth i32/T) (type text/T) (prefix text/T) (item text/T)] unit/T
+  (let arg (text/format "[(a " type ")")
+    (do
+      (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "length a)"))
+      (if (< depth (limit))
+        (add state (text/format "item" id)
+          (text/format arg " (i i32/T)] " (payload item (text/format "(" prefix "get a i)")))) ()))))
+
+(fn/private extract [(state State) (name text/T) (arg text/T) (tag text/T) (type signature/Type)] unit/T
+  (add state name (text/format arg
+    (payload (signature/render-type type) (text/format "(match a ((" tag " v) v) (_ (trap)))")))))
+
+; Validate both branches even when the budget prevents reading a nested payload.
+(fn/private visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
+  (let/* [
+    (layer (signature/underlying type))
+    (visible (<= depth (limit)))
+    (next (+ depth 1))]
+    (match layer
+      ({head (Builtin) name "Nullable" args (:array inner)} (visit state inner depth))
+      ({head (Builtin) name (:as (:or "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T" "text/T") name)}
+        (do
+          (if (and visible (text/= name "text/T")) (set state strings true) ())
+          (variant _ Ok (variant _ Leaf name))))
+      ({head (Builtin) name (:or "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T" "v128/T")}
+        (let/* [
+          (id (group state))
+          (name (if (text/= (get layer name) "v128/T") "byte-array/T" (get layer name)))
+          (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))]
+          (do
+            (if visible (sequence state id depth name prefix "i32/T") ())
+            (variant _ Ok (variant _ Items id (if (< depth (limit)) (variant _ Leaf name) (variant _ Cut)))))))
+      ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)}
+        (let/* [
+          (id (group state))
+          (child (try/result (visit state item next)))]
+          (do
+            (if visible (sequence state id depth (signature/render-type layer) "array/" (signature/render-type item)) ())
+            (variant _ Ok (variant _ Items id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
+        (let/* [
+          (id (group state))
+          (child (try/result (visit state item next)))]
+          (do
+            (if visible
+              (let arg (text/format "[(a " (signature/render-type layer) ")] ")
+                (do
+                  (add state (text/format "some" id) (text/format arg "bool/T (match a ((Some _) true) ((None) false))"))
+                  (if (< depth (limit)) (extract state (text/format "item" id) arg "Some" item) ()))) ())
+            (variant _ Ok (variant _ Optional id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
+        (let/* [
+          (id (group state))
+          (success (try/result (visit state ok next)))
+          (failure (try/result (visit state err next)))]
+          (do
+            (if visible
+              (let arg (text/format "[(a " (signature/render-type layer) ")] ")
+                (do
+                  (add state (text/format "is-ok" id) (text/format arg "bool/T (match a ((Ok _) true) ((Err _) false))"))
+                  (if (< depth (limit))
+                    (do
+                      (extract state (text/format "ok" id) arg "Ok" ok)
+                      (extract state (text/format "err" id) arg "Err" err)) ()))) ())
+            (variant _ Ok (if (< depth (limit)) (variant _ Result id success failure)
+              (variant _ Result id (variant _ Cut) (variant _ Cut)))))))
+      (_ (raise "cannot display evaluation result")))))
+
+; Only generated signatures see the private aliases for transitive dependencies.
+(fn/private qualify [(source text/T) (prefix text/T) (name text/T)] text/T
+  (let/* [
+    (path (text/format "std/" name))
+    (type (text/format path "/T"))
+    (alias (text/format prefix name))]
+    (if (text/contains source type)
+      (text/format "(import " path " :as " alias ")\n" (text/replace source type (text/format alias "/T")))
+      source)))
+
+; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
+(fn plan [(type signature/Type) (prefix text/T)] (result/T Plan text/T)
+  (let/* [
+    (state (new State 0 false (vector/create) (vector/create) prefix))
+    (name (signature/render-type type))
+    (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
+    (_ (if (get state strings)
+      (do
+        (add state "length" "[(s text/T)] i32/T (text/code-unit-length s)")
+        (add state "unit" "[(s text/T) (i i32/T)] i32/T (text/code-unit-at s i)")) ()))
+    (_ (if (text/= name "v128/T")
+      (vector/push (get state functions) (text/format "(fn " prefix "preview [] byte-array/T "
+        (vector-bytes (text/format "(" prefix "value)")) ")")) ()))
+    (source (text/join (array/of-vector (get state functions)) "\n"))]
+    (variant _ Ok (new Plan name shape (array/of-vector (get state names))
+      (if (text/= source "") "" (qualify (qualify source prefix "option") prefix "result"))))))

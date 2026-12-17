@@ -7,6 +7,7 @@
 (import global :as cell)
 (import line-map)
 (import position)
+(import preview)
 (import revision)
 (import std/reader)
 (import program :as graph)
@@ -193,7 +194,7 @@
         signature/format-error))))
 
 ; Distinguishes unfinished input, checked types and compiled expressions.
-(enum Evaluation (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T text/T i32/T byte-array/T))
+(enum Evaluation (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape byte-array/T))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
@@ -236,80 +237,6 @@
     ((Err (:as (Unclosed _ _) error))
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
-
-; Limits the total number of array slots read while displaying one result.
-(fn preview-limit [] i32/T 16)
-
-(fn/private packed-array [(name text/T)] bool/T
-  (match name
-    ((:or "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T") true)
-    (_ false)))
-
-; Only the standard option declaration supports the generated constructor matches.
-(fn/private option-layer [(type signature/Type)] bool/T
-  (match type
-    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array _)} true)
-    (_ false)))
-
-; Validate the complete type even when the preview cannot reach its leaf.
-(fn/private display-leaf [(type signature/Type) (layers (vector/T signature/Type))] text/T
-  (match (signature/underlying type)
-    ; A null reference ends the preview before the host calls the underlying accessors.
-    ({head (Builtin) name "Nullable" args (:array inner)} (display-leaf inner layers))
-    ((:as {args (:array item)} layer) :when (option-layer layer)
-      (do (vector/push layers layer) (display-leaf item layers)))
-    ((:as {head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} layer)
-      (do (vector/push layers layer) (display-leaf item layers)))
-    ((:as {head (Builtin) name "v128/T"} layer)
-      (do (vector/push layers layer) "byte-array/T"))
-    ((:as {head (Builtin) name label} layer) :when (packed-array label)
-      (do (vector/push layers layer) label))
-    (_ (signature/render-type type))))
-
-(struct/private Accessor [(name text/T) (body text/T)])
-
-; Bind the vector once inside Wasm because a host call cannot return a raw SIMD value.
-; Packing the signed lane reads as bytes preserves their low eight bits.
-(fn/private vector-bytes [(source text/T)] text/T
-  (let lanes (array/init 16 (lambda [i]
-    (text/format "(i8x16/extract-lane v " i ")")))
-    (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
-
-; Each WasmGC container level needs its own statically typed accessors.
-; At the budget boundary only the length or constructor can still be observed.
-(fn/private display-helpers [(layers (vector/T signature/Type)) (strings bool/T)] (array/T Accessor)
-  (let out ((vector/create Accessor))
-    (do
-      (if strings
-        (do
-          (vector/push out (new Accessor "length" " [(s text/T)] i32/T (text/code-unit-length s)"))
-          (vector/push out (new Accessor "unit" " [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i)"))) ())
-      (vector/fold layers 0 (lambda [i layer]
-        (do
-          (if (<= i (preview-limit))
-            (let/* [
-              (suffix (text/of-i32 i))
-              (simd (text/= (get layer name) "v128/T"))
-              (label (if simd "byte-array/T" (get layer name)))
-              (packed (packed-array label))
-              (prefix (if packed (text/slice label 0 (- (text/code-unit-length label) 1)) "array/"))
-              (t (if packed "i32/T" (signature/render-type (array/get (get layer args) 0))))
-              (arg (text/format " [(a " (if simd label (signature/render-type layer)) ")"))
-              (optional (option-layer layer))
-              (read (if optional "(match a ((Some v) v) ((None) (trap)))" (text/format "(" prefix "get a i)")))]
-              (do
-                (vector/push out (if optional
-                  (new Accessor (text/format "some" suffix)
-                    (text/format arg "] bool/T (match a ((Some _) true) ((None) false))"))
-                  (new Accessor (text/format "size" suffix)
-                    (text/format arg "] i32/T (" prefix "length a)"))))
-                (if (< i (preview-limit))
-                  (vector/push out (new Accessor (text/format "item" suffix)
-                    (text/format arg (if optional "] " " (i i32/T)] ") (if (text/= t "v128/T")
-                      (text/format "byte-array/T " (vector-bytes read))
-                      (text/format t " " read))))) ()))) ())
-          (+ i 1))))
-      (array/of-vector out))))
 
 (fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]
@@ -356,11 +283,12 @@
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
 (fn/private compile-expression [(expression text/T) (imports (option/T EvaluationImports)) (declarations text/T)
-  (helpers text/T :default "") (type-only bool/T :default false) (original text/T :default "")] (result/T Evaluation text/T)
+  (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false)] (result/T Evaluation text/T)
   (let/* [
     (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
     (name (text/format prefix "value"))
     (header (text/format declarations "(fn/private " name " [] _ :effects []\n"))
+    (helpers (match planned ((Some plan) (get plan source)) (_ "")))
     (wrapper (text/format header expression "\n)\n" helpers))
     (report (lambda [(problem signature/Error)] text/T
       (let at (- (get (get problem token) start) (text/code-unit-length header))
@@ -374,8 +302,6 @@
     (target (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))
     (sig (try/result (body/resolve index target) :map-error report))
-    ; Preserve the user-visible spelling even when helpers need a private import alias.
-    (type (if (text/= original "") (signature/render-type (get sig result)) original))
     (dependencies (match imports
       ((Some sources) (option/map (get (get sources cache) previous) (lambda [snapshot] (get snapshot dependencies))))
       (_ (variant _ None))))
@@ -383,40 +309,23 @@
     (_ (if type-only
       (do
         (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report)
-        (return (variant _ Ok (variant _ Typed type)))) ()))
-    (layers ((vector/create signature/Type)))
-    (leaf (display-leaf (get sig result) layers))
-    (depth (vector/length layers))
-    (_ (match leaf
-      ((:or "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T" "text/T") ())
-      (_ :when (packed-array leaf) ())
-      (_ (raise (text/format "cannot display evaluation result of type " type)))))
-    (strings (and (text/= leaf "text/T") (<= depth (preview-limit))))
-    (accessors (if (or strings (> depth 0)) (display-helpers layers strings) (array/literal Accessor)))
+        (return (variant _ Ok (variant _ Typed (signature/render-type (get sig result)))))) ()))
+    (plan (match planned
+      ((Some ready) ready)
+      (_ (try/result (preview/plan (get sig result) prefix)))))
+    (_ (if (and (text/= helpers "") (! (text/= (get plan source) "")))
+      (return (compile-expression expression imports declarations (variant _ Some plan))) ()))
+    (type (get plan type))
     (simd (text/= type "v128/T"))
-    (preview (if simd (text/format prefix "preview") ""))
-    (_ (if (and (text/= helpers "") (> (array/length accessors) 0))
-      (let/* [
-        (functions (text/join (array/map accessors (lambda [entry]
-          (text/format "(fn " prefix (get entry name) (get entry body) ")"))) "\n"))
-        (alias (text/format prefix "option"))
-        (source (if (text/contains functions "std/option/T")
-          (text/format "(import std/option :as " alias ")\n"
-            (text/replace functions "std/option/T" (text/format alias "/T")))
-          functions))]
-        (return (compile-expression expression imports declarations (if simd
-          (text/format source "\n(fn " preview " [] byte-array/T " (vector-bytes (text/format "(" name ")")) ")")
-          source) :original type))) ()))
     (checked (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report))
     (exports ((vector/create emit/Export)))]
     (do
-      (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index owner preview)) target) false))
-      (try/result (array/try-for-each accessors (lambda [(entry Accessor)] (result/T unit/T text/T)
-        (let label (get entry name)
-          (variant _ Ok (vector/push exports (new emit/Export label
-            (try/result (export-target index owner (text/format prefix label))) false)))))))
+      (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index owner (text/format prefix "preview"))) target) false))
+      (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
+        (variant _ Ok (vector/push exports (new emit/Export label
+          (try/result (export-target index owner (text/format prefix label))) false))))))
       (let bytes (try/result (emit/module owner index checked (array/of-vector exports)) :map-error report)
-        (variant _ Ok (variant _ Compiled type leaf depth bytes))))))
+        (variant _ Ok (variant _ Compiled type (get plan shape) bytes))))))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
 (fn command [(input source/Program) (index symbol/T)

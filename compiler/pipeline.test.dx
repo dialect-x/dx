@@ -523,7 +523,7 @@
     (demo (imports "std/demo"))]
     (and
       (match (pipeline/evaluate "(demo/answer)" :imports demo)
-        ((Ok (Compiled "i32/T" "i32/T" 0 _)) true)
+        ((Ok (Compiled "i32/T" (Leaf "i32/T") _)) true)
         (_ false))
       (match (pipeline/evaluate "(+ 1\n false)" :imports demo :type-only true)
         ((Err "<eval>:2:2: argument 2 of '+' expects i32/T, got bool/T") true)
@@ -555,7 +555,7 @@
     (query (lambda [expression] (pipeline/evaluate expression :imports imports :type-only true)))]
     (and
       (match (pipeline/evaluate "(demo/read)" :imports imports)
-        ((Ok (Compiled "text/T" "text/T" 0 _)) true)
+        ((Ok (Compiled "text/T" (Leaf "text/T") _)) true)
         (_ false))
       (= (array/get reads 0) 1)
       (match (query "(text/code-unit-length (demo/read))") ((Ok (Typed "i32/T")) true) (_ false))
@@ -580,13 +580,36 @@
       (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/lookalike") load (pipeline/evaluation-cache))))]
     (and
       (match (pipeline/evaluate "(demo/get)" :imports imports)
-        ((Ok (Compiled "(std/option/T i32/T)" "i32/T" 1 _)) true)
+        ((Ok (Compiled "(std/option/T i32/T)" (Optional 0 (Leaf "i32/T")) _)) true)
         (_ false))
       (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
-        ((Ok (Compiled "(array/T (std/option/T i32/T))" "i32/T" 2 _)) true)
+        ((Ok (Compiled "(array/T (std/option/T i32/T))" (Items 0 (Optional 1 (Leaf "i32/T"))) _)) true)
         (_ false))
       (match (pipeline/evaluate "(variant (lookalike/T i32/T) None)" :imports imports)
         ((Err "cannot display evaluation result of type (lookalike/T i32/T)") true)
+        (_ false)))))
+
+(test "result previews plan distinct branches and reject hidden unsupported types"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ((:or "std/result.dx" "std/other.dx") (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/result" "std/other") load (pipeline/evaluation-cache))))
+    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (and
+      (match (run "(variant (result/T (array/T text/T) byte-array/T) Err (byte-array/literal))")
+        ((Ok (Compiled _ (Result 0 (Items 1 (Leaf "text/T")) (Items 2 (Leaf "byte-array/T"))) _)) true)
+        (_ false))
+      (match (run "(variant (result/T (-> i32/T i32/T) bool/T) Err false)")
+        ((Err "cannot display evaluation result of type (result/T (-> i32/T i32/T) bool/T)") true)
+        (_ false))
+      (match (run "(variant (result/T bool/T (-> i32/T i32/T)) Ok true)")
+        ((Err "cannot display evaluation result of type (result/T bool/T (-> i32/T i32/T))") true)
+        (_ false))
+      (match (run "(variant (other/T i32/T text/T) Ok 1)")
+        ((Err "cannot display evaluation result of type (other/T i32/T text/T)") true)
         (_ false)))))
 
 (test "expression type queries check the body without requiring a displayable result"
@@ -607,22 +630,22 @@
 (test "packed evaluation results add one accessor level and preserve their storage type"
   (and
     (match (pipeline/evaluate "(byte-array/literal 0 128 255)")
-      ((Ok (Compiled "byte-array/T" "byte-array/T" 1 _)) true)
+      ((Ok (Compiled "byte-array/T" (Items 0 (Leaf "byte-array/T")) _)) true)
       (_ false))
     (match (pipeline/evaluate "(array/repeat (immutable-u16-array/literal 65535) 2)")
-      ((Ok (Compiled "(array/T immutable-u16-array/T)" "immutable-u16-array/T" 2 _)) true)
+      ((Ok (Compiled "(array/T immutable-u16-array/T)" (Items 0 (Items 1 (Leaf "immutable-u16-array/T"))) _)) true)
       (_ false))))
 
 (test "nullable evaluation preserves the type and counts only actual array layers"
   (and
     (match (pipeline/evaluate "(i31/from-i32 -1)")
-      ((Ok (Compiled "i31/T" "i31/T" 0 _)) true)
+      ((Ok (Compiled "i31/T" (Leaf "i31/T") _)) true)
       (_ false))
     (match (pipeline/evaluate "(ref/null i31/T)")
-      ((Ok (Compiled "(Nullable i31/T)" "i31/T" 0 _)) true)
+      ((Ok (Compiled "(Nullable i31/T)" (Leaf "i31/T") _)) true)
       (_ false))
     (match (pipeline/evaluate "(ref/null (array/T (Nullable i31/T)))")
-      ((Ok (Compiled "(Nullable (array/T (Nullable i31/T)))" "i31/T" 1 _)) true)
+      ((Ok (Compiled "(Nullable (array/T (Nullable i31/T)))" (Items 0 (Leaf "i31/T")) _)) true)
       (_ false))
     (match (pipeline/evaluate "(ref/null (array/T eq/T))")
       ((Err "cannot display evaluation result of type (Nullable (array/T eq/T))") true)
@@ -631,10 +654,10 @@
 (test "SIMD evaluation preserves the result type and exposes only packed bytes at the leaf"
   (and
     (match (pipeline/evaluate "(i32x4/splat 42)")
-      ((Ok (Compiled "v128/T" "byte-array/T" 1 _)) true)
+      ((Ok (Compiled "v128/T" (Items 0 (Leaf "byte-array/T")) _)) true)
       (_ false))
     (match (pipeline/evaluate "(immutable-array/repeat (i8x16/splat -1) 2)")
-      ((Ok (Compiled "(immutable-array/T v128/T)" "byte-array/T" 2 _)) true)
+      ((Ok (Compiled "(immutable-array/T v128/T)" (Items 0 (Items 1 (Leaf "byte-array/T"))) _)) true)
       (_ false))))
 
 (test "evaluation stops before following a required recursive element forever"

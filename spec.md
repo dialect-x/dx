@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The evaluator displays standard results as `(Ok value)` or `(Err error)`.
+Try `dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 255))'` to see `(Err 1) : (std/result/T text/T i32/T)`.
+The [preview planner](compiler/preview.dx) checks both payload types and emits separate accessors for the two branches.
+The host reads only the selected branch.
+
 The evaluator displays standard options as `(Some value)` or `(None)`, including options nested in arrays.
 Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some "../b") : (std/option/T text/T)`.
 A present payload costs one preview slot and an absent option never reads its payload.
@@ -2389,10 +2394,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Display `std/result/T` in `dx eval` with distinct `(Ok value)` and `(Err error)` previews.
-Plan both payload types before execution and inspect only the selected branch at runtime.
-Use a bounded description of the result shape so nested arrays, options and results share the same budget.
-Test different payload types, transitive imports, single evaluation and unsupported branches.
+Support standard pairs in `dx eval` so `dx eval --import std/text '(text/split-once "a=b" "=")'` can show both fields inside an option.
+Use the [preview tree](compiler/preview.dx) to plan each field separately and visit them left to right within the same slot budget.
+Check transitive imports, unrelated record types and truncation between fields.
 
 ### Recent progress
 
@@ -3490,8 +3494,8 @@ An unused name never justifies an automatic deletion of its initializer.
 The report includes the entry file revision and half-open UTF-16 spans.
 Ordinary builds skip the snapshot entirely.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays with a shared budget of 16 array slots per result.
-The reply reports the outer length and any truncation throughout the tree.
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays, options and results with a shared budget of 16 slots.
+The reply reports truncation throughout the tree and includes a length for outer arrays and SIMD vectors.
 The [launcher tests](tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 
 [`std/broadcast`](.claude/skills/dx/references/standard-library.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
