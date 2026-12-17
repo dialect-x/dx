@@ -3840,7 +3840,7 @@
       (_ (array/get (get interface local-types) (- index (vector/length imports))))))
     (types (get interface types))]
     (if (or (final-root-type types type-index)
-      (and (>= index (vector/length imports)) (record-callback-member types type-index) (= (get (get sig result) count) 1)))
+      (and (>= index (vector/length imports)) (record-callback-member types type-index)))
       (variant result/T Ok (match imported ((Some _) false) (_ (!= (get (get sig result) count) 1)))) (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
 
 (fn/private table-function-name [(bindings DeclarationBindings) (index i32/T) (element bool/T)] (result/T text/T ExpressionError)
@@ -7821,7 +7821,6 @@
               ((Some group) :when (and (record-callback-group types group) (! (inline-visitor types group sig)))
                 (let/* [
                   (fail (variant ExpressionError UnsupportedSignature))
-                  (_ (if (= (get (get shape result) count) 1) () (raise fail)))
                   (layout (try/result (signature-aggregate-layout (variant AggregateUse Exposed bindings false)
                     (visitor-record types group) (variant HeapType Struct))))
                   (callback (try/result (result/of-option (layout-callback layout) fail)))]

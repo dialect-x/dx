@@ -949,6 +949,12 @@
           (_ (pair/make value (variant _ None))))))
     (_ (pair/make value (variant _ None)))))
 
+; Identifies a named callback whose native entry drops unit or unpacks a pair.
+(fn native-values [(sig T)] bool/T
+  (match (get sig native)
+    ((Some type) (text/= (get (array/get (get type args) (array/length (get sig parameters))) name) "[values]"))
+    (_ false)))
+
 (fn/private bind-native [(ctx signature/Context) (sig T) (written (option/T reader/Form))] (result/T T signature/Error)
   (match written
     ((None) (variant _ Ok sig))
@@ -963,7 +969,12 @@
         (parts (get type args))]
         (if (and (= (array/length (get sig variables)) 0) (! (restricted sig))
           (= (array/length parts) (+ count 1))
-          (signature/same (get sig result) (array/get parts count))
+          (let expected (array/get parts count)
+            (if (text/= (get expected name) "[values]")
+              (match (signature/native-parts (array/literal signature/Type (get sig result)) ":wasm/type")
+                ((Ok actual) (signature/same expected (array/get actual 0)))
+                (_ false))
+              (signature/same (get sig result) expected)))
           (iter/all (iter/range 0 count) (lambda [i]
             (signature/same (get (array/get params i) type) (array/get parts i)))))
           (variant _ Ok (with sig {native (variant _ Some type)}))

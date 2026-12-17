@@ -586,10 +586,11 @@ A record and its callback can appear in either order in a two-member Wasm recurs
 For a leading callback or one whose signature does not refer back to the record, the reader emits a [named native callback](types.md#named-native-callbacks) and preserves binary order with `wasm/rec`.
 The record must contain a field referencing that callback.
 An ordinary signature outside the group stays separate even when its parameters and results match.
-A local definition using that signature gets a `:wasm/type` annotation when it has one native result.
+A local definition using that signature gets a `:wasm/type` annotation.
 Selecting only the function still retains the entire group.
 The [linking tests](../../../../tests/cli-array-recovery.mjs) invoke a recovered function through a record field and check that a client requiring the grouped type rejects the ordinary function.
-Zero-result and multi-result definitions with a named grouped signature remain unsupported.
+For zero or multiple results, recovery emits `ref/values` for the named function and `export/values` for its exports.
+The tests check the exact i64 result and count side effects across direct and indirect calls.
 
 A trailing callback can also follow a chain of records where each record extends its immediate predecessor.
 When a parameter or result refers to the last record, the reader emits the trailing callback inline.

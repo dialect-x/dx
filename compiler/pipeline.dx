@@ -94,7 +94,11 @@
         (raise (signature/problem file target "cannot export a function with checked callback fields or payloads")) ())
       (if (> (array/length (get sig variables)) 0)
         (raise (signature/problem file target (text/format "cannot export generic function " name))) ())
-      (if native (do (try/result (signature/native-parts (body/arrow sig) op)) ()) ())
+      (if native
+        (match (get sig native)
+          ((Some _) :when (! (function/native-values sig))
+            (raise (signature/problem file target "use export for a single native result")))
+          (_ (do (try/result (signature/native-parts (body/arrow sig) op)) ()))) ())
       (variant _ Ok (new emit/Export label item native)))))
 
 (fn/private external-target [(index symbol/T) (owner text/T) (file source/Source) (kind text/T) (token reader/Form)]

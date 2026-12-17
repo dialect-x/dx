@@ -9,6 +9,7 @@
 (import overlap)
 (import pattern)
 (import propagation)
+(import std/bool)
 (import std/reader)
 (import std/decimal)
 (import record)
@@ -1505,7 +1506,9 @@
       (let/* [
         (type (get value type))
         (native (match (get sig native)
-          ((Some _) :when values (raise (signature/problem (get type source) (get value form) "use ref/func for a named native function")))
+          ((Some _) :when (! (bool/= values (function/native-values sig)))
+            (raise (signature/problem (get type source) (get value form)
+              (if values "use ref/func for a single native result" "use ref/values for a native result list"))))
           ((Some named) named)
           (_ (with type {name "FnRef" args (if values (try/result (signature/native-parts (get type args))) (get type args))}))))]
         (variant _ Ok (new Expr (get value form) native (variant Op Native target types)))))
@@ -2800,7 +2803,7 @@
         (variant Op Native (get sig definition) (array/literal signature/Type)))))
     ((Declared sig)
       (let native (match (get form value)
-        ((Symbol _) (match expected ((Some table) (void-entry sig table)) (_ false)))
+        ((Symbol _) (or (function/native-values sig) (match expected ((Some table) (void-entry sig table)) (_ false))))
         (_ values))
         ; Specialize at the written name but keep the whole expression for operand checks.
         (let value (try/result (reference scope token id sig expected guide true native))

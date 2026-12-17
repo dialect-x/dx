@@ -1694,10 +1694,22 @@
     (and
       (accept (text/format "(fn f [] i32/T :wasm/type Read :priority [1] 42) "
         "(fn make [] Node (new Node (ref/func f)))"))
-      (! (accept "(fn f [] i64/T :wasm/type Read 42L)"))
+      (! (accept "(fn f [] i64/T :wasm/type Read (i64/from-i32 42))"))
       (! (accept "(fn f [(n i32/T)] i32/T :wasm/type Read n)"))
       (! (accept "(fn f [] i32/T :wasm/type Node 42)"))
       (! (accept "(fn f [] i32/T :wasm/type Read 42) (fn get-f [] (FnRef i32/T) (ref/func f))")))))
+
+(test "named native result lists preserve unit and reference conventions"
+  (let accept (lambda [input]
+    (result/is-ok (check (text/format "(fn/type Notify (FnRef [])) (fn/type Single (FnRef unit/T)) "
+      "(wasm/rec [Notify Single]) " input) "")))
+    (and
+      (accept "(fn f [] unit/T :wasm/type Notify ()) (fn read [] Notify (ref/values f))")
+      (accept "(fn f [] unit/T :wasm/type Single ()) (fn read [] Single (ref/func f))")
+      (! (accept "(fn f [] unit/T :wasm/type Notify ()) (fn read [] Notify (ref/func f))"))
+      (! (accept "(fn f [] unit/T :wasm/type Single ()) (fn read [] Single (ref/values f))"))
+      (! (accept "(fn f [] i32/T :wasm/type Notify 0)"))
+      (! (accept "(fn/type Split (FnRef [i32/T i64/T])) (fn f [] unit/T :wasm/type Split ())")))))
 
 (test "explicit Wasm recursion groups require distinct local concrete type declarations"
   (let accept (lambda [group]

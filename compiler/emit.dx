@@ -3159,12 +3159,12 @@
     (_ (binary/priority (get plan heap) ordinal (get sig priority)))
     ; Direct exports and ref.func must use the same declared heap type.
     (_ (match (get sig native)
-      ((Some type)
-        (match unpack
-          ((Some _) (raise (signature/problem source token "use export for a named native function")))
-          (_ (match (try/result (storage/value (get plan types) type))
-            ((Ref base) (binary/declare-function (get plan heap) ordinal base))
-            (_ (trap))))))
+      ; Unpacked entries already carry their native type when queued.
+      ; A direct dX call still needs the ordinary unit or pair result.
+      ((Some type) :when (! (function/native-values sig))
+        (match (try/result (storage/value (get plan types) type))
+          ((Ref base) (binary/declare-function (get plan heap) ordinal base))
+          (_ (trap))))
       (_ ())))
     (_ (if (= (array/length (get sig variables)) (array/length (get instance types))) ()
       (raise (signature/problem source token "unsupported generic function"))))
@@ -3504,7 +3504,7 @@
       (_ false)))
     (instance (new specialization/T target (array/literal signature/Type) (variant _ None)))
     (queue (get plan queue))]
-    (if (! (or native host-procedure (function/imports-values target)))
+    (if (! (or native host-procedure (function/imports-values target) (function/native-values sig)))
       (let index (enqueue queue (variant _ Entry instance) 0)
         (do (if (and (! wrapper) (array/any (body/arrow sig) marked))
           (binary/declare-function (get plan heap) index (try/result (boundary-type plan sig false))) ())
@@ -3515,7 +3515,9 @@
         (_ (if (= (array/length (get sig variables)) 0) ()
           (raise (signature/problem source token "unsupported generic function"))))
         (parts (try/result (signature/native-parts (body/arrow sig) "export/values")))
-        (type (signature/make source token "FnRef" (variant _ Builtin) parts))
+        (type (match (get sig native)
+          ((Some named) named)
+          (_ (signature/make source token "FnRef" (variant _ Builtin) parts))))
         (base (match (try/result (storage/value (get plan types) type))
           ((Ref base) base)
           (_ (trap))))

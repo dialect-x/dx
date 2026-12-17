@@ -3,8 +3,10 @@
 ## Current bootstrap
 
 Bind a concrete function to a [named native callback](.claude/skills/dx/references/types.md#named-native-callbacks) with `(fn empty [] (Nullable extern/T) :wasm/type Read (ref/null extern/T))`.
-The checker requires matching parameters and a single result.
-Exports and `ref/func` retain the named type index while ordinary functions with the same signature stay separate.
+The checker requires matching parameters and results.
+Use `ref/func` for a single native result and `ref/values` for zero or multiple results.
+A named export follows the declared result convention while ordinary dX calls continue to return unit or a pair.
+The [native result checks](tests/cli-array-recovery.mjs) distinguish zero results from a single unit, count side effects and preserve a 64-bit integer beyond JavaScript's safe integer range.
 The [recovery tests](tests/cli-array-recovery.mjs) exercise both group orders and select the function and its record constructor independently.
 
 A record and its callback can now appear in either order in a two-member WasmGC group.
@@ -2519,10 +2521,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support a named native function with no Wasm results.
-Use a dX unit body with the existing native result convention and distinguish it from a single unit value.
-Preserve the type index through `ref/values`, direct exports and recovered functions.
-Link an independent client and check an observable side effect after invoking the callback.
+Preserve an imported function whose type belongs to an explicit record and callback group.
+Start with a named callback returning a nullable external reference and keep a structurally identical ordinary import distinct.
+Link a recovered consumer against an independent provider, call both imports and reject a provider with the wrong group.
+Keep package identity and host effect checks intact.
 
 ### Recent progress
 

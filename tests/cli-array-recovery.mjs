@@ -11,6 +11,76 @@ const compile = moduleCompiler(root, compiler)
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
 
+// A single unit is still an i32, even when a sibling definition drops its unit result.
+{
+  const bytes = compile(`(fn/type Notify (FnRef []))
+    (fn/type Single (FnRef unit/T))
+    (wasm/rec [Notify Single])
+    (fn notify [] unit/T :wasm/type Notify ())
+    (fn single [] unit/T :wasm/type Single ())
+    (fn boxed [] unit/T (notify))`)
+  execFileSync('wasm-tools', ['validate'], {input: bytes})
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(api.notify(), undefined)
+  assert.equal(api.single(), 0)
+  assert.equal(api.boxed(), 0)
+  const invalid = dx(`(fn/type Single (FnRef unit/T))
+    (fn/private single [] unit/T :wasm/type Single ())
+    (export/values "single" single)`)
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stderr, /use export for a single native result/)
+}
+
+{
+  const bytes = compile(`(import std/pair)
+    (fn/type Split (FnRef i32/T [i32/T i64/T]))
+    (struct Box [(split Split)])
+    (wasm/rec [Split Box])
+    (fn split [(n i32/T)] (pair/T i32/T i64/T) :wasm/type Split
+      (pair/make n (i64/from-i32 (+ n 1))))
+    (fn read [(n i32/T)] i32/T
+      (let/* [
+        ([x _] (split n))
+        (box (new Box (ref/values split)))
+        ([_ y] (apply (get box split) n))]
+        (+ x (i64/low-bits y))))`)
+  execFileSync('wasm-tools', ['validate'], {input: bytes})
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.deepEqual(api.split(20), [20, 21n])
+  assert.equal(api.read(20), 41)
+}
+
+// Invoke grouped exports both directly and through a record returned by the provider.
+for (const multiple of [false, true]) {
+  const results = multiple ? '(result i32 i64)' : ''
+  const types = `(rec (type $cb (func (param i32) ${results}))
+    (type $box (struct (field (ref $cb)))))`
+  const wat = `(module ${types}
+    (global $count (mut i32) i32.const 0)
+    (func $step (export "step") (type $cb)
+      global.get $count local.get 0 i32.add global.set $count
+      ${multiple ? 'global.get $count i64.const 9007199254740993' : ''})
+    (elem declare func $step)
+    (func (export "make") (result (ref $box)) ref.func $step struct.new $box)
+    (func (export "count") (result i32) global.get $count)
+    (func (export "other") (result i32) i32.const 1))`
+  const client = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "api" "step" (func $step (type $cb)))
+    (import "api" "make" (func $make (result (ref $box))))
+    (func (export "direct") ${results} i32.const 17 call $step)
+    (func (export "indirect") ${results} i32.const 25 call $make struct.get $box 0 call_ref $cb))`}))
+  for (const names of [[], ['step', 'make', 'count']]) {
+    for (const mod of recoveredModules(wat, names)) {
+      const api = new WebAssembly.Instance(mod).exports
+      const {direct, indirect} = new WebAssembly.Instance(client, {api}).exports
+      assert.deepEqual(direct(), multiple ? [17, 9007199254740993n] : undefined)
+      assert.equal(api.count(), 17)
+      assert.deepEqual(indirect(), multiple ? [42, 9007199254740993n] : undefined)
+      assert.equal(api.count(), 42)
+    }
+  }
+}
+
 // Both callbacks return externref but only one belongs to the record's group.
 const record = '(type $node (struct (field (ref $cb))))'
 const callback = '(type $cb (func (result externref)))'

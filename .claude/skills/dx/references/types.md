@@ -67,10 +67,31 @@ The declaration takes a name and a concrete `FnRef` signature.
 
 The checker distinguishes `Read` from an ordinary `(FnRef (Nullable extern/T))` and from another named declaration with the same signature.
 Use `type/alias` when the names should be interchangeable.
-Use `:wasm/type Read` on a concrete function whose parameters and single result match the declared signature.
+Use `:wasm/type Read` on a concrete function whose parameters and result convention match the declared signature.
 Place the annotation after the result and any `:effects` list and before `:priority`.
 The exported function and `(ref/func empty)` both use the named type's position in the group.
 An unannotated function with the same signature retains its own Wasm type.
+
+Use `ref/values` when the named type ends with a result list.
+An empty list drops the dX unit value and a list of two or more results unpacks a right-nested `pair/T`.
+Use `ref/func` for a single result, including `unit/T` when the client expects an i32.
+An export of a named function follows its declared result convention automatically.
+Ordinary dX calls still return unit or a pair.
+
+```dx
+(import std/pair)
+(fn/type Split (FnRef i32/T [i32/T i64/T]))
+(struct Box [(split Split)])
+(wasm/rec [Split Box])
+
+; Returns a number and its successor at different widths.
+(fn split [(n i32/T)] (pair/T i32/T i64/T) :wasm/type Split
+  (pair/make n (i64/from-i32 (+ n 1))))
+
+; Stores the native entry in its declared slot.
+(fn make [] Box
+  (new Box (ref/values split)))
+```
 
 ## Declared WasmGC arrays
 
