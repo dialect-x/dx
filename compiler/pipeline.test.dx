@@ -72,10 +72,36 @@
       (load files true 2)
       (load files true 0))))
 
+(test "snapshot checks share independent bodies across edits and abandon them on a signature change"
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (_ (adapter/put files "dep.dx" "(fn value [] i32/T 42)"))
+    (open (lambda [(suffix text/T)]
+      (let/* [
+        (revision (adapter/copy-files files))
+        (_ (adapter/put revision "app.dx" (text/format "(import dep) (fn run [] " suffix ")")))]
+        (match (adapter/open "app.dx" (adapter/loader revision library) false)
+          ((Ok prepared) prepared)
+          (_ (trap))))))
+    (original (open "i32/T (dep/value)"))
+    (first (match (pipeline/check original) ((Ok items) items) (_ (trap))))
+    (bad (pipeline/check (open "i32/T false")))
+    (edited (open "i32/T (+ 1 (dep/value))"))
+    (query (pipeline/query edited 1 37 true))
+    (second (match (pipeline/check edited) ((Ok items) items) (_ (trap))))
+    (changed (match (pipeline/check (open "bool/T true")) ((Ok items) items) (_ (trap))))]
+    (and
+      (! (result/is-ok bad))
+      (match query ((Ok "dep.dx:1:5") true) (_ false))
+      (! (ref/same (array/get first 0) (array/get second 0)))
+      (ref/same (array/get first 1) (array/get second 1))
+      (! (ref/same (array/get first 1) (array/get changed 1))))))
+
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
     (input (adapter/open "sample.dx"
-      (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)")) (source/cache)) false))
+      (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)")) (source/cache) (pipeline/history)) false))
     (prepared (match input ((Ok value) value) (_ (trap))))
     (hits (adapter/selector-details input "(atom x)"))
     (initial (match (saved prepared) ((Some pass) pass) (_ (trap))))

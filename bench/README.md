@@ -264,8 +264,10 @@ Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
 Run `node bench/snapshot-edit.mjs BEFORE.wasm AFTER.wasm` with one or more compiler adapters built from `compiler/adapter.dx`.
 Each adapter checks [json-total](../app/json-total.dx) with the standard library before timing starts.
 Each round edits one digit in the payment accumulator and checks the resulting snapshot.
+Use digits one through nine so the source never reverts to the initial zero during the run.
 The timer covers `withChanges` and `check`, including import resolution and type checking.
 The benchmark reverses adapter order between rounds and reports nine samples after four warmups.
+When Node provides thread CPU timing, compare its median with elapsed time to identify scheduling noise.
 
 ### Batched definition locations
 

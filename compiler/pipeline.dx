@@ -38,16 +38,20 @@
 (struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))
   (positions (option/T position/Cache)) (mut validation (option/T (result/T position/Checked text/T)))])
 
-; Collects headers and rebuilds the index when trait views expand the graph.
+(fn/private expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
+  (if (! (view/needs-expansion input)) (variant _ Ok input)
+    (let headers (try/result (symbol/collect (view/headers input))
+      :map-error (lambda [error] (explain label name error)))
+      (result/map-error (view/expand headers input) signature/format-error))))
+
+(fn/private resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)] (result/T Prepared text/T)
+  (let index (try/result (symbol/collect input) :map-error (lambda [error] (explain label name error)))
+    (variant _ Ok (new Prepared input index (variant _ None)
+      (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None)))))
+
+; Resolves the program after expanding packed traits when present.
 (fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
-  (let/* [
-    (report (lambda [(error symbol/Error)] text/T (explain label name error)))
-    (index (try/result (symbol/collect (view/headers input)) :map-error report))
-    (expanded (try/result (view/expand index input) :map-error signature/format-error))
-    (resolved (if (ref/same expanded input) index
-      (try/result (symbol/collect expanded) :map-error report)))]
-    (variant _ Ok (new Prepared expanded resolved (variant _ None)
-      (if editor (variant _ Some (position/cache expanded resolved)) (variant _ None)) (variant _ None)))))
+  (resolve (try/result (expand input label name)) label name editor))
 
 ; Resolves a public function that a host can request by name.
 (fn/private export-target [(index symbol/T) (start text/T) (name text/T)]
@@ -398,23 +402,25 @@
 ; Starts an editor session without any reusable bodies.
 (fn history [] History (new History (variant _ None)))
 
-(fn/private incremental [(history History) (prepared Prepared)] (option/T Prepared)
+(fn/private incremental [(history History) (expanded source/Program)] (option/T Prepared)
   (let/* [
     (old (try/option (get history baseline)))
     (cache (try/option (get old positions)))
     (pass (try/option (position/saved cache)))
-    (input (try/option (revision/plan (get old graph) (get prepared graph))))
+    (input (try/option (revision/plan (get old graph) expanded)))
     (index (try/option (option/of-result (symbol/collect input (variant _ Some (get pass index))))))]
-    (variant _ Some (with prepared {graph input index index
-      positions (variant _ Some (position/cache input index (get pass functions)))}))))
+    (variant _ Some (new Prepared input index (variant _ None)
+      (variant _ Some (position/cache input index (get pass functions))) (variant _ None)))))
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
 ; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.
 (fn prepare-edit [(history History) (input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
-  (let prepared (try/result (prepare input label name :editor true))
-    (match (incremental history prepared)
+  (let expanded (try/result (expand input label name))
+    (match (incremental history expanded)
       ((Some next) (variant _ Ok next))
-      ((None) (do (set history baseline (variant _ Some prepared)) (variant _ Ok prepared))))))
+      ((None)
+        (let prepared (try/result (resolve expanded label name true))
+          (do (set history baseline (variant _ Some prepared)) (variant _ Ok prepared)))))))
 
 ; Collects source bindings on demand after validating the entire graph.
 (fn bindings [(prepared Prepared)] (result/T text/T text/T)

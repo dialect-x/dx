@@ -26,11 +26,11 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Reuse checked function bodies across in-memory edits with the existing `pipeline/prepare-edit` path.
-Start with an isolated edit to a function body that leaves its declaration and imports unchanged.
-Prove reuse by identity in an unaffected namespace and compare diagnostics and cursor answers with a fresh check.
-Cover sibling revisions, changed signatures and recovery from type errors.
-Measure the [snapshot edit benchmark](bench/README.md#in-memory-document-edits) with and without body reuse.
+Extend the incremental checker to handle edits to multiple function bodies in one namespace.
+Keep function headers and all text outside the changed bodies identical, including gaps between declarations.
+Compare against the independent baseline even when an earlier edit moved later source positions.
+Test a second edit after a length change, signature edits, comments between declarations and recovery from type errors.
+Verify reuse in a separate namespace and compare fresh diagnostics, effects and cursor queries.
 
 ## Implementation notes
 
@@ -40,7 +40,11 @@ Whole replacements reset the document and invalid ranges fail the batch without 
 A snapshot and its descendants share one syntax cache for the last successfully loaded source graph.
 Checks and builds reuse parsed documents only when both the path and text agree.
 A failed load leaves the last complete graph available for recovery.
-Each revision still resolves imports, builds its own declaration index and checks bodies independently.
+Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
+An isolated function body edit can reuse checked functions outside the edited namespace and its reverse imports.
+The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
+A changed signature requires a fresh check and builds always check independently.
+The [snapshot benchmark](bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.
 Each ranged edit currently rebuilds the line index for its input.
 
 Each compiler source builds its [line index](std/line-index.dx) on demand.

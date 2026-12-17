@@ -642,6 +642,35 @@ async function compare(ok) {
   assert.equal(reply.ok, ok, reply.diagnostic)
 }
 
+function checkBodyChanges() {
+  const deps = {
+    'dep.dx': '(fn value [] i32/T 42)',
+    'other.dx': '(trait/object Score :type T :pack pack (score [Self] i32/T)) (fn id [(x i32/T)] i32/T x)',
+  }
+  const source = (body, type = 'i32/T') =>
+    `(import dep) (import other)\n(fn read [] ${type} ${body})`
+  const root = compiler.snapshot({...deps, [entry]: source('(dep/value)')})
+  assert.deepEqual(root.check(entry), {ok: true})
+  function compare(parent, text, ok) {
+    const revision = parent.withChanges(entry, [{text}])
+    const fresh = compiler.snapshot({...deps, [entry]: text})
+    const offsets = ['read', 'dep/value', 'other/id'].map(name => text.indexOf(name)).filter(at => at >= 0)
+    assert.deepEqual(revision.detailsAtOffsets(entry, offsets), fresh.detailsAtOffsets(entry, offsets))
+    assert.deepEqual(revision.check(entry), fresh.check(entry))
+    assert.equal(revision.check(entry).ok, ok)
+    assert.deepEqual(revision.referencesAtOffset(entry, offsets[0]), fresh.referencesAtOffset(entry, offsets[0]))
+    return revision
+  }
+  const broken = compare(root, source('(other/id false)'), false)
+  const repaired = compare(broken, source('(other/id (dep/value))'), true)
+  const sibling = compare(root, source('(+ (dep/value) 1)'), true)
+  const changed = compare(sibling, source('(= (dep/value) 42)', 'bool/T'), true)
+  compare(changed, source('(dep/value)', 'bool/T'), false)
+  for (const [snapshot, type] of [[root, 'i32/T'], [changed, 'bool/T'], [repaired, 'i32/T'], [sibling, 'i32/T']]) {
+    assert.deepEqual(snapshot.typeAt(entry, 2, 5), {ok: true, type: `(-> ${type})`})
+  }
+}
+
 function checkDocumentChanges() {
   const app = '(import dep)\n(fn read [] i32/T (dep/value))'
   const value = '(fn value [] i32/T 42)'
@@ -688,6 +717,7 @@ function checkDocumentChanges() {
 
 try {
   checkDocumentChanges()
+  checkBodyChanges()
   // The rebuilt adapter and command must agree on the module's own exports.
   const plain = `(module/exports explicit)
 (import/fn value "host" "value" [] i32/T)

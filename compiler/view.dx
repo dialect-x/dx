@@ -396,10 +396,11 @@
               (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))
         (variant _ Ok (with unit {body (with body {imports (array/of-vector imports) declarations (array/of-vector out)})}))))))
 
-; Lowers trait objects and views after resolving the original declarations.
-; Preserves the original graph when no namespace needs expansion.
+; Checks whether any declaration requires a preliminary header index.
+(fn needs-expansion [(input source/Program)] bool/T
+  (array/any (get input units) (lambda [unit] (array/any (get (get unit body) declarations) is-packed))))
+
+; Lowers packed traits after resolving the original declarations and object headers.
 (fn expand [(index symbol/T) (input source/Program)] (result/T source/Program signature/Error)
-  (if (array/any (get input units) (lambda [unit] (array/any (get (get unit body) declarations) is-packed)))
-    (let units (try/result (array/try-map (get input units) (lambda [unit] (expand-unit index unit))))
-      (variant _ Ok (with input {units units})))
-    (variant _ Ok input)))
+  (let units (try/result (array/try-map (get input units) (lambda [unit] (expand-unit index unit))))
+    (variant _ Ok (with input {units units}))))

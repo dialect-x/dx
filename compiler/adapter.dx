@@ -10,17 +10,19 @@
 (import std/vector)
 (import std/result)
 
-; Holds one revision of the workspace and the syntax cache shared by its branches.
-(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache)])
+; Holds one revision of the workspace and bounded caches shared by its branches.
+(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History)])
 
-; Pairs a file lookup function with its workspace syntax cache.
-(struct Workspace [(read source/Loader) (cache source/Cache)])
+; Pairs a file lookup function with its syntax cache and independent editor baseline.
+(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History)])
 
 (fn/private prepare [(entry text/T) (loader Workspace) (standard bool/T) (name text/T) (editor bool/T :default false)]
   (result/T pipeline/Prepared text/T)
   (let input (try/result (source/load-entry entry (get loader read) standard
     (variant _ None) (variant _ None) :reuse (variant _ Some (get loader cache))) :map-error source/format-error)
-    (pipeline/prepare input "function" name :editor editor)))
+    (if editor
+      (pipeline/prepare-edit (get loader history) input "function" name)
+      (pipeline/prepare input "function" name))))
 
 ; Loads an entry and resolves declarations once for a sequence of editor requests.
 (fn open [(entry text/T) (loader Workspace) (standard bool/T)] (result/T pipeline/Prepared text/T)
@@ -127,7 +129,7 @@
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
-(fn files [] Files (new Files (map/create) (source/cache)))
+(fn files [] Files (new Files (map/create) (source/cache) (pipeline/history)))
 
 ; Supplies a file to the loader.
 ; Stores the source under its relative path.
@@ -151,9 +153,10 @@
     (result/map-error (text-change/try-apply input (array/of-vector batch))
       (lambda [i] (text/format "invalid range at change " i)))))
 
-; Shares immutable texts and the last loaded syntax without keeping the parent workspace.
+; Shares immutable texts and bounded caches without keeping the parent workspace.
 (fn copy-files [(files Files)] Files
-  (new Files (map/of-iter (iter/of-array (map/entries-unsorted (get files texts)))) (get files cache)))
+  (new Files (map/of-iter (iter/of-array (map/entries-unsorted (get files texts))))
+    (get files cache) (get files history)))
 
 ; Resolves imports from a snapshot.
 ; Looks up request files before the shared library.
@@ -168,7 +171,7 @@
 
 ; Opens a workspace that can reuse unchanged syntax during checks and builds.
 (fn loader [(files Files) (library Files)] Workspace
-  (new Workspace (read-files files library) (get files cache)))
+  (new Workspace (read-files files library) (get files cache) (get files history)))
 
 ; Requests multiple exports from a host.
 ; Allocates an array of empty names.

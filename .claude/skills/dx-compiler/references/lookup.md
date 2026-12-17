@@ -68,6 +68,9 @@ Recheck the entry and keep every namespace from one file on the same source obje
 Share the recorded pass whether a cursor query or a check arrives first.
 Validate exports on the first whole-program request even when a cursor query already checked the bodies.
 Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
+The adapter shares that baseline through `adapter/copy-files` and calls `pipeline/prepare-edit` for editor requests.
+Expand packed traits before planning reuse and collect the final index against the selected units once.
+Compare sibling snapshots with fresh checks in `tests/editor.mjs` and assert checked function identity in `compiler/pipeline.test.dx`.
 Start emission with a fresh pass.
 Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.
 Use `--site validate-offset` for a private compound result, `--site spelling-at` for a public one or `--site record` for a generic function.
