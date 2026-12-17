@@ -1927,6 +1927,8 @@ Host calls made while constructing the closure belong to the helper itself.
 
 When a helper receives both the array and a literal index, the checker follows the index through unchanged parameter references.
 Named arguments use their parameter positions even when written out of order.
+An immutable copy such as `(let copy key (apply (immutable-array/get xs copy)))` preserves the same slot.
+A new binding that shadows `key` uses its own initializer.
 Two calls on the same array can therefore have different host effects.
 Computing a new index such as `(+ key 0)` makes the checker consider every slot again.
 

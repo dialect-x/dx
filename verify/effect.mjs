@@ -138,19 +138,23 @@ ${functions.join('\n')}
 }
 
 // The array and its element identities stay fixed while the selected index changes.
-function* indexCalls(route) {
+function* indexCalls(route, aliases = false) {
   for (const kind of ['named', 'lambda', 'native']) {
     const type = kind === 'native' ? '(FnRef i32/T)' : '(-> i32/T)'
     const wrap = name => kind === 'native' ? `(ref/func ${name})`
       : kind === 'lambda' ? `(lambda [] (${name}))` : name
     const params = `[(xs (immutable-array/T ${type})) (key i32/T) (extra i32/T)]`
-    const body = '(apply (immutable-array/get xs key))'
+    const lookup = array => aliases
+      ? `(let copy key (let key copy (apply (immutable-array/get ${array} key))))`
+      : `(apply (immutable-array/get ${array} key))`
+    const body = lookup('xs')
     for (const left of targets) for (const right of targets) {
       for (const keys of [['0'], ['1'], ['0', '1'], ['1', '0'], ['0', 'i'], ['(do (read) i)']]) {
-        const calls = keys.map(key => route === 'captured' ? `(pick ${key})` : `(${route} items ${key} 0)`)
+        const invokeAt = key => route === 'captured' ? `(pick ${key})` : `(${route} items ${key} 0)`
+        const calls = keys.map(key => aliases ? `(let slot ${key} ${invokeAt('slot')})` : invokeAt(key))
         const invoke = calls.length === 1 ? calls[0] : `(do ${calls.join(' ')})`
         const result = route === 'captured'
-          ? `(let pick (lambda [(key i32/T)] (apply (immutable-array/get items key))) ${invoke})`
+          ? `(let pick (lambda [(key i32/T)] ${lookup('items')}) ${invoke})`
           : route === 'pick' ? `(let pick (lambda ${params} ${body}) ${invoke})` : invoke
         const text = `(import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 42)
@@ -169,6 +173,11 @@ function* indexCalls(route) {
       }
     }
   }
+}
+
+function* indexAliases() {
+  yield* indexCalls('run', true)
+  yield* indexCalls('captured', true)
 }
 
 function* helperIndices() {
@@ -4967,6 +4976,9 @@ function* arrayClosures() {
     [literal, get('(do (f) i)'), 'fg', i => 'f' + 'fg'[i]],
     [literal, `(do ${get(0)} ${get(1)})`, 'fg', () => 'fg'],
     [literal, '(let copy items (apply (immutable-array/get copy 1)))', 'g', () => 'g'],
+    [literal, `(let slot 0 (let copy slot ${get('copy')}))`, 'f', () => 'f'],
+    [literal, `(let slot 0 (let slot 1 ${get('slot')}))`, 'g', () => 'g', true],
+    [literal, `(let slot (do (f) i) ${get('slot')})`, 'fg', i => 'f' + 'fg'[i]],
     [literal, get('i'), 'fg', i => 'fg'[i], true],
     [literal, get(0), 'f', () => 'f', true],
     ['(immutable-array/literal (-> i32/T) f (do (g) g))', get(0), 'fg', () => 'gf'],
@@ -5222,7 +5234,7 @@ const models = [
     '(project scope child (variant _ Direct (list/empty)))'],
   [optionalResults, 480, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
-  [arrayClosures, 144, '(list/append (list/of-array items) pending)', '(list/prepend (array/get items 0) pending)'],
+  [arrayClosures, 180, '(list/append (list/of-array items) pending)', '(list/prepend (array/get items 0) pending)'],
   [resultComposition, 120, '(row-targets aliases (list/prepend yes (list/prepend no rest)) out)',
     '(row-targets aliases (list/prepend yes rest) out)'],
   [resultSequences, 128, '(with expr {op (variant _ Match subject arms)})',
@@ -5339,6 +5351,7 @@ const models = [
   [factories, 40, '(! (array/get early 0))', 'true'],
   [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
   [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
+  [indexAliases, 144, '(bind-index scope token i)', '(bind-index scope token 0)'],
   [helperIndices, 144, '(same-indices (get known indices) indices)', 'true'],
   [indexChoices, 192, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
@@ -5675,7 +5688,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, helperIndices, lambdaIndices, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

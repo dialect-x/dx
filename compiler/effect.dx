@@ -76,7 +76,7 @@
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
-  (calls (map/T i32/T (list/T Returned))) (indices (list/T BoundIndex)) (outer (option/T Scope))
+  (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
   (project (option/T (-> body/Expr body/Expr)))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
@@ -383,11 +383,10 @@
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (indices Indices :default (variant _ Empty))] Scope
-  (let/* [
-    (bound (list/map indices (lambda [item]
-      (new BoundIndex (get (array/get parameters (get item slot)) token) (get item value)))))
-    (scope (new Scope ctx (map/create) factory (map/create) bound (variant _ None) project))]
+  (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project)
     (do
+      (list/for-each indices (lambda [item]
+        (bind-index scope (get (array/get parameters (get item slot)) token) (get item value))))
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
       (array/for-each parameters (lambda [param]
@@ -637,16 +636,26 @@
             expr)))
       (_ expr))))
 
-; Only literal indices and unchanged parameter bindings select a single slot.
+; Repeated visits to the same immutable initializer reuse its binding.
+(fn/private bind-index [(scope Scope) (token reader/Form) (value i32/T)] unit/T
+  (let/* [
+    (indices (get scope indices))
+    (key (get token start))
+    (prior (option/value-or (map/get indices key) (list/empty)))]
+    (if (list/any prior (lambda [item] (ref/same (get item token) token))) ()
+      (map/put indices key (list/prepend (new BoundIndex token value) prior)))))
+
+; Only literals, unchanged parameters and their immutable aliases select a single slot.
 (fn/private known-index [(scope Scope) (expr body/Expr)] (option/T i32/T)
   (match (get expr op)
     ((Int i) (variant _ Some i))
     ((Local token)
-      (match (list/find (get scope indices) (lambda [item] (ref/same (get item token) token)))
-        ((Some item) (variant _ Some (get item value)))
-        (_ (match (get scope outer)
-          ((Some outer) (known-index outer expr))
-          (_ (variant _ None))))))
+      (let entries (option/value-or (map/get (get scope indices) (get token start)) (list/empty))
+        (match (list/find entries (lambda [item] (ref/same (get item token) token)))
+          ((Some item) (variant _ Some (get item value)))
+          (_ (match (get scope outer)
+            ((Some outer) (known-index outer expr))
+            (_ (variant _ None)))))))
     (_ (variant _ None))))
 
 ; A captured lambda can read a callback array even when every argument is scalar.
@@ -1254,11 +1263,13 @@
     (let token (get entry token)
       (match (local-alias scope token)
         ((Some _) ())
-        (_ (match (known-value bindings scope (get entry value))
-          ((Some value) (bind scope token value :saved (match value
-            ((Direct _) (stored-value scope bindings (get entry value) (variant _ None)))
-            (_ (variant _ None)))))
-          (_ ()))))))))
+        (_ (match (known-index scope (get entry value))
+          ((Some i) (bind-index scope token i))
+          (_ (match (known-value bindings scope (get entry value))
+            ((Some value) (bind scope token value :saved (match value
+              ((Direct _) (stored-value scope bindings (get entry value) (variant _ None)))
+              (_ (variant _ None)))))
+            (_ ()))))))))))
 
 (fn/private same-field [(a record/Field) (b record/Field)] bool/T
   (and (ref/same (get a record) (get b record)) (= (get a index) (get b index))))
@@ -1314,7 +1325,7 @@
 (fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
-    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (list/empty) (variant _ Some outer) (get outer project)))
+    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (map/create) (variant _ Some outer) (get outer project)))
     (pattern (get arm pattern))
     (base (array/length tokens))
     (extended (match (get pattern op)
@@ -1367,7 +1378,7 @@
     ((Lambda params body)
       :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
-        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (list/empty) (variant _ Some scope) (variant _ None)))
+        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
             (param (array/get params slot))
@@ -2679,6 +2690,15 @@
   (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
     (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))))
 
+; Keep only a literal reached through immutable copies inside the returned lambda.
+(fn/private row-index [(aliases RowAliases) (index body/Expr)] body/Expr
+  (match (get index op)
+    ((Local token)
+      (match (row-alias aliases token)
+        ((Some {binding {value source}}) (row-index aliases source))
+        (_ index)))
+    (_ index)))
+
 ; Collect selected expressions in the lambda's scope before resolving their callback aliases.
 ; A captured array stays in the factory scope and only its effect-free projection crosses the lambda.
 (fn/private row-elements [(aliases RowAliases) (read body/Expr) (index body/Expr)
@@ -2756,7 +2776,7 @@
         ((Do steps) :when (> (array/length steps) 0)
           (row-targets aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest) out))
         ((Primitive "array/get" (:array receiver index)) :when (demand/callback-array (get receiver type))
-          (row-targets aliases (row-elements aliases expr index (list/prepend receiver (list/empty)) rest out) out))
+          (row-targets aliases (row-elements aliases expr (row-index aliases index) (list/prepend receiver (list/empty)) rest out) out))
         ; A mutable element has no known binder.
         ; Its index calls were collected separately and must stay on invocation.
         ((Primitive "array/get" _)
@@ -2780,12 +2800,13 @@
           ((Let entries _)
             (array/for-each entries (lambda [entry]
               (let type (get (get entry value) type)
-                (if (or (callable type) (demand/callback-array type))
+                (if (or (callable type) (demand/callback-array type)
+                  (match (get (get entry value) op) ((:or (Int _) (Local _)) true) (_ false)))
                   (let/* [
                     (start (get (get entry token) start))
                     (prior (option/value-or (map/get aliases start) (list/empty)))
-                    (reads (if (callable type)
-                      (variant (option/T (set/T i32/T)) None) (variant _ Some (set/create))))]
+                    (reads (if (demand/callback-array type)
+                      (variant (option/T (set/T i32/T)) Some (set/create)) (variant _ None)))]
                     (map/put aliases start (list/prepend (new RowAlias entry false reads) prior)))
                   ())))))
           ((Call target args)

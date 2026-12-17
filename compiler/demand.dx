@@ -421,7 +421,17 @@
       ((Lambda _ _) (variant _ Some tail))
       (_ (variant _ None)))))
 
-(struct/private Facts [(source body/Expr) (bindings T) (indices T) (mut ready bool/T)])
+(struct/private Facts [(source body/Expr) (bindings T) (indices T) (proofs T) (mut ready bool/T)])
+
+; Walk back from an index use to its parameter, visiting shared alias chains once.
+(fn/private record-index [(facts Facts) (token reader/Form)] unit/T
+  (let indices (get facts indices)
+    (if (reads indices token) ()
+      (do
+        (record indices token)
+        (match (lookup (get facts bindings) token)
+          ((Some {target (Some {op (Local source)})}) (record-index facts source))
+          (_ ()))))))
 
 ; Index all immutable bindings and reads once, including reads inside nested closures.
 ; This walk does not discard dead code or follow the emitter's alias substitutions.
@@ -436,7 +446,7 @@
                 (insert bindings (get entry token) (variant _ Some (get entry value)) false))))
               ((Primitive "array/get" (:array receiver {op (Local token)}))
                 :when (function/array-input (get receiver type))
-                (record (get facts indices) token))
+                (record-index facts token))
               ((Local token) (record bindings token))
               (_ ()))))
           (set facts ready true)))
@@ -467,7 +477,7 @@
         (_ false)))))
 
 ; Only defer scalar helpers when every alternative uses a parameter to select a callback.
-(fn/private indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
+(fn/private indexed-target [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
   (match (get target op)
     ((:or (Local _) (Lambda _ _) (Do _) (If _ _ _) (Primitive "select" _) (Match _ _) (Let _ _))
       (every-target (input-facts facts) (new T (map/create) false false)
@@ -480,6 +490,18 @@
             (_ false)))
         (list/prepend target (list/empty))))
     (_ false)))
+
+; Cache both outcomes by binder for this body alone.
+; The selected slot belongs to the invocation and never enters this proof.
+(fn/private indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
+  (match (get target op)
+    ((Local token)
+      (let proofs (get facts proofs)
+        (match (lookup proofs token)
+          ((Some proof) (get proof read))
+          (_ (let answer (indexed-target ctx facts target)
+            (do (insert proofs token (variant _ None) answer) answer))))))
+    (_ (indexed-target ctx facts target))))
 
 (struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
@@ -690,7 +712,8 @@
     (do
       (match helpers
         ((Some info) :when (and defer-fields nested)
-          (let facts (new Facts expr (new T (map/create) false false) (new T (map/create) false false) false)
+          (let facts (new Facts expr (new T (map/create) false false)
+            (new T (map/create) false false) (new T (map/create) false false) false)
             (helper-uses (get info context) facts uses steps (get info capture) defer (ignored-inputs facts (get info unread)))))
         (_ ()))
       (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match))))

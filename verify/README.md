@@ -428,7 +428,8 @@ Compare a directly returned sequence with a closure saved and returned through a
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
 The mutation drops all but one target and must expose a reachable host call.
 
-Run `node verify/effect.mjs --model arrayClosures --mutate` for 144 programs that return a closure selecting an immutable array element.
+Run `node verify/effect.mjs --model arrayClosures --mutate` for 180 programs that return a closure selecting an immutable array element.
+The cases include local index copies, shadowing and calls in computed initializers.
 Compare the factory's inferred type and empty construction report with the caller's host path.
 Each program runs with two inputs to exercise direct invocation, delegation or discarding the closure.
 The mutation considers only the first element at a computed index and must admit a reachable host call.
@@ -528,6 +529,10 @@ Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate
 The models cover named helpers, forwarding with reordered arguments and local lambdas that receive or capture the array.
 Two executions per program compare both host calls and results, including calls made while evaluating the index.
 Each mutation removes the index comparison from one cache and must miss a forbidden import on a repeated call.
+
+Run `node verify/effect.mjs --model indexAliases --mutate` for 144 programs that copy indices at the call and inside the helper.
+The models compare two runs per program with named and captured helpers, including a shadowing binding and repeated calls.
+The mutation forces a copied index to zero and must admit a reachable import.
 
 Run `node verify/effect.mjs --model indexChoices --mutate` for 192 programs that select a closure with `if`, `select` or a guarded `match`.
 Each closure captures its own table and both tables vary independently.

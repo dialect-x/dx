@@ -4487,6 +4487,34 @@
       (text/= (report-effects code "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
       (text/= (report-effects (text/replace code "items 0" "items 1") "root") "(effects)"))))
 
+(test "immutable index copies select the same slot until a new binding shadows the key"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn pick [(xs (immutable-array/T (-> i32/T))) (key i32/T)] i32/T "
+      "(let copy key (let key copy (apply (immutable-array/get xs key))))) "
+      "(fn root [] i32/T "
+      "(let slot 1 (pick (immutable-array/literal (-> i32/T) read local) slot)))"))
+    (access "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"pick\" \"read\")))")]
+    (and
+      (text/= (report-effects code "root") "(effects)")
+      (text/= (report-effects (text/replace code "let key copy" "let key 0") "root") access)
+      (text/= (report-effects (text/replace code "let key copy" "let key (+ copy 0)") "root") access))))
+
+(test "a returned lambda keeps a local literal index and evaluates computed indices on invocation"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn make [] (-> i32/T) "
+      "(let items (immutable-array/literal (-> i32/T) read local) "
+      "(lambda [] (let key 1 (let copy key (apply (immutable-array/get items copy))))))) "
+      "(fn root [] i32/T (apply (make)))"))
+    (computed (text/replace code "let key 1" "let key (do (read) 1)"))]
+    (and
+      (text/= (report-effects code "root") "(effects)")
+      (text/= (report-effects computed "make") "(effects)")
+      (text/= (report-effects computed "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))"))))
+
 (test "local aliases select captured callbacks without dropping setup calls"
   (let/* [
     (code (text/format

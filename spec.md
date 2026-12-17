@@ -8,6 +8,8 @@ Each call selects its own slot while setup calls and escaping reads still contri
 When `if`, `select` or `match` chooses between such lambdas, the checker combines the selected slots of all possible targets.
 It still accounts for calls in the condition, guards and setup expressions.
 Forwarding an unchanged parameter preserves the index, including through calls with reordered named arguments.
+Immutable local copies preserve literal indices in named helpers, local lambdas and the bodies of returned closures.
+A new binding with the same name selects its own slot.
 A computed index still includes all possible callbacks and any effects of computing the index itself.
 
 A helper can declare `(call (immutable-array/get xs 1))` on its own body or on a returned callback.
@@ -2353,12 +2355,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve a known callback array index through immutable local bindings such as `(let alias key (apply (immutable-array/get xs alias)))`.
-Keep shadowed names independent and computed indices conservative.
-Test named helpers and captured arrays with repeated calls and edits that change only the initializer.
+Investigate the remaining cost of the `ignored` workload in `node bench/effect.mjs`.
+Vary the alias depth and number of distinct callback arguments independently to isolate the cause.
+Preserve the diagnostic when the helper starts invoking its input and rerun both workloads after any change.
 
 ### Recent progress
 
+The `indexed` benchmark checks 500 calls through 500 conditional aliases and now reuses one helper proof per local binding.
+Only the proof is shared across calls and each invocation still carries its own index.
+The `indexAliases` model checks 144 programs against 288 Wasm executions and detects a substituted index.
 The `indexChoices` model checks 192 conditional helpers against 384 Wasm executions and detects a dropped branch.
 The `helperIndices` and `lambdaIndices` models exercise 288 programs with 576 Wasm executions.
 The `indexedInputs` model compares 64 pairs of annotated and inferred programs and detects a shifted array index.
@@ -2370,7 +2375,7 @@ The [focused test catalog](tools/test-group.dx) now exposes immutable slots thro
 The [immutable-array tests](tests/immutable-array.test.dx) cover negative and extreme indices, empty input, shared references, stopping on failure and a 100,000-element fold.
 The resident checker verifies callback paths through both public folds under a namespace alias.
 
-The `arrayClosures` model checks 144 returned closures against 288 Wasm executions.
+The `arrayClosures` model checks 180 returned closures against 360 Wasm executions.
 It compares construction and invocation reports, inferred rows and execution through direct calls and higher-order helpers.
 
 The `repeatedCallbacks` model checks 156 programs against 312 Wasm executions.

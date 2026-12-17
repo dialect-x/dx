@@ -4267,6 +4267,20 @@ ${annotation}
       if (key === '1') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> read -> env\.read/)
     }
+    // Keep the call unchanged while the local copy switches to a shadowing literal.
+    for (const init of ['k', '0', '(+ k 0)', 'k']) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T :effects []
+  (let/* [
+    (items (immutable-array/literal (-> i32/T) read local))
+    (pick (lambda [(k i32/T)]
+      (let k ${init} (apply (immutable-array/get items k)))))]
+    (pick 1)))`)
+      const reply = await request('check')
+      if (init === 'k') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> read -> env\.read/)
+    }
     // Each alias shares both predecessors, so expanding a tree here would take exponential work.
     const choices = Array.from({length: 24}, (_, i) => `    (p${i + 1} (if flag p${i} p${i}))`).join('\n')
     for (const key of ['1', '0', '1']) {

@@ -87,9 +87,14 @@ For a local lambda that captures the array, match the index parameter by binder 
 Defer only the lambda body and keep setup calls and escaping reads in the ordinary walk.
 Use `demand/every-target` for proofs that must hold for every possible callee.
 It visits each shared alias once per proof and rejects unknown targets.
+When many calls share a target, cache both proof outcomes by binder within one body and keep invocation arguments separate.
+Use the `indexed` workload in `node bench/effect.mjs` to catch repeated walks across calls.
 Run `node verify/effect.mjs --model indexChoices --model ignoredInputs --mutate` to check both uses.
 Use argument slots before entering the callee and binder identity inside it so reordered arguments and shadowing stay distinct.
 Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` to exercise both call caches.
+For immutable index copies, check both the backward walk in `demand/record-index` and the forward binding in `effect/learn`.
+Returned lambdas use `effect/row-index` to resolve local literals without moving computed expressions into the factory.
+Run `node verify/effect.mjs --model indexAliases --model arrayClosures --mutate` for both paths.
 Run `node verify/effect.mjs --model safeLookup --mutate` to check two different reads of the same table in one caller.
 
 For returned lambdas, `effect/row-elements` resolves array bindings inside the lambda and leaves captured arrays for the factory scope.

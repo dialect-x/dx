@@ -58,6 +58,8 @@ The `ignored` case calls one local helper 500 times through a chain of 500 alias
 Each call passes a fresh lambda that would read from the host.
 The checker must reject a helper that invokes it and accept the edited helper that ignores it.
 Reusing the proof for the same binding and parameter slot avoids walking the chain again at each call.
+The `indexed` case calls a captured helper 500 times through 500 conditional aliases.
+It copies a literal index through the caller and helper, checks that slot zero exposes the import and times edits selecting slot one.
 The `fields` case swaps two callbacks through 500 record constructions using reversed named fields.
 The `nested` case repeats the same swaps with each callback inside its own immutable record.
 Compare these medians to see how much the extra field traversal costs.
