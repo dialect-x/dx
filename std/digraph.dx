@@ -1,6 +1,7 @@
 (import std/array)
 (import std/hash)
 (import std/iter)
+(import std/list)
 (import std/map)
 (import std/option)
 (import std/pair)
@@ -103,8 +104,6 @@
 (fn (reverse-breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
   (reverse-breadth-first-many graph (array/literal Key start)))
 
-; From any one node, every other node must be reachable in both directions.
-
 ; Checks whether every node can reach every other node.
 ; @returns `false` for an empty graph and `true` for a single node.
 (fn (is-strongly-connected (Key hash/Hash)) [(graph (T Key))] bool/T
@@ -113,3 +112,67 @@
       (let start (array/get (map/keys-unsorted (get graph nodes)) 0)
         (and (= count (iter/fold (breadth-first graph start) 0 (lambda [n _] (+ n 1))))
           (= count (iter/fold (reverse-breadth-first graph start) 0 (lambda [n _] (+ n 1)))))))))
+
+; Records mutually reachable groups at the time of the traversal.
+(struct/opaque (Components Key) [(ids (map/T Key i32/T)) (count i32/T)])
+
+(struct/private (Frame Key) [(key Key) (out (vector/T Key)) (mut next i32/T)])
+
+; Suspends each parent until its child finishes so cross edges preserve DFS order.
+(fn/private (finish (Key hash/Hash)) [(graph (T Key)) (seen (set/T Key))
+  (stack (list/T (Frame Key))) (order (list/T Key))] (list/T Key)
+  (match stack
+    ((Empty) order)
+    ((Link frame rest)
+      (match (vector/maybe-get (get frame out) (get frame next))
+        ((None) (finish graph seen rest (list/prepend (get frame key) order)))
+        ((Some key)
+          (do
+            (set frame next (+ (get frame next) 1))
+            (let pending (if (set/insert seen key)
+              (list/prepend (new (Frame Key) key (get (ensure graph key) out) 0) stack)
+              stack)
+              (finish graph seen pending order))))))))
+
+(fn/private (assign (Key hash/Hash)) [(graph (T Key)) (ids (map/T Key i32/T))
+  (id i32/T) (stack (list/T Key))] unit/T
+  (match stack
+    ((Empty) ())
+    ((Link key rest)
+      (let pending (vector/fold (get (ensure graph key) in) rest (lambda [items source]
+        (if (map/contains ids source) items
+          (do (map/put ids source id) (list/prepend source items)))))
+        (assign graph ids id pending)))))
+
+; Finds strongly connected components in two linear passes with explicit stacks.
+; Later graph edits leave the snapshot unchanged.
+(fn (strongly-connected-components (Key hash/Hash)) [(graph (T Key))] (Components Key)
+  (let/* [
+    (seen ((set/create Key)))
+    (ids ((map/create Key i32/T)))
+    (order (array/fold (map/keys-unsorted (get graph nodes)) ((list/empty Key))
+      (lambda [items key]
+        (if (set/insert seen key)
+          (let root (new (Frame Key) key (get (ensure graph key) out) 0)
+            (finish graph seen (list/prepend root (list/empty)) items))
+          items))))
+    (count (list/fold order 0 (lambda [id key]
+      (if (map/contains ids key) id
+        (do
+          (map/put ids key id)
+          (assign graph ids id (list/prepend key (list/empty)))
+          (+ id 1))))))]
+    (new (Components Key) ids count)))
+
+; Counts strongly connected components, including isolated nodes.
+(fn (component-count Key) [(groups (Components Key))] i32/T
+  (get groups count))
+
+; Checks whether both keys were present and reachable from each other.
+(fn (same-component (Key hash/Hash)) [(groups (Components Key)) (a Key) (b Key)] bool/T
+  (match (map/get (get groups ids) a)
+    ((None) false)
+    ((Some id)
+      (match (map/get (get groups ids) b)
+        ((None) false)
+        ((Some other) (= id other))))))

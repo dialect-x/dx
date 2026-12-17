@@ -4,6 +4,7 @@
 (import std/equal)
 (import std/iter)
 (import std/list)
+(import std/option)
 (import std/pair)
 (import std/result)
 (import std/text)
@@ -53,12 +54,21 @@
 ; Rejects cycles that wrap a parameter on each trip through the declarations.
 ; Permutations and cycles that replace a parameter with a constant stay finite.
 (fn check [(state T)] (result/T unit/T signature/Error)
-  (array/try-for-each (array/of-vector (get state wrapped)) (lambda [edge]
-    (let/* [
-      (target (get edge to))
-      (site (get target site))
-      (reachable (digraph/breadth-first (get state graph) (get target slot)))]
-      (if (iter/any reachable (lambda [slot] (equal/same slot (get edge from))))
-        (raise (signature/problem (get site source) (get site token)
-          (text/format "expanding generic layout for '" (get site name) "'")))
-        (variant _ Ok ()))))))
+  (let/* [
+    (graph (get state graph))
+    (wrapped (get state wrapped))
+    (groups (if (> (vector/length wrapped) 1)
+      (variant option/T Some (digraph/strongly-connected-components graph))
+      (variant option/T None)))]
+    (vector/try-fold wrapped () (lambda [_ edge]
+      (let/* [
+        (target (get edge to))
+        (site (get target site))
+        (cyclic (match groups
+          ((Some index) (digraph/same-component index (get target slot) (get edge from)))
+          ((None) (iter/any (digraph/breadth-first graph (get target slot))
+            (lambda [slot] (equal/same slot (get edge from)))))))]
+        (if cyclic
+          (raise (signature/problem (get site source) (get site token)
+            (text/format "expanding generic layout for '" (get site name) "'")))
+          (variant _ Ok ())))))))

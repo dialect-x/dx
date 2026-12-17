@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Add a stack-safe strongly connected component index to `std/digraph`.
-Compare component membership with mutual reachability on generated graphs and cover isolated nodes, self-loops and long chains.
-Measure the index against repeated searches in [generic layout checking](compiler/growth.dx) and preserve the first offending source location when adopting it.
+Measure generic layout checks with many independent wrappers and shared leaf targets alongside long chains.
+Skip return-path queries for targets with no outgoing parameter flow if this recovers the shallow case without slowing common checks.
+Keep the first expanding edge in declaration order and include an invalid cycle after a large safe prefix.
 
 ## Implementation notes
+
+[Generic layout checking](compiler/growth.dx) searches directly for a single wrapping edge and shares one strongly connected component index across multiple edges.
+Checking the original edges in order preserves the first diagnostic even when the index visits nodes in a different order.
+The [graph tests](tests/digraph.test.dx) compare mutual reachability on all 512 directed three-node graphs and exercise a 20,001-node chain and cycle.
 
 Use `dx type --select` with an `(atom |>)` selector to inspect each written pipeline’s result.
 Wide integer arithmetic accepts pipeline inputs and reports its low and high words as a pair using the visible namespace alias.

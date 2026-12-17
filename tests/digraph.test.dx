@@ -1,5 +1,7 @@
 (import std/array)
+(import std/bool)
 (import std/digraph)
+(import std/iter)
 
 (test "multiple starts precede shared neighbors and ignore duplicates and absent keys"
   (let/* [
@@ -13,3 +15,51 @@
       (match (array/of-iter (digraph/breadth-first-many graph starts)) ((:array 3 1 4 2) true) (_ false))
       (match (array/of-iter (digraph/reverse-breadth-first-many graph starts)) ((:array 3 1 2 4) true) (_ false))
       (= (array/length (array/of-iter (digraph/breadth-first-many graph (array/literal i32/T)))) 0))))
+
+(fn/private reaches [(graph (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T
+  (iter/any (digraph/breadth-first graph a) (lambda [key] (= key b))))
+
+(test "components agree with mutual reachability on every three-node graph"
+  (iter/all (iter/range 0 512) (lambda [mask]
+    (let/* [
+      (graph ((digraph/create i32/T)))
+      (_ (iter/for-each (iter/range 0 3) (lambda [a]
+        (do
+          (digraph/add-node graph a)
+          (iter/for-each (iter/range 0 3) (lambda [b]
+            (if (!= 0 (i32/& mask (i32/<< 1 (+ (* 3 a) b))))
+              (do (digraph/connect graph a b) ()) ())))))))
+      (groups (digraph/strongly-connected-components graph))]
+      (iter/all (iter/range 0 3) (lambda [a]
+        (iter/all (iter/range 0 3) (lambda [b]
+          (bool/= (digraph/same-component groups a b)
+            (and (reaches graph a b) (reaches graph b a)))))))))))
+
+(test "component snapshots distinguish isolated nodes, self-loops and missing keys"
+  (let/* [
+    (graph ((digraph/create i32/T)))
+    (empty (digraph/strongly-connected-components graph))
+    (_ (digraph/add-node graph 1))
+    (_ (digraph/connect graph 2 2))
+    (before (digraph/strongly-connected-components graph))
+    (_ (digraph/connect graph 1 2))
+    (_ (digraph/connect graph 2 1))]
+    (and (= 0 (digraph/component-count empty))
+      (= 2 (digraph/component-count before))
+      (digraph/same-component before 1 1)
+      (! (digraph/same-component before 3 3))
+      (! (digraph/same-component before 1 3))
+      (! (digraph/same-component before 1 2))
+      (digraph/same-component (digraph/strongly-connected-components graph) 1 2))))
+
+(test "component traversals handle a long chain and its closing edge"
+  (let/* [
+    (graph ((digraph/create i32/T)))
+    (_ (iter/for-each (iter/range 0 20000) (lambda [i]
+      (do (digraph/connect graph i (+ i 1)) ()))))
+    (chain (digraph/strongly-connected-components graph))
+    (_ (digraph/connect graph 20000 0))
+    (cycle (digraph/strongly-connected-components graph))]
+    (and (= 20001 (digraph/component-count chain))
+      (= 1 (digraph/component-count cycle))
+      (digraph/same-component cycle 0 20000))))

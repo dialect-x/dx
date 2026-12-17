@@ -4501,6 +4501,10 @@ Keep node records separately when they carry mutable data.
 - `digraph/breadth-first-many` and `digraph/reverse-breadth-first-many` start from an array of keys.
   They visit distinct existing starts in input order and then follow edges by minimum distance from any start.
   Empty input or entirely missing keys produce an empty traversal.
+- `digraph/strongly-connected-components` builds a snapshot in linear time using explicit stacks.
+  `digraph/component-count` includes isolated nodes and returns zero for an empty graph.
+  `digraph/same-component` tests mutual reachability in expected constant time and returns false if either key was missing.
+  Rebuild the snapshot to include later changes.
 - `digraph/is-strongly-connected` checks whether every node can reach every other node.
   It returns false for an empty graph and true for a single node.
   It traverses outgoing and incoming edges from the same start in linear time.

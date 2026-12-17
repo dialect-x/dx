@@ -333,7 +333,9 @@
       (rejects (text/format prefix "(enum (Grow A) (Z (Grow (Option A))))")
         54 "expanding generic layout for 'Grow'")
       (rejects (text/format prefix "(enum (A T) (X (B (Option T)))) (enum (B T) (Y (A T)))")
-        51 "expanding generic layout for 'B'"))))
+        51 "expanding generic layout for 'B'")
+      (rejects (text/format prefix "(enum (Safe T) (X (End (Option T)))) (enum (End T) (Z T)) (enum (First T) (X (Second (Option T)))) (enum (Second T) (Y (First (Option T))))")
+        113 "expanding generic layout for 'Second'"))))
 
 (test "generic function inference and recursive specialization"
   (let prefix (text/format

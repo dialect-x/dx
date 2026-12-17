@@ -136,6 +136,9 @@ Use boolean and integer specializations to detect accidental sharing of a Wasm s
 [Growth checking](../../../../compiler/growth.dx) connects the defining parameter of a record or enum to each parameter that receives it.
 Use the resolved declaration and binder position so import aliases and repeated names cannot change parameter identity.
 A wrapping edge requires a return path to the same parameter before it can imply infinite specialization.
+For one wrapping edge, search from its destination.
+For several, test both endpoints against one strongly connected component index.
+Visit wrapping edges in declaration order to keep the first diagnostic independent of graph traversal order.
 Test a parameter swap, a constant replacement and an array on either side of a recursive type application.
 Run `./dx test compiler/program.test.dx` and `node tests/check-session.mjs --compiler FILE.wasm --growth` to cover declaration checks and edits across files.
 
