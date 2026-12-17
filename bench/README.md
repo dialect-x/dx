@@ -136,6 +136,10 @@ It also asks for the definition and compares all four replies byte for byte with
 | First type query | 1,400 ms | 14 ms |
 | First call report | 1,629 ms | 163 ms |
 
+Add `--files` to edit `revision/common-prefix` in addition to the selected function in `position.dx`.
+The two files share importers in the compiler graph.
+Each check sees both edits together and the benchmark compares every response with a fresh session.
+
 Add `--multiple` to change both the fallback in `position/offset` and the diagnostic in `position/spelling-at` on each revision.
 The first replacement shifts the second function by one UTF-16 code unit relative to the original source.
 Compare the median check time with a compiler built before support for multiple body edits.

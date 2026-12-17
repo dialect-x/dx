@@ -5742,6 +5742,19 @@ async function checkReuse() {
   const provider = join(dir, 'provider.dx')
   const library = expr => `(import stable) (fn read [] i32/T ${expr})`
   writeFileSync(provider, library('0'), {flag: 'wx'})
+  // Edit both ends of an import cycle before the next request.
+  for (const [read, value, first, ok, tick] of [
+    ['1', '(provider/read)', 'check', true, false],
+    ['(stable/tick)', '(+ (provider/read) 2)', 'effects run', true, true],
+    ['false', '(+ (provider/read) 3)', 'type 2 21', false, false],
+    ['(stable/id 42)', '(stable/id (provider/read))', 'definition 2 21', true, false],
+  ]) {
+    writeFileSync(provider, `(import dep) ${library(read)}`)
+    writeFileSync(dep, `(import provider) (import stable) (fn value [] i32/T ${value})`)
+    await revision(ok, first)
+    if (ok) assert.equal((await request('effects run')).effects.includes('clock'), tick)
+  }
+  writeFileSync(provider, library('0'))
   for (const bounded of [true, false]) {
     writeFileSync(dep, `(import provider) (fn value [] i32/T ${bounded ? ':effects [] ' : ''}(provider/read))`)
     await revision(true)

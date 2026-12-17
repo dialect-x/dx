@@ -65,13 +65,12 @@
     ((None) (array/literal Key))
     ((Some links) (array/of-vector (get links in)))))
 
-(fn/private (walk (Key hash/Hash)) [(graph (T Key)) (start Key) (backward bool/T)] (iter/T Key)
+(fn/private (walk (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key)) (backward bool/T)] (iter/T Key)
   (let/* [
     (seen ((set/create Key)))
     (empty ((queue/empty Key)))
-    (initial (if (contains graph start)
-      (do (set/insert seen start) (queue/push empty start))
-      empty))]
+    (initial (array/fold starts empty (lambda [q start]
+      (if (and (contains graph start) (set/insert seen start)) (queue/push q start) q))))]
     (iter/unfold initial
       (lambda [pending]
         (match (queue/pop pending)
@@ -84,15 +83,25 @@
                   (lambda [q node] (if (set/insert seen node) (queue/push q node) q))))]
                 (variant option/T Some (pair/make key more))))))))))
 
+; Visits nodes by minimum outgoing distance from the supplied starting keys.
+; Enqueues existing keys once in input order before following any edges.
+(fn (breadth-first-many (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key))] (iter/T Key)
+  (walk graph starts false))
+
+; Visits nodes by minimum incoming distance from the supplied starting keys.
+; Ignores missing keys and visits overlapping paths only once.
+(fn (reverse-breadth-first-many (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key))] (iter/T Key)
+  (walk graph starts true))
+
 ; Visits reachable nodes by increasing distance.
 ; Follows outgoing edges and yields each node once starting with the given key if present.
 (fn (breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
-  (walk graph start false))
+  (breadth-first-many graph (array/literal Key start)))
 
 ; Finds nodes that can reach a given key.
 ; Follows incoming edges in breadth-first order and visits each node at most once.
 (fn (reverse-breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
-  (walk graph start true))
+  (reverse-breadth-first-many graph (array/literal Key start)))
 
 ; From any one node, every other node must be reachable in both directions.
 

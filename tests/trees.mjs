@@ -16,6 +16,9 @@ export function checkTrees(compile) {
 (fn edge [(g (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T (digraph/connect g a b))
 (fn walk [(g (digraph/T i32/T)) (n i32/T) (back bool/T)] (iter/T i32/T)
   (if back (digraph/reverse-breadth-first g n) (digraph/breadth-first g n)))
+(fn many [(g (digraph/T i32/T)) (a i32/T) (b i32/T) (back bool/T)] (iter/T i32/T)
+  (let starts (array/literal i32/T a b)
+    (if back (digraph/reverse-breadth-first-many g starts) (digraph/breadth-first-many g starts))))
 (fn adjacent [(g (digraph/T i32/T)) (n i32/T) (back bool/T)] (iter/T i32/T)
   (iter/of-array (if back (digraph/predecessors g n) (digraph/neighbors g n))))
 (fn pull [(it (iter/T i32/T))] i32/T (option/value-or (iter/next it) -1))
@@ -69,6 +72,16 @@ export function checkTrees(compile) {
       reach[i][j] ||= reach[i][k] && reach[k][j]
     }
     assert.equal(api.connected(graph), Number(reach.every(row => row.every(Boolean))), mask)
+    for (const a of nodes) for (const b of nodes) {
+      const roots = a === b ? [a] : [a, b]
+      const rest = nodes.filter(n => !roots.includes(n))
+      for (const back of [false, true]) {
+        const hits = collect(api.many(graph, a, b, back))
+        assert.deepEqual(hits.slice(0, roots.length), roots)
+        assert.deepEqual(hits.toSorted(), [...roots, ...rest.filter(n =>
+          roots.some(start => back ? reach[n][start] : reach[start][n]))].sort())
+      }
+    }
   }
   const g = api.create()
   assert.equal(api.connected(g), 0)

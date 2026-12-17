@@ -1,0 +1,15 @@
+(import std/array)
+(import std/digraph)
+
+(test "multiple starts precede shared neighbors and ignore duplicates and absent keys"
+  (let/* [
+    (graph ((digraph/create i32/T)))
+    (_ (digraph/connect graph 1 2))
+    (_ (digraph/connect graph 2 3))
+    (_ (digraph/connect graph 3 4))
+    (_ (digraph/connect graph 4 1))
+    (starts (array/literal i32/T 3 0 1 3))]
+    (and
+      (match (array/of-iter (digraph/breadth-first-many graph starts)) ((:array 3 1 4 2) true) (_ false))
+      (match (array/of-iter (digraph/reverse-breadth-first-many graph starts)) ((:array 3 1 2 4) true) (_ false))
+      (= (array/length (array/of-iter (digraph/breadth-first-many graph (array/literal i32/T)))) 0))))

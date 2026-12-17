@@ -8,6 +8,7 @@
 (import std/reader)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 ; Require the same resolved imports even when the source itself did not change.
 (fn/private same-unit [(before source/Unit) (after source/Unit)] bool/T
@@ -66,33 +67,55 @@
       (<= (get a start) x) (<= x (get a end)) (<= y (get b end))
       (same-outside-bodies left old (get a end) right next (get b end) (+ k 1)))))
 
-(fn/private body-edit [(before source/Unit) (after source/Unit)] bool/T
-  (let/* [
-    (left (get (get before body) declarations))
-    (right (get (get after body) declarations))]
-    (and (= (array/length left) (array/length right))
-      (same-outside-bodies left (get (get before source) text) 0
-        right (get (get after source) text) 0 0))))
+; The loader registers a file and its inline namespaces consecutively on one source.
+(fn/private file-end [(units (array/T source/Unit)) (file source/Source) (i i32/T)] i32/T
+  (if (or (= i (array/length units)) (! (ref/same file (get (array/get units i) source)))) i
+    (file-end units file (+ i 1))))
+
+; Merge inline declarations into written order only for files that actually changed.
+(fn/private declarations [(units (array/T source/Unit)) (start i32/T) (end i32/T)] (array/T reader/Form)
+  (if (= end (+ start 1)) (get (get (array/get units start) body) declarations)
+    (let forms (iter/flat-map (iter/range start end) (lambda [i]
+      (iter/of-array (get (get (array/get units i) body) declarations))))
+      (array/sorted-by (array/of-iter forms) (lambda [form] (get form start))))))
+
+(fn/private collect-edits [(left (array/T source/Unit)) (right (array/T source/Unit))
+  (i i32/T) (roots (vector/T text/T))] bool/T
+  (if (= i (array/length left)) true
+    (let/* [
+      (old (get (array/get left i) source))
+      (next (get (array/get right i) source))
+      (end (file-end left old (+ i 1)))
+      (_ (if (!= end (file-end right next (+ i 1))) (return false) ()))
+      (_ (if (text/= (get old text) (get next text)) ()
+        (let/* [
+          (a (declarations left i end))
+          (b (declarations right i end))]
+          (if (and (= (array/length a) (array/length b))
+            (same-outside-bodies a (get old text) 0 b (get next text) 0 0))
+            (vector/push roots (get (get (array/get right i) body) owner))
+            (return false)))))]
+      (collect-edits left right end roots))))
 
 ; Keep all namespaces in a file on one source identity for cursor and call reports.
 ; Follow reverse imports through cycles, including the edited namespace itself.
-(fn/private affected [(units (array/T source/Unit)) (owner text/T)] (set/T text/T)
+(fn/private affected [(units (array/T source/Unit)) (roots (array/T text/T))] (set/T text/T)
   (let/* [
     (graph ((digraph/create text/T)))
     (files ((map/create text/T text/T)))]
     (do
-      (digraph/add-node graph owner)
       (array/for-each units (lambda [unit]
         (let/* [
           (body (get unit body))
           (path (get (get unit source) path))
           (name (get body owner))
+          (_ (digraph/add-node graph name))
           (_ (match (map/get files path)
             ((None) (map/put files path name))
             ((Some other) (do (digraph/connect graph other name) (digraph/connect graph name other) ()))))]
           (array/for-each (get body imports) (lambda [binding]
             (do (digraph/connect graph name (get binding target)) ()))))))
-      (set/of-iter (digraph/reverse-breadth-first graph owner)))))
+      (set/of-iter (digraph/reverse-breadth-first-many graph roots)))))
 
 (fn/private global-change [(unit source/Unit) (changed (set/T text/T))] bool/T
   (let body (get unit body)
@@ -114,13 +137,10 @@
       (return (variant _ None))))
     (_ (if (iter/all (iter/range 0 size) (lambda [i] (same-unit (array/get left i) (array/get right i)))) ()
       (return (variant _ None))))
-    (edits (array/of-iter (iter/filter (iter/range 0 size) (lambda [i]
-      (! (text/= (get (get (array/get left i) source) text) (get (get (array/get right i) source) text)))))))
-    (owner (match edits
-      ((:array i) :when (body-edit (array/get left i) (array/get right i))
-        (get (get (array/get right i) body) owner))
-      (_ (return (variant _ None)))))
-    (changed (affected right owner))
+    (roots ((vector/create text/T)))
+    (_ (if (and (collect-edits left right 0 roots) (> (vector/length roots) 0)) ()
+      (return (variant _ None))))
+    (changed (affected right (array/of-vector roots)))
     (_ (if (or (! (set/contains changed (get after entry))) (= (set/size changed) size)
       (array/any right (lambda [unit] (global-change unit changed))))
       (return (variant _ None)) ()))]

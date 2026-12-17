@@ -58,7 +58,10 @@ Keep only the last successfully loaded graph’s documents in `source/Cache`.
 Reuse a document by path and exact text before `module/collect` so changed manifests still resolve every import afresh.
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 
-For editor requests after a public or private function body edit, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
+For editor requests after function body edits, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
+The source loader registers inline namespaces consecutively with the same source identity.
+Compare their declarations in written order and reject the entire plan if any changed file fails validation.
+Use `node bench/edit-query.mjs --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
 Compare unchanged spans up to each edited body and resume at the two respective body ends.
 Include comments and whitespace between declarations in the comparison.
 Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.

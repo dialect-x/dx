@@ -8,11 +8,12 @@
 (import std/result)
 (import std/text)
 
-(fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")] source/Program
+(fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")
+  (read text/T :default "(worker/value)")] source/Program
   (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import bridge) (fn run [] i32/T (bridge/read))"))
-      ("bridge.dx" (variant _ Ok (text/format "(import worker) (fn read [] i32/T (worker/value)) " extra)))
+      ("bridge.dx" (variant _ Ok (text/format "(import worker) (fn read [] i32/T " read ") " extra)))
       ("worker.dx" (variant _ Ok (text/format
         "(import bridge) (import stable) " helper " (fn value [] i32/T " call ")")))
       ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
@@ -69,6 +70,57 @@
       (rejects " ; same\n" "i32/T :effects []")
       (match (revision/plan (program "9" " " "_" "1") (program "900" " " "_" "2"))
         ((None) true) (_ false)))))
+
+(test "two edits in a cycle recheck their common importer and keep an independent dependency"
+  (rechecks-cycle (edit "1")
+    (graph "(fn/private helper [] i32/T (stable/id 123))" :read "(+ 2 (worker/value))")))
+
+(fn/private siblings [(left text/T) (right text/T) (inline text/T) (signature text/T :default "i32/T")] source/Program
+  (match (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok "(import left) (import right) (import stable) (fn run [] i32/T (+ (left/a) (right/b)))"))
+      ("left.dx" (variant _ Ok (text/format "(fn/private base [] i32/T " left ") "
+        "(namespace local (fn x [] i32/T " inline ")) (fn a [] i32/T (+ (base) (local/x)))")))
+      ("right.dx" (variant _ Ok (text/format "(fn b [] " signature " " right ")")))
+      ("stable.dx" (variant _ Ok "(fn keep [] i32/T 0)"))
+      (_ (variant _ Err path)))))
+    ((Ok input) input)
+    (_ (trap))))
+
+(test "sibling edits invalidate both branches and all inline namespaces on a single source"
+  (let/* [
+    (old (siblings "1" "2" "3"))
+    (next (siblings "(+ 1 2)" "20" "345"))
+    (before (get old units))
+    (after (match (revision/plan old next) ((Some graph) (get graph units)) (_ (trap))))]
+    (and
+      (match after
+        ((:array _ {source a} {source b} _ _)
+          (and (ref/same a b) (ref/same a (get (array/get (get next units) 1) source))))
+        (_ false))
+      (! (ref/same (array/get before 0) (array/get after 0)))
+      (! (ref/same (array/get before 3) (array/get after 3)))
+      (ref/same (array/get before 4) (array/get after 4))
+      (match (revision/plan old (siblings "19" "true" "3" "bool/T")) ((None) true) (_ false)))))
+
+(test "an affected standard namespace or implementation vetoes the entire batch"
+  (let/* [
+    (load (lambda [(n text/T)]
+      (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok "(import stable) (import dep) (import std/item)"))
+          ("stable.dx" (variant _ Ok "(fn keep [] i32/T 0)"))
+          ("dep.dx" (variant _ Ok (text/format "(fn a [] i32/T " n ")")))
+          ("std/item.dx" (variant _ Ok (text/format "(fn b [] i32/T " n ")")))
+          (_ (variant _ Err path)))) true)
+        ((Ok input) input)
+        (_ (trap)))))
+    (item "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")
+    (old (graph "(fn/private helper [] i32/T 1)" item))
+    (next (graph "(fn/private helper [] i32/T 2)" item :read "(+ 1 (worker/value))"))]
+    (and
+      (match (revision/plan (apply load "1") (apply load "2")) ((None) true) (_ false))
+      (match (revision/plan old next) ((None) true) (_ false)))))
 
 (test "generic body edits retain independent checks through effect and priority clauses"
   (and

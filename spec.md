@@ -26,11 +26,10 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Allow an editor revision to change function bodies in several source files.
-Require stable declarations and resolved imports for every changed namespace.
-Recheck the union of their reverse imports and keep all namespaces in one file together.
-Fall back to a full check for changes to shared implementations or standard namespaces.
-Test overlapping import paths, independent siblings and cycles against a fresh workspace.
+Let the [dependency report](compiler/dependency.dx) accept several starting namespaces in a single run.
+Use the same multi-source traversal as the checker to inspect the impact of a batch of edits.
+Validate all roots before writing output and report each namespace once in breadth-first order.
+Cover forward and reverse traversal, direct neighbors, cycles, missing roots and duplicate arguments.
 
 ## Implementation notes
 
@@ -41,7 +40,9 @@ A snapshot and its descendants share one syntax cache for the last successfully 
 Checks and builds reuse parsed documents only when both the path and text agree.
 A failed load leaves the last complete graph available for recovery.
 Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
-Edits to one or more function bodies in a single namespace can reuse checked functions outside that namespace and its reverse imports.
+Edits to function bodies across several files can reuse checked functions outside the changed files and their reverse imports.
+The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
+A single reverse traversal from all edited files visits shared importers once.
 The checker compares the text between bodies at their respective offsets in both revisions.
 Changes to a header, an inferred result body or even a comment between declarations prevent reuse.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
@@ -1025,11 +1026,11 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can reuse checked bodies when only the body of one `fn` or `fn/private` changes.
+Editor requests can reuse checked bodies when edits affect only the bodies of `fn` or `fn/private` declarations.
 The complete header must stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
 The result may be a simple name, a type application or a callback type.
 A written inference hole at any depth in the result requires a full check.
-The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespace, including cycles.
+The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespaces, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 The checker revalidates affected functions, specialization growth, effect bounds, exports and tests.
 Namespaces in the same source file are rechecked together.
