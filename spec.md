@@ -2,7 +2,7 @@
 
 ## Current bootstrap
 
-`dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
+`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
 File handling and Markdown fence selection remain in the host.
 
@@ -2283,11 +2283,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the remaining delimiter repair rules behind `dx fix` into dX.
-Share the formatter’s lexical boundaries and opening lines while keeping repair insertion-only.
-Retain ambiguity checks, reparse before publication and test unchanged sources, malformed bindings, mixed line endings and original diagnostics.
+Allow `dx fmt` to check or format several files with one editing module instance.
+Keep diagnostics in argument order, preserve Markdown prose and surface every failed path in check mode.
+Measure a typical multi-file edit against separate processes and test the packaged launcher.
 
 ### Recent progress
+
+[Delimiter repair](.claude/skills/dx/references/commands.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
+The reader checks both the original and the proposed source.
+The [launcher regression](tests/local-compiler.mjs) repairs the compiler entry itself using the installed seed.
 
 [Source formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) now uses dX for source files and documentation fragments.
 The [formatter tests](tests/formatter.test.dx) check original offsets, shebangs, mixed line endings, nested bindings, modifier ordering and idempotence.

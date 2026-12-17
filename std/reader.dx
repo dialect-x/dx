@@ -299,17 +299,21 @@
 (fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
   (text/format (location label source at) ": " message))
 
-; Explains a reader failure.
+; Returns the UTF-16 offset of the reader failure.
+(fn error-offset [(error Error)] i32/T
+  (match error
+    ((:or (ExtraForm offset) (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
+      (UnterminatedString offset) (InvalidString offset)) offset)))
+
+; Describes a reader failure without its location.
+(fn error-message [(error Error)] text/T
+  (match error
+    ((ExtraForm _) "expected one expression")
+    ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
+    ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
+    ((InvalidKeyword _) "expected a name after ':'")
+    ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))
+
 ; Translates the error into a located diagnostic.
 (fn format-error [(label text/T) (source text/T) (error Error)] text/T
-  (let/* [
-    (at (match error
-      ((:or (ExtraForm offset) (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
-        (UnterminatedString offset) (InvalidString offset)) offset)))
-    (message (match error
-      ((ExtraForm _) "expected one expression")
-      ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
-      ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
-      ((InvalidKeyword _) "expected a name after ':'")
-      ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))]
-    (diagnostic label source at message)))
+  (diagnostic label source (error-offset error) (error-message error)))

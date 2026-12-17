@@ -8,13 +8,13 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {run} from '../tools/select.mjs'
-import {repair} from '../tools/indent-dx.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const path = join(dir, 'code.dx')
 const flags = process.argv.slice(2)
 const session = standaloneReader(flags[1])
+const repair = source => session.repair('code.dx', source)
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
   if (['select', 'check', 'fix', 'fmt'].includes(args[0])) args.splice(1, 0, ...flags)
@@ -532,6 +532,12 @@ try {
     assert.throws(() => repair(ambiguous), /expected/)
   }
   assert.throws(() => repair('(f "open'), /unterminated/)
+  assert.throws(() => repair('#!dx\r\n(🙂]'), /code\.dx:2:3: expected/)
+  writeFileSync(path, '(f :')
+  const invalid = command('fix', '--write', 'code.dx')
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stderr, /code\.dx:1:4: expected a name/)
+  assert.equal(read(), '(f :')
   writeFileSync(path, '(fn f [] i32/T\n 1')
   assert.equal(command('fix', '--write', 'code.dx').status, 1)
   assert.equal(read(), '(fn f [] i32/T\n 1')

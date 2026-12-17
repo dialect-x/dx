@@ -51,3 +51,43 @@
     (formats "(x\n y" "(x\n  y" false)
     (formats ")\n  [x" ")\n[x" false)
     (formats "(x\n\"example\n)" "(x\n  \"example\n)" false)))
+
+(fn/private repairs [(source text/T) (expected text/T)] bool/T
+  (match (formatter/try-repair source)
+    ((Ok fixed) :when (text/= expected fixed)
+      (match (formatter/try-repair fixed)
+        ((Ok again) (text/= fixed again))
+        (_ false)))
+    (_ false)))
+
+(fn/private refuses [(source text/T) (expected text/T)] bool/T
+  (match (formatter/try-repair source)
+    ((Err {offset at message message}) (text/= (reader/diagnostic "x" source at message) expected))
+    (_ false)))
+
+(test "repair preserves readable code even with unconventional indentation"
+  (let source " \t(trait/view&private T)\n(let/* [(x 1)]\n x)"
+    (repairs source source)))
+
+(test "repair closes before comments and declarations without reformatting"
+  (and
+    (repairs "(f [{x 1, ; end\r" "(f [{x 1}]), ; end\r")
+    (repairs "#!dx\r\n(fn f [] text/T \"🙂;)\" ; )\r; gap\n(fn/private g [] i32/T 2"
+      "#!dx\r\n(fn f [] text/T \"🙂;)\") ; )\r; gap\n(fn/private g [] i32/T 2)")
+    (repairs "(trait/view&private T" "(trait/view&private T)")))
+
+(test "repair counts direct binding children and skips quoted delimiters"
+  (and
+    (repairs "(let/* [(a (f 1 2)] a" "(let/* [(a (f 1 2))] a)")
+    (repairs "(let/* [(a \"\\\"]\"] a)" "(let/* [(a \"\\\"]\")] a)")
+    (refuses "(let/* [(a] a)" "x:1:11: expected ')', found ']'")
+    (refuses "(let/* [(a b c] a)" "x:1:15: expected ')', found ']'")
+    (refuses "(f [(a b]" "x:1:9: expected ')', found ']'")))
+
+(test "repair refuses ambiguity and failed reparses at original coordinates"
+  (and
+    (refuses "(a\r\n\tb" "x:2:2: ambiguous indentation")
+    (refuses "(a\n(b)" "x:2:1: unclear declaration boundary")
+    (refuses "(fn f\n  \"🙂\" ]" "x:2:7: expected ')', found ']'")
+    (refuses "(f \"a" "x:1:4: unterminated string")
+    (refuses "(f :" "x:1:4: expected a name after ':'")))

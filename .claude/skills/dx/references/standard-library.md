@@ -2429,10 +2429,20 @@ It aligns continuations with the opening line, puts sequential bindings and thei
 It keeps shebangs, comments, strings and existing line endings.
 Inserted lines use the first line ending in the source or LF when the source has none.
 
+Use `formatter/try-repair` to insert missing closing delimiters without reformatting.
+Readable input passes through unchanged.
+The reader verifies the proposed text before returning it.
+Review the [repair rules](commands.md#repairing-missing-closers) before applying a change.
+
 ```dx
 (import std/formatter)
 (import std/result)
 (import std/text)
+
+(test "close an expression before its comment"
+  (match (formatter/try-repair "(+ 1 2 ; sum")
+    ((Ok source) (text/= source "(+ 1 2) ; sum"))
+    (_ false)))
 
 (test "format a compact sequential binding"
   (match (formatter/try-format "(let/* [(x 1)] x)")

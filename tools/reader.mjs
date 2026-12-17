@@ -9,7 +9,7 @@ export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
     'ranges', 'length', 'copy-text', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
-    'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'format', 'edit-error', 'edit-source',
+    'compile-patch', 'plan-error', 'patch-token', 'apply-patch', 'format', 'repair', 'edit-error', 'edit-source',
   ])
   let ranges, hits, text
   const api = new WebAssembly.Instance(module, {
@@ -40,6 +40,12 @@ export function standaloneReader(compiler) {
   function check(message) {
     if (api.length(message)) throw new Error(decode(message))
   }
+  function edit(operation, label, source, ...args) {
+    load(source, label)
+    const result = operation(source.length, label.length, ...args)
+    check(api['edit-error'](result))
+    return decode(api['edit-source'](result))
+  }
   return {
     compiler,
     form_ranges(label, source) {
@@ -49,10 +55,10 @@ export function standaloneReader(compiler) {
       return ranges
     },
     format(label, source, strict = true) {
-      load(source, label)
-      const result = api.format(source.length, label.length, strict)
-      check(api['edit-error'](result))
-      return decode(api['edit-source'](result))
+      return edit(api.format, label, source, strict)
+    },
+    repair(label, source) {
+      return edit(api.repair, label, source)
     },
     compileSelector(source) {
       load(source)

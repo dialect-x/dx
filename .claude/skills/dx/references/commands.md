@@ -2289,7 +2289,8 @@ File scopes and table queries belong to the CLI host and cannot select parts of 
 
 ### Repairing missing closers
 
-`./dx fix FILE` prints the proposed source.
+`./dx fix FILE` prints the proposed source from [formatter/try-repair](standard-library.md#source-formatting).
+It uses the installed compiler by default so a broken compiler entry can itself be repaired.
 It uses two-space indentation and inserts closing delimiters before a recognized top-level declaration or at EOF, ahead of any trailing comment.
 It leaves readable source alone.
 It can also insert a missing `)` immediately before `]` when the last pair in a `let/*` binding list has exactly two children.
