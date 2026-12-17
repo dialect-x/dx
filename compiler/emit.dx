@@ -3157,6 +3157,15 @@
     (item (try/result (checked plan target 0)))
     (sig (get item signature))
     (_ (binary/priority (get plan heap) ordinal (get sig priority)))
+    ; Direct exports and ref.func must use the same declared heap type.
+    (_ (match (get sig native)
+      ((Some type)
+        (match unpack
+          ((Some _) (raise (signature/problem source token "use export for a named native function")))
+          (_ (match (try/result (storage/value (get plan types) type))
+            ((Ref base) (binary/declare-function (get plan heap) ordinal base))
+            (_ (trap))))))
+      (_ ())))
     (_ (if (= (array/length (get sig variables)) (array/length (get instance types))) ()
       (raise (signature/problem source token "unsupported generic function"))))
     (bindings (inference/of-arguments (get sig variables) (get instance types)))

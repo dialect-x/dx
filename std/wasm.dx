@@ -3839,7 +3839,8 @@
     (type-index (match imported ((Some entry) (get entry type-index))
       (_ (array/get (get interface local-types) (- index (vector/length imports))))))
     (types (get interface types))]
-    (if (final-root-type types type-index)
+    (if (or (final-root-type types type-index)
+      (and (>= index (vector/length imports)) (record-callback-member types type-index) (= (get (get sig result) count) 1)))
       (variant result/T Ok (match imported ((Some _) false) (_ (!= (get (get sig result) count) 1)))) (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
 
 (fn/private table-function-name [(bindings DeclarationBindings) (index i32/T) (element bool/T)] (result/T text/T ExpressionError)
@@ -7814,12 +7815,19 @@
         (do (set bindings pending rest)
           (let/* [
             (shape (try/result (signature-layout sig (direct-scope bindings false))))
-            ; An ordinary function declaration cannot bind a named member of an explicit group.
+            ; Use the canonical record to retain the callback even if only its function is exported.
             (types (get interface types))
-            (_ (if (or (match (type-group types ty)
-              ((Some group) :when (record-callback-group types group) (! (inline-visitor types group sig)))
-              (_ false))
-              (conflicts-with-record-callback bindings ty shape))
+            (native (match (type-group types ty)
+              ((Some group) :when (and (record-callback-group types group) (! (inline-visitor types group sig)))
+                (let/* [
+                  (fail (variant ExpressionError UnsupportedSignature))
+                  (_ (if (= (get (get shape result) count) 1) () (raise fail)))
+                  (layout (try/result (signature-aggregate-layout (variant AggregateUse Exposed bindings false)
+                    (visitor-record types group) (variant HeapType Struct))))
+                  (callback (try/result (result/of-option (layout-callback layout) fail)))]
+                  (text/format " :wasm/type " (get callback label))))
+              (_ "")))
+            (_ (if (conflicts-with-record-callback bindings ty shape)
               (return (variant _ Err (variant ExpressionError UnsupportedSignature))) ()))
             (_ (if (> (map/size (get bindings predictions)) 0) (map/put (get bindings retained) index shape) ()))
             (layout (named-layout (get bindings names) index (get shape parameters)))
@@ -7828,6 +7836,7 @@
             (do (text/append out "(fn/private ") (text/append out (source-function bindings index))
               (text/append out " [") (write-parameters out layout 0)
               (text/append out "] ") (write-result-type out result-type)
+              (text/append out native)
               (text/append out (option/value-or (map/get (get bindings priorities) index) ""))
               (text/append out "\n  ")
               (text/append out expression) (text/append out ")\n")

@@ -1687,6 +1687,18 @@
       (! (accept "(fn f [] Values (array/literal i32/T 1))"))
       (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
 
+(test "named native functions check their declaration and preserve reference identity"
+  (let accept (lambda [input]
+    (result/is-ok (check (text/format "(fn/type Read (FnRef i32/T)) (struct Node [(read Read)]) "
+      "(wasm/rec [Node Read]) " input) "")))
+    (and
+      (accept (text/format "(fn f [] i32/T :wasm/type Read :priority [1] 42) "
+        "(fn make [] Node (new Node (ref/func f)))"))
+      (! (accept "(fn f [] i64/T :wasm/type Read 42L)"))
+      (! (accept "(fn f [(n i32/T)] i32/T :wasm/type Read n)"))
+      (! (accept "(fn f [] i32/T :wasm/type Node 42)"))
+      (! (accept "(fn f [] i32/T :wasm/type Read 42) (fn get-f [] (FnRef i32/T) (ref/func f))")))))
+
 (test "explicit Wasm recursion groups require distinct local concrete type declarations"
   (let accept (lambda [group]
     (result/is-ok (check (text/format

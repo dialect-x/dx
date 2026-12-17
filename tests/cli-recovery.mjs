@@ -1047,7 +1047,7 @@ for (const body of [
   '(type $open (sub (func))) (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open))))) (table 1 (ref null $opaque))',
   '(type $open (sub (func))) (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open))))) (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
-  '(rec (type $node (struct (field (ref $cb)))) (type $cb (func (result externref)))) (func (type $cb) ref.null extern)',
+  '(rec (type $node (struct (field (ref $cb)))) (type $cb (func))) (func (type $cb))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
     `(module (func (export "ok") (result i32) i32.const 42) ${body})`})

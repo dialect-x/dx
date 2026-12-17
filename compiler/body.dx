@@ -1499,13 +1499,16 @@
     (do (try/result (trait/check (get scope index) (get scope caller) token name signature instances))
       (variant _ Ok (function scope token signature resolved instances)))))
 
-(fn/private native-reference [(value Expr) (values bool/T)] (result/T Expr signature/Error)
+(fn/private native-reference [(value Expr) (values bool/T) (sig function/T)] (result/T Expr signature/Error)
   (match (get value op)
     ((Function target types)
       (let/* [
         (type (get value type))
-        (parts (if values (try/result (signature/native-parts (get type args))) (get type args)))]
-        (variant _ Ok (new Expr (get value form) (with type {name "FnRef" args parts}) (variant Op Native target types)))))
+        (native (match (get sig native)
+          ((Some _) :when values (raise (signature/problem (get type source) (get value form) "use ref/func for a named native function")))
+          ((Some named) named)
+          (_ (with type {name "FnRef" args (if values (try/result (signature/native-parts (get type args))) (get type args))}))))]
+        (variant _ Ok (new Expr (get value form) native (variant Op Native target types)))))
     (_ (trap))))
 
 ; Infer a generic callback against its dX result before splitting it into native slots.
@@ -1575,7 +1578,7 @@
             :map-error (lambda [problem] (match (get problem demand)
               ((Argument) (with problem {demand (variant _ Sibling)}))
               (_ problem))))))))]
-    (if native (native-reference value values) (variant _ Ok value))))
+    (if native (native-reference value values sig) (variant _ Ok value))))
 
 (fn/private lambda-param [(scope Scope) (token reader/Form) (seen (set/T text/T))
   (hint (option/T signature/Type)) (i i32/T)] (result/T function/Parameter signature/Error)
@@ -2048,7 +2051,7 @@
             (target (input-type type (optional-input params slot direct)))]
             (do (try/result (check-input scope label input target (array/get args i)))
               (variant _ Ok (+ i 1))))))) ()))
-      (let result (complete-call scope form (if native (try/result (native-reference callee values)) callee) params plan args direct)
+      (let result (complete-call scope form (if native (try/result (native-reference callee values signature)) callee) params plan args direct)
         (variant _ Ok (if (and values (! (signature/exits (get result type))))
           (with result {type (array/get (get (get callee type) args) count)}) result))))))
 
@@ -2527,7 +2530,10 @@
               (_ (if (function/restricted sig)
                 (raise (error scope token "a function requiring a bounded callback cannot be a continuation")) ()))
               (callee (try/result (specialize scope token id sig types state)))
-              (native (try/result (native-reference callee values)))
+              (_ (match (get sig native)
+                ((Some _) (raise (error scope token "a named native function cannot be a continuation")))
+                (_ ())))
+              (native (try/result (native-reference callee values sig)))
               (type (with (get native type) {name "cont/T"}))
               (_ (try/result (validate scope (operation-label items) (get type args) args 0)))
               (job (new Expr site type (variant Op Primitive "cont/new" (array/literal Expr native))))
@@ -2827,7 +2833,7 @@
     (table-entry scope (array/get items (+ i 1)) type))))
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
-  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _))
+  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _) (variant _ None))
     (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) true)))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
@@ -3214,7 +3220,7 @@
     (owner (get item owner))
     (ctx (signature/for-body (signature/context index item owner)))
     (type (get target type))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _)))
+    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false (array/literal _) (variant _ None)))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (form (match (get target origin)
       ((Local init) init)

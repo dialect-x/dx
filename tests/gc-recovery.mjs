@@ -2549,16 +2549,17 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
   const callback = '(type $callback (func (param (ref $node)) (result (ref $node))))'
   const group = `(rec ${record} ${callback})`
   const identity = '(func (export "identity") (type $callback) local.get 0)'
-  const consumer = new WebAssembly.Module(assemble(`(module ${group}
+  const consumerFor = types => new WebAssembly.Module(assemble(`(module ${types}
     (import "lib" "identity" (func $identity (type $callback)))
     (elem declare func $identity)
     (func (export "run") (result i32) (local $item (ref $node))
       ref.func $identity struct.new $node local.tee $item
       local.get $item struct.get $node $visit call_ref $callback
       local.get $item ref.eq))`))
-  const link = bytes => {
+  const consumer = consumerFor(group)
+  const link = (bytes, client = consumer) => {
     const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    return new WebAssembly.Instance(consumer, {lib}).exports
+    return new WebAssembly.Instance(client, {lib}).exports
   }
   // Offset both indices and repeat the group with different debug names.
   const duplicate = group.replaceAll('$node', '$other').replaceAll('$callback', '$second')
@@ -2633,8 +2634,14 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
       assert.equal(api.calls.value, 1)
     }
   }
+  const reversed = `(rec ${callback} ${record})`
+  const leading = assemble(`(module ${reversed} ${identity})`)
+  const matching = consumerFor(reversed)
+  for (const bytes of [leading, compile(recover(leading, 'identity')), compile(recoverAll(leading))]) {
+    assert.throws(() => link(bytes), WebAssembly.LinkError)
+    assert.equal(link(bytes, matching).run(), 1)
+  }
   for (const body of [
-    `(rec ${callback} ${record}) ${identity}`,
     `(rec (type $node (struct (field i32))) ${callback}) ${identity}`,
     `(rec ${record} (type $callback (sub (func (param (ref $node)) (result (ref $node)))))) ${identity}`,
     `${group} (func (export "identity") (param (ref $node)) (result (ref $node)) local.get 0)`,

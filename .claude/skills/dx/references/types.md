@@ -52,14 +52,25 @@ The declaration takes a name and a concrete `FnRef` signature.
 (struct Source [(read Read)])
 (wasm/rec [Source Read])
 
-; Calls the reader supplied by the host.
+; Provides a reader that always returns null.
+(fn empty [] (Nullable extern/T) :wasm/type Read
+  (ref/null extern/T))
+
+; Creates a source with the local reader.
+(fn make [] Source
+  (new Source (ref/func empty)))
+
+; Calls the reader stored in a source.
 (fn read [(source Source)] (Nullable extern/T)
   (apply (get source read)))
 ```
 
 The checker distinguishes `Read` from an ordinary `(FnRef (Nullable extern/T))` and from another named declaration with the same signature.
 Use `type/alias` when the names should be interchangeable.
-An ordinary function definition cannot provide a callback belonging to this explicit group.
+Use `:wasm/type Read` on a concrete function whose parameters and single result match the declared signature.
+Place the annotation after the result and any `:effects` list and before `:priority`.
+The exported function and `(ref/func empty)` both use the named type's position in the group.
+An unannotated function with the same signature retains its own Wasm type.
 
 ## Declared WasmGC arrays
 

@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Bind a concrete function to a [named native callback](.claude/skills/dx/references/types.md#named-native-callbacks) with `(fn empty [] (Nullable extern/T) :wasm/type Read (ref/null extern/T))`.
+The checker requires matching parameters and a single result.
+Exports and `ref/func` retain the named type index while ordinary functions with the same signature stay separate.
+The [recovery tests](tests/cli-array-recovery.mjs) exercise both group orders and select the function and its record constructor independently.
+
 A record and its callback can now appear in either order in a two-member WasmGC group.
 A leading callback can also take its own record as a parameter.
 The [mixed group test](tests/gc-recovery.mjs) checks that opposite layouts remain distinct in one module.
@@ -2514,10 +2519,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Bind a local function definition to an explicit native callback type in a WasmGC recursion group.
-Check the declared parameter and result types before emission and preserve the chosen type index for both exports and `ref/func`.
-Start with a callback returning a nullable external reference and keep an ordinary function of the same signature distinct.
-Recover both selected and whole modules and link them to a client that expects the original grouped function type.
+Support a named native function with no Wasm results.
+Use a dX unit body with the existing native result convention and distinguish it from a single unit value.
+Preserve the type index through `ref/values`, direct exports and recovered functions.
+Link an independent client and check an observable side effect after invoking the callback.
 
 ### Recent progress
 

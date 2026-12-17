@@ -24,14 +24,20 @@ for (const [first, second] of [[record, callback], [callback, record]]) {
       local.get 0 struct.get $node 0 call_ref $cb)
     (func (export "ordinary") (param (ref $plain)) (result externref)
       local.get 0 call_ref $plain)
-    (func (export "get") (type $plain) ref.null extern))`
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
-    `(module ${types} (func (export "direct") (type $cb) ref.null extern))`})
-  for (const selection of [[], ['direct']]) {
-    const result = reverse(...selection)
-    assert.equal(result.status, 1, result.stdout)
-    assert.match(result.stderr, /unsupported/)
+    (func (export "get") (type $plain) ref.null extern)
+    (func $direct (export "direct") (type $cb) ref.null extern)
+    (elem declare func $direct)
+    (func (export "make") (result (ref $node)) ref.func $direct struct.new $node))`
+  const consumer = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "api" "direct" (func $direct (type $cb)))
+    (import "api" "make" (func $make (result (ref $node))))
+    (func (export "read") (result externref) call $make struct.get $node 0 call_ref $cb))`}))
+  const selected = {}
+  for (const name of ['direct', 'make']) {
+    const [, rebuilt] = recoveredModules(wat, [name])
+    selected[name] = new WebAssembly.Instance(rebuilt).exports[name]
   }
+  assert.equal(new WebAssembly.Instance(consumer, {api: selected}).exports.read(), null)
   for (const names of [[], ['run']]) {
     const client = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
       (import "api" "run" (func $run (param (ref $node)) (result externref)))
@@ -48,7 +54,11 @@ for (const [first, second] of [[record, callback], [callback, record]]) {
       const value = {}
       const {go, plain} = new WebAssembly.Instance(client, {api, env: {read: () => value}}).exports
       assert.equal(go(), value)
-      if (!names.length) assert.equal(plain(), null)
+      if (!names.length) {
+        assert.equal(plain(), null)
+        assert.equal(new WebAssembly.Instance(consumer, {api}).exports.read(), null)
+        assert.throws(() => new WebAssembly.Instance(consumer, {api: {...api, direct: api.get}}), WebAssembly.LinkError)
+      }
     }
   }
 }
