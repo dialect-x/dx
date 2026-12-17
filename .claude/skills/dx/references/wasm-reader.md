@@ -1456,7 +1456,9 @@ Unknown indices, unsupported initializer expressions and unsupported table types
 Expression-only recovery also reports this error because it has no table declarations.
 
 Match `(CallIndirect opcode-offset type-index table-index)` or `(ReturnCallIndirect opcode-offset type-index table-index)` for table calls.
-Recovery requires a final, parentless singleton function type.
+Recovery accepts a final, parentless singleton function type or a [named callback](types.md#named-native-callbacks) on a typed table.
+For named dispatch the table supplies the group identity that the parameter and result types alone cannot express.
+The [cross-module tests](../../../../tests/cli-array-recovery.mjs) cover imported entries, ordinary dispatch and tail calls with zero or multiple results.
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
 Parameters and results can also reference arrays whose element types preserve identity across modules.
 An array alias used only inside the call stays private.
@@ -1473,7 +1475,8 @@ Repeated references have the same identity.
 If the recovered function is also exported, its `export/values` entry shares that identity.
 
 A mismatched `call_indirect` signature on a typed table is valid Wasm.
-For distinct final singleton signatures, preserve evaluation order, read the indexed slot for the bounds check, then trap.
+For distinct final signatures, preserve evaluation order, read the indexed slot for the bounds check, then trap.
+This includes an ordinary signature whose parameters and results match a named table entry.
 A mismatched `table.copy` is invalid before execution.
 See [typed table tests](../../../../tests/table-recovery.mjs) for mismatched imports and observable argument evaluation.
 Run `tests/run-wasm.sh gc-recovery`.

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Recovery preserves ordinary and tail calls through a table of [named callbacks](.claude/skills/dx/references/types.md#named-native-callbacks).
+The [dispatch tests](tests/cli-array-recovery.mjs) exercise imported functions returning zero, one or several results.
+Calling a named table entry with a distinct ordinary signature still traps before invoking the host.
+
 Use `:wasm/type` on [function imports](.claude/skills/dx/references/wasm-interop.md) to preserve a named callback's group across modules.
 The annotation works with `import/fn` and `import/values` and retains host effect checks.
 The [linking tests](tests/cli-array-recovery.mjs) call a grouped import alongside an ordinary import of the same signature and reject swapped providers.
@@ -2525,10 +2529,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover `call_indirect` through a table whose element is a named callback in a record group.
-Start with a non-null table initialized from an imported callback returning a nullable external reference.
-Preserve the instruction's named type index and verify dispatch against an independent provider.
-Distinguish an ordinary function with identical parameters and results so an invalid call still traps.
+Support named callback dispatch through an erased `funcref` table.
+Give the call site an explicit type annotation and verify it against the written parameters and result.
+Preserve the selected type index during recovery and keep the existing boundary checks.
+Put a grouped callback and an ordinary function of identical signature in adjacent slots and check both successful calls and both mismatches.
 
 ### Recent progress
 

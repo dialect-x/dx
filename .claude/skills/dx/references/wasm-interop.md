@@ -1332,6 +1332,8 @@ Use `[]` for zero parameters.
 Boolean, numeric, vector, text and funcref types each denote one Wasm value.
 For example, `(table/call callbacks slot [i32/T bool/T] bool/T n active)` calls a predicate.
 The compiler checks the written signature against a typed table, including a nullable `FnRef`.
+For a table of [named callbacks](types.md#named-native-callbacks), the table supplies the exact type used by `call_indirect`.
+For example, `(table/call readers 0 [] (Nullable extern/T))` uses the grouped type `Read` if the table was declared as `(table readers Read 1 :init (ref/func read))`.
 The self-hosted checker locates an incorrect parameter count at the parameter list.
 For equal counts it reports the first mismatched parameter or result at the call site, even when a type comes from an alias.
 For `funcref` or `non-null-funcref`, each call supplies its own signature.

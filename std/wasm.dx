@@ -6150,11 +6150,20 @@
               ((:or (Gc _ _) (Continuation _)) (return (variant _ Err failure)))
               (_ ())))
             (types (try/result (recovery-types ctx failure)))
-            (sig (try/result (plain-function-type types target failure)))
+            (sig (try/result (function-type-at types target) :map-error (lambda [_] failure)))
             (scope (match (get ctx bindings)
               ((Some b) (variant SignatureScope Direct types (variant _ TableCall b) (signature-budget)))
               (_ (module-scope types))))
-            (shape (try/result (signature-layout sig scope) :map-error (lambda [_] failure)))
+            ; Apply the usual table boundary checks before resolving a named type.
+            (checked (try/result (signature-layout sig scope) :map-error (lambda [_] failure)))
+            (shape (if (final-root-type types target) checked
+              (match entry
+                ((Callback _) :when (record-callback-member types target)
+                  (let/* [
+                    (group (try/result (result/of-option (type-group types target) failure)))
+                    ([_ callback] (try/result (resolved-record-callback ctx group failure)))]
+                    (if (text/= (get callback label) "") (return (raise failure)) callback)))
+                (_ (return (raise failure))))))
             (params (get shape parameters))
             (results (get shape result))
             (_ (match (get ctx bindings)

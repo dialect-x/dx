@@ -72,16 +72,20 @@ for (const multiple of [false, true]) {
   const consumer = `(module ${types}
     (import "api" "step" (func $step (type $cb)))
     (export "again" (func $step))
+    (table 1 (ref $cb) ref.func $step)
+    (func (export "tail") ${results} i32.const 2 i32.const 0 return_call_indirect (type $cb))
     (elem declare func $step)
     (func (export "run") ${results}
       i32.const 21 ref.func $step struct.new $box struct.get $box 0 call_ref $cb))`
   const provider = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: wat}))
   for (const mod of recoveredModules(consumer)) {
     const api = new WebAssembly.Instance(provider).exports
-    const {again, run} = new WebAssembly.Instance(mod, {api}).exports
+    const {again, run, tail} = new WebAssembly.Instance(mod, {api}).exports
     assert.equal(again, api.step)
     assert.deepEqual(run(), multiple ? [21, 9007199254740993n] : undefined)
     assert.equal(api.count(), 21)
+    assert.deepEqual(tail(), multiple ? [23, 9007199254740993n] : undefined)
+    assert.equal(api.count(), 23)
   }
   for (const names of [[], ['step', 'make', 'count']]) {
     for (const mod of recoveredModules(wat, names)) {
@@ -109,6 +113,8 @@ for (const multiple of [false, true]) {
     (export "again" (func $read))
     (global (export "saved") (ref $cb) ref.func $read)
     (table (export "slot") 1 (ref $cb) ref.func $read)
+    (func (export "dispatch") (result externref) i32.const 0 call_indirect (type $cb))
+    (func (export "wrong") (result externref) i32.const 0 call_indirect (type $plain))
     (elem declare func $read)
     (func (export "run") (result externref)
       call $plain drop ref.func $read struct.new $box struct.get $box 0 call_ref $cb))`
@@ -131,6 +137,9 @@ for (const multiple of [false, true]) {
       if (!names.length) {
         assert.equal(api.saved.value, lib.read)
         assert.equal(api.slot.get(0), lib.read)
+        assert.equal(api.dispatch(), value)
+        assert.throws(api.wrong, WebAssembly.RuntimeError)
+        assert.deepEqual(calls, [2, 1, 1])
       }
     }
   }
