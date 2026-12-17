@@ -16,6 +16,12 @@
         ((Ok {source source query actual}) (and (text/= source code) (text/= actual query)))
         (_ false)))))
 
+(test "unsaved patches preserve simultaneous clauses and literal spacing"
+  (let query "patch (replace (atom a) \"a  b\") (replace (atom b) a)"
+    (match (session-request/try-parse (text/format "check-source \"(a b)\" " query))
+      ((Ok {source "(a b)" query actual}) (text/= actual query))
+      (_ false))))
+
 (test "rename previews preserve selector spacing and separate the replacement"
   (let parse (lambda [(line text/T)] (session-request/try-rename (text/split line " ")))
     (and

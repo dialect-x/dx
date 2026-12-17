@@ -1015,11 +1015,18 @@ Expand record shorthand first and handle optional parameters, defaulted paramete
 
 In a resident `dx check --stdio FILE` session, omit the file argument and send `rename LINE COLUMN NAME`, `rename --offset N NAME` or `rename --select QUERY NAME`.
 Write the selector directly without shell quotes.
-The following preview changes the parameter and its use to `amount`.
+For a structural edit, send `patch (replace QUERY FORM) ...` with one or more clauses on the same line.
+Every clause matches the original entry and the compiler checks the combined result under that entry’s path.
+An overlap, zero matches across all clauses or a failed check returns a diagnostic without source.
+Use `rename` when the edit needs to preserve local bindings.
+
+The first request changes the parameter and its use to `amount`.
+The second updates two expressions in the same unsaved buffer independently of the first preview.
 
 ```sh
 ./dx check --stdio app/hello.dx <<'EOF'
 check-source "(fn add [(x i32/T)] i32/T (+ x 1))" rename --select (inside (form +) (atom x)) amount
+check-source "(fn add [(x i32/T)] i32/T (+ x 1))" patch (replace (atom +) -) (replace (atom 1) 2)
 EOF
 ```
 

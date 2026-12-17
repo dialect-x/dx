@@ -32,12 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Preview a type-checked structural patch against saved or unsaved text in a resident checker session.
-Reuse the indexed document for simultaneous replacements and check the revision with the entry’s original library resolution.
-Compare the source with `dx select --source --check`, including changed imports, invalid replacements, overlaps and no matches.
-Return no partial source on failure and keep the original snapshot available for the next request.
+Reduce the time to repeat a checked structural patch in a resident session.
+Cache a successful preview only when every file it read belongs to the validated entry snapshot with the same contents.
+Keep rechecking any newly introduced dependencies and test an edit that changes the import graph.
+Measure repeated patches with `node bench/query-session.mjs --unsaved` and compare against fresh checks.
 
 ## Implementation notes
+
+Resident sessions accept `patch (replace QUERY FORM) ...` on disk or after `check-source JSON`.
+Each preview reuses the indexed entry for selection and checks all replacements together with the original library resolver.
+The checker reloads dependencies for the proposal because its imports can differ from the original snapshot.
+The response contains the complete revised source on success or a diagnostic on failure.
+The original snapshot stays available after either outcome.
 
 Resident checker sessions accept `rename POSITION NAME` on saved and unsaved entries.
 A successful reply contains the full revised text in `source` and does not change the file or the current revision.

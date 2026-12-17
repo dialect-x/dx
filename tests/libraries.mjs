@@ -76,12 +76,16 @@ try {
     const draft = '(import numbers/math :as m) (fn result [] text/T (let x (m/message) x))'
     const rename = 'check-source ' + JSON.stringify(draft) + ' rename --offset ' + draft.indexOf('x (m') + ' label'
     const preview = {ok: true, source: draft.replace('let x', 'let label').replace(') x))', ') label))')}
+    const patch = 'check-source ' + JSON.stringify(draft) + ' patch (replace (atom x) label)'
+    assert.deepEqual(await query(patch), preview)
     assert.deepEqual(await query(rename), preview)
     writeFileSync(lock, 'invalid', {flag: 'wx'})
+    assert.match((await query(patch)).diagnostic, /dx\.lock/)
     assert.match((await query(rename)).diagnostic, /dx\.lock/)
     assert.match((await query()).diagnostic, /dx\.lock/)
     assert.match(command(1, 'run', entry), /dx\.lock/)
     unlinkSync(lock)
+    assert.deepEqual(await query(patch), preview)
     assert.deepEqual(await query(rename), preview)
     assert.deepEqual(await query(), {ok: true})
     assert.equal(run(), 'first\n')

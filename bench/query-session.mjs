@@ -12,7 +12,8 @@ const source = unsaved ? '; unsaved\n' + readFileSync(entry, 'utf8') : null
 const line = unsaved ? 12 : 11
 const queries = file ? ['calls --bindings'] : ['check', 'type ' + line + ' 14', 'definition ' + line + ' 14', 'effects main']
 if (unsaved) queries.push('type --with-definition --select (atom total)',
-  'rename --select (inside (form get batch) (atom batch)) input')
+  'rename --select (inside (form get batch) (atom batch)) input',
+  'patch (replace (atom total) subtotal)')
 const start = performance.now()
 const proc = spawn('./dx', ['check', '--stdio', entry], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
@@ -43,6 +44,7 @@ try {
         if (query.startsWith('rename ')) {
           assert.equal(answer.source, source.replace('(batch Batch)', '(input Batch)').replace('(get batch ', '(get input '))
         }
+        if (query.startsWith('patch ')) assert.equal(answer.source, source.replace('fn/private total ', 'fn/private subtotal ').replace('(total batch)', '(subtotal batch)'))
         answers.set(query, value)
       } else assert.equal(value, answers.get(query))
       samples.get(query).push(elapsed)

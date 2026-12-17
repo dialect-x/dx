@@ -43,6 +43,6 @@
       (_ query)))]
     (if (and (= next end) (< next length)) (raise "expected a space after the entry source")
       (match verb
-        ((:or "check" "type" "definition" "references" "rename" "effects" "calls" "bindings")
+        ((:or "check" "type" "definition" "references" "rename" "patch" "effects" "calls" "bindings")
           (variant _ Ok (new T (get token first) query)))
         (_ (raise "expected a checker query after the entry source"))))))

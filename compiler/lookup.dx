@@ -529,6 +529,15 @@
             ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
+      ((:array "patch" _ :rest)
+        ; A replacement can introduce dependencies outside the original answer cache.
+        (let/* [
+          (state (try/result (snapshot cache entry (variant _ Check) "" :overlay overlay)))
+          (clauses (text/slice line 6 (text/code-unit-length line)))
+          (code (try/result (pipeline/preview-patch (get state prepared) clauses
+            (option/value-or (get entry entry) "") (lambda [file] (read (get entry separate) file))
+            (get entry standard))))]
+          (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}"))))
       ((:as (:array "rename" :rest) parts)
         (let request (try/result (session-request/try-rename parts))
           (inspect cache entry overlay line (variant _ Rename) ""
@@ -602,7 +611,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T

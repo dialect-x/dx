@@ -135,11 +135,46 @@ async function checkOverlay() {
     return ['rename ' + args.join(' '), fresh.status === 0 ? {ok: true, source: preview}
       : {ok: false, diagnostic: fresh.stderr.trimEnd()}]
   })
+  const changeImport = '(replace (atom dep) other) (replace (atom dep/value) other/value)'
+  const other = join(dir, 'other.dx')
+  writeFileSync(other, '(fn value [] i32/T 10)', {flag: 'wx'})
+  for (const [clauses, status] of [
+    ['(replace (atom x) amount) (replace (atom y) x)', 0],
+    [changeImport, 0],
+    ['(replace (atom dep/value) missing)', 2],
+    ['(replace (form +) true)', 2],
+    ['(replace (form +) 0) (replace (atom x) amount)', 2],
+    ['(replace (atom absent) 0)', 1],
+  ]) {
+    const fresh = spawnSync(dx, ['select', ...selected, '--source', '--check', '(patch ' + clauses + ')', file],
+      {encoding: 'utf8'})
+    assert.equal(fresh.status, status, fresh.stderr || clauses)
+    const query = 'patch ' + clauses
+    const reply = await request(query)
+    if (status === 0) assert.deepEqual(reply, {ok: true, source: fresh.stdout})
+    else {
+      assert.equal(fresh.stdout, '')
+      assert.deepEqual(Object.keys(reply).sort(), ['diagnostic', 'ok'])
+      assert.equal(reply.ok, false)
+      if (status === 1) assert.equal(reply.diagnostic, 'patch matched no forms')
+    }
+    cases.push([query, reply])
+  }
   for (const [query, expected] of cases) assert.deepEqual(await request(query), expected)
   assert.equal(readFileSync(file, 'utf8'), draft)
   writeFileSync(file, disk)
   for (const [query, expected] of cases) assert.deepEqual(await overlay(draft, query), expected)
   assert.deepEqual(await overlay(draft, cases[0][0]), cases[0][1])
+  const patch = 'patch ' + changeImport
+  const revised = {ok: true, source: draft.replaceAll('dep', 'other')}
+  assert.deepEqual(await overlay(draft, patch), revised)
+  writeFileSync(other, '(fn value [] bool/T false)')
+  assert.equal((await overlay(draft, patch)).ok, false)
+  rmSync(other)
+  assert.match((await overlay(draft, patch)).diagnostic, /other\.dx: not found/)
+  writeFileSync(other, '(fn value [] i32/T 11)', {flag: 'wx'})
+  assert.deepEqual(await overlay(draft, patch), revised)
+  rmSync(other)
   assert.deepEqual(await overlay(draft, 'type 3 9'), {ok: true, type: 'i32/T'})
   writeFileSync(dep, '(fn value [] bool/T true)')
   assert.equal((await overlay(draft, cases[0][0])).ok, false)
@@ -5727,7 +5762,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries) {
   const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {

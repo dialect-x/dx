@@ -77,6 +77,9 @@ DX
 expect '{"ok":true,"source":"(fn f [(n i32/T)] i32/T n)"}' dx check --stdio main.dx <<'DX'
 check-source "(fn f [(x i32/T)] i32/T x)" rename --offset 8 n
 DX
+expect '{"ok":true,"source":"(fn f [] i32/T 42)"}' dx check --stdio main.dx <<'DX'
+check-source "(fn f [] i32/T true)" patch (replace (atom true) 42)
+DX
 # Check a generated program without writing source to the project.
 printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
   dx fix - |
