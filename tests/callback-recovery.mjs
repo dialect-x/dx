@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkContravariantCalls(compile, assemble, recover)
   checkCovariantCalls(compile, assemble, recover)
   checkTailResults(compile, assemble, recover)
   checkMultipleTailResults(compile, assemble, recover)
@@ -158,6 +159,62 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
       (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
     assert.equal(WebAssembly.validate(raw), true)
     assert.equal(recover(raw, 'run'), 'signature')
+  }
+}
+
+function checkContravariantCalls(compile, assemble, recover) {
+  const make = (op, callee, operand) => assemble(`(module
+    (type $base (sub (func (param eqref (ref i31)) (result anyref))))
+    (type $middle (sub $base (func (param eqref eqref) (result eqref))))
+    (type $child (sub final $middle (func (param anyref anyref) (result (ref i31)))))
+    (import "env" "observe" (func $observe (param i32) (result i32)))
+    (func $child (type $child)
+      local.get 0 ref.is_null if (result (ref i31))
+        local.get 1 ref.cast (ref i31)
+      else
+        local.get 0 ref.cast (ref i31)
+      end)
+    (elem declare func $child)
+    (func (export "run") (result anyref)
+      ${operand}
+      i32.const 17 call $observe ref.i31
+      ${callee} ${op} $base))`)
+  for (const op of ['call_ref', 'return_call_ref']) {
+    for (const callee of ['ref.func $child', 'ref.null $child']) {
+      for (const [input, expected, trace] of [
+        ['i32.const 9 call $observe ref.i31', 9, [9, 17]],
+        ['ref.null eq', 17, [17]],
+      ]) {
+        const original = make(op, callee, input)
+        const rebuilt = compile(recover(original, 'run'))
+        if (op === 'return_call_ref' && callee === 'ref.func $child') {
+          assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /\breturn_call /)
+        }
+        for (const binary of [original, rebuilt]) {
+          const seen = []
+          const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary), {
+            env: {observe(n) { seen.push(n); return n }},
+          }).exports
+          if (callee === 'ref.func $child') assert.equal(run(), expected)
+          else assert.throws(() => run(), WebAssembly.RuntimeError)
+          assert.deepEqual(seen, trace)
+        }
+      }
+      // The child accepts anyref, but the declared call requires eqref.
+      const bad = make(op, callee, 'ref.null any')
+      assert.equal(WebAssembly.validate(bad), false)
+      assert.equal(recover(bad, 'run'), 'invalid')
+    }
+  }
+  for (const [parent, child] of [['anyref', 'eqref'], ['eqref', '(ref eq)'], ['eqref', 'externref']]) {
+    const bad = assemble(`(module
+      (type $base (sub (func (param ${parent}))))
+      (type $child (sub final $base (func (param ${child}))))
+      (func $child (type $child))
+      (elem declare func $child)
+      (func (export "run") i32.const 1 ref.i31 ref.func $child call_ref $base))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'run'), 'invalid')
   }
 }
 

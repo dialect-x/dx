@@ -1908,10 +1908,34 @@ The immediate names a function type.
 The top operand supplies the callee, with the arguments beneath it.
 For a known `ref.func`, declaration recovery resolves the function and emits a direct ordinary or tail call with the original frequency hint.
 For a typed null it preserves argument effects before the null trap.
-A known function or typed null can use a declared subtype with the same parameter types and narrower reference results.
+A known function or typed null can use a declared subtype with wider reference parameters and narrower reference results.
+Each argument must fit the parent’s declared parameter before recovery widens it for the child.
 The reader checks each declared edge and keeps the parent’s result types on the operand stack after `call_ref`.
 For `return_call_ref`, the caller must accept the parent’s declared results even when the child returns something more specific.
-A narrower signature alone does not establish a subtype relationship.
+Compatible signatures alone do not establish a subtype relationship.
+
+The child below accepts `anyref`, but the call through its parent requires `eqref`.
+Changing the enclosing function’s input to `anyref` leaves the child able to accept it and makes the call through the parent invalid.
+
+```dx
+(import std/wasm)
+
+(test "a wider child parameter does not relax the parent call"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 21 3 80 0 96 1 109 1 127 79 1 0 96 1 110 1 127 96 1 109 1 127
+    3 3 2 1 2
+    7 7 1 3 114 117 110 0 1
+    9 5 1 3 0 1 0
+    10 16 2 5 0 32 0 209 11 8 0 32 0 210 0 21 0 11)
+    (and
+      (match (wasm/declaration data "run") ((Ok _) true) (_ false))
+      (do
+        (byte-array/set data 28 110)
+        (match (wasm/declaration data "run")
+          ((Err (Expression (UnsupportedOperandType 2))) true)
+          (_ false))))))
+```
 
 Here the child returns `eqref` and the call uses its parent’s `anyref` result.
 Changing only the enclosing function’s result to `eqref` makes the tail call invalid.

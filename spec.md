@@ -32,15 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover a known function subtype that accepts wider parameters than its parent.
-Start with a child accepting `anyref` called through a parent requiring `eqref`.
-Check the actual arguments against the parent before widening them for the child.
-Verify evaluation order, combined parameter and result variance, typed null traps and rejection of the reverse direction.
+Support `:wasm/open` on `fn/type` and `fn/type/private` declarations for a non-final WebAssembly function root.
+Preserve the declared identity on `:wasm/type` functions and typed references.
+Test the emitted type section and link against an independent Wasm client that expects an open root.
+Keep ordinary function types final and reject duplicate or misplaced options.
+Follow with `:wasm/parent` and recovery of calls through a local holding a declared function subtype.
 
 ## Implementation notes
 
-Known function references and typed nulls can call a parent signature through declared subtypes with matching parameters and narrower reference results.
-Recovery checks each edge for result compatibility, equal arity and a non-final parent.
+Known function references and typed nulls can call a parent signature through declared subtypes with wider reference parameters and narrower reference results.
+Recovery checks each edge for parameter and result compatibility, equal arity and a non-final parent.
+Every argument must fit the parent’s parameter before it widens for the child.
+The callback tests check argument evaluation order and side effects before a typed null traps.
 Ordinary calls keep the parent’s static result types.
 A tail call checks the parent’s results against the caller before forwarding the child’s results in one step.
 Dynamic callbacks still require matching signatures.

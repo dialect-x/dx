@@ -4950,15 +4950,23 @@
     (finish-expression ctx failure args)))
 
 (fn/private take-arguments [(ctx Reconstructor) (position i32/T) (stack (list/T Expression)) (count i32/T)
-  (params (option/T ParameterLayout)) (args (list/T Expression))]
+  (params (option/T ParameterLayout)) (args (list/T Expression))
+  (callee (option/T CallSignature) :default (variant _ None))]
   (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
   (if (= count 0) (variant result/T Ok (pair/make stack args))
     (match stack
       ((Link arg remaining)
         (let/* [
           (ty (match params ((Some layout) (parameter-type layout (- count 1))) (_ (variant SlotType Word))))
-          (operand (try/result (slot-operand ctx ty arg position)))]
-          (take-arguments ctx position remaining (- count 1) params (list/prepend operand args))))
+          ; Check the call site's contract before adapting the argument to a known child.
+          (checked (try/result (slot-operand ctx ty arg position)))
+          (operand (match callee
+            ((Some signature)
+              (let dest (parameter-type (get signature parameters) (- count 1))
+                (if (same-slot ty dest) checked
+                  (try/result (slot-operand ctx dest (slot-value ty checked) position)))))
+            (_ checked)))]
+          (take-arguments ctx position remaining (- count 1) params (list/prepend operand args) :callee callee)))
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
 
 (fn/private capture-results [(ctx Reconstructor) (position i32/T) (raw Expression)
@@ -4991,9 +4999,10 @@
 
 (fn/private reconstruct-call [(offset i32/T) (target CallTarget) (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T)
   (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))
-  (actual (option/T ResultLayout) :optional)] (result/T text/T ExpressionError)
+  (callee (option/T CallSignature) :optional)] (result/T text/T ExpressionError)
   (let/* [
-    ([remaining args] (try/result (take-arguments ctx position stack count params (list/empty))))
+    ([remaining args] (try/result (take-arguments ctx position stack count params (list/empty) :callee callee)))
+    (actual (option/map callee (lambda [signature] (get signature result))))
     (call (variant Expression Invoke target args))
     (opening (match (call-opening ctx offset target params results)
       ((Some head) (variant (option/T text/T) Some head))
@@ -5183,11 +5192,15 @@
         (to (result-slot expected i))]
         (or (same-slot from to) (accepts-entry types to from)))))))
 
-; A known callee can return narrower references without changing its parameter layout.
+; Parent inputs must fit the child and child results must fit the parent.
 (fn/private call-fits [(types TypeSection) (child CallSignature) (parent CallSignature)] bool/T
   (and (text/= (get child label) (get parent label))
     (= (get (get child parameters) count) (get (get parent parameters) count))
-    (same-parameters (get child parameters) (get parent parameters) 0)
+    (iter/all (iter/range 0 (get (get parent parameters) count)) (lambda [i]
+      (let/* [
+        (from (parameter-type (get parent parameters) i))
+        (to (parameter-type (get child parameters) i))]
+        (or (same-slot from to) (accepts-entry types to from)))))
     (results-fit types (get child result) (get parent result))))
 
 (fn/private callback-at [(types TypeSection) (i i32/T) (use AggregateUse)] (option/T CallSignature)
@@ -5652,7 +5665,7 @@
             (! (results-fit types results (get ctx result))))
             (raise (variant ExpressionError UnsupportedSignature)) ()))]
           (reconstruct-call offset (variant CallTarget Direct (source-function bindings index))
-            rest ctx position args arity results tail (variant _ Some params) :actual (get actual result))))
+            rest ctx position args arity results tail (variant _ Some params) :callee actual)))
       ((Link (Reference (Null heap)) args) :when (match heap
         ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (known-call-subtype use types ty target shape)) (_ false))
         (trapping-call ctx position args shape tail
