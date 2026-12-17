@@ -582,14 +582,16 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 
 ### Records with recursive callbacks
 
-The reader can recover a Wasm recursion group containing one record or a chain of records followed by one callback.
-Each record after the first extends its immediate predecessor.
-When a parameter or result refers to the last record, the reader emits the callback inline.
-For a single record with a field referencing an independent callback, the reader emits a [named native callback](types.md#named-native-callbacks) and keeps both declarations together with `wasm/rec`.
+A record and its callback can appear in either order in a two-member Wasm recursion group.
+For a leading callback or one whose signature does not refer back to the record, the reader emits a [named native callback](types.md#named-native-callbacks) and preserves binary order with `wasm/rec`.
+The record must contain a field referencing that callback.
 An ordinary signature outside the group stays separate even when its parameters and results match.
-Recovery rejects a local function defined with that independent grouped signature, including when selected directly.
-Other parameters and results may refer to its ancestors.
+Recovery rejects a local function defined with that named grouped signature, including when selected directly.
+
+A trailing callback can also follow a chain of records where each record extends its immediate predecessor.
+When a parameter or result refers to the last record, the reader emits the trailing callback inline.
 That reference can appear in any position.
+Other parameters and results may refer to ancestors of the last record.
 Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier types.
 These include standalone functions, continuations and members of earlier groups of records and arrays.
 The reader preserves the parameter types, results and nullability of nested function and continuation references.
@@ -726,7 +728,7 @@ Recovery compares every parameter and result position, including reference nulla
 An empty result list stays distinct from a single i32 result.
 The reader checks both directions of the cycle and compares the ordered field types before sharing a declaration across equivalent groups.
 A function declared outside the group with the same parameters and result has a different Wasm identity.
-Recovery rejects that declaration because dX would assign it the group’s function type.
+For inline visitors, recovery rejects that declaration because dX would assign it the group’s function type.
 This check also applies to a callback nested in another signature.
 A visitor may take records from earlier visitor groups, so compare the signature with the visitor of each distinct record it mentions.
 
@@ -751,7 +753,7 @@ For example, a field in the parent can point to the child while the child’s pa
 Include isolated members in the count.
 When the group contains independent components, recovery emits [`wasm/rec`](types.md#explicit-wasmgc-recursion-groups) and lists all records and declared arrays in binary order.
 The [linking tests](../../../../tests/cli-array-recovery.mjs) rebuild each export separately and pass both results to a consumer expecting the original group.
-An independent callback must follow its only record and appear in a field of that record.
+The [callback tests](../../../../tests/gc-recovery.mjs) exercise both orders in one module so matching fields cannot hide distinct group identities.
 Resolve references to earlier groups first.
 Compare the entire ordered group using relative positions for internal references, then reuse equivalent groups by member position.
 Exposing one member in a signature exposes the whole group.

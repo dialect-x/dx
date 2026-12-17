@@ -2865,6 +2865,29 @@ function checkCallbackPositions(compile, recover, recoverAll) {
   assert.match(recovered, /\(fn\/type /)
   assert.match(recovered, /\(wasm\/rec /)
   assert.ok(WebAssembly.validate(compile(recovered)))
+
+  // Opposite orders must remain distinct even when the signatures and field lists coincide.
+  const orders = `
+    (rec (type $a (func (result i32))) (type $left (struct (field (ref $a)))))
+    (rec (type $right (struct (field (ref $b)))) (type $b (func (result i32))))
+    (rec (type $c (func (param (ref $self)) (result i32))) (type $self (struct (field (ref $c)))))`
+  const mixed = assemble(`(module ${orders}
+    (func (export "sum") (param (ref $left) (ref $right) (ref $self)) (result i32)
+      local.get 0 struct.get $left 0 call_ref $a
+      local.get 1 struct.get $right 0 call_ref $b i32.add
+      local.get 2 local.get 2 struct.get $self 0 call_ref $c i32.add))`)
+  const reader = new WebAssembly.Module(assemble(`(module ${orders}
+    (import "lib" "sum" (func $sum (param (ref $left) (ref $right) (ref $self)) (result i32)))
+    (func $first (type $a) i32.const 10)
+    (func $second (type $b) i32.const 20)
+    (func $third (type $c) i32.const 12)
+    (elem declare func $first $second $third)
+    (func (export "read") (result i32)
+      ref.func $first struct.new $left ref.func $second struct.new $right ref.func $third struct.new $self call $sum))`))
+  for (const bytes of [mixed, compile(recover(mixed, 'sum')), compile(recoverAll(mixed))]) {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(reader, {lib}).exports.read(), 42)
+  }
 }
 
 function checkVisitorParameters(compile, recover, recoverAll) {

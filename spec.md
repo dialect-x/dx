@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+A record and its callback can now appear in either order in a two-member WasmGC group.
+A leading callback can also take its own record as a parameter.
+The [mixed group test](tests/gc-recovery.mjs) checks that opposite layouts remain distinct in one module.
+The [CLI checks](tests/cli-array-recovery.mjs) link the original and recovered exports against matching clients and reject clients expecting the opposite order.
+
 Use [named native callbacks](.claude/skills/dx/references/types.md#named-native-callbacks) to keep a record field's function signature in an explicit WasmGC recursion group.
 Recovery preserves an independent callback after its record and distinguishes it from an ordinary signature with the same parameters and results.
 The [linking tests](tests/cli-array-recovery.mjs) invoke both signatures through an independent client and repeat the grouped call after selecting one export.
@@ -2509,10 +2514,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a record whose independent callback precedes it in the WasmGC recursion group.
-Preserve binary order when the record is the only exported parameter and the callback appears only in its field.
-Link both orderings against independently assembled clients and reject a client expecting the opposite order.
-Keep rejecting function definitions that would lose the identity of their grouped type.
+Bind a local function definition to an explicit native callback type in a WasmGC recursion group.
+Check the declared parameter and result types before emission and preserve the chosen type index for both exports and `ref/func`.
+Start with a callback returning a nullable external reference and keep an ordinary function of the same signature distinct.
+Recover both selected and whole modules and link them to a client that expects the original grouped function type.
 
 ### Recent progress
 

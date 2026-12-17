@@ -11,11 +11,14 @@ const compile = moduleCompiler(root, compiler)
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
 
-{
-  // Both callbacks return externref but only one belongs to the record's group.
-  const types = `(rec (type $node (struct (field (ref $cb))))
-    (type $cb (func (result externref))))
-    (type $plain (func (result externref)))`
+// Both callbacks return externref but only one belongs to the record's group.
+const record = '(type $node (struct (field (ref $cb))))'
+const callback = '(type $cb (func (result externref)))'
+for (const [first, second] of [[record, callback], [callback, record]]) {
+  const types = `(rec ${first} ${second}) (type $plain (func (result externref)))`
+  const opposite = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input:
+    `(module (rec ${second} ${first})
+      (import "api" "run" (func (param (ref $node)) (result externref))))`}))
   const wat = `(module ${types}
     (func (export "run") (param (ref $node)) (result externref)
       local.get 0 struct.get $node 0 call_ref $cb)
@@ -41,6 +44,7 @@ const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
       (func (export "go") (result externref) ref.func $read struct.new $node call $run))`}))
     for (const mod of recoveredModules(wat, names)) {
       const api = new WebAssembly.Instance(mod).exports
+      assert.throws(() => new WebAssembly.Instance(opposite, {api}), WebAssembly.LinkError)
       const value = {}
       const {go, plain} = new WebAssembly.Instance(client, {api, env: {read: () => value}}).exports
       assert.equal(go(), value)
