@@ -3,6 +3,15 @@ import {once} from 'node:events'
 import {closeSync, mkdirSync, openSync, readFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 
+/** Budgets one GiB of available memory per worker for concurrent compiler and native builds. */
+export function bootstrapJobs(requested, cpus, bytes) {
+  if (requested === undefined) return Math.max(1, Math.min(16, cpus, Math.floor(bytes / 2 ** 30)))
+  if (!/^[1-9][0-9]*$/.test(requested) || !Number.isSafeInteger(Number(requested))) {
+    throw new RangeError('--check-jobs requires a positive integer')
+  }
+  return Number(requested)
+}
+
 /** Stops taking work after a failure and drains active jobs before the caller removes their inputs. */
 export async function runPool(tasks, jobs, run) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new RangeError('Expected a positive worker count')
@@ -27,6 +36,7 @@ export async function runPool(tasks, jobs, run) {
 /** Runs independent checks with private caches and replays each log in declaration order. */
 export async function runChecks(checks, jobs, {cwd, env, work}) {
   const start = performance.now()
+  jobs = Math.min(jobs, checks.length)
   const logs = new Map()
   async function check([name, command, ...args]) {
     const dir = resolve(work, name)

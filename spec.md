@@ -32,8 +32,8 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Scale the clean bootstrap on larger development hosts.
-Measure cold example builds independently of cached builds and retain a serial option for diagnosing failures.
+Measure how test compilation scales with more than four workers.
+Compare cold suites, unchanged runs and single-file edits with identical output before changing the default.
 
 ## Implementation notes
 
@@ -249,8 +249,10 @@ Literal lane indices and shuffle masks remain instruction immediates.
 Ordinary calls and pipeline stages share the same query path.
 An intrinsic has no source definition, while an identically named function in a local namespace keeps its own declaration.
 
-The [clean bootstrap](tests/bootstrap.mjs) runs independent checks with up to four workers after compiler reproduction.
-Use `--check-jobs 1` to isolate failures in that phase.
+The [clean bootstrap](tests/bootstrap.mjs) chooses up to 16 workers based on available CPUs and a budget of one GiB of available memory per worker.
+Use `--check-jobs N` to override the limit for example builds, independent checks and native command groups.
+Each pool starts at most one worker per task.
+Use `--check-jobs 1` to isolate failures within these pools.
 Each suite gets its own temporary directory and dX cache.
 
 `dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.

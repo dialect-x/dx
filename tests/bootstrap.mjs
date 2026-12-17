@@ -6,7 +6,7 @@ import {availableParallelism, tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
-import {runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
 
 const {values: {candidate, native, 'check-jobs': checkJobs, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
@@ -18,10 +18,10 @@ const {values: {candidate, native, 'check-jobs': checkJobs, 'native-wasm': nativ
 const [seed, ...groups] = positionals
 const outputs = [keepAdapter, saveCommand].filter(path => path !== undefined)
 const includeNative = native || nativeWasm || commandsOnly
-if ((checkJobs !== undefined && (commandsOnly || !/^[1-4]$/.test(checkJobs))) ||
-    !seed || outputs.includes('') || (native && nativeWasm) ||
+const jobs = bootstrapJobs(checkJobs, availableParallelism(), process.availableMemory())
+if (!seed || outputs.includes('') || (native && nativeWasm) ||
     (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs 1..4] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--check-jobs N] [GROUP ...]')
 }
 
 if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
@@ -126,9 +126,9 @@ async function verify() {
   // Warm the launcher once before sharing its compiler across independent builds.
   assert.ok(examples.includes('hello.dx'))
   await buildExample('hello.dx')
-  const jobs = Math.min(4, availableParallelism())
-  await runPool(examples.filter(name => name !== 'hello.dx'), jobs, buildExample)
-  console.log(`Example builds with ${jobs} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
+  const pending = examples.filter(name => name !== 'hello.dx')
+  await runPool(pending, jobs, buildExample)
+  console.log(`Example builds with ${Math.min(jobs, pending.length)} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
   run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
@@ -191,7 +191,7 @@ async function verify() {
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],
     ['frontend', 'node', 'tests/frontend.mjs', next],
-  ], Number(checkJobs ?? jobs), {cwd, env, work})
+  ], jobs, {cwd, env, work})
   if (includeNative) checkNative(compiler)
   if (keepAdapter) {
     writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
@@ -209,7 +209,7 @@ async function verify() {
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler)
-    if (!nativeWasm) run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', ...groups)
+    if (!nativeWasm) run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs), ...groups)
   }
 }
 

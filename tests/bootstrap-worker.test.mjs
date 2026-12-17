@@ -3,7 +3,20 @@ import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {test} from 'node:test'
-import {runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
+
+test('bootstrap concurrency respects CPU and memory limits unless explicitly chosen', () => {
+  const gib = 2 ** 30
+  assert.equal(bootstrapJobs(undefined, 32, 120 * gib), 16)
+  assert.equal(bootstrapJobs(undefined, 8, 64 * gib), 8)
+  assert.equal(bootstrapJobs(undefined, 32, 3.5 * gib), 3)
+  assert.equal(bootstrapJobs(undefined, 2, 0), 1)
+  assert.equal(bootstrapJobs('1', 32, 120 * gib), 1)
+  assert.equal(bootstrapJobs('24', 32, 120 * gib), 24)
+  for (const count of ['0', '-1', '', '3.5', '8x', '9007199254740992']) {
+    assert.throws(() => bootstrapJobs(count, 32, 120 * gib), /positive integer/)
+  }
+})
 
 test('a failed worker stops dispatch and waits for its active sibling', async () => {
   const gate = Promise.withResolvers()

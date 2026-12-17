@@ -848,6 +848,7 @@ During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh 
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command.
 Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
 Run `tests/commands.sh --compiler FILE.wasm forms-emission` for the reader, source positions and type parameter identity.
+When a private scanner signature changes, update the [reader fixture](../../../../tests/signatures.mjs) and its direct Wasm calls together.
 Check both the written sequence and the expanded tree because one shorthand keyword yields two distinct symbols with the same span.
 Compare references directly when an operation must return an existing form or group array.
 Use `source-emission` for graph loading, symbol lookup and the generated checker.
@@ -1084,9 +1085,11 @@ Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
-The editor, frontend, propagation, compiler tools, discovery and documentation checks share up to four workers after source restoration and compiler reproduction.
-Use `--check-jobs 1` to run these checks in sequence or choose a limit from 1 through 4.
-The example build has its own worker limit.
+The editor, frontend, propagation, compiler tools, discovery and documentation checks run independently after source restoration and compiler reproduction.
+Example builds, these six checks and native command groups use separate pools with the same concurrency limit.
+The default uses up to 16 available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
+Pass `--check-jobs N` to select a positive limit or `--check-jobs 1` to run each pool serially.
+The nested `dx test` invocations and the Wasm runner retain their own scheduling.
 Keep suite outputs outside the checkout so test discovery sees the same files regardless of timing.
 Each suite receives a private `TMPDIR` and `DX_CACHE_DIR`.
 Standard output replays in declaration order after the workers finish and standard error streams immediately.
