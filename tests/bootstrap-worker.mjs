@@ -1,10 +1,11 @@
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {closeSync, mkdirSync, openSync, readFileSync} from 'node:fs'
+import {availableParallelism} from 'node:os'
 import {join, resolve} from 'node:path'
 
 /** Budgets one GiB of available memory per worker for concurrent compiler and native builds. */
-export function bootstrapJobs(requested, cpus, bytes) {
+export function bootstrapJobs(requested, cpus = availableParallelism(), bytes = process.availableMemory()) {
   if (requested === undefined) return Math.max(1, Math.min(16, cpus, Math.floor(bytes / 2 ** 30)))
   if (!/^[1-9][0-9]*$/.test(requested) || !Number.isSafeInteger(Number(requested))) {
     throw new RangeError('--check-jobs requires a positive integer')

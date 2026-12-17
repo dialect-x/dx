@@ -45,9 +45,10 @@ Large test modules materialize single-use text literals on demand.
 Repeated references and global initializers still share direct reads.
 Ordinary modules and commands keep their original literal layout.
 
-The [runtime fixtures](tests/fixture.mjs) reuse compiled code with private source trees and a fresh WASI instance for each module query.
+The [test host](tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, signature and emission query.
 Depth checks still exercise Wasmtime's default stack.
-Run `tests/run-wasm.sh --jobs 1` for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
+The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
+Use `--jobs 1` on either suite for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
 
 The emitter indexes checked bodies and queued specializations by declaration offset.
 It still compares definition identity within each bucket and keeps the first reusable slot in discovery order.
@@ -55,8 +56,8 @@ The [pipeline checks](compiler/pipeline.test.dx) cover unrelated declarations at
 
 ## Next small milestone
 
-Reduce repeated checker startup in the signature and emission fixtures.
-Compare every response, including failed requests and diagnostics, and align the command runner's worker budget with the clean bootstrap.
+Render type queries in s-expression form directly in dX.
+Preserve source paths, selections and diagnostics in one-shot and resident requests while removing redundant conversion in the host.
 
 ## Implementation notes
 

@@ -728,7 +728,7 @@ Run one group per invocation of `tests/signatures.mjs`, such as `--bindings` for
 
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map
-tests/commands.sh signatures
+tests/commands.sh signature-queries
 ```
 
 Group live comparisons by entry file and query kind.
@@ -739,7 +739,7 @@ For [graph checks](lookup.md#checking-a-local-import-graph), compare the union o
 A passing command can silently miss a disconnected module.
 Register each independent command or host adapter in `compilerEntries` in `tests/signatures.mjs` and rerun `tests/commands.sh --compiler FILE.wasm source-emission`.
 The documentation reader lists private, public and imported functions without traversing the import graph.
-Query their signatures in one batch per file using the same heap settings as the graph checks.
+Query their signatures in one batch per file.
 Keep compiler and library inputs stable until the run reports the declaration count and exits.
 To test coverage, add an unreferenced file containing only a private function in a disposable checkout and verify that the error names it.
 
@@ -897,7 +897,10 @@ Render the resolved definition through `symbol/display-name` so a local alias na
 Run `node tests/check-session.mjs --compiler FILE.wasm --names` to check fresh and resident answers after changing only imports.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
-Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for the full emission suite with one precompiled command.
+Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for the full emission suite with one compiled command.
+Each signature and emission request uses a fresh WASI instance with its own streams and preopened directories.
+Use this in-process path only for trusted compiler fixtures.
+When changing the host, compare raw output, errors and exit status against the standalone command and repeat the checks with a low descriptor limit.
 Use `--items` for declaration checks and `--exports` for export boundaries.
 When adding a case, run the focused group and check that the full suite includes it.
 
@@ -998,7 +1001,6 @@ See `checkSymbolIndex` in `tests/signatures.mjs` for sharing nominal types acros
 Pass the opaque index between independently emitted dX modules and check lookup answers.
 For shared enum inputs, construct each case from its declaration so a new case cannot silently leave a hand-written Wasm type out of date.
 Run `node tests/frontend.mjs ADAPTER.wasm` to check reader diagnostics and symbol lookup.
-When precompiling the compiler graph checks, use the same Wasmtime heap setting for compilation and execution.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
 Importing the function checker from the pattern checker would introduce a cycle through destructuring.

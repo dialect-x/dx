@@ -1,4 +1,3 @@
-import {availableParallelism} from 'node:os'
 import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {constants, copyFileSync, mkdirSync, realpathSync} from 'node:fs'
 import {join} from 'node:path'
@@ -10,7 +9,7 @@ export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery', 'cli
 
 /** Runs file, runtime and ABI checks under a single worker limit. */
 export async function runFixtures(work, groups, compiler, requested) {
-  const jobs = bootstrapJobs(requested, availableParallelism(), process.availableMemory())
+  const jobs = bootstrapJobs(requested)
   mkdirSync(work, {recursive: true})
   // The launcher resolves symlinks such as /var on macOS before reporting diagnostics.
   work = realpathSync(work)

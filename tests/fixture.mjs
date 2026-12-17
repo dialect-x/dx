@@ -1,4 +1,4 @@
-import {closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync} from 'node:fs'
+import {closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {compileStandalone, sourceLayout, standard} from '../tools/standalone.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
@@ -33,23 +33,22 @@ export function memoryFixtures(adapter) {
 }
 
 /**
- * Runs a trusted compiler in a fresh WASI instance for one loose fixture.
- * Calls written with the total bytes on stdout after each successful write.
+ * Runs a trusted compiler with private streams and a fresh WASI instance.
+ * Calls the optional write observer with the total byte count on stdout.
  */
-export function fixtureCommand(module, work, entry, query, names = [], written) {
+export function commandResult(module, work, args, {preopens = {}, input = '', written} = {}) {
   const {WASI} = process.getBuiltinModule('node:wasi')
-  const {root, file} = sourceLayout(entry)
-  const args = ['dx', '--std-preopen', '--entry', file, query, ...names]
   const io = mkdtempSync(join(work, 'io-'))
   const streams = []
   function open(name) {
-    const fd = openSync(join(io, name), 'wx+')
+    const fd = openSync(join(io, name), name === 'stdin' ? 'r' : 'wx')
     streams.push(fd)
     return fd
   }
   try {
+    writeFileSync(join(io, 'stdin'), input, {flag: 'wx'})
     const stdout = open('stdout')
-    const host = new WASI({version: 'preview1', args, preopens: {'.': root, std: standard},
+    const host = new WASI({version: 'preview1', args: ['dx', ...args], preopens,
       stdin: open('stdin'), stdout, stderr: open('stderr'), returnOnExit: true})
     const imports = host.getImportObject()
     const wasi = imports.wasi_snapshot_preview1
@@ -61,19 +60,28 @@ export function fixtureCommand(module, work, entry, query, names = [], written) 
         return result
       }
     }
-    const instance = new WebAssembly.Instance(module, imports)
     try {
-      const code = host.start(instance)
-      if (code !== 0) throw new Error(readFileSync(join(io, 'stderr'), 'utf8').trimEnd() || 'Compiler exited with ' + code)
-      return readFileSync(join(io, 'stdout'))
+      const instance = new WebAssembly.Instance(module, imports)
+      const status = host.start(instance)
+      return {status, stdout: readFileSync(join(io, 'stdout')), stderr: readFileSync(join(io, 'stderr'))}
     } finally {
       // Thousands of source graphs can exhaust the host descriptor limit before garbage collection.
-      wasi.fd_close(3)
-      wasi.fd_close(4)
+      const count = Object.keys(preopens).length
+      for (let i = 0; i < count; i++) wasi.fd_close(3 + i)
     }
   } finally {
     for (const fd of streams) closeSync(fd)
+    rmSync(io, {recursive: true, force: true})
   }
+}
+
+/** Returns the binary output of a compiler query on one loose fixture. */
+export function fixtureCommand(module, work, entry, query, names = [], written) {
+  const {root, file} = sourceLayout(entry)
+  const args = ['--std-preopen', '--entry', file, query, ...names]
+  const result = commandResult(module, work, args, {preopens: {'.': root, std: standard}, written})
+  if (result.status) throw new Error(result.stderr.toString().trimEnd() || 'Compiler exited with ' + result.status)
+  return result.stdout
 }
 
 /** Compiles independent module graphs with the selected compiler. */

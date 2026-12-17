@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
-import {availableParallelism, tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
@@ -18,7 +18,7 @@ const {values: {candidate, native, 'check-jobs': checkJobs, 'native-wasm': nativ
 const [seed, ...groups] = positionals
 const outputs = [keepAdapter, saveCommand].filter(path => path !== undefined)
 const includeNative = native || nativeWasm || commandsOnly
-const jobs = bootstrapJobs(checkJobs, availableParallelism(), process.availableMemory())
+const jobs = bootstrapJobs(checkJobs)
 if (!seed || outputs.includes('') || (native && nativeWasm) ||
     (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
   throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--check-jobs N] [GROUP ...]')

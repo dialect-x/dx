@@ -8,7 +8,8 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {isModuleFile, moduleSnapshot, readFile} from '../tools/check-source.mjs'
 import {declarations} from '../tools/documentation.mjs'
-import {bootstrapHeap, takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
+import {commandResult} from './fixture.mjs'
+import {takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
 import {scalarResult, unary64, conversionCases} from './scalar.mjs'
@@ -133,31 +134,17 @@ assert.deepEqual([...emissionGroups].sort(), individual.map(name => name.slice(2
 
 const wasm = selected ?? localCompiler()
 if (!wasm) throw new Error('Run node tools/seed.mjs to install the compiler seed')
+const compiled = new WebAssembly.Module(readFileSync(wasm))
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
-const compiled = join(work, 'lookup.cwasm')
-const large = join(work, 'compiler-graph.cwasm')
-let preparedGraph = false
 const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
 let requests = 0
 
 function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   requests++
-  // Keep the larger heap local to queries over the compiler's own graph.
-  const graph = (kind === 'check' && root === '.' && compilerEntries.includes(file)) ||
-    (root === '.' && file?.startsWith('compiler/') && (kind === 'signature' || kind === 'type-at')) ||
-    (kind === 'emit' && file === 'lookup.dx' && name === 'report')
-  const heap = graph ? ['-O', bootstrapHeap] : []
-  if (graph && !preparedGraph) {
-    execFileSync('wasmtime', ['compile', ...features, ...heap, wasm, '-o', large])
-    preparedGraph = true
-  }
-  const result = spawnSync('wasmtime', ['run', ...features, ...heap, '--allow-precompiled',
-    ...(root ? ['--dir', root + '::.'] : []), graph ? large : compiled, ...(file ? ['--entry', file] : []),
-    ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input, maxBuffer: 256 * 1024 * 1024})
-  if (result.error) throw result.error
-  assert.equal(result.signal, null, 'Wasmtime terminated by ' + result.signal)
+  const args = [...(file ? ['--entry', file] : []), ...(standard ? ['--std'] : []), kind, ...[name].flat()]
+  const result = commandResult(compiled, work, args, {preopens: root ? {'.': root} : {}, input})
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal((status ? result.stdout : result.stderr).length, 0, input)
   if ((kind === 'emit' || kind === 'module') && !status) return result.stdout
@@ -3934,10 +3921,6 @@ const checkTypes = group === '--types' || group === '--all'
 try {
   mkdirSync(dir)
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
-  // Precompile the selected checker outside the fixture grant.
-  // Each query still starts a fresh guest with its own input and permissions.
-  const tuning = quick ? ['-O', 'opt-level=0'] : []
-  execFileSync('wasmtime', ['compile', ...features, ...tuning, wasm, '-o', compiled])
   if (group !== '--types') {
     if (adapter) {
       const snapshot = {seed: readFileSync(adapter), sources: moduleSnapshot('compiler'), standardLibrary: moduleSnapshot('std')}

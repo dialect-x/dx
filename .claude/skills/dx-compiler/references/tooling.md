@@ -292,7 +292,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 When adding a command group, check the clean bootstrap copy for every script the group invokes.
 Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional shells available to exercise their completion adapters.
 
-The default uses up to four available workers.
+The command runner and clean bootstrap default to at most 16 workers, bounded by available CPUs and one GiB of available memory per worker.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.

@@ -1,8 +1,9 @@
+import {bootstrapJobs} from './bootstrap-worker.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {execFile, execFileSync} from 'node:child_process'
 import {mkdtempSync, rmSync, statSync} from 'node:fs'
-import {availableParallelism, tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
@@ -25,9 +26,10 @@ groups.set('component-string', [process.execPath, 'tests/component-string.mjs', 
 groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command])
 groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
 groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs'])
-groups.set('signature-queries', [process.execPath, 'tests/signatures.mjs', '--compiler', command])
+const signatures = [process.execPath, '--disable-warning=ExperimentalWarning', 'tests/signatures.mjs', '--compiler', command]
+groups.set('signature-queries', signatures)
 for (const name of emissionGroups) {
-  groups.set(name + '-emission', [process.execPath, 'tests/signatures.mjs', '--compiler', command, '--' + name])
+  groups.set(name + '-emission', [...signatures, '--' + name])
 }
 for (const [name, checks] of Object.entries(standaloneEditGroups)) {
   groups.set(name, [process.execPath, 'tests/check-session.mjs', '--compiler', command,
@@ -66,7 +68,7 @@ for (const name of names) {
     process.exit(2)
   }
 }
-const jobs = Number(values.jobs ?? Math.min(4, availableParallelism()))
+const jobs = Number(values.jobs ?? bootstrapJobs())
 if (!Number.isSafeInteger(jobs) || jobs < 1) {
   console.error('--jobs requires a positive integer')
   process.exit(2)
