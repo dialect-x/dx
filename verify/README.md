@@ -554,6 +554,11 @@ Vary the callback case, closure or native reference, inferred or named row and o
 Compare omission with a plain data payload, a host call during setup, a local callback and a host callback.
 The mutation treats a supplied optional argument as absent and must expose a forbidden call in the emitted module.
 
+Run `node verify/effect.mjs --model delayedResultRows --mutate` for 160 programs returning a closure with a declared callback row.
+Use the same arguments as `omittedResultRows` and either invoke or discard each returned closure.
+Setup calls must occur in both cases and callback calls only on invocation.
+Removing the nested dependency must allow a forbidden host call.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 Compare a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

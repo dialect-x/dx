@@ -130,6 +130,9 @@ Mark the callback inside the result first and use `default/with-row-leaf` to res
 Keep optional argument insertion on `default/payload` because it supplies exactly one layer.
 Run the `nestedOptions` model to compare declared and inferred rows across imports.
 Use `omittedResultRows` to check that synthesized `Present` and `Absent` preserve the cases of explicit option constructors.
+For a declared return bound, `effect/result-targets` follows the stored options through `optional-result-targets`.
+Only a complete option summary without `Some` establishes absence.
+Use the `delayedResultRows` model to compare invocation and discard.
 When comparing an imported call path, include the namespace as displayed from the caller.
 When widening accepted callback shapes, run both full test files above before bootstrapping.
 Filtering on `host effects` misses rejection tests named for specific row forms.

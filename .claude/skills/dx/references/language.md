@@ -1302,6 +1302,28 @@ The caller still needs permission for any host calls used to construct the argum
     (= (run :task (variant _ Ok (lambda [] 42))) 42)))
 ```
 
+A factory can place the row on its returned closure and keep construction host-independent.
+Evaluating the supplied argument still happens immediately.
+Discarding the closure skips its invocation effects.
+
+```dx
+(import std/option)
+(import std/result)
+
+(fn/private later [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)]
+  (-> i32/T :effects [(row E)]) :effects []
+  (lambda []
+    (match task
+      ((Some (Ok f)) (f))
+      (_ 0))))
+
+(test "a returned closure runs its optional callback on demand"
+  (and
+    (= (apply (later)) 0)
+    (= (apply (later :task (variant _ Ok (lambda [] 42)))) 42)
+    (= (let _ (later :task (variant _ Ok (lambda [] (i32// 1 0)))) 7) 7)))
+```
+
 A fallback can instead live in `Err` when `Ok` carries data.
 
 ```dx

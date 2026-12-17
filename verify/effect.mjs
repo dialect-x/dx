@@ -1498,7 +1498,7 @@ function* nestedOptions() {
 }
 
 // Exercise the implicit outer Some independently of the result tag and any explicit inner option.
-function* omittedResultRows() {
+function* optionalResultPrograms() {
   for (const depth of [1, 2]) for (const kind of ['->', 'FnRef']) for (const tag of ['Ok', 'Err']) {
     const other = tag === 'Ok' ? 'Err' : 'Ok'
     const pattern = optionLayers('(' + tag + ' f)', depth, inner => '(Some ' + inner + ')')
@@ -1515,24 +1515,54 @@ function* omittedResultRows() {
       const value = data ? other + (setup ? ' (tick)' : ' 1') : tag + ' ' + target
       const wrapped = optionLayers('(variant _ ' + value + ')', depth - Number(optional), inner => '(variant _ Some ' + inner + ')')
       const argument = mode === 'omit' ? '' : ' :task ' + wrapped
-      for (const named of [false, true]) {
-        const row = named ? ' :effects [(row E)]' : ''
-        const replay = [
-          '(import std/option :as o) (import std/result :as r)',
-          '(import/fn read "env" "read" [] i32/T)',
-          '(import/fn tick "env" "tick" [] i32/T)',
-          '(fn local [] i32/T 3)',
-          '(fn helper [(task ' + input(row) + ' ' + marker + ')] i32/T' + row +
-            ' (match task (' + pattern + ' (apply f)) (_ 0)))',
-          '(fn root [] i32/T (helper' + argument + '))',
-        ].join('\n')
-        const calls = Number(mode === 'read')
-        const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
-        const queries = [['5 5', '(-> ' + input(' :effects [(row 0)]') + ' i32/T :effects [(row 0)])']]
-        yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [],
-          via: setup ? '' : 'helper -> ', queries, sameAsPrevious: named,
-          runs: [{calls, ticks: Number(setup), result: mode === 'local' ? 3 : calls * 7}]}
-      }
+      yield {input, marker, pattern, argument, mode, setup}
+    }
+  }
+}
+
+function* omittedResultRows() {
+  for (const {input, marker, pattern, argument, mode, setup} of optionalResultPrograms()) {
+    for (const named of [false, true]) {
+      const row = named ? ' :effects [(row E)]' : ''
+      const replay = [
+        '(import std/option :as o) (import std/result :as r)',
+        '(import/fn read "env" "read" [] i32/T)',
+        '(import/fn tick "env" "tick" [] i32/T)',
+        '(fn local [] i32/T 3)',
+        '(fn helper [(task ' + input(row) + ' ' + marker + ')] i32/T' + row +
+          ' (match task (' + pattern + ' (apply f)) (_ 0)))',
+        '(fn root [] i32/T (helper' + argument + '))',
+      ].join('\n')
+      const calls = Number(mode === 'read')
+      const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
+      const queries = [['5 5', '(-> ' + input(' :effects [(row 0)]') + ' i32/T :effects [(row 0)])']]
+      yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [],
+        via: setup ? '' : 'helper -> ', queries, sameAsPrevious: named,
+        runs: [{calls, ticks: Number(setup), result: mode === 'local' ? 3 : calls * 7}]}
+    }
+  }
+}
+
+// Creating a closure incurs setup effects even when its invocation is discarded.
+function* delayedResultRows() {
+  for (const {input, marker, pattern, argument, mode, setup} of optionalResultPrograms()) {
+    const row = ' :effects [(row E)]'
+    const call = '(helper' + argument + ')'
+    for (const invoke of [true, false]) {
+      const replay = [
+        '(import std/option :as o) (import std/result :as r)',
+        '(import/fn read "env" "read" [] i32/T)',
+        '(import/fn tick "env" "tick" [] i32/T)',
+        '(fn local [] i32/T 3)',
+        '(fn helper [(task ' + input(row) + ' ' + marker + ')] (-> i32/T' + row + ') :effects []' +
+          ' (lambda [] (match task (' + pattern + ' (apply f)) (_ 0))))',
+        '(fn root [] i32/T ' + (invoke ? '(apply ' + call + ')' : '(let _ ' + call + ' 0)') + ')',
+      ].join('\n')
+      const calls = Number(invoke && mode === 'read')
+      const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
+      const queries = [['5 5', '(-> ' + input(' :effects [(row 0)]') + ' (-> i32/T :effects [(row 0)]) :effects [])']]
+      yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [], via: '', queries,
+        runs: [{calls, ticks: Number(setup), result: invoke && mode === 'local' ? 3 : calls * 7}]}
     }
   }
 }
@@ -5971,6 +6001,7 @@ const models = [
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [eventRows, 360, '(join out extra)', '()'],
+  [delayedResultRows, 160, '(union items (list/map (optional-result-targets shape) dependency))', 'items'],
   [omittedResultRows, 160, '(supplied-option bindings scope value "Some" (array/literal _ child) stack)',
     '(supplied-option bindings scope value "None" (array/literal _) stack)'],
   [nestedOptions, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -6296,7 +6327,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

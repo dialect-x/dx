@@ -9029,6 +9029,40 @@
       (_ false)))
     (and (bad ":optional") (bad ":default (variant _ None)"))))
 
+(test "optional result rows separate imported factory setup from delayed callback calls"
+  (let/* [
+    (dep (text/format
+      "(import std/option) (import std/result) "
+      "(fn later [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)] "
+      "  (-> i32/T :effects [(row E)]) :effects [] "
+      "  (lambda [] (match task ((Some (Ok f)) (f)) (_ 0))))"))
+    (run (lambda [(body text/T)]
+      (check (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [] i32/T :effects [] " body ")") dep)))
+    (denied (lambda [(body text/T)]
+      (match (apply run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(apply (dep/later))"))
+      (result/is-ok (run "(apply (dep/later :task (variant _ Err 1)))"))
+      (result/is-ok (run "(apply (dep/later :task (variant _ Ok local)))"))
+      (result/is-ok (run "(let _ (dep/later :task (variant _ Ok read)) 0)"))
+      (denied "(let _ (dep/later :task (variant _ Err (read))) 0)")
+      (denied "(apply (dep/later :task (variant _ Ok read)))"))))
+
+(test "optional result rows keep unresolved delayed calls alongside known alternatives"
+  (let input (text/format
+    "(import std/option) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn later [(task (option/T (result/T i32/T (-> i32/T :effects [(row E)]))))] "
+    "  (-> i32/T :effects [(row E)]) :effects [] "
+    "  (lambda [] (match task ((Some (Err f)) (f)) (_ 0)))) "
+    "(fn root [(xs (array/T (-> i32/T)))] i32/T :effects [read] "
+    "  (apply (later (variant _ Some (variant _ Err (if true read (array/get xs 0)))))))")
+    (match (check input "")
+      ((Err {message message}) (text/contains message "root -> indirect call"))
+      (_ false))))
+
 (test "optional result rows reject lookalikes and ungranted calls"
   (let/* [
     (input (text/format

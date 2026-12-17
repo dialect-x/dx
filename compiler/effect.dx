@@ -620,6 +620,21 @@
     ((Dependency _) target)
     (_ (variant _ Dependency target))))
 
+; A missing Some in a complete option summary proves absence.
+; A present case without a payload summary leaves the invocation unresolved.
+(fn/private optional-result-targets [(shape Shape)] Targets
+  (match shape
+    ({partial false content (Choices cases)}
+      (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Some")))
+        ((None) (list/empty))
+        ((Some {slots (Link {slot 0 value (Direct items)} _)}) items)
+        ((Some {slots (Link {slot 0 value (Aggregate inner)} _)})
+          (if (propagation/is-result (get inner type))
+            (result-input-targets inner)
+            (optional-result-targets inner)))
+        (_ (single (variant _ Unknown)))))
+    (_ (single (variant _ Unknown)))))
+
 ; Resolve a returned callback’s upper bound at this call, even if the body ignores an input.
 (fn/private result-targets [(bound signature/Effects) (args Callbacks)] Known
   (let fixed (list/of-array (array/map (get bound imports) (lambda [item]
@@ -629,6 +644,8 @@
         (option/map (list/find args (lambda [arg] (= (get arg slot) (get (get dep binding) slot)))) (lambda [arg] (get arg value)))
         (get dep steps))
         ((Some (Direct actual)) (union items (list/map actual dependency)))
+        ((Some (Aggregate shape)) :when (function/option-result (get shape type))
+          (union items (list/map (optional-result-targets shape) dependency)))
         ((Some (:as (Aggregate shape) actual)) :when (propagation/is-result (get shape type))
           (let tag (get (get dep binding) tag)
             (if (text/= tag "")

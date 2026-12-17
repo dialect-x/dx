@@ -26,12 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Specialize [returned callback bounds](#row-polymorphic-host-effects) through options containing a result callback.
-For a factory returning a closure with the input row, distinguish constructing the closure from invoking it.
-Follow each known `Some` to the callback case and retain unknown targets for incomplete summaries.
-Test omission, data, local and imported callbacks, argument setup and discarded closures across a library boundary.
+Infer separate construction and invocation rows for an unannotated factory that matches a captured optional result inside a returned lambda.
+Start with an unguarded `Some (Ok f)` or `Some (Err f)` pattern and a wildcard fallback.
+Preserve the conservative union of possible arms when the outer tag cannot determine a nested match.
+Compare the inferred type, diagnostics and emitted Wasm with the explicit return contract for invocation and discard.
+Keep argument setup effects immediate and unknown callbacks unresolved.
 
 ## Implementation notes
+
+A declared callback row on a returned closure now follows nested options to the selected result case.
+A known absent option or data case contributes no callback invocation and an incomplete summary stays unresolved.
+The [delayedResultRows model](verify/README.md) compares invocation and discard across 160 programs.
+Without a written return contract, a nested match can still charge the callback during construction.
 
 A parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
 The opposite case must carry data.
