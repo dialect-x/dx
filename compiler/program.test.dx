@@ -3577,6 +3577,32 @@
         "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
         "\n  (import/memory \"env\" \"storage\" (path \"run\" \"helper\" \"storage\")))")))))
 
+(test "effect reports keep separate shortest paths for each result callback"
+  (let/* [
+    (code (text/format
+      "(import std/result :as r) (type/alias Task (r/T (-> i32/T) (FnRef i32/T))) "
+      "(fn invoke [(t Task)] i32/T (match t ((Ok f) (f)) ((Err g) (apply g)))) "
+      "(fn relay [(t Task)] i32/T (invoke t)) "
+      "(fn run [(task Task)] i32/T "
+      "  (+ (relay task) (+ (invoke task) (match task ((Ok h) (h)) ((Err _) 0)))))"))
+    (report (report-effects code "run"))]
+    (and
+      (result/is-ok (sexp/try-read report))
+      (text/= report (text/format "(effects"
+        "\n  (callback \"task\" (case \"Err\") (path \"run\" \"invoke\"))"
+        "\n  (callback \"task\" (case \"Ok\") (path \"run\")))")))))
+
+(test "effect reports distinguish single result cases from record fields with the same name"
+  (let code (text/format
+    "(import std/result :as r) (struct Hooks [(Ok (-> i32/T))]) "
+    "(fn run [(a (r/T (-> i32/T) i32/T)) (b (r/T i32/T (-> i32/T))) (c Hooks)] i32/T "
+    "  (+ (match a ((Ok f) (f)) ((Err n) n)) "
+    "    (+ (match b ((Ok n) n) ((Err g) (g))) (apply (get c Ok)))))")
+    (text/= (report-effects code "run") (text/format "(effects"
+      "\n  (callback \"a\" (case \"Ok\") (path \"run\"))"
+      "\n  (callback \"b\" (case \"Err\") (path \"run\"))"
+      "\n  (callback \"c\" \"Ok\" (path \"run\")))"))))
+
 (test "host effects distinguish callback parameters from unknown indirect calls"
   (text/= (report-effects (text/format
     "(enum Action (Use (-> i32/T)))"

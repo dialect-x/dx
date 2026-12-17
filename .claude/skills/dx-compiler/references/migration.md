@@ -46,6 +46,9 @@ Keep the full traversal for match inputs, guards and discarded expressions even 
 Both `effect/check` and `effect/report` use `effect/walk`.
 Enforcement rejects an uncovered import and remembers the first unresolved call as a fallback diagnostic.
 Collection continues after each finding and uses a fresh visit set for the queried root.
+Use `TraceCases` to preserve the case of each result callback in reports even when `DisplayRows` shares a row or `WholeSlots` summarizes the parameter.
+Include the case in the key before deduplicating shortest paths.
+Check new report shapes with `sexp/try-read` because the data grammar requires quoted leaves.
 Deduplicate external operations by kind, module and field only for reporting.
 Keep declaration identity for enforcement even when two declarations point at the same host field.
 

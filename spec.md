@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+[`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
+Each case keeps a shortest call path even when both bind the same effect row.
+
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
 File handling and Markdown fence selection remain in the host.
@@ -2293,11 +2296,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Show which result case supplies an invoked callback in `dx effects`.
-Distinguish `Ok` and `Err` from record field names in the report and preserve each case’s shortest path.
-Check direct queries, forwarded calls and resident edits against concrete host calls.
+Trace result callbacks held in visible immutable record fields in `dx effects`.
+Retain the field path and the selected case through forwarding while keeping mutable and opaque fields unresolved.
+Check both direct and nested fields against concrete calls.
 
 ### Recent progress
+
+The [effect report tests](compiler/program.test.dx) check separate shortest paths for result cases and distinguish case tags from record field names.
+The [generated checks](verify/README.md#host-access-through-callbacks) compare abstract callback reports with concrete host calls, including delayed calls and mixed fixed and named bounds.
 
 The [mixedForwardRows model](verify/README.md#host-access-through-callbacks) compares inline and named contracts at each level of a forwarding function.
 The [position tests](compiler/position.test.dx) check a generic receiver alias at its declaration and specialization.

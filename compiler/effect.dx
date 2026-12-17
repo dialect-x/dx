@@ -80,7 +80,8 @@
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
-(struct/private Report [(index symbol/T) (owner text/T) (found (set/T text/T)) (rows (set/T text/T))])
+(struct/private Report [(index symbol/T) (owner text/T) (params (array/T function/Parameter))
+  (found (set/T text/T)) (rows (set/T text/T))])
 ; Describes a helper’s host requirements as fixed imports plus the rows of invoked arguments.
 ; Slots are zero-based positions in this signature and have no identity outside it.
 (struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
@@ -1415,8 +1416,10 @@
 
 ; The breadth-first queue supplies a shortest path for each external operation.
 ; Keep distinct unresolved paths even when the reasons coincide.
-(fn/private record-finding [(report Report) (work Work) (tag text/T) (fields (array/T text/T))] unit/T
-  (let head (text/format "(" tag " " (text/join (array/map fields json/quote) " "))
+(fn/private record-finding [(report Report) (work Work) (tag text/T) (fields (array/T text/T))
+  (result-case text/T :default "")] unit/T
+  (let head (text/format "(" tag " " (text/join (array/map fields json/quote) " ")
+    (if (text/= result-case "") "" (text/format " (case " (json/quote result-case) ")")))
     (if (or (text/= tag "unresolved") (set/insert (get report found) head))
       (let chain (names (get report index) (get report owner) work)
         (do (set/insert (get report rows)
@@ -1480,6 +1483,10 @@
       ((CheckedHelper calls _) (invoke search work calls actual))
       ((CaseInput input)
         (match (get search mode)
+          ((Collect report)
+            (match (get (get (array/get (get report params) (get input slot)) token) value)
+              ((Symbol name) (record-finding report work "callback" (array/literal _ name) (get input tag)))
+              (_ (trap))))
           ((Infer out)
             (do
               (set/insert (get out slots) (get input slot))
@@ -2885,9 +2892,12 @@
         (map/put cache (symbol/result-key (get (get item signature) definition)) (new Body item (list/empty) (variant _ None)))))
       cache)))
 
+; Reports trace individual cases even when a type names a shared row.
+(enum/private InputMode (TraceCases) (DisplayRows) (WholeSlots))
+
 ; Inspect only fields visible from the query site.
 ; An opaque parameter must not expose its representation through a helper.
-(fn/private input-value [(sig function/T) (owner text/T) (param function/Parameter) (slot i32/T) (display bool/T)]
+(fn/private input-value [(sig function/T) (owner text/T) (param function/Parameter) (slot i32/T) (mode InputMode)]
   (option/T Known)
   (let/* [
     (token (get param token))
@@ -2896,30 +2906,39 @@
       (_ :when (! (text/= (function/open-case type) ""))
         (let/* [
           (tag (function/open-case type))
-          (target (if display (variant Target CaseInput (new signature/RowBinding slot tag)) (variant _ Delegated token)))]
+          (target (match mode
+            ((WholeSlots) (variant Target Delegated token))
+            (_ (variant _ CaseInput (new signature/RowBinding slot tag)))))]
           (match (case-grant (get sig body-context) type tag (variant _ Direct (single target)))
             ((Ok value) (variant _ Some value))
             (_ (variant _ None)))))
       (_ :when (signature/bounded type) (variant _ None))
-      (_ :when (and display (function/distinct-rows type))
+      (_ :when (match mode
+        ((TraceCases) (propagation/callback-pair type))
+        ((DisplayRows) (function/distinct-rows type))
+        ((WholeSlots) false))
         (match (result-input (get sig body-context) type (lambda [tag]
           (variant Known Direct (single (variant _ CaseInput (new signature/RowBinding slot tag))))))
           ((Ok pair) (variant _ Some pair))
           (_ (variant _ None))))
       (_ :when (row-parameter sig type)
-        (variant _ Some (variant _ Direct (single (variant _ Delegated token)))))
+        (let target (match mode
+          ((TraceCases) :when (propagation/is-result type)
+            (variant Target CaseInput (new signature/RowBinding slot (result-callback-case type))))
+          (_ (variant _ Delegated token)))
+          (variant _ Some (variant _ Direct (single target)))))
       (_ :when (record/is-record type)
         (aggregate type (variant _ Inputs sig owner (single (variant _ Projected token (list/empty))) (variant _ None))))
       (_ (variant _ None)))))
 
 ; Treat each named callback as an input and record it only if a call uses it.
-(fn/private inputs [(sig function/T) (owner text/T) (display bool/T :default false)] Callbacks
+(fn/private inputs [(sig function/T) (owner text/T) (mode InputMode)] Callbacks
   (let params (get sig parameters)
     (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
       (let param (array/get params slot)
         (match (get (get param token) value)
           ((Symbol name) :when (! (text/= name "_"))
-            (match (input-value sig owner param slot display)
+            (match (input-value sig owner param slot mode)
               ((Some value) (list/prepend (new Callback slot value) calls))
               (_ calls)))
           (_ calls)))))))
@@ -3056,9 +3075,8 @@
     (params (get sig parameters))
     (bindings (substitutions sig types))
     (out (new Inference params (vector/create) (set/create) (vector/create) compose true))
-    ; Only a display query projects individual cases.
     ; A reusable scheme must conservatively account for the entire argument.
-    (calls (inputs sig owner :display compose))
+    (calls (inputs sig owner (if compose (variant _ DisplayRows) (variant _ WholeSlots))))
     (_ (try/result (match invocation
       ((Some tag) (infer-invocation index cache view resolve out calls types tag))
       (_ (walk index cache (map/create) root (variant _ Infer out) calls resolve types)))))
@@ -3226,9 +3244,9 @@
   (let/* [
     (cache (bodies items))
     (checked (get (try/result (checked-body index cache root resolve (array/literal _))) checked))
-    (out (new Report index owner (set/create) (set/create)))
+    (out (new Report index owner (get (get checked signature) parameters) (set/create) (set/create)))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
-      (inputs (get checked signature) owner) resolve)))
+      (inputs (get checked signature) owner (variant _ TraceCases)) resolve)))
     (rows (set/values (get out rows)))]
     (variant _ Ok (if (= (array/length rows) 0) "(effects)"
       (text/format "(effects\n  " (text/join rows "\n  ") ")")))))

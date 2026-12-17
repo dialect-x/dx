@@ -1899,6 +1899,16 @@ function* distinctRows() {
   yield* casePermissions(false)
 }
 
+// Build the expected report from the calls that can occur in either execution.
+function resultReport(path, tags, imports) {
+  const steps = path.map(name => JSON.stringify(name)).join(' ')
+  const rows = tags.map(tag => `(callback "task" (case "${tag}") (path ${steps}))`)
+  for (const name of new Set(imports)) {
+    if (name && name !== 'local') rows.push(`(import/fn "env" "${name}" (path ${steps} "${name}"))`)
+  }
+  return rows.length ? `(effects\n  ${rows.sort().join('\n  ')})` : '(effects)'
+}
+
 // The fixed case is an argument obligation even when the callee only uses the named row.
 function* mixedResultInputs() {
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
@@ -1932,14 +1942,21 @@ ${helper('pass', '(use task)')}
             return {input, calls: Number(invoked === 'read'), ticks: Number(invoked === 'tick'),
               result: !invoked ? 0 : invoked === 'read' ? 7 : invoked === 'tick' ? 11 : 42}
           })
+          const tags = run ? [tag] : []
+          const fixedCalls = fallback ? [target] : []
+          const reports = {
+            use: resultReport(['use'], tags, fixedCalls),
+            pass: resultReport(['pass', 'use'], tags, fixedCalls),
+          }
+          const report = resultReport(relay ? ['root', 'pass', 'use'] : ['root', 'use'], [], [run && 'read', ...fixedCalls])
           if (invalid) {
             const replay = program.replaceAll(`:effects [${grant}]`, ':effects [read]').replaceAll(`[(row E) ${grant}]`, '[(row E) read]')
-            yield {text: program, replay, runs, expected: true, bound: grant ? [grant] : [], input: 0, slot: 'task'}
+            yield {text: program, replay, runs, reports, report, unbounded: replay, expected: true, bound: grant ? [grant] : [], input: 0, slot: 'task'}
           } else {
             for (const expected of run ? [true, false] : [false]) {
               const bound = [fallback && grant, run && !expected && 'read'].filter(Boolean)
               const text = program.replace('bool/T)] i32/T ', `bool/T)] i32/T :effects [${bound.join(' ')}] `)
-              yield {text, replay: program, runs, expected, bound, input: 1, via: relay ? 'pass -> use -> ' : 'use -> ',
+              yield {text, replay: program, runs, reports, report, unbounded: program, expected, bound, input: 1, via: relay ? 'pass -> use -> ' : 'use -> ',
                 queries: [['4 13', arrow], ['5 13', arrow]]}
             }
           }
@@ -2116,7 +2133,9 @@ function* pairedRows() {
   ${delayed ? `(lambda [] ${body})` : body})
 (fn root [(flag bool/T)] i32/T ${delayed ? `(apply ${call})` : call})`
         const text = replay.replace('root [(flag bool/T)] i32/T', `root [(flag bool/T)] i32/T :effects [${bound.join(' ')}]`)
-        yield {text, replay, runs, queries, bound, denied, expected: denied.length > 0,
+        const reports = {helper: resultReport(['helper'], delayed ? [] : ['Ok', 'Err'], [])}
+        const report = resultReport(delayed ? ['root'] : ['root', 'helper'], [], [ok, err])
+        yield {text, replay, runs, queries, reports, report, unbounded: replay, bound, denied, expected: denied.length > 0,
           input: Number(denied.includes(ok)), slot: delayed ? 'returned' : 'direct', sameAsPrevious: named}
       }
     }

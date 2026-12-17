@@ -669,6 +669,7 @@ Skipping the early error proof must let a forbidden call run.
 
 Run `node verify/effect.mjs --model mixedResultInputs --mutate` for 320 programs that mix a named row with a fixed callback bound on a required result parameter.
 Private helpers exercise each case separately, both cases and neither case while the exported entry takes only a boolean.
+Compare the helper and forwarder reports against the selected case and fixed imports, then check the concrete caller’s report against both Wasm executions.
 The mutation skips the fixed argument check and exposes a forbidden host call.
 
 Run `node verify/effect.mjs --model independentResults --mutate` for 160 programs with two returned callbacks.
@@ -830,6 +831,8 @@ Dropping a selected case during substitution must allow an executable forbidden 
 
 Run `node verify/effect.mjs --model pairedRows --mutate` for 288 pairs of shared names and whole-parameter permissions.
 Only the shared name should collapse the two input rows in type queries.
+Require separate callback cases in the immediate helper’s effect report for both spellings.
+For delayed calls the report stays empty until the caller invokes the returned closure.
 Check closures and native references in both cases of a result input.
 Compare type queries, host bounds and Wasm bytes for immediate and delayed invocation.
 Run both outcomes and verify that dropping the success callback from the returned bound permits a forbidden host call.

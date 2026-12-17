@@ -3994,6 +3994,26 @@ ${wrappers.join('\n')}
     }
     assert.deepEqual(await request('effects missing'), {ok: false, diagnostic: 'unknown function missing'})
 
+    // Editing only the helper changes the selected case and the concrete host call.
+    writeFileSync(file, `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn run [(task api/Task)] i32/T (api/invoke task))
+(fn root [(flag bool/T)] i32/T (run (if flag (variant _ Ok read) (variant _ Err tick))))`)
+    for (const tag of ['Ok', 'Err', 'Ok']) {
+      writeFileSync(dep, `(import std/result)
+(type/alias Task (result/T (-> i32/T) (-> i32/T)))
+(fn invoke [(t Task)] i32/T (match t ((${tag} f) (f)) (_ 0)))`)
+      const host = tag === 'Ok' ? 'read' : 'tick'
+      const queries = ['effects run', 'effects root']
+      const replies = freshReplies(queries)
+      assert.deepEqual(replies, [
+        {ok: true, effects: `(effects\n  (callback "task" (case "${tag}") (path "run" "api/invoke")))`},
+        {ok: true, effects: `(effects\n  (import/fn "env" "${host}" (path "root" "run" "api/invoke" "${host}")))`},
+      ])
+      for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+    }
+
     writeFileSync(file, `(import std/option)
 (import/fn read "env" "read" [] i32/T)
 (type/alias Hook (option/T (-> i32/T)))

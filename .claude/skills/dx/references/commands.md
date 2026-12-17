@@ -722,6 +722,10 @@ The children of `effects` are sorted by their printed form.
 - A `callback` row names an invoked parameter of the queried function, including a callback unpacked from an option.
   A parameter declared with `:effects []` inside its arrow contributes no row because callers must prove host independence.
   The report uses the parameter name even when a pattern gives the payload a different name.
+  A callback from a standard result parameter carries `(case "Ok")` or `(case "Err")` before its path.
+  Each case retains its own shortest path even when both callbacks bind the same effect row.
+  For example, `(callback "task" (case "Err") (path "run" "recover"))` means `run` passes its error callback to `recover`, which invokes it.
+  A fixed bound contributes its permitted imports when invoked and a pure fallback adds no host calls.
   For a callback reached through immutable record fields, each field name follows the parameter in selection order.
   For example, `(callback "box" "inner" "run" (path "invoke"))` means `invoke` calls `(get (get box inner) run)`.
   For example, `./dx effects std/iter.dx fold` reports `(callback "items" "pull" (path "fold" "next"))` and `(callback "step" (path "fold"))`.
