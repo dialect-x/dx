@@ -9,7 +9,7 @@
 (fn limit [] i32/T 16)
 
 ; Describes the display type and the typed accessor group at each reachable container.
-(enum Shape (Leaf text/T) (Items i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Cut))
+(enum Shape (Leaf text/T) (Items i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape) (Cut))
 
 ; Encodes the bounded shape for the evaluation host.
 (fn encode [(shape Shape)] text/T
@@ -18,6 +18,7 @@
     ((Items id child) (text/format "[\"array\"," id "," (encode child) "]"))
     ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
     ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
+    ((Pair id first second) (text/format "[\"pair\"," id "," (encode first) "," (encode second) "]"))
     ((Cut) "null")))
 
 ; Keeps the original type spelling and generated helpers together across compiler passes.
@@ -97,6 +98,24 @@
                   (add state (text/format "some" id) (text/format arg "bool/T (match a ((Some _) true) ((None) false))"))
                   (if (< depth (limit)) (extract state (text/format "item" id) arg "Some" item) ()))) ())
             (variant _ Ok (variant _ Optional id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array first second)}
+        (let/* [
+          (id (group state))
+          ; Reading the first field always spends a slot before the second field is reachable.
+          (left (try/result (visit state first next)))
+          (right (try/result (visit state second (+ next 1))))]
+          (do
+            (if (< depth (limit))
+              (let arg (text/format "[(a " (signature/render-type layer) ")] ")
+                (do
+                  (add state (text/format "first" id)
+                    (text/format arg (payload (signature/render-type first) "(get a first)")))
+                  (if (< next (limit))
+                    (add state (text/format "second" id)
+                      (text/format arg (payload (signature/render-type second) "(get a second)"))) ()))) ())
+            (variant _ Ok (variant _ Pair id
+              (if (< depth (limit)) left (variant _ Cut))
+              (if (< next (limit)) right (variant _ Cut)))))))
       ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
         (let/* [
           (id (group state))
@@ -140,4 +159,6 @@
         (vector-bytes (text/format "(" prefix "value)")) ")")) ()))
     (source (text/join (array/of-vector (get state functions)) "\n"))]
     (variant _ Ok (new Plan name shape (array/of-vector (get state names))
-      (if (text/= source "") "" (qualify (qualify source prefix "option") prefix "result"))))))
+      (if (text/= source "") ""
+        (array/fold (array/literal _ "option" "result" "pair") source
+          (lambda [code module] (qualify code prefix module))))))))

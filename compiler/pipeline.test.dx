@@ -589,6 +589,26 @@
         ((Err "cannot display evaluation result of type (lookalike/T i32/T)") true)
         (_ false)))))
 
+(test "pair previews distinguish nominal records and check both field types"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ((:or "std/pair.dx" "std/other.dx") (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/pair" "std/other") load (pipeline/evaluation-cache))))
+    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (and
+      (match (run "(new pair/T (array/literal _ 1) (array/literal _ true))")
+        ((Ok (Compiled _ (Pair 0 (Items 1 (Leaf "i32/T")) (Items 2 (Leaf "bool/T"))) _)) true)
+        (_ false))
+      (match (run "(new pair/T 1 (lambda [(x i32/T)] x))")
+        ((Err "cannot display evaluation result of type (pair/T i32/T (-> i32/T i32/T))") true)
+        (_ false))
+      (match (run "(new other/T 1 true)")
+        ((Err "cannot display evaluation result of type (other/T i32/T bool/T)") true)
+        (_ false)))))
+
 (test "result previews plan distinct branches and reject hidden unsupported types"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

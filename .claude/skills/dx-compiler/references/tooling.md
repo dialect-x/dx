@@ -101,8 +101,11 @@ Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends a bounded shape tree and a shared slot limit.
 Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
 A cut child is encoded as JSON `null` and has no accessor.
-Recognize `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
+Recognize `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
 Keep any generated import alias private to preview helpers and report the original inferred type.
+For pair ID `N`, `firstN` and `secondN` each cost one slot.
+Plan the second field one slot deeper than the first because the host always visits them in order.
+Check the remaining budget again after visiting the first subtree.
 For option ID `N`, `someN` checks the tag and `itemN` extracts a present payload only when a slot remains.
 For result ID `N`, `is-okN` selects either `okN` or `errN`.
 The unselected accessor traps if called.

@@ -284,6 +284,40 @@ function checkOptionPreviews() {
     {ok: true, type: option, value: '(Some 42)', truncated: false})
 }
 
+async function checkPairPreviews() {
+  const args = ['eval', '--import', 'std/text']
+  const split = '(std/option/T (std/pair/T text/T text/T))'
+  assert.equal(invoke([...args, '(text/split-once "a=b" "=")']), '(Some (Pair "a" "b")) : ' + split + '\n')
+  assert.equal(invoke([...args, '(text/split-once "a" "=")']), '(None) : ' + split + '\n')
+
+  const pair = '(pair/make 42 "hi")'
+  const nest = n => '(array/literal _ '.repeat(n) + pair + ')'.repeat(n)
+  const input = [pair, '(pair/make (array/repeat 1 14) false)', '(pair/make (array/repeat 1 15) false)',
+    nest(15), nest(16), '(pair/make (pair/make true ()) (ref/null text/T))'].join('\n')
+  const output = invoke(['eval', '--import', 'std/pair', '--stdio'], {input})
+  const replies = output.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies[0], {ok: true, type: '(pair/T i32/T text/T)', value: '(Pair 42 "hi")', truncated: false})
+  assert.deepEqual(replies.map(({value, truncated}) => [value, truncated]), [
+    ['(Pair 42 "hi")', false],
+    ['(Pair [' + '1 '.repeat(13) + '1] false)', false],
+    ['(Pair [' + '1 '.repeat(14) + '1] …)', true],
+    ['['.repeat(15) + '(Pair 42 …)' + ']'.repeat(15), true],
+    ['['.repeat(16) + '(Pair … …)' + ']'.repeat(16), true],
+    ['(Pair (Pair true ()) null)', false],
+  ])
+
+  const session = evaluationSession(compiler, ['std/pair'])
+  try {
+    const deep = await session.compile(nest(15))
+    const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
+    const names = WebAssembly.Module.exports(module).map(item => item.name)
+    assert.ok(names.includes('first15'))
+    assert.ok(!names.includes('second15') && !names.includes('unit') && !names.includes('length'))
+  } finally {
+    session.close()
+  }
+}
+
 async function checkResultPreviews() {
   const args = ['eval', '--import', 'std/utf8']
   const decoded = '(std/result/T text/T i32/T)'
@@ -1057,6 +1091,7 @@ async function checkLauncher() {
   checkEvaluation()
   checkEvaluationImports()
   checkOptionPreviews()
+  await checkPairPreviews()
   await checkResultPreviews()
   await checkEvaluationEdits()
   checkExpressionTypes()

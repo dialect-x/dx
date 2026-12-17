@@ -33,20 +33,28 @@ function render(reply, api, value) {
   if (typeof shape === 'string') return {ok: true, type, value: display(shape, api, value)}
   const preview = {ok: true, type, truncated: false}
   let remaining = limit
+  function field(items, name, shape) {
+    if (!remaining) {
+      preview.truncated = true
+      return '…'
+    }
+    remaining--
+    return visit(api[name](items), shape)
+  }
   function visit(items, node) {
     if (items === null) return 'null'
     if (typeof node === 'string') return display(node, api, items, preview)
-    const [kind, id, child, failure] = node
+    const [kind, id, child, other] = node
+    if (kind === 'pair') {
+      const first = field(items, 'first' + id, child)
+      const second = field(items, 'second' + id, other)
+      return '(Pair ' + first + ' ' + second + ')'
+    }
     if (kind === 'option' || kind === 'result') {
       if (kind === 'option' && !api['some' + id](items)) return '(None)'
       const tag = kind === 'option' ? 'Some' : api['is-ok' + id](items) ? 'Ok' : 'Err'
-      if (!remaining) {
-        preview.truncated = true
-        return '(' + tag + ' …)'
-      }
-      remaining--
-      const read = api[(tag === 'Some' ? 'item' : tag.toLowerCase()) + id]
-      return '(' + tag + ' ' + visit(read(items), tag === 'Err' ? failure : child) + ')'
+      const name = (tag === 'Some' ? 'item' : tag.toLowerCase()) + id
+      return '(' + tag + ' ' + field(items, name, tag === 'Err' ? other : child) + ')'
     }
     const length = api['size' + id](items)
     if (node === shape) preview.length = length

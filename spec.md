@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+The evaluator displays `std/pair/T` as `(Pair first second)`.
+Try `dx eval --import std/text '(text/split-once "a=b" "=")'` to see `(Some (Pair "a" "b"))`.
+Each field costs one slot and the preview finishes the first field before reading the second.
+
 The evaluator displays standard results as `(Ok value)` or `(Err error)`.
 Try `dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 255))'` to see `(Err 1) : (std/result/T text/T i32/T)`.
 The [preview planner](compiler/preview.dx) checks both payload types and emits separate accessors for the two branches.
@@ -2394,9 +2398,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support standard pairs in `dx eval` so `dx eval --import std/text '(text/split-once "a=b" "=")'` can show both fields inside an option.
-Use the [preview tree](compiler/preview.dx) to plan each field separately and visit them left to right within the same slot budget.
-Check transitive imports, unrelated record types and truncation between fields.
+Preserve non-final WasmGC record roots when recovering and rebuilding a module.
+Start with a single record with no parent and one immutable integer field, as in `(type (sub (struct (field i32))))`.
+Choose an explicit record layout annotation and keep ordinary records final.
+Check the emitted type with an independent validator and pass values between the original and rebuilt modules in both directions.
+Keep parent relationships and disconnected recursive groups out of this first step and reject them when recovery cannot preserve type identity.
 
 ### Recent progress
 
@@ -3494,7 +3500,7 @@ An unused name never justifies an automatic deletion of its initializer.
 The report includes the entry file revision and half-open UTF-16 spans.
 Ordinary builds skip the snapshot entirely.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays, options and results with a shared budget of 16 slots.
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
 The reply reports truncation throughout the tree and includes a length for outer arrays and SIMD vectors.
 The [launcher tests](tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 

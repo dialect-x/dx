@@ -248,6 +248,8 @@ $ ./dx eval --import std/path '(path/maybe-relative "a" "b")'
 (Some "../b") : (std/option/T text/T)
 $ ./dx eval --import std/path '(path/maybe-relative "/" "b")'
 (None) : (std/option/T text/T)
+$ ./dx eval --import std/text '(text/split-once "a=b" "=")'
+(Some (Pair "a" "b")) : (std/option/T (std/pair/T text/T text/T))
 $ ./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65))'
 (Ok "A") : (std/result/T text/T i32/T)
 $ ./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 255))'
@@ -290,7 +292,7 @@ Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
 Results can be `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.
-Standard options and results can wrap any displayable type, including other options and results.
+Standard pairs, options and results can contain any displayable type, including nested pairs, options and results.
 An `i31/T` result displays the low 31 bits as a signed integer from -1073741824 through 1073741823.
 Nullable integer references, text and arrays show `null` for an absent value.
 Present values keep their usual display, so the text `"null"` remains distinct from `null`.
@@ -316,6 +318,9 @@ Mutable and immutable packed arrays display each unsigned byte with two hexadeci
 For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
 Each packed element costs one slot in the same budget as an ordinary array element.
 A preview reads up to 16 slots in total, visiting children from left to right before advancing to the next sibling.
+A standard pair shows `(Pair first second)`.
+The evaluator spends one slot per field and finishes the first field before reading the second.
+A field that no longer fits appears as `…`, as in `(Pair 42 …)`.
 A standard option shows `(Some value)` or `(None)`.
 Reading a present payload costs one slot and the constructor remains visible as `(Some …)` when the budget runs out.
 An absent option costs no payload slot and still requires a displayable payload type.
@@ -323,7 +328,7 @@ A standard result shows `(Ok value)` or `(Err error)`.
 Both types must be displayable even when the expression always returns one branch.
 Only the selected payload consumes a slot.
 At the limit the tag remains visible as `(Ok …)` or `(Err …)`.
-An outer option or result includes `truncated` in its JSON reply and omits `length`.
+An outer pair, option or result includes `truncated` in its JSON reply and omits `length`.
 An array stored in a slot costs one slot even when empty or absent.
 The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.
