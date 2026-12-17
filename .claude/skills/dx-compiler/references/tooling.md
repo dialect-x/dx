@@ -42,6 +42,10 @@ Moving a request between callers can change its parent even when the combined qu
 The retry must read the same source snapshot exactly once from the loader.
 
 Run `node tests/check-session.mjs --compiler FILE.wasm` to compare resident and one-shot checks across edits.
+The resident checker always uses the public launcher.
+With an explicit compiler, most loose references use a fresh WASI instance of a shared module.
+Use `compareLauncher` for filesystem errors and launcher behavior because WASI hosts can report different error numbers for the same read.
+Omit `--compiler` from the Node command to compare every revision through the public launcher.
 Use `--suggestions` for name suggestions across dependency edits.
 Use `--callbacks` during edits to lambda exits and callback inference.
 Use `--annotations` for partial locals, nested ascriptions and imported aliases.

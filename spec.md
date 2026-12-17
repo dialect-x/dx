@@ -47,6 +47,7 @@ Ordinary modules and commands keep their original literal layout.
 
 The [test host](tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, signature and emission query.
 Depth checks still exercise Wasmtime's default stack.
+[Checker edit tests](tests/check-session.mjs) compare the resident CLI with fresh compiler instances and keep separate launcher checks for filesystem errors, library roots and overlays.
 The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
 Use `--jobs 1` on either suite for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
 

@@ -41,6 +41,18 @@ export function compilerSession(args) {
   }
 }
 
+/** Resolves source locations in a compiler reply using the original directory grants. */
+export function displaySessionReply(line, reply, layout) {
+  if ((line === 'build' || line === 'module') && reply.ok) {
+    reply.sources = reply.sources.map(file => definitionPath(file, layout))
+  }
+  if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+  if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
+  if (reply.definitions) reply.definitions = reply.definitions.map(path => path && definitionPath(path, layout))
+  if (reply.matches) reply.matches = definitionMatches(reply.matches, layout)
+  return reply
+}
+
 /** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
 export function standaloneSession(compiler, entry, workspace, {checker = false} = {}) {
   let worker
@@ -70,14 +82,7 @@ export function standaloneSession(compiler, entry, workspace, {checker = false} 
         worker = {key, ...compilerSession(args)}
       }
       const reply = await worker.request(line)
-      if ((line === 'build' || line === 'module') && reply.ok) {
-        reply.sources = reply.sources.map(file => definitionPath(file, layout))
-      }
-      if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
-      if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
-      if (reply.definitions) reply.definitions = reply.definitions.map(path => path && definitionPath(path, layout))
-      if (reply.matches) reply.matches = definitionMatches(reply.matches, layout)
-      return reply
+      return displaySessionReply(line, reply, layout)
     } catch (error) {
       close()
       return {ok: false, diagnostic: error.message}

@@ -4,11 +4,14 @@ import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
+import {commandResult} from './fixture.mjs'
+import {sourceDiagnostic, sourceLayout, standard} from '../tools/standalone.mjs'
+import {displaySessionReply} from '../tools/standalone-session.mjs'
 import {codeBlocks} from '../tools/markdown.mjs'
 
 const {values: options} = parseArgs({options: {
@@ -17,6 +20,7 @@ const {values: options} = parseArgs({options: {
     .map(name => [name, {type: 'boolean'}])),
 }})
 const selected = options.compiler ? ['--compiler', options.compiler] : []
+const compiled = options.compiler && new WebAssembly.Module(readFileSync(options.compiler))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx check '))
 const file = join(dir, 'main.dx')
@@ -35,17 +39,37 @@ function session(args) {
 }
 const {proc, closed, lines, request} = session(selected)
 const source = '(import dep :as d) (fn run [] i32/T (d/value))'
-// Compare the resident answer with an independent invocation for each revision.
-async function compare(ok, expected) {
-  const result = spawnSync(dx, ['check', ...selected, file], {encoding: 'utf8'})
-  if (result.error) throw result.error
-  assert.equal(result.status, ok ? 0 : 1, result.stderr)
-  assert.equal(result.stdout, '')
-  const diagnostic = result.stderr.trimEnd()
+// Keep the resident checker on the public launcher.
+// Each reference invocation starts a fresh compiler instance and shares only compiled code.
+function freshCommand(layout, args, input) {
+  const preopens = {'.': layout.root, std: standard}
+  return commandResult(compiled, dir, ['--std-preopen', '--entry', layout.file, ...args], {input, preopens})
+}
+
+async function compare(ok, expected, launch = false) {
+  const layout = sourceLayout(file)
+  let diagnostic
+  if (!compiled || launch || layout.library) {
+    const result = spawnSync(dx, ['check', ...selected, file], {encoding: 'utf8'})
+    if (result.error) throw result.error
+    assert.equal(result.status, ok ? 0 : 1, result.stderr)
+    assert.equal(result.stdout, '')
+    diagnostic = result.stderr.trimEnd()
+  } else {
+    const result = freshCommand(layout, ['check'])
+    assert.equal(result.status, ok ? 0 : 1, result.stderr.toString())
+    // The launcher discards signatures from successful standalone checks.
+    if (!ok) assert.equal(result.stdout.length, 0)
+    diagnostic = sourceDiagnostic(result.stderr.toString().trimEnd(), layout)
+  }
   if (expected) assert.equal(diagnostic, expected)
   if (!ok) assert.ok(diagnostic)
   else assert.equal(diagnostic, '')
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+}
+
+function compareLauncher(ok, expected) {
+  return compare(ok, expected, true)
 }
 
 async function checkOverlay() {
@@ -109,7 +133,7 @@ async function checkOverlay() {
     'type --sexp --select (atom dep/value)', formsQuery]
   async function compareRevision(text) {
     writeFileSync(file, text)
-    const expected = freshReplies(queries)
+    const expected = freshReplies(queries, {launcher: true})
     writeFileSync(file, disk)
     for (const i of [...queries.keys(), ...Array.from(queries.keys()).reverse()]) {
       assert.deepEqual(await overlay(text, queries[i]), expected[i], queries[i])
@@ -534,7 +558,7 @@ async function checkCallbacks() {
     (step (lambda [n] 42))
     (invoke (lambda [(f ${input ? `(-> ${input} i32/T)` : 'i32/T'})] 42))]
     (do (first false) (invoke step))))`)
-    await compare(input !== null)
+    await compareLauncher(input !== null)
     if (input) {
       assert.deepEqual(await request('type 4 6'), {ok: true, type: `(-> ${input} i32/T)`})
     } else {
@@ -4901,9 +4925,9 @@ async function checkDiagnosticNames() {
     // A local alias named text must not acquire the standard formatter's special handling.
     writeFileSync(dep, '(fn format [] i32/T 42)')
     writeFileSync(file, '(import dep :as text) (fn f [] i32/T (text/format))')
-    await compare(true)
+    await compareLauncher(true)
     writeFileSync(file, '(import std/text :as t) (fn (render (A t/Display)) [(x A)] text/T (t/format "got " x)) (fn answer [] text/T (render 42))')
-    await compare(true)
+    await compareLauncher(true)
     // The alias reverses the parameters and each field supplies evidence missing from the other.
     writeFileSync(file, [
       '(import std/pair :as p) (import dep)',
@@ -5176,17 +5200,17 @@ async function checkProjectEdits() {
     rmSync(manifest)
     writeFileSync(file, source)
     writeFileSync(dep, '(fn value [] i32/T false)')
-    await compare(false)
+    await compareLauncher(false)
     const first = await request()
     writeFileSync(dep, '(fn value [] i32/T (missing))')
-    await compare(false)
+    await compareLauncher(false)
     assert.notDeepEqual(await request(), first)
     writeFileSync(dep, '(fn value [] i32/T 7)')
-    await compare(true)
+    await compareLauncher(true)
     rmSync(dep)
-    await compare(false)
+    await compareLauncher(false)
     writeFileSync(dep, '(fn value [] i32/T 8)')
-    await compare(true)
+    await compareLauncher(true)
   }
   {
     const body = '(fn add [(x i32/T)] i32/T (+ x 1))'
@@ -5747,7 +5771,8 @@ async function checkProjectEdits() {
   assert.match((await request()).diagnostic, /main.dx:3:7: cannot infer type argument 'Item' for 'm\/Reply'/)
   writeFileSync(dep, choice)
   await compare(true)
-  await checkImportEdits(file, dep, compare)
+  // Directory-as-file diagnostics depend on the WASI host.
+  await checkImportEdits(file, dep, compareLauncher)
   for (const edit of ['(import ../dep)', '\ufeff' + source]) {
     writeFileSync(file, edit)
     await compare(false)
@@ -5758,7 +5783,7 @@ async function checkProjectEdits() {
   writeFileSync(dep, '(struct T []) (fn use [(x T)] i32/T 1)')
   for (const label of ['model', 'other']) {
     writeFileSync(file, `(import dep :as ${label}) (import std/json :as j)\n(fn run [(v j/T)] i32/T\n  (${label}/use v))`)
-    await compare(false)
+    await compareLauncher(false)
     const col = label.length + 9
     assert.deepEqual(await request(), {ok: false,
       diagnostic: `${file}:3:${col}: argument 1 of '${label}/use' expects ${label}/T, got j/T`})
@@ -5842,17 +5867,23 @@ async function checkProjectEdits() {
   for await (const line of lines) remaining.push(JSON.parse(line))
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
-function freshReplies(queries) {
-  const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
-    input: queries.join('\n') + '\n', encoding: 'utf8',
+function freshReplies(queries, {launcher = false} = {}) {
+  const layout = sourceLayout(file)
+  const input = queries.join('\n') + '\n'
+  const direct = compiled && !launcher && !layout.library
+  const fresh = direct ? freshCommand(layout, ['session', 'check', layout.root, dirname(standard)], input)
+    : spawnSync(dx, ['check', ...selected, '--stdio', file], {input, encoding: 'utf8'})
+  if (fresh.error) throw fresh.error
+  assert.equal(fresh.status, 0, fresh.stderr.toString())
+  const expected = fresh.stdout.toString().trim().split('\n').map((line, i) => {
+    const reply = JSON.parse(line)
+    return direct ? displaySessionReply(queries[i], reply, layout) : reply
   })
-  assert.equal(fresh.status, 0, fresh.stderr)
-  const expected = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
   assert.equal(expected.length, queries.length)
   return expected
 }
 
-// Compare mixed resident requests with an independent process for each revision.
+// Compare mixed resident requests with an independent compiler for each revision.
 async function checkReuse() {
   const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run', 'bindings', 'calls', 'calls --bindings']
   async function revision(ok, first = 'check') {
@@ -6025,7 +6056,7 @@ async function checkReuse() {
     ['(stable/id 42)', definition], ['2', 'effects run'], ['10000', 'bindings'],
   ]) {
     writeFileSync(dep, helper(expr))
-    const replies = freshReplies(mixed)
+    const replies = freshReplies(mixed, {launcher: true})
     assert.equal(replies[0].ok, expr !== 'bad')
     if (replies[0].ok) {
       assert.equal(replies[1].type, 'i32/T')

@@ -32,7 +32,7 @@ for (const name of emissionGroups) {
   groups.set(name + '-emission', [...signatures, '--' + name])
 }
 for (const [name, checks] of Object.entries(standaloneEditGroups)) {
-  groups.set(name, [process.execPath, 'tests/check-session.mjs', '--compiler', command,
+  groups.set(name, [process.execPath, '--disable-warning=ExperimentalWarning', 'tests/check-session.mjs', '--compiler', command,
     ...checks.map(check => '--' + check)])
 }
 for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
