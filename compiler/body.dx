@@ -3363,6 +3363,13 @@
     (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")) :offset slot)))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
 
+; Checks the source against the destination slot before allocating or writing.
+(fn/private check-segment [(scope Scope) (source reader/Form) (target reader/Form) (written text/T)
+  (segment Segment) (element signature/Type)] (result/T unit/T signature/Error)
+  (match segment
+    ((References item) (check-transfer scope source written element (get item type)))
+    ((Bytes _) (numeric-element scope target element))))
+
 (fn/private init-array [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -3379,12 +3386,9 @@
     (target (try/result (infer scope token hint)))
     (type (get target type))
     (_ (if (signature/exits type) ()
-      (match segment
-        ((References item) (try/result (check-transfer scope source written
-          (try/result (array-type/require-element type (get scope source) token)) (get item type))))
-        ((Bytes _) :when (text/= name "array/init-data")
-          (try/result (numeric-element scope token
-            (try/result (array-type/require-element type (get scope source) token)))))
+      (match name
+        ((:or "array/init-data" "array/init-elements")
+          (try/result (check-segment scope source token written segment (try/result (operation-element scope target false)))))
         (_ (try/result (check-argument scope written 1 (builtin scope token (packed-type name)) target))))))
     (indices (try/result (arguments scope items 3 written 3 (lambda [_] (builtin scope form "i32/T")) :offset 2)))
     (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
@@ -3635,7 +3639,18 @@
     (_ (if (signature/named-array type) () (raise (error scope token "expected a declared array type"))))
     (slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
       type (get scope source) token)) 0))]
-    (fixed-array scope form items written op 2 type (get slot type) (! (get slot mutable)))))
+    (match op
+      ((:or "array/type/from-data" "array/type/from-elements")
+        (let/* [
+          (_ (try/result (check-count scope items 2 written 3)))
+          (source (array/get items 2))
+          (segment (if (text/= op "array/type/from-elements")
+            (variant Segment References (try/result (element-source scope source)))
+            (variant Segment Bytes (try/result (memory-name scope source true)))))
+          (_ (try/result (check-segment scope source token written segment (get slot type))))
+          (args (try/result (arguments scope items 3 written 2 (lambda [_] (builtin scope form "i32/T")) :offset 1)))]
+          (variant _ Ok (strict-operation form type (variant Op ArraySegment segment true args) args))))
+      (_ (fixed-array scope form items written op 2 type (get slot type) (! (get slot mutable)))))))
 
 ; Reads a declared array slot in its defining namespace.
 (fn/private operation-element [(scope Scope) (input Expr) (read bool/T)] (result/T signature/Type signature/Error)
@@ -5391,7 +5406,8 @@
           (label (name/recursive-constructor name))
           (type (builtin scope form label))]
           (fixed-array scope form items written name 1 type (array-type/recursive-element type) (array-type/immutable label))))
-      ((:or "array/type/new-default" "array/type/repeat" "array/type/literal")
+      ((:or "array/type/new-default" "array/type/repeat" "array/type/literal"
+        "array/type/from-data" "array/type/from-elements")
         (declared-array scope form items written name))
       ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))

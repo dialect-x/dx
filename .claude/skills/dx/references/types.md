@@ -46,6 +46,12 @@ Repeated initialization evaluates the value once before the length.
 A literal evaluates its elements from left to right.
 Structural constructors still allocate ordinary arrays.
 
+Use `(array/type/from-data Numbers bytes offset count)` to read unpacked numeric elements from a passive data segment.
+The offset is in bytes and the count is in array elements.
+Use `(array/type/from-elements Items refs offset count)` for compatible references with both arguments in elements.
+Both constructors can initialize immutable arrays.
+Only mutable destinations accept `array/init-data` and `array/init-elements`, including zero-length writes.
+
 ```dx
 (array/type Numbers (array/T i32/T) :wasm/open)
 (array/type Samples (array/T i32/T) :wasm/parent Numbers)

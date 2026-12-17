@@ -372,93 +372,6 @@ for (const [result, produce, consume] of [
   assert.equal(copy(1), 42)
   assert.throws(() => copy(2), WebAssembly.RuntimeError)
 }
-for (const [base, child] of [['anyref', 'eqref'], ['(mut anyref)', '(mut anyref)']]) {
-  const types = `
-    (type $base (sub (array ${base})))
-    (type $child (sub final $base (array ${child})))`
-  const signature = '(param (ref $child)) (result (ref $base))'
-  const original = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
-    (func (export "up") ${signature} local.get 0)
-    (func (export "allocate") (param i32) (result (ref $child)) local.get 0 array.new_default $child)
-    (func (export "empty") (result (ref $child)) array.new_fixed $child 0)
-    (func (export "size") (param (ref $base)) (result i32) local.get 0 array.len)
-    (func (export "first") (param (ref $child)) (result anyref) local.get 0 i32.const 0 array.get $child)
-    ${base.startsWith('(mut') ? `(func (export "update") (param (ref $base))
-      local.get 0 i32.const 0 i32.const 42 ref.i31 array.set $base)` : ''})`})
-  // Linking checks the exact result type even when the returned object is a child.
-  const provider = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
-    (import "api" "up" (func $up ${signature}))
-    (import "api" "allocate" (func $allocate (param i32) (result (ref $child))))
-    (func (export "allocatedSize") (result i32) i32.const 5 call $allocate call $up array.len)
-    (type $other (array ${child}))
-    (func (export "make") (result (ref $child)) i32.const 3 array.new_default $child)
-    (func (export "other") (result (ref $other)) i32.const 3 array.new_default $other)
-    (func (export "length") (param (ref $child)) (result i32) local.get 0 call $up array.len))`}))
-  writeFileSync(binaryPath, original)
-  const result = reverse()
-  assert.equal(result.status, 0, result.stderr)
-  assert.equal(result.stdout.match(/\(array\/type\s/g)?.length, 2)
-  assert.match(result.stdout, /:wasm\/open\b/)
-  assert.match(result.stdout, /:wasm\/parent\b/)
-  for (const bytes of [original, compile(result.stdout)]) {
-    execFileSync('wasm-tools', ['validate'], {input: bytes})
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    const {make, other, length, allocatedSize} = new WebAssembly.Instance(provider, {api}).exports
-    assert.equal(allocatedSize(), 5)
-    assert.equal(length(api.empty()), 0)
-    assert.equal(api.first(api.allocate(1)), null)
-    assert.throws(() => api.allocate(-1), WebAssembly.RuntimeError)
-    const value = make()
-    assert.equal(api.up(value), value)
-    assert.equal(length(value), 3)
-    assert.equal(api.size(value), 3)
-    assert.equal(api.first(value), null)
-    if (base.startsWith('(mut')) {
-      api.update(value)
-      assert.equal(api.first(value), 42)
-    }
-    assert.throws(() => api.up(other()), TypeError)
-  }
-}
-{
-  // Trace initializer order using the values stored in the child and the final counter.
-  const original = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (type $base (sub (array i32)))
-    (type $child (sub final $base (array i32)))
-    (global $count (mut i32) (i32.const 0))
-    (func $next (result i32)
-      global.get $count i32.const 1 i32.add global.set $count global.get $count)
-    (func (export "fixed") (result (ref $child))
-      call $next call $next call $next array.new_fixed $child 3)
-    (func (export "repeat") (result (ref $child))
-      call $next call $next array.new $child)
-    (func (export "count") (result i32) global.get $count)
-    (func (export "size") (param (ref $base)) (result i32) local.get 0 array.len)
-    (func (export "read") (param (ref $child) i32) (result i32)
-      local.get 0 local.get 1 array.get $child))`})
-  writeFileSync(binaryPath, original)
-  const result = reverse()
-  assert.equal(result.status, 0, result.stderr)
-  for (const bytes of [original, compile(result.stdout)]) {
-    execFileSync('wasm-tools', ['validate'], {input: bytes})
-    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-    const values = array => Array.from({length: api.size(array)}, (_, i) => api.read(array, i))
-    assert.deepEqual(values(api.fixed()), [1, 2, 3])
-    assert.deepEqual(values(api.repeat()), [4, 4, 4, 4, 4])
-    assert.equal(api.count(), 5)
-  }
-}
-for (const [base, child] of [['eqref', 'anyref'], ['(mut anyref)', '(mut eqref)'], ['anyref', '(mut anyref)']]) {
-  const input = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (type $base (sub (array ${base})))
-    (type $child (sub final $base (array ${child})))
-    (func (export "up") (param (ref $child)) (result (ref $base)) local.get 0))`})
-  assert.equal(spawnSync('wasm-tools', ['validate'], {input}).status, 1)
-  writeFileSync(binaryPath, input)
-  const result = reverse('up')
-  assert.equal(result.status, 1)
-  assert.equal(result.stdout, '')
-}
 {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
     `(module (type $s (struct (field i8)))
@@ -912,7 +825,6 @@ for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
 }
 for (const [type, body, opcode, position] of [
   ['(type $a (sub (array i8)))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
-  ['(type $a (sub (array exnref))) (elem exnref)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
   ['(type $open (sub (func))) (type $root (sub (struct))) (type $s (sub final $root (struct (field (ref null $open)))))', 'ref.null $open struct.new $s ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:

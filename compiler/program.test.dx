@@ -1637,6 +1637,29 @@
         ((Err {message message}) (text/contains message "defaultable element"))
         (_ false)))))
 
+(test "declared arrays check passive segment storage and destination mutability"
+  (let/* [
+    (prefix (text/format
+      "(passive-data bytes [42 0 0 0]) "
+      "(passive-elements refs (Nullable eq/T) [(ref/null eq/T)]) "
+      "(array/type Numbers (array/T i32/T) :wasm/open) "
+      "(array/type Frozen (immutable-array/T i32/T) :wasm/open) "
+      "(array/type Items (array/T (Nullable eq/T)) :wasm/open) "
+      "(array/type Required (array/T eq/T) :wasm/open) "
+      "(array/type ReadOnly (immutable-array/T (Nullable eq/T)) :wasm/open) "))
+    (accept (lambda [form] (result/is-ok (check (text/format prefix form) ""))))]
+    (and
+      (accept "(fn f [] Frozen (array/type/from-data Frozen bytes 0 1))")
+      (accept "(fn f [] ReadOnly (array/type/from-elements ReadOnly refs 0 1))")
+      (accept "(fn f [(a Numbers)] unit/T (array/init-data bytes a 0 0 1))")
+      (accept "(fn f [(a Items)] unit/T (array/init-elements refs a 0 0 1))")
+      (! (accept "(fn f [(a Frozen)] unit/T (array/init-data bytes a 0 0 0))"))
+      (! (accept "(fn f [(a ReadOnly)] unit/T (array/init-elements refs a 0 0 0))"))
+      (! (accept "(fn f [] Items (array/type/from-data Items bytes 0 0))"))
+      (! (accept "(fn f [] Numbers (array/type/from-elements Numbers refs 0 0))"))
+      (! (accept "(fn f [] Required (array/type/from-elements Required refs 0 0))"))
+      (! (accept "(fn f [(a Required)] unit/T (array/init-elements refs a 0 0 0))")))))
+
 (test "declared arrays and records cannot inherit across heap kinds"
   (and
     (! (result/is-ok (check "(struct R [] :wasm/open) (array/type A (array/T i32/T) :wasm/parent R)" "")))

@@ -2,13 +2,17 @@
 
 ## Current bootstrap
 
+Construct declared arrays from passive segments with `array/type/from-data` and `array/type/from-elements`.
+The destination supplies the layout for `array/init-data` and `array/init-elements`.
+Run `tests/run-wasm.sh cli-array-recovery` to check identity, evaluation order, transfer rules and bounds traps across module boundaries.
+
 Allocate a declared array with `(array/type/new-default Child n)`, `(array/type/repeat Child value n)` or `(array/type/literal Child first second)`.
 The constructors preserve the declared layout and check the element type before emission.
 Recovery retains operand order and evaluates repeated values once.
 
 Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) to exchange non-final WasmGC arrays and their children across modules.
 Recovery preserves non-recursive unpacked array hierarchies, including read-only element narrowing and invariant mutable storage.
-The [module tests](tests/cli-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
+The [module tests](tests/cli-array-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
 
 Use `dx build --module -` to compile a single dX module from stdin.
 The output defaults to stdout.
@@ -2483,10 +2487,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend declared array construction and initialization to passive Wasm segments.
-Begin with `array.new_data` and `array.init_data` for unpacked numeric slots and verify byte offsets, bounds traps and immutable destinations.
-Then cover `array.new_elem` and `array.init_elem` with reference compatibility checks.
-Keep the declared child identity across independent modules and reject unsupported storage before emission.
+Extend declared WasmGC arrays to packed 8-bit and 16-bit integer storage.
+Preserve the packed width and mutability across parent chains and reject incompatible layouts.
+Start with allocation, length and signed and unsigned reads, then cover mutation, copies and segment initialization.
+Compare truncation and sign extension with independently assembled modules.
 
 ### Recent progress
 

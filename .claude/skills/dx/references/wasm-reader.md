@@ -478,7 +478,9 @@ For a non-recursive unpacked array with an open layout or declared parent, recov
 It preserves the parent chain and emits explicit widening when a function returns a child through its parent type.
 Recovery supports length, indexed reads, writes, fills and copies on these arrays.
 It emits `array/type/new-default`, `array/type/repeat` and `array/type/literal` with the declared type to preserve the Wasm heap identity.
-Segment allocation and initialization still require structural arrays.
+For passive segments, recovery emits `array/type/from-data` or `array/type/from-elements` with the declared destination type.
+The ordinary `array/init-data` and `array/init-elements` operations infer the layout from their destination.
+Run `tests/run-wasm.sh cli-array-recovery` for [declared array round trips](../../../../tests/cli-array-recovery.mjs) with independent consumers, unaligned byte offsets, dropped segments and bounds traps.
 Standalone final arrays still use structural aliases.
 
 Module recovery emits dX records for `struct.new`, `struct.new_default`, `struct.get` and `struct.set`.
@@ -946,7 +948,7 @@ After extending `Instruction` or `ExpressionError`, run `tests/run-wasm.sh wasm-
 The embedded dX helpers `report-instructions` and `expression` in [wasm-sections.mjs](../../../../tests/wasm-sections.mjs) match those enums exhaustively.
 Assign a distinct report value and assert it on a fixture.
 
-When adding support for a Wasm instruction, search `tests/cli-recovery.mjs` for the WAT mnemonic as well as the dX spelling.
+When adding support for a Wasm instruction, search `tests/cli*recovery.mjs` for the WAT mnemonic as well as the dX spelling.
 A whole-module failure test may use that instruction in an unexported helper.
 Check that the helper now survives whole-module recovery, that a named selection can omit it and that another unsupported case still exercises the original error.
 

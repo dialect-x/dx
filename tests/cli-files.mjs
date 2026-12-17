@@ -5,7 +5,7 @@ import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {takeCompiler} from '../tools/standalone.mjs'
 
-export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery']
+export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery', 'cli-array-recovery']
 
 export async function runCliFiles(work, groups = cliGroups, compiler = null) {
   mkdirSync(work, {recursive: true})

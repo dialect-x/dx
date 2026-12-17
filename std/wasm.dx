@@ -5804,11 +5804,6 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedAggregate position name))
     (layout (try/result (aggregate-layout ctx index true fail)))
-    ; Segment operations still require a structural array.
-    (_ (if (named-array layout)
-      (match op
-        ((:or (ArrayNew _) (ArrayNewDefault _) (ArrayNewFixed _ _) (ArrayGet _) (ArraySet _) (ArrayFill _) (ArrayCopy _ _)) ())
-        (_ (return (raise fail)))) ()))
     (_ (if (get ctx constant) (set (get layout visibility) exposed true) ()))
     (storage (get layout storage))
     (packed (! (text/= storage "array")))
@@ -5854,6 +5849,10 @@
     (prefix (text/format "(" (array-namespace storage writable) "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
+      ((ArrayNewElem _ segment) :when (named-array layout)
+        (text/format "(array/type/from-elements " (get layout label) " " (element-label ctx segment)))
+      ((ArrayNewData _ segment) :when (named-array layout)
+        (text/format "(array/type/from-data " (get layout label) " " (data-label ctx segment)))
       ((ArrayNewElem _ segment) :when recursive
         (text/format "(" (self-array-member layout "from-elements") " " (element-label ctx segment)))
       ((ArrayNew _) :when (named-array layout) (text/format "(array/type/repeat " (get layout label)))
