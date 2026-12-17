@@ -143,7 +143,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   }
 
   for (const extra of [
-    '(type $root (sub (struct))) (type $data (sub final $root (struct (field exnref)))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
+    '(type $root (sub (struct))) (type $data (sub final $root (struct (field funcref)))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
     '(type $outer (func (result (ref $outer))))',
     '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
   ]) {

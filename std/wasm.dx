@@ -2949,6 +2949,7 @@
           (match (get field storage)
             ((Value (Reference {heap (TypeIndex i)}))
               (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false)))
+            ((Value (Reference {heap (:or (Extern) (NoExtern) (Exn) (NoExn))})) true)
             ((Value (Reference ref)) (internal-slot-type ref))
             (_ true)))))
       (variant _ Ok fields))

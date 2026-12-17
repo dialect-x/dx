@@ -8,7 +8,9 @@ A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 The checker and reader support chains of up to 63 parent links.
 The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
-Inherited fields support numbers, vectors and GC data references including packed and recursive arrays.
+Inherited fields support numbers, vectors and references to GC data, host values or exceptions.
+A parent view preserves the identity of a host object or caught exception stored through the child.
+External and exception references each have a distinct null-only subtype.
 A read-only reference can narrow to a subtype or become non-null.
 A read-only array field can still hold writable elements.
 A mutable field must preserve its exact type and nullability.
@@ -2422,10 +2424,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support host references in inherited record fields.
-Start with a mutable nullable external reference shared by a root and a leaf.
-Write a host object through a root view and check its identity through the leaf across modules and repeated recovery.
-Cover nulls and read-only narrowing while rejecting unrelated heaps and changes to writable fields.
+Support function references in inherited record fields.
+Start with a mutable nullable function reference written through the root and called through the leaf.
+Cover erased and typed signatures, null-only refinement and callbacks whose parameter refers back to the child.
+Keep writable slots invariant and reject incompatible signatures across recovery and direct source.
 
 ### Recent progress
 

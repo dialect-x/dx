@@ -1432,6 +1432,26 @@
         "(x i32/T) (mut y i32/T :packed 8) (z (-> i32/T))")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
 
+(test "WasmGC parent host and exception fields keep separate heaps"
+  (let/* [
+    (accepts (lambda [parent child]
+      (result/is-ok (check (text/format
+        "(struct Root [(" parent ")] :wasm/open) "
+        "(struct Leaf [(" child ")] :wasm/parent Root)") ""))))]
+    (and
+      (accepts "mut h (Nullable extern/T)" "mut h (Nullable extern/T)")
+      (accepts "h (Nullable extern/T)" "h extern/T")
+      (accepts "h (Nullable extern/T)" "h (Nullable noextern/T)")
+      (accepts "h (Nullable exception)" "h exception")
+      (accepts "h (Nullable exception)" "h (Nullable noexn/T)")
+      (! (accepts "mut h (Nullable extern/T)" "mut h extern/T"))
+      (! (accepts "mut h (Nullable exception)" "mut h (Nullable noexn/T)"))
+      (! (accepts "h extern/T" "h (Nullable extern/T)"))
+      (! (accepts "h any/T" "h extern/T"))
+      (! (accepts "h eq/T" "h exception"))
+      (! (accepts "h exception" "h noextern/T"))
+      (! (accepts "h extern/T" "h noexn/T")))))
+
 (test "WasmGC parent array fields distinguish field writes from element writes"
   (let/* [
     (accepts (lambda [parent child]

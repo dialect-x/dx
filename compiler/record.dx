@@ -161,6 +161,11 @@
     ({head (Builtin) name (:or "any/T" "eq/T" "i31/T" "none/T" "structref" "arrayref")} true)
     (_ (or (array-reference type) (is-record type)))))
 
+(fn/private field-reference [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name (:or "extern/T" "noextern/T" "exception" "noexn/T")} true)
+    (_ (data-reference type))))
+
 (fn/private nullable [(type signature/Type)] bool/T
   (match (signature/underlying type) ({head (Builtin) name "Nullable"} true) (_ false)))
 
@@ -183,12 +188,12 @@
     (source (field-heap actual))
     (target (field-heap expected))]
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
-      (data-reference source) (data-reference target)
+      (field-reference source) (field-reference target)
       (or (signature/same source target) (signature/heap-widens target source)
         (match target
-          ({head (Builtin) name "any/T"} true)
+          ({head (Builtin) name "any/T"} (data-reference source))
           ({head (Builtin) name "eq/T"}
-            (match source ({head (Builtin) name "any/T"} false) (_ true)))
+            (and (data-reference source) (match source ({head (Builtin) name "any/T"} false) (_ true))))
           (_ (try/result (widens ctx expected actual)))))))))
 
 ; Wasm field identity depends on position and storage rather than the source label.
@@ -214,9 +219,9 @@
         (match (signature/underlying (get slot type))
           ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
           (_ (let heap (field-heap (get slot type))
-            (if (data-reference heap) (variant _ Ok ())
+            (if (field-reference heap) (variant _ Ok ())
               (raise (signature/problem file (get slot token)
-                "records with a WasmGC parent require numeric, vector or GC data fields")))))))))))
+                "records with a WasmGC parent require numeric, vector, GC data, external or exception fields")))))))))))
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.

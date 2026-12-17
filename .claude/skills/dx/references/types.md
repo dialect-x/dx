@@ -219,7 +219,10 @@ The root has depth zero.
 The inherited fields must come first in the same order, with matching mutability and packed widths.
 Labels can differ because Wasm addresses fields by position.
 All records in a chain must be non-generic.
-Their fields can hold numbers, packed integers, vectors and required or nullable GC data references.
+Their fields can hold numbers, packed integers, vectors and required or nullable references to GC data, host values or exceptions.
+External references and exception references belong to separate heaps.
+A read-only `(Nullable extern/T)` field can narrow to a required `extern/T` or to a null-only `(Nullable noextern/T)`.
+The same rule applies to `exception` and `noexn/T` within the exception heap.
 A field may refer back to the child even though parent links must be acyclic.
 
 A child can make a read-only reference required or narrow its heap type.
