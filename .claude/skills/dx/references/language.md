@@ -2482,6 +2482,12 @@ An empty list never invokes the step.
 A step that counts items without calling them needs no permission for the stored callbacks.
 The same rules apply to `list/for-each`.
 
+Reversing a known finite list preserves the permissions of each callback at its new position.
+For example, if `tasks` contains a host import followed by a local function, invoking the head of `(list/reverse tasks)` only needs the local function’s permissions.
+Invoking the next element still requires the import.
+A fold that prepends each callback to its accumulator behaves the same way.
+Calls that build the list still count even if you discard the result.
+
 The checker follows a transform such as `(list/map tasks (lambda [f] (f)))` through the fold that builds the result.
 A predicate in `list/any`, `list/all` or `list/filter` can also invoke each callback it receives.
 A permission must cover all calls that are possible across inputs, even when one execution stops early.

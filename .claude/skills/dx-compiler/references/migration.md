@@ -354,7 +354,9 @@ Use `delayedPayloads` to compare independent slots and repeated calls.
 Use the same reachable arms for host calls and returned values.
 A known nonempty list cannot return itself through the empty branch of `list/tail`.
 Share an existing case of the same specialized type during finite construction.
-When mapping a summary, check the original child before preserving a repeated edge because substitution can introduce a new one.
+Keep a symbolic enum parameter as a leaf until the call supplies its value.
+A finite fold can share a concrete accumulator of the same specialization through that substitution.
+On a widened recursive path, preserve repeated edges only when they were already concrete before substitution.
 On recursive calls retain at most one repeated case with direct callbacks.
 Use case depth only to reject unequal shapes and test equal depths with different leaves through shared branches.
 Run the `listTails`, `arms` and `caseMappers` models together after changing branch selection.
@@ -368,11 +370,12 @@ Keep the storage proof restricted to the exact returned expression even when a c
 Check the actual argument at each invocation and keep unknown tails conservative.
 Use `listFolds` and `listPredicates` to verify call order, forwarded predicates and short circuits.
 
-For optional callback searches track the matched parameter by binder identity.
+For searches and folds track the matched parameter by binder identity.
 A repeated declaration may descend only to an existing payload of the previous complete match subject.
 Compare child identity so a new constructor of the same type cannot count as progress.
 Restore the previous subject when returning to the caller.
-Run `listSearch` with `optional`, `nestedOptions` and `optionalRows` after changing this rule.
+A growing accumulator cannot justify another step or prevent descent through the shrinking input.
+Run `listReverse` and `listSearch` with `optional`, `nestedOptions` and `optionalRows` after changing this rule.
 
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.

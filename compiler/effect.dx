@@ -498,16 +498,16 @@
 
 ; Visit children before their parents without using the Wasm call stack for record depth.
 (fn/private map-steps [(steps (list/T ShapeStep)) (seen (vector/T MappedShape))
-  (transform (-> Known (option/T Known)))] unit/T
+  (transform (-> Known (option/T Known))) (share bool/T)] unit/T
   (match steps
     ((Empty) ())
     ((Link (Enter shape) rest)
       (match (mapped-child seen shape)
-        ((Some _) (map-steps rest seen transform))
+        ((Some _) (map-steps rest seen transform share))
         (_ (let entry (new MappedShape shape (variant _ None))
           (do
             (vector/push seen entry)
-            (map-steps (queue-children shape (list/prepend (variant _ Finish entry) rest)) seen transform))))))
+            (map-steps (queue-children shape (list/prepend (variant _ Finish entry) rest)) seen transform share))))))
     ((Link (Finish entry) rest)
       (let/* [
         (shape (get entry source))
@@ -519,15 +519,18 @@
               ((Aggregate nested)
                 (match (mapped-child seen nested)
                   ((Some {value (Some value)})
-                    :when (or (! (repeats value (get shape type))) (concrete-case child (get shape type)))
+                    :when (or (! (repeats value (get shape type)))
+                      (share-case value (get shape type)
+                        (or share (match (get nested content) ((Choices _) true) (_ false)))))
                     (variant _ Some value))
                   (_ (variant _ None))))
               (_ (apply transform child))))))))]
         (do
           (set entry value (option/map result (lambda [value] (with-unknown value (get shape partial)))))
-          (map-steps rest seen transform))))))
+          (map-steps rest seen transform share))))))
 
-(fn/private map-shape [(shape Shape) (transform (-> Known (option/T Known)))] (option/T Known)
+(fn/private map-shape [(shape Shape) (transform (-> Known (option/T Known))) (share bool/T :default false)]
+  (option/T Known)
   (match (get shape nested)
     ((Empty) (map-children shape transform))
     (_
@@ -537,10 +540,10 @@
         (steps (queue-children shape (list/prepend (variant _ Finish root) (list/empty))))]
         (do
           (vector/push seen root)
-          (map-steps steps seen transform)
+          (map-steps steps seen transform share)
           (get root value))))))
 
-(fn/private produced-shape [(shape Shape) (actual Callbacks)] (option/T Known)
+(fn/private produced-shape [(shape Shape) (actual Callbacks) (share bool/T :default false)] (option/T Known)
   (map-shape shape (lambda [child]
     (match child
       ((Aggregate {content (Argument input) type type})
@@ -549,7 +552,7 @@
             (variant _ Some value))
           (_ (variant _ None))))
       ((Direct items) (variant _ Some (variant _ Direct (mapped-targets items actual))))
-      (_ (variant _ None))))))
+      (_ (variant _ None)))) :share share))
 
 ; Resolve each producer in its own specialization.
 ; An unknown alternative invalidates the whole result even if another branch is known.
@@ -563,7 +566,7 @@
         (matched-result choice (callbacks bindings scope args))))
     ((Link (ProducedShape shape) rest)
       (resume-value bindings scope (producer-stack rest args prior stack)
-        (produced-shape shape (callbacks bindings scope args))))
+        (produced-shape shape (callbacks bindings scope args) :share (! (get (get scope factory) recursive)))))
     ((Link (Produced items) rest) :when (> (array/length args) 0)
       (factory-results bindings scope (result-producers bindings scope items args)
         (array/literal body/Argument) (variant _ None) (producer-stack rest args prior stack)))
@@ -684,10 +687,10 @@
         (same-indices xs ys)))
       (_ false)))))
 
-; Only a complete match on a known input can supply a measure for a recursive search.
+; A complete match supplies the decreasing input even when a fold grows another argument.
 (fn/private search-input [(sig function/T) (expr body/Expr) (args Callbacks)] (option/T Shape)
   (match (get expr op)
-    ((Match {op (Local token)} arms) :when (and (optional-callback (get expr type)) (array/all arms by-tag))
+    ((Match {op (Local token)} arms) :when (array/all arms by-tag)
       (list/find-map args (lambda [arg]
         (match (get arg value)
           ((Aggregate (:as {partial false content (Choices _)} shape))
@@ -722,7 +725,7 @@
       ((Some (Link _ (:as (Link _ _) rest))) (map/put active key rest))
       (_ (do (map/remove active key) ())))))
 
-; Stop cycles by declaration unless a search consumes a known child.
+; Stop cycles by declaration unless the next call consumes a known child.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (list/T Parent))] (option/T Known)
   (if (< i (array/length (get call args)))
@@ -772,10 +775,12 @@
       (list/fold (get shape nested) (include-type types (get shape type)) include-type))
     (_ types)))
 
-; An existing case of the same specialization can be shared without unfolding its type.
-(fn/private concrete-case [(child Known) (type signature/Type)] bool/T
+; A symbolic enum parameter is a leaf until the caller supplies a value.
+; Only share concrete cases across substitution when the current invocation permits it.
+(fn/private share-case [(child Known) (type signature/Type) (concrete bool/T)] bool/T
   (match child
-    ((Aggregate {type prior content (Choices _)}) (signature/same prior type))
+    ((Aggregate {type prior content (Choices _)}) (and concrete (signature/same prior type)))
+    ((Aggregate {type prior content (Argument _)}) (and (variant/is-enum type) (signature/same prior type)))
     (_ false)))
 
 ; On recursive paths retain one recursive case with direct callbacks.
@@ -1179,7 +1184,7 @@
     ((Link (CaseSlot type item args i slots) rest)
       (let next (match value
         ((Some child) :when (or (! (repeats child type))
-          (and (! (get (get scope factory) recursive)) (concrete-case child type)))
+          (and (! (get (get scope factory) recursive)) (share-case child type true)))
           (list/prepend (new Callback i child) slots))
         (_ slots))
         (payloads bindings scope type item args (+ i 1) next rest)))

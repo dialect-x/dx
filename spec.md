@@ -10,12 +10,17 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Teach the [host effect checker](#row-polymorphic-host-effects) to track a finite list of callbacks through `list/reverse`.
-Follow the immutable accumulator of [the fold](std/list.dx) so an equivalent user-defined helper works too.
-For a list containing a host import followed by a local callback, the reversed head must be callable under `:effects []` and the next element must still require the import.
-Check both orders, empty lists, unknown tails and setup effects with `dx check`, `dx effects` and actual Wasm calls.
+Follow a list of callback lists through [`list/concat`](std/list.dx).
+For a single known group, selecting a callback after concatenation should require the same permissions as selecting it directly.
+Check empty groups, adjacent nonempty groups, shared tails and unknown inputs against `list/append` and actual Wasm calls.
+Preserve the guard against unbounded recursive construction.
 
 ## Implementation notes
+
+The [host effect checker](#row-polymorphic-host-effects) tracks callbacks through `list/reverse` and equivalent folds.
+A fold can grow an immutable accumulator while consuming known children of its input.
+Invoking the reversed head requires only the last callback’s permissions, while setup calls still count.
+The [reversal model](verify/README.md#host-access-through-callbacks) checks every position and one past the end with both inline and named steps.
 
 The [test runner](tools/test-compiler.mjs) verifies cached inputs before filtering names.
 It skips Wasm decoding for a cached suite without matching tests.

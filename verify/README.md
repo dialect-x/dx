@@ -872,6 +872,10 @@ The longer lists select the first, middle or last callback after merging two cal
 Execute both branches to distinguish equal-depth lists that differ in the selected callback.
 Check both invocation orders, repeated calls and the exact sequence of host inputs.
 
+Run `node verify/effect.mjs --model listReverse --mutate` for 48 selections from reversed lists.
+Compare the standard helper and a named fold step with an independent index into the original sequence.
+Read every position and one past the end, checking the returned value and the exact arguments sent to the host.
+
 Run `node verify/effect.mjs --model listFolds --mutate` for 48 traversals over lists of callbacks.
 Compare named, inline and locally bound steps, a step that ignores the callback, an inline visitor and a transform captured by a fold.
 Accumulate mapped single-digit values in base ten to detect reordering.
