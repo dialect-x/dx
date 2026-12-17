@@ -722,10 +722,10 @@ An unknown or inaccessible name fails the entire request without writing a parti
 
 ```sh
 ./dx effects std/iter.dx next fold
-./dx effects app/serve.dx main respond | ./dx select --forms '(form unresolved)' -
+./dx effects app/serve.dx main respond | ./dx select --forms '(enclosing (form report) (form import/fn))' -
 ```
 
-The second command shows unresolved calls together with their paths from the queried entry points.
+The second command selects the report for `main` because only that entry point reaches host functions.
 
 Parse the full report with `sexp/try-read`.
 The children of `effects` are sorted by their printed form.
@@ -1525,6 +1525,7 @@ Use `--` before a child command to pass through its options literally.
 For tests or custom presentation, `(argument/parse name summary specs argv)` accepts an array of text excluding the program name.
 Match `(Ok (Run opts))`, `(Ok (Help message))`, `(Ok (Version value))` or `(Err error)`.
 Render with `(argument/help name summary specs)` or `(argument/diagnostic name error)`.
+The compiler checks `:effects []` on `argument/parse` and `argument/help`, including the callbacks that convert values and render defaults.
 These functions perform no I/O.
 
 ## Typed choices

@@ -161,6 +161,12 @@ export function checkApplications(command, {directory} = {}) {
     }
     assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'app/http-server.dx', 'router/route'],
       {encoding: 'utf8'}), '(effects)\n')
+    const server = execFileSync('./dx', ['effects', '--compiler', command, 'app/serve.dx', 'main', 'respond'],
+      {encoding: 'utf8'})
+    assert.match(server, /\(report "main" \(effects/)
+    assert.match(server, /\(import\/fn "dx_tcp_v1" "listen"/)
+    assert.match(server, /\(report "respond" \(effects\)\)/)
+    assert.doesNotMatch(server, /\(unresolved /)
     checkClock([example('time')], cwd)
     checkExtension(example('extension'))
     console.log('Checked application output, routing effects, simulated time and extension memory')

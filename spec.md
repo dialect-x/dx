@@ -3,6 +3,7 @@
 ## Current bootstrap
 
 Run `dx effects FILE NAME [NAME ...]` to trace several functions in one checked graph.
+Both `argument/parse` and `argument/help` now have checked host-independent bounds, including their stored conversion and formatting callbacks.
 The [command guide](.claude/skills/dx/references/commands.md#querying-host-access) shows how to filter the named reports with `dx select`.
 
 [`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
@@ -2308,10 +2309,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Resolve the two indirect calls in `dx effects app/serve.dx main respond` through checked bounds on private argument conversions.
-Verify that a host-dependent replacement fails and compare compiled Wasm before and after the change.
+Use a structural query to select functions for `dx effects FILE --select QUERY` without listing names by hand.
+Start with top-level function declarations and preserve source order, generic names and private visibility.
+Exercise the query on a real standard library module and compare with a batch of explicitly requested names.
 
 ### Recent progress
+
+The server’s effect report now resolves argument conversion and default rendering.
+Checking the stored callbacks leaves the server Wasm unchanged and rejects replacements that perform host I/O.
 
 Multiple effect queries share checked function bodies and keep separate paths for each report.
 For a local timing comparison, run `dx effects std/iter.dx next fold find any all map filter take` and compare with eight separate calls using the same compiler.
@@ -3705,9 +3710,8 @@ The report follows the same paths as explicit bounds before tree shaking.
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
 The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
-Two unresolved paths remain in `argument/describe` and `argument/record`.
-Both call function references stored in enum payloads inside argument specifications.
-Preserve tree shaking for unused argument conversions when investigating these paths.
+The default renderer in `argument/describe` and the conversion functions in `argument/record` have checked empty host bounds.
+Run `dx effects app/serve.dx main respond` to compare the host imports of the server with its request handler.
 
 The checker follows immutable callbacks through record arguments and chains of named factories.
 It resolves `iter/scan` through `iter/map` and CLI parser constructors through `field`.

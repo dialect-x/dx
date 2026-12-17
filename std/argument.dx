@@ -10,7 +10,7 @@
 (import std/vector)
 
 ; Keep rendering lazy and reachable only from defaulted options.
-(struct/private (Default A) [(value A) (render (-> A text/T))])
+(struct/private (Default A) [(value A) (render (-> A text/T :effects []))])
 
 ; The scanner cares where a value occurs.
 ; Conversion is independent of that position, so named and positional integers share a single rule.
@@ -18,9 +18,9 @@
 
 (enum/private Conversion
   (Text (option/T text/T))
-  (Integer i32/T i32/T (option/T i32/T) (FnRef T text/T text/T i32/T i32/T bool/T))
-  (Decimal (FnRef T text/T text/T bool/T) (option/T (Default f64/T)))
-  (Duration (FnRef T text/T text/T bool/T) (option/T (Default duration/T))))
+  (Integer i32/T i32/T (option/T i32/T) (FnRef T text/T text/T i32/T i32/T bool/T :effects []))
+  (Decimal (FnRef T text/T text/T bool/T :effects []) (option/T (Default f64/T)))
+  (Duration (FnRef T text/T text/T bool/T :effects []) (option/T (Default duration/T))))
 
 ; Declares one input to a command.
 ; Describes its syntax, validation rules and help text.
@@ -505,7 +505,7 @@
 
 ; Generates usage text without printing it.
 ; Renders the command summary and declared arguments.
-(fn help [(name text/T) (summary text/T) (specs (array/T Spec))] text/T
+(fn help [(name text/T) (summary text/T) (specs (array/T Spec))] text/T :effects []
   (command-help name summary (array/literal _) specs))
 
 (fn/private command-help [(name text/T) (summary text/T) (shared (array/T Spec)) (specs (array/T Spec))] text/T
@@ -842,7 +842,7 @@
 ; Parses a command line without process I/O.
 ; @param argv Argument words without the program name.
 ; @returns an action or a structured error.
-(fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Action Error)
+(fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Action Error) :effects []
   (let/* [
     (output (empty))
     (p (try/result (prepare -1 (variant Scope Single) output specs argv)))]
