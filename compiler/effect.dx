@@ -1351,6 +1351,18 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
+; Preserve the same case and payload summaries as an explicit option constructor.
+(fn/private supplied-option [(bindings inference/T) (scope Scope) (value body/Expr) (name text/T)
+  (args (array/T body/Expr)) (stack (list/T Parent))] (option/T Known)
+  (let/* [
+    (type (signature/underlying (specialize bindings (get value type))))
+    (tag (match (variant/cases (get scope context) type (get type source) (get type token))
+      ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) name))))
+      (_ (variant _ None))))]
+    (match tag
+      ((Some item) (payloads bindings scope type item args 0 (list/empty) stack))
+      (_ (resume-value bindings scope stack (variant _ None))))))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
@@ -1415,6 +1427,10 @@
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
       (descend bindings scope (array/get steps (- (array/length steps) 1)) stack))
     ((New items) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
+    ((Present child) :when (function/option-result (get value type))
+      (supplied-option bindings scope value "Some" (array/literal _ child) stack))
+    ((Absent) :when (function/option-result (get value type))
+      (supplied-option bindings scope value "None" (array/literal _) stack))
     ((Variant _ item args) :when (! (optional-callback (get value type)))
       (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) stack))
     (_ (resume-value bindings scope stack (match (get value op)

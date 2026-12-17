@@ -549,6 +549,11 @@ Check the imported type, distinguish argument setup from invocation in diagnosti
 Replay every program without its caller bound and count the actual setup and callback calls.
 The mutation drops the target under `Some` and must allow a forbidden host call.
 
+Run `node verify/effect.mjs --model omittedResultRows --mutate` for 160 programs with one or two options around a result.
+Vary the callback case, closure or native reference, inferred or named row and optional or defaulted argument.
+Compare omission with a plain data payload, a host call during setup, a local callback and a host callback.
+The mutation treats a supplied optional argument as absent and must expose a forbidden call in the emitted module.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 Compare a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

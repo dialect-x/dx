@@ -26,18 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support omitted arguments for [host effect rows](#row-polymorphic-host-effects) on results nested in options.
-Accept `:optional` and `:default (variant _ None)` on the outer option.
-An explicitly supplied optional argument adds exactly one `Some` layer.
-Verify omitted, data and callback cases across a library boundary and retain argument setup effects.
-Keep bare result parameters required.
+Specialize [returned callback bounds](#row-polymorphic-host-effects) through options containing a result callback.
+For a factory returning a closure with the input row, distinguish constructing the closure from invoking it.
+Follow each known `Some` to the callback case and retain unknown targets for incomplete summaries.
+Test omission, data, local and imported callbacks, argument setup and discarded closures across a library boundary.
 
 ## Implementation notes
 
-A required parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
+A parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
 The opposite case must carry data.
 Type queries retain both wrappers and mark the callback with the original parameter position.
 Concrete calls keep the nested cases separate so the checker distinguishes argument evaluation from callback invocation.
+For immediate calls, the [omittedResultRows model](verify/README.md) checks implicit option construction and explicit defaults against 160 executable programs.
 
 [`range-set/maybe-at` and `range-map/maybe-at`](.claude/skills/dx/references/standard-library.md) select a normalized interval by zero-based position in constant and logarithmic time respectively.
 Both return `None` outside the collection.
@@ -4522,8 +4522,10 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
-A required parameter can also wrap a standard result in consecutive standard options when exactly one case carries a callback and the other carries data.
-A named row in this combination requires an explicit argument.
+A parameter can also wrap a standard result in consecutive standard options when exactly one case carries a callback and the other carries data.
+The outer option may be required, optional or defaulted to `None`.
+A supplied `:optional` argument gains exactly one `Some` layer and a defaulted parameter accepts the whole option.
+A bare result with a named callback row still requires a supplied argument.
 The checker follows `Some` through every layer before selecting the callback case.
 When the result is the outermost parameter type, the opposite payload can carry data or a callback with a fixed host bound.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.

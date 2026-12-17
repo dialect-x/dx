@@ -848,7 +848,8 @@
   (let inner (option-input ctx written)
     (if (and (! (ref/same inner written)) (result-input ctx inner)
       (match (row-binder (helper-input ctx inner)) ((Some _) true) (_ false)))
-      (let payload (try/result (plain-input-type index ctx inner label required explicit))
+      ; Only the outer option can be omitted, so the result itself is always required.
+      (let payload (try/result (plain-input-type index ctx inner label true explicit))
         (if (propagation/single-callback payload)
           (wrap-options ctx written inner payload)
           (raise (signature/error ctx inner "an optional result row requires a single callback"))))

@@ -8996,6 +8996,39 @@
         ((Err {message message}) (text/contains message "root -> read -> env.read"))
         (_ false)))))
 
+(test "optional result rows preserve permissions when imported arguments are omitted or supplied"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(fn invoke [(task (o/T (r/T (-> i32/T :effects [(row E)]) i32/T)) :optional)] i32/T "
+      "  :effects [(row E)] (match task ((Some (Ok f)) (f)) (_ 0))) "
+      "(fn recover [(task (o/T (r/T i32/T (-> i32/T :effects [(row E)]))) :default (variant _ None))] i32/T "
+      "  :effects [(row E)] (match task ((Some (Err f)) (f)) (_ 0)))"))
+    (run (lambda [(body text/T)]
+      (check (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn root [] i32/T :effects [] " body ")") dep)))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(+ (dep/invoke) (dep/recover))"))
+      (result/is-ok (run "(dep/invoke :task (variant _ Err 3))"))
+      (result/is-ok (run "(dep/recover :task (variant _ Some (variant _ Ok 1)))"))
+      (reject "(dep/invoke :task (variant _ Ok read))" "root -> dep/invoke -> read -> env.read")
+      (reject "(dep/recover :task (variant _ Some (variant _ Err read)))" "root -> dep/recover -> read -> env.read")
+      (reject "(dep/invoke :task (variant _ Err (read)))" "root -> read -> env.read")
+      (reject "(dep/recover :task (variant _ Some (variant _ Ok (read))))" "root -> read -> env.read"))))
+
+(test "bare result callback rows still require a supplied argument"
+  (let bad (lambda [(mode text/T)]
+    (match (check (text/format
+      "(import std/result) (fn invoke [(task (result/T (-> i32/T :effects [(row E)]) i32/T) "
+      mode ")] i32/T :effects [(row E)] 0)") "")
+      ((Err {message message}) (text/contains message "a result callback row cannot have a default or optional marker"))
+      (_ false)))
+    (and (bad ":optional") (bad ":default (variant _ None)"))))
+
 (test "optional result rows reject lookalikes and ungranted calls"
   (let/* [
     (input (text/format

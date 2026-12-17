@@ -129,6 +129,8 @@ Pass a delegated row through each `Some` pattern and then through the matching r
 Mark the callback inside the result first and use `default/with-row-leaf` to restore the options in type queries.
 Keep optional argument insertion on `default/payload` because it supplies exactly one layer.
 Run the `nestedOptions` model to compare declared and inferred rows across imports.
+Use `omittedResultRows` to check that synthesized `Present` and `Absent` preserve the cases of explicit option constructors.
+When comparing an imported call path, include the namespace as displayed from the caller.
 When widening accepted callback shapes, run both full test files above before bootstrapping.
 Filtering on `host effects` misses rejection tests named for specific row forms.
 Keep this check separate from target tracking, which also follows generic slots that might specialize to functions.

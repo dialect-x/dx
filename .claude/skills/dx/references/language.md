@@ -1275,7 +1275,11 @@ Here only the success callback can contribute host calls because the fallback mu
     (= (resolve (variant _ Err (lambda [] 7))) 7)))
 ```
 
-A required parameter can wrap a result in one or more standard options.
+A parameter can wrap a result in one or more standard options.
+With `:optional`, pass the inner value and the call supplies one outer `Some`.
+With `:default (variant _ None)`, pass the complete option.
+Omitting either argument supplies `None`.
+A bare result with a named callback row still requires an argument.
 One result case can bind a callback row when the other carries plain data.
 `None` and the data case contribute no callback calls.
 The caller still needs permission for any host calls used to construct the argument.
@@ -1284,7 +1288,7 @@ The caller still needs permission for any host calls used to construct the argum
 (import std/option)
 (import std/result)
 
-(fn/private run [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)))] i32/T
+(fn/private run [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)] i32/T
   :effects [(row E)]
   (match task
     ((Some (Ok f)) (f))
@@ -1293,9 +1297,9 @@ The caller still needs permission for any host calls used to construct the argum
 
 (test "only the present success case runs the callback"
   (and
-    (= (run (variant _ None)) 0)
-    (= (run (variant _ Some (variant _ Err 7))) 7)
-    (= (run (variant _ Some (variant _ Ok (lambda [] 42)))) 42)))
+    (= (run) 0)
+    (= (run :task (variant _ Err 7)) 7)
+    (= (run :task (variant _ Ok (lambda [] 42))) 42)))
 ```
 
 A fallback can instead live in `Err` when `Ok` carries data.
