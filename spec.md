@@ -2,7 +2,8 @@
 
 ## Current bootstrap
 
-Recovery retains [groups of independent function types](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) in binary order.
+Recovery retains [groups of function types](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) in binary order.
+Members can refer to one another in either order when the references form no cycle.
 Selecting a single export preserves every sibling type while omitting unused bodies.
 The [callback tests](tests/callback-recovery.mjs) link independent providers and consumers, reject swapped slots with identical signatures and check that equivalent groups share declarations.
 
@@ -2538,10 +2539,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover acyclic references between function types in the same WasmGC group.
-Start with a callback that accepts another member as its only parameter and invokes it through `call_ref`.
-Exercise both member orders and equivalent groups, preserving nullability and slot identity.
-Reject cycles with a bounded diagnostic until the type checker can represent them.
+Recover imports and indirect calls whose named function type takes another member of its group as an argument.
+Link the recovered client to an independent provider and reject a provider targeting the wrong sibling.
+Check that nested references to private record types cannot cross a host boundary.
 
 ### Recent progress
 

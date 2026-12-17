@@ -582,10 +582,12 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 
 ### Groups of function types
 
-The reader preserves an ordered group of independent final, parentless function types with one `fn/type` declaration per slot and a single `wasm/rec`.
+The reader preserves an ordered group of final, parentless function types with one `fn/type` declaration per slot and a single `wasm/rec`.
 Selecting one function retains all the type declarations in its group.
 An unsupported sibling makes recovery fail even when the selected function has a simple signature.
-Members may refer to earlier groups, but references between members of the same function-only group remain unsupported.
+A member can take or return a function from an earlier group or from any position in its own group.
+References within a group preserve the target slot and nullability.
+Recovery rejects cycles between functions and applies the existing callback depth and size limits to expanded signatures.
 
 Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.

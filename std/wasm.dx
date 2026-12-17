@@ -3589,6 +3589,7 @@
 
 ; Siblings share the expansion budget but descend independently from the same depth.
 (enum/private SignatureScope (Recursive DeclarationBindings RecGroup i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
+  (Siblings DeclarationBindings RecGroup (list/T i32/T) i32/T SignatureBudget)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -4465,6 +4466,13 @@
       (let/* [
         (fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
+          ((Siblings bindings group path depth budget)
+            (match (get ref heap)
+              ((TypeIndex i) :when (in-group group i)
+                (let shape (try/result (sibling-shape bindings group i path (+ depth 1) budget))
+                  (return (variant _ Ok (variant SlotType Callback (new CallbackType ref shape))))))
+              (_ (return (signature-slot ty (variant SignatureScope Inside (get (get bindings interface) types)
+                (get group first) depth budget (variant _ Exposed bindings false)))))))
           ((Recursive bindings group depth budget)
             (match (get ref heap)
               ((TypeIndex i) :when (in-group group i)
@@ -4503,7 +4511,7 @@
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
     (_ (match scope
-      ((:or (Inside _ _ _ budget _) (Recursive _ _ _ budget))
+      ((:or (Inside _ _ _ budget _) (Recursive _ _ _ budget) (Siblings _ _ _ _ budget))
         (if (reserve-signature budget sig) ()
           (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
       (_ ())))
@@ -4555,6 +4563,40 @@
         (match rest ((Empty) ()) (_ (text/append out " ")))
         (write-import-parameters out scope rest)))))
 
+; Follow either direction in binary order while charging every expanded occurrence.
+(fn/private sibling-shape [(bindings DeclarationBindings) (group RecGroup) (index i32/T)
+  (path (list/T i32/T)) (depth i32/T) (budget SignatureBudget)] (result/T CallSignature ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedSignature))
+    (_ (if (list/any path (lambda [ancestor] (= index ancestor))) (raise fail) ()))
+    (_ (if (> depth (callback-depth-limit))
+      (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit))) ()))
+    (types (get (get bindings interface) types))
+    (ty (array/get (get types types) index))
+    (sig (match (get ty composite)
+      ((Function sig) :when (root-type ty) sig)
+      (_ (raise fail))))
+    (scope (variant SignatureScope Siblings bindings group (list/prepend index path) depth budget))
+    (shape (try/result (signature-layout sig scope)))]
+    (variant _ Ok (with shape {label (source-aggregate bindings index)}))))
+
+; An internal edge is identified by slot, even when two targets have identical signatures.
+(fn/private write-function-key [(out text/Builder) (group RecGroup) (shape CallSignature)] unit/T
+  (let/* [
+    (params (get shape parameters))
+    (results (get shape result))
+    (slot (lambda [(value SlotType)] unit/T
+      (do (text/append out " ")
+        (match value
+          ((Callback {type {heap (TypeIndex i) :nullable}}) :when (in-group group i)
+            (text/append out (text/format (if nullable "?@" "@") (- i (get group first)))))
+          (_ (write-slot-type out value))))))]
+    (do (text/append out "(")
+      (iter/for-each (iter/range 0 (get params count)) (lambda [i] (slot (parameter-type params i))))
+      (text/append out " ->")
+      (iter/for-each (iter/range 0 (get results count)) (lambda [i] (slot (result-slot results i))))
+      (text/append out ")"))))
+
 ; Intern the complete ordered signature list and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
   (depth i32/T) (budget SignatureBudget)]
@@ -4565,35 +4607,32 @@
     (_ (match (map/get members target)
       ((Some known) (return (variant _ Ok known)))
       (_ ())))
-    (types (get (get bindings interface) types))
     (first (get group first))
     (count (get group count))
     (fail (variant ExpressionError UnsupportedSignature))
-    ; Only earlier groups may supply indexed dependencies.
-    (scope (variant SignatureScope Inside types first depth budget (variant _ Exposed bindings false)))
-    (shapes (try/result (array/try-init count (lambda [(i i32/T)] (result/T CallSignature ExpressionError)
-      (let ty (array/get (get types types) (+ first i))
-        (match (get ty composite)
-          ((Function sig) :when (root-type ty) (signature-layout sig scope))
-          (_ (raise fail))))))))
+    (shapes (try/result (array/try-init count (lambda [i]
+      (sibling-shape bindings group (+ first i) (list/empty) depth budget)))))
     (key (text/builder))
-    (_ (array/for-each shapes (lambda [shape] (write-native-signature key "(FnRef " shape))))
+    (_ (array/for-each shapes (lambda [shape] (write-function-key key group shape))))
     (identity (text/of-builder key))
     (base (match (map/get (get groups canonical) identity)
       ((Some previous) previous)
       (_ (do (map/put (get groups canonical) identity first) first))))
     (out (get groups source))
-    (names (array/init count (lambda [i] (source-aggregate bindings (+ base i)))))]
+    (names (array/map shapes (lambda [shape] (get shape label))))]
     (do
       (iter/for-each (iter/range 0 count) (lambda [i]
-        (let/* [
-          (name (array/get names i))
-          (shape (with (array/get shapes i) {label name}))]
-          (do (map/put members (+ first i) (pair/make (+ base i) shape))
-            (if (= first base)
-              (do (text/append out (text/format "(fn/type " name " "))
+        (let index (+ first i)
+          (if (= first base)
+            (let shape (array/get shapes i)
+              (do (map/put members index (pair/make index shape))
+                (text/append out (text/format "(fn/type " (get shape label) " "))
                 (write-native-signature out "(FnRef " shape)
-                (text/append out ")\n")) ())))))
+                (text/append out ")\n")))
+            ; Reuse the complete shape so nested references also use canonical indices.
+            (match (map/get members (+ base i))
+              ((Some canonical) (map/put members index canonical))
+              (_ (trap)))))))
       (if (= first base) (text/append out (text/format "(wasm/rec [" (text/join names " ") "])\n")) ())
       (result/of-option (map/get members target) fail))))
 

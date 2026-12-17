@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
@@ -209,6 +210,42 @@ function checkExpansion(compile, assemble, recover) {
   assert.equal(recover(overflow, 'run'), 'size 4096')
 }
 
+function checkSiblingCallbacks(compile, assemble, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const forward of [true, false]) {
+    const read = '(type $read (func (result i32)))'
+    const run = `(type $run (func (param (ref ${forward ? '' : 'null '}$read)) (result i32)))`
+    const group = `(rec ${forward ? run + read : read + run}
+      (type $keep (func (param (ref null $read)) (result (ref null $read)))))`
+    const provider = assemble(`(module ${group} ${group.replaceAll('$', '$copy')}
+      (func (export "run") (type $run) local.get 0 ${forward ? 'call_ref' : 'return_call_ref'} $read)
+      (func (export "read") (type $copyread) i32.const 42)
+      (func (export "keep") (type $copykeep) local.get 0))`)
+    const original = load(provider)
+    const source = recoverAll(provider)
+    assert.equal(source.match(/\(wasm\/rec /g)?.length, 1)
+    const selected = {}
+    for (const name of ['run', 'read', 'keep']) {
+      const one = recover(provider, name)
+      assert.equal(one.match(/\(fn\/type /g)?.length, 3)
+      selected[name] = load(compile(one))[name]
+    }
+    for (const api of [load(compile(source)), selected]) {
+      assert.equal(api.run(original.read), 42)
+      assert.equal(original.run(api.read), 42)
+      assert.equal(api.keep(original.read), original.read)
+      assert.equal(api.keep(null), null)
+      assert.throws(() => api.run(null), forward ? TypeError : WebAssembly.RuntimeError)
+    }
+  }
+  const group = target => `(rec (type (func)) (type (func)) (type (func (param (ref ${target})))))`
+  const distinct = assemble(`(module ${group(0)} ${group(4)} ${group('null 6')}
+    (func (export "a") (type 2)) (func (export "b") (type 5)) (func (export "c") (type 8)))`)
+  const source = recoverAll(distinct)
+  assert.equal(source.match(/\(wasm\/rec /g)?.length, 3)
+  assert.ok(WebAssembly.validate(compile(source)))
+}
+
 function checkFunctionGroups(compile, assemble, recover, recoverAll) {
   const types = `(rec (type $left (func (result i32))) (type $right (func (result i32))))
     (type $plain (func (result i32)))`
@@ -245,7 +282,7 @@ function checkFunctionGroups(compile, assemble, recover, recoverAll) {
   assert.equal(merged.match(/\(wasm\/rec /g).length, 1)
   const providers = [load(provider), load(compile(whole)), selected, load(compile(merged))]
   // Selecting a supported member must still validate every sibling.
-  for (const sibling of ['(sub (func))', '(func (result (ref $first)))', '(struct)']) {
+  for (const sibling of ['(sub (func))', '(func (result (ref 2)))', '(struct)']) {
     const unsupported = assemble(`(module (rec (type $first (func)) (type (func)) (type ${sibling}))
       (func (export "first") (type $first)))`)
     assert.ok(WebAssembly.validate(unsupported))
