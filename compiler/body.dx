@@ -3647,7 +3647,12 @@
                 (match hint
                   ((Some expected) (try/result (check-argument scope written i expected arg)))
                   (_ ())))
-              (variant _ Ok arg))))))))]
+              (variant _ Ok arg))))))))
+    (_ (match args
+      ((:array _ {op (Local _)}) :when (and (get scope in-lambda) (text/= name "array/get")
+        (function/array-input (get input type)))
+        (set (get scope caller) helpers true))
+      (_ ())))]
     (variant _ Ok (strict form type name args))))
 
 (fn/private resolved-field [(state inference/T) (field record/Field)] record/Field

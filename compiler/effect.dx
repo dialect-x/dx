@@ -649,13 +649,15 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-; Keep calls without callback arrays independent of scalar arguments.
+; A captured lambda can read a callback array even when every argument is scalar.
 ; Forward only existing literals so recursion cannot manufacture new index values.
-(fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)] Indices
-  (if (list/any known (lambda [arg]
-    (match (get arg value)
-      ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
-      (_ false))))
+(fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)
+  (items Targets :default (variant _ Empty))] Indices
+  (if (or (list/any items (lambda [item] (match item ((Captured _ _ _) true) (_ false))))
+    (list/any known (lambda [arg]
+      (match (get arg value)
+        ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
+        (_ false)))))
     (array/fold args ((list/empty Index)) (lambda [out arg]
       (match (known-index scope (get arg value))
         ((Some i) (list/prepend (new Index (get arg slot) i) out))
@@ -1927,7 +1929,8 @@
       (if (match (get mapper op) ((Lambda _ _) (apply delay target arg)) (_ false))
         (list/prepend (new Callback (get arg slot) (variant _ Direct (single (variant _ Captured mapper bindings scope)))) out)
         (add-argument out arg (known-value bindings scope mapper))))))
-    (invoke search work (targets bindings scope target) actual (index-arguments scope args actual))))
+    (let items (targets bindings scope target)
+      (invoke search work items actual (index-arguments scope args actual items)))))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
   (match (get (get item form) value)

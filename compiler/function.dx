@@ -167,8 +167,8 @@
     ({head (Builtin) name "->"} true)
     (_ false)))
 
-; An immutable array can supply individual callbacks to a local helper.
-(fn/private array-input [(type signature/Type) (accept (option/T (-> signature/Type bool/T)) :optional)] bool/T
+; Checks whether an immutable array can supply individual callbacks to a local helper.
+(fn array-input [(type signature/Type) (accept (option/T (-> signature/Type bool/T)) :optional)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "immutable-array/T" args (:array element)}
       (match (signature/underlying element)

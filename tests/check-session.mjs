@@ -4254,6 +4254,19 @@ ${annotation}
       if (key === 'second') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> dep\/relay -> dep\/run -> read -> env\.read/)
     }
+    // Change only the second call to a closure over the same array.
+    for (const key of ['1', '0', '1']) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T :effects []
+  (let/* [
+    (items (immutable-array/literal (-> i32/T) read local))
+    (pick (lambda [(key i32/T)] (apply (immutable-array/get items key))))]
+    (do (pick 1) (pick ${key}))))`)
+      const reply = await request('check')
+      if (key === '1') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> read -> env\.read/)
+    }
     // Reordering the supplier's callbacks changes the caller without changing either signature.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

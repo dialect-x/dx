@@ -83,6 +83,8 @@ Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed
 
 For generic array helpers, keep potential callback elements eligible before specialization and check the concrete type when following the read.
 Include literal arguments in the factory, named call and local capture cache keys when a known callback array is present.
+For a local lambda that captures the array, match the index parameter by binder identity in `demand/indexed-helper`.
+Defer only the lambda body and keep setup calls and escaping reads in the ordinary walk.
 Use argument slots before entering the callee and binder identity inside it so reordered arguments and shadowing stay distinct.
 Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` to exercise both call caches.
 Run `node verify/effect.mjs --model safeLookup --mutate` to check two different reads of the same table in one caller.

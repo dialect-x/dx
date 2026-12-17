@@ -147,9 +147,11 @@ function* indexCalls(route) {
     const body = '(apply (immutable-array/get xs key))'
     for (const left of targets) for (const right of targets) {
       for (const keys of [['0'], ['1'], ['0', '1'], ['1', '0'], ['0', 'i'], ['(do (read) i)']]) {
-        const calls = keys.map(key => `(${route} items ${key} 0)`)
+        const calls = keys.map(key => route === 'captured' ? `(pick ${key})` : `(${route} items ${key} 0)`)
         const invoke = calls.length === 1 ? calls[0] : `(do ${calls.join(' ')})`
-        const result = route === 'pick' ? `(let pick (lambda ${params} ${body}) ${invoke})` : invoke
+        const result = route === 'captured'
+          ? `(let pick (lambda [(key i32/T)] (apply (immutable-array/get items key))) ${invoke})`
+          : route === 'pick' ? `(let pick (lambda ${params} ${body}) ${invoke})` : invoke
         const text = `(import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 42)
 (fn run ${params} i32/T ${body})
@@ -162,7 +164,7 @@ function* indexCalls(route) {
           return {input, calls, result: chosen.at(-1) === 'read' ? 7 : 42}
         })
         const witness = runs.find(run => run.calls)
-        const via = route === 'pick' || keys[0].startsWith('(') ? [] : route === 'run' ? ['run'] : ['relay', 'run']
+        const via = route === 'captured' || route === 'pick' || keys[0].startsWith('(') ? [] : route === 'run' ? ['run'] : ['relay', 'run']
         yield {text, runs, expected: !!witness, input: witness?.input, path: witness ? ['root', ...via, 'read'] : null}
       }
     }
@@ -175,6 +177,7 @@ function* helperIndices() {
 }
 
 function* lambdaIndices() {
+  yield* indexCalls('captured')
   yield* indexCalls('pick')
 }
 
@@ -5209,8 +5212,8 @@ const models = [
   [relayChoices, 96, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
   [inlineRelays, 60, '(ref/same saved expr)', 'false'],
-  [relayRows, 96, '(invoke search work (targets bindings scope target) actual (index-arguments scope args actual))',
-    '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual (index-arguments scope args actual))))'],
+  [relayRows, 96, '(invoke search work items actual (index-arguments scope args actual items))',
+    '(match (get target op) ((Local _) ()) (_ (invoke search work items actual (index-arguments scope args actual items))))'],
   [mixedForwardRows, 256, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
   [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
@@ -5309,7 +5312,7 @@ const models = [
   [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
   [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
   [helperIndices, 144, '(same-indices (get known indices) indices)', 'true'],
-  [lambdaIndices, 72, '(same-indices indices (get entry indices))', 'true'],
+  [lambdaIndices, 144, '(same-indices indices (get entry indices))', 'true'],
   [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],

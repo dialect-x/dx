@@ -1942,6 +1942,18 @@ Computing a new index such as `(+ key 0)` makes the checker consider every slot 
   (= 42 (first (immutable-array/literal (-> i32/T) (lambda [] 42) (lambda [] (trap))))))
 ```
 
+A local lambda can also capture the array and take just the index.
+Calls made while setting up the closure still count even if the selected callback is pure.
+If the lambda escapes through a returned record, the checker includes all possible slots.
+
+```dx
+(test "a local helper selects a callback from its captured array"
+  (let/* [
+    (items (immutable-array/literal (-> i32/T) (lambda [] (trap)) (lambda [] 42)))
+    (pick (lambda [(key i32/T)] (apply (immutable-array/get items key))))]
+    (= 42 (pick 1))))
+```
+
 A generic lookup can forward a literal index unchanged and return the selected callback inside `Some`.
 An out-of-range lookup contributes no callback invocation through the missing slot.
 The checker still accounts for calls written in match arms, including a fallback in the `None` arm.

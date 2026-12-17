@@ -421,15 +421,44 @@
       ((Lambda _ _) (variant _ Some tail))
       (_ (variant _ None)))))
 
+(struct/private Facts [(source body/Expr) (bindings T) (indices T) (mut ready bool/T)])
+
 ; Index all immutable bindings and reads once, including reads inside nested closures.
 ; This walk does not discard dead code or follow the emitter's alias substitutions.
-(fn/private input-facts [(facts T) (expr body/Expr)] unit/T
-  (inspect expr (lambda [node]
-    (match (get node op)
-      ((Let entries _) (array/for-each entries (lambda [entry]
-        (insert facts (get entry token) (variant _ Some (get entry value)) false))))
-      ((Local token) (record facts token))
-      (_ ())))))
+(fn/private input-facts [(facts Facts)] T
+  (let bindings (get facts bindings)
+    (do
+      (if (get facts ready) ()
+        (do
+          (inspect (get facts source) (lambda [node]
+            (match (get node op)
+              ((Let entries _) (array/for-each entries (lambda [entry]
+                (insert bindings (get entry token) (variant _ Some (get entry value)) false))))
+              ((Primitive "array/get" (:array receiver {op (Local token)}))
+                :when (function/array-input (get receiver type))
+                (record (get facts indices) token))
+              ((Local token) (record bindings token))
+              (_ ()))))
+          (set facts ready true)))
+      bindings)))
+
+; A scalar parameter matters when its binder selects a callback.
+; The ordinary use pass still rejects local aliases with escaping reads.
+(fn/private indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
+  (match (get target op)
+    ((Local token)
+      (match (lookup (input-facts facts) token)
+        ((Some {target (Some value)}) (indexed-helper ctx facts value))
+        (_ false)))
+    ((Do steps) :when (> (array/length steps) 0)
+      (indexed-helper ctx facts (array/get steps (- (array/length steps) 1))))
+    ((Lambda params body)
+      (do
+        (input-facts facts)
+        (and (array/any params (lambda [param] (reads (get facts indices) (get param token))))
+          (function/row-data ctx (get body type))
+          (array/all params (lambda [param] (function/row-data ctx (get param type)))))))
+    (_ false)))
 
 ; Every possible target must leave the same slot unread.
 ; Visit each alias once even when both branches share a chain of earlier choices.
@@ -461,15 +490,12 @@
 (struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
-(fn/private ignored-inputs [(expr body/Expr) (named (-> body/Expr i32/T bool/T))]
+(fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
   (-> body/Expr body/Argument bool/T)
   (let/* [
-    (facts (new T (map/create) false false))
     (cache ((map/create i32/T (list/T Proof))))
     (check (lambda [(target body/Expr) (slot i32/T)]
-      (do
-        (if (= (map/size (get facts entries)) 0) (input-facts facts expr) ())
-        (ignores named facts (new T (map/create) false false) slot (list/prepend target (list/empty))))))]
+      (ignores named (input-facts facts) (new T (map/create) false false) slot (list/prepend target (list/empty)))))]
     (lambda [target arg]
       (and (function/closure-input (get (get arg value) type))
         (let slot (get arg slot)
@@ -487,13 +513,13 @@
 
 ; Visit every read, including nested closures, before deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
-(fn/private helper-uses [(ctx signature/Context) (uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
+(fn/private helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
   (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr body/Argument bool/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
       (let token (get binding token)
-        (helper-uses ctx uses (match (lookup uses token)
+        (helper-uses ctx facts uses (match (lookup uses token)
           ; An unread copy cannot expose its source to a new caller.
           ((None) :when (match (get (get binding value) op) ((Local _) true) (_ false)) rest)
           ((Some {read false forward true}) (forward-use uses (get binding value) rest capture))
@@ -505,14 +531,15 @@
               (local-use uses (get binding value) rest)))
           (_ (need (get binding value) rest))) capture delay ignored)))
     ((Link (Visit expr _) rest)
-      (helper-uses ctx uses
+      (helper-uses ctx facts uses
         (match (get expr op)
           ((Local token) (do (record uses token) rest))
           ((TryResult _ operand (Some (:as {op (Local _)} mapper))) :when (get uses forwarders)
             (need operand (local-use uses mapper rest)))
           ((Call target args)
             (let/* [
-              (helper (function/row-helper ctx (signature/underlying (get target type))))
+              (helper (or (function/row-helper ctx (signature/underlying (get target type)))
+                (indexed-helper ctx facts target)))
               (stack (array/fold args rest (lambda [stack arg]
                 ; A checked row has a separate proof and an unread input cannot invoke its callback.
                 ; Keep condition evaluation and other escaping reads in the ordinary walk.
@@ -659,7 +686,8 @@
     (do
       (match helpers
         ((Some info) :when (and defer-fields nested)
-          (helper-uses (get info context) uses steps (get info capture) defer (ignored-inputs expr (get info unread))))
+          (let facts (new Facts expr (new T (map/create) false false) (new T (map/create) false false) false)
+            (helper-uses (get info context) facts uses steps (get info capture) defer (ignored-inputs facts (get info unread)))))
         (_ ()))
       (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match))))
 

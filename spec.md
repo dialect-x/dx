@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The checker follows literal indices passed alongside immutable callback arrays to named helpers and local lambdas.
+A local lambda can capture the array and take the index as its only argument.
+Each call selects its own slot while setup calls and escaping reads still contribute their effects.
 Forwarding an unchanged parameter preserves the index, including through calls with reordered named arguments.
 A computed index still includes all possible callbacks and any effects of computing the index itself.
 
@@ -2349,13 +2351,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a literal index passed to a local lambda that captures an immutable callback array.
-Keep the capture’s setup effects independent of the selected slot and distinguish repeated calls with different indices.
-Avoid specializing unrelated scalar helpers and check that escaped lambdas still receive conservative analysis.
+Follow literal indices when an `if` selects between local lambdas that capture immutable callback arrays.
+Include the condition and both possible selected slots while excluding callbacks at other positions.
+Keep mixed or escaping targets conservative and avoid repeated walks over shared aliases.
 
 ### Recent progress
 
-The `helperIndices` and `lambdaIndices` models exercise 216 programs with 432 Wasm executions.
+The `helperIndices` and `lambdaIndices` models exercise 288 programs with 576 Wasm executions.
 The `indexedInputs` model compares 64 pairs of annotated and inferred programs and detects a shifted array index.
 The `indexedGrants` model checks 48 programs and detects a grant extended to a neighboring slot.
 The `safeLookup` model compares 288 programs with 1,152 Wasm executions.

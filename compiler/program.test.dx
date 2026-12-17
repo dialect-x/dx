@@ -4487,6 +4487,30 @@
       (text/= (report-effects code "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
       (text/= (report-effects (text/replace code "items 0" "items 1") "root") "(effects)"))))
 
+(test "local aliases select captured callbacks without dropping setup calls"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn root [] i32/T "
+      "(let items (immutable-array/literal (-> i32/T) read local) "
+      "(let pick (do (local) (lambda [(key i32/T)] (apply (immutable-array/get items key)))) "
+      "(let alias pick (alias 1)))))"))
+    (access "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")]
+    (and
+      (text/= (report-effects code "root") "(effects)")
+      (text/= (report-effects (text/replace code "(local)" "(read)") "root") access)
+      (text/= (report-effects (text/replace code "(alias 1)" "(alias (+ 0 1))") "root") access))))
+
+(test "returning a captured helper in a record keeps all its possible callback effects"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Holder [(pick (-> i32/T i32/T))]) "
+    "(fn root [] Holder "
+    "(let items (immutable-array/literal (-> i32/T) read local) "
+    "(let pick (lambda [(key i32/T)] (apply (immutable-array/get items key))) "
+    "(do (pick 1) (new Holder pick)))))")
+    (text/= (report-effects code "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")))
+
 (test "immutable array grants authorize only selected positions on the named parameter"
   (let/* [
     (prefix (text/format

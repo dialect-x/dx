@@ -524,8 +524,8 @@ Each program places a host import in the invoked slot and local callbacks everyw
 Removing the permission bound lets the harness execute each rejected example and observe the call.
 The mutation extends a grant into the preceding gap and must admit a forbidden call.
 
-Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` for 216 programs that pass a callback array and an index together.
-The models cover named helpers, forwarding with reordered arguments and local lambdas.
+Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` for 288 programs that pass a literal or computed index to a helper.
+The models cover named helpers, forwarding with reordered arguments and local lambdas that receive or capture the array.
 Two executions per program compare both host calls and results, including calls made while evaluating the index.
 Each mutation removes the index comparison from one cache and must miss a forbidden import on a repeated call.
 
