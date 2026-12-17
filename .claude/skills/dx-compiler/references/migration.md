@@ -321,6 +321,8 @@ Mark a pending chain before following its next call and keep the cache local to 
 Run `node verify/effect.mjs --model deferredHelpers --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
 Use `capturedEnums` to check that the selected tag and payload slot determine the deferred callback.
 Use `enumParameters` to check repeated invocations of one returned lambda.
+Use `delayedEnumArms` and `dispatchedEnumArms` for nested constructors on captures and invocation parameters respectively.
+When testing an unknown callback, grant any known fallback import so that its diagnostic cannot mask the unresolved call.
 When testing a cache that might incorrectly merge visits, put a harmless call on both sides of the effectful call so either traversal order exposes the error.
 Follow only result positions when rewriting the effect view.
 When all paths return explicitly, check both the displayed row and invocation through a local alias.

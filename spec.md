@@ -26,12 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend deferred match inference to captured user-defined enums with nested constructor patterns.
-When a factory returns a lambda matching `(Mail (Run f))`, constructing and discarding the closure must not charge calls inside the lambda.
-Verify invocation and discard with multiple payloads, alternative arm orders, unknown callbacks and a host fallback.
-Keep guards and mutable receivers conservative and count argument setup immediately.
+Preserve nested enum effect inference through `:as` patterns.
+Binding the entire message or an inner task alongside its callback should leave construction, invocation and discard effects unchanged.
+Check direct helpers, captures and dispatchers against equivalent unaliased patterns.
+Exercise an alias read in the arm body, shadowing, missing payload information and a host fallback.
 
 ## Implementation notes
+
+Returned closures can defer unguarded nested enum matches on immutable captures or their own inputs.
+The checker keeps argument setup immediate and checks each invocation against its own message.
+The [delayedEnumArms and dispatchedEnumArms models](verify/README.md) compare 240 programs with host calls at runtime.
 
 The host effect checker selects the first proven arm of a nested enum match using constructor identity and declared payload positions.
 A missing child summary or a guard prevents it from assuming that an arm matches.

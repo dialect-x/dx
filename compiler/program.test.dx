@@ -8369,6 +8369,55 @@
       (reject "Left local read" "Right local read")
       (reject "Right read local" "Left read local"))))
 
+(test "delayed nested enum arms distinguish factory setup and invocation across imports"
+  (let/* [
+    (dep (text/format
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task) (Empty)) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn save [(msg Inbox)] (-> i32/T) "
+      "  (lambda [] (match msg ((Mail (Run f)) (f)) (_ (tick))))) "
+      "(fn make [] (-> Inbox i32/T) "
+      "  (lambda [(msg Inbox)] (match msg ((Mail (Run f)) (f)) (_ (tick)))))"))
+    (run (lambda [(body text/T)]
+      (check (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(other dep/Inbox)] i32/T :effects [] " body ")") dep)))
+    (bad (lambda [(body text/T) (why text/T)]
+      (match (apply run body)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(let _ (dep/save other) 0)"))
+      (result/is-ok (run "(let _ (dep/save (variant _ Mail (variant _ Run read))) 0)"))
+      (result/is-ok (run "(apply (dep/save (variant _ Mail (variant _ Run local))))"))
+      (bad "(let _ (dep/save (do (read) other)) 0)" "env.read")
+      (match (check (text/format "(import dep) (fn root [(other dep/Inbox)] i32/T "
+        "  :effects [dep/tick] (apply (dep/save other)))") dep)
+        ((Err {message message}) (text/contains message "indirect call"))
+        (_ false))
+      (bad "(apply (dep/save (variant _ Mail (variant _ Run read))))" "env.read")
+      (bad "(apply (dep/save (variant _ Mail (variant _ Stop))))" "env.tick")
+      (bad "(let use (dep/make) (do (use (variant _ Mail (variant _ Run local))) (use (variant _ Empty))))" "env.tick"))))
+
+(test "delayed nested enum arms keep guards and mutable receivers conservative"
+  (let/* [
+    (prefix (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task) (Empty)) "
+      "(struct Box [(mut item Inbox)]) (fn local [] i32/T 3) "))
+    (bad (lambda [(code text/T) (reason text/T)]
+      (match (check (text/format prefix code) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (bad (text/format
+        "(fn save [(msg Inbox)] (-> i32/T) (lambda [] "
+        "  (match msg ((Mail (Run f)) :when (= (read) 0) (f)) (_ 0)))) "
+        "(fn root [] i32/T :effects [] (apply (save (variant _ Mail (variant _ Run local)))))") "env.read")
+      (bad (text/format
+        "(fn save [(box Box)] (-> i32/T) (lambda [] "
+        "  (match (get box item) ((Mail (Run f)) (f)) (_ 0)))) "
+        "(fn root [] i32/T :effects [] (let box (new Box (variant _ Empty)) "
+        "  (let use (save box) (do (set box item (variant _ Mail (variant _ Run read))) (use)))))") "indirect call"))))
+
 (test "an unknown captured enum requires permission only when its closure runs"
   (let input (text/format
     "(enum Task (Ready (-> i32/T)) (Stopped i32/T)) "

@@ -3232,8 +3232,7 @@
         (list/prepend (variant _ Setup (with value {type (get expr type)}) rest) parents)))
     ((Match subject arms)
       :when (and (captured-path params subject) (variant/is-enum (get subject type))
-        (or (array/all arms by-tag)
-          (and (function/option-result (get subject type)) (array/all arms deferred-arm))))
+        (array/all arms deferred-arm))
       (let choices (array/map arms (lambda [arm]
         (let/* [
           (body (get arm body))
@@ -3372,7 +3371,7 @@
         ((Some {op (Lambda params body)})
           (match (forwarding-op body)
             ((Match {op (Local token) type type} arms)
-              (and (signature/row-value (get body type)) (variant/is-enum type) (array/all arms by-tag)
+              (and (signature/row-value (get body type)) (variant/is-enum type) (array/all arms deferred-arm)
                 (array/any params (lambda [param] (ref/same token (get param token))))
                 (iter/all (iter/range 0 (array/length (get (get checked signature) parameters))) (lambda [slot]
                   (match (classify-input checked slot) ((Unread) true) (_ false))))))

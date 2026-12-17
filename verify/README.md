@@ -565,6 +565,11 @@ Swap the two matching arms and check which callback runs when both tasks are ava
 Compare setup calls, fallback calls and the selected callback with the emitted Wasm.
 The mutation assumes that every known payload matches and must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model delayedEnumArms --model dispatchedEnumArms --mutate` to reuse those messages in returned closures.
+The first model compares invocation and discard across 160 programs that capture the message at construction.
+The second passes each message at invocation in 80 programs and surrounds the tested call with harmless calls to the same closure.
+Losing a deferred target or reusing an earlier invocation’s argument must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
 A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
 Count setup calls separately when the argument itself calls the host.

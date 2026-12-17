@@ -490,7 +490,9 @@ For a user-defined enum, arms such as `((Left f _) (f))` and `((Right _ f) (f))`
 The checker tracks those slots at calls while `dx type` keeps the ordinary enum signature.
 An unknown callback still prevents verification of a pure invocation.
 
-The arms must select by tag without guards or further tests on the payload.
+The arms can use nested constructor patterns such as `((Mail (Run f)) (f))`.
+The checker follows known tags in arm order and keeps all possible targets when a nested payload is unknown.
+Guards and mutable receiver paths can prevent this separation of construction and invocation effects.
 The subject may also be the returned lambda’s own parameter when a factory directly returns the lambda, the lambda reads no factory parameters and the match returns a supported built-in value.
 
 ```dx
