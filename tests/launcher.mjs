@@ -14,8 +14,8 @@ import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const [, , flag, seed, focus] = process.argv
-if (flag !== '--compiler' || !seed || (focus !== undefined && focus !== '--cache') || process.argv.length > 5) {
-  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache]')
+if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews'].includes(focus) || process.argv.length > 5) {
+  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache | --previews]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
@@ -75,6 +75,15 @@ async function checkExecutionLimits() {
   assert.equal(status, 0, output + errors)
   assert.equal(errors, '')
   assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
+}
+
+async function checkPreviews() {
+  checkOptionPreviews()
+  await checkListPreviews()
+  await checkPairPreviews()
+  await checkResultPreviews()
+  checkReferencePreviews()
+  await checkArrayPreviews()
 }
 
 function checkReferencePreviews() {
@@ -282,6 +291,46 @@ function checkOptionPreviews() {
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   assert.deepEqual(execute({wasm, type: option, shape: ['option', 0, 'i32/T'], limit: 16}),
     {ok: true, type: option, value: '(Some 42)', truncated: false})
+}
+
+async function checkListPreviews() {
+  const args = ['eval', '--import', 'std/list']
+  const type = '(list/T i32/T)'
+  const empty = '((list/empty i32/T))'
+  const many = n => '(list/of-array (array/repeat 7 ' + n + '))'
+  const nest = expr => '(array/literal _ '.repeat(16) + expr + ')'.repeat(16)
+  const full = '(list' + ' 7'.repeat(16)
+  const cases = [
+    [empty, '(list)', false],
+    ['(list/of-array (array/literal i32/T 3 1 2))', '(list 3 1 2)', false],
+    [many(16), full + ')', false],
+    [many(5000), full + ' …)', true],
+    [many(1), '(list 7)', false],
+  ]
+  for (const [expr, value] of cases) assert.equal(invoke([...args, expr]), value + ' : ' + type + '\n')
+  const nested = '(list/of-array (array/repeat ' + many(14) + ' 2))'
+  const input = [...cases.map(([expr]) => expr), nested, nest(empty), nest(many(1)),
+    '((list/empty (-> i32/T)))'].join('\n')
+  const output = invoke([...args, '--stdio'], {input})
+  const replies = output.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies.splice(0, cases.length), cases.map(([, value, truncated]) =>
+    ({ok: true, type, value, truncated})))
+  assert.deepEqual(replies[0], {ok: true, type: '(list/T ' + type + ')',
+    value: '(list (list' + ' 7'.repeat(14) + ') (list …))', truncated: true})
+  for (const [i, value] of ['(list)', '(list …)'].entries()) {
+    assert.equal(replies[i + 1].value, '['.repeat(16) + value + ']'.repeat(16))
+    assert.equal(replies[i + 1].truncated, i === 1)
+  }
+  assert.deepEqual(replies[3], {ok: false, diagnostic: 'cannot display evaluation result of type (list/T (-> i32/T))'})
+  const session = evaluationSession(compiler, ['std/list'])
+  try {
+    const deep = await session.compile(nest(many(1)))
+    const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
+    const names = WebAssembly.Module.exports(module).map(item => item.name)
+    assert.ok(names.includes('empty16') && !names.includes('head16') && !names.includes('tail16'))
+  } finally {
+    session.close()
+  }
 }
 
 async function checkPairPreviews() {
@@ -951,6 +1000,11 @@ async function checkLauncher() {
     symlinkSync(resolve(path), join(bin, tool))
   }
   symlinkSync(process.execPath, join(bin, 'node'))
+  if (focus === '--previews') {
+    await checkPreviews()
+    console.log('Standalone launcher preview checks passed')
+    return
+  }
   checkCatalog()
   const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
   write('dx.wasm', 'a project file is not a compiler')
@@ -1167,13 +1221,9 @@ async function checkLauncher() {
   await checkExecutionLimits()
   checkEvaluation()
   checkEvaluationImports()
-  checkOptionPreviews()
-  await checkPairPreviews()
-  await checkResultPreviews()
+  await checkPreviews()
   await checkEvaluationEdits()
   checkExpressionTypes()
-  checkReferencePreviews()
-  await checkArrayPreviews()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)
   assert.equal(invoke(['run', 'main.dx'], auto), '42\n')

@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `dx eval` previews to `std/list` using the existing shared budget of 16 slots.
-Show items in order and indicate truncation without walking the entire tail to compute a length.
-Check empty, nested, exact-limit and longer lists in one-shot and resident evaluation, including a fresh budget for each request.
+Extend `dx eval` previews to growable `std/vector` values using public length and indexed access.
+Share the slot budget across nested containers and report the logical length independently of the backing capacity.
+Keep the raw Wasm SIMD byte display distinct from a standard vector.
 
 ## Implementation notes
+
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) displays standard lists in order as `(list item ...)`.
+Each element shares the 16-slot budget with nested containers.
+The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
 
 [First-argument pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines) accept bare function names and calls with trailing arguments.
 An explicit stage such as `(|> value ((id i32/T)))` checks like `((id i32/T) value)`.

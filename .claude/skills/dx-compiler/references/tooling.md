@@ -101,8 +101,10 @@ Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends a bounded shape tree and a shared slot limit.
 Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
 A cut child is encoded as JSON `null` and has no accessor.
-Recognize `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
+Recognize `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
 Keep any generated import alias private to preview helpers and report the original inferred type.
+For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN` and advancing through `tailN`.
+At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
 For pair ID `N`, `firstN` and `secondN` each cost one slot.
 Plan the second field one slot deeper than the first because the host always visits them in order.
 Check the remaining budget again after visiting the first subtree.
@@ -113,6 +115,7 @@ Keep the tag accessor at the limit so the host can distinguish `(None)` from `(S
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
 Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.
+Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to exercise all preview shapes with the distributed launcher.
 The launcher tests check exported accessors and supply modules that trap on a second evaluation or a read beyond either array boundary.
 Prefer testing evaluator emission through the existing standalone session to avoid pulling the entire emitter into an editor test binary.
 Run `tests/commands.sh --compiler FILE.wasm launcher command-exports` with a compiler built from the current sources.

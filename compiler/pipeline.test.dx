@@ -706,6 +706,26 @@
         ((Err "cannot display evaluation result of type (lookalike/T i32/T)") true)
         (_ false)))))
 
+(test "list previews preserve transitive names and reject lookalike enums"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok "(import std/list) (fn get [] (list/T i32/T) (variant _ Empty))"))
+        ((:or "std/list.dx" "std/other.dx") (variant _ Ok "(enum (T A) (Empty) (Link A (T A)))"))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/other") load (pipeline/evaluation-cache))))]
+    (and
+      (match (pipeline/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(std/list/T i32/T)" (Linked 0 (Leaf "i32/T")) _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(variant (other/T i32/T) Empty)" :imports imports)
+        ((Err "cannot display evaluation result of type (other/T i32/T)") true)
+        (_ false))
+      (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
+        ((Ok (Compiled _ (Items 0 (Linked 1 (Leaf "i32/T"))) _)) true)
+        (_ false)))))
+
 (test "pair previews distinguish nominal records and check both field types"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

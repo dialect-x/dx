@@ -344,6 +344,16 @@ Mutable and immutable packed arrays display each unsigned byte with two hexadeci
 For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
 Each packed element costs one slot in the same budget as an ordinary array element.
 A preview reads up to 16 slots in total, visiting children from left to right before advancing to the next sibling.
+A standard list shows `(list)` when empty and `(list 3 1 2)` for three items in that order.
+Each item uses one slot before the evaluator visits its contents.
+A remaining tail appears as `…` without a count.
+List replies include `truncated` and omit `length` so displaying a prefix never requires traversing the whole list.
+
+```console
+$ ./dx eval --import std/list '(list/of-array (array/literal i32/T 3 1 2))'
+(list 3 1 2) : (list/T i32/T)
+```
+
 A standard pair shows `(Pair first second)`.
 The evaluator spends one slot per field and finishes the first field before reading the second.
 A field that no longer fits appears as `…`, as in `(Pair 42 …)`.

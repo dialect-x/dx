@@ -45,6 +45,19 @@ function render(reply, api, value) {
     if (items === null) return 'null'
     if (typeof node === 'string') return display(node, api, items, preview)
     const [kind, id, child, other] = node
+    if (kind === 'list') {
+      const parts = ['list']
+      while (!api['empty' + id](items)) {
+        if (!remaining) {
+          preview.truncated = true
+          parts.push('…')
+          break
+        }
+        parts.push(field(items, 'head' + id, child))
+        items = api['tail' + id](items)
+      }
+      return '(' + parts.join(' ') + ')'
+    }
     if (kind === 'pair') {
       const first = field(items, 'first' + id, child)
       const second = field(items, 'second' + id, other)

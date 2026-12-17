@@ -9,13 +9,14 @@
 (fn limit [] i32/T 16)
 
 ; Describes the display type and the typed accessor group at each reachable container.
-(enum Shape (Leaf text/T) (Items i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape) (Cut))
+(enum Shape (Leaf text/T) (Items i32/T Shape) (Linked i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape) (Cut))
 
 ; Encodes the bounded shape for the evaluation host.
 (fn encode [(shape Shape)] text/T
   (match shape
     ((Leaf name) (json/quote name))
     ((Items id child) (text/format "[\"array\"," id "," (encode child) "]"))
+    ((Linked id child) (text/format "[\"list\"," id "," (encode child) "]"))
     ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
     ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
     ((Pair id first second) (text/format "[\"pair\"," id "," (encode first) "," (encode second) "]"))
@@ -87,6 +88,23 @@
           (do
             (if visible (sequence state id depth (signature/render-type layer) "array/" (signature/render-type item)) ())
             (variant _ Ok (variant _ Items id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/list" token {value (Symbol "T")}}) args (:array item)}
+        (let/* [
+          (id (group state))
+          (child (try/result (visit state item next)))
+          (type (signature/render-type layer))
+          (arg (text/format "[(a " type ")] "))]
+          (do
+            ; At the limit only the tag distinguishes an empty list from an omitted suffix.
+            (if visible
+              (add state (text/format "empty" id) (text/format arg "bool/T (match a ((Empty) true) (_ false))")) ())
+            (if (< depth (limit))
+              (do
+                (add state (text/format "head" id)
+                  (text/format arg (payload (signature/render-type item) "(match a ((Link v _) v) (_ (trap)))")))
+                (add state (text/format "tail" id)
+                  (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
+            (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
       ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
         (let/* [
           (id (group state))
@@ -160,5 +178,5 @@
     (source (text/join (array/of-vector (get state functions)) "\n"))]
     (variant _ Ok (new Plan name shape (array/of-vector (get state names))
       (if (text/= source "") ""
-        (array/fold (array/literal _ "option" "result" "pair") source
+        (array/fold (array/literal _ "option" "result" "pair" "list") source
           (lambda [code module] (qualify code prefix module))))))))
