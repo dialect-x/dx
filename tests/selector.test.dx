@@ -171,6 +171,24 @@
       (= 2 (count doc "(form fn \"f\")"))
       (= 0 (count doc "(form fn A)")))))
 
+(test "text selectors compare decoded strings while keeping their written spans"
+  (let/* [
+    (doc (read "(member \"f\" (doc \"(fn hidden)\") f) (member \"\\u0066\" \"\") ; \"f\""))
+    (query (parse "(text \"f\")"))]
+    (and
+      (= (count doc "(text)") 4)
+      (= (count doc "(text \"\")") 1)
+      (= (count doc "(child (form member) (text \"\\u0066\"))") 2)
+      (= (count doc "(enclosing (form member) (text \"f\"))") 2)
+      (= (count doc "(any (atom f) (text \"f\"))") 3)
+      (= (count doc "(form fn hidden)") 0)
+      (! (selector/selects-atoms query))
+      (text/= (selector/required-token query) "")
+      (match (selector/try-replace query doc "\"g\"")
+        ((Ok {source source})
+          (text/= source "(member \"g\" (doc \"(fn hidden)\") f) (member \"g\" \"\") ; \"f\""))
+        (_ false)))))
+
 (test "chains respect direct edges and nearest strict owners"
   (let doc (read "(a (a (b [x x])) (b x)) (a x) x")
     (and
@@ -214,6 +232,7 @@
 (test "invalid selectors and broken source return errors"
   (and
     (array/fold (array/literal _ "" "(form) (form)" "(atom \"x\")" "(inside (form))"
+      "(text name)" "(text \"a\" \"b\")" "(enclosing (text) (form))"
       "(clause key [])" "(clause :key)" "(clause :key x y)"
       "(child (form) x)" "(form (x))" "(enclosing (atom x) (form))" "(replace (form) y)" "(")
       true (lambda [ok expr] (and ok (match (selector/try-parse expr) ((Err _) true) (_ false)))))

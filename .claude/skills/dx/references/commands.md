@@ -18,10 +18,11 @@ Modules appear in name order and members retain declaration order followed by bu
 ```sh
 ./dx help --sexp std/immutable-array
 ./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -
-./dx help --sexp std | ./dx select --forms '(enclosing (form member) (child (form member) (clause :effects [])))' -
+./dx help --sexp std | ./dx select --forms '(enclosing (form member) (child (form member) (clause :effects [])))' - |
+  ./dx select --forms '(child (form member) (text))' -
 ```
 
-The last command finds members with an explicit empty host bound on the signature itself.
+The final pipeline prints the quoted paths of members whose signatures explicitly declare an empty host bound.
 Using `child` excludes nested callbacks that declare their own bounds.
 
 Run `dx upgrade` only through the [managed launcher](../../../../README.md#quick-install).
@@ -2091,18 +2092,23 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(form cli/println)` | Parenthesized forms headed by `cli/println` |
 | `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
 | `(atom cli/println)` | Exact unquoted tokens, including uses as values |
+| `(text)` | All quoted strings |
+| `(text "name")` | Strings whose decoded value equals `name` |
 | `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
 | `(any (form fn) (form fn/private))` | Public and private function declarations |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
 | `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
 
+The query `(text "a")` matches both `"a"` and `"\u0061"`.
+With `--forms`, each match keeps its original quotes and escape spelling.
+
 A `clause` pattern matches its containing group once, even when the pair occurs more than once.
 The value comparison preserves delimiters, token spelling and order while ignoring comments, whitespace and commas.
 For example, `(clause :effects [read])` matches `:effects [ read ]` and excludes `:effects [read write]`.
 
 Use `any` with two or more patterns at a single step.
-Each alternative can be an `atom`, `form`, `at`, `path` or another `any`.
+Each alternative can be an `atom`, `text`, `clause`, `form`, `at`, `path` or another `any`.
 The query visits each matching occurrence once in source order.
 Use `inside` or `child` around the alternatives to constrain the relationship.
 

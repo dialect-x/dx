@@ -259,6 +259,10 @@ async function checkSession() {
     await compare('(file)')
     writeFileSync(path, '(field "\\u0061" 1)', {flag: 'wx'})
     assert.equal((await compare('(form field "a")')).matches.length, 1)
+    assert.equal((await compare('(text "a")')).matches[0].text, '"\\u0061"')
+    writeFileSync(path, '(field "b" 1)')
+    assert.equal((await compare('(text "a")')).matches.length, 0)
+    assert.equal((await compare('(text)')).matches[0].text, '"b"')
     rmSync(extra)
     rmSync(path)
     await compare(query)
@@ -309,8 +313,10 @@ try {
   comparePatch('(f [🙂 x])', '(replace (path 5) name)', /Overlapping/)
   comparePatch('(f [🙂 x])', '(replace (at 5) name)', '(f [name x])')
   writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
-  compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
+  compareSpans('(text)', '(text "ab")', '(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
+  writeFileSync(path, '(fn f [] i32/T :effects [ ; comment\n ] 42) (fn g [] i32/T :effects [read] 42)')
+  compareSpans('(clause :effects [])', '(clause :effects [read])', '(clause :effects ())')
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
   compareSpans('(form)', '(form f g)', '(form f k)', '(form f 🙂)', '(form f "g")')
   {

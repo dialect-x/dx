@@ -103,10 +103,10 @@ function checkExamples() {
     writeFileSync(path, samples.join('\n'), {flag: 'wx'})
     const wasm = join(work, 'example.wasm')
     const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
-    const select = query => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
-      {...options, input: catalog, encoding: 'utf8'})
+    const select = (query, input = catalog) => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
+      {...options, input, encoding: 'utf8'})
     const bounded = select('(enclosing (form member) (child (form member) (clause :effects [])))')
-    const paths = [...bounded.matchAll(/^\(member "(.+)"$/gm)].map(match => match[1])
+    const paths = select('(child (form member) (text))', bounded).trimEnd().split('\n').map(JSON.parse)
     assert.ok(paths.includes('std/argument/help') && paths.includes('std/argument/parse'))
     for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
     assert.equal(select('(child (form member "std/f64//") (form builtin))'),

@@ -356,6 +356,7 @@ Run `dx upgrade` from that installation to check the latest archive and switch t
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
 [`dx help --sexp std`](.claude/skills/dx/references/commands.md) emits module and member forms with queryable signatures and quoted Markdown.
 Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.
+Select quoted strings with `(text)` or match a decoded value with `(text "name")` while retaining the original source spelling.
 Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
 Function signatures retain declared `:effects` clauses.
 The [release test](tests/help.mjs) checks the built-in calls without imports, instantiates generic examples and validates the resulting Wasm.
@@ -2330,9 +2331,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Let structural selectors extract string values such as qualified member paths from help results.
-Match decoded text while preserving original spelling in selected output.
-Check escaped strings, documentation containing code and the distinction between text and unquoted symbols.
+Move table queries from the JavaScript command into reusable dX code.
+Start with field lookup and projection on rows declared by a single struct.
+Check the projected source ranges and diagnostics against the existing command before switching callers.
 
 ### Recent progress
 
