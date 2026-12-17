@@ -137,6 +137,46 @@ ${functions.join('\n')}
   }
 }
 
+// Evaluate both initializers and the index before invoking exactly one stored callback.
+function* immutableCallbacks() {
+  for (const kind of ['named', 'native', 'lambda']) {
+    const type = kind === 'native' ? '(FnRef i32/T)' : '(-> i32/T)'
+    const element = name => {
+      const target = name === 'eager' ? 'local' : name
+      const value = kind === 'native' ? `(ref/func ${target})`
+        : kind === 'lambda' ? `(lambda [] (${target}))` : target
+      return name === 'eager' ? `(do (read) ${value})` : value
+    }
+    for (const left of [...targets, 'eager']) for (const right of [...targets, 'eager']) {
+      const items = [left, right]
+      const eager = items.filter(name => name === 'eager').length
+      const literal = `(immutable-array/literal ${type} ${items.map(element).join(' ')})`
+      for (const index of ['i', '0', '1', '(do (read) i)']) {
+        const runs = [0, 1].map(input => {
+          const read = items[index === '0' || index === '1' ? Number(index) : input] === 'read'
+          return {input, calls: eager + Number(index.startsWith('(')) + Number(read), result: read ? 7 : 42}
+        })
+        const expected = runs.some(run => run.calls)
+        for (const route of ['literal', 'alias', 'factory', 'parameter']) {
+          const select = source => `(apply (immutable-array/get ${source} ${index}))`
+          const body = route === 'literal' ? select(literal) : route === 'alias'
+            ? `(let items ${literal} (let copy items ${select('copy')}))`
+            : route === 'factory' ? select('(make)') : `(invoke ${literal} i)`
+          const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn make [] (immutable-array/T ${type}) ${literal})
+(fn invoke [(items (immutable-array/T ${type})) (i i32/T)] i32/T ${select('items')})
+(fn root [(i i32/T)] i32/T :effects [] ${body})`
+          const via = route === 'factory' && eager && !index.startsWith('(') && runs.every(run => run.calls === eager)
+            ? 'make' : route === 'parameter' && !eager ? 'invoke' : null
+          const path = expected ? ['root', ...(via ? [via] : []), 'read'] : null
+          yield {text, runs, path, expected, input: runs[0].calls ? 0 : 1, bound: [], via: via ? via + ' -> ' : ''}
+        }
+      }
+    }
+  }
+}
+
 // A read in an initializer always runs, even when the other field supplies the callback.
 function* fields() {
   const values = ['read', 'local', 'eager']
@@ -5039,8 +5079,8 @@ const models = [
   [aliases, 64, '((Some param) (vector/push pending (argument-proof',
     '((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof'],
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [returns, 49, '((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
-    '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (TryResult _ _ _) (TryOption _ _ _))'],
+  [returns, 49, '((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
+    '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))'],
   [inferredFields, 256, '(same-field (get item field) field)', 'true'],
   [delayedFields, 64, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
   [resultFieldCases, 768, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
@@ -5061,6 +5101,7 @@ const models = [
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(! (array/get early 0))', 'true'],
+  [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) union)', '(array/get items 0)'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
@@ -5389,7 +5430,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

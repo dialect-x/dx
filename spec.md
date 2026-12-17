@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Host effect checks now follow callbacks by position through immutable array literals, local copies and helper calls.
+A literal index selects one position while a computed index includes every possible callback.
+Element initialization and index evaluation still contribute their own host calls.
+
 Run `dx effects FILE NAME [NAME ...]` to trace several functions in one checked graph.
 Use `dx effects FILE --select '(form fn)'` to inspect public functions in source order without naming them individually.
 Both `argument/parse` and `argument/help` now have checked host-independent bounds, including their stored conversion and formatting callbacks.
@@ -2310,11 +2314,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Trace calls through immutable array literals containing callbacks.
-Select a known element for a constant index and account for all possible elements for a dynamic index.
-Keep mutable reads conservative and verify that effects from constructing each element and evaluating the index stay visible.
+Extend callback tracking to `immutable-array/repeat` without allocating one analysis entry per element.
+Check the evaluation of the length and initializer separately from any later invocation.
+Exercise zero lengths, computed lengths and branches that mix repeated values with literals.
 
 ### Recent progress
+
+The `immutableCallbacks` model checks 432 programs against 864 Wasm executions.
+The resident compiler also refreshes its report when a dependency reorders callbacks without changing its signature.
 
 Structural effect queries reuse the entry document and the checked graph.
 The [pipeline tests](compiler/pipeline.test.dx) cover generic functions, private declarations, nested namespaces and empty selections.

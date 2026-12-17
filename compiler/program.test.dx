@@ -3641,6 +3641,44 @@
       ((Ok (:array answer)) answer)
       (_ (trap)))))
 
+(test "immutable callback arrays keep positions distinct across helper calls and unequal branches"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 42) (type/alias Table (immutable-array/T (-> i32/T))) "
+      "(fn pick [(xs Table)] i32/T (apply (immutable-array/get xs 0))) "
+      "(fn both [] i32/T (+ (pick (immutable-array/literal (-> i32/T) local read)) "
+      "(pick (immutable-array/literal (-> i32/T) read local)))) "
+      "(fn choose [(flag bool/T)] i32/T "
+      "(let items (if flag (immutable-array/literal (-> i32/T) tick read) "
+      "(immutable-array/literal (-> i32/T) local)) (apply (immutable-array/get items 1))))"))]
+    (and
+      (text/= (report-effects code "both")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"both\" \"pick\" \"read\")))")
+      (text/= (report-effects code "choose")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"choose\" \"read\")))"))))
+
+(test "immutable callback arrays separate index and element setup from delayed calls"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn root [] i32/T :effects [tick] "
+      "(let items (immutable-array/literal (-> i32/T) (lambda [] 42) (lambda [] (read))) "
+      "(apply (immutable-array/get items (do (tick) 0)))))"))
+    (constant (text/replace code "(do (tick) 0)" "0"))
+    (reject (lambda [(input text/T) (why text/T)] bool/T
+      (match (check input "")
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (check constant ""))
+      (reject code "root -> read -> env.read")
+      (reject (text/replace code "[tick]" "[read]") "root -> tick -> env.tick")
+      (reject (text/replace constant "(lambda [] (read))" "(do (read) (lambda [] 0))") "root -> read -> env.read")
+      (reject (text/replace
+        (text/replace constant "immutable-array/" "array/")
+        "(lambda [] 42) (lambda [] (read))" "tick read") "indirect call"))))
+
 (test "host effects choose a shortest path through cycles and omit unused imports"
   (let report (report-effects (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)"

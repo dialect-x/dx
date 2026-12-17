@@ -1888,6 +1888,23 @@ A local binding that shadows `f` receives no permission from the parameter.
 When a bounded caller forwards its own callback it can declare the corresponding parameter in its own bound.
 These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
 
+When you read a callback from an immutable array literal, a literal index selects just that position.
+A computed index includes all possible targets, even when you know the runtime value.
+Calls made while building the array or evaluating the index always count.
+Mutable array reads can leave an indirect call unresolved.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(fn first [] i32/T :effects []
+  (let items (immutable-array/literal (-> i32/T) (lambda [] 42) (lambda [] (read)))
+    (apply (immutable-array/get items 0))))
+```
+
+Here `first` can declare an empty bound because only the second callback calls `read`.
+An out-of-range access traps before invoking a callback.
+An empty host bound gives no guarantee against traps.
+
 A helper can also invoke a callback stored in an immutable field of a record parameter.
 Use `(call (get h run))` to name an immutable field without a declared bound.
 For a field with its own bound, list its permitted imports instead.

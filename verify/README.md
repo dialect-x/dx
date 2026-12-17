@@ -508,6 +508,11 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
+Run `node verify/effect.mjs --model immutableCallbacks --mutate` for 432 programs that invoke callbacks from immutable array literals.
+Two executions per program check named functions, native references and closures through literals, copies, factories and parameters.
+The model counts eager initializer and index calls separately from the selected callback.
+The mutation checks that considering only the first element for a computed index admits a forbidden host call.
+
 Run `node verify/effect.mjs --model fields --mutate` for 144 programs that select one of two immutable callback fields.
 Each field holds a local function, a host import or a local function constructed after an immediate host call.
 The generator varies positional and reversed named initializers, direct and aliased receivers, the selected field and the function representation.

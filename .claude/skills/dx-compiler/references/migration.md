@@ -64,6 +64,14 @@ Run the standalone annotation checks on the 40-level tree and `node verify/effec
 For recursive paths, distinguish a repeated selection site at the same type from two written selections of the same field.
 For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
+Use `demand/callback-array` to keep demand analysis and effect tracking aligned on immutable callback arrays.
+Only defer direct lambda bodies in literals whose targets the checker can track.
+Keep positions distinct in `Elements` when comparing cached inputs and merging branches.
+A missing position on one branch traps on that branch.
+Represent a callback read from mutable storage as an explicit `Unknown` target so a result merge retains both known imports and unresolved calls.
+Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
+Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
+
 Use `effect/field-callback` for both field grants and report inputs.
 Keep a result field’s two alternatives separate when joining it with a concrete record and include its case when comparing projected targets.
 Use `effect/case-grant` to leave the ungranted alternative reachable with an unknown target.

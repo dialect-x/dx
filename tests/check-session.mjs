@@ -4200,6 +4200,17 @@ ${annotation}
         })
       }
     }
+    // Reordering the supplier's callbacks changes the caller without changing either signature.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T (apply (immutable-array/get (dep/table read local) 0)))`)
+    for (const order of ['f g', 'g f', 'f g']) {
+      writeFileSync(dep, `(fn table [(f (-> i32/T)) (g (-> i32/T))] (immutable-array/T (-> i32/T))
+  (immutable-array/literal (-> i32/T) ${order}))`)
+      const effects = order === 'f g' ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
+      assert.deepEqual(await request('effects root'), {ok: true, effects})
+    }
     const batch = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'fold'], {encoding: 'utf8'})
     assert.equal(batch.status, 0, batch.stderr)
     assert.equal(batch.stdout, `(reports

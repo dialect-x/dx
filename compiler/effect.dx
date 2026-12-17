@@ -53,7 +53,7 @@
 (struct/private Field [(field record/Field) (value Known)])
 (struct/private Payload [(tag variant/Case) (slots Callbacks)])
 (type/alias/private Cases (list/T Payload))
-(enum/private Content (Record (list/T Field)) (Choices Cases)
+(enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Targets))
   (Argument InputPath)
   (Inputs function/T text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content) (partial bool/T)])
@@ -451,6 +451,11 @@
               (lambda [value] (new Callback (get slot slot) value)))))
             (new Payload (get entry tag) slots))))
           (aggregate type (variant _ Choices entries))))
+      ((Elements items)
+        (aggregate type (variant _ Elements (array/map items (lambda [targets]
+          (match (apply transform (variant _ Direct targets))
+            ((Some (Direct mapped)) mapped)
+            (_ (single (variant _ Unknown)))))))))
       ((Argument _) (apply transform (variant _ Aggregate shape)))
       ((Inputs _ _ _ _) (variant _ None)))))
 
@@ -469,7 +474,7 @@
     ((Record fields) (list/fold fields rest (lambda [steps field] (queue-child steps (get field value)))))
     ((Choices cases) (list/fold cases rest (lambda [steps entry]
       (list/fold (get entry slots) steps (lambda [pending slot] (queue-child pending (get slot value)))))))
-    ((:or (Argument _) (Inputs _ _ _ _)) rest)))
+    ((:or (Argument _) (Elements _) (Inputs _ _ _ _)) rest)))
 
 (fn/private mapped-child [(seen (vector/T MappedShape)) (shape Shape)] (option/T MappedShape)
   (vector/find seen (lambda [entry] (ref/same (get entry source) shape))))
@@ -670,7 +675,7 @@
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
-    ((Argument _) (list/empty))
+    ((:or (Argument _) (Elements _)) (list/empty))
     ((Inputs _ _ _ concrete)
       (match concrete
         ((Some (Aggregate shape)) (get shape nested))
@@ -731,7 +736,7 @@
     ((Record fields)
       (match right
         ((Inputs _ _ _ _) (merge-content type right left seen))
-        ((:or (Argument _) (Choices _)) (variant _ None))
+        ((:or (Argument _) (Choices _) (Elements _)) (variant _ None))
         ((Record others)
           (let common (list/filter-map fields (lambda [field]
             (let key (get field field)
@@ -742,6 +747,15 @@
             (match common
               ((Empty) (variant _ None))
               (_ (aggregate type (variant _ Record common))))))))
+    ; A shorter alternative traps on a missing slot, so only present elements contribute.
+    ((Elements items)
+      (match right
+        ((Elements other)
+          (let size (if (> (array/length items) (array/length other)) (array/length items) (array/length other))
+            (aggregate type (variant _ Elements (array/init size (lambda [i]
+              (union (option/value-or (array/maybe-get items i) (list/empty))
+                (option/value-or (array/maybe-get other i) (list/empty)))))))))
+        (_ (variant _ None))))
     ((Choices cases)
       (match right
         ((Choices others) (aggregate type (variant _ Choices (merge-cases cases others seen))))
@@ -779,6 +793,7 @@
   (Mapped Scope signature/Type variant/Case Known)
   (Restore inference/T Scope Key body/Expr (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
+  (Element body/Expr)
   (Branches (array/T body/Expr) i32/T (option/T Known))
   (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
   (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field)))
@@ -954,6 +969,16 @@
         (do
           (map/put calls at (list/prepend (new Returned site value) prior))
           (resume-value bindings scope rest value))))
+    ((Link (Element index) rest)
+      (let selected (match value
+        ((Some (Excluded)) value)
+        ((Some (Aggregate {content (Elements items) partial partial}))
+          (let choices (match (get index op)
+            ((Int i) (option/value-or (array/maybe-get items i) (list/empty)))
+            (_ (array/fold items ((list/empty Target)) union)))
+            (variant _ Some (with-unknown (variant _ Direct choices) partial))))
+        (_ (variant _ Some (variant _ Direct (single (variant _ Unknown))))))
+        (resume-value bindings scope rest selected)))
     ((Link (Read label field) rest)
       (let selected (match value
         ((Some (Excluded)) value)
@@ -995,10 +1020,12 @@
     (_ expr)))
 
 ; Widen on recursive paths before a new capture can enclose the previous one.
+(fn/private stored-lambda [(scope Scope) (bindings inference/T) (expr body/Expr)] Targets
+  (single (if (get (get scope factory) recursive) (variant _ Unknown)
+    (variant _ Captured expr bindings scope))))
+
 (fn/private stored-target [(scope Scope) (bindings inference/T) (expr body/Expr)] (option/T Known)
-  (let target (if (get (get scope factory) recursive) (variant Target Unknown)
-    (variant _ Captured expr bindings scope))
-    (variant _ Some (variant _ Direct (single target)))))
+  (variant _ Some (variant _ Direct (stored-lambda scope bindings expr))))
 
 ; Follow immutable copies by binder identity, including through shadowing.
 ; Only the final expression of a sequence supplies the callback.
@@ -1036,7 +1063,8 @@
 ; Direct callbacks and optional callbacks already have their own target union.
 (fn/private aggregate-result [(bindings inference/T) (value body/Expr)] bool/T
   (let type (specialize bindings (get value type))
-    (and (match type ({head (Named _)} true) (_ false)) (! (optional-callback type)))))
+    (or (demand/callback-array type)
+      (and (match type ({head (Named _)} true) (_ false)) (! (optional-callback type))))))
 
 (fn/private branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (list/T Parent))]
   (option/T Known)
@@ -1051,8 +1079,22 @@
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
-        (_ false))
+        ((:as _ type) (demand/callback-array type)))
       (returned bindings scope value target args stack))
+    ((Primitive "array/literal" items) :when (demand/callback-array (get value type))
+      (let elements (array/map items (lambda [item]
+        (match (get item op)
+          ((Lambda _ _) (stored-lambda scope bindings item))
+          (_ (targets bindings scope item)))))
+        (resume-value bindings scope stack
+          (aggregate (specialize bindings (get value type)) (variant _ Elements elements)))))
+    ((Primitive "array/get" (:array receiver index))
+      (if (demand/callback-array (get receiver type))
+        (descend bindings scope receiver (list/prepend (variant _ Element index) stack))
+        ; Preserve unresolved callbacks alongside known targets when merging alternatives.
+        (resume-value bindings scope stack (if (tracked value)
+          (variant _ Some (variant _ Direct (single (variant _ Unknown))))
+          (variant _ None)))))
     ((Get _ _ {checked true type type})
       (resume-value bindings scope stack (variant _ Some (stored-permission scope type))))
     ; A standard option already represents its payload as direct targets.
@@ -1117,7 +1159,8 @@
       (_ false)))))
 
 (fn/private callback-output [(type signature/Type)] bool/T
-  (or (callback-parameter type) (variant/is-enum type) (record/is-record (signature/underlying type))))
+  (or (callback-parameter type) (variant/is-enum type) (record/is-record (signature/underlying type))
+    (demand/callback-array type)))
 
 (fn/private stable-result [(params (array/T reader/Form)) (value (option/T Known))] Target
   (match value
@@ -1246,7 +1289,7 @@
         ((Some {value (Excluded)}) (list/empty))
         ((Some {value (Direct items)}) items)
         (_ (single (variant _ Unknown)))))
-    ((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))
+    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))
       (match (known-value bindings scope expr)
         ((Some (Excluded)) (list/empty))
         ((Some (Direct items)) items)
@@ -1356,6 +1399,12 @@
         (and (same-targets roots other) (match concrete
           ((Some a) (match extra ((Some b) (same-known a b seen)) (_ false)))
           (_ (match extra ((None) true) (_ false))))))
+      (_ false)))
+    ((Elements items) (match right
+      ((Elements other)
+        (and (= (array/length items) (array/length other))
+          (iter/all (iter/range 0 (array/length items)) (lambda [i]
+            (same-targets (array/get items i) (array/get other i))))))
       (_ false)))
     ((Record entries) (match right
       ((Record other) (same-fields entries other seen))
@@ -2761,6 +2810,8 @@
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get (result-tail expr) op)
+    ((Primitive "array/literal" _) (demand/callback-array (get (result-tail expr) type)))
+    ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
