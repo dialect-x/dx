@@ -150,7 +150,7 @@
     ((Nullable index) (do (vector/push out 99) (signed out index)))
     ((Ref index) (do (vector/push out 100) (signed out index)))))
 
-; Describes one field in a WasmGC struct.
+; Describes one field in a WasmGC struct or the element of a WasmGC array.
 ; Pairs its storage type with its write permission.
 (struct Field [(type Value) (mutable bool/T) (width i32/T)])
 
@@ -173,16 +173,17 @@
         (vector/push (get heap entries) (array/of-vector out))
         (write-marker heap marker end callback)))))
 
-(fn/private write-struct [(out (vector/T i32/T)) (fields (array/T Field))
-  (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] unit/T
+(fn/private write-aggregate [(out (vector/T i32/T)) (fields (array/T Field))
+  (is-array bool/T :default false) (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] unit/T
   (do
     ; A final root uses the short form without a subtype header.
     (match parent
       ((Some index)
         (do (vector/push out (if open 80 79)) (vector/push out 1) (unsigned out index)))
       ((None) (if open (do (vector/push out 80) (vector/push out 0)) ())))
-    (vector/push out 95)
-    (unsigned out (array/length fields))
+    (if is-array
+      (if (= (array/length fields) 1) (vector/push out 94) (trap))
+      (do (vector/push out 95) (unsigned out (array/length fields))))
     (array/for-each fields (lambda [field]
       (do (match (get field width)
         (8 (vector/push out 120))
@@ -246,7 +247,7 @@
 
 ; Describes a member of a recursive group.
 ; Describes an array, a record, a callback or an enum with case payloads.
-(enum Shape (Continuation i32/T) (Native i32/T (array/T Value)) (Closure (array/T Value)) (Array Value bool/T) (Record (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
+(enum Shape (Continuation i32/T) (Native i32/T (array/T Value)) (Closure (array/T Value)) (Array Value bool/T) (Aggregate bool/T (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
 
 ; Retains the nominal identity of a grouped type.
 ; Associates its layout with the marker to write after all member bodies.
@@ -296,7 +297,7 @@
       (vector/push (get heap entries) (array/of-vector out))
       (vector/push base 80)
       (unsigned base 0)
-      (write-struct base (array/literal Field (new Field (variant _ Ref index) false 0)))
+      (write-aggregate base (array/literal Field (new Field (variant _ Ref index) false 0)))
       (vector/push (get heap entries) (array/of-vector base)))))
 
 ; Stores the captured values of a lambda.
@@ -307,7 +308,7 @@
       (do (vector/push out 79)
         (unsigned out 1)
         (unsigned out base)
-        (write-struct out (array/init (+ 1 (array/length fields)) (lambda [i]
+        (write-aggregate out (array/init (+ 1 (array/length fields)) (lambda [i]
           (new Field (if (= i 0) (variant _ Ref (- base 1)) (array/get fields (- i 1))) false 0))))
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
 
@@ -359,8 +360,8 @@
                       (vector/push entries bytes))))))
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
-            ((Record fields open parent)
-              (do (write-struct out fields :open open :parent parent)
+            ((Aggregate is-array fields open parent)
+              (do (write-aggregate out fields :is-array is-array :open open :parent parent)
                 (vector/push entries (array/of-vector out))))
             ((Array element writable) (do (write-array out element writable) (vector/push entries (array/of-vector out)))))))))
       (if marked
@@ -369,16 +370,16 @@
             (write-marker heap (get item marker) 0 (match (get item shape) ((:or (Closure _) (Native _ _)) true) (_ false)))))) ())
       (set heap grouped (+ (get heap grouped) (- count 1))))))
 
-; Encodes a record reference.
+; Encodes a record or declared array reference.
 ; Interns an unmarked field layout or emits a group carrying its nominal marker.
-(fn struct-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))
-  (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] i32/T
+(fn aggregate-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))
+  (is-array bool/T :default false) (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] i32/T
   (if (= (array/length marker) 0)
     (let out ((vector/create i32/T))
-      (do (write-struct out fields :open open :parent parent)
+      (do (write-aggregate out fields :is-array is-array :open open :parent parent)
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))
     (let index (next-index heap)
-      (do (group heap (array/literal Member (new Member (variant _ Record fields open parent) marker))) index))))
+      (do (group heap (array/literal Member (new Member (variant _ Aggregate is-array fields open parent) marker))) index))))
 
 ; Exchanges tagged values between modules.
 ; Writes one recursion group containing the open base and its ordered final subtypes.

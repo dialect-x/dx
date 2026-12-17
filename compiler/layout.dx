@@ -98,7 +98,7 @@
         (if (variant/is-enum type)
           (variant _ Ok (variant _ Cases (try/result (variant/cases ctx type source site))))
           (variant _ Ok (variant _ Fields
-            (try/result (record/fields ctx owner type source site))
+            (try/result (record/layout-fields ctx owner type source site))
             (try/result (record/parent ctx type)))))))
     (_ (raise (signature/problem (get type source) (get type token) "unsupported Wasm value type")))))
 
@@ -163,7 +163,7 @@
     ((Native parts) (variant binary/Shape Native (- (array/length (get (get node type) args)) 1) (array/map parts (lambda [part] (assigned state part)))))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element) (! (array-type/immutable (get (get node type) name)))))
-    ((Fields fields parent) (variant binary/Shape Record (array/map fields (lambda [field]
+    ((Fields fields parent) (variant binary/Shape Aggregate (signature/named-array (get node type)) (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))
       (record/open-layout (get node type))
       (option/map parent (lambda [base]
@@ -200,7 +200,8 @@
       (let item (member state root)
         (set root index (match (get item shape)
           ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
-          ((Record fields open parent) (binary/struct-type heap fields (get item marker) :open open :parent parent))
+          ((Aggregate is-array fields open parent)
+            (binary/aggregate-type heap fields (get item marker) :is-array is-array :open open :parent parent))
           ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
           ((Array element writable) (match (get root shape)
             ((Array type) (binary/array-type heap element (get type name) :writable writable))
@@ -314,7 +315,8 @@
 (fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
-      ((Fields fields _) (variant _ Ok (new Record fields (get node index))))
+      ((Fields fields _) :when (! (signature/named-array (get node type))) (variant _ Ok (new Record fields (get node index))))
+      ((Fields _ _) (raise (signature/problem (get type source) (get type token) "expected a record, found a declared array")))
       (_ (trap)))))
 
 ; Lowers an enum case or payload pattern.

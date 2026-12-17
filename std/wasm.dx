@@ -2925,24 +2925,26 @@
         (aggregate-dependencies types group index graph more next fail)))))
 
 ; Parent indices decrease and the root has depth zero.
-(fn/private record-parent-chain [(types TypeSection) (child i32/T) (parent i32/T) (remaining i32/T)] bool/T
+(fn/private aggregate-parent-chain [(types TypeSection) (child i32/T) (parent i32/T) (is-array bool/T) (remaining i32/T)] bool/T
   (and (> remaining 0) (i32/less-unsigned parent child)
-    (match (array/get (get types types) parent)
-      ({final false supertype (None) composite (Struct _)} true)
-      ({final false supertype (Some next) composite (Struct _)}
-        (record-parent-chain types parent next (- remaining 1)))
-      (_ false))))
+    (let base (array/get (get types types) parent)
+      (and (! (get base final))
+        (match (get base composite) ((Struct _) (! is-array)) ((Array _) is-array) (_ false))
+        (match (get base supertype)
+          ((None) true)
+          ((Some next) (aggregate-parent-chain types parent next is-array (- remaining 1))))))))
 
 (fn/private member-fields [(types TypeSection) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T (list/T FieldType) ExpressionError)
-  (match (array/get (get types types) index)
-    ({supertype (None) composite (Struct fields)} :when (! is-array) (variant _ Ok fields))
-    ({supertype (Some parent) composite (Struct fields)}
-      :when (and (! is-array) (record-parent-chain types index parent 63))
-      (variant _ Ok fields))
-    ({final true supertype (None) composite (Array field)} :when is-array
-      (variant _ Ok (list/prepend field (list/empty))))
-    (_ (variant _ Err fail))))
+  (let ty (array/get (get types types) index)
+    (if (match (get ty supertype)
+      ((None) true)
+      ((Some parent) (aggregate-parent-chain types index parent is-array 63)))
+      (match (get ty composite)
+        ((Struct fields) :when (! is-array) (variant _ Ok fields))
+        ((Array field) :when is-array (variant _ Ok (list/prepend field (list/empty))))
+        (_ (variant _ Err fail)))
+      (variant _ Err fail))))
 
 (fn/private first-array [(types TypeSection) (index i32/T) (end i32/T)] i32/T
   (if (= index end) end
@@ -3022,7 +3024,7 @@
               (match graph
                 ((Some edges) (do (digraph/connect edges i parent) tasks))
                 (_ (return (raise fail)))))
-            ((Some parent) (list/prepend (variant AggregateTask Visit parent false) tasks))
+            ((Some parent) (list/prepend (variant AggregateTask Visit parent (>= i array-start)) tasks))
             (_ tasks)))]
           (aggregate-dependencies types group i graph fields next fail))))))]
     ; A group that would split into multiple compiler components would silently change its Wasm identity.
@@ -3248,6 +3250,10 @@
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
     (ty (array/get (get (get (get bindings interface) types) types) index))
     (open (! (get ty final)))
+    ; Named arrays currently preserve unpacked elements outside recursive groups.
+    (_ (if (and is-array (! (root-type ty))
+      (or (! (text/= storage "array")) (!= (get group count) 1) (self-array index params)))
+      (return (raise fail)) ()))
     (parent (match (get ty supertype)
       ((None) (variant (option/T AggregateLayout) None))
       ((Some i)
@@ -3271,7 +3277,7 @@
     ; Attach metadata only after computing the structural key.
     (slots (if is-array params (named-fields (get bindings names) index params)))
     ; A standalone record has no package identity for an import or a native result pair.
-    (abi-stable (and is-array
+    (abi-stable (and is-array (root-type ty)
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
           ((TypeIndex child) :when (= index child) true)
@@ -3323,6 +3329,9 @@
     (do (expose-slot bindings (parameter-type fields i))
       (expose-fields bindings fields (+ i 1)))))
 
+(fn/private named-array [(layout AggregateLayout)] bool/T
+  (and (get layout is-array) (or (get layout open) (match (get layout parent) ((Some _) true) (_ false)))))
+
 (fn/private write-aggregates [(bindings DeclarationBindings)] unit/T
   (let/* [
     (layouts (get bindings layouts))
@@ -3337,7 +3346,7 @@
       (iter/for-each (iter/of-list (list/reverse layouts))
         (lambda [layout]
           (let is-array (get layout is-array)
-            (do (text/append out (if is-array "(type/alias" "(struct"))
+            (do (text/append out (if is-array (if (named-array layout) "(array/type" "(type/alias") "(struct"))
               (text/append out (if (get (get layout visibility) exposed) " " "/private "))
               (text/append out (get layout label))
               (text/append out (if is-array " " " ["))
@@ -3348,7 +3357,8 @@
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                   (_ (text/append out (get layout shape))))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
-              (if is-array () (text/append out (if (get layout open) "] :wasm/open" "]")))
+              (if is-array () (text/append out "]"))
+              (if (get layout open) (text/append out " :wasm/open") ())
               (match (get layout parent)
                 ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
                 (_ ()))
@@ -5794,6 +5804,11 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedAggregate position name))
     (layout (try/result (aggregate-layout ctx index true fail)))
+    ; Structural constructors cannot allocate a declared heap type.
+    (_ (if (named-array layout)
+      (match op
+        ((:or (ArrayGet _) (ArraySet _) (ArrayFill _) (ArrayCopy _ _)) ())
+        (_ (return (raise fail)))) ()))
     (_ (if (get ctx constant) (set (get layout visibility) exposed true) ()))
     (storage (get layout storage))
     (packed (! (text/= storage "array")))
@@ -6167,7 +6182,7 @@
                 ([value op-name] (match concrete
                   ((Some [index expr])
                     (let layout (try/result (aggregate-layout ctx index true (variant ExpressionError UnsupportedOperandType position)))
-                      (pair/make expr (if (self-array (get layout index) (get layout fields)) "(array/length "
+                      (pair/make expr (if (or (named-array layout) (self-array (get layout index) (get layout fields))) "(array/length "
                         (text/format "(" (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/length ")))))
                   (_ (pair/make (try/result (slot-operand ctx ty operand position))
                     (match op ((ArrayLen) "(array/length ") ((I31GetS) "(i32/from-i31 ") (_ "(i32/from-i31-unsigned "))))))

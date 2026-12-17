@@ -474,6 +474,12 @@ Type and segment lookup belong to later validation.
 | Destination type, source type | `ArrayCopy` |
 | None | `ArrayLen` |
 
+For a non-recursive unpacked array with an open layout or declared parent, recovery emits a [declared array](types.md#declared-wasmgc-arrays).
+It preserves the parent chain and emits explicit widening when a function returns a child through its parent type.
+Recovery supports length, indexed reads, writes, fills and copies on these arrays.
+It rejects allocation instructions for declared arrays because a structural constructor would change Wasm type identity.
+Standalone final arrays still use structural aliases.
+
 Module recovery emits dX records for `struct.new`, `struct.new_default`, `struct.get` and `struct.set`.
 Fields may be mutable or immutable.
 They accept i32, i64, f32, f64, v128 and the reference types below.
@@ -1624,7 +1630,7 @@ For local function signatures and `call_ref` or `return_call_ref`, callback para
 The aggregate can occupy a singleton group or belong to an earlier strongly connected group of records and arrays.
 The entire group must precede the callback even if only one member appears in its signature.
 A record can inherit from an earlier member of its group.
-Records may be open and arrays must be final.
+Records and non-recursive unpacked arrays may be open.
 A record grouped with its own visitor can also appear in a separate callback with a different signature.
 For example, a record with a field of type `(FnRef Node i32/T)` can pass through a callback of type `(FnRef Node Node)`.
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.

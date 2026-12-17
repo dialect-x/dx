@@ -32,10 +32,42 @@
     (heap (binary/heap))
     (fields (array/literal _ (new binary/Field (variant _ I32) false 0)))]
     (and
-      (= 0 (binary/struct-type heap fields :open true))
-      (= 1 (binary/struct-type heap fields))
-      (= 0 (binary/struct-type heap fields :open true))
-      (= 1 (binary/struct-type heap fields)))))
+      (= 0 (binary/aggregate-type heap fields :open true))
+      (= 1 (binary/aggregate-type heap fields))
+      (= 0 (binary/aggregate-type heap fields :open true))
+      (= 1 (binary/aggregate-type heap fields)))))
+
+(test "declared arrays preserve the open root, parent index and narrowed element"
+  (let/* [
+    (heap (binary/heap))
+    (root (array/literal _ (new binary/Field (variant _ Nullable -18) false 0)))
+    (child (array/literal _ (new binary/Field (variant _ Nullable -19) false 0)))
+    (base (binary/aggregate-type heap root :is-array true :open true))
+    (narrow (binary/aggregate-type heap child :is-array true :parent (variant _ Some base)))
+    (plain (binary/array-type heap (variant _ Nullable -19) "ref" :writable false))
+    (bytes (binary/module (array/literal _) (array/literal _) heap))]
+    (and (= base 0) (= narrow 1) (= plain 2)
+      (match (wasm/type-section bytes)
+        ((Ok {types (:array
+          {final false supertype (None) composite (Array {mutable false storage (Value (Reference {nullable true heap (Any)}))})}
+          {final true supertype (Some 0) composite (Array {mutable false storage (Value (Reference {nullable true heap (Eq)}))})}
+          {final true supertype (None) composite (Array _)})}) true)
+        (_ false)))))
+
+(test "marked mutable arrays retain their parent across identity groups"
+  (let/* [
+    (heap (binary/heap))
+    (fields (array/literal _ (new binary/Field (variant _ I32) true 0)))
+    (base (binary/aggregate-type heap fields (array/literal _ 97) :is-array true :open true))
+    (child (binary/aggregate-type heap fields (array/literal _ 98) :is-array true :parent (variant _ Some base)))
+    (bytes (binary/module (array/literal _) (array/literal _) heap))]
+    (and (= base 0) (= child 2)
+      (match (wasm/type-section bytes)
+        ((Ok {groups (:array {explicit true count 2} {explicit true count 2})
+          types (:array
+            {final false supertype (None) composite (Array {mutable true})} _
+            {final true supertype (Some 0) composite (Array {mutable true})} _)}) true)
+        (_ false)))))
 
 (test "exported callbacks reuse their recursive group in either member order"
   (array/all (array/literal i32/T 0 1) (lambda [index]
@@ -43,7 +75,7 @@
       (heap (binary/heap))
       (node (variant binary/Value Ref (- 1 index)))
       (field (new binary/Field (variant binary/Value Ref index) false 0))
-      (record (new binary/Member (variant _ Record (array/literal _ field) false (variant _ None)) (array/literal _)))
+      (record (new binary/Member (variant _ Aggregate false (array/literal _ field) false (variant _ None)) (array/literal _)))
       (callback (new binary/Member (variant _ Native 1 (array/literal _ node node)) (array/literal _)))
       (_ (binary/group heap (if (= index 0) (array/literal _ callback record) (array/literal _ record callback))))
       (item (new binary/Function (array/literal _ node) node (array/literal _) (array/literal _ 32 0)))
@@ -277,12 +309,12 @@
     (heap (binary/heap))
     (fixed (new binary/Field (variant _ I32) false 0))
     (writable (new binary/Field (variant _ I32) true 0))
-    (first (binary/struct-type heap (array/literal binary/Field fixed writable)))
+    (first (binary/aggregate-type heap (array/literal binary/Field fixed writable)))
     (nested (new binary/Field (variant _ Ref first) false 0))]
     (and (= first 0)
-      (= (binary/struct-type heap (array/literal binary/Field writable fixed)) 1)
-      (= (binary/struct-type heap (array/literal binary/Field fixed writable)) first)
-      (= (binary/struct-type heap (array/literal binary/Field nested)) 2)
+      (= (binary/aggregate-type heap (array/literal binary/Field writable fixed)) 1)
+      (= (binary/aggregate-type heap (array/literal binary/Field fixed writable)) first)
+      (= (binary/aggregate-type heap (array/literal binary/Field nested)) 2)
       (= (binary/text-type heap) 3))))
 
 (test "enum subtypes occupy consecutive indices even when their fields agree"
@@ -303,8 +335,8 @@
   (let/* [
     (heap (binary/heap))
     (fields (array/literal binary/Field))
-    (first (binary/struct-type heap fields (array/repeat 97 32)))
-    (second (binary/struct-type heap fields (array/repeat 98 33)))
+    (first (binary/aggregate-type heap fields (array/repeat 97 32)))
+    (second (binary/aggregate-type heap fields (array/repeat 98 33)))
     (empty (array/literal binary/Value))
     (flags (binary/enum-type heap (array/literal (array/T binary/Value) empty empty)
       (array/literal i32/T 120 255 89)))]

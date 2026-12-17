@@ -277,6 +277,12 @@
                 (_ (variant _ Ok (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
 
+; Recognizes a declared WasmGC array after alias resolution.
+(fn named-array [(type Type)] bool/T
+  (match (get type head)
+    ((Named {form {value (Group 40 (:array {value (Symbol (:or "array/type" "array/type/private"))} :rest))}}) true)
+    (_ false)))
+
 ; Recognizes concrete Wasm array heaps, including packed storage and recursive arrays.
 (fn array-heap [(label text/T)] bool/T
   (match label
@@ -715,8 +721,11 @@
 ; The caller checks nullability independently.
 (fn heap-widens [(expected Type) (actual Type)] bool/T
   (match (underlying actual)
-    ({head (Named _)}
-      (match (underlying expected) ({head (Builtin) name "structref"} true) (_ false)))
+    ((:as {head (Named _)} type)
+      (match (underlying expected)
+        ({head (Builtin) name "structref"} (! (named-array type)))
+        ({head (Builtin) name "arrayref"} (named-array type))
+        (_ false)))
     ({head (Builtin) name label} :when (array-heap label)
       (match (underlying expected) ({head (Builtin) name "arrayref"} true) (_ false)))
     ({head (Builtin) name "cont/T"}

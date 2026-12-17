@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) to exchange non-final WasmGC arrays and their children across modules.
+Recovery preserves non-recursive unpacked array hierarchies, including read-only element narrowing and invariant mutable storage.
+The [module tests](tests/cli-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
+
 Use `dx build --module -` to compile a single dX module from stdin.
 The output defaults to stdout.
 For example, `dx build --module counter.dx -o - | dx recover - increment | dx build --module - -o rebuilt.wasm` rebuilds one export.
@@ -2475,12 +2479,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend WasmGC recovery to non-final array roots and declared array subtypes.
-Start with a non-recursive immutable array of nullable `anyref` elements and a child narrowing the element to `eqref`.
-Preserve finality, the declared parent and the original type identity through recovery, compilation and cross-module calls.
-Require invariant element types for mutable arrays and reject widening a read-only element.
-Use the module pipeline and an independent validator to compare the original and rebuilt modules.
-Keep unrelated array aliases and ordinary structural arrays unchanged.
+Allocate declared WasmGC arrays directly in dX and recover their constructors.
+Start with `array.new_default` for a child with nullable elements and reject non-defaultable elements.
+Then cover repeated and fixed initializers with their original evaluation order.
+Check that an independent module accepts the new child through both child and parent signatures.
+Keep ordinary structural constructors unchanged and reject allocation that would erase a declared parent.
 
 ### Recent progress
 

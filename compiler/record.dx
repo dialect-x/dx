@@ -21,7 +21,7 @@
       (_ false)))
     (_ false)))
 
-; Reports whether the record requests a non-final WasmGC type.
+; Reports whether the aggregate requests a non-final WasmGC type.
 (fn open-layout [(type signature/Type)] bool/T
   (match (get type head)
     ((Named {form {value (Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest))}}) true)
@@ -36,7 +36,7 @@
         ((Keyword "wasm/open") :when (= at 3) (check-options item forms (+ at 1)))
         ((Keyword "wasm/parent") :when (or (= at 3) (= at 4))
           (if (< (+ at 1) (array/length forms)) (check-options item forms (+ at 2))
-            (raise (signature/problem (get item source) token "expected a record after :wasm/parent"))))
+            (raise (signature/problem (get item source) token "expected a type after :wasm/parent"))))
         (_ (raise (signature/problem (get item source) token "expected :wasm/open, :wasm/parent Base or :derive [traits] in that order")))))))
 
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
@@ -46,13 +46,15 @@
       (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
       (:array {value (Symbol tag)} head _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} token :rest)))}} item))
       (let/* [
-        (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
+        (declaration (try/result (signature/declaration-context ctx item head (or (text/= tag "struct") (text/= tag "array/type")))))
         (base (signature/underlying (try/result (signature/annotation declaration token))))]
         (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
-          (raise (signature/error declaration token "WasmGC parent and child must be non-generic records"))
-          (if (and (is-record base) (open-layout base))
+          (raise (signature/error declaration token "WasmGC parent and child must be non-generic"))
+          (if (and (open-layout base) (if (signature/named-array type) (signature/named-array base) (is-record base)))
             (variant _ Ok (variant _ Some base))
-            (raise (signature/error declaration token "WasmGC parent must be a record declared with :wasm/open"))))))
+            (raise (signature/error declaration token (if (signature/named-array type)
+              "WasmGC parent must be an array declared with :wasm/open"
+              "WasmGC parent must be a record declared with :wasm/open")))))))
     (_ (variant _ Ok (variant _ None)))))
 
 ; Follow resolved declarations so aliases cannot hide a cycle.
@@ -64,9 +66,9 @@
     ((Some base)
       (let file (match (get type head) ((Named item) (get item source)) (_ (trap)))
         (if (or (signature/same-head origin base) (list/any seen (lambda [t] (signature/same-head t base))))
-          (raise (signature/problem file (get base token) "cycle in WasmGC record parents"))
+          (raise (signature/problem file (get base token) "cycle in WasmGC parents"))
           (if (= depth 63)
-            (raise (signature/problem file (get base token) "WasmGC record depth exceeds 63"))
+            (raise (signature/problem file (get base token) "WasmGC parent depth exceeds 63"))
             (chain ctx origin base (list/prepend base seen) (+ depth 1))))))))
 
 ; Lists declared WasmGC ancestors from the immediate parent to the root.
@@ -159,7 +161,7 @@
 (fn/private data-reference [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "any/T" "eq/T" "i31/T" "none/T" "structref" "arrayref")} true)
-    (_ (or (array-reference type) (is-record type)))))
+    (_ (or (array-reference type) (signature/named-array type) (is-record type)))))
 
 (fn/private field-reference [(type signature/Type)] bool/T
   (match type
@@ -178,7 +180,7 @@
     (target (field-heap expected))]
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
       (if (array-reference source) (signature/same source target)
-        (and (is-record source) (is-record target)
+        (and (or (and (is-record source) (is-record target)) (and (signature/named-array source) (signature/named-array target)))
           (or (signature/same source target)
             (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))))
 
@@ -231,7 +233,14 @@
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)
   (label (option/T text/T) :optional)] (result/T (array/T Field) signature/Error)
-  (checked-fields ctx owner type source use pattern data-only label (try/result (ancestors ctx type))))
+  (if (signature/named-array type)
+    (raise (signature/problem source use "expected a record, got a declared array"))
+    (checked-fields ctx owner type source use pattern data-only label (try/result (ancestors ctx type)))))
+
+; Resolves storage slots for records and the single element slot of a declared array.
+(fn layout-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
+  (source source/Source) (use reader/Form)] (result/T (array/T Field) signature/Error)
+  (checked-fields ctx owner type source use false false (variant _ None) (try/result (ancestors ctx type))))
 
 (fn/private checked-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T) (data-only bool/T)
@@ -239,6 +248,28 @@
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
+        ((Group 40 (:as (:array {value (Symbol (:as (:or "array/type" "array/type/private") tag))} head storage :rest) forms))
+          (let/* [
+            (_ (match forms
+              ((:or (:array _ _ _ {value (Keyword "wasm/open")})
+                (:array _ _ _ {value (Keyword "wasm/parent")} _)
+                (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _))
+                :when (= (array/length (get type args)) 0) ())
+              (_ (raise (signature/problem (get item source) head "expected a non-generic array with :wasm/open or :wasm/parent")))))
+            (declaration (try/result (signature/declaration-context ctx item head (text/= tag "array/type"))))
+            (layout (signature/underlying (try/result (signature/annotation declaration storage))))
+            (slot (match layout
+              ({head (Builtin) name (:as (:or "array/T" "immutable-array/T") kind) args (:array element)}
+                (new Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false))
+              (_ (raise (signature/problem (get item source) storage "expected array/T or immutable-array/T")))))
+            (slots (array/literal Field slot))]
+            (do
+              (match bases
+                ((Link base rest) (try/result (check-prefix ctx item base slots data-only rest)))
+                (_ ()))
+              (variant _ Ok slots))))
+        ((Group 40 (:array {value (Symbol (:or "array/type" "array/type/private"))} _))
+          (raise (signature/problem source use "expected array/T or immutable-array/T")))
         ((Group 40 (:as (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest) forms))
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))

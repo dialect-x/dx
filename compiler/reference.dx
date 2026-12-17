@@ -40,7 +40,7 @@
 ; @returns its abstract heap name or an empty string for unrelated types.
 (fn kind [(type signature/Type)] text/T
   (match (heap type)
-    ({head (Named _)} "structref")
+    ((:as {head (Named _)} base) (if (signature/named-array base) "arrayref" "structref"))
     ({head (Builtin) name (:or "structref" "->")} "structref")
     ({head (Builtin) name "arrayref"} "arrayref")
     ({head (Builtin) name label} :when (signature/array-heap label) "arrayref")
@@ -93,7 +93,7 @@
                   (or (> (array/length (get entry checked)) 0)
                     (array/any (get entry payload) (lambda [arg] (contains-checked index arg seen)))))))
                 (_ true))
-              (match (record/fields ctx owner type file token)
+              (match (record/layout-fields ctx owner type file token)
                 ((Ok fields) (array/any fields (lambda [field]
                   (or (get field checked) (contains-checked index (get field type) seen)))))
                 (_ true)))))

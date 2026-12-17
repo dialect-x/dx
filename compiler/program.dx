@@ -57,7 +57,7 @@
           (do (array/for-each cases (lambda [item]
             (array/for-each (get item payload) (lambda [arg] (growth/observe layouts owner arg)))))
             (trait/check-derivations index item type))))
-      (_ (let fields (try/result (record/fields ctx owner type file token))
+      (_ (let fields (try/result (record/layout-fields ctx owner type file token))
         (do (array/for-each fields (lambda [field] (growth/observe layouts owner (get field type))))
           (trait/check-derivations index item type)))))))
 
@@ -247,7 +247,7 @@
                         ((None) (vector/push imports (variant _ Host (get item signature))))
                         ((Some _) ()))))))
                 ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque"
-                  "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private") tag))} head :rest))
+                  "enum" "enum/private" "enum/opaque" "array/type" "array/type/private" "type/alias" "type/alias/private") tag))} head :rest))
                   (check-type layouts index owner (get unit source) tag head))
                 ((Group 40 (:array {value (Symbol "start")} (:as {value (Symbol name)} token)))
                   (initializer index unit form token name starts command-main))
@@ -294,7 +294,7 @@
                 ; These declarations have separate validation in the test and export passes.
                 ((Group 40 (:array {value (Symbol (:or "test" "export" "export/values"))} :rest)) (variant _ Ok ()))
                 ((Group 40 (:array (:as {value (Symbol (:or "struct" "struct/private" "struct/opaque"
-                  "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private" "tag" "table"))} token)))
+                  "enum" "enum/private" "enum/opaque" "array/type" "array/type/private" "type/alias" "type/alias/private" "tag" "table"))} token)))
                   (raise (signature/problem (get unit source) token "expected a declaration name")))
                 (_ :when (and (text/= owner (get input entry)) (= (array/length (get module declarations)) 1))
                   (let target (expression-entry unit form)

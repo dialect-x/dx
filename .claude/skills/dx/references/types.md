@@ -19,6 +19,29 @@ For example, `(import std/byte-array :as bytes)` gives you `bytes/T`, `bytes/get
 With `(import std/array :as a)` and `(import std/text :as s)`, write `(a/T s/T)` for an array of strings.
 Generated WAT uses WebAssembly’s native type names.
 
+## Declared WasmGC arrays
+
+Use `array/type` for a WasmGC array with a declared parent or an open layout.
+Use `array/type/private` for a declaration local to its namespace.
+Keep ordinary array types and aliases for final roots.
+
+```dx
+(array/type Values (immutable-array/T (Nullable any/T)) :wasm/open)
+(array/type Comparable (immutable-array/T (Nullable eq/T)) :wasm/parent Values)
+
+; Widens an array without copying its elements.
+(fn widen [(items Comparable)] Values (as Values items))
+```
+
+An open intermediate array uses `:wasm/open :wasm/parent Values`.
+A child can narrow an immutable element type.
+A mutable child must preserve its parent's element type and every child must preserve mutability.
+The compiler resolves the parent in the declaring namespace and rejects cycles, mixed record and array chains and chains longer than 63 links.
+
+Use `array/length` and `array/get` on a declared array received from another module.
+Mutable arrays also support `array/set`, `array/fill` and `array/copy`.
+Structural constructors still allocate ordinary arrays.
+
 ## Callback requirements
 
 In a required parameter, `(-> i32/T :effects [])` promises a callback can run without host access.

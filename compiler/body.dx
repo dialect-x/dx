@@ -3619,6 +3619,16 @@
       (_ (pair/make "array/literal" (try/result (arguments scope items 1 written count (lambda [_] element)))))))]
     (variant _ Ok (strict form type primitive args))))
 
+; Reads a declared array slot in its defining namespace.
+(fn/private operation-element [(scope Scope) (input Expr) (read bool/T)] (result/T signature/Type signature/Error)
+  (let type (signature/underlying (get input type))
+    (if (signature/named-array type)
+      (let slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
+        type (get scope source) (get input form))) 0)
+        (if (or read (get slot mutable)) (variant _ Ok (get slot type))
+          (raise (error scope (get input form) "cannot modify an immutable array"))))
+      (array-type/require-element type (get scope source) (get input form) :read read))))
+
 ; All operations take the receiver first.
 ; Only operand three can be something other than an index or count after that.
 (fn/private array-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -3635,7 +3645,7 @@
       (_ ())))
     (exiting (and (>= arity 3) (signature/exits (get input type))))
     (element (if exiting (get input type)
-      (try/result (array-type/require-element (get input type) (get scope source) (get input form) :read (< arity 3)))))
+      (try/result (operation-element scope input (< arity 3)))))
     (int (builtin scope form "i32/T"))
     (type (match name
       ("array/length" int)
@@ -3651,7 +3661,7 @@
             (arg (try/result (infer scope (array/get items (+ i 1)) hint)))]
             (do
               (if (and copy (! (signature/exits (get arg type))))
-                (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form) :read true))
+                (let source (try/result (operation-element scope arg true))
                   (if exiting () (try/result (check-transfer scope (get arg form) written element source))))
                 (match hint
                   ((Some expected) (try/result (check-argument scope written i expected arg)))

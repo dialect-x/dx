@@ -2416,6 +2416,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
 }
 
 function checkConcreteCallbacks(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   for (const [layout, make, read] of [
     ['(struct (field i32))', 'struct.new $t', 'struct.get $t 0'],
     ['(array (mut i32))', 'array.new_fixed $t 1', 'i32.const 0 array.get $t'],
@@ -2449,7 +2450,6 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       (func (export "trap") ref.null $maybe ref.null $t call $pass drop))`))
     const rebuilt = compile(recoverAll(original))
     const single = compile(recover(original, 'invoke'))
-    const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     for (const lib of [load(original), load(rebuilt), load(compile(recoverAll(rebuilt))),
       {...load(original), ...load(single)}]) {
       const api = new WebAssembly.Instance(client, {lib}).exports
@@ -2516,12 +2516,19 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub final $root (struct (field (ref null $open))))', '(sub (array exnref))']) {
-    const bad = assemble(`(module (type $open (sub (func))) (type $root (sub (struct))) (type $t ${layout})
-      (type $f (func (param (ref $t))))
-      (func (export "run") (param (ref $f))))`)
-    assert.ok(WebAssembly.validate(bad))
-    assert.equal(recover(bad, 'run'), 'signature')
+  const bad = assemble(`(module (type $open (sub (func))) (type $root (sub (struct)))
+    (type $t (sub final $root (struct (field (ref null $open)))))
+    (type $f (func (param (ref $t))))
+    (func (export "run") (param (ref $f))))`)
+  assert.ok(WebAssembly.validate(bad))
+  assert.equal(recover(bad, 'run'), 'signature')
+
+  const types = '(type $t (sub (array exnref))) (type $f (func (param (ref $t))))'
+  const receiver = assemble(`(module ${types} (func (export "run") (param (ref $f))))`)
+  const caller = new WebAssembly.Module(assemble(`(module ${types}
+    (import "lib" "run" (func (param (ref $f)))))`))
+  for (const lib of [load(receiver), load(compile(recover(receiver, 'run')))]) {
+    new WebAssembly.Instance(caller, {lib})
   }
 }
 
@@ -4292,9 +4299,14 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
     }
   }
   for (const type of ['(sub (array (mut exnref)))', '(sub (array exnref))']) {
-    const unsupported = assemble(`(module (type $a ${type})
+    const identity = assemble(`(module (type $a ${type})
       (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
-    assert.ok(WebAssembly.validate(unsupported))
-    assert.equal(recover(unsupported, 'id'), 'signature')
+    const provider = new WebAssembly.Module(assemble(`(module (type $a ${type})
+      (import "lib" "id" (func $id (param (ref $a)) (result (ref $a))))
+      (func (export "size") (result i32) i32.const 7 array.new_default $a call $id array.len))`))
+    for (const bytes of [identity, compile(recover(identity, 'id'))]) {
+      const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(new WebAssembly.Instance(provider, {lib}).exports.size(), 7)
+    }
   }
 }

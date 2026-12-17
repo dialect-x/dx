@@ -1595,6 +1595,32 @@
       (! (accepts "(fn bad [(x dep/Root)] Leaf (as Leaf x))"))
       (! (accepts "(fn bad [(x (Nullable Leaf))] dep/Root (as dep/Root x))")))))
 
+(test "declared arrays preserve read-only covariance and mutable invariance"
+  (let/* [
+    (accepts (lambda [root child body]
+      (result/is-ok (check (text/format
+        "(import dep) (array/type Child (" child ") :wasm/parent dep/Base) " body)
+        (text/format "(array/type Base (" root ") :wasm/open)")))))
+    (broad "immutable-array/T (Nullable any/T)")
+    (narrow "immutable-array/T (Nullable eq/T)")
+    (mutable "array/T (Nullable any/T)")]
+    (and
+      (accepts broad narrow "(fn up [(x Child)] dep/Base (as dep/Base x))")
+      (accepts broad narrow "(fn first [(x Child)] (Nullable eq/T) (array/get x 0))")
+      (accepts mutable mutable "(fn put [(x Child) (v (Nullable any/T))] unit/T (array/set x 0 v))")
+      (! (accepts narrow broad ""))
+      (! (accepts mutable "array/T (Nullable eq/T)" ""))
+      (! (accepts broad mutable ""))
+      (! (accepts broad narrow "(fn bad [(x Child)] unit/T (array/set x 0 (array/get x 0)))"))
+      (! (accepts broad narrow "(fn bad [(x Child)] (Nullable eq/T) (get x element))"))
+      (! (accepts broad narrow "(fn bad [(x dep/Base)] Child (as Child x))")))))
+
+(test "declared arrays and records cannot inherit across heap kinds"
+  (and
+    (! (result/is-ok (check "(struct R [] :wasm/open) (array/type A (array/T i32/T) :wasm/parent R)" "")))
+    (! (result/is-ok (check "(array/type A (array/T i32/T) :wasm/open) (struct R [] :wasm/parent A)" "")))
+    (! (result/is-ok (check "(array/type A (array/T i32/T) :wasm/open :wasm/parent A)" "")))))
+
 (test "WasmGC parent chains reject open cycles and a mismatched intermediate prefix"
   (let rejects (lambda [decl detail]
     (match (check decl "")
