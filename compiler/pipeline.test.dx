@@ -227,6 +227,28 @@
             ((Ok actual) (text/= actual expected)) (_ false))))
       (_ false))))
 
+(test "recursive visits distinguish callbacks at the same case depth"
+  (let/* [
+    (program (lambda [(bound text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn write \"env\" \"write\" [] i32/T) "
+      "(enum Job (Step Job) (Call (-> i32/T))) "
+      "(fn visit [(x Job)] i32/T (match x ((Step child) (visit child)) ((Call f) (apply f)))) "
+      "(fn run [] i32/T " bound " (+ (visit (variant _ Step (variant _ Call read))) "
+      "(visit (variant _ Step (variant _ Call write)))))"))))
+    (prepared (program ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok report)
+          (text/= report (text/format "(effects"
+            "\n  (import/fn \"env\" \"read\" (path \"run\" \"visit\" \"visit\" \"read\"))"
+            "\n  (import/fn \"env\" \"write\" (path \"run\" \"visit\" \"visit\" \"write\")))")))
+        (_ false))
+      (match (pipeline/check (program ":effects [read]"))
+        ((Err message) (text/contains message "cannot verify :effects [read]: run -> visit -> visit -> write -> env.write"))
+        (_ false)))))
+
 (test "effect batches preserve duplicate roots and isolate paths in one editor pass"
   (let/* [
     (prepared (editor (text/format

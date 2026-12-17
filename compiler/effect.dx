@@ -85,7 +85,7 @@
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T Derivation))
   (closures (list/T body/Expr))])
-(type/alias/private Visits (map/T Key (list/T Work)))
+(type/alias/private Visits (map/T (pair/T Key i32/T) (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
   (projections (array/T signature/RowBinding))])
 (type/alias/private Imports (array/T symbol/Definition))
@@ -867,16 +867,18 @@
             (_ false))))))
     (_ false)))
 
-; Reject different list lengths before comparing every suffix in a factory cache.
-; Equal depths still require a structural comparison of all cases and slots.
+; Named arguments may arrive in any order, so combine slot depths with a maximum.
+(fn/private callback-depth [(args Callbacks) (depth i32/T :default 0)] i32/T
+  (list/fold args depth (lambda [prior slot]
+    (match (get slot value)
+      ((Aggregate {case-depth n}) :when (> n prior) n)
+      (_ prior)))))
+
 (fn/private case-depth [(content Content)] i32/T
   (match content
     ((Choices cases)
       (+ 1 (list/fold cases 0 (lambda [depth entry]
-        (list/fold (get entry slots) depth (lambda [prior slot]
-          (match (get slot value)
-            ((Aggregate {case-depth n}) :when (> n prior) n)
-            (_ prior))))))))
+        (callback-depth (get entry slots) depth)))))
     (_ 0)))
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
@@ -1821,10 +1823,12 @@
       ((Some y) (and (ref/same (get x decl) (get y decl)) (text/= (get x name) (get y name))))
       (_ false)))))
 
+; Index recursive visits by depth to avoid scanning every longer suffix.
+; Equal depths still require a structural comparison of all cases and slots.
 (fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
   (indices Indices :default (variant _ Empty)) (derived (option/T Derivation) :default (variant _ None))] unit/T
   (let/* [
-    (key (symbol/result-key (get origin target)))
+    (key (pair/make (symbol/result-key (get origin target)) (callback-depth args)))
     (seen (get search seen))
     (prior (option/value-or (map/get seen key) (list/empty)))]
     (if (list/any prior (lambda [known]

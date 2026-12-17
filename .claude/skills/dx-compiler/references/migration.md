@@ -384,6 +384,8 @@ A finite fold can share a concrete accumulator of the same specialization throug
 On a widened recursive path, preserve repeated edges only when they were already concrete before substitution.
 On recursive calls retain at most one repeated case with direct callbacks.
 Use case depth only to reject unequal shapes and test equal depths with different leaves through shared branches.
+Keep visit keys independent of argument order and compare the full callback slots within a bucket.
+Use the recursive chain in `tests/commands.sh --compiler FILE.wasm script` to catch repeated scans of every suffix.
 Run the `listTails`, `arms` and `caseMappers` models together after changing branch selection.
 
 For recursive traversals distinguish a directly invoked step from forwarding alone.

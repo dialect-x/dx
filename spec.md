@@ -80,10 +80,14 @@ The [checker tests](tests/check-session.mjs) revalidate the child after edits to
 The public resident checker uses `session check` to validate requests in [dX](compiler/session-request.dx).
 It preserves selector text and source overlays and rejects build and evaluation requests without closing the session.
 
+The effect checker indexes recursive visits by the maximum case depth of their arguments.
+Calls at equal depth retain their full callback identities and breadth-first path order.
+The [pipeline checks](compiler/pipeline.test.dx) exercise two such calls with different host imports.
+
 ## Next small milestone
 
-Reduce repeated comparisons when checking the effects of a recursive traversal over a deep enum value.
-Keep distinct calls at the same depth visible and preserve the order of effect paths.
+Keep resident structural queries fast when a directory scan exceeds the tree cache.
+Recheck all file contents, report malformed input and reclaim deleted paths.
 
 ## Implementation notes
 
