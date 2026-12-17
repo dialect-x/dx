@@ -28,6 +28,8 @@ Use `(as Base child)` to access the same object through any declared ancestor.
 The compiler retains all ancestors for a leaf-only export and recovery preserves the parent even when inherited fields have different labels.
 [Recovery](.claude/skills/dx/references/wasm-reader.md) preserves record finality in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
 Within a group the parent precedes its child and parent links count toward connectivity.
+Singleton array aliases retain eligible debug names across signatures, typed nulls, casts and tests.
+Multi-member groups keep positional names to preserve type order.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
 A callback can accept or return a record or array from an earlier recursive group, including a record that holds its own visitor.
 A local function can also take or return the visitor itself, directly or through a callback factory.
@@ -1429,7 +1431,7 @@ The reader supports mutable and nullable callback fields, typed callback locals,
 A direct visitor parameter can be nullable and can use the callback type from an equivalent group.
 Exposing the visitor also exposes its record even when no other parameter mentions it.
 
-[Wasm record names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups.
+[Wasm record and array names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups.
 GC slot equality and recursive array checks use typed references independently of their source names.
 Booleans can now be map keys and participate in derived hashes.
 
@@ -2435,10 +2437,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve eligible Wasm debug names for array aliases in singleton recursion groups.
-Check constructors, signatures, typed nulls and cast targets against the same canonical name.
-Retain generated names for collisions, malformed metadata and multi-member groups whose order affects binary identity.
-Rebuild selected exports and whole modules and exchange arrays with the original Wasm.
+Check independent instantiation of host effect rows across a library boundary.
+Use one imported higher-order helper twice through a local alias with disjoint host callbacks.
+Compare inferred types, explicit bounds, emitted imports and runtime traces with direct calls.
+Include a rejected bound that identifies the offending import and keep an unknown row distinct from an empty one.
+Use the results to guide the next generalization of [row-polymorphic host effects](#row-polymorphic-host-effects).
 
 ### Recent progress
 

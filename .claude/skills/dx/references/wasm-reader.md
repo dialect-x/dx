@@ -491,13 +491,35 @@ A record may be non-final in a singleton group or a supported recursive group.
 Recovery emits `:wasm/open` after the field list of each non-final record.
 Unsupported aggregate operations report the mnemonic and instruction position.
 
-A record in a singleton recursion group can keep its unqualified ASCII type name, including for a self-reference.
-After reserving module and segment identifiers, recovery considers eligible records in type-index order.
+A record or array in a singleton recursion group can keep its unqualified ASCII type name, including for a self-reference.
+After reserving module and segment identifiers, recovery considers eligible records and arrays in type-index order.
 Missing, conflicting or malformed names fall back to `R` followed by the zero-padded index.
-Arrays and members of multi-type groups keep generated names so sorting preserves their Wasm order.
+Members of multi-type groups keep generated names so sorting preserves their Wasm order.
 Equivalent types use the name of the layout chosen during recovery.
-A type name affects declarations, constructors, nulls and annotations.
-It has no role in checking equality.
+A type name affects declarations, constructors, nulls and annotations without changing equality.
+A cast or test uses the canonical array alias even when the instruction names another equivalent type.
+
+This module names its mutable i32 array `Values`.
+The exported function returns a typed null.
+
+```dx
+(import std/text)
+(import std/wasm)
+
+(test "a typed null uses the recovered array name"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 9 2 94 127 1 96 0 1 99 0
+    3 2 1 1
+    7 9 1 5 101 109 112 116 121 0 0
+    10 6 1 4 0 208 0 11
+    0 16 4 110 97 109 101 4 9 1 0 6 86 97 108 117 101 115)
+    (match (wasm/declaration data "empty")
+      ((Ok source)
+        (and (text/contains source "(type/alias Values (array/T i32/T))")
+          (text/contains source "(ref/null Values)")))
+      (_ false))))
+```
 
 `wasm/HeapType` and `wasm/RefType` implement `equal/Eq` and `hash/Hash`.
 Equality compares heap variants and any index payloads, plus nullability for references.

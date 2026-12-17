@@ -276,7 +276,7 @@
 (struct/private NestedNames [(mut entries (map/T i32/T (array/T NameEntry)))])
 (struct/private RecoveryNames [(locals NestedNames) (fields NestedNames)
   (functions (map/T i32/T text/T)) (memories (map/T i32/T text/T)) (tables (map/T i32/T text/T)) (globals (map/T i32/T text/T)) (tags (map/T i32/T text/T))
-  (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (records (map/T i32/T text/T)) (taken (set/T text/T))])
+  (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (aggregates (map/T i32/T text/T)) (taken (set/T text/T))])
 (struct/private ModuleNameEntries [(mut entries (vector/T NameEntry))])
 (enum/private NameMapLookup (Index i32/T) (Within i32/T NameMapLookup)
   (SaveNestedMaps NestedNames) (SaveModuleNames ModuleNameEntries) (SaveEntries (vector/T NameEntry)))
@@ -5406,13 +5406,17 @@
           (variant _ Err failure)))
       ((:or (Any) (Eq) (I31) (Array) (Struct) (None))
         ; Keep the emitted name and stack type on the same canonical index.
-        (let dest (match (get target heap)
+        (match (get target heap)
           ((TypeIndex index)
-            (let layout (try/result (aggregate-layout ctx index true failure))
-              (if (get layout abi-stable) (aggregate-ref layout (get target nullable))
-                (return (variant _ Err failure)))))
-          (_ (if (internal-slot-type target) target (return (variant _ Err failure)))))
-          (variant _ Ok (pair/make dest (variant Expression Fragment (gc-type-name dest))))))
+            (let/* [
+              (layout (try/result (aggregate-layout ctx index true failure)))
+              (dest (aggregate-ref layout (get target nullable)))]
+              (if (get layout abi-stable)
+                (variant _ Ok (pair/make dest (variant Expression Fragment (gc-annotation dest (get layout label)))))
+                (variant _ Err failure))))
+          (_ :when (internal-slot-type target)
+            (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target)))))
+          (_ (variant _ Err failure))))
       ((:or (Func) (NoFunc)) :when (match (get target heap) ((NoFunc) true) (_ false))
         (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target)))))
       ((:or (Func) (NoFunc))
@@ -7410,7 +7414,7 @@
       (_ owners))))
 
 (fn/private source-aggregate [(bindings DeclarationBindings) (index i32/T)] text/T
-  (match (map/get (get (get bindings names) records) index)
+  (match (map/get (get (get bindings names) aggregates) index)
     ((Some label) label)
     (_ (aggregate-name index))))
 
@@ -7427,13 +7431,13 @@
       (reserve-module-names bytes directory 8 (get names elements) (get names taken))
       ; Multi-member groups require the generated positional ordering.
       (array/for-each (module-names bytes directory 4) (lambda [[index label]]
-        (if (and (match (indexed-heap-kind types index) ((Some (Struct)) true) (_ false))
+        (if (and (match (indexed-heap-kind types index) ((Some (:or (Struct) (Array))) true) (_ false))
           (singleton-group types index)
           (match label
             ((:or "Nullable" "FnRef" "funcref" "exception" "structref" "arrayref" "pair") false)
             (_ true))
           (set/insert (get names taken) label))
-          (map/put (get names records) index label) ())))
+          (map/put (get names aggregates) index label) ())))
       names)))
 
 (fn/private indexed-name [(labels (map/T i32/T text/T)) (prefix text/T) (index i32/T)] text/T

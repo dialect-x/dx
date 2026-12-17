@@ -2079,6 +2079,57 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   }
 }
 
+function checkArrayNames(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (type $Values (array (mut i32)))
+    (type $Alias (array (mut i32)))
+    (type $Rows (array (ref null $Values)))
+    (type $Other (@name "Values") (array (mut i8)))
+    (type $Nullable (array (mut i16)))
+    (type $Taken (array i64))
+    (func $Taken (export "make") (result (ref $Values)) i32.const 42 array.new_fixed $Values 1)
+    (func (export "empty") (result (ref null $Values)) ref.null $Alias)
+    (func (export "wrap") (param (ref null $Values)) (result (ref $Rows))
+      local.get 0 array.new_fixed $Rows 1)
+    (func (export "head") (param (ref $Rows)) (result (ref null $Values))
+      local.get 0 i32.const 0 array.get $Rows)
+    (func (export "matches") (param anyref) (result i32) local.get 0 ref.test (ref $Alias))
+    (func (export "cast") (param anyref) (result (ref null $Values)) local.get 0 ref.cast (ref null $Alias))
+    (func (export "read") (param (ref $Values)) (result i32)
+      local.get 0 i32.const 0 array.get $Alias)
+    (func (export "bytes") (result (ref $Other)) i32.const 1 array.new_default $Other)
+    (func (export "units") (result (ref $Nullable)) i32.const 1 array.new_default $Nullable)
+    (func (export "more") (result (ref $Taken)) i32.const 1 array.new_default $Taken))`)
+  const source = recoverAll(raw)
+  assert.equal(source.match(/\(type\/alias Values /g)?.length, 1, source)
+  assert.match(source, /\(type\/alias Rows \(immutable-array\/T \(Nullable Values\)\)\)/)
+  assert.match(source, /\(ref\/null Values\)/)
+  assert.match(source, /\(ref\/test Values /)
+  assert.match(source, /\(ref\/cast \(Nullable Values\) /)
+  assert.doesNotMatch(source, /\bAlias\b/)
+  for (const index of [3, 4, 5]) assert.ok(source.includes('(type/alias R000000000' + index + ' '), source)
+  const selected = recover(raw, 'matches')
+  assert.match(selected, /\(type\/alias\/private Alias /)
+  assert.match(selected, /\(ref\/test Alias /)
+  const fallback = recoverAll(Buffer.concat([raw,
+    Buffer.from([0, 12, 4, 110, 97, 109, 101, 4, 5, 2, 0, 1, 65, 1])]))
+  assert.match(fallback, /\(ref\/test R0000000000 /)
+  const matches = loadInherited(compile(selected)).matches
+  const rebuilt = compile(source)
+  const modules = [raw, rebuilt, compile(recoverAll(rebuilt)), compile(fallback)].map(loadInherited)
+  for (const maker of modules) {
+    const values = maker.make()
+    assert.equal(matches(values), 1)
+    assert.equal(matches(maker.bytes()), 0)
+    for (const reader of modules) {
+      assert.equal(reader.cast(values), values)
+      assert.equal(reader.read(reader.head(maker.wrap(values))), 42)
+      assert.equal(reader.cast(maker.empty()), null)
+      assert.throws(() => reader.cast(maker.bytes()), WebAssembly.RuntimeError)
+    }
+  }
+}
+
 function checkRecordNames(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (type $Node (struct (field $next (ref null $Node))))
@@ -3255,8 +3306,8 @@ function checkArrayGroups(compile, recover, recoverAll) {
   assert.equal((selected.match(/\(type\/alias\/private /g) ?? []).length, 4, selected)
   assert.equal(instance(compile(selected)).local(), 1)
   const source = recoverAll(binary)
-  assert.equal((source.match(/\(type\/alias /g) ?? []).length, 4, source)
-  assert.equal((source.match(/\(struct /g) ?? []).length, 1, source)
+  assert.equal((source.match(/\(type\/alias R\d+ /g) ?? []).length, 4, source)
+  assert.equal((source.match(/\(struct R\d+ /g) ?? []).length, 1, source)
   const modules = [instance(binary), instance(compile(source))]
   const standalone = instance(compile(recover(binary, 'rows')))
   for (const make of modules) for (const use of modules) {
@@ -4066,7 +4117,8 @@ function checkSelfArrays(compile, recover, recoverAll) {
       local.get 0 call $head local.get 0 ref.eq))`))
   const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   const source = recoverAll(producer)
-  assert.match(source, /recursive-array\/T/)
+  assert.match(source, /\(type\/alias tree recursive-array\/T\)/)
+  assert.match(source, /\(type\/alias outer \(array\/T \(Nullable tree\)\)\)/)
   const selected = Object.fromEntries(['make', 'put', 'head'].map(name =>
     [name, instance(compile(recover(producer, name)))[name]]))
   for (const lib of [instance(producer), instance(compile(source)), selected]) {
@@ -4127,6 +4179,7 @@ function checkSelfArrays(compile, recover, recoverAll) {
 }
 
 export function checkArrayBoundary(compile, {recover, recoverAll}) {
+  checkArrayNames(compile, recover, recoverAll)
   checkSelfArrays(compile, recover, recoverAll)
   const producer = assemble(`(module
     (type $words (array (mut i32)))
