@@ -202,9 +202,46 @@ function* projections() {
   }
 }
 
-// Compare one case and both orders of complementary grants against the same calls.
+function* compareFieldContracts(example, grant) {
+  const infer = text => text.replace(` :effects [${grant}]`, '')
+  const replay = infer(example.replay)
+  yield {...example, reports: {helper: '(effects)'}, text: infer(example.text), replay, unbounded: replay}
+  yield {...example, reports: {helper: '(effects)'}, sameAsPrevious: true}
+}
+
+function* inferredFields() {
+  for (const kind of ['->', 'FnRef']) for (const nested of [false, true]) {
+    const ref = name => kind === '->' ? name : `(ref/func ${name})`
+    const type = nested ? 'Outer' : 'Box'
+    // Exercise a missed import before a spurious one when field identity is erased.
+    for (const key of ['run', 'other']) for (const left of ['read', 'local']) for (const right of targets) {
+      const field = nested ? `(get (get box inner) ${key})` : `(get box ${key})`
+      const value = `(new Box ${ref(left)} ${ref(right)})`
+      const calls = Number((key === 'run' ? left : right) === 'read')
+      const path = calls ? ['root', 'read'] : null
+      const grant = `(call ${field})`
+      for (const form of ['direct', 'lambda', 'copy']) {
+        const output = form === 'direct' ? kind : '->'
+        const body = form === 'direct' ? field : form === 'lambda' ? `(lambda [] (apply ${field}))`
+          : `(lambda [] (let copy box (apply ${field.replace('box', 'copy')})))`
+        const program = bound => `(import/fn read "env" "read" [] i32/T)
+(struct Box [(run (${kind} i32/T)) (other (${kind} i32/T))])
+(struct Outer [(inner Box)])
+(fn local [] i32/T 42)
+(fn helper [(box ${type})] (${output} i32/T :effects [${grant}]) :effects [] ${body})
+(fn root [] i32/T${bound} (apply (helper ${nested ? `(new Outer ${value})` : value})))`
+        const replay = program('')
+        const queries = [['5 5', `(-> ${type} (${output} i32/T :effects [(row ${field.replace('box', '0')})]))`]]
+        yield* compareFieldContracts({text: program(' :effects []'), expected: !!calls, path, queries, calls,
+          result: calls ? 7 : 42, replay, unbounded: replay, bound: [], via: ''}, grant)
+      }
+    }
+  }
+  yield* delayedFields(true)
+}
+
 // Check delayed field reads against the host calls reached by both runtime branches.
-function* delayedFields() {
+function* delayedFields(inferred = false) {
   for (const kind of ['->', 'FnRef']) for (const nested of [false, true]) {
     const ref = name => kind === '->' ? name : `(ref/func ${name})`
     const field = nested ? '(get (get box inner) task)' : '(get box task)'
@@ -229,6 +266,11 @@ function* delayedFields() {
       const replay = program(tag, '')
       const queries = [['6 5', `(-> ${type} (-> i32/T :effects [(row ${field.replace('box', '0')} ${tag})]))`]]
       const common = {runs, input: Number(tag === 'Ok'), path, queries, replay, unbounded: replay}
+      if (inferred) {
+        yield* compareFieldContracts({...common, text: program(tag, ' :effects []'), expected, bound: [], via: ''},
+          `(call ${field} ${tag})`)
+        continue
+      }
       const other = tag === 'Ok' ? 'Err' : 'Ok'
       yield {...common, text: program(other, ''), expected: true, slot: `(call ${field} ${other})`}
       yield {...common, text: program(tag, ' :effects []'), expected, slot: null, bound: [], via: ''}
@@ -236,6 +278,7 @@ function* delayedFields() {
   }
 }
 
+// Compare one case and both orders of complementary grants against the same calls.
 function* resultFieldCases() {
   yield* resultFieldPaths(true)
 }
@@ -4998,6 +5041,7 @@ const models = [
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (TryResult _ _ _) (TryOption _ _ _))'],
+  [inferredFields, 256, '(same-field (get item field) field)', 'true'],
   [delayedFields, 64, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
   [resultFieldCases, 768, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
   [resultFieldPaths, 192, '(list/append shared extras)', 'shared'],
@@ -5344,7 +5388,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

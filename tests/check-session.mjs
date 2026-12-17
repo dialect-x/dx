@@ -2743,6 +2743,29 @@ async function checkAnnotations() {
       for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
     }
 
+    // Inference and explicit contracts agree across imports as the selected field changes.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn root [] i32/T
+  (apply (dep/save (new dep/Box (lambda [] 1) read))))`)
+    for (const field of ['local', 'remote', 'local']) {
+      let previous
+      for (const bound of [` :effects [(call (get box ${field}))]`, '']) {
+        writeFileSync(dep, `(struct Box [(local (-> i32/T)) (remote (-> i32/T))])
+(fn save [(box Box)] (-> i32/T${bound}) :effects []
+  (lambda [] (apply (get box ${field}))))`)
+        const queries = ['check', 'type 4 11', 'effects root']
+        const replies = freshReplies(queries)
+        assert.deepEqual(replies[0], {ok: true})
+        assert.equal(replies[1].type, `(-> dep/Box (-> i32/T :effects [(row (get 0 ${field}))]))`)
+        assert.equal(replies[2].effects, field === 'local' ? '(effects)'
+          : '(effects\n  (import/fn "env" "read" (path "root" "read")))')
+        if (previous) assert.deepEqual(replies, previous)
+        for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+        previous = replies
+      }
+    }
+
     // Keep the implementation pure while the declared upper bound moves between siblings.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

@@ -1594,6 +1594,23 @@
       (see "(let y x (do (read) y))" left)
       (see "(if flag read x)" mix))))
 
+(test "inferred field rows combine with callback slots and hide incomplete choices"
+  (let/* [
+    (box "(struct Box [(run (-> i32/T)) (mut edit (-> i32/T))])\n")
+    (choose "(fn choose [(h Box) (x bool/T)] (-> i32/T) ")
+    (see (lambda [(body text/T) (expected text/T)]
+      (at (text/format box choose body ")") 2 5 expected false)))
+    (one "(-> Box bool/T (-> i32/T :effects [(row (get 0 run))]))")
+    (unknown "(-> Box bool/T (-> i32/T))")]
+    (and
+      (see "(if x (get h run) (get h run))" one)
+      (see "(if x (get h run) (get h edit))" unknown)
+      (see "(lambda [] (apply (get h edit)))" unknown)
+      (at (text/format box
+        "(fn both [(h Box) (g (-> i32/T)) (x bool/T)] (-> i32/T) "
+        "(if x (lambda [] (apply (get h run))) g))") 2 5
+        "(-> Box (-> i32/T :effects [(row 1)]) bool/T (-> i32/T :effects [(row (get 0 run)) (row 1)]) :effects [])" false))))
+
 (test "host rows hide a partial result without losing a known construction row"
   (let/* [
     (prefix "(fn choose [(f (-> i32/T)) (make (-> (-> i32/T))) (flag bool/T)] (-> i32/T) ")

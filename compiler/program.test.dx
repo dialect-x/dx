@@ -3406,6 +3406,20 @@
       (reject "(row 0 Ok)" "(row 0 Bad)" "expected (row position)")
       (reject "Task i32/T" "(-> i32/T) i32/T" "a case row requires callbacks in both result cases"))))
 
+(test "inferred field rows keep receiver setup and mutable reads conservative"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (struct Box [(run (-> i32/T))]) "
+      "(fn make [(h Box)] (-> i32/T) :effects [] (lambda [] (apply (get h run))))"))
+    (reject (lambda [(before text/T) (after text/T) (why text/T)] bool/T
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "get h run" "get (do (read) h) run" "make -> read -> env.read")
+      (reject "[(run" "[(mut run" "make -> indirect call"))))
+
 (test "returned field grants follow nested imports and exclude siblings"
   (let/* [
     (dep (text/format

@@ -71,6 +71,9 @@ Only a complementary grant can fill that target.
 Use `function/call-dependency` to resolve direct and returned grants and `effect/grant-dependency` to check them.
 Keep `signature/Step` paths in reverse order for `effect/read-input` and replay them against the current arguments in `effect/result-targets`.
 Use `--model delayedFields --mutate` to check the selected field, case and deferred host calls.
+Use `effect/captured-path` before moving a field read across a lambda boundary in the effect view.
+Preserve the receiver’s local bindings and keep invocations on mutable paths or computed receivers conservative.
+Run `--model inferredFields --mutate` to compare with explicit contracts and catch loss of field identity.
 Run `--model caseCalls --mutate` to compare both bounds with equivalent named rows.
 Use `--model resultFieldCases --mutate` to check that widening one grant to the whole field exposes a forbidden call.
 Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.

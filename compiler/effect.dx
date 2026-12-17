@@ -86,7 +86,8 @@
 ; Slots are zero-based positions in this signature and have no identity outside it.
 (struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
 (struct/private Inference [(params (array/T function/Parameter)) (imports (vector/T symbol/Definition))
-  (slots (set/T i32/T)) (projections (vector/T signature/RowBinding)) (compose bool/T) (mut complete bool/T)])
+  (slots (set/T i32/T)) (projections (vector/T signature/RowBinding))
+  (fields (option/T (vector/T signature/Dependency))) (compose bool/T) (mut complete bool/T)])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report) (Infer Inference))
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope bool/T))
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
@@ -1478,6 +1479,19 @@
                 (variant _ Inspect next body bindings (with inner {outer (variant _ Some scope)}) (or again (! producer))))))))
         (_ (trap))))))
 
+; Deduplicate by the enclosing binder and resolved fields, independently of the read site.
+(fn/private infer-field [(out Inference) (token reader/Form) (path (list/T Step)) (tag text/T)] unit/T
+  (match (get out fields)
+    ((Some fields)
+      (match (array/find-index (get out params) (lambda [param] (ref/same token (get param token))))
+        ((Some slot)
+          (if (vector/any fields (lambda [dep]
+            (and (= (get (get dep binding) slot) slot) (text/= (get (get dep binding) tag) tag)
+              (same-path path (get dep steps))))) ()
+            (vector/push fields (new signature/Dependency (new signature/RowBinding slot tag) token path))))
+        (_ (set out complete false))))
+    (_ (set out complete false))))
+
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
   (list/for-each items (lambda [item]
     (match item
@@ -1508,7 +1522,7 @@
       ((Captured expr types outer) (capture search work item expr types outer actual))
       ((Projected token path tag)
         (match (get search mode)
-          ((Infer out) (set out complete false))
+          ((Infer out) (infer-field out token path tag))
           ((Collect report)
             (match (get token value)
               ((Symbol name)
@@ -2418,7 +2432,13 @@
     (if known (list/for-each path (lambda [entry] (set entry forwards (variant _ Some true)))) ())
     known))
 
-; Require a captured local because computing a callback can perform other work.
+; Reading an immutable path from a capture has no setup effects and preserves callback identity.
+(fn/private captured-path [(params (array/T function/Parameter)) (expr body/Expr)] bool/T
+  (match (get expr op)
+    ((Get parent _ {mutable false}) (captured-path params parent))
+    (_ (captured-local params expr))))
+
+; Keep effectful receivers and invocation parameters inside the lambda.
 (fn/private forwarding-target [(uses ResultUses) (params (array/T function/Parameter)) (expr body/Expr)]
   (option/T body/Expr)
   (match (forwarding-op expr)
@@ -2435,8 +2455,7 @@
     ((Call target args)
       :when (and (match (get target op)
         ((Function _ _) true)
-        ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
-        (_ false))
+        (_ (captured-local params target)))
         (forwards-inputs params args 0))
       (variant _ Some target))
     (_ (variant _ None))))
@@ -2554,7 +2573,7 @@
       (deferred-match uses expr params original rest
         (list/prepend (variant _ Setup (with value {type (get expr type)}) rest) parents)))
     ((Match subject arms)
-      :when (and (captured-local params subject) (variant/is-enum (get subject type))
+      :when (and (captured-path params subject) (variant/is-enum (get subject type))
         (array/all arms by-tag))
       (let choices (array/map arms (lambda [arm]
         (let/* [
@@ -2562,6 +2581,10 @@
           (closure (new body/Expr (get body form) (get expr type) (variant _ Lambda params body)))]
           (with arm {body (forwarding-body uses closure params body)}))))
         (restore-result uses (with expr {op (variant _ Match subject choices)}) parents)))
+    ; Preserve the receiver’s local aliases when the invocation reads a captured field.
+    ((Call (:as {op (Get _ _ _)} target) args)
+      :when (and (captured-path params target) (forwards-inputs params args 0))
+      (restore-result uses target parents))
     (_ (forwarding-body uses expr params original))))
 
 ; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
@@ -3094,7 +3117,11 @@
     (sig (get (get view checked) signature))
     (params (get sig parameters))
     (bindings (substitutions sig types))
-    (out (new Inference params (vector/create) (set/create) (vector/create) compose true))
+    ; Only the displayed result row can carry a path through an enclosing record.
+    (fields (match invocation
+      ((Some _) :when compose (variant (option/T (vector/T signature/Dependency)) Some (vector/create)))
+      (_ (variant _ None))))
+    (out (new Inference params (vector/create) (set/create) (vector/create) fields compose true))
     ; A reusable scheme must conservatively account for the entire argument.
     (calls (inputs sig owner (if compose (variant _ DisplayRows) (variant _ WholeSlots))))
     (_ (try/result (match invocation
@@ -3115,7 +3142,8 @@
               (_ false)))
             (_ false)))))
         (variant _ Some (new signature/Effects (array/of-vector (get out imports)) slots
-          (array/literal _) (array/of-vector (get out projections))))
+          (match fields ((Some paths) (array/of-vector paths)) (_ (array/literal _)))
+          (array/of-vector (get out projections))))
         (variant _ None)))))
 
 ; Resolve data arguments with the visibility of the function being specialized.

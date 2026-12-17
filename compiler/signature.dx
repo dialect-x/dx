@@ -982,7 +982,10 @@
             (seen ((set/create i32/T)))
             (rows (array/filter (array/map bindings (lambda [binding] (get binding slot)))
               (lambda [slot] (set/insert seen slot))))]
-            (text/format " :effects [" (effect-labels labels rows bindings) "])")))))))
+            ; Inferred rows keep direct inputs in slots and only field paths in calls.
+            (text/format " :effects [" (if (= (array/length bindings) 0)
+              (effect-labels labels slots projections)
+              (effect-labels labels rows bindings)) "])")))))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.

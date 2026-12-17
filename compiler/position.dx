@@ -210,7 +210,9 @@
       (_ false)))
     (row-input (lambda [(input signature/Type)] bool/T
       (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
-    (_ (if (or dual (array/any inputs row-input)) ()
+    (field-result (and (apply candidate (row-type result))
+      (array/any inputs (lambda [input] (record/is-record (signature/underlying input))))))
+    (_ (if (or dual field-result (array/any inputs row-input)) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
@@ -219,7 +221,7 @@
       (array/all (get row slots) (lambda [slot]
         (and (< slot (array/length inputs)) (apply row-input (array/get inputs slot)))))))
     (inferred (option/filter (get rows result) (lambda [row]
-      (and (> (array/length (get row slots)) 0) (supported row)))))
+      (and (or (> (array/length (get row slots)) 0) (> (array/length (get row calls)) 0)) (supported row)))))
     (cases (option/filter (get rows cases) (lambda [pair]
       (and (supported (get pair success)) (supported (get pair failure))))))
     (slots (match inferred

@@ -1923,7 +1923,26 @@ Invoking it charges the caller for `run` alone, even if `other` holds a host imp
 ```
 
 In `dx type`, the returned bound reads `(row (get 0 run))` because `h` is parameter zero.
-The same syntax in a declaration uses the parameter name and `call`.
+Use the parameter name and `call` when writing this permission explicitly.
+You can omit the bound on the returned arrow when the helper returns an immutable field or forwards its arguments to that field.
+For example, both functions below infer the same dependency on `run`.
+
+```dx
+(struct Hooks [(run (-> i32/T))])
+
+(fn extract [(h Hooks)] (-> i32/T) :effects []
+  (get h run))
+
+(fn delay [(h Hooks)] (-> i32/T) :effects []
+  (lambda [] (apply (get h run))))
+
+(test "both forms defer the selected callback"
+  (let h (new Hooks (lambda [] 42))
+    (and (= (apply (extract h)) 42) (= (apply (delay h)) 42))))
+```
+
+Every field along the path must be immutable.
+If any branch returns an unknown callback, the checker leaves the returned arrow unannotated.
 
 Each field can hold a function, a native function reference or either wrapped in consecutive `option/T` layers.
 A field can also hold a standard result with a callback in either or both cases.
