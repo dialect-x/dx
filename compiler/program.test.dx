@@ -6477,7 +6477,7 @@
         ((Err {message message}) (text/contains message "root -> read -> env.read"))
         (_ false)))))
 
-(test "the second callback survives a known nonempty case while deeper calls stay conservative"
+(test "finite case chains preserve callbacks while recursive construction terminates"
   (let/* [
     (helpers (text/format
       "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
@@ -6491,12 +6491,32 @@
       (match (run "(variant Jobs Link local (variant Jobs Link read (variant Jobs Empty)))")
         ((Err {message message}) (text/contains message "env.read"))
         (_ false))
+      (result/is-ok (run "(tail (variant Jobs Link read (variant Jobs Link read (variant Jobs Link local (variant Jobs Empty)))))"))
       (match (run "(tail (variant Jobs Link local (variant Jobs Link local (variant Jobs Link read (variant Jobs Empty)))))")
-        ((Err {message message}) (text/contains message "indirect call"))
+        ((Err {message message}) (text/contains message "env.read"))
         (_ false))
       (result/is-ok (check (text/format helpers
         "(fn loop [(jobs Jobs)] i32/T :effects [] "
         "  (let next (variant Jobs Link local jobs) (+ (run next) (loop next))))") "")))))
+
+(test "shared enum branches preserve different leaves at equal depths"
+  (let/* [
+    (steps (array/repeat 0 24))
+    (tree (lambda [(name text/T)] (array/fold steps (text/format "(variant Tree Leaf " name ")")
+      (lambda [child _] (text/format "(fork " child ")")))))
+    (leaf (array/fold steps "tree" (lambda [child _] (text/format "(left " child ")"))))
+    (run (lambda [(target text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(enum Tree (Leaf (-> i32/T)) (Fork Tree Tree)) "
+      "(fn fork [(t Tree)] Tree (variant Tree Fork t t)) "
+      "(fn left [(t Tree)] Tree (match t ((Leaf _) t) ((Fork a _) a))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (let tree (if flag " (tree "local") " " (tree target) ") "
+      "    (match " leaf " ((Leaf f) (f)) (_ 0))))") "")))]
+    (and (result/is-ok (run "local"))
+      (match (run "read")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false)))))
 
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
@@ -8910,7 +8930,9 @@
     (and
       (result/is-ok (check code dep))
       (denied (text/replace code "api/visit local" "api/visit read") "root -> read -> env.read")
-      (denied (text/replace code "(Link _ h)" "(Link (Link _ h) _)") "root -> indirect call"))))
+      (denied (text/replace code "(Link _ h)" "(Link (Link _ h) _)") "root -> read -> env.read")
+      (result/is-ok (check (text/replace (text/replace code "(Link _ h)" "(Link (Link _ h) _)")
+        "new Hook read" "new Hook local") dep)))))
 
 (test "record results of different lambdas keep field identity across imported calls"
   (let/* [

@@ -353,7 +353,10 @@ Use `delayedPayloads` to compare independent slots and repeated calls.
 
 Use the same reachable arms for host calls and returned values.
 A known nonempty list cannot return itself through the empty branch of `list/tail`.
-Retain one recursive case with direct callbacks and stop when its nested types already contain the parent.
+Share an existing case of the same specialized type during finite construction.
+When mapping a summary, check the original child before preserving a repeated edge because substitution can introduce a new one.
+On recursive calls retain at most one repeated case with direct callbacks.
+Use case depth only to reject unequal shapes and test equal depths with different leaves through shared branches.
 Run the `listTails`, `arms` and `caseMappers` models together after changing branch selection.
 
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.

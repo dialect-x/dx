@@ -2,10 +2,11 @@
 
 ## Current bootstrap
 
-A two-element list of callbacks keeps separate host effects for the head and the head of the tail.
-The checker keeps one repeated enum case with direct callbacks and selects a known branch when summarizing a helper such as `list/tail`.
-The [list model](verify/README.md#host-access-through-callbacks) compares both invocation orders with actual host input sequences.
-Unknown tails and calls beyond the retained prefix can still require an indirect call diagnostic.
+The host effect checker follows finite chains of enum payloads through immutable constructors and known branches.
+Repeated `list/tail` calls can select a callback at any known position without requiring the effects of its siblings.
+The [list model](verify/README.md#host-access-through-callbacks) checks both branches of a choice between equal-length lists with different closures.
+Cached case depth rules out unequal shapes before comparing their contents.
+Recursive construction and substitution of unknown tails retain conservative checks.
 
 A helper such as `list/prepend` can forward a callback unchanged into an immutable enum payload.
 The host effect checker follows immutable aliases and argument positions through generic helpers.
@@ -2580,12 +2581,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make effect tracking for finite callback lists independent of their length.
-A third link currently loses the second link as well because the checker drops the entire repeated child.
-Separate finite construction from recursive growth and test the same list through repeated tail calls, unknown inputs and recursive builders.
-Keep analysis bounded for shared values and helpers that create fresh captures on every call.
-Start in `CaseSlot` by preserving a child with the same specialized enum type and known choices only outside recursive invocations.
-Check substitution, merging and cache reuse before relaxing any other recursion guards.
+Track callback elements through a higher-order traversal of a finite list.
+Start with `(list/fold tasks 0 (lambda [sum f] (+ sum (f))))` where the last task is either pure or calls a host import.
+Both currently report an unresolved indirect call while a step that ignores the task reports no effects.
+Compare named and inline steps, empty lists and unknown tails.
+Keep the proof independent of the library function’s spelling and verify the actual order of calls.
 
 ### Recent progress
 

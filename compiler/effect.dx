@@ -59,7 +59,8 @@
 (enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Run))
   (Argument InputPath)
   (Inputs function/T text/T Targets (option/T Known)))
-(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content) (partial bool/T)])
+(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)
+  (partial bool/T) (case-depth i32/T)])
 ; Excluded means the pattern cannot match any known case.
 ; A missing binding instead means the value is possible but unknown.
 (enum/private Known (Direct Targets) (Aggregate Shape) (Excluded))
@@ -231,7 +232,7 @@
       ((Direct items) (variant _ Direct (union items (single (variant _ Unknown)))))
       ((Aggregate shape)
         (if (get shape partial) value
-          (variant _ Aggregate (new Shape (get shape type) (get shape nested) (get shape content) true)))))))
+          (variant _ Aggregate (with shape {partial true})))))))
 
 ; Each alternative has its own tokens but the guard and body refer to the first set.
 ; An unknown alternative must not disappear behind an earlier known callback.
@@ -517,7 +518,9 @@
               ; Substituting a whole argument can introduce a previously hidden recursive edge.
               ((Aggregate nested)
                 (match (mapped-child seen nested)
-                  ((Some {value (Some value)}) :when (! (repeats value (get shape type))) (variant _ Some value))
+                  ((Some {value (Some value)})
+                    :when (or (! (repeats value (get shape type))) (concrete-case child (get shape type)))
+                    (variant _ Some value))
                   (_ (variant _ None))))
               (_ (apply transform child))))))))]
         (do
@@ -731,7 +734,13 @@
       (list/fold (get shape nested) (include-type types (get shape type)) include-type))
     (_ types)))
 
-; Retain one recursive case with direct callbacks, as in the second link of a list.
+; An existing case of the same specialization can be shared without unfolding its type.
+(fn/private concrete-case [(child Known) (type signature/Type)] bool/T
+  (match child
+    ((Aggregate {type prior content (Choices _)}) (signature/same prior type))
+    (_ false)))
+
+; On recursive paths retain one recursive case with direct callbacks.
 ; The parent then records its own type in nested so the next repetition is cut.
 ; Compare specialized types so Box (Box Hooks) can still contain Box Hooks.
 (fn/private repeats [(child Known) (type signature/Type)] bool/T
@@ -747,6 +756,18 @@
             (_ false))))))
     (_ false)))
 
+; Reject different list lengths before comparing every suffix in a factory cache.
+; Equal depths still require a structural comparison of all cases and slots.
+(fn/private case-depth [(content Content)] i32/T
+  (match content
+    ((Choices cases)
+      (+ 1 (list/fold cases 0 (lambda [depth entry]
+        (list/fold (get entry slots) depth (lambda [prior slot]
+          (match (get slot value)
+            ((Aggregate {case-depth n}) :when (> n prior) n)
+            (_ prior))))))))
+    (_ 0)))
+
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
     ((:or (Argument _) (Elements _)) (list/empty))
@@ -759,7 +780,7 @@
     ((Choices cases) (list/fold cases ((list/empty signature/Type)) (lambda [types entry]
       (list/fold (get entry slots) types (lambda [prior slot]
         (include-child prior (get slot value))))))))
-    (variant _ Some (variant _ Aggregate (new Shape type nested content false)))))
+    (variant _ Some (variant _ Aggregate (new Shape type nested content false (case-depth content))))))
 
 ; A shared record may occur through many paths in each branch.
 ; Cache every pair, including pairs without a common summary.
@@ -1119,7 +1140,9 @@
           (_ (resume-value bindings scope rest combined)))))
     ((Link (CaseSlot type item args i slots) rest)
       (let next (match value
-        ((Some child) :when (! (repeats child type)) (list/prepend (new Callback i child) slots))
+        ((Some child) :when (or (! (repeats child type))
+          (and (! (get (get scope factory) recursive)) (concrete-case child type)))
+          (list/prepend (new Callback i child) slots))
         (_ slots))
         (payloads bindings scope type item args (+ i 1) next rest)))
     ((Link (RecordField type items i entries) rest)
@@ -1529,7 +1552,8 @@
 ; Compare only at a visit or cache lookup and reuse successful comparisons for shared children.
 (fn/private same-shape [(left Shape) (right Shape) (seen Comparisons)] bool/T
   (or (ref/same left right)
-    (and (bool/= (get left partial) (get right partial))
+    (and (= (get left case-depth) (get right case-depth))
+      (bool/= (get left partial) (get right partial))
       (signature/same (get left type) (get right type))
       (or (vector/any seen (lambda [entry]
         (let [a b] entry (and (ref/same left a) (ref/same right b)))))
@@ -2373,7 +2397,8 @@
     (entries (array/map cases (lambda [item]
       (let target (apply select (get item name))
         (new Payload item (list/prepend (new Callback 0 target) (list/empty)))))))]
-    (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) (variant _ Choices (list/of-array entries)) false)))))
+    (let content (variant Content Choices (list/of-array entries))
+      (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) content false (case-depth content)))))))
 
 (fn/private case-grant [(ctx signature/Context) (type signature/Type) (tag text/T) (allowed Known)]
   (result/T Known signature/Error)

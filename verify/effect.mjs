@@ -4631,6 +4631,30 @@ function* listTails() {
       yield {text, expected: !!path, path, runs: [{result, calls: readInputs.length, readInputs}]}
     }
   }
+  // Both branches call the same factory with different callback arguments.
+  for (const length of [3, 5, 12, 32]) for (const position of [0, Math.floor(length / 2), length - 1]) {
+    for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
+      let tasks = '(list/empty)'
+      for (let i = length - 1; i >= 0; i--) {
+        const name = i === position ? 'f' : 'g'
+        tasks = `(list/prepend (lambda [] (${name} ${i})) ${tasks})`
+      }
+      let access = 'tasks'
+      for (let i = 0; i < position; i++) access = `(list/tail ${access})`
+      const text = `(import std/list)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn local [(n i32/T)] i32/T (+ n 1))
+(fn delay [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] (list/T (-> i32/T)) ${tasks})
+(fn root [(flag bool/T)] i32/T :effects []
+  (let tasks (if flag (delay ${first} read) (delay ${second} local))
+    (match (list/head ${access}) ((None) 0) ((Some f) (f)))))`
+      const runs = [second, first].map((name, input) => name === 'read'
+        ? {input, calls: 1, readInputs: [position], result: 7}
+        : {input, calls: 0, readInputs: [], result: position + 1})
+      const path = runs.some(run => run.calls) ? ['root', 'read'] : null
+      yield {text, expected: !!path, path, runs, input: Number(second !== 'read')}
+    }
+  }
 }
 
 function* lazyPulls() {
@@ -5319,7 +5343,7 @@ const models = [
   [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
   [delayedPayloads, 176, '(resume-value bindings scope next (stored-target scope bindings value))',
     '(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
-  [listTails, 20, '(same-case tag item)', '(! (same-case tag item))'],
+  [listTails, 68, '(same-case tag item)', '(! (same-case tag item))'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
   [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],

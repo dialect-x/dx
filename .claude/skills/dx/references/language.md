@@ -2473,8 +2473,9 @@ The same rule applies to `(list/prepend (lambda [] (k 3)) (list/empty))` because
 Discarding the list leaves `k` uncalled.
 Matching the list and invoking its head requires the effects of `k`.
 Calls that build the tail still run when constructing the list.
-For a known two-element list, invoking the callback returned by `(list/head (list/tail tasks))` requires only the second callback’s permissions.
-Longer lists and unknown tails can still produce an unresolved indirect call.
+For a known finite list, invoking the callback returned by `(list/head (list/tail tasks))` requires only the second callback’s permissions.
+You can repeat `list/tail` to reach later elements.
+Calling a callback from an unknown tail can still produce an unresolved indirect call.
 
 ```dx
 (import std/iter)
