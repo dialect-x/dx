@@ -2735,6 +2735,7 @@ Use `_` to infer a type argument from the incoming value.
 
 The ordinary i32 operators `+`, `-`, `*` and comparisons work as stages too.
 Qualified binary arithmetic also works for i32, i64, f32 and f64 values.
+[SIMD stages](numerics.md#simd-arithmetic-and-conversions) include splats, arithmetic, lane extraction and shuffles.
 Array stages support `length` and `get` on mutable and immutable arrays, including packed arrays with `get-signed`.
 Text stages support `text/slice`, `text/code-unit-at` and `text/code-unit-length`.
 Use ordinary expression syntax for special forms and constructors such as `let` and `array/literal`.

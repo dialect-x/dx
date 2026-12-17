@@ -91,6 +91,32 @@ function compareRename(files, anchor, name, expected) {
   compared++
 }
 
+async function checkSimdSignatures() {
+  const code = `(fn read [(v v128/T) (n i32/T)] i32/T
+  (|> v (i32x4/replace-lane 1 n) (i32x4/extract-lane 1)))
+(fn make [(n i32/T)] v128/T
+  (i32x4/< (i32x4/splat n) (i32x4/splat 3)))
+(fn mix [(a v128/T) (b v128/T)] v128/T
+  (i8x16/shuffle a b [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 31]))`
+  writeFileSync(file, code)
+  const probes = [
+    ['i32x4/splat', '(-> i32/T v128/T)'],
+    ['i32x4/<', '(-> v128/T v128/T v128/T)'],
+    ['i32x4/replace-lane', '(-> v128/T i32/T v128/T)'],
+    ['i32x4/extract-lane', '(-> v128/T i32/T)'],
+    ['i8x16/shuffle', '(-> v128/T v128/T v128/T)'],
+    ['1 n)', null], ['31]', null], ['n) (i32x4/extract', 'i32/T', 'app.dx:1:23'],
+  ]
+  const offsets = probes.map(([token]) => {
+    const at = code.indexOf(token)
+    assert.notEqual(at, -1)
+    return at
+  })
+  assert.deepEqual(await request('type --with-definition --offsets ' + offsets.join(' ')), {
+    ok: true, matches: probes.map(([, type, definition = null]) => ({type, definition})),
+  })
+}
+
 async function checkArraySignatures() {
   for (const item of ['bool/T', 'text/T', 'bool/T']) {
     const code = `(fn read [(xs (array/T ${item}))] ${item} (array/get xs 0))
@@ -995,6 +1021,7 @@ ${use}
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
+  await checkSimdSignatures()
   await checkArraySignatures()
   await checkShadowedCallback()
   await checkArrayCopies()

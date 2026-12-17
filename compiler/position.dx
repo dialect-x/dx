@@ -318,19 +318,21 @@
       (_ (variant _ Ok ())))))
 
 ; A checked primitive retains the written head even when the receiver came from a pipeline.
-(fn/private operation-hit [(q Query) (form reader/Form) (op text/T)] bool/T
+(fn/private operation-hit [(q Query) (form reader/Form)] bool/T
   (and (! (get q definition)) (contains q form)
     (match (get form value)
       ((Group 40 (:array head :rest)) (hit q head))
-      (_ false))
-    (match op
-      ((:or "array/length" "array/get" "array/set" "array/fill" "array/copy"
-        "packed-array/length" "packed-array/get" "packed-array/get-signed"
-        "packed-array/set" "packed-array/fill" "packed-array/copy"
-        "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units" "text/="
-        "+" "-" "*" "=" "!=" "<" ">" "<=" ">=" "!" "bool/!") true)
-      (_ (or (text/starts-with op "i32/") (text/starts-with op "i64/")
-        (text/starts-with op "f32/") (text/starts-with op "f64/"))))))
+      (_ false))))
+
+(fn/private typed-primitive [(op text/T)] bool/T
+  (match op
+    ((:or "array/length" "array/get" "array/set" "array/fill" "array/copy"
+      "packed-array/length" "packed-array/get" "packed-array/get-signed"
+      "packed-array/set" "packed-array/fill" "packed-array/copy"
+      "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units" "text/="
+      "+" "-" "*" "=" "!=" "<" ">" "<=" ">=" "!" "bool/!") true)
+    (_ (or (text/starts-with op "i32/") (text/starts-with op "i64/")
+      (text/starts-with op "f32/") (text/starts-with op "f64/")))))
 
 (fn/private visit [(q Query) (expr body/Expr)] unit/T
   (let/* [
@@ -421,7 +423,10 @@
         (match (array/find steps (lambda [step] (contains q (get step form))))
           ((Some step) (visit q step))
           ((None) ())))
-      ((Primitive op args) :when (operation-hit q form op)
+      ; SIMD immediates are stored separately from the checked runtime arguments.
+      ((Simd _ _ args) :when (operation-hit q form)
+        (set q answer (arrow q (array/map args (lambda [arg] (get arg type))) type)))
+      ((Primitive op args) :when (and (operation-hit q form) (typed-primitive op))
         (set q answer (arrow q (array/map args (lambda [arg] (get arg type))) type)))
       ((Primitive _ (:array left right))
         (if (contains q (get left form)) (visit q left) (visit q right)))

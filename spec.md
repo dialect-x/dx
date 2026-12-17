@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `dx type` to SIMD operations with ordinary value operands, including splats, arithmetic and comparisons.
-Keep lane indices and shuffle masks distinct from runtime parameters.
-Verify source locations and operand navigation in both the CLI and in-memory checker.
+Expose the packed result type of wide integer arithmetic in `dx type`.
+Check signed and unsigned products, addition and subtraction with imported aliases and projections of the low and high words.
+Compare the reported result with the type inferred for a local binding of the same expression.
 
 ## Implementation notes
+
+[SIMD operations](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) accept the incoming pipeline value as their first operand.
+Type queries show the checked runtime inputs and result.
+Literal lane indices and shuffle masks remain instruction immediates.
 
 [`dx type`](.claude/skills/dx/references/commands.md) shows specialized signatures at the names of checked array reads and writes, text operations and scalar arithmetic.
 Ordinary calls and pipeline stages share the same query path.

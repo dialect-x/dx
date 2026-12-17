@@ -242,7 +242,9 @@ The launcher resolves the returned path against the source directory or the chec
 For primitive calls, inspect the checked operation and test the cursor against the written head before rendering an arrow from the checked operands and result.
 This preserves pipeline argument order, aliases and namespace shadowing.
 Leave definitions absent for intrinsics and keep visiting operands when the cursor misses the head.
-Only use this rule when the operand list represents the source parameters.
+Only use this rule when the operand list represents runtime parameters.
+For `Simd`, leave lane and shuffle immediates in the separate byte array and visit only checked operands.
+In position tests with several cursors, use `text/index-of` on distinct source fragments and `compare-positions` to check independent and cached queries together.
 When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
 Keep the original cursor array in request order and let `symbol/for-pass` index a sorted copy.
 For native declarations, check `symbol/cursors-at` before rendering a signature and use `signature/render-in` with the querying owner.
@@ -715,7 +717,9 @@ In `std/reader.dx`, `field-context` counts the implicit receiver only for a dire
 Check the written occurrences of shorthand fields as well as the runtime result when changing that rule.
 Send other symbol heads through `invoke` with `:stage true` so namespace aliases and shadowing resolve before intrinsic selection.
 Only admit operations whose first operand evaluates the incoming value.
-Use `pipeline-intrinsic` for collection reads, record copies and propagation and `maybe-binary-type` for scalar arithmetic.
+Use `pipeline-intrinsic` for collection reads, record copies and propagation.
+Use `value-call` for binary arithmetic, SIMD and ordinary functions.
+Memory instructions name a memory before their runtime arguments, so skip their lookup in a pipeline.
 Keep `try/result` and `try/option` in their enclosing scope so failures return from the correct callback and later arguments stay unevaluated.
 Fall back to `ordinary-call` for other names so special forms cannot consume the input in a binding or type position.
 Keep a specialized head intact and pass the reconstructed call to `infer` for ordinary generic argument checking.

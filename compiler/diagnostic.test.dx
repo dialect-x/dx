@@ -1155,6 +1155,12 @@
     (rejects "(import std/option) (fn f [(v (option/T i32/T))] i32/T (match v ((Some true) 1) (_ 2)))"
       72 "literal pattern expects i32/T, got bool/T")))
 
+(test "SIMD pipeline diagnostics stay on the written immediate"
+  (and
+    (marked "(|> 1 i32x4/splat " "(i32x4/extract-lane |4))" "expected a lane index from 0 to 3")
+    (marked "(|> 1 i8x16/splat " "(i8x16/shuffle (i8x16/splat 2) [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 |32]))"
+      "expected a literal lane from 0 to 31")))
+
 (test "a vector literal or shuffle reports the invalid element at its own column"
   (and
     (rejects "(fn f [] v128/T (v128/literal [0 1 2]))"

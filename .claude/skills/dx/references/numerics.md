@@ -254,6 +254,18 @@ Compare [resident computation and calls through the host adapter](../../../../be
 
 Use `i32x4/splat` to construct a `v128/T`, `i32x4/extract-lane` to read a lane and `i32x4/replace-lane` to produce a modified vector.
 All SIMD shapes support `+` and `-`.
+A pipeline supplies the first runtime operand of a SIMD instruction.
+Write lane indices and shuffle masks in their usual positions after that operand.
+For example, `dx type` reports `(-> v128/T i32/T v128/T)` for `i32x4/replace-lane` because the lane index is fixed at compile time.
+
+```dx
+(test "double every lane and read one result"
+  (= (|> 21
+    i32x4/splat
+    (i32x4/* (i32x4/splat 2))
+    (i32x4/extract-lane 2)) 42))
+```
+
 Integer arithmetic wraps at lane width.
 Use `*` on i16x8, i32x4, i64x2 or either floating-point shape.
 Use `f32x4//` and `f64x2//` for lane division.

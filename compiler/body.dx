@@ -5259,6 +5259,19 @@
       "text/code-unit-length" "text/code-unit-at" "text/slice") true)
     (_ false)))
 
+(fn/private value-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (written text/T) (name text/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (stage bool/T)] (result/T Expr signature/Error)
+  (match (maybe-binary-type name)
+    ((Some family) (binary-expression scope form items name written family))
+    (_
+      (match (if stage (variant _ None) (memory-op/maybe-find name))
+        ((Some op) (memory-operation scope form items name op))
+        (_
+          (match (simd/maybe-find name)
+            ((Some op) (simd-operation scope form items name op))
+            (_ (ordinary-call scope form items written expected guide))))))))
+
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (written text/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (stage bool/T :default false)]
   (result/T Expr signature/Error)
@@ -5270,9 +5283,7 @@
     (name (scalar-name resolved))]
     (match name
       (_ :when (and stage (! (pipeline-intrinsic name)))
-        (match (maybe-binary-type name)
-          ((Some family) (binary-expression scope form items name written family))
-          (_ (ordinary-call scope form items written expected guide))))
+        (value-call scope form items written name expected guide true))
       ("try" (try-expression scope form items expected guide))
       ("throw"
         (let/* [
@@ -5502,16 +5513,7 @@
         (primitive scope form items name 2 "i32/T" "bool/T"))
       ((:or "let" "let/*" "lambda" "match" "apply" "new" "variant")
         (raise (error scope form "unsupported expression in body check")))
-      (_
-        (match (maybe-binary-type name)
-          ((Some family) (binary-expression scope form items name written family))
-          (_
-            (match (memory-op/maybe-find name)
-              ((Some op) (memory-operation scope form items name op))
-              (_
-                (match (simd/maybe-find name)
-                  ((Some op) (simd-operation scope form items name op))
-                  (_ (ordinary-call scope form items written expected guide)))))))))))
+      (_ (value-call scope form items written name expected guide false)))))
 
 (struct/private ReadSite [(form reader/Form) (label reader/Form) (name text/T)])
 

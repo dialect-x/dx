@@ -1,5 +1,6 @@
 (import std/array)
 (import std/immutable-array :as frozen)
+(import std/i32x4 :as lanes)
 (import std/i64 :as wide)
 (import std/iter)
 (import std/option)
@@ -26,6 +27,19 @@
     (match (|> items iter/distinct (iter/take 5) array/of-iter)
       ((:array 5 7 4 1 8) true)
       (_ false))))
+
+(test "SIMD stages keep literal lanes separate from the supplied vector"
+  (= (|> 21
+    lanes/splat
+    (lanes/* (lanes/splat 2))
+    (lanes/replace-lane 0 7)
+    (lanes/extract-lane 2)) 42))
+
+(test "shuffle stages keep the first vector on the left"
+  (= (|> 3
+    i8x16/splat
+    (i8x16/shuffle (i8x16/splat 42) [0 16 2 3 4 5 6 7 8 9 10 11 12 13 14 15])
+    (i8x16/extract-lane 1)) 42))
 
 (test "qualified arithmetic stages preserve operand order and scalar widths"
   (and
