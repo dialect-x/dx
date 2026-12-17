@@ -1188,6 +1188,8 @@ Build `(call/index facts)` once and pass it to `call/origins` to group producers
 Check `unknown` and `exhausted` even when the group contains a known producer.
 One branch can yield a complete explanation while another remains unresolved.
 Test the exact visit limit and one visit below it when changing traversal order.
+For a rule that follows identity helpers, use `call/returned-slots` with the rule’s own inclusion predicate and pass the map to `call/origins` through `:returns`.
+Test that a result annotation in an inner helper stops only the rule it describes.
 For `match`, use the `Arm` span to display the selected path and trace only the body.
 Use a fixture with distinct calls in the scrutinee, guard and result to catch accidental edges.
 

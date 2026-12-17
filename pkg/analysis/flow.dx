@@ -28,7 +28,7 @@
 (struct/private Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T))])
 
 ; Keeps a shared call index with separate return summaries for each rule.
-(struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (mut indirect i32/T)])
+(struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (indirect i32/T)])
 
 (struct/private Totals [(details (vector/T Detail)) (mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T)])
 
@@ -69,37 +69,41 @@
           (raise (text/format "duplicate @param-unit for " name))
           (variant _ Ok (map/put (get units parameters) slot label)))))))
 
-; Explicit labels override inference only for their own rule.
-(fn/private summarize [(policy Policy) (id i32/T) (model Model) (returned (option/T i32/T))] unit/T
-  (do
-    (map/put (get policy models) id model)
-    (match returned
-      ((Some slot) :when (match (get model result) ((None) true) (_ false)) (map/put (get policy returns) id slot))
-      (_ ()))))
+; Compute forwarding only after every result annotation is known.
+(fn/private summarize [(index call/Index) (models (map/T i32/T Model))] Policy
+  (let returns (call/returned-slots index :include (lambda [item]
+    (match (map/get models (get item id))
+      ((Some {result (None)}) true)
+      (_ false))))
+    (new Policy models returns)))
 
-(fn/private collect [(state T) (item call/Declaration) (hints (array/T Annotation))] (result/T unit/T text/T)
+(fn/private collect [(measures (map/T i32/T Model)) (encodings (map/T i32/T Model))
+  (item call/Declaration) (hints (array/T Annotation))] (result/T unit/T text/T)
   (let/* [
     (units (new Model (map/create) (variant _ None)))
     (codec (new Model (map/create) (variant _ None)))
-    (returned (call/returned-slot (get state index) item))
     (_ (try/result (array/try-for-each hints (lambda [hint] (annotate units codec (get item form) hint)))))]
     (variant _ Ok (do
-      (summarize (get state units) (get item id) units returned)
-      (summarize (get state encoding) (get item id) codec returned)))))
+      (map/put measures (get item id) units)
+      (map/put encodings (get item id) codec)))))
 
 ; Validates annotations once per referenced declaration and indexes the calls for both rules.
 (fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
   (let/* [
-    (state (new T (get facts files) (call/index facts) (new Policy (map/create) (map/create)) (new Policy (map/create) (map/create)) 0))
-    (_ (try/result (array/try-for-each (get facts sites) (lambda [(site call/Site)] (result/T unit/T text/T)
+    (index (call/index facts))
+    (measures ((map/create i32/T Model)))
+    (encodings ((map/create i32/T Model)))
+    (indirect (try/result (array/try-fold (get facts sites) 0 (lambda [(count i32/T) (site call/Site)] (result/T i32/T text/T)
       (match (get site target)
-        ((Indirect _) (variant _ Ok (set state indirect (+ 1 (get state indirect)))))
-        ((Direct item) :when (map/contains (get (get state units) models) (get item id)) (variant _ Ok ()))
+        ((Indirect _) (variant _ Ok (+ count 1)))
+        ((Direct item) :when (map/contains measures (get item id)) (variant _ Ok count))
         ((Direct item)
-          (let start (match (get item leading) ((Some block) (get block start)) (_ (get (get item form) start)))
-            (result/map-error (result/and-then (annotations item) (lambda [hints] (collect state item hints)))
-              (lambda [why] (text/format (get (get item file) path) ":" start " " why))))))))))]
-    (variant _ Ok state)))
+          (let/* [
+            (start (match (get item leading) ((Some block) (get block start)) (_ (get (get item form) start))))
+            (_ (try/result (result/and-then (annotations item) (lambda [hints] (collect measures encodings item hints)))
+              :map-error (lambda [why] (text/format (get (get item file) path) ":" start " " why))))]
+            (variant _ Ok count))))))))]
+    (variant _ Ok (new T (get facts files) index (summarize index measures) (summarize index encodings) indirect))))
 
 (fn/private lookup [(models (map/T i32/T Model)) (site call/Site)] (option/T Model)
   (match (get site target)

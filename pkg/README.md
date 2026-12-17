@@ -155,13 +155,15 @@ In `(pick :y (seconds) :x (now))` the result comes from `now`, even though it ap
 An explicit result annotation takes precedence over this inference for its own rule.
 A helper can return the parameter directly or, with `--bindings`, through immutable `let` and `let/*` aliases in the entry file.
 For example, `(let x y x)` returns the parameter `y` even when the function also has a parameter called `x`.
+If `same` returns its argument, `(|> (pick :y 0 :x value) same)` forwards `value` through both calls.
+A result annotation inside the chain stops forwarding for that rule alone.
 With binding rows, both branches of a conditional can return the same parameter under different names.
 For example, `(let a y (if flag (let y a y) a))` always returns the original `y`.
 If one branch returns `x` instead, the checker leaves the helper’s result unknown even when the caller supplies a literal flag.
 The same rule applies to every arm of a `match` and the final expression of a `do`.
 For example, `(match x (0 (do 1 x)) (_ (let a x a)))` returns the parameter `x` on both paths.
 A written `return` anywhere in the body prevents alias inference because it can bypass the final expression, even in a guard or discarded expression.
-Projections, arithmetic and other calls without result labels leave the origin unknown.
+Projections, arithmetic and calls without a result label or a proven return slot leave the origin unknown.
 
 Use `pkg/check-flow.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across the annotated arguments of each rule.
 The default is 65,536.

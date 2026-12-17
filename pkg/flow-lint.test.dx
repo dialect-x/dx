@@ -811,3 +811,113 @@
       (apply bad "call 4 298 315" "call 4 298 308")
       (apply bad "indirect 372 373" "indirect 370 371")
       (apply bad "arg 1 270 271" "arg 1 243 250"))))
+
+; Captured with dx calls --bindings on the source below.
+(fn/private helper-chain [] call/T
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "; @encode x url\n"
+      "(fn source [(x i32/T)] i32/T x)\n"
+      "; @param-unit x s\n"
+      "; @encode x url\n"
+      "(fn sink [(x i32/T)] i32/T x)\n"
+      "(fn nested [(x i32/T)] i32/T (|> x bridge same))\n"
+      "(fn bridge [(x i32/T)] i32/T (let x (pick :b x :a 9) (same x)))\n"
+      "(fn same [(x i32/T)] i32/T x)\n"
+      "(fn pick [(a i32/T) (b i32/T :default 0)] i32/T b)\n"
+      "(fn omitted [(x i32/T)] i32/T (pick x))\n"
+      "(fn shadow [(x i32/T)] i32/T (let x 0 (same x)))\n"
+      "(fn left [(x i32/T)] i32/T (right x))\n"
+      "(fn right [(x i32/T)] i32/T (left x))\n"
+      "(fn mixed [(x i32/T) (y i32/T)] i32/T (if true (same x) (same y)))\n"
+      "; @decode url\n"
+      "(fn undo [(x i32/T)] i32/T x)\n"
+      "(fn decoded [(x i32/T)] i32/T (same (undo x)))\n"
+      "; @returns-unit s\n"
+      "(fn seconds [(x i32/T)] i32/T x)\n"
+      "(fn measured [(x i32/T)] i32/T (seconds (same x)))\n"
+      "(fn run [] i32/T\n"
+      "  (do\n"
+      "    (sink (nested (source 1)))\n"
+      "    (sink (decoded (source 2)))\n"
+      "    (sink (measured (source 3)))\n"
+      "    (omitted 0)\n"
+      "    (shadow 0)\n"
+      "    (mixed 1 2)))\n"))
+    (snapshot (text/format
+      "(calls 1 (file 0 \"helpers.dx\" \"sha256:92e6682c7478784b45c8ca005eff4f33d6d5e6f2bf2a9bc500ccc1dd6dd02f4a\")"
+      " (decl 0 0 244 273 248 252) (decl 1 0 180 243 184 190) (decl 2 0 274 324 278 282)"
+      " (decl 3 0 452 489 456 461) (decl 4 0 414 451 418 422) (decl 5 0 571 600 575 579)"
+      " (decl 6 0 666 698 670 677) (decl 7 0 490 556 494 499) (decl 8 0 365 413 369 375)"
+      " (decl 9 0 325 364 329 336) (decl 10 0 101 130 105 109) (decl 11 0 699 749 703 711)"
+      " (decl 12 0 35 66 39 45) (decl 13 0 601 647 605 612) (decl 14 0 131 179 135 141)"
+      " (call 0 160 178 (direct 0) (arg 0 164 172))"
+      " (call 1 164 172 (direct 1) (arg 0 164 165))"
+      " (call 2 233 241 (direct 0) (arg 0 239 240))"
+      " (call 3 216 232 (direct 2) (arg 1 225 226) (arg 0 230 231))"
+      " (call 4 355 363 (direct 2) (arg 0 361 362) (omitted 1))"
+      " (call 5 403 411 (direct 0) (arg 0 409 410))"
+      " (call 6 441 450 (direct 3) (arg 0 448 449))"
+      " (call 7 480 488 (direct 4) (arg 0 486 487))"
+      " (call 8 537 545 (direct 0) (arg 0 543 544))"
+      " (call 9 546 554 (direct 0) (arg 0 552 553))"
+      " (call 10 631 646 (direct 0) (arg 0 637 645))"
+      " (call 11 637 645 (direct 5) (arg 0 643 644))"
+      " (call 12 730 748 (direct 6) (arg 0 739 747))"
+      " (call 13 739 747 (direct 0) (arg 0 745 746))"
+      " (call 14 904 915 (direct 7) (arg 0 911 912) (arg 1 913 914))"
+      " (call 15 889 899 (direct 8) (arg 0 897 898))"
+      " (call 16 873 884 (direct 9) (arg 0 882 883))"
+      " (call 17 840 868 (direct 10) (arg 0 846 867))"
+      " (call 18 846 867 (direct 11) (arg 0 856 866))"
+      " (call 19 856 866 (direct 12) (arg 0 864 865))"
+      " (call 20 808 835 (direct 10) (arg 0 814 834))"
+      " (call 21 814 834 (direct 13) (arg 0 823 833))"
+      " (call 22 823 833 (direct 12) (arg 0 831 832))"
+      " (call 23 777 803 (direct 10) (arg 0 783 802))"
+      " (call 24 783 802 (direct 14) (arg 0 791 801))"
+      " (call 25 791 801 (direct 12) (arg 0 799 800))"
+      " (bindings 1 (file \"helpers.dx\" \"sha256:92e6682c7478784b45c8ca005eff4f33d6d5e6f2bf2a9bc500ccc1dd6dd02f4a\")"
+      " (bind 0 \"x\" 48 49) (read 0 64 65) (bind 1 \"x\" 112 113) (read 1 128 129) (bind 2 \"x\" 144 145)"
+      " (read 2 164 165) (bind 3 \"x\" 193 194) (bind 4 \"x\" 214 215) (read 4 239 240) (read 3 225 226)"
+      " (bind 5 \"x\" 255 256) (read 5 271 272) (bind 6 \"a\" 285 286) (bind 7 \"b\" 295 296)"
+      " (read 7 322 323) (bind 8 \"x\" 339 340) (read 8 361 362) (bind 9 \"x\" 378 379)"
+      " (bind 10 \"x\" 399 400) (read 10 409 410) (bind 11 \"x\" 425 426) (read 11 448 449)"
+      " (bind 12 \"x\" 464 465) (read 12 486 487) (bind 13 \"x\" 502 503) (bind 14 \"y\" 512 513)"
+      " (read 13 543 544) (read 14 552 553) (bind 15 \"x\" 582 583) (read 15 598 599)"
+      " (bind 16 \"x\" 615 616) (read 16 643 644) (bind 17 \"x\" 680 681) (read 17 696 697)"
+      " (bind 18 \"x\" 714 715) (read 18 745 746)))"))
+    (files ((map/create text/T text/T)))
+    (_ (map/put files "helpers.dx" source))]
+    (match (call/try-parse files snapshot) ((Ok facts) facts) (_ (trap)))))
+
+(test "helper chains follow named arguments and pipeline stages while rejecting unproven returns"
+  (let slots (call/returned-slots (call/index (helper-chain)))
+    (and
+      ; The bridge passes its parameter to pick in the second slot.
+      (match (map/get slots 2) ((Some 1) true) (_ false))
+      (match (map/get slots 1) ((Some 0) true) (_ false))
+      (match (map/get slots 14) ((Some 0) true) (_ false))
+      ; Mutual recursion, mixed paths, shadowing and an omitted default stop inference.
+      (! (map/contains slots 3))
+      (! (map/contains slots 4))
+      (! (map/contains slots 7))
+      (! (map/contains slots 8))
+      (! (map/contains slots 9)))))
+
+(test "result annotations stop only their own rule inside a helper chain"
+  (match (flow/try-prepare (helper-chain) flow-tag/try-read)
+    ((Ok state)
+      (and
+        (match (flow/units state 100)
+          ({checked 2 unknown 1 warnings (:array
+            {flow {producer {id 25} consumer {id 23} steps (Link (Returned {start 783 end 802} 0) (Empty))}}
+            {flow {producer {id 22} consumer {id 20}}})} true)
+          (_ false))
+        (match (flow/encoding state 100)
+          ({checked 2 warnings (:array
+            {flow {producer {id 25} consumer {id 23}}}
+            {flow {producer {id 19} consumer {id 17}}})} true)
+          (_ false))))
+    (_ false)))

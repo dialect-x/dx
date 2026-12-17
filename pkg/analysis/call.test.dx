@@ -249,10 +249,10 @@
   (match (summary-facts)
     ((Ok facts)
       (let/* [
-        (index (call/index facts))
+        (summaries (call/returned-slots (call/index facts)))
         (slots (array/map (get facts sites) (lambda [site]
           (match (get site target)
-            ((Direct item) (call/returned-slot index item))
+            ((Direct item) (map/get summaries (get item id)))
             (_ (variant _ Some -1))))))]
         ; The snapshot lists early, guard, shadow and same in that order.
         (match slots

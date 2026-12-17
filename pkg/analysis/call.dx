@@ -373,55 +373,104 @@
       ((Some body) (prepend-arms parts (- i 1) (list/prepend body rest)))
       (_ (variant _ None)))))
 
-; All result paths must reach one binder.
-; Expand a shared initializer once even if both arms read it at every level.
-(fn/private returned-local [(index Index) (pending (list/T reader/Form)) (seen (set/T i32/T))
-  (origin (option/T binding/Span))] (option/T binding/Span)
-  (match pending
-    ((Empty) origin)
-    ((Link value rest)
-      (match (get value value)
-        ((Symbol _)
-          (match (resolve (get index aliases) value)
-            ((Some {local {initial (Some init)}})
-              (returned-local index (if (set/insert seen (get init start)) (list/prepend init rest) rest) seen origin))
-            ((Some {local {span span}})
-              (match origin
-                ((Some prior) :when (!= (get prior start) (get span start)) (variant _ None))
-                (_ (returned-local index rest seen (variant _ Some span)))))
-            (_ (variant _ None))))
-        (_ (match (forwarding value)
-          ((Both yes no) (returned-local index (list/prepend yes (list/prepend no rest)) seen origin))
-          ((:or (Last body) (Body body)) (returned-local index (list/prepend body rest) seen origin))
-          ((Arms parts)
-            (match (prepend-arms parts (- (array/length parts) 1) rest)
-              ((Some next) (returned-local index next seen origin))
-              (_ (variant _ None))))
-          ((Other) (variant _ None))))))))
+(struct/private Frame [(id i32/T) (params (array/T reader/Form)) (pending (list/T reader/Form))
+  (seen (set/T i32/T)) (origin (option/T binding/Span))])
 
-; Identifies a parameter returned unchanged on every supported path in the entry file.
-; A bare parameter needs no binding rows because its body cannot introduce a shadowing name.
-(fn returned-slot [(index Index) (item Declaration)] (option/T i32/T)
-  (match (get (get item form) value)
-    ((:or (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ body))
-      (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ {value (Keyword "effects")} _ body)))
-      (let/* [
-        (origin (if (= (get (get item file) id) 0)
-          (option/filter
-            (returned-local index (list/prepend body (list/empty)) (set/create) (variant _ None))
-            (lambda [_] (! (contains-return body))))
-          (variant _ None)))
-        (found (array/find-index params (lambda [param]
-          (match (get param value)
-            ((Group 40 (:array (:as {value (Symbol name)} token) :rest)) :when (! (text/= name "_"))
-              (match (get body value)
-                ((Symbol key) (text/= key name))
-                (_ (match origin
-                  ((Some span) (= (get span start) (get token start)))
-                  (_ false)))))
-            (_ false)))))]
-        (option/map found (lambda [i] (- i 1)))))
-    (_ (variant _ None))))
+(struct/private Summaries [(index Index) (started (set/T i32/T)) (slots (map/T i32/T i32/T))
+  (include (option/T (-> Declaration bool/T)))])
+
+(fn/private identify [(state Summaries) (id i32/T) (params (array/T reader/Form))
+  (matches (-> text/T i32/T bool/T))] unit/T
+  (let found (array/find-index params (lambda [param]
+    (match (get param value)
+      ((Group 40 (:array (:as {value (Symbol name)} token) :rest))
+        (and (! (text/= name "_")) (apply matches name (get token start))))
+      (_ false))))
+    ; Parameter groups begin with the reader's list marker.
+    (match found ((Some i) (map/put (get state slots) id (- i 1))) (_ ()))))
+
+; Mark a declaration before descending so a recursive dependency has no proven slot.
+(fn/private schedule [(state Summaries) (item Declaration) (stack (list/T Frame))] (list/T Frame)
+  (let id (get item id)
+    (if (and (set/insert (get state started) id)
+      (match (get state include) ((Some keep) (apply keep item)) (_ true)))
+      (match (get (get item form) value)
+        ((:or (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ body))
+          (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ {value (Keyword "effects")} _ body)))
+          (match (get body value)
+            ; A bare parameter cannot be shadowed inside its body and needs no binding rows.
+            ((Symbol key)
+              (do (identify state id params (lambda [name _] (text/= key name))) stack))
+            (_ :when (and (= (get (get item file) id) 0) (! (contains-return body)))
+              (list/prepend (new Frame id params (list/prepend body (list/empty)) (set/create) (variant _ None)) stack))
+            (_ stack)))
+        (_ stack))
+      stack)))
+
+(fn/private finish [(state Summaries) (frame Frame)] unit/T
+  (match (get frame origin)
+    ((None) ())
+    ((Some span)
+      (identify state (get frame id) (get frame params) (lambda [_ start] (= start (get span start)))))))
+
+; Suspend the caller until the callee's slot is known, then follow only that supplied argument.
+(fn/private follow-call [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
+  (match (map/get (get (get state index) results) (snapshot/range value))
+    ((Some {form form target (Direct item) inputs args}) :when (ref/same value form)
+      (let id (get item id)
+        (match (map/get (get state slots) id)
+          ((Some slot)
+            (match (array/find args (lambda [arg] (= slot (get arg slot))))
+              ((Some {value (Some input)})
+                (list/prepend (with frame {pending (list/prepend input (get frame pending))}) stack))
+              (_ stack)))
+          (_ :when (set/contains (get state started) id) stack)
+          (_ (schedule state item (list/prepend
+            (with frame {pending (list/prepend value (get frame pending))}) stack))))))
+    (_ stack)))
+
+; All paths must reach the same parameter token.
+; Dropping a frame without recording a slot leaves its callers unresolved.
+(fn/private advance [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
+  (let rest (get frame pending)
+    (match (get value value)
+      ((Symbol _)
+        (match (resolve (get (get state index) aliases) value)
+          ((Some {local {initial (Some init)}})
+            (let pending (if (set/insert (get frame seen) (get init start)) (list/prepend init rest) rest)
+              (list/prepend (with frame {:pending}) stack)))
+          ((Some {local {span span}})
+            (match (get frame origin)
+              ((Some prior) :when (!= (get prior start) (get span start)) stack)
+              (_ (list/prepend (with frame {origin (variant _ Some span)}) stack))))
+          (_ stack)))
+      (_ (match (forwarding value)
+        ((Both yes no) (list/prepend (with frame {pending (list/prepend yes (list/prepend no rest))}) stack))
+        ((:or (Last body) (Body body)) (list/prepend (with frame {pending (list/prepend body rest)}) stack))
+        ((Arms parts)
+          (match (prepend-arms parts (- (array/length parts) 1) rest)
+            ((Some pending) (list/prepend (with frame {:pending}) stack))
+            (_ stack)))
+        ((Other) (follow-call state value frame stack)))))))
+
+(fn/private solve [(state Summaries) (stack (list/T Frame))] unit/T
+  (match stack
+    ((Empty) ())
+    ((Link frame rest)
+      (match (get frame pending)
+        ((Empty) (do (finish state frame) (solve state rest)))
+        ((Link value pending) (solve state (advance state value (with frame {:pending}) rest)))))))
+
+; Maps direct declaration IDs to parameters returned unchanged through verified helpers.
+; @param include Selects declarations whose results the rule allows forwarding through.
+(fn returned-slots [(index Index) (include (option/T (-> Declaration bool/T)) :optional)] (map/T i32/T i32/T)
+  (let state (new Summaries index (set/create) (map/create) include)
+    (do
+      (array/for-each (get index ordered) (lambda [site]
+        (match (get site target)
+          ((Direct item) (solve state (schedule state item (list/empty))))
+          (_ ()))))
+      (get state slots))))
 
 ; Explores conditional and match arms, sequence tails, let bodies and checked local aliases.
 ; Optional return summaries map declaration IDs to unchanged argument slots in this snapshot.

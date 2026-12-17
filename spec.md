@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend the [flow checker](pkg/analysis/README.md) to recognize helpers that return a parameter through another verified identity helper.
-Test nested calls, pipelines, named arguments, shadowed locals, recursion and independent annotations for each rule.
-Leave summaries unknown when forwarding is ambiguous or would depend on an omitted argument.
+Support a unary inline lambda as a pipeline stage, as in `(|> 21 (lambda [x] (* x 2)))`.
+Reuse the checked `apply` path for inference, effects and execution.
+Verify source queries, call snapshots, flow analysis, single evaluation and diagnostics for incorrect arity.
 
 ## Implementation notes
+
+The [flow checker](pkg/analysis/README.md#linking-nested-results-to-parameters) resolves chains of direct helpers that return one parameter unchanged.
+Each rule builds its own return slots so explicit annotations stop only the corresponding rule.
+Recursive dependencies, ambiguous return paths and omitted forwarded arguments leave the enclosing helper unresolved.
 
 The [call reader](pkg/analysis/call.dx) reconstructs intermediate pipeline results from the entry source.
 Flow searches and diagnostic checks distinguish results by both UTF-16 offsets because consecutive stages can share their start.

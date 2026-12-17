@@ -110,7 +110,12 @@ An edge describes a checked expression and makes no claim about runtime reachabi
 To follow results through direct helpers, pass `:returns (variant _ Some summaries)` to `call/origins`.
 The map associates a declaration ID with the zero-based parameter slot returned unchanged.
 Build it from the same checked snapshot as the calls.
-Use `(call/returned-slot index declaration)` for a helper returning a parameter unchanged, including helpers with a written host effect bound.
+Build the map with `(call/returned-slots index)` for helpers returning a parameter unchanged, including helpers with a written host effect bound.
+Pass `:include` with a predicate on declarations to stop inference at results labeled by your rule.
+The predicate applies at every depth.
+A caller can follow a direct helper through a nested call or pipeline only when that helper has a proven slot and the invocation supplies it.
+An unresolved call, an omitted selected argument or a cycle in the return dependencies leaves the caller without a summary.
+An explicit stack lets each helper suspend while its callee is checked, independent of source order.
 A bare parameter needs no binding rows.
 More complex bodies require entry-file bindings and follow each read back to the exact parameter token.
 The summary follows immutable aliases, local binding bodies and the final expression of `do`.
@@ -119,7 +124,7 @@ Hints and guards never eliminate an arm.
 A pattern variable that shadows the parameter has a different binding and cannot establish this summary.
 The summary visits a shared initializer once even when several branches read it.
 A missing link, a transformation or an explicit `return` keeps the summary unknown.
-The flow rules compute this slot once per declaration and apply a result annotation only to the rule it describes.
+Each flow rule computes its slots once per declaration after validating all annotations.
 Each `Returned` step records the invocation span and slot.
 The search follows only the argument supplied by that invocation, using checked slots even when named arguments appear out of order.
 A missing argument leaves the origin unknown.
