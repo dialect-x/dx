@@ -2469,6 +2469,7 @@ An inline transform such as `(lambda [x] (read x))` works the same way when the 
 You can save the transform in a local binding or pass it through an immutable alias.
 
 A factory can also return a list with a deferred head using `(variant _ Link (lambda [] (k 3)) (list/empty))`.
+The same rule applies to `(list/prepend (lambda [] (k 3)) (list/empty))` because the helper stores its first argument unchanged.
 Discarding the list leaves `k` uncalled.
 Matching the list and invoking its head requires the effects of `k`.
 Calls that build the tail still run when constructing the list.

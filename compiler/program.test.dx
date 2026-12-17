@@ -6459,6 +6459,24 @@
             (_ false))))
       (! (result/is-ok (run "(f)" "1"))))))
 
+(test "a generic helper forwards a callback into a case only when setup never calls it"
+  (let run (lambda [(setup text/T) (use text/T)] (check (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(enum (Job A) (Hold A)) "
+    "(fn (hold A) [(value A)] (Job A) (let saved value (variant _ Hold saved))) "
+    "(fn wrap [(f (-> i32/T))] (Job (-> i32/T)) "
+    "  (let saved f (do " setup " (hold saved)))) "
+    "(fn root [] i32/T :effects [] (match (wrap (lambda [] (read))) ((Hold run) " use ")))") ""))
+    (and (result/is-ok (run "0" "1"))
+      (array/all (array/literal text/T "(saved)" "(f)")
+        (lambda [setup]
+          (match (run setup "1")
+            ((Err {message message}) (text/contains message "env.read"))
+            (_ false))))
+      (match (run "0" "(run)")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
     "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "

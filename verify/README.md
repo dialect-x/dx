@@ -863,7 +863,8 @@ A final program exports both a producer and a consumer.
 Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.
 Check that passing the closure inside dX and passing it back through the host each reach the same import exactly once.
 
-Run `node verify/effect.mjs --model delayedPayloads --mutate` for 88 programs returning lists or pairs of closures.
+Run `node verify/effect.mjs --model delayedPayloads --mutate` for 176 programs returning lists or pairs of closures.
+Compare direct constructors with `list/prepend` and a helper that swaps two arguments and copies one through an immutable binding.
 Compare the setup call with the ordered inputs observed when the caller discards the result, invokes either slot or calls the same head twice.
 
 Run `node verify/effect.mjs --model lazyPulls --mutate` for 80 programs with two independent iterators.

@@ -4574,14 +4574,16 @@ function pullScenario(first, second, pulls, readInputs) {
 
 // A returned case stores its closures while every other argument runs immediately.
 function* delayedPayloads() {
-  for (const list of [false, true]) for (const inline of [false, true]) {
+  for (const helper of [false, true]) for (const list of [false, true]) for (const inline of [false, true]) {
     const type = list ? '(list/T (-> i32/T))' : 'Tasks'
-    const decl = list ? '(import std/list)' : '(enum Tasks (Pair (-> i32/T) i32/T (-> i32/T)))'
+    const decl = list ? '(import std/list)' : `(enum Tasks (Pair (-> i32/T) i32/T (-> i32/T)))
+(fn pack [(b (-> i32/T)) (n i32/T) (a (-> i32/T))] Tasks (let saved a (variant _ Pair saved n b)))`
     const argument = name => inline ? `(lambda [n] (${name} n))` : name
     for (const first of ['local', 'read']) for (const second of list ? ['local'] : ['local', 'read']) {
       for (const setup of [false, true]) for (const calls of list ? ['', 'a', 'aa'] : ['', 'a', 'b', 'ab']) {
         const init = setup ? '(read 9)' : '0'
-        const make = list ? `(variant _ Link (lambda [] (f 3)) (do ${init} (list/empty)))`
+        const make = list ? `(${helper ? 'list/prepend' : 'variant _ Link'} (lambda [] (f 3)) (do ${init} (list/empty)))`
+          : helper ? `(pack (lambda [] (g 5)) ${init} (lambda [] (f 3)))`
           : `(variant _ Pair (lambda [] (f 3)) ${init} (lambda [] (g 5)))`
         const jobs = `(delay ${argument(first)} ${argument(second)})`
         const sum = [...calls].reduce((acc, name) => `(+ ${acc} (${name}))`, '0')
@@ -5290,7 +5292,7 @@ const models = [
   [nestedPulls, 240, '(stores-input factory view types slot (list/empty))',
     '(match (input-use view slot) ((CapturedBy _) false) (_ (stores-input factory view types slot (list/empty))))'],
   [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
-  [delayedPayloads, 88, '(resume-value bindings scope next (stored-target scope bindings value))',
+  [delayedPayloads, 176, '(resume-value bindings scope next (stored-target scope bindings value))',
     '(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],

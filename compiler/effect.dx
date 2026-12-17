@@ -1768,7 +1768,7 @@
           (_ ()))))
       (array/get count 0))))
 
-; Prove that all non-copy reads belong to immutable fields or one closure passed to a factory.
+; Account for every non-copy read in a returned record, case or closure passed to a factory.
 ; The latter still needs a storage proof for the receiving slot in its own specialization.
 (fn/private nested-use [(tail body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] InputUse
   (match (get tail op)
@@ -1782,7 +1782,10 @@
     ((Variant _ item args)
       (let stored (iter/fold (iter/range 0 (array/length args)) 0 (lambda [n i]
         (let value (array/get args i)
-          (if (stored-payload tail item i value) (+ n (closure-reads value ours)) n))))
+          (match (get value op)
+            ((Local _) :when (and (ours value) (ordinary-case tail) (! (variant/bounded item i))) (+ n 1))
+            (_ :when (stored-payload tail item i value) (+ n (closure-reads value ours)))
+            (_ n)))))
         (if (= reads stored) (variant _ Stored) (variant _ OtherUse))))
     ((Call {op (Function item types)} args)
       (match (array/find args (lambda [arg]
@@ -1795,7 +1798,7 @@
     (_ (variant _ OtherUse))))
 
 ; Count every read and account separately for direct calls, copies and named arguments.
-; A returned value, a store or a capture must keep the eager walk.
+; Unproved stores and captures must keep the eager walk.
 (fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
   (let/* [
     (uses (new Uses 0 0 0 false (list/empty)))
@@ -1826,12 +1829,12 @@
           (_ ()))))
       (match uses
         ({reads 0} (variant _ Unread))
-        ({nested true :reads copies count}
-          (if (> reads count) (nested-use (result-tail expr) (- reads count) ours) (variant _ OtherUse)))
-        ({:reads :calls} :when (= reads calls) (variant _ DirectCalls))
-        ({:reads :calls copies count relays (:as (Link _ _) edges)}
+        ({nested false :reads :calls} :when (= reads calls) (variant _ DirectCalls))
+        ({nested false :reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))
           (variant _ Forwarded edges))
+        ({:reads copies count} :when (> reads count)
+          (nested-use (result-tail expr) (- reads count) ours))
         (_ (variant _ OtherUse))))))
 
 (fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse

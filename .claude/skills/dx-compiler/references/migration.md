@@ -347,6 +347,8 @@ Test a helper that calls its mapper and also returns it.
 For returned enum cases, match the exact constructor skipped by `demand/inspect` with the argument array in `effect/payloads`.
 Keep option callbacks and result propagation on their dedicated paths.
 Check that discarded closures leave setup effects intact and recursive captures widen to unknown.
+Count an unchanged argument or its immutable alias in an unchecked payload as one stored read.
+Keep direct calls and ordinary forwarding distinct from storage when a helper contains no lambdas.
 Use `delayedPayloads` to compare independent slots and repeated calls.
 
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.

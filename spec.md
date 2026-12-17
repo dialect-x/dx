@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+A helper such as `list/prepend` can forward a callback unchanged into an immutable enum payload.
+The host effect checker follows immutable aliases and argument positions through generic helpers.
+The [effect model](verify/README.md#host-access-through-callbacks) compares direct constructors with helpers that reorder their inputs.
+
 The host effect checker separates constructing a list of closures from invoking its head.
 A direct lambda in the final returned enum constructor keeps its lexical bindings until the caller invokes it.
 Other arguments still run during construction.
@@ -2571,9 +2575,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend deferred payload tracking to the equivalent `(list/prepend (lambda [] (k 3)) (list/empty))` factory.
-The direct constructor already distinguishes discarding the list from invoking the head, but the helper currently charges both paths for the callback.
-Prove that the helper forwards the argument unchanged into the returned slot and keep setup calls eager.
+Track the second callback of a finite list through `list/head` after `list/tail`.
+A factory that prepends a host callback to a singleton pure callback currently reports an unresolved indirect call when the caller invokes only the second callback.
+Compare both orders, preserve conservative answers for unknown tails and bound recursive shape growth.
 
 ### Recent progress
 
