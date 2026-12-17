@@ -193,7 +193,7 @@
     (base (underlying value))]
     (do (vector/fold path () (lambda [_ item]
       (do
-        (if (bounded base)
+        (if (restricted-input base)
           (match (get (get item form) value)
             ((Group 40 (:array _ _ site)) (report (with ctx {:item}) site base))
             (_ ())) ())
@@ -216,7 +216,7 @@
           (raise (error ctx token "a callback contract alias requires a checked parameter, result, field or payload")))
         (_ (try/result (annotation child body)))))]
       (do
-        (if (bounded (underlying value)) (report ctx token (underlying value)) ())
+        (if (restricted-input (underlying value)) (report ctx token (underlying value)) ())
         (variant _ Ok (variant Head Alias item value))))))
 
 (fn/private type-params [(head reader/Form)] (array/T reader/Form)
@@ -890,6 +890,16 @@
 ; Recognizes a callback guarantee retained on a checked annotation.
 (fn bounded [(type Type)] bool/T
   (match (permissions type) ((Some _) true) (_ false)))
+
+; Recognizes a helper parameter whose callers must supply checked callbacks.
+(fn receiver [(type Type)] bool/T
+  (match type
+    ({head (Builtin) name "->" :args} (array/any args restricted-input))
+    (_ false)))
+
+; Identifies a direct bound or a nested input that needs a call-site check.
+(fn restricted-input [(type Type)] bool/T
+  (or (bounded type) (receiver type)))
 
 (fn/private projected [(projections (array/T RowBinding)) (slot i32/T) (tag text/T)] bool/T
   (array/any projections (lambda [binding]

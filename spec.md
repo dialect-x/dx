@@ -20,6 +20,7 @@ Required parameters, return values, record fields and enum payloads enforce the 
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
 A required result parameter can combine a fixed bound in one case with a named row in the other, including inside a higher-order helper signature.
 The caller must satisfy the fixed bound even when the callee ignores that case.
+Named [receiver and forwarding types](.claude/skills/dx/references/language.md#receiver-and-forwarding-types) preserve nested callback contracts on parameters and local declaration aliases.
 
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
 A supplied `:optional` argument adds exactly one outer `Some`.
@@ -2292,10 +2293,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check mixed callback contracts through a receiver passed to a forwarding function.
-Exercise local receiver aliases and reject changes that move a row or widen a fixed bound at the wrong level of the call chain.
+Show which result case supplies an invoked callback in `dx effects`.
+Distinguish `Ok` and `Err` from record field names in the report and preserve each case’s shortest path.
+Check direct queries, forwarded calls and resident edits against concrete host calls.
 
 ### Recent progress
+
+The [mixedForwardRows model](verify/README.md#host-access-through-callbacks) compares inline and named contracts at each level of a forwarding function.
+The [position tests](compiler/position.test.dx) check a generic receiver alias at its declaration and specialization.
 
 The [session tests](tests/check-session.mjs) compare resident type queries and diagnostics with a fresh compiler after moving a row, tightening a fixed bound and restoring an imported helper alias.
 
@@ -4079,6 +4084,8 @@ A supplied helper cannot invoke an unlisted callback.
 When a receiver is passed to a forwarding function, the receiver must accept every helper the forwarder may supply.
 Compare the forwarder’s permitted slots and imports as a subset of those accepted by the receiver.
 Use the alias type for this comparison when the receiver has been narrowed.
+Resolve named receiver inputs in the namespace of their declaration.
+A receiver with checked inputs needs a call boundary and cannot escape through a return, record field or enum payload.
 
 An alias of the forwarder can require a more capable receiver.
 At each bounded input the original helper’s permissions must be a subset of those written on the alias.

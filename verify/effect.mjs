@@ -2373,6 +2373,52 @@ function* relayRows() {
   }
 }
 
+// Each input arrow reverses which side must accept the other side's fixed permission.
+function* mixedForwardRows() {
+  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
+  for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
+    const other = tag === 'Ok' ? 'Err' : 'Ok'
+    const handler = (grant, display = false) => {
+      const a = `(${open} i32/T${display ? '' : ' :effects [(row E)]'})`
+      const b = `(${fixed} i32/T :effects [${grant ? 'tick' : ''}])`
+      const pair = tag === 'Ok' ? `${a} ${b}` : `${b} ${a}`
+      return `(-> (r/T ${pair}) i32/T :effects [tick (row ${display ? '0 ' + tag : 'E'})])`
+    }
+    const inferred = grant => `(-> (-> ${handler(grant, true)} bool/T i32/T :effects [(row 0)]) bool/T i32/T :effects [(row 0)])`
+    for (const original of [true, false]) for (const middle of [true, false]) for (const last of [true, false]) {
+      for (const allow of [false, true]) for (const named of [false, true]) {
+        const mismatch = middle && !original ? 'alias' : last && !middle ? 'receiver' : null
+        const program = (start, alias, limit) => {
+          const receiver = (name, grant) => named ? name : `(-> ${handler(grant)} bool/T i32/T)`
+          const fallback = last ? 'tick' : 'local'
+          return `(import std/result :as r)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k ${named ? 'Handler' : handler(last)}) (flag bool/T)] i32/T
+  (k (if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, fallback)}))))
+(fn/private pass [(run ${receiver('Original', start)}) (flag bool/T)] i32/T
+  (run (lambda [t] (match t ((Ok f) (apply f)) ((Err g) (apply g)))) flag))
+(fn root [(flag bool/T)] i32/T${limit}
+  (let (forward (-> ${receiver('Middle', alias)} bool/T i32/T))
+    pass
+    (forward use flag)))
+${named ? `(type/alias Handler ${handler(last)})
+(type/alias Original (-> ${handler(start)} bool/T i32/T))
+(type/alias Middle (-> ${handler(alias)} bool/T i32/T))` : ''}`
+        }
+        const bound = allow ? ['read', 'tick'] : ['tick']
+        const text = program(original, middle, ` :effects [${bound.join(' ')}]`)
+        const replay = program(mismatch || original, mismatch || middle, '')
+        yield {text, replay, expected: !!mismatch || !allow, slot: mismatch, input: 1, bound,
+          via: 'pass -> use -> ', sameAsPrevious: named,
+          queries: [['10 9', inferred(mismatch || middle)], ['11 5', inferred(mismatch || original)]],
+          runs: [{input: 1, calls: 1, ticks: 0, result: 7}, {input: 0, calls: 0, ticks: Number(last), result: last ? 11 : 3}]}
+      }
+    }
+  }
+}
+
 // Each arrow reverses the inclusion check.
 // The alias must cover the original helper and the actual receiver must in turn cover the alias.
 function* forwardRows() {
@@ -4755,6 +4801,7 @@ const models = [
   [inlineRelays, 60, '(ref/same saved expr)', 'false'],
   [relayRows, 96, '(invoke search work (targets bindings scope target) actual)',
     '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual)))'],
+  [mixedForwardRows, 256, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
   [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
     '(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))'],
@@ -5051,6 +5098,9 @@ async function verify(args, source, count, mutation = null, evidence) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === relayRows && slot === 'forwarder') {
           assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
+        } else if (source === mixedForwardRows && slot) {
+          const label = slot === 'alias' ? 'alias receiver' : 'callback'
+          assert.ok(diagnostic.includes(label + ' input 0.0 must accept'), text + '\n' + diagnostic)
         } else if (source === forwardRows && slot === 'alias') {
           assert.ok(diagnostic.includes('alias receiver input 0 must accept'), text + '\n' + diagnostic)
         } else if ((source === relayRows || source === receiverRows || source === forwardRows) && slot === 'receiver') {
@@ -5166,7 +5216,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

@@ -1527,6 +1527,20 @@
       "(fn use [(k " type ")] i32/T\n  (let h k (h read)))"))]
     (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))
 
+(test "mixed receiver aliases display the nested contract at declaration and use"
+  (let/* [
+    (code (text/format
+      "(import std/result :as r)\n"
+      "(type/alias (Handler A) (-> (r/T (-> A :effects [(row E)]) (-> A :effects [])) A :effects [(row E)]))\n"
+      "(type/alias (Receiver A) (-> (Handler A) A))\n"
+      "(fn run [(k (Receiver i32/T))] i32/T 0)"))
+    (query (wrapper-query code))
+    (type (lambda [(a text/T)] (text/format
+      "(-> (-> (r/T (-> " a ") (-> " a " :effects [])) " a " :effects [(row 0 Ok)]) " a ")")))]
+    (and
+      (text/= (query 3 14) (apply type "A"))
+      (text/= (query 4 14) (apply type "i32/T")))))
+
 (test "host rows show contract aliases at their declaration and specialization"
   (let code (text/format "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
     "(type/alias (Hook A) (-> (-> A :effects [(row E)]) A :effects [tick (row E)]))\n"

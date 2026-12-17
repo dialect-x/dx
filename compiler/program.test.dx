@@ -6461,6 +6461,36 @@
       (bad (text/replace code "(api/log)" "(log)") dep "callback argument 'run'")
       (bad (text/replace code "[api/log]" "[]") dep "root -> pass -> api/use -> api/log -> env.log"))))
 
+(test "mixed forwarding aliases preserve imported case positions and fixed bounds"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Handler (-> (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [tick])) "
+      "  i32/T :effects [tick (row E)])) "
+      "(type/alias Receiver (-> Handler i32/T)) (type/alias Forward (-> Receiver i32/T)) "
+      "(fn pass [(run Receiver)] i32/T (run (lambda [t] (match t ((Ok f) (f)) ((Err g) (g))))))"))
+    (code (text/format
+      "(import dep) (import std/result :as r) "
+      "(fn use [(k dep/Handler)] i32/T (k (variant _ Err dep/tick))) "
+      "(fn root [] i32/T :effects [dep/tick] "
+      "  (let/* [((safe dep/Receiver) use) ((forward dep/Forward) dep/pass)] (forward safe)))"))
+    (reverse (text/format
+      "(-> (r/T (-> i32/T :effects [dep/tick]) (-> i32/T :effects [(row E)])) "
+      "  i32/T :effects [dep/tick (row E)])"))
+    (reject (lambda [(source text/T) (reason text/T)] bool/T
+      (match (check source dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject (text/replace code "dep/Forward" (text/format "(-> (-> " reverse " i32/T) i32/T)"))
+        "alias receiver input 0")
+      (reject (text/replace code "dep/Receiver" (text/format "(-> " reverse " i32/T)"))
+        "alias receiver input 0")
+      (reject (text/format code " (fn leak [] dep/Receiver use)") "requires a checked parameter")
+      (reject (text/format code " (struct Box [(run dep/Receiver)])") "requires a checked parameter")
+      (reject (text/format code " (enum Job (Run dep/Receiver))") "requires a checked parameter"))))
+
 (test "host rows on forwarding aliases preserve each receiver input and check every link"
   (let/* [
     (arrow "(-> (-> i32/T) i32/T")

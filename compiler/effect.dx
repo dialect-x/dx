@@ -3251,7 +3251,7 @@
   (let/* [
     (args (get (callback-type contract) args))
     (slots (get permissions slots))
-    (positions (if (function/helper contract) (iter/range 0 (- (array/length args) 1)) (iter/of-array slots)))
+    (positions (if (signature/receiver contract) (iter/range 0 (- (array/length args) 1)) (iter/of-array slots)))
     (inputs ((vector/create Callback)))
     (_ (try/result (iter/try-for-each positions (lambda [(slot i32/T)] (result/T unit/T signature/Error)
       (let/* [

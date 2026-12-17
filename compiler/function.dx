@@ -45,32 +45,13 @@
     (plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen)))]
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
-(fn/private constrained [(parts (array/T reader/Form))] bool/T
-  (array/any parts (lambda [part] (or (signature/written-bound part) (written-receiver part)))))
-
-(fn/private written-receiver [(form reader/Form)] bool/T
-  (match (get form value)
-    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) (constrained parts))
-    (_ false)))
-
-; Recognizes a helper parameter whose callers must supply checked callbacks.
-(fn helper [(type signature/Type)] bool/T
-  (match type
-    ({head (Builtin) name "->" token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} args parts}
-      (array/any parts signature/bounded))
-    ({head (Builtin) name "->" :token :args} (or (written-receiver token) (array/any args signature/bounded)))
-    (_ false)))
-
-(fn/private restricted-input [(type signature/Type)] bool/T
-  (or (signature/bounded type) (helper type)))
-
 ; Recognizes a forwarder that receives a function with checked callback inputs.
 (fn forwarder [(type signature/Type)] bool/T
-  (and (helper type) (array/any (get type args) helper)))
+  (and (signature/receiver type) (array/any (get type args) signature/receiver)))
 
 ; Identifies declarations whose callback requirements must survive at each call site.
 (fn restricted [(sig T)] bool/T
-  (array/any (get sig parameters) (lambda [param] (restricted-input (get param type)))))
+  (array/any (get sig parameters) (lambda [param] (signature/restricted-input (get param type)))))
 
 ; Resolves a host permission in its declaration namespace and records editor references.
 (fn host-import [(index symbol/T) (ctx signature/Context) (token reader/Form) (name text/T)]
@@ -510,15 +491,17 @@
 
 ; Checks an alias where its host names are defined.
 (fn alias-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
-  (if (> (signature/callback-bound written) 0)
-    (parameter-type (signature/index ctx) ctx written)
-    (checked-alias ctx written)))
+  (parameter-type (signature/index ctx) ctx written))
 
 ; Expand the outer alias chain without allowing contracts in ordinary type arguments.
-(fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))] (result/T signature/Type signature/Error)
+(fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))
+  (receiver bool/T :default false)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/type-form ctx written holes (variant _ Some alias-contract)))
     ; A substitution carries the caller’s type but cannot declare a contract on a generic slot.
     (match (get type head)
+      ((Alias _ value) :when (signature/receiver value)
+        (if receiver (variant _ Ok value)
+          (raise (signature/error ctx written "a receiver with checked inputs requires a checked parameter"))))
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
@@ -537,7 +520,7 @@
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
   (parameters (option/T (array/T Parameter)) :default (variant _ None))
-  (mixed bool/T :default false)] (result/T signature/Type signature/Error)
+  (mixed bool/T :default false) (receiver bool/T :default false)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
@@ -561,7 +544,7 @@
             ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))
-    (_ (outer-alias ctx written holes))))
+    (_ (outer-alias ctx written holes receiver))))
 
 ; Resolves a field or payload contract at the declaration that checks all writes.
 ; A positional helper row needs a call boundary and cannot be stored as a fixed permission.
@@ -580,7 +563,7 @@
   (match (get written value)
     ((Group 40 parts) :when (local-rows ctx written)
       (helper-contract ctx written parts))
-    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
+    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (= (signature/callback-bound written) 0)
       (let/* [
         (count (- (array/length parts) 1))
         (types (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
@@ -588,12 +571,12 @@
             (if (= (+ i 1) count) (signature/annotation ctx site) (parameter-type index ctx site)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
     (_ :when (signature/written-bound written) (contract-type index ctx written true))
-    (_ (checked-alias ctx written))))
+    (_ (checked-alias ctx written :receiver true))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.
 (fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
   (result/T unit/T signature/Error)
-  (if (! (restricted-input type)) (variant _ Ok ())
+  (if (! (signature/restricted-input type)) (variant _ Ok ())
     (match mode
       ((Required) (variant _ Ok ()))
       ((:or (Optional _) (CaseDefault _ _ {name "None"}))
@@ -614,14 +597,14 @@
         (right (array/get written i))
         (required (if reverse right left))
         (supplied (if reverse left right))
-        (nested (helper left))
-        (other (helper right))]
+        (nested (signature/receiver left))
+        (other (signature/receiver right))]
         (do
           (if (or (! (bool/= nested other))
             (and alias (! (bool/= (signature/bounded left) (signature/bounded right))))
             (! (signature/accepts-bound required supplied)))
             (let owner (signature/owner ctx)
-              (raise (signature/error ctx (if alias (get right token) site)
+              (raise (signature/error ctx (if (and alias (ref/same (get right source) (signature/source ctx))) (get right token) site)
                 (text/format (if alias "alias receiver input " "callback input ") path i
                   " must accept " (signature/render-in index owner supplied)
                   " but declares " (signature/render-in index owner required))))) ())
@@ -634,41 +617,38 @@
 ; An alias can require more of its callers but must satisfy every requirement of its target.
 (fn alias [(index symbol/T) (ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
   (let/* [
-    (parts (match (get written value)
-      ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
-      (_ (return (variant _ Ok (variant _ None))))))
     (params (get sig parameters))
+    ; A named receiver keeps the permissions resolved in its declaration namespace.
     ; Plain arrows keep the ordinary value-binding checks and their source locations.
-    (_ (if (or (constrained parts)
-      (array/any params (lambda [param] (helper (get param type))))
-      (iter/any (iter/range 1 (- (array/length parts) 1)) (lambda [i]
-        (match (checked-alias ctx (array/get parts i))
-          ((Ok type) (signature/bounded type))
-          (_ false))))) ()
-      (return (variant _ Ok (variant _ None)))))
+    (types (match (parameter-type index ctx written)
+      ((Ok (:as {head (Builtin) name "->" permissions (None) :args} type))
+        :when (or (signature/receiver type) (array/any params (lambda [param] (signature/receiver (get param type))))) args)
+      (_ (return (variant _ Ok (variant _ None))))))
     (count (array/length params))
     (_ (if (> (array/length (get sig variables)) 0)
       (raise (signature/error ctx written "bind a generic helper without an alias annotation")) ()))
-    (_ (if (!= (array/length parts) (+ count 2))
+    (_ (if (!= (array/length types) (+ count 1))
       (raise (signature/error ctx written "alias parameter count differs from the declaration")) ()))
     (inputs (try/result (array/try-init count (lambda [(i i32/T)] (result/T Parameter signature/Error)
       (let/* [
         (param (array/get params i))
-        (site (array/get parts (+ i 1)))
-        (type (try/result (parameter-type index ctx site)))
+        (site (match (get written value)
+          ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) (array/get parts (+ i 1)))
+          (_ written)))
+        (type (array/get types i))
         (actual (get param type))]
         (do
           (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())
-          (if (helper type)
-            (if (helper actual) (try/result (check-inputs index ctx site (get actual args) (get type args) true true))
+          (if (signature/receiver type)
+            (if (signature/receiver actual) (try/result (check-inputs index ctx site (get actual args) (get type args) true true))
               (raise (signature/error ctx site "alias cannot impose a callback requirement on an unrestricted receiver")))
-            (if (or (helper actual) (and (signature/bounded actual) (! (signature/bounded type))))
+            (if (or (signature/receiver actual) (and (signature/bounded actual) (! (signature/bounded type))))
               (raise (signature/error ctx site "alias drops a bounded callback requirement")) ()))
           (if (! (signature/accepts-bound actual type))
             (raise (signature/error ctx site "alias widens the permitted callback effects")) ())
           (try/result (callback-presence ctx site type (get param presence)))
           (variant _ Ok (with param {type type}))))))))
-    (output (try/result (signature/annotation ctx (array/get parts (+ count 1)))))]
+    (output (array/get types count))]
     (if (signature/same output (get sig result))
       (variant _ Ok (variant _ Some (with sig {parameters inputs})))
       (raise (signature/error ctx written "alias result type differs from the declaration")))))

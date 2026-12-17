@@ -120,6 +120,12 @@ Inspect the alias binder, initializer and call independently.
 For rejected programs repair only incompatible bounds before replaying the same callback selections.
 Ignoring callback dispatch must expose a forbidden read.
 
+Run `node verify/effect.mjs --model mixedForwardRows --mutate` for 256 programs and 512 executions.
+Compare named and inline contracts through a forwarding alias and a supplied receiver.
+Vary the fixed permission independently at each level and check the input path of each mismatch.
+Check both case orders with closures and native references and require identical Wasm for equivalent spellings.
+Skipping the selected result callback must expose a forbidden read.
+
 Run `node verify/effect.mjs --model aliasRows --mutate` for 32 programs with a typed receiver alias.
 Narrow an unrestricted or two-position helper to one position and swap which callback reads from the host.
 Check the alias type and compare results and host calls for inline and locally bound lambdas.

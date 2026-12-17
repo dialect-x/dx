@@ -2719,6 +2719,30 @@ async function checkAnnotations() {
       for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
     }
 
+    // A changed nested input belongs to the imported declaration but the mismatch belongs to the alias here.
+    writeFileSync(file, `(import dep)
+(fn root [] i32/T
+  (let (forward dep/Forward) dep/pass (forward dep/use)))`)
+    for (const moved of [false, true, false]) {
+      const open = '(-> i32/T :effects [(row E)])'
+      const fixed = '(-> i32/T :effects [])'
+      const handler = (a, b) => `(-> (result/T ${a} ${b}) i32/T :effects [(row E)])`
+      writeFileSync(dep, `(import std/result)
+(type/alias Handler ${handler(open, fixed)})
+(type/alias Receiver (-> Handler i32/T))
+(type/alias Forward (-> (-> ${moved ? handler(fixed, open) : 'Handler'} i32/T) i32/T))
+(fn use [(k Handler)] i32/T (k (variant _ Err (lambda [] 7))))
+(fn pass [(run Receiver)] i32/T (run (lambda [t] (match t ((Ok f) (f)) ((Err g) (g))))))`)
+      const queries = ['type 3 9', 'check']
+      const replies = freshReplies(queries)
+      if (moved) assert.ok(replies[1].diagnostic.startsWith(file + ':3:17: alias receiver input 0 must accept'), replies[1].diagnostic)
+      else {
+        assert.deepEqual(replies[1], {ok: true})
+        assert.match(replies[0].type, /\(row 0 Ok\)/)
+      }
+      for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+    }
+
     // Change just the dependency in the returned contract, leaving the implementation pure.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

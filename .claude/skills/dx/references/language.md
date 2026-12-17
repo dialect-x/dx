@@ -1690,6 +1690,8 @@ Changing `(x)` to `(y)` violates the alias contract.
 The original `use` still accepts helpers that invoke either callback.
 Each alias can remove permissions from the previous bound but cannot add a callback position or host import.
 
+#### Receiver and forwarding types
+
 You can also pass a receiver to a function that supplies the helper.
 
 ```dx
@@ -1714,6 +1716,37 @@ The alias `forward` requires a receiver that also accepts helpers with direct ac
 Removing `read` from the type of `k` would make `(forward use)` fail while `(pass use)` would still work.
 Removing `(row 0)` from the alias would allow a receiver that rejects the helper supplied by `pass`.
 The checker rejects that alias at its definition, even if no one calls it.
+
+Use `type/alias` to name each level of a checked call chain.
+Here the handler can call the success callback with its supplied effects, while the error callback must be pure.
+
+```dx
+(import std/result)
+
+(type/alias Handler
+  (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects []))
+    i32/T :effects [(row E)]))
+(type/alias Receiver (-> Handler i32/T))
+(type/alias Forward (-> Receiver i32/T))
+
+(fn/private use [(handle Handler)] i32/T
+  (handle (variant _ Err (lambda [] 7))))
+
+(fn/private pass [(run Receiver)] i32/T
+  (run (lambda [task]
+    (match task
+      ((Ok f) (f))
+      ((Err fallback) (fallback))))))
+
+(test "named receivers preserve a pure fallback through a forwarder"
+  (let/* [
+    ((run Receiver) use)
+    ((forward Forward) pass)]
+    (= (forward run) 7)))
+```
+
+These receiver types work on parameters and local aliases of declarations.
+The checker rejects them as return values, record fields and enum payloads because those uses would lose the input checks.
 
 A function can also take `pass` itself as an argument.
 Here `relay` chooses the receiver and the caller chooses the forwarder.

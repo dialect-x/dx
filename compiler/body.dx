@@ -796,7 +796,7 @@
       ((Symbol name)
         (match (local scope name)
           ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
-          ((Some {type (Known type)}) :when (and (function/helper type) (match (get binder value) ((Symbol _) true) (_ false)))
+          ((Some {type (Known type)}) :when (and (signature/receiver type) (match (get binder value) ((Symbol _) true) (_ false)))
             (variant _ Ok (new Binding binder (try/result (infer scope init :recipient (variant _ Some type))))))
           (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))
       (_ (variant _ Ok (new Binding binder (try/result (infer scope init))))))))
@@ -1516,9 +1516,9 @@
 (fn/private check-helper [(scope Scope) (site reader/Form) (types (array/T signature/Type))
   (recipient (option/T signature/Type)) (reason text/T)] (result/T unit/T signature/Error)
   (match recipient
-    ((Some type) :when (function/helper type)
+    ((Some type) :when (signature/receiver type)
       (match (function/check-inputs (get scope index) (get scope context) site types (get type args))
-        ((Err _) :when (! (array/any (get type args) function/helper)) (raise (error scope site reason)))
+        ((Err _) :when (! (array/any (get type args) signature/receiver)) (raise (error scope site reason)))
         ((:as _ answer) answer)))
     (_ (raise (error scope site reason)))))
 
@@ -2348,7 +2348,7 @@
   (result/T Expr signature/Error)
   (let type (get expr type)
     (do
-      (if (function/helper type)
+      (if (signature/receiver type)
         (try/result (check-helper scope form (get type args) recipient
           "a helper requiring a bounded callback must be called directly or passed to a matching helper parameter")) ())
       (variant _ Ok expr))))

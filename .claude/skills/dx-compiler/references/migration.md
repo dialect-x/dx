@@ -86,6 +86,10 @@ Use `signature/effect-labels` for diagnostics and type queries.
 Use `function/check-inputs` for both arguments and aliases.
 Compare each direct input with `signature/accepts-bound` and reverse the direction at every nested input.
 A typed receiver alias enters the comparison one input deeper.
+Check resolved input types in `signature/receiver` because a name can hide several arrows.
+Keep imported permission identities and anchor cross-file alias errors at the local annotation.
+Use `mixedForwardRows` to compare inline and named contracts.
+For a mutation test, change the dispatch path for the argument shape under test and require a reachable host call.
 Use `body/check-helper` to prevent a restricted reference from escaping.
 Use `body/check-forwarder` at invocation to check every possible source of a forwarder, including ordinary functions without restrictions.
 A joined type alone can hide an unsafe alternative.
