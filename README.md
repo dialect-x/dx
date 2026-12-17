@@ -67,11 +67,18 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
 - **[WebAssembly SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions)** with six lane layouts.
   The [replay example](app/README.md#replay) advances four points at once and prints a state checksum.
-- **[Structural tools](#finding-and-editing-code)** for looking up types and definitions, previewing patches and repairing missing delimiters.
+- **[Scripting](#running-scripts)** with `#!/usr/bin/env dx`, argument parsing, generated help and explicit grants for host access.
+- **[Standard library](std)** with over 100 modules covering collections, parsing, compression, time zones and network protocols.
+  Run `dx help std` to browse offline or `dx help std/array/map` to inspect a function.
+- **[Structural tools](#finding-and-editing-code)** for tracing references, looking up types and definitions, renaming symbols and repairing missing delimiters.
+  Preview a patch and type-check it before writing.
+- **Editor support** with a [Tree-sitter grammar and highlighting queries](tree-sitter-dx) and a [resident checker](#running-scripts).
+  Use `dx check --stdio FILE` to inspect unsaved changes and reuse results while dependencies stay unchanged.
 - **[Tests](#writing-tests)** that run in source files or Markdown, including generated inputs and reproducible failures.
-- **[Scripting](#running-scripts)** with argument parsing, generated help and explicit grants for host access.
-- **[Self-hosting](#bootstrap-the-standalone-compiler)** with a [standard library](std) and [compiler](compiler) written in dX.
-  The compiler is our first large dX application.
+- **[Self-hosting](#bootstrap-the-standalone-compiler)** with a [compiler](compiler) and standard library written in dX.
+  A released Wasm seed builds the current compiler, which then reproduces itself byte for byte.
+- **[Installation and upgrades](#quick-install)** on Linux and Apple Silicon macOS.
+  Run `dx upgrade` to update the launcher, compiler and standard library together.
 
 We aim for fast parsing, short [edit and check cycles](bench/README.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
