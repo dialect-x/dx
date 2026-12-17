@@ -988,6 +988,21 @@ async function checkLauncher() {
   write('-', 'untouched')
   const bytes = execFileSync(dx, ['build', '--module', 'original.dx', '-o', '-'], {cwd: app, env})
   assert.deepEqual(bytes, readFileSync(join(app, 'answer.wasm')))
+  {
+    const stdin = ['build', '--module', '-']
+    const local = '(import original) (fn answer [] i32/T (original/answer))'
+    assert.match(invoke(stdin, {input: local, status: 1}), /^<stdin>:1:1: original\.dx: not found/)
+    const granted = execFileSync(dx, ['build', '--workspace', '.', '--module', '-'], {cwd: app, env, input: local})
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(granted)).exports.answer(), 42)
+    const streamedSource = '(import std/array) (fn size [] i32/T (array/length (array/literal i32/T 1 2)))'
+    invoke(['build', '--compiler', compiler, '--module', '-', '-o', 'stream.wasm'], {input: streamedSource, selected: 'invalid'})
+    const streamed = readFileSync(join(app, 'stream.wasm'))
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(streamed)).exports.size(), 2)
+    assert.match(invoke([...stdin, '-o', 'stream.wasm'], {input: '\n(fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
+    assert.deepEqual(readFileSync(join(app, 'stream.wasm')), streamed)
+    assert.match(invoke(stdin, {input: Buffer.from([255]), status: 1}), /^<stdin>: invalid UTF-8 at byte 0/)
+    assert.match(invoke(['build', '--module', '--stdio', '-'], {status: 2}), /cannot share stdin/)
+  }
   assert.equal(readFileSync(join(app, '-'), 'utf8'), 'untouched')
   assert.equal(invoke(['recover', '-'], {input: bytes}), whole)
   assert.equal(invoke(['recover', '-', 'answer'], {input: bytes}), recovered)

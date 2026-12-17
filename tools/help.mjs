@@ -140,6 +140,10 @@ function help() {
     console.log('Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.')
     console.log('Nullable integers, text and arrays display null when absent.\n')
   }
+  if (topic === 'build') {
+    console.log('Use --module - to read dX from stdin and write to stdout unless -o FILE is given.')
+    console.log('Standard imports work directly. Use --workspace DIR before --module for local imports.\n')
+  }
   if (topic === 'run') {
     console.log('Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.')
     console.log('Use a .dx filename or an extensionless name with a shebang.\n')

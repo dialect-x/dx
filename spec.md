@@ -2,6 +2,13 @@
 
 ## Current bootstrap
 
+Use `dx build --module -` to compile a single dX module from stdin.
+The output defaults to stdout.
+For example, `dx build --module counter.dx -o - | dx recover - increment | dx build --module - -o rebuilt.wasm` rebuilds one export.
+The compiler resolves standard imports directly and loose local imports only under an explicit `--workspace DIR`.
+It labels stream diagnostics `<stdin>` and rejects empty input so an upstream failure cannot turn into an empty module.
+The launcher bypasses the file cache for this virtual entry.
+
 Use `dx recover module.wat` for WebAssembly text or `dx recover module.wasm` for a binary.
 A one-shot core module or command build can write Wasm or WAT to stdout with `-o -`.
 For example, `dx build --module counter.dx -o - | dx recover - increment` recovers one export without an intermediate file.
@@ -2468,11 +2475,12 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Complete the module pipeline by accepting dX source on stdin for one-shot module builds.
-Use `dx build --module - -o -` after `dx recover -` and run the rebuilt module.
-Define how standard imports, relative dependencies and diagnostics work without an entry path.
-Avoid implicit filesystem access outside the selected workspace and keep compiler selection consistent with file builds.
-Cover a failed stage and verify that no partial binary or literal file named `-` is produced.
+Extend WasmGC recovery to non-final array roots and declared array subtypes.
+Start with a non-recursive immutable array of nullable `anyref` elements and a child narrowing the element to `eqref`.
+Preserve finality, the declared parent and the original type identity through recovery, compilation and cross-module calls.
+Require invariant element types for mutable arrays and reject widening a read-only element.
+Use the module pipeline and an independent validator to compare the original and rebuilt modules.
+Keep unrelated array aliases and ordinary structural arrays unchanged.
 
 ### Recent progress
 

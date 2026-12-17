@@ -184,6 +184,10 @@ Run the full suite before listing it to reuse the compiled test bodies and sourc
 Keep a separate cold listing check for the path that skips code generation.
 Keep a regression test in the compiler suite or a standalone runtime group.
 When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.
+For module stdin checks, use a compiler rebuilt from the current sources.
+Test a real pipeline under `set -o pipefail` and check both exit status and final byte count on failure.
+A stream has no persistent entry path, so bypass the file cache and keep stdin separate from the resident session protocol.
+
 For recovery launcher changes, run `node tests/cli-recovery.mjs "$work" FILE.wasm` with an absolute compiler path and a private temporary directory.
 This compares WAT and binary recovery for whole modules and selected exports.
 Use the `launcher` command group to verify that binary recovery still works without `wasm-tools`.

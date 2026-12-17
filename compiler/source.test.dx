@@ -6,6 +6,18 @@
 (import std/text)
 (import std/vector)
 
+(test "a source stream resolves local and standard imports without reading an entry file"
+  (let/* [
+    (entry (new source/Source "<stdin>" "(import dep) (import std/text)"))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("dep.dx" (variant _ Ok "(import std/text)"))
+        ("std/text.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+        (_ (raise file)))))]
+    (match (source/single entry :read load)
+      ((Ok {entry "" units (:array {source {path "<stdin>"}} {source {path "dep.dx"}} {source {path "std/text.dx"}})}) true)
+      (_ false))))
+
 (test "an extensionless script can import a sibling module with the same stem"
   (let load (lambda [(entry text/T)]
     (source/load entry (lambda [file]

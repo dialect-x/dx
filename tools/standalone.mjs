@@ -39,6 +39,7 @@ export function definitionMatches(matches, layout) {
 
 /** Resolves the file in a source diagnostic without rewriting any quoted message text. */
 export function sourceDiagnostic(message, layout) {
+  if (layout.stdin && message.startsWith('<stdin>:')) return message
   if (message.startsWith(layout.file + ':') && /^:\d+:\d+: /.test(message.slice(layout.file.length))) {
     return definitionPath(layout.file, layout) + message.slice(layout.file.length)
   }
@@ -64,17 +65,17 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
     dirname(entry) === compilerDir && entry.endsWith('.test.dx')
   return ['run', '-W', compilerFeatures, ...(bootstrap || suite ? ['-O', bootstrapHeap] : []),
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
-    '--std-preopen', '--entry', file, ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
+    '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
 }
 
 /**
  * Runs a trusted compiler with independent source and standard library directories.
- * @returns The compiler output without consuming the script's stdin.
+ * @returns The compiler output, consuming stdin only for an explicit source stream.
  */
 export function compileStandalone(compiler, entry, query, {block, names = [], layout = sourceLayout(entry)} = {}) {
   try {
     return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, block),
-      {input: block?.source, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
+      {input: block?.source, stdio: layout.stdin ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }
@@ -221,15 +222,20 @@ export function printWat(binary, output) {
 export function runStandalone(compiler, workspace, entry, output, format, option, checkout) {
   let layout
   try {
-    layout = sourceLayout(entry, workspace)
+    // A stream has no project directory or stable path for the file cache.
+    // The private output directory is empty until the compiler returns.
+    layout = entry === '-' && option === '--module'
+      ? {stdin: true, root: realpathSync(workspace || dirname(output)), file: '<stdin>'}
+      : sourceLayout(entry, workspace)
     const mapped = option === '--source-map'
     if (!output) {
       compileStandalone(compiler, entry, 'check', {layout})
       return
     }
-    const snapshot = !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build')
+    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build')
     const record = mapped && JSON.parse(compileStandalone(compiler, entry, 'mapped-build', {layout}))
-    const bytes = mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
+    const bytes = layout.stdin ? compileStandalone(compiler, entry, 'module', {layout})
+      : mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
     writeFileSync(output, bytes, {flag: 'wx'})
     const imports = commandImports(bytes, output)
     if (mapped) {

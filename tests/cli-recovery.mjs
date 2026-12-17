@@ -22,19 +22,26 @@ assert.equal(recovered.status, 0, recovered.stderr)
 assert.equal(run('--file', file('recovered.dx', recovered.stdout)), 42)
 {
   const dx = fileURLToPath(new URL('../dx', import.meta.url))
-  const options = {cwd: root, env: {...process.env, DX_COMPILER: compiler}, encoding: 'utf8'}
+  const options = {cwd: root, env: {...process.env, DX_COMPILER: compiler}}
   file('pipe source.dx', '(fn answer [] i32/T 42)\n(fn other [] i32/T 0)')
   for (const format of ['wasm', 'wat']) {
     const pipeline = spawnSync('bash', ['-o', 'pipefail', '-c',
-      `"$1" build --module "pipe source.dx" --format "$2" -o - | "$1" recover ${format === 'wat' ? '--wat ' : ''}- answer`,
+      `"$1" build --module "pipe source.dx" --format "$2" -o - | "$1" recover ${format === 'wat' ? '--wat ' : ''}- answer | "$1" build --module - -o -`,
       'pipe', dx, format], options)
-    assert.equal(pipeline.status, 0, pipeline.stderr)
-    assert.equal(pipeline.stderr, '')
-    const api = new WebAssembly.Instance(new WebAssembly.Module(compile(pipeline.stdout))).exports
+    assert.equal(pipeline.status, 0, pipeline.stderr.toString())
+    assert.equal(pipeline.stderr.length, 0)
+    const api = new WebAssembly.Instance(new WebAssembly.Module(pipeline.stdout)).exports
     assert.equal(api.answer(), 42)
     assert.equal(api.other, undefined)
   }
-  const malformed = spawnSync(dx, ['recover', '--wat', '-'], {...options, input: '(module (func bogus))'})
+  const failed = spawnSync('bash', ['-o', 'pipefail', '-c',
+    '"$1" build --module "pipe source.dx" -o - | "$1" recover - missing | "$1" build --module - -o -',
+    'pipe', dx], options)
+  assert.equal(failed.status, 1)
+  assert.equal(failed.stdout.length, 0)
+  assert.match(failed.stderr.toString(), /unknown export missing/)
+  assert.match(failed.stderr.toString(), /<stdin>: empty source stream/)
+  const malformed = spawnSync(dx, ['recover', '--wat', '-'], {...options, encoding: 'utf8', input: '(module (func bogus))'})
   assert.equal(malformed.status, 1)
   assert.equal(malformed.stdout, '')
   assert.match(malformed.stderr, /bogus/)

@@ -104,12 +104,15 @@
       (array/for-each (get file namespaces) (lambda [body] (do (add state source body) ())))
       (variant _ Ok (new Registered entry doc)))))
 
-; Checks a standalone document.
-; Parses one source and collects its inline namespaces.
-(fn single [(source Source) (owner text/T :default "")] (result/T Program Error)
+; Parses an in-memory source and collects its inline namespaces.
+; A supplied loader resolves imports from the workspace root and standard library.
+(fn single [(source Source) (owner text/T :default "") (read (option/T Loader) :optional)] (result/T Program Error)
   (let/* [
-    (state (create false (variant _ None) (variant _ None)))
-    (entry (try/result (register state source owner)))]
+    (state (create (match read ((Some _) true) (_ false)) (variant _ None) (variant _ None)))
+    (entry (try/result (register state source owner)))
+    (_ (match read
+      ((Some load) (try/result (dependencies state "" load owner entry)))
+      (_ ())))]
     (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document)))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
@@ -164,6 +167,13 @@
               (let child (try/result (dependency state root load (get unit source) binding))
                 (walk state root load seen (list/prepend (new Frame child 0) more))))))))))
 
+(fn/private dependencies [(state State) (root text/T) (read Loader) (owner text/T) (entry Registered)]
+  (result/T unit/T Error)
+  (let seen ((set/create text/T))
+    (do
+      (set/insert seen owner)
+      (walk state root read seen (list/prepend (new Frame (get entry unit) 0) (list/empty))))))
+
 ; Resolves a local program.
 ; Follows imports from the entry using the supplied reader and optional standard library resolution.
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
@@ -203,7 +213,6 @@
       (root (if (text/= parent ".") "" parent))
       (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
       (state (create standard resolver revision))
-      (seen ((set/create text/T)))
       (content (match block
         ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
         ((Some text) (if (reader/has-test text) text ""))))
@@ -212,8 +221,7 @@
         (_ ())))
       (first (try/result (register state (new Source file content) owner)))]
       (do
-        (set/insert seen owner)
-        (try/result (walk state root read seen (list/prepend (new Frame (get first unit) 0) (list/empty))))
+        (try/result (dependencies state root read owner first))
         (match revision
           ((Some current) (set (get current cache) documents (get current next)))
           (_ ()))

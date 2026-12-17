@@ -1230,6 +1230,22 @@ To skip the intermediate Wasm file, pipe the build directly into recovery.
 ./dx build --module counter.dx -o - | ./dx recover - increment read
 ```
 
+You can also pipe dX source into a module build.
+This Bash pipeline compiles, recovers and rebuilds a module without intermediate files.
+
+```bash
+set -o pipefail
+echo '(fn answer [] i32/T 42)' |
+  ./dx build --module - |
+  ./dx recover - answer |
+  ./dx build --module - -o rebuilt.wasm
+```
+
+With source on stdin, the module defaults to stdout and can import `std/` directly.
+Use `./dx build --workspace . --module -` to resolve local imports from the current directory.
+Diagnostics identify the piped source as `<stdin>`.
+An empty stream fails the build so a failed recovery cannot silently produce an empty module.
+
 Use `-o -` for stdout and `dx recover -` for binary stdin.
 For a text pipeline use `./dx build --module counter.dx --format wat -o - | ./dx recover --wat -`.
 
