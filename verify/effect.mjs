@@ -928,6 +928,61 @@ ${declaration}
   }
 }
 
+function optionLayers(value, count, wrap) {
+  for (let i = 0; i < count; i++) value = wrap(value)
+  return value
+}
+
+// Use the same imported helpers for type queries, bound checks and unbounded replays.
+function* nestedHelpers(depth, kind) {
+  for (const named of [false, true]) {
+    const name = (named ? 'declared' : 'inferred') + (kind === 'FnRef' ? '-native-' : '-') + depth
+    const row = named ? ' :effects [(row E)]' : ''
+    const wrap = value => optionLayers(value, depth, inner => `(o/T ${inner})`)
+    const type = wrap(`(${kind} i32/T${row})`)
+    const pattern = optionLayers('f', depth, inner => `(Some ${inner})`)
+    const code = `(fn ${name} [(hook ${type})] i32/T${row} (match hook (${pattern} (apply f)) (_ 0)))`
+    yield {name, named, code}
+  }
+}
+
+function* nestedLibrary() {
+  yield '(import std/option :as o)'
+  for (const depth of [2, 3]) for (const kind of ['->', 'FnRef']) {
+    for (const {code} of nestedHelpers(depth, kind)) yield code
+  }
+}
+
+function* nestedOptions() {
+  for (const depth of [2, 3]) for (const kind of ['->', 'FnRef']) {
+    for (let n = 0; n <= depth + 1; n++) for (const setup of [false, true]) {
+      for (const {name, named} of nestedHelpers(depth, kind)) {
+        const target = n === depth ? 'read' : 'local'
+        const callback = kind === 'FnRef' ? `(ref/func ${target})` : target
+        const payload = n < depth ? '(variant o/T None)' : callback
+        const wrapped = optionLayers(payload, Math.min(depth, n), inner => `(variant o/T Some ${inner})`)
+        const argument = setup ? `(do (tick) ${wrapped})` : wrapped
+        const entry = `nested-hook/${name}`
+        const replay = `(import std/option :as o)
+(import nested-hook)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn root [] i32/T (${entry} ${argument}))`
+        const calls = Number(n === depth)
+        const denied = setup ? ['tick'] : ['read']
+        const bound = setup ? ['read'] : []
+        const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
+        const via = setup ? '' : entry + ' -> '
+        const input = optionLayers(`(${kind} i32/T :effects [(row 0)])`, depth, inner => `(o/T ${inner})`)
+        const queries = [['6 21', `(-> ${input} i32/T :effects [(row 0)])`]]
+        yield {text, replay, expected: setup || !!calls, denied, bound, via, queries, sameAsPrevious: named,
+          runs: [{calls, ticks: Number(setup), result: calls * 7}]}
+      }
+    }
+  }
+}
+
 // Compare one shared row with two callback dependencies, including a deferred invocation.
 function* optionalRows() {
   for (const native of [false, true]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
@@ -4224,6 +4279,8 @@ const models = [
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [eventRows, 288, '(join out extra)', '()'],
+  [nestedOptions, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
+    '(optional-callback (get expr type)) (list/empty)'],
   [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -4350,7 +4407,7 @@ async function verify(args, source, count, mutation = null, evidence) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -4465,7 +4522,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
         } else if (bound) {
           const helper = source === genericRows ? 'invoke' : 'helper'
-          const via = (source === namedResultRows || source === pairedRows || source === returnedCases) && slot === 'returned' ? '' : helper + ' -> '
+          const via = route ?? ((source === namedResultRows || source === pairedRows || source === returnedCases) && slot === 'returned' ? '' : helper + ' -> ')
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)
@@ -4506,6 +4563,8 @@ function mutationBuilder(selected) {
 }
 
 try {
+  if (inputs.has(nestedOptions)) writeFileSync(join(work, 'nested-hook.dx'),
+    [...nestedLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows) || inputs.has(unusedData)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
 (struct (Point A) [(x A)])
 (enum (Event A) (Move (Point A)))
@@ -4516,7 +4575,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

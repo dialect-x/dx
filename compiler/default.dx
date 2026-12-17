@@ -21,6 +21,18 @@
       (variant _ Some item))
     (_ (variant _ None))))
 
+; Finds the callback candidate beneath consecutive standard options.
+(fn row-leaf [(type signature/Type)] signature/Type
+  (match (payload type)
+    ((Some inner) (row-leaf inner))
+    (_ type)))
+
+; Rebuilds each option around the callback carrying its row annotation.
+(fn with-row-leaf [(type signature/Type) (leaf signature/Type)] signature/Type
+  (match (payload type)
+    ((Some inner) (with (signature/underlying type) {args (array/literal _ (with-row-leaf inner leaf))}))
+    (_ leaf)))
+
 ; Validates a default at its declaration.
 ; Checks the marker and any literal or case against the declared type.
 (fn presence [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)

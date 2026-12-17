@@ -3627,15 +3627,18 @@
   (let use "(fn use [(hook (o/T (-> i32/T :effects [(row E)])))] i32/T :effects [(row E)] 0)"
     (and
       (! (result/is-ok (check (text/format "(import dep :as o) " use) "(enum (T A) (None) (Some A))")))
-      (! (result/is-ok (check (text/format "(import std/option :as o) "
-        (text/replace use "(o/T (-> i32/T :effects [(row E)]))" "(o/T (o/T (-> i32/T :effects [(row E)])))")) "")))
+      (result/is-ok (check (text/format "(import std/option :as o) "
+        (text/replace use "(o/T (-> i32/T :effects [(row E)]))" "(o/T (o/T (-> i32/T :effects [(row E)])))")) ""))
+      (! (result/is-ok (check (text/format "(import std/option :as o) (import dep) "
+        (text/replace use "(o/T (-> i32/T :effects [(row E)]))" "(o/T (dep/T (-> i32/T :effects [(row E)])))"))
+        "(enum (T A) (None) (Some A))")))
       (match (check (text/format "(import std/option :as o) "
         (text/replace use "[(row E)] 0" "[(row E) (call hook)] 0")) "")
         ((Err {message "duplicate callback effect hook"}) true)
         (_ false)))))
 
-(test "host effects require a concrete callback shape inside one option"
-  (array/all (array/literal text/T "i32/T" "A" "(option/T (-> i32/T))") (lambda [inner]
+(test "host effects require a concrete callback beneath every option layer"
+  (array/all (array/literal text/T "i32/T" "A" "(option/T i32/T)" "(option/T A)") (lambda [inner]
     (match (check (text/format
       "(import std/option) (fn (run A) [(o (option/T " inner ")) (x A)] A :effects [(call o)] x)") "")
       ((Err {message "o is not a callback parameter"}) true)
@@ -5681,14 +5684,16 @@
       (reject code (text/replace dep "(row E)])) (f" "(row E) (row 0)])) (f") "duplicate callback row position 0")
       (reject code (text/replace dep "(o/T (-> i32/T :effects [(row E)]))" "(o/T (-> i32/T))") "indirect call"))))
 
-(test "host effects exclude nested options and unrelated wrappers from helper slots"
+(test "host effects accept nested options and reject unrelated wrappers in helper slots"
   (let/* [
     (prefix "(import std/option) (enum (Box A) (Some A) (None)) ")
     (valid (lambda [(type text/T)] (result/is-ok (check (text/format prefix
       "(fn use [(k (-> " type " i32/T :effects [(row 0)]))] i32/T 0)") ""))))]
     (and
       (valid "(option/T (-> i32/T))")
-      (! (valid "(option/T (option/T (-> i32/T)))"))
+      (valid "(option/T (option/T (-> i32/T)))")
+      (! (valid "(option/T (Box (-> i32/T)))"))
+      (! (valid "(option/T (option/T i32/T))"))
       (! (valid "(Box (-> i32/T))"))
       (! (valid "(option/T i32/T)")))))
 

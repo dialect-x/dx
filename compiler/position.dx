@@ -169,12 +169,12 @@
 (fn/private row-type [(type signature/Type)] signature/Type
   (match (propagation/parts type)
     ((Some {success success failure failure}) (if (propagation/error-callback type) failure success))
-    (_ (option/value-or (default/payload type) type))))
+    (_ (default/row-leaf type))))
 
 (fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
   (let marked (with (signature/underlying (row-type type)) {permissions (variant _ Some row)})
     (match (default/payload type)
-      ((Some _) (with (signature/underlying type) {args (array/literal _ marked)}))
+      ((Some _) (default/with-row-leaf type marked))
       (_ (match (propagation/parts type)
         ((Some {type base success success failure failure})
           (with base {args (if (propagation/callback-pair type)

@@ -192,7 +192,7 @@
 
 (fn/private optional-callback [(type signature/Type)] bool/T
   (match (default/payload type)
-    ((Some inner) (callable inner))
+    ((Some inner) (callable (default/row-leaf inner)))
     (_ false)))
 
 (fn/private tracked [(expr body/Expr)] bool/T
@@ -1857,9 +1857,9 @@
         (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T) (array/literal _))))
     (_ (variant _ None))))
 
-; A single standard option carries the callback's invocation bound on its payload.
+; Consecutive options share the invocation bound of their innermost callback.
 (fn/private callback-type [(type signature/Type)] signature/Type
-  (signature/underlying (option/value-or (default/payload type) type)))
+  (signature/underlying (default/row-leaf type)))
 
 ; Project a single callback only when the opposite payload is data in this specialization.
 (fn/private output-type [(sig function/T) (types (array/T signature/Type))] signature/Type

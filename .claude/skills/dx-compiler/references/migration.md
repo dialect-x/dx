@@ -23,7 +23,7 @@ Compare the test runners’ group lists before and after the change to catch mis
 | Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
 | Continuations and native result vectors | `body.dx`, `layout.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --continuations --quick` |
 | Scalar and SIMD instructions | `body.dx`, `simd.dx`, `emit.dx` | `node tests/signatures.mjs --numeric --quick` |
-| Host-access bounds | `function.dx`, `program.dx`, `effect.dx`, `demand.dx` | `./dx test --filter 'host effects' compiler/program.test.dx` and [callback model](../../../../verify/README.md#host-access-through-callbacks) |
+| Host-access bounds | `function.dx`, `program.dx`, `effect.dx`, `demand.dx` | `./dx test compiler/program.test.dx compiler/position.test.dx` and [callback model](../../../../verify/README.md#host-access-through-callbacks) |
 | Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program.test.dx` |
 | Packed objects, trait views and inherited dispatch | `view.dx`, `lookup.dx`, `trait.dx` | `tests/run-wasm.sh trait-objects` |
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
@@ -62,7 +62,12 @@ For recursive paths, distinguish a repeated selection site at the same type from
 For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
 Use `effect/callback-parameter` for both bound validation and report inputs.
-It accepts a function or native reference after stripping at most one standard option.
+Use `default/row-leaf` to find a closure or native reference under consecutive standard options.
+Use `default/with-row-leaf` to preserve the wrappers when marking the callback for type queries.
+Keep optional argument insertion on `default/payload` because it supplies exactly one layer.
+Run the `nestedOptions` model to compare declared and inferred rows across imports.
+When widening accepted callback shapes, run both full test files above before bootstrapping.
+Filtering on `host effects` misses rejection tests named for specific row forms.
 Keep this check separate from target tracking, which also follows generic slots that might specialize to functions.
 When following calls, pass the actual argument targets through the ordinary slots.
 Compare delegated targets by binder identity and never reuse their proof for a concrete or unknown target.

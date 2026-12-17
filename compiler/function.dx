@@ -161,7 +161,7 @@
     ((Some {success success}) :when (propagation/callback-pair type) success)
     ((Some {success success failure failure}) :when (row-data ctx failure) success)
     ((Some {success success failure failure}) :when (and (propagation/error-callback type) (row-data ctx success)) failure)
-    (_ (callback-value type))))
+    (_ (default/row-leaf type))))
 
 ; Checks every callback that can supply a row from one parameter position.
 (fn row-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
@@ -174,13 +174,9 @@
         (and (safe success) (safe failure)))
       (_ (safe (row-input ctx type))))))
 
-; Only the standard option delegates through its payload.
-(fn/private callback-value [(type signature/Type)] signature/Type
-  (option/value-or (default/payload type) type))
-
-; Recognizes a closure passed directly or through one standard option.
+; Recognizes a closure passed directly or through standard options.
 (fn closure-input [(type signature/Type)] bool/T
-  (match (signature/underlying (callback-value type))
+  (match (signature/underlying (default/row-leaf type))
     ({head (Builtin) name "->"} true)
     (_ false)))
 
@@ -398,13 +394,18 @@
       (signature/callback-option ctx head kind (try/result (callback-type index ctx child :parameters parameters))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
+; A chain of standard options can bind one callback row at its innermost arrow.
+(fn/private option-input [(ctx signature/Context) (input reader/Form)] reader/Form
+  (match (get input value)
+    ((Group 40 (:array {value (Symbol kind)} child))
+      :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
+      (option-input ctx child))
+    (_ input)))
+
 ; Resolve row names on a helper input without stripping its wrapper from the signature.
 (fn/private helper-input [(ctx signature/Context) (input reader/Form)] reader/Form
   (match (get input value)
-    ((Group 40 (:array {value (Symbol kind)} child))
-      :when (and (> (signature/callback-bound child) 0)
-        (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T"))
-      child)
+    ((Group 40 (:array _ _)) (option-input ctx input))
     ((Group 40 (:array {value (Symbol kind)} success failure))
       :when (and (or (> (signature/callback-bound success) 0) (> (signature/callback-bound failure) 0))
         (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
@@ -632,6 +633,14 @@
     ((Group 40 (:array _ _ err)) :when (ref/same err arrow) 1)
     (_ 0)))
 
+; Only the option chain selected by helper-input can lie between a payload and its binder.
+(fn/private strip-row [(input reader/Form) (arrow reader/Form)] reader/Form
+  (if (ref/same input arrow) (unbound-arrow arrow)
+    (match (get input value)
+      ((Group 40 (:array head child))
+        (with input {value (variant _ Group 40 (array/literal _ head (strip-row child arrow)))}))
+      (_ (trap)))))
+
 ; Resolve a named wrapper once and retain the plain form for higher-order contracts.
 (fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
@@ -639,7 +648,7 @@
     (children (match (get input value) ((Group 40 children) children) (_ (trap))))
     (slot (payload-index input arrow))
     (updated (array/clone children))
-    (_ (array/set updated (+ slot 1) (unbound-arrow arrow)))
+    (_ (array/set updated (+ slot 1) (strip-row (array/get children (+ slot 1)) arrow)))
     ; The success binder is selected first when both cases bind a row.
     (paired (match children
       ((:array _ _ err) :when (= slot 0)
@@ -685,7 +694,7 @@
           (marked (try/result (named-input ctx arrow name label explicit payload)))
           (args (array/clone (get type args)))]
           (do
-            (array/set args slot marked)
+            (array/set args slot (default/with-row-leaf (array/get args slot) marked))
             (match (get written value)
               ((Group 40 (:array _ _ err)) :when (propagation/callback-pair type)
                 (array/set args 1 (with (array/get args 1) {token err})))

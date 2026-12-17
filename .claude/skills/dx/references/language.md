@@ -593,7 +593,7 @@ An optional callback result or a native `FnRef` can use the same rule.
 Listing `(row E)` and `(call f)` together when `f` binds `E` would count the same parameter twice and is rejected.
 
 For the individual `(call f)` form, name a callback parameter without a fixed bound.
-The self-hosted compiler also accepts a dependency on a callback inside one standard option.
+A callback dependency can pass through consecutive standard options.
 Multiple dependencies and fixed imports can share a list such as `:effects [log (call f) (call g)]`.
 The caller must allow every listed effect when invoking the result, even if a particular branch skips a callback.
 The bound describes host access only.
@@ -873,7 +873,7 @@ Passing a clock reader as either argument adds the clock import.
 Calling the clock directly in `combine` would still need a separate permission.
 
 Bind each name on a callback arrow with the row as its only effect entry.
-The arrow can be a required parameter or the payload of one standard option.
+The arrow can be a required parameter or the innermost payload of one or more standard options.
 Write an explicit effect bound on the enclosing function.
 A row name belongs to that signature and can be reused independently in another function.
 Use different names to distinguish groups of callbacks.
@@ -1004,7 +1004,7 @@ The checker stops tracking the chain if it loops, performs extra work or receive
 
 #### Passing a callback through an option
 
-A helper can receive a closure through one standard `option/T`.
+A helper can receive a closure through one or more layers of the standard `option/T`.
 Write `(row 0)` for the first input or bind a name on the closure inside the option.
 The following helper accepts both an absent callback and one that calls `read`.
 
@@ -1034,6 +1034,26 @@ Here `offline` contributes no host imports and `online` calls `read` once.
 A host call made by the helper itself still needs a fixed permission even if the callback is absent.
 A shared row name can cover direct closures and option payloads in the same helper.
 The checker uses the standard option declaration, so an unrelated enum with a `Some` case cannot supply this row.
+
+With nested options a single row belongs to the parameter, regardless of the number of wrappers.
+A known `None` at any level contributes no invocation effects.
+Evaluating the argument and running the fallback still count toward the host bound.
+
+```dx
+(import std/option)
+
+(fn/private run [(hook (option/T (option/T (-> i32/T :effects [(row E)]))))] i32/T
+  :effects [(row E)]
+  (match hook
+    ((Some (Some f)) (f))
+    ((Some (None)) 1)
+    ((None) 0)))
+
+(test "nested options can distinguish disabled and unset hooks"
+  (and (= (run (variant _ None)) 0)
+    (= (run (variant _ Some (variant _ None))) 1)
+    (= (run (variant _ Some (variant _ Some (lambda [] 42)))) 42)))
+```
 
 #### Passing a callback through a result
 
@@ -1218,7 +1238,7 @@ Listing both `(call task)` and `(row E)` in the same bound repeats a permission 
 
 #### Native callbacks in helper rows
 
-A helper can receive a typed native reference directly, inside one standard option or in either case of a standard result.
+A helper can receive a typed native reference directly, inside consecutive standard options or in either case of a standard result.
 Use `apply` to invoke it.
 For a single result pass `(ref/func name)`.
 For zero or multiple results pass `(ref/values name)` and write the result slots in brackets.
@@ -1534,7 +1554,7 @@ Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
 
-Type queries can also infer a host row for a closure or native reference wrapped in one standard option.
+Type queries can also infer a host row for a closure or native reference wrapped in consecutive standard options.
 The helper and its callback can return [supported built-in values](#values-in-callback-rows).
 Both can also take and return nested enums, immutable records and typed arrays.
 For example, `(struct (Event A) [(value (option/T A))])` qualifies at `(Event i32/T)`.

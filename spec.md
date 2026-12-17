@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Callback parameters can bind a host effect row beneath consecutive standard options.
+Type queries preserve every wrapper and place the row on the innermost arrow or native reference.
+
 `dx eval` displays unsigned hexadecimal elements for mutable and immutable byte and 16-bit arrays.
 Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
@@ -2248,12 +2251,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend host effect rows to callbacks inside nested standard options.
-Check that both an outer `None` and a known `Some None` contribute no callback invocation effects.
-Keep effects from evaluating the argument and preserve the path to a disallowed host import.
-Compare inferred and explicit bounds through a library boundary and verify the emitted command with a host trace.
+Extend fixed callback permissions on function parameters to consecutive standard options.
+Start with explicit arrows and native references, then check aliases and optional arguments.
+Reject a disallowed callback even when the callee ignores the parameter.
+Check each absent case, argument setup and a deferred invocation through an imported function.
 
 ### Recent progress
+
+[Callback rows](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option) retain the original parameter slot across nested options.
+[Generated checks](verify/README.md#host-access-through-callbacks) compare inferred and written rows on imported helpers, including concrete host calls and setup effects.
 
 [Evaluation previews](.claude/skills/dx/references/commands.md#evaluating-expressions) now read packed arrays through unsigned WasmGC accessors.
 The [launcher checks](tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
@@ -3892,7 +3898,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
-The callback may be a required input, the payload of one standard option or either payload of a required standard result.
+The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
 If just one case binds a row, the opposite payload must contain only data.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 A shared name or `(call task)` covers both payloads.
@@ -3920,7 +3926,7 @@ It substitutes each call independently and merges imports by declaration identit
 Two declarations targeting the same host field still require distinct permissions.
 This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
 These values cannot carry a callback across a call.
-A required closure or native function reference can supply a row, as can an unbounded callback inside one standard option or result.
+A required closure or native function reference can supply a row, as can an unbounded callback inside consecutive standard options or one standard result.
 A result with two callbacks uses one parameter position for both cases and checks the data restrictions on both signatures.
 The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
@@ -3971,7 +3977,7 @@ A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` t
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closures, native function references and value inputs.
-A closure or native reference input may be wrapped in one standard option or in either case of one standard result.
+A closure or native reference input may be wrapped in consecutive standard options or in either case of one standard result.
 The opposite result payload must pass the data check in the declaring namespace or be a second callback.
 In the latter case check both callback signatures and preserve the known case during substitution.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
