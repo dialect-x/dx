@@ -23,6 +23,7 @@
 (import line-map)
 (import std/array)
 (import std/bool)
+(import std/byte-array)
 (import std/equal)
 (import std/iter)
 (import std/list)
@@ -45,7 +46,7 @@
   (symbols symbol/T) (items (vector/T body/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) i32/T))
-  (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
+  (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
 ; An internal join can split either field according to its consumer.
@@ -336,21 +337,74 @@
       (_ ()))
     (variant _ Ok (call state work tail))))
 
-; Equal literals share the same global across all reachable functions.
+; Nonnegative entries are global indices.
+; A negative entry records the first load, which a later use can promote to a shared global.
 (fn/private literal-slot [(plan Plan) (value text/T)] i32/T
   (let indices (get plan indices)
     (match (map/get indices value)
-      ((Some previous) previous)
-      ((None)
+      ((Some previous) :when (>= previous 0) previous)
+      (_
         (let next (vector/length (get plan globals))
           (do (map/put indices value next)
             (vector/push (get plan globals) (variant _ Literal value))
             next))))))
 
+; A fresh test instance rarely needs every literal in the suite.
+; Keep ordinary code and global initializers on direct reads.
 (fn/private literal [(state State) (value text/T)] unit/T
-  (let out (get state out)
-    (do (vector/push out 35)
-      (binary/unsigned out (literal-slot (get state plan) value)))))
+  (let/* [
+    (plan (get state plan))
+    (out (get state out))
+    (indices (get plan indices))
+    (slot (match (get plan delayed)
+      ((Some delayed) :when (! (get state initializer))
+        (match (map/get indices value)
+          ((Some index) (if (< index 0) (literal-slot plan value) index))
+          (_ (let next (- -1 (vector/length delayed))
+            (do (vector/push delayed value) (map/put indices value next) next)))))
+      (_ (literal-slot plan value))))]
+    (if (< slot 0) (binary/defer-text out (- -1 slot))
+      (do (vector/push out 35) (binary/unsigned out slot)))))
+
+; Repeated loads and constant initializers share eager globals.
+; Pool the remaining single-use literals when the space saved covers the loader.
+(fn/private finish-text [(plan Plan) (out (vector/T binary/Function))] unit/T
+  (let/* [
+    (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
+    (slots (array/map delayed (lambda [s]
+      (pair/make s (match (map/get (get plan indices) s) ((Some slot) slot) (_ (trap)))))))
+    (pending (array/filter slots (lambda [[_ slot]] (< slot 0))))
+    (size (array/length pending))
+    (use-cache (>= size 32))
+    (bytes (byte-array/create (if (! use-cache) 0
+      (array/fold pending 0 (lambda [n [s _]]
+        (let count (text/code-unit-length s)
+          (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count)))))))))
+    (helper (vector/length out))]
+    (do
+      (array/fold slots (pair/make 0 0) (lambda [[index offset] [s slot]]
+        (let code ((vector/create i32/T))
+          (if (and use-cache (< slot 0))
+            (let count (text/code-unit-length s)
+              (do
+                (constant code index)
+                (constant code offset)
+                (constant code count)
+                (vector/push code 16)
+                (binary/function-index code helper)
+                (binary/text-load (get plan heap) (array/of-vector code))
+                (iter/for-each (iter/range 0 count) (lambda [i]
+                  (if (byte-array/write-i16-le bytes (+ offset (* 2 i)) (text/code-unit-at s i)) () (trap))))
+                (pair/make (+ index 1) (+ offset (* 2 count)))))
+            (do
+              (vector/push code 35)
+              (binary/unsigned code (if (< slot 0) (literal-slot plan s) slot))
+              (binary/text-load (get plan heap) (array/of-vector code))
+              (pair/make index offset))))))
+      (if (! use-cache) ()
+        (let body (text-op/literal (get plan heap) (get plan globals) (memory/literal-slot (get plan memories) bytes) size)
+          (do (vector/push out body)
+            (vector/push (get plan queue) (variant _ Callback body "text/literal"))))))))
 
 ; A constant initializer can copy the raw Wasm value but cannot run boolean normalization.
 (fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
@@ -3575,7 +3629,7 @@
 (fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
-    ((None) (variant _ Ok (array/of-vector out)))
+    ((None) (do (finish-text plan out) (variant _ Ok (array/of-vector out))))
     ((Some item)
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
@@ -3748,8 +3802,8 @@
         ((Tag tag) (new binary/External label (variant _ Tag)
           (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
 
-; Selects named functions, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Plain) (Component) (Command))
+; Selects named functions, a test suite, a module interface, a component core or a WASI command wrapper.
+(enum Mode (Selected) (Suite) (Plain) (Component) (Command))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
@@ -3769,7 +3823,9 @@
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
     (plan (new Plan command (match mode ((Component) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index
-      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create) (vector/create)))
+      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (map/create)
+      (match mode ((Suite) (variant _ Some (vector/create))) (_ (variant _ None)))
+      (vector/create) (vector/create) (vector/create)))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
     (_ (if command
@@ -3806,7 +3862,7 @@
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
       (return (lower-module entry index checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)))) ()))
-    (_ (if (match mode ((Selected) false) (_ true))
+    (_ (if (match mode ((:or (Selected) (Suite)) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))

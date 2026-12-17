@@ -32,6 +32,28 @@
           (match (suite/position second) ({line 3 column 3} true) (_ false))))
       (_ false))))
 
+; These fixtures use small single-byte data counts.
+(fn/private data-count [(bytes byte-array/T)] i32/T
+  (match (wasm/sections bytes)
+    ((Ok sections)
+      (match (list/find sections (lambda [s] (= (get s id) 12)))
+        ((Some {payload-offset at length 1}) (byte-array/get bytes at))
+        (_ -1)))
+    (_ -1)))
+
+(test "only large test pools combine single-use text literals into one data segment"
+  (let probe (lambda [(count i32/T) (segments i32/T)]
+    (let/* [
+      (values (array/init count (lambda [i] (text/format "\"label" i "\""))))
+      (prepared (editor (text/format "(fn labels [] (array/T text/T) (array/literal text/T "
+        (text/join values " ") ")) (test \"labels\" (= (array/length (labels)) " count "))")))
+      (graph (get prepared graph))
+      (index (get prepared index))]
+      (and
+        (match (pipeline/plain-module graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
+        (match (suite/compile graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
+    (and (probe 31 31) (probe 32 1))))
+
 (test "whole checks and cursor moves share one successful editor pass"
   (let/* [
     (prepared (editor "(fn f [(x i32/T)] i32/T x) (test \"works\" (= (f 3) 3))"))

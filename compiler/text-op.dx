@@ -167,3 +167,35 @@
       (append out (array/literal i32/T 11 32 1))
       (new binary/Function (array/literal binary/Value text int (if wide (variant _ I64) int)) int
         (array/literal binary/Value int) (array/of-vector out)))))
+
+; Caches one text reference per index on first use in an instance.
+; Parameters supply the cache index, byte offset and UTF-16 length.
+(fn literal [(heap binary/Heap) (globals (vector/T binary/Global)) (data i32/T) (size i32/T)] binary/Function
+  (let/* [
+    (text (binary/text-type heap))
+    (cache (binary/array-type heap (variant _ Nullable text) "text/T"))
+    (slot (vector/length globals))
+    (init ((vector/create i32/T)))
+    (out ((vector/create i32/T)))
+    (int (variant binary/Value I32))]
+    (do
+      (vector/push init 65)
+      (binary/signed init size)
+      (array-op init 7 cache)
+      (vector/push globals (variant _ Scalar (variant _ Ref cache) false (array/of-vector init)))
+      (append out (array/literal i32/T 2 64 35))
+      (binary/unsigned out slot)
+      (append out (array/literal i32/T 32 0))
+      (array-op out 11 cache)
+      (append out (array/literal i32/T
+        213 0 15 11                ; Branch on a miss or return the cached reference.
+        35))
+      (binary/unsigned out slot)
+      (append out (array/literal i32/T 32 0 32 1 32 2))
+      (array-op out 9 text)        ; Allocate from the passive segment.
+      (binary/unsigned out data)
+      (append out (array/literal i32/T 34 3))
+      (array-op out 14 cache)
+      (append out (array/literal i32/T 32 3))
+      (new binary/Function (array/literal _ int int int) (variant _ Ref text)
+        (array/literal binary/Value (variant _ Ref text)) (array/of-vector out)))))

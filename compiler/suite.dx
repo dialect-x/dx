@@ -43,5 +43,6 @@
     (tests (try/result (test-case/declarations input)))
     (items (try/result (program/check input index)))
     (bytes (try/result (emit/module (get input entry) index items
-      (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false))))))]
+      (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false)))
+      (variant _ Suite))))]
     (variant _ Ok (binary/with-custom bytes "dx.tests" (ranges tests)))))

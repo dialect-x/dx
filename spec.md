@@ -41,10 +41,14 @@ The [component checks](tests/component.mjs) exercise both Boolean inputs and cal
 The compiler supplies the same one-based Unicode scalar coordinates to test listings, failure reports and source diagnostics.
 Use a rebuilt compiler with the checkout's test runner.
 
+Large test modules materialize single-use text literals on demand.
+Repeated references and global initializers still share direct reads.
+Ordinary modules and commands keep their original literal layout.
+
 ## Next small milestone
 
-Reduce the cost of repeatedly starting large test modules with thousands of text literals.
-Preserve fresh Wasm state for every case, literal identity and the speed of direct reads in ordinary programs.
+Share compiled code across the standalone runtime fixtures while keeping a fresh compiler instance, files and grants for every query.
+Verify emitted modules, diagnostics, descriptor use and Wasmtime stack coverage.
 
 ## Implementation notes
 
@@ -1108,7 +1112,7 @@ For `memory/init` only the destination follows the memory width.
 For `memory/copy` each address follows its own memory and the length uses the narrower type.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
-Instantiation creates text literals and initializes local text globals before calling the start function.
+Instantiation prepares literal globals and initializes local text cells before calling the start function.
 Calling `_start` runs `main` without repeating module initialization.
 
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
@@ -5871,9 +5875,14 @@ The backend formats text, signed 32-bit and 64-bit integers, booleans and unit d
 Other arguments to `text/format` call the receiver’s `text/Display` implementation.
 It evaluates arguments in order, measures the output and fills one packed array from the end.
 The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
-Equal literals share one immutable global holding a non-null array allocated by `array.new_default`.
+Ordinary modules and commands share equal literals through one immutable global holding a non-null array allocated by `array.new_default`.
 The module initializer fills each array with `array.init_data` from a passive little-endian data segment before calling the user start function.
 A mutable global initialized from a literal holds its own reference to the shared array.
+
+The test runner creates a fresh instance for each case.
+When a suite has at least 32 distinct literals with a single load and no global initializer, the emitter packs those literals into one passive data segment.
+The first load of each value uses `array.new_data` and subsequent executions of the same load reuse the cached reference in that instance.
+The [pipeline checks](compiler/pipeline.test.dx) compare data segment counts at the threshold and the [text suite](tests/text.test.dx) checks reference identity alongside active data and a dropped passive segment.
 The writer omits unused helpers, literal storage and GC types.
 
 Mutable WasmGC arrays support integer, boolean, unit, double and reference elements with either nullability.

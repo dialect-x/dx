@@ -52,3 +52,37 @@
       (and (text/= (get fields first) "key")
         (text/= (text/join (text/split (get fields second) ",") " / ") "α /  / β= / ")))
     (_ false)))
+
+(global greeting text/T "hello")
+(global (mut initial) text/T "initial")
+(memory heap 1)
+(data heap 0 [42])
+(passive-data seed [57])
+
+(fn/private labels [] (array/T text/T)
+  (array/literal text/T
+    "aa" "ab" "ac" "ad" "ae" "af" "ag" "ah"
+    "ba" "bb" "bc" "bd" "be" "bf" "bg" "bh"
+    "ca" "cb" "cc" "cd" "ce" "cf" "cg" "ch"
+    "da" "db" "dc" "dd" "de" "df" "dg" "dh"
+    "ea" "eb" "ec" "ed" "ee" "ef" "eg" "eh"
+    "🙂🌙" "hello" "initial" "same" "same" ""))
+
+(fn/private match-globals [(items (array/T text/T))] bool/T
+  (and (ref/same (array/get items 41) (global/get greeting))
+    (ref/same (array/get items 42) (global/get initial))))
+
+(test "text literals keep their identity across calls and global initializers"
+  (let/* [
+    (_ (memory/init heap seed 1 0 1))
+    (_ (data/drop seed))
+    (first (labels))
+    (second (labels))]
+    (and (= (memory/load-byte heap 0) 42)
+      (= (memory/load-byte heap 1) 57)
+      (ref/same (array/get first 40) (array/get second 40))
+      (= (text/code-unit-length (array/get first 40)) 4)
+      (= (text/code-unit-at (array/get first 40) 3) 57113)
+      (match-globals first)
+      (ref/same (array/get first 43) (array/get first 44))
+      (= (text/code-unit-length (array/get first 45)) 0))))
