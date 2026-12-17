@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend the [flow checker](pkg/analysis/README.md) to recognize immediately applied identity lambdas through checked parameter bindings.
-Cover `apply` and inline pipeline stages with captures, shadowing and multiple branches.
-Treat a transformation or an unresolved parameter as unknown and keep the original callee span in the explanation.
+Extend the [flow checker](pkg/analysis/README.md) to follow an immutable local callback initialized with an identity lambda.
+Resolve the callee through checked bindings and preserve the distinction between the callback definition and each invocation.
+Cover repeated calls, shadowing and a callback supplied by the caller whose implementation remains unknown.
 
 ## Implementation notes
+
+The flow checker traces unchanged arguments through immediately applied lambdas in `apply` and pipelines.
+Every result path must reach the same checked parameter binding.
+Explanations retain both the invocation range and the original lambda range.
 
 [Pipeline stages](.claude/skills/dx/references/language.md#first-argument-pipelines) accept a unary inline lambda.
 The checker applies the lambda directly to the incoming value, preserving argument inference and callback effects.

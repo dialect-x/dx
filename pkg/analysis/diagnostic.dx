@@ -92,6 +92,7 @@
 (fn/private step [(item call/Step)] text/T
   (match item
     ((Read use) (text/format " (read " (span (get use span)) " " (get use id) ")"))
+    ((Applied s head slot) (text/format " (applied " (span s) " " (span head) " " slot ")"))
     ((Returned s slot) (text/format " (returned " (span s) " " slot ")"))
     ((Then s) (text/format " (then " (span s) ")"))
     ((Else s) (text/format " (else " (span s) ")"))
@@ -173,6 +174,17 @@
     ((Group 40 (:array {value (Symbol "read")} lo hi key))
       (variant _ Ok (variant _ Read (new binding/Read (try/result (snapshot/number key))
         (try/result (range tokens lo hi (variant _ Name)))))))
+    ((Group 40 (:array {value (Symbol "applied")} lo hi first last slot))
+      (let/* [
+        (s (try/result (range tokens lo hi (variant _ Call))))
+        (head (try/result (range tokens first last (variant _ Call))))]
+        (match (snapshot/find tokens (get s start) (get s end))
+          ((Some form)
+            (match (snapshot/applied-head tokens form)
+              ((Some (:as {value (Group 40 (:array {value (Symbol "lambda")} :rest))} callee)) :when (and (= (get callee start) (get head start)) (= (get callee end) (get head end)))
+                (variant _ Ok (variant _ Applied s head (try/result (snapshot/number slot)))))
+              (_ (raise "invalid applied lambda"))))
+          (_ (raise "invalid application")))))
     ((Group 40 (:array {value (Symbol "returned")} lo hi slot))
       (variant _ Ok (variant _ Returned (try/result (range tokens lo hi (variant _ Call))) (try/result (snapshot/number slot)))))
     ((Group 40 (:array {value (Symbol tag)} lo hi))
@@ -217,7 +229,7 @@
     ((Read use)
       (let s (get use span)
         (if (<= (get prior end) (get s start)) (variant _ Ok s) (raise "out of order diagnostic read"))))
-    ((:or (Returned s _) (Then s) (Else s) (Body s) (Last s) (Arm s))
+    ((:or (Applied s _ _) (Returned s _) (Then s) (Else s) (Body s) (Last s) (Arm s))
       (if (encloses s prior) (variant _ Ok s) (raise "out of order diagnostic step")))))
 
 (fn/private read-finding [(tokens snapshot/Index) (rule Rule) (form reader/Form)] (result/T Finding text/T)

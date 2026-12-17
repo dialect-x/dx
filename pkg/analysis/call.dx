@@ -35,7 +35,8 @@
 (struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))])
 
 ; Describes how a source expression forwards a value toward an argument.
-(enum Step (Read binding/Read) (Returned binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
+(enum Step (Read binding/Read) (Returned binding/Span i32/T)
+  (Applied binding/Span binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
 (struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
@@ -130,9 +131,11 @@
     ((Group 40 (:array {value (Symbol "indirect")} lo hi))
       (let/* [
         (value (try/result (form-at entry lo hi)))
-        (valid (match (stage entry form)
-          ((Some step) (ref/same value (get step head)))
-          (_ (and (> (get value start) (get form start)) (< (get value end) (get form end))))))]
+        (valid (match (snapshot/applied-head (get entry tokens) form)
+          ((Some callee) (ref/same value callee))
+          (_ (match (get value value)
+            ((Group 40 (:array {value (Symbol "lambda")} :rest)) false)
+            (_ (and (> (get value start) (get form start)) (< (get value end) (get form end))))))))]
         (if valid (variant _ Ok (variant _ Indirect value)) (raise "expression outside call"))))
     (_ (raise "invalid call target"))))
 
@@ -314,17 +317,26 @@
       ((Body body) (enqueue work body (list/prepend (variant Step Body span) steps)))
       ((Other) (record-gap work value (variant Stop Expression) steps)))))
 
+; Compiler IDs are nonnegative, leaving negative keys for individual indirect applications.
+(fn/private summary-key [(site Site)] i32/T
+  (match (get site target)
+    ((Direct item) (get item id))
+    (_ (- -1 (get site id)))))
+
+(fn/private returned [(site Site) (slot i32/T)] Step
+  (let span (new binding/Span (get (get site form) start) (get (get site form) end))
+    (match (get site target)
+      ((Indirect head) (variant _ Applied span (new binding/Span (get head start) (get head end)) slot))
+      (_ (variant _ Returned span slot)))))
+
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get search results) (snapshot/range value))
     ((Some producer) :when (ref/same value (get producer form))
-      (match (match (get producer target)
-        ((Direct item) (map/get (get search returns) (get item id)))
-        (_ (variant _ None)))
+      (match (map/get (get search returns) (summary-key producer))
         ((Some slot)
           (match (array/find (get producer inputs) (lambda [input] (= slot (get input slot))))
             ((Some {value (Some argument)})
-              (enqueue work argument (list/prepend (variant Step Returned
-                (new binding/Span (get value start) (get value end)) slot) steps)))
+              (enqueue work argument (list/prepend (returned producer slot) steps)))
             (_ (record-gap work value (variant Stop Omitted slot) steps))))
         (_ (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))))
     (_ (match (resolve (get search aliases) value)
@@ -380,17 +392,20 @@
   (include (option/T (-> Declaration bool/T)))])
 
 (fn/private identify [(state Summaries) (id i32/T) (params (array/T reader/Form))
-  (matches (-> text/T i32/T bool/T))] unit/T
-  (let found (array/find-index params (lambda [param]
-    (match (get param value)
-      ((Group 40 (:array (:as {value (Symbol name)} token) :rest))
-        (and (! (text/= name "_")) (apply matches name (get token start))))
-      (_ false))))
-    ; Parameter groups begin with the reader's list marker.
-    (match found ((Some i) (map/put (get state slots) id (- i 1))) (_ ()))))
+  (matches (-> text/T i32/T bool/T)) (i i32/T :default 1)] unit/T
+  ; The reader inserts a list marker before the first parameter.
+  (if (< i (array/length params))
+    (let token (match (array/get params i)
+      ({value (Group 40 (:array head :rest))} head)
+      (_ (array/get params i)))
+      (match (get token value)
+        ((Symbol name) :when (and (! (text/= name "_")) (apply matches name (get token start)))
+          (map/put (get state slots) id (- i 1)))
+        (_ (identify state id params matches :i (+ i 1)))))
+    ()))
 
 ; Mark a declaration before descending so a recursive dependency has no proven slot.
-(fn/private schedule [(state Summaries) (item Declaration) (stack (list/T Frame))] (list/T Frame)
+(fn/private schedule-direct [(state Summaries) (item Declaration) (stack (list/T Frame))] (list/T Frame)
   (let id (get item id)
     (if (and (set/insert (get state started) id)
       (match (get state include) ((Some keep) (apply keep item)) (_ true)))
@@ -407,6 +422,16 @@
         (_ stack))
       stack)))
 
+(fn/private schedule [(state Summaries) (site Site) (stack (list/T Frame))] (list/T Frame)
+  (match (get site target)
+    ((Direct item) (schedule-direct state item stack))
+    ((Indirect {value (Group 40 (:array {value (Symbol "lambda")} {value (Group 91 params)} body))})
+      (let id (summary-key site)
+        (if (and (set/insert (get state started) id) (! (contains-return body)))
+          (list/prepend (new Frame id params (list/prepend body (list/empty)) (set/create) (variant _ None)) stack)
+          stack)))
+    (_ stack)))
+
 (fn/private finish [(state Summaries) (frame Frame)] unit/T
   (match (get frame origin)
     ((None) ())
@@ -416,16 +441,16 @@
 ; Suspend the caller until the callee's slot is known, then follow only that supplied argument.
 (fn/private follow-call [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
   (match (map/get (get (get state index) results) (snapshot/range value))
-    ((Some {form form target (Direct item) inputs args}) :when (ref/same value form)
-      (let id (get item id)
+    ((Some site) :when (ref/same value (get site form))
+      (let id (summary-key site)
         (match (map/get (get state slots) id)
           ((Some slot)
-            (match (array/find args (lambda [arg] (= slot (get arg slot))))
+            (match (array/find (get site inputs) (lambda [arg] (= slot (get arg slot))))
               ((Some {value (Some input)})
                 (list/prepend (with frame {pending (list/prepend input (get frame pending))}) stack))
               (_ stack)))
           (_ :when (set/contains (get state started) id) stack)
-          (_ (schedule state item (list/prepend
+          (_ (schedule state site (list/prepend
             (with frame {pending (list/prepend value (get frame pending))}) stack))))))
     (_ stack)))
 
@@ -461,19 +486,17 @@
         ((Empty) (do (finish state frame) (solve state rest)))
         ((Link value pending) (solve state (advance state value (with frame {:pending}) rest)))))))
 
-; Maps direct declaration IDs to parameters returned unchanged through verified helpers.
+; Maps declaration IDs and inline lambda keys (-1 minus site ID) to unchanged parameter slots.
 ; @param include Selects declarations whose results the rule allows forwarding through.
 (fn returned-slots [(index Index) (include (option/T (-> Declaration bool/T)) :optional)] (map/T i32/T i32/T)
   (let state (new Summaries index (set/create) (map/create) include)
     (do
       (array/for-each (get index ordered) (lambda [site]
-        (match (get site target)
-          ((Direct item) (solve state (schedule state item (list/empty))))
-          (_ ()))))
+        (solve state (schedule state site (list/empty)))))
       (get state slots))))
 
 ; Explores conditional and match arms, sequence tails, let bodies and checked local aliases.
-; Optional return summaries map declaration IDs to unchanged argument slots in this snapshot.
+; Optional return summaries come from returned-slots for the same snapshot.
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
 (fn origins [(index Index) (budget i32/T)

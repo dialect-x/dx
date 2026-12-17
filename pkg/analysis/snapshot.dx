@@ -73,6 +73,14 @@
               (_ ())) ()))))
       (variant _ Ok out))))
 
+; Locates the written callee of an explicit application or pipeline stage.
+(fn applied-head [(index Index) (form reader/Form)] (option/T reader/Form)
+  (match (map/get (get index stages) (range form))
+    ((Some stage) (variant _ Some (get stage head)))
+    (_ (match (get form value)
+      ((Group 40 (:array {value (Symbol "apply")} callee :rest)) (variant _ Some callee))
+      (_ (variant _ None))))))
+
 ; Resolves exact source ranges including complete intermediate pipeline results.
 (fn find [(index Index) (start i32/T) (end i32/T)] (option/T reader/Form)
   (match (map/get (get index written) start)

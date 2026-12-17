@@ -106,11 +106,13 @@ Breadth-first traversal visits each distinct form once per argument and retains 
 On equal-length paths the first arm wins.
 Flow paths share immutable list tails.
 A known origin in one arm can coexist with an unsupported expression in the other.
-An indirect call remains an explicit producer with an unresolved target.
+An indirect call remains an explicit producer unless a summary proves that its inline lambda returns an argument unchanged.
 An edge describes a checked expression and makes no claim about runtime reachability.
 
-To follow results through direct helpers, pass `:returns (variant _ Some summaries)` to `call/origins`.
-The map associates a declaration ID with the zero-based parameter slot returned unchanged.
+To follow results through direct helpers and immediately applied lambdas, pass `:returns (variant _ Some summaries)` to `call/origins`.
+Each value identifies the zero-based parameter slot returned unchanged.
+Named helpers use their nonnegative declaration ID as the key.
+Inline lambdas use `-1 - site.id` so their application keys cannot collide with declaration IDs.
 Build it from the same checked snapshot as the calls.
 Build the map with `(call/returned-slots index)` for helpers returning a parameter unchanged, including helpers with a written host effect bound.
 Pass `:include` with a predicate on declarations to stop inference at results labeled by your rule.
@@ -118,7 +120,10 @@ The predicate applies at every depth.
 A caller can follow a direct helper through a nested call or pipeline only when that helper has a proven slot and the invocation supplies it.
 An unresolved call, an omitted selected argument or a cycle in the return dependencies leaves the caller without a summary.
 An explicit stack lets each helper suspend while its callee is checked, independent of source order.
-A bare parameter needs no binding rows.
+In a named helper a bare parameter needs no binding rows.
+In an inline lambda even a bare parameter requires a checked read of its exact binding.
+For example, `(apply (lambda [a b] b) 2 (clock))` forwards slot 1 and `(|> (clock) (lambda [x] x) wait)` forwards slot 0.
+A lambda may inspect a capture to choose a branch, but returning the capture cannot prove an argument unchanged.
 More complex bodies require entry-file bindings and follow each read back to the exact parameter token.
 The summary follows immutable aliases, local binding bodies and the final expression of `do`.
 Every arm of `match`, `if`, `if/likely`, `if/unlikely` or `if/let` must reach the same parameter.
@@ -128,6 +133,8 @@ The summary visits a shared initializer once even when several branches read it.
 A missing link, a transformation or an explicit `return` keeps the summary unknown.
 Each flow rule computes its slots once per declaration after validating all annotations.
 Each `Returned` step records the invocation span and slot.
+An `Applied` step also retains the written lambda span for explanations.
+These applications still count as indirect calls.
 The search follows only the argument supplied by that invocation, using checked slots even when named arguments appear out of order.
 A missing argument leaves the origin unknown.
 Without a summary the call remains a producer.
@@ -213,6 +220,7 @@ The `at` span locates the producer or the place where tracing stopped.
 The `input` span covers the receiving call and the final number identifies its zero-based parameter slot.
 The `via` list runs from producer to use.
 Each step has a start and end followed by a binding ID for `read` or a forwarded parameter slot for `returned`.
+An `applied` step stores the invocation range, written lambda range and forwarded slot in that order.
 The other steps are `then`, `else`, `arm`, `last` and `body`.
 
 | Severity | ID | Payload after the path |

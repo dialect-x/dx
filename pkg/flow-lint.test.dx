@@ -950,3 +950,95 @@
               target (Indirect {start 118 end 138}) inputs (:array {slot 0 value (Some {start 110 end 117})})}})})}) true)
           (_ false)))
       (_ false))))
+
+(fn/private lambda-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "p.dx" (text/format
+        "; @returns-unit ms\n"
+        "(fn clock [] i32/T 1)\n"
+        "; @param-unit t s\n"
+        "(fn wait [(t i32/T)] i32/T t)\n"
+        "(fn run [] i32/T (wait (apply (lambda [a b] b) 2 (clock))))\n"
+        "(fn pipe [(flag bool/T)] i32/T\n"
+        "  (|> (clock) (lambda [v] (if flag v (let alias v alias))) wait))\n"
+        "(fn captured [(x i32/T)] i32/T (wait (apply (lambda [v] x) (clock))))\n"
+        "(fn shadow [] i32/T (wait (apply (lambda [v] (let v 1 v)) (clock))))\n"
+        "(fn changed [] i32/T (|> (clock) (lambda [v] (+ v 1)) wait))\n"))
+      files)))
+
+(fn/private lambda-report [] text/T
+  (text/format
+    "(calls 1 (file 0 \"p.dx\" \"sha256:838084ac69796942f991014fd9365c16d63894625db71871a3365ce8b9854b51\")"
+    " (decl 0 0 59 88 63 67)"
+    " (decl 1 0 19 40 23 28)"
+    " (call 0 106 147 (direct 0) (arg 0 112 146))"
+    " (call 1 112 146 (indirect 119 135) (arg 0 136 137) (arg 1 138 145))"
+    " (call 2 138 145 (direct 1))"
+    " (call 3 182 244 (direct 0) (arg 0 186 238))"
+    " (call 4 186 238 (indirect 194 238) (arg 0 186 193))"
+    " (call 5 186 193 (direct 1))"
+    " (call 6 277 314 (direct 0) (arg 0 283 313))"
+    " (call 7 283 313 (indirect 290 304) (arg 0 305 312))"
+    " (call 8 305 312 (direct 1))"
+    " (call 9 336 383 (direct 0) (arg 0 342 382))"
+    " (call 10 342 382 (indirect 349 373) (arg 0 374 381))"
+    " (call 11 374 381 (direct 1))"
+    " (call 12 406 444 (direct 0) (arg 0 410 438))"
+    " (call 13 410 438 (indirect 418 438) (arg 0 410 417))"
+    " (call 14 410 417 (direct 1))"
+    " (bindings 1 (file \"p.dx\" \"sha256:838084ac69796942f991014fd9365c16d63894625db71871a3365ce8b9854b51\")"
+    " (bind 0 \"t\" 70 71) (read 0 86 87)"
+    " (bind 1 \"a\" 128 129)"
+    " (bind 2 \"b\" 130 131) (read 2 133 134)"
+    " (bind 3 \"flag\" 160 164)"
+    " (bind 4 \"v\" 203 204) (read 3 210 214) (read 4 215 216)"
+    " (bind 5 \"alias\" 222 227) (read 5 230 235) (read 4 228 229)"
+    " (bind 6 \"x\" 261 262)"
+    " (bind 7 \"v\" 299 300) (read 6 302 303)"
+    " (bind 8 \"v\" 358 359)"
+    " (bind 9 \"v\" 366 367) (read 9 370 371)"
+    " (bind 10 \"v\" 427 428) (read 10 433 434)))"))
+
+(fn/private lambda-wire [(report text/T)] (result/T text/T text/T)
+  (let/* [
+    (facts (try/result (call/try-parse (lambda-files) report)))
+    (state (try/result (flow/try-prepare facts flow-tag/try-read)))]
+    (variant _ Ok (diagnostic/write (diagnostic/collect state 100)))))
+
+(test "immediate lambdas forward only checked parameters on every branch"
+  (match (lambda-wire (lambda-report))
+    ((Ok wire)
+      (match (diagnostic/try-parse (lambda-files) wire)
+        ((Ok {groups (:array {rule (Unit) checked 2 unknown 3 indirect 5 findings (:array
+          {kind (UnitMismatch "ms" "s") primary {start 138 end 145}
+            steps (:array (Applied {start 112 end 146} {start 119 end 135} 1))}
+          {kind (UnitMismatch "ms" "s") primary {start 186 end 193}
+            steps (:array (Applied {start 186 end 238} {start 194 end 238} 0))}
+          {kind (Unlabeled) primary {start 283}}
+          {kind (Unlabeled) primary {start 342}}
+          {kind (Unlabeled) primary {start 410}})} _)}) true)
+        (_ false)))
+    (_ false)))
+
+(test "an unresolved parameter read prevents lambda forwarding"
+  (match (lambda-wire (text/replace (lambda-report) " (read 2 133 134)" ""))
+    ((Ok wire)
+      (match (diagnostic/try-parse (lambda-files) wire)
+        ((Ok {groups (:array {checked 1 unknown 4} _)}) true)
+        (_ false)))
+    (_ false)))
+
+(test "an apply argument cannot replace the checked callee"
+  (match (lambda-wire (text/replace (lambda-report) "(indirect 119 135)" "(indirect 138 145)"))
+    ((Err "expression outside call") true)
+    (_ false)))
+
+(test "a lambda step cannot attribute the result to the argument expression"
+  (match (lambda-wire (lambda-report))
+    ((Ok wire)
+      (match (diagnostic/try-parse (lambda-files)
+        (text/replace wire "(applied 112 146 119 135 1)" "(applied 112 146 138 145 1)"))
+        ((Err "invalid applied lambda") true)
+        (_ false)))
+    (_ false)))
