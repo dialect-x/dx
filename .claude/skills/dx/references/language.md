@@ -2290,6 +2290,8 @@ A literal `:when false` excludes the arm body from inferred host calls even if t
 The arm still has to type-check.
 For example, `(match flag (_ :when false (read)) (_ 3))` needs no permission for `read`.
 A literal `:when true` still requires its pattern to match.
+If the pattern accepts every input, the checker excludes all later arms from inferred host calls.
+For example, `(match flag (true 1) (_ :when true 3) (_ (read)))` needs no permission for `read`.
 A computed guard or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
 Calls used to construct the message still count.

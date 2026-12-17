@@ -1534,8 +1534,8 @@
 ; A summary can select a single arm by tag only when the payload always matches.
 ; Guards and refutable subpatterns still use the ordinary union of possible results.
 (fn/private by-tag [(arm body/Arm)] bool/T
-  (match (get arm guard)
-    ((Some _) false)
+  (match arm
+    ((:or {reordered true} {guard (Some _)}) false)
     (_ (match (get (get arm pattern) op)
       ((Case _ _ _ parts) (array/all parts accepts-all))
       ((Wildcard) true)
@@ -2370,11 +2370,22 @@
       (match (nested-case value part)
         ((Some true)
           (match guard
-            ((:or (None) (Some {op (Bool true)})) (variant _ Some arm))
+            ((:or (None) (Some {op (Bool true)})) :when (! (get arm reordered)) (variant _ Some arm))
             (_ (variant _ None))))
         ((Some false) (nested-arm value arms (+ i 1)))
         (_ (variant _ None))))
     (_ (variant _ None))))
+
+; Trim in source order before separating early returns from continuing arms.
+; A moved return can no longer prove that its synthetic fallback is unreachable.
+(fn/private reachable-prefix [(arms (array/T body/Arm))] (array/T body/Arm)
+  (match (array/find-index arms (lambda [arm]
+    (match arm
+      ({guard (Some {op (Bool true)}) reordered false pattern part} (accepts-all part))
+      (_ false))))
+    ((Some i) :when (< (+ i 1) (array/length arms))
+      (array/init (+ i 1) (lambda [slot] (array/get arms slot))))
+    (_ arms)))
 
 ; A false guard rules out its own body even if other patterns or guards remain undecided.
 ; Keep the subject in place and share unchanged matches with the ordinary walk.
@@ -2383,8 +2394,11 @@
     (match (get arm guard)
       ((Some {op (Bool false)}) false)
       (_ true)))
-    (if (array/all arms possible) expr
-      (with expr {op (variant _ Match subject (array/filter arms possible))}))))
+    (let/* [
+      (prefix (reachable-prefix arms))
+      (kept (if (array/all prefix possible) prefix (array/filter prefix possible)))]
+      (if (ref/same kept arms) expr
+        (with expr {op (variant _ Match subject kept)})))))
 
 ; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
 ; Retain the subject so its setup and the selected payload bindings are still inspected.
@@ -2913,12 +2927,15 @@
     (read (with subject {op (variant _ Local token)}))
     (early ((vector/create body/Arm)))
     (continuing ((vector/create body/Arm)))
-    (_ (array/for-each arms (lambda [arm]
-      (vector/push (if (returns-value (get arm body)) early continuing) arm))))
+    (_ (array/for-each (reachable-prefix arms) (lambda [arm]
+      (if (returns-value (get arm body))
+        (vector/push early (if (= (vector/length continuing) 0) arm (with arm {reordered true})))
+        (vector/push continuing arm)))))
     (join (with step {op (variant _ Match read (array/of-vector continuing))}))
     (next (continue-arm parent i join rest))
     (fallback (new pattern/T token (get subject type) (variant _ Wildcard)))
-    (_ (vector/push early (new body/Arm fallback (variant _ None) next)))
+    (_ (if (> (vector/length continuing) 0)
+      (vector/push early (new body/Arm fallback (variant _ None) next false)) ()))
     (choice (with parent {op (variant _ Match read (array/of-vector early))}))]
     (with parent {op (variant _ Let (array/literal body/Binding saved) choice)})))
 
@@ -3248,7 +3265,7 @@
         (subject (new body/Expr site unit (variant _ Unit)))
         (wildcard (new pattern/T site unit (variant _ Wildcard)))
         (arms (array/map (array/of-vector targets) (lambda [target]
-          (new body/Arm wildcard (variant _ None) target))))]
+          (new body/Arm wildcard (variant _ None) target false))))]
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 

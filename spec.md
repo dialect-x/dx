@@ -26,12 +26,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recognize an irrefutable pattern guarded by literal `true` as the last reachable arm even when the subject is unknown.
-For example, `(match flag (true 1) (_ :when true 3) (_ (read)))` needs no host permission.
-Preserve earlier reachable calls and subject evaluation.
-Check early returns mixed with continuing arms before and after a catch-all so regrouping cannot hide a call.
+Add an opt-in type check before applying a single-file structural edit with `dx select --check --write`.
+Use the original file location to resolve imports and check the complete edited text before the atomic replacement.
+For example, replacing `42` with `true` in `(fn answer [] i32/T 42)` must report a type error and leave the file unchanged.
+Cover a valid multi-rule patch, a rejected edit, a local import and a repair of an existing type error.
+Keep ordinary structural editing available for data files and partial programs.
 
 ## Implementation notes
+
+An irrefutable arm with a literal `:when true` ends the reachable part of a match for host effects.
+Earlier branches and subject evaluation still count, even when the guarded arm returns a callback and an earlier arm continues.
+The [catchAllGuards model](verify/README.md) checks both boolean inputs across 256 programs with early returns, discarded closures and setup calls.
 
 The host effect checker ignores bodies guarded by literal `false` even when the subject is unknown.
 It still checks the subject and computed guards for calls, including expressions that end in `false`.

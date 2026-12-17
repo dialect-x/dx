@@ -4724,6 +4724,39 @@
       (denied "" "" "(choose (new Box other))")
       (denied "mut " "" "(do (set box task (variant _ Run read)) (choose box))"))))
 
+(test "true catch-all guards preserve earlier arms and subject calls"
+  (let/* [
+    (run (lambda [(body text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn root [(flag bool/T)] i32/T :effects [] " body ")") "")))
+    (bad (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(match flag (true 1) (_ :when true 3) (_ (read)))"))
+      (result/is-ok (run "(match flag ((:as _ x) :when true 1) (_ :when (do (read) true) 0) (_ 2))"))
+      (bad "(match flag (true (read)) (_ :when true 3) (_ 0))")
+      (bad "(match flag (true :when true 3) (_ (read)))")
+      (bad "(match flag (_ :when flag 3) (_ (read)))")
+      (bad "(match (do (read) flag) (_ :when true 3) (_ 0))"))))
+
+(test "true catch-all guards before and after a continuing callback"
+  (let/* [
+    (run (lambda [(arms text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(fn choose [(flag bool/T)] (-> i32/T) "
+        "  (let h (match flag " arms ") (lambda [] (h)))) "
+        "(fn root [(flag bool/T)] i32/T :effects [] (apply (choose flag)))") "")))]
+    (and
+      (result/is-ok (run "(true (return local)) (_ :when true local) (_ (return read))"))
+      (result/is-ok (run "(true local) (_ :when true (return local)) (_ read)"))
+      (match (run "(true read) (_ :when true (return local)) (_ local)")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false)))))
+
 (test "unknown match inputs preserve setup and static checks around false guards"
   (let/* [
     (run (lambda [(body text/T)]

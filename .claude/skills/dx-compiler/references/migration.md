@@ -140,7 +140,9 @@ Check the guard node itself for a boolean literal because even a constant result
 Use `literalGuards` to compare nested guard selection at direct calls, closure construction and invocation.
 Use `unknownGuards` to compare both input values when no subject summary selects a single arm.
 Keep reachability filtering in the effect view so the type checker still enforces restrictions on unreachable bodies.
-Before dropping a suffix of arms, check whether `guarded-match` has already separated early returns from continuing arms.
+Apply `reachable-prefix` before `guarded-match` separates early returns from continuing arms.
+A return moved ahead of an earlier continuing branch must keep its `reordered` flag through subsequent transformations.
+Use `catchAllGuards` to check that neither tag selection nor a catch-all hides the continuation.
 Check the callback targets and the ordinary effect walk together with `nestedFallbackRows`.
 Use `nestedEnumArms` to check source order and payload positions across user-defined constructors.
 Use `recordArms` to check immutable field identity across reordered initializers and competing alternatives.
