@@ -368,6 +368,11 @@ Save both the payload before wrapping and the entire option after wrapping.
 Count initializer calls separately from unconditional setup when only the present branch saves a closure.
 The mutation ignores a present callback and must expose an undeclared host call.
 
+Run `node verify/effect.mjs --model deferredHelpers --mutate` for 288 programs and 576 executions.
+Check both result cases with a closure or a native callback forwarded through a named helper.
+Compare setup calls with zero, one and two invocations and use subtraction to expose swapped arguments.
+The mutation hides the forwarded target so a pure caller can reach the host.
+
 Run `node verify/effect.mjs --model capturedResults --mutate` for 288 programs and 576 executions.
 Compare closures that match a captured result or option containing a closure or native function reference.
 Check direct and saved closures with an alias shadowing the subject in the successful arm.

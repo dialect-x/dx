@@ -938,6 +938,32 @@ It checks `twice` against that promise at both calls in `run`.
 Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
 
+#### Forwarding a captured callback
+
+A returned closure may call a named helper that only invokes its first parameter with the remaining data arguments unchanged and in order.
+The closure must pass a captured callback followed by its own data parameters in order.
+
+```dx
+(import std/result)
+
+(fn forward [(f (-> i32/T))] i32/T (f))
+
+(fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
+  (-> i32/T) :effects []
+  (lambda []
+    (match task
+      ((Ok _) x)
+      ((Err f) (forward f)))))
+
+(test "a forwarded callback runs only for the selected case"
+  (and (= (apply (delay 5 (variant _ Ok (lambda [] (trap))))) 5)
+    (= (apply (delay 5 (variant _ Err (lambda [] 7)))) 7)))
+```
+
+Here `delay` constructs the closure without host access and the returned arrow depends only on `(row 1 Err)`.
+Setup before the lambda still counts toward construction.
+The checker stays conservative if the helper does extra work or receives computed arguments.
+
 #### Passing a callback through an option
 
 A helper can receive a closure through one standard `option/T`.

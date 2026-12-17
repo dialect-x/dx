@@ -2678,6 +2678,24 @@ async function checkAnnotations() {
     assert.deepEqual(await request('type 2 6'), {ok: true, type: `(-> ${taskType('A')} A A)`})
     assert.deepEqual(await request('type 5 19'), {ok: true, type: `(-> ${taskType('i32/T')} i32/T i32/T :effects [(row 0 Ok)])`})
 
+    // A body-only edit can invalidate a deferred callback even when the helper signature stays fixed.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn delay [(f (-> i32/T :effects [(row E)]))] (-> i32/T) :effects []
+  (lambda [] (dep/forward f)))
+(fn root [] i32/T :effects [] (let thunk (delay read) 0))`)
+    for (const body of ['(f)', '(do (tick) (f))', '(let f tick (f))', '(f)']) {
+      writeFileSync(dep, `(import/fn tick "env" "tick" [] i32/T)
+(fn forward [(f (-> i32/T))] i32/T ${body})`)
+      const reply = await request()
+      if (body === '(f)') {
+        assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request('type 3 5'), {
+          ok: true, type: '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])',
+        })
+      } else assert.match(reply.diagnostic, /delay -> dep\/forward -> dep\/tick -> env\.tick/)
+    }
+
     // An edit to the supplied case changes whether the helper can invoke the host callback.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

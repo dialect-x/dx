@@ -3371,6 +3371,49 @@ function* enumClosures(dispatch) {
   }
 }
 
+// Vary both the callback representation and the data forwarded unchanged through a helper.
+function* deferredHelpers() {
+  for (const data of [false, true]) yield* forwardedPayloads(data)
+}
+
+function* forwardedPayloads(data) {
+  const types = data ? 'i32/T i32/T i32/T' : 'i32/T'
+  const params = data ? '(x i32/T) (y i32/T)' : ''
+  const args = data ? ' x y' : ''
+  const run = data ? '(run 8 5)' : '(run)'
+  for (const kind of ['->', 'FnRef']) for (const active of ['Ok', 'Err']) for (const setup of [false, true]) {
+    const inactive = active === 'Ok' ? 'Err' : 'Ok'
+    const callback = name => kind === '->' ? name : `(ref/func ${name})`
+    const pair = `(result/T (${kind} ${types} :effects [(row 0 Ok)]) (${kind} ${types} :effects [(row 0 Err)]))`
+    const queries = [['6 5', `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`]]
+    const closure = `(lambda [${data ? 'x y' : ''}] (match task ((${active} f) (forward f${args})) ((${inactive} _) 5)))`
+    const body = setup ? `(do (tick) ${closure})` : closure
+    for (const name of ['local', 'read']) for (const mode of ['active', 'inactive', 'choice']) {
+      const yes = `(variant _ ${active} ${callback(name)})`
+      const no = `(variant _ ${inactive} ${callback('read')})`
+      const arg = mode === 'active' ? yes : mode === 'inactive' ? no : `(if flag ${yes} ${no})`
+      for (const count of [0, 1, 2]) {
+        const use = ['0', run, `(+ ${run} ${run})`][count]
+        const replay = `(import std/result)
+(import/fn read "env" "read" [${data ? "i32/T i32/T" : ""}] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [${params}] i32/T ${data ? '(- x y)' : '3'})
+(fn forward [(f (${kind} ${types}))${data ? ' ' + params : ''}] i32/T (apply f${args}))
+(fn save [(task (result/T (${kind} ${types} :effects [(row E)]) (${kind} ${types} :effects [(row F)])))]
+  (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body})
+(fn root [(flag bool/T)] i32/T (let run (save ${arg}) ${use}))`
+        const text = replay.replace('i32/T (let run', 'i32/T :effects [tick] (let run')
+        const runs = [0, 1].map(input => {
+          const selected = mode === 'active' || (mode === 'choice' && input === 1)
+          const calls = selected && name === 'read' ? count : 0
+          return {input, calls, ticks: Number(setup), result: count * (selected ? 3 : 5) + 4 * calls}
+        })
+        yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0)}
+      }
+    }
+  }
+}
+
 // A deferred match keeps the selected payload bound until the closure is called.
 function* capturedResults() {
   for (const wrapper of ['result', 'option']) yield* capturedCases(wrapper)
@@ -3805,8 +3848,9 @@ const models = [
   [propagatedResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
   [enumParameters, 256, '(same-callbacks (get entry args) actual)', 'true'],
-  [capturedEnums, 256, '(forwarding-body closure params body)', '(with closure {op (variant _ Trap)})'],
-  [capturedResults, 288, '(forwarding-body closure params body)', '(with closure {op (variant _ Trap)})'],
+  [capturedEnums, 256, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
+  [deferredHelpers, 288, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
+  [capturedResults, 288, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
   [savedFallbacks, 24, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
   [raisedErrors, 72, '(array/of-vector early)', '(array/literal body/Arm (new body/Arm fallback (variant _ None) next))'],
   [optionFallbacks, 36, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
@@ -4130,7 +4174,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === resultSequences || source === optionalResults || source === optionFallbacks || source === raisedErrors || source === payloadResults || source === propagatedResults) {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === resultChoices || source === enumResults || source === capturedResults || source === capturedEnums || source === enumParameters) {
+        } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
           const fixed = source === rowChoices ? ' tick' : ''
@@ -4192,7 +4236,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

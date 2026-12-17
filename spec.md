@@ -1755,6 +1755,8 @@ An ordinary helper, an imported resource or an unknown name cannot stand for an 
 A named row on one callback payload of a required `result/T` grants only that case when the other payload binds a different name.
 For these parameters `dx type` distinguishes `(row 0 Ok)` from `(row 0 Err)` in the first slot.
 A shared name keeps the whole-slot display `(row 0)`.
+A returned closure can defer a captured callback through one named helper that only calls its first parameter.
+Both calls must pass the remaining data arguments unchanged in slot order.
 
 A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
 The guarantee belongs to invocation of the supplied callback.
@@ -2219,28 +2221,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Defer the host effects of a callback passed through a direct helper inside a returned closure.
-The following factory currently fails its empty construction bound at `forward`.
-
-```dx
-(import std/result)
-
-(fn forward [(f (-> i32/T))] i32/T (f))
-
-(fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
-  (-> i32/T) :effects []
-  (lambda []
-    (match task
-      ((Ok _) x)
-      ((Err f) (forward f)))))
-```
-
-With the construction bound widened to `[(row F)]`, a Wasm replay of `Err read` performs no host call when the closure is discarded and one call when it runs.
-Start with the direct forwarding case in [effect analysis](compiler/effect.dx).
-Keep argument evaluation and any setup imports in the correct phase and leave unresolved helpers conservative.
-Check discarded and invoked closures in pure callers, require the error row on the returned arrow and repeat with the cases reversed.
+Follow a captured callback through two exact forwarding helpers in a returned closure.
+In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), add `(fn relay [(f (-> i32/T))] i32/T (forward f))` and replace the call in the error arm with `(relay f)`.
+The checker currently reports `delay -> relay -> forward -> indirect call` at construction.
+Preserve the returned error row, reject hidden setup and stop conservatively on cycles.
+Compare zero, one and two invocations with the single-helper version.
 
 ### Recent progress
+
+[Effect analysis](compiler/effect.dx) separates construction from invocation through a direct forwarding helper.
+The [deferredHelpers model](verify/README.md#host-access-through-callbacks) checks 288 programs and replays both paths.
 
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.

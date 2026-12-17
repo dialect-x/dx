@@ -188,6 +188,10 @@ Infer construction and invocation in separate scopes and test that a single unre
 For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.
 For a deferred match, preserve each pattern around its target and check the subject against the lambda parameters by token identity.
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
+
+Inspect a forwarding helper through `effect/body-entry` to avoid recursively normalizing its body.
+Check binder identities and slots at both calls with `effect/forwards-inputs`.
+Run `node verify/effect.mjs --model deferredHelpers --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
 Use `capturedEnums` to check that the selected tag and payload slot determine the deferred callback.
 Use `enumParameters` to check repeated invocations of one returned lambda.
 When testing a cache that might incorrectly merge visits, put a harmless call on both sides of the effectful call so either traversal order exposes the error.

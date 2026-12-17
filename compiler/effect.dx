@@ -30,7 +30,8 @@
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (enum/private InputUse (Unread) (DirectCalls) (OtherUse))
-(struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
+(type/alias/private Forwarder (-> symbol/Definition bool/T))
+(struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
@@ -1877,6 +1878,8 @@
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots)) "]: " (text/join chain " -> ") " -> " reason))))
 
+(struct/private ResultUses [(live demand/T) (forwards Forwarder)])
+
 (enum/private ResultFrame
   (Setup body/Expr body/Expr)
   (First body/Expr body/Expr)
@@ -1889,7 +1892,7 @@
   (with parent {op op type (if (signature/exits (get parent type)) (get value type) (get parent type))}))
 
 ; Only rebuild changed result paths, keeping conditions, guards and setup intact.
-(fn/private restore-result [(uses demand/T) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
+(fn/private restore-result [(uses ResultUses) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match parents
     ((Empty) value)
     ((Link (Setup parent old) rest)
@@ -2006,7 +2009,7 @@
             (guarded-result parent (- i 1) i (guarded-match parent i step subject arms rest))))
         (_ (guarded-result parent (- i 1) end tail))))))
 
-(fn/private forwarding-sequence [(uses demand/T) (expr body/Expr) (last body/Expr)
+(fn/private forwarding-sequence [(uses ResultUses) (expr body/Expr) (last body/Expr)
   (parents (list/T ResultFrame))] body/Expr
   (let/* [
     (end (match (get expr op)
@@ -2018,20 +2021,47 @@
       (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents))
       (forwarding-result uses guarded parents))))
 
-; Forward only the original parameters in their checked slot order.
-(fn/private forwarding-target [(params (array/T function/Parameter)) (expr body/Expr)] (option/T body/Expr)
-  (match (get expr op)
-    ((Call target args)
-      :when (and (= (array/length params) (array/length args))
-        (match (get target op)
-          ((Function _ _) true)
-          ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
-          (_ false))
-        (iter/all (iter/range 0 (array/length args)) (lambda [i]
-          (match (array/get args i)
+; Compare checked slots and binder identities on either side of a forwarding call.
+; The helper has an extra parameter and its caller has an extra argument.
+(fn/private forwards-inputs [(params (array/T function/Parameter)) (args (array/T body/Argument))
+  (first-param i32/T) (first-arg i32/T)] bool/T
+  (let count (- (array/length params) first-param)
+    (and (= count (- (array/length args) first-arg))
+      (iter/all (iter/range 0 count) (lambda [i]
+        (let at (+ i first-arg)
+          (match (array/get args at)
             ({slot slot omitted false value {op (Local input)}}
-              (and (= slot i) (ref/same input (get (array/get params i) token))))
-            (_ false)))))
+              (and (= slot at) (ref/same input (get (array/get params (+ i first-param)) token))))
+            (_ false))))))))
+
+; Only the original checked body can establish that the helper does no other work.
+(fn/private exact-forwarder [(entry Body)] bool/T
+  (match (get entry original)
+    ({signature {parameters (:as (:array {token binder} :rest) params)}
+      body (Some {op (Call {op (Local target)} args)})}
+      (and (ref/same binder target)
+        (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
+        (forwards-inputs params args 1 0)))
+    (_ false)))
+
+; Require a captured local because computing a callback can perform other work.
+(fn/private forwarding-target [(uses ResultUses) (params (array/T function/Parameter)) (expr body/Expr)]
+  (option/T body/Expr)
+  (match (get expr op)
+    ((Call {op (Function item _)}
+      (:as (:array {slot 0 omitted false value (:as {op (Local token)} argument)} :rest) args))
+      :when (and (signature/row-value (get expr type)) (callback-parameter (get argument type))
+        (array/all params (lambda [param]
+          (and (! (ref/same token (get param token))) (signature/row-value (get param type)))))
+        (forwards-inputs params args 0 1)
+        (apply (get uses forwards) item))
+      (variant _ Some argument))
+    ((Call target args)
+      :when (and (match (get target op)
+        ((Function _ _) true)
+        ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
+        (_ false))
+        (forwards-inputs params args 0 0))
       (variant _ Some target))
     (_ (variant _ None))))
 
@@ -2104,8 +2134,8 @@
 
 ; A sequence has the union of its invocation effects.
 ; Represent this join in the effect view using the same target union as a match.
-(fn/private forwarding-body [(expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
-  (match (forwarding-target params value)
+(fn/private forwarding-body [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+  (match (forwarding-target uses params value)
     ((Some target) target)
     (_ :when (signature/row-value (get value type))
       (let/* [
@@ -2115,7 +2145,7 @@
           (match (get value op)
             ((Do steps) (array/all steps (lambda [step]
               (and (signature/row-value (get step type))
-                (match (forwarding-target params step)
+                (match (forwarding-target uses params step)
                   ((Some target) (do (vector/push targets target) true))
                   (_ false))))))
             (_ false))))
@@ -2131,7 +2161,7 @@
 
 ; A captured enum has an immutable tag and reading the local performs no setup.
 ; Keep the patterns around the deferred targets so each payload resolves in its own arm.
-(fn/private forwarding-lambda [(expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+(fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
   (match (get value op)
     ((Match (:as {op (Local token)} subject) arms)
       :when (and (variant/is-enum (get subject type))
@@ -2141,15 +2171,15 @@
         (let/* [
           (body (get arm body))
           (closure (new body/Expr (get body form) (get expr type) (variant _ Lambda params body)))]
-          (with arm {body (forwarding-body closure params body)}))))
+          (with arm {body (forwarding-body uses closure params body)}))))
         (with expr {op (variant _ Match subject choices)})))
-    (_ (forwarding-body expr params value))))
+    (_ (forwarding-body uses expr params value))))
 
 ; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
 ; Binder identity keeps a nested setup local distinct from a shadowed name in the suffix.
-(fn/private saved-target [(uses demand/T) (value body/Expr) (out (vector/T body/Binding))] body/Expr
+(fn/private saved-target [(uses ResultUses) (value body/Expr) (out (vector/T body/Binding))] body/Expr
   (match (get value op)
-    ((Lambda params body) (forwarding-lambda value params body))
+    ((Lambda params body) (forwarding-lambda uses value params body))
     ((Let entries body)
       (do
         (array/for-each entries (lambda [entry] (vector/push out entry)))
@@ -2170,19 +2200,19 @@
     (_ value)))
 
 ; Preserve the original checked bindings for code generation.
-(fn/private saved-results [(uses demand/T) (expr body/Expr) (entries (array/T body/Binding)) (body body/Expr)] body/Expr
-  (if (! (array/any entries (lambda [entry] (demand/returned uses (get entry token))))) expr
+(fn/private saved-results [(uses ResultUses) (expr body/Expr) (entries (array/T body/Binding)) (body body/Expr)] body/Expr
+  (if (! (array/any entries (lambda [entry] (demand/returned (get uses live) (get entry token))))) expr
     (let out ((vector/create body/Binding))
       (do
         (array/for-each entries (lambda [entry]
-          (if (demand/returned uses (get entry token))
+          (if (demand/returned (get uses live) (get entry token))
             (let target (saved-target uses (get entry value) out)
               (vector/push out (with entry {value target})))
             (vector/push out entry))))
         (with expr {op (variant _ Let (array/of-vector out) body)})))))
 
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
-(fn/private forwarding-result [(uses demand/T) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
+(fn/private forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type))
@@ -2204,7 +2234,7 @@
     ((Match _ arms) :when (> (array/length arms) 0)
       (forwarding-result uses (get (array/get arms 0) body)
         (list/prepend (variant _ CaseBody expr 0 arms) parents)))
-    ((Lambda params value) (restore-result uses (forwarding-lambda expr params value) parents))
+    ((Lambda params value) (restore-result uses (forwarding-lambda uses expr params value) parents))
     (_ (restore-result uses expr parents))))
 
 ; Check the normalized exits so a guard and its continuation each expose their own target.
@@ -2240,7 +2270,7 @@
 
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
-(fn/private effect-body [(checked body/Function) (output signature/Type) (split bool/T)] body/Function
+(fn/private effect-body [(forwards Forwarder) (checked body/Function) (output signature/Type) (split bool/T)] body/Function
   (match (get checked body)
     ((Some expr) :when (or split (match output
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
@@ -2248,7 +2278,7 @@
       (let/* [
         (fallback (and (propagation/error-callback (get (get checked signature) result))
           (single-exit expr :allow-error true)))
-        (value (forwarding-result (demand/result-uses expr :fallback fallback) expr (list/empty)))]
+        (value (forwarding-result (new ResultUses (demand/result-uses expr :fallback fallback) forwards) expr (list/empty)))]
         (if (ref/same expr value) checked
           ; When every arm returns, the original expression has the exit type.
           (let result (if (signature/exits (get value type))
@@ -2272,7 +2302,7 @@
 
 ; The opposite payload of a result carrying a callback can depend on specialization.
 ; Keep the original body available when a later call needs conservative traversal.
-(fn/private body-view [(entry Body) (actual (array/T signature/Type))] View
+(fn/private body-view [(entry Body) (actual (array/T signature/Type)) (index symbol/T) (cache Bodies) (resolve Resolver)] View
   (let/* [
     (original (get entry original))
     (sig (get original signature))
@@ -2286,9 +2316,13 @@
         (let/* [
           (output (output-type sig types))
           (candidate (split-candidate (get sig result)))
-          (normalized (effect-body original output candidate))
+          (forwards (lambda [(helper symbol/Definition)] bool/T
+            (match (body-entry index cache helper resolve)
+              ((Ok body) (exact-forwarder body))
+              (_ false))))
+          (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
-            (new View types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create))))
+            (new View forwards types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
@@ -2298,15 +2332,19 @@
             (fresh normalized false)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
+; Read the original body without recursively normalizing the helper being inspected.
+(fn/private body-entry [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)]
+  (result/T Body signature/Error)
+  (let key (symbol/result-key item)
+    (match (map/get cache key)
+      ((Some entry) (variant _ Ok entry))
+      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty))
+        (do (map/put cache key fresh) (variant _ Ok fresh)))))))
+
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
   (types (array/T signature/Type))] (result/T View signature/Error)
-  (let/* [
-    (key (symbol/result-key item))
-    (entry (match (map/get cache key)
-      ((Some entry) entry)
-      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty))
-        (do (map/put cache key fresh) fresh)))))]
-    (variant _ Ok (body-view entry types))))
+  (let entry (try/result (body-entry index cache item resolve))
+    (variant _ Ok (body-view entry types index cache resolve))))
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get expr op)
@@ -2325,14 +2363,14 @@
     (types (get view types))]
     (match (propagation/parts (get operand type))
       ((Some _) :when (and (split-candidate (get operand type)) (single-exit operand :allow-error true))
-        (let target (forwarding-result (demand/result-uses operand) operand (list/empty))
+        (let target (forwarding-result (new ResultUses (demand/result-uses operand) (get view forwards)) operand (list/empty))
           (if (direct-result (list/prepend target (list/empty))) target operand)))
       ((Some {success success})
         :when (and (propagation/error-callback (get operand type))
           (function/row-data (get sig body-context)
             (if (= (array/length types) 0) success (specialize (substitutions sig types) success)))
           (single-exit operand :allow-error true))
-        (forwarding-result (demand/result-uses operand) operand (list/empty)))
+        (forwarding-result (new ResultUses (demand/result-uses operand) (get view forwards)) operand (list/empty)))
       (_ operand))))
 
 (fn/private deferred-error [(view View)] bool/T
@@ -2353,7 +2391,7 @@
               (match collect
                 ((Some view)
                   (let target (if (deferred-error view)
-                    (forwarding-result (demand/result-uses reason) reason (list/empty)) reason)
+                    (forwarding-result (new ResultUses (demand/result-uses reason) (get view forwards)) reason (list/empty)) reason)
                     (set view errors (list/prepend (variant _ Fallback reason target) (get view errors)))))
                 (_ (array/set early 0 true))))
             ((TryResult _ operand mapper)
