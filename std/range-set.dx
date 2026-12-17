@@ -1,5 +1,6 @@
 (import std/array)
 (import std/bool)
+(import std/option)
 (import std/order)
 (import std/vector)
 
@@ -25,12 +26,21 @@
 (fn (size Key) [(items (T Key))] i32/T
   (i32/>>> (array/length (get items edges)) 1))
 
+(fn/private (at Key) [(items (T Key)) (index i32/T)] (Range Key)
+  (let/* [
+    (edges (get items edges))
+    (offset (* 2 index))]
+    (new Range (array/get edges offset) (array/get edges (+ offset 1)))))
+
+; Returns the normalized interval at a zero-based position in ascending order in constant time.
+; Returns `None` for an index outside the set.
+(fn (maybe-at Key) [(items (T Key)) (index i32/T)] (option/T (Range Key))
+  (if (or (< index 0) (>= index (size items))) (variant _ None)
+    (variant _ Some (at items index))))
+
 ; Returns the normalized ranges in a fresh array in ascending order.
 (fn (ranges Key) [(items (T Key))] (array/T (Range Key))
-  (let edges (get items edges)
-    (array/init (size items) (lambda [i]
-      (let at (* 2 i)
-        (new Range (array/get edges at) (array/get edges (+ at 1))))))))
+  (array/init (size items) (lambda [i] (at items i))))
 
 ; Each endpoint toggles membership, starting outside the set.
 (fn/private inside [(count i32/T)] bool/T

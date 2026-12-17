@@ -791,7 +791,7 @@
     (imports (variant (option/T pipeline/EvaluationImports) Some
       (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
     (match (pipeline/evaluate "(demo/get)" :imports imports)
-      ((Ok (Compiled "(std/rb-tree/T i32/T bool/T)" (Tree 0 (Leaf "i32/T") (Leaf "bool/T")) _)) true)
+      ((Ok (Compiled "(std/rb-tree/T i32/T bool/T)" (Indexed "rb-tree" 0 (:array (Leaf "i32/T") (Leaf "bool/T"))) _)) true)
       (_ false))))
 
 (test "vector previews call public accessors through transitive imports"

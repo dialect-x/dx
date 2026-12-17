@@ -821,6 +821,7 @@ Each `(range-set/Range Key)` includes its start and excludes its end.
 `range-set/single` and `range-set/of-array` skip reversed and empty intervals.
 Overlaps and touching intervals merge into one range.
 `range-set/size` counts the normalized ranges and `range-set/ranges` returns a fresh array in order.
+`range-set/maybe-at` reads a single interval by zero-based position in constant time and returns `None` outside the set.
 Membership uses binary search.
 Union, intersection and difference each scan both sets of endpoints once and preserve the inputs.
 
@@ -832,6 +833,7 @@ Union, intersection and difference each scan both sets of endpoints once and pre
     (hours (r/of-array (array/literal _ (new r/Range 9 12) (new r/Range 12 17))))
     (free (r/difference hours (r/single 11 13)))]
     (and
+      (match (r/maybe-at free 1) ((Some {start 13 end 17}) true) (_ false))
       (r/contains hours 11)
       (! (r/contains free 11))
       (r/contains free 13)
@@ -851,6 +853,8 @@ A lookup takes logarithmic time and an edit touching *k* ranges takes O((*k* + 1
 
 Use `get` for the value at a point and `maybe-range` for its full stored interval.
 Both return `None` in gaps.
+Use `maybe-at` to read a range by zero-based position in logarithmic time.
+It returns `None` for an index outside the map.
 `size` counts intervals and `ranges` returns them in a fresh array in key order.
 
 ```dx
@@ -862,6 +866,9 @@ Both return `None` in gaps.
     (marked (label/put line 4 8 "name"))]
     (and
       (= (label/size marked) 3)
+      (match (label/maybe-at marked 1)
+        ((Some {start 4 end 8 value "name"}) true)
+        (_ false))
       (match (label/get line 4) ((Some "code") true) (_ false))
       (match (label/maybe-range marked 8)
         ((Some {start 8 end 12 value "code"}) true)

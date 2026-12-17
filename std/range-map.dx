@@ -19,6 +19,13 @@
 (fn (size Key Value) [(items (T Key Value))] i32/T
   (tree/size (get items index)))
 
+; Returns the range at a zero-based position in ascending key order in logarithmic time.
+; Returns `None` for an index outside the map.
+(fn (maybe-at Key Value) [(items (T Key Value)) (index i32/T)] (option/T (Range Key Value))
+  (match (tree/maybe-at (get items index) index)
+    ((Some [_ span]) (variant _ Some span))
+    ((None) (variant _ None))))
+
 ; Returns the ranges in ascending order in a fresh array.
 (fn (ranges Key Value) [(items (T Key Value))] (array/T (Range Key Value))
   (array/map (tree/entries (get items index)) (lambda [[_ span]] span)))

@@ -26,12 +26,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Add indexed access to normalized intervals in [range sets](std/range-set.dx).
-Use `range-set/maybe-at` to return one half-open interval in constant time without copying the entire set.
-Exercise negative and out-of-bounds indices, merged endpoints and unchanged snapshots.
-Use the operation for bounded `dx eval` previews with a shared budget for endpoints.
+Extend [host effect rows](#row-polymorphic-host-effects) to a required `(option/T (result/T (-> i32/T :effects [(row E)]) i32/T))` parameter.
+Start with one callback in `Ok` and plain data in `Err`.
+Specialize the row at each call, keeping `None` and `Some (Err …)` free of callback invocation effects while retaining argument setup effects.
+Check cross-namespace calls, inferred types, missing permissions and lookalike declarations.
 
 ## Implementation notes
+
+[`range-set/maybe-at` and `range-map/maybe-at`](.claude/skills/dx/references/standard-library.md) select a normalized interval by zero-based position in constant and logarithmic time respectively.
+Both return `None` outside the collection.
+The [preview planner](compiler/preview.dx) uses the same indexed operations for intervals and ordered trees.
+Each endpoint and map value shares the existing display budget and the outer length counts normalized intervals.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) shows persistent ordered trees in ascending key order.
 The preview uses `rb-tree/size` and `rb-tree/maybe-at` so repeated keys contribute to the total without expanding the tree.

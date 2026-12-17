@@ -104,10 +104,10 @@ function render(reply, api, value) {
     let i = 0
     // Charge every slot before reading it, including empty child arrays.
     while (i < length && remaining > 0) {
-      if (kind === 'rb-tree') {
-        const key = field(items, 'key' + id, child, i)
-        const value = field(items, 'value' + id, other, i)
-        parts.push('[' + key + ' ' + value + ']')
+      if (kind === 'rb-tree' || kind === 'range-set' || kind === 'range-map') {
+        const fields = child.map((shape, index) => field(items, 'entry' + id + '-' + index, shape, i))
+        const entry = fields.join(' ')
+        parts.push(kind === 'rb-tree' ? '[' + entry + ']' : '(range ' + entry + ')')
       } else {
         parts.push(field(items, 'item' + id, child, i))
       }
@@ -117,8 +117,8 @@ function render(reply, api, value) {
       preview.truncated = true
       parts.push('… ' + (length - i) + ' more')
     }
-    if (kind === 'vector' || kind === 'rb-tree') return ['(' + kind, ...parts].join(' ') + ')'
-    return '[' + parts.join(' ') + ']'
+    if (kind === 'array') return '[' + parts.join(' ') + ']'
+    return ['(' + kind, ...parts].join(' ') + ')'
   }
   preview.value = visit(value, shape)
   return preview

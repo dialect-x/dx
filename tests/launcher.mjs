@@ -84,6 +84,7 @@ async function checkPreviews() {
   checkRecordPreviews()
   await checkVectorPreviews()
   checkTreePreviews()
+  checkRangePreviews()
   await checkListPreviews()
   await checkPairPreviews()
   await checkResultPreviews()
@@ -369,6 +370,29 @@ function checkRecordPreviews() {
     value: '[{:start 11 :end 32 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
   assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (map/T i32/T i32/T)'})
   assert.deepEqual(replies[5], replies[0])
+}
+
+function checkRangePreviews() {
+  const many = '(range-set/of-array (array/init 10 (lambda [i] (new range-set/Range (* 2 i) (+ 1 (* 2 i))))))'
+  const joined = '(range-set/union (range-set/single 3 5) (range-set/single 1 3))'
+  const empty = '((range-map/empty i32/T text/T))'
+  const base = '(range-map/put ' + empty + ' 1 4 "tag")'
+  const split = '(range-map/put ' + base + ' 2 3 "x")'
+  const wrap = n => '(array/literal _ '.repeat(n) + base + ')'.repeat(n)
+  const input = ['((range-set/empty i32/T))', joined, many, empty, split, wrap(14), wrap(15), wrap(16)].join('\n')
+  const output = invoke(['eval', '--import', 'std/range-set', '--import', 'std/range-map', '--import', 'std/array', '--stdio'], {input})
+  const replies = output.trimEnd().split('\n').map(line => JSON.parse(line))
+  const set = (length, value, truncated = false) => ({ok: true, type: '(range-set/T i32/T)', length, value, truncated})
+  const map = (length, value) => ({ok: true, type: '(range-map/T i32/T text/T)', length, value, truncated: false})
+  const prefix = Array.from({length: 8}, (_, i) => '(range ' + 2 * i + ' ' + (2 * i + 1) + ')').join(' ')
+  assert.deepEqual(replies.slice(0, 5), [
+    set(0, '(range-set)'), set(1, '(range-set (range 1 5))'), set(10, '(range-set ' + prefix + ' … 2 more)', true),
+    map(0, '(range-map)'), map(3, '(range-map (range 1 2 "tag") (range 2 3 "x") (range 3 4 "tag"))'),
+  ])
+  for (const [i, suffix] of ['(range 1 4 …)', '(range 1 … …)', '… 1 more'].entries()) {
+    assert.equal(replies[5 + i].truncated, true)
+    assert.equal(replies[5 + i].value, '['.repeat(14 + i) + '(range-map ' + suffix + ')' + ']'.repeat(14 + i))
+  }
 }
 
 function checkTreePreviews() {

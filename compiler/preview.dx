@@ -17,7 +17,7 @@
 (enum Shape
   (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Linked i32/T Shape)
   (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape)
-  (Tree i32/T Shape Shape)
+  (Indexed text/T i32/T (array/T Shape))
   (Record i32/T (array/T Member)) (Enum i32/T (array/T Constructor)) (Ancestor i32/T) (Cut))
 
 ; Associates a public constructor with its positional payload shapes.
@@ -36,7 +36,8 @@
     ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
     ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
     ((Pair id first second) (text/format "[\"pair\"," id "," (encode first) "," (encode second) "]"))
-    ((Tree id first second) (text/format "[\"rb-tree\"," id "," (encode first) "," (encode second) "]"))
+    ((Indexed kind id fields)
+      (text/format "[" (json/quote kind) "," id ",[" (text/join (array/map fields encode) ",") "]]"))
     ((Record id fields)
       (let parts (array/map fields (lambda [field]
         (text/format "[" (json/quote (get field name)) "," (encode (get field shape)) "]")))
@@ -92,6 +93,29 @@
 (fn/private extract [(state State) (name text/T) (arg text/T) (tag text/T) (type signature/Type)] unit/T
   (add state name (text/format arg
     (payload (signature/render-type type) (text/format "(match a ((" tag " v) v) (_ (trap)))")))))
+
+; Reads one public field at a time because a nested field can exhaust the remaining slots.
+(fn/private indexed [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
+  (names (array/T text/T)) (types (array/T signature/Type))] (result/T Shape text/T)
+  (let/* [
+    (id (group state))
+    (name (get layer name))
+    (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))
+    (arg (text/format "[(a " (signature/render-type layer) ")"))
+    (_ (if (<= depth (limit))
+      (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "size a)")) ()))
+    (fields (try/result (array/try-init (array/length names) (lambda [(i i32/T)] (result/T Shape text/T)
+      (let/* [
+        (at (+ depth i))
+        (item (array/get types i))
+        (child (try/result (visit state item (+ at 1))))]
+        (if (>= at (limit)) (variant _ Ok (variant _ Cut))
+          (let read (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")
+            (do
+              (add state (text/format "entry" id "-" i)
+                (text/format arg " (i i32/T)] " (payload (signature/render-type item) read)))
+              (variant _ Ok child)))))))))]
+    (variant _ Ok (variant _ Indexed kind id fields))))
 
 ; Validate both branches even when the budget prevents reading a nested payload.
 (fn/private visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
@@ -162,25 +186,12 @@
                   (add state (text/format "some" id) (text/format arg "bool/T (match a ((Some _) true) ((None) false))"))
                   (if (< depth (limit)) (extract state (text/format "item" id) arg "Some" item) ()))) ())
             (variant _ Ok (variant _ Optional id (if (< depth (limit)) child (variant _ Cut)))))))
-      ({head (Named {owner "std/rb-tree" token {value (Symbol "T")}}) name name args (:array key value)}
-        (let/* [
-          (id (group state))
-          (left (try/result (visit state key next)))
-          (right (try/result (visit state value (+ next 1))))
-          (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))
-          (arg (text/format "[(a " (signature/render-type layer) ")"))
-          (read (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v "))]
-          (do
-            (if visible (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "size a)")) ())
-            (if (< depth (limit))
-              (add state (text/format "key" id) (text/format arg " (i i32/T)] "
-                (payload (signature/render-type key) (text/format read "first)) ((None) (trap)))")))) ())
-            (if (< next (limit))
-              (add state (text/format "value" id) (text/format arg " (i i32/T)] "
-                (payload (signature/render-type value) (text/format read "second)) ((None) (trap)))")))) ())
-            (variant _ Ok (variant _ Tree id
-              (if (< depth (limit)) left (variant _ Cut))
-              (if (< next (limit)) right (variant _ Cut)))))))
+      ({head (Named {owner "std/rb-tree" token {value (Symbol "T")}}) args (:array key value)}
+        (indexed state layer depth "rb-tree" (array/literal _ "first" "second") (array/literal _ key value)))
+      ({head (Named {owner "std/range-set" token {value (Symbol "T")}}) args (:array key)}
+        (indexed state layer depth "range-set" (array/literal _ "start" "end") (array/literal _ key key)))
+      ({head (Named {owner "std/range-map" token {value (Symbol "T")}}) args (:array key value)}
+        (indexed state layer depth "range-map" (array/literal _ "start" "end" "value") (array/literal _ key key value)))
       ({head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array first second)}
         (let/* [
           (id (group state))
