@@ -5574,7 +5574,11 @@ export function checkFunctionInterface(compile, work) {
       (rec (type $first (func (result i64))) (type (func)))
       (table 1 funcref)
       (func (export "run") (result i64) i32.const 0 call_indirect (type $first)))`)
-    assert.equal(recover(grouped, 'run'), 'unsupported call')
+    const source = recover(grouped, 'run')
+    assert.match(source, /:wasm\/type /)
+    for (const bytes of [grouped, compile(source)]) {
+      assert.throws(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run, WebAssembly.RuntimeError)
+    }
   }
 
   {

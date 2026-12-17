@@ -580,6 +580,17 @@ A reference to an earlier record with otherwise identical fields has a different
 Keep those declarations distinct.
 See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed between original and recovered instances.
 
+### Groups of function types
+
+The reader preserves an ordered group of independent final, parentless function types with one `fn/type` declaration per slot and a single `wasm/rec`.
+Selecting one function retains all the type declarations in its group.
+An unsupported sibling makes recovery fail even when the selected function has a simple signature.
+Members may refer to earlier groups, but references between members of the same function-only group remain unsupported.
+
+Equivalent groups share declarations by position.
+Two slots within one group stay distinct even if their parameters and results match.
+The [callback tests](../../../../tests/callback-recovery.mjs) link exports recovered together and separately, reject swapped providers and invoke the chosen type through both a function reference and a table.
+
 ### Records with recursive callbacks
 
 A record and its callback can appear in either order in a two-member Wasm recursion group.
@@ -989,7 +1000,7 @@ The source compiler may inline unnamed values.
 
 Use `(wasm/all-declarations bytes)` to recover every local function and export.
 The reader schedules definitions in function-index order and writes each body once, including unused helpers.
-A local function needs a supported signature with a final root type in a singleton recursion group or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
+A local function can use a final root type in a singleton group, a member of a [group of function types](#groups-of-function-types) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
 An unsupported body fails the whole request.
 Named export selections can omit an unrelated unsupported body.
 Recovered definitions are private, and multi-value modules declare `(module/exports explicit)` so `std/pair` dependencies do not add host exports.
@@ -1646,7 +1657,7 @@ A dynamic callback can mix i32, i64, f32, f64, v128, eq, i31, struct, array, exc
 Each reference retains its own nullability.
 A non-null struct argument can widen to a nullable eq parameter.
 Signature matching still checks the exact heap type and nullability at each position.
-Its type must be a final root in a singleton recursion group.
+Its type must be a final root in a singleton or supported callback group.
 For example, a nullable callback with Wasm signature `(param i64 i32) (result i64)` becomes `(Nullable (FnRef i64/T i32/T i64/T))`.
 A function returning only an i64 with no parameters has type `(FnRef i64/T)`.
 A parameter or the result can also be a typed callback with zero or one result.
@@ -1683,7 +1694,7 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
-Except for [callbacks in recursive records](#records-with-recursive-callbacks), a callback at module scope must be a final, parentless singleton.
+Callbacks at module scope can use final, parentless singleton types, [groups of function types](#groups-of-function-types) or [callbacks in recursive records](#records-with-recursive-callbacks).
 Ordinary callback slots can refer to earlier singleton functions, continuations and supported groups of records or arrays.
 Only records may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.

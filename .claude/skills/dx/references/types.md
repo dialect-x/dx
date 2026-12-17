@@ -21,7 +21,7 @@ Generated WAT uses WebAssembly’s native type names.
 
 ## Explicit WasmGC recursion groups
 
-Use `wasm/rec` when an external module expects several records or declared arrays in one recursion group even though their fields do not form a cycle.
+Use `wasm/rec` when an external module expects several records, declared arrays or native function types in one recursion group even though their types do not form a cycle.
 Wasm includes the entire ordered group in each member's type identity.
 
 ```dx
@@ -46,6 +46,8 @@ Keep ordinary declarations ungrouped when automatic grouping already matches the
 
 Use `fn/type` or `fn/type/private` when a native callback needs a specific position in a recursion group.
 The declaration takes a name and a concrete `FnRef` signature.
+A group can consist entirely of functions.
+For example, two members of `(wasm/rec [First Second])` have distinct Wasm types even if both declare `(FnRef i32/T)`.
 
 ```dx
 (fn/type Read (FnRef (Nullable extern/T)))

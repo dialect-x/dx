@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Recovery retains [groups of independent function types](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) in binary order.
+Selecting a single export preserves every sibling type while omitting unused bodies.
+The [callback tests](tests/callback-recovery.mjs) link independent providers and consumers, reject swapped slots with identical signatures and check that equivalent groups share declarations.
+
 Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named callback](.claude/skills/dx/references/types.md#named-native-callbacks) in an erased function table.
 The annotation also works on `table/call-values`.
 Recovery retains the named type and checks the written argument and result types.
@@ -2534,10 +2538,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a WasmGC group consisting entirely of independent final function types.
-Start with two identical signatures occupying distinct slots and preserve both slots when selecting only one export.
-Link original and rebuilt functions to the same independently assembled client and reject swapped functions.
-Keep ordinary singleton signatures separate from these grouped members.
+Recover acyclic references between function types in the same WasmGC group.
+Start with a callback that accepts another member as its only parameter and invokes it through `call_ref`.
+Exercise both member orders and equivalent groups, preserving nullability and slot identity.
+Reject cycles with a bounded diagnostic until the type checker can represent them.
 
 ### Recent progress
 
