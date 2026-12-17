@@ -26,11 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Let `dx select --source` return the complete revised source for one patch without writing the file.
-Support `--check` for a type-checked pipeline and preserve comments, line endings and the absence of a final newline.
-Keep diagnostics separate from source output and test a rejected patch, a no-match query and a successful pipe into `dx check -`.
+Support checking unsaved entry text in a resident `dx check --stdio FILE` session.
+Use a JSON string on one request line to carry multiline edits without changing the file.
+Keep imports relative to the entry and recheck changed dependencies.
+Test successful edits, diagnostics, recovery and a return to the on-disk file in one session.
+Measure repeated edits against one-shot checking.
 
 ## Implementation notes
+
+`dx select --source` writes the complete patched text to stdout for a single file or stdin.
+It emits nothing on no match or failure and can type-check a revision with `--check` before printing it.
+`dx fix -` and `dx fmt -` let a script repair delimiters and format dX without writing intermediate files.
+The installed command checks pipe source through repair, rename, patching, formatting and checking.
 
 Use `dx select --check` to validate a structural patch before previewing it or `--check --write` to apply it to one file.
 The compiler checks the complete revision under the entry’s own name with its original import resolution.

@@ -90,7 +90,7 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
 export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry)} = {}) {
   try {
     return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, block),
-      {input: source ?? block?.source, stdio: layout.stdin ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
+      {input: source ?? block?.source, stdio: layout.stdin && source === undefined ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }

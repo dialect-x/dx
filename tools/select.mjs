@@ -1,4 +1,4 @@
-import {compileStandalone, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
+import {compileStandalone, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {rangesOf, standaloneReader} from './reader.mjs'
 import {spawnSync} from 'node:child_process'
@@ -154,7 +154,7 @@ function records(path, source, hits) {
   })
 }
 
-const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--check [--workspace DIR]] [--write] QUERY} FILE...'
+const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
 // Re-read every selected file and compare its complete text before reusing a tree.
 // Limit both the number of paths and the total number of retained source units.
@@ -183,24 +183,27 @@ function cachedTrees(session) {
  * Runs a structural query and prints matches or previews edits.
  * Only `--write` applies replacements.
  */
-export function run(args, session, print = console.log) {
-  let json = false, forms = false, spans = false, write = false, check = false, workspace
+export function run(args, session, print) {
+  let json = false, forms = false, spans = false, revised = false, write = false, check = false, workspace
   while (args[0]?.startsWith('--')) {
     const flag = args.shift()
     if (flag === '--json') json = true
     else if (flag === '--forms') forms = true
     else if (flag === '--spans') spans = true
+    else if (flag === '--source') revised = true
     else if (flag === '--write') write = true
     else if (flag === '--check') check = true
     else if (flag === '--workspace' && !workspace && args[0] && !args[0].startsWith('--')) workspace = args.shift()
     else throw new Error(usage)
   }
   const [query, ...paths] = args
-  if (!paths.length || ((write || check) && paths.length !== 1) || (workspace && !check)) throw new Error(usage)
+  if (!paths.length || ((write || check || revised) && paths.length !== 1) || (workspace && !check)) throw new Error(usage)
+  if (revised && (forms || spans || json || write)) throw new Error(usage)
   if (spans && (forms || json || write)) throw new Error(usage)
   if (forms && json) throw new Error('--forms requires a read-only query without --json')
-  return execute(session, query, paths, {forms, spans, write, check, workspace}, (hit, path) => {
-    if (forms || spans) return print(hit)
+  print ??= revised ? text => process.stdout.write(text) : console.log
+  return execute(session, query, paths, {forms, spans, revised, write, check, workspace}, (hit, path) => {
+    if (revised || forms || spans) return print(hit)
     if (json) return print(JSON.stringify(hit))
     if (hit.line === undefined) return print(hit.path)
     const suffix = hit.replacement === undefined ? '' : ' => ' + hit.replacement
@@ -208,12 +211,15 @@ export function run(args, session, print = console.log) {
   })
 }
 
-function execute(session, query, paths, {forms, spans, write, check, workspace, cached}, emit) {
+function execute(session, query, paths, {forms, spans, revised, write, check, workspace, cached}, emit) {
   const {replacement, file, metadata, required, plan} = parse(session, query)
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (check && replacement === undefined) throw new Error('--check requires a replace patch')
-  if (check && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('--check requires one regular file')
+  if (revised && replacement === undefined) throw new Error('--source requires a replace patch')
+  if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
+    throw new Error('Expected one regular file or -')
+  }
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
@@ -231,25 +237,31 @@ function execute(session, query, paths, {forms, spans, write, check, workspace, 
     const roots = cached ? cached(label, source) : session.document(label, source)
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
-    const {nodes, updated} = session.matches(plan, roots, source, replacement, write || check)
+    const {nodes, updated} = session.matches(plan, roots, source, replacement, write || check || revised)
     if (forms || spans) {
       const file = spans ? JSON.stringify(label) : null
       for (const {start, end} of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
       count += nodes.length
       continue
     }
-    const hits = records(label, source, nodes)
-    count += hits.length
-    if (replacement !== undefined && hits.length) {
-      for (const [i, hit] of hits.entries()) hit.replacement = replacement[nodes[i].rule]
-      if (check) {
-        const layout = sourceLayout(path, workspace)
+    if (!nodes.length) continue
+    count += nodes.length
+    if (check) {
+      withSourceLayout(path, workspace, layout => {
         try {
-          compileStandalone(session.compiler, path, 'check-source', {layout, source: updated})
+          compileStandalone(session.compiler, path, layout.stdin ? 'check' : 'check-source', {layout, source: updated})
         } catch (error) {
           throw new Error(sourceDiagnostic(error.message, layout))
         }
-      }
+      })
+    }
+    if (revised) {
+      emit(updated, path)
+      continue
+    }
+    const hits = records(label, source, nodes)
+    if (replacement !== undefined) {
+      for (const [i, hit] of hits.entries()) hit.replacement = replacement[nodes[i].rule]
       if (write && source !== updated) replaceFile(path, source, updated)
     }
     for (const hit of hits) emit(hit, path)

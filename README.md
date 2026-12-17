@@ -313,6 +313,14 @@ The following command changes the output stream and renames both occurrences of 
 Add `--write` before the patch to apply it to one file after the complete revision passes type checking.
 If two rules target overlapping ranges, the entire patch fails and the file stays unchanged.
 
+Use `--source` to pipe the revised program into another command without changing the file.
+
+```sh
+./dx select --source '(replace (atom cli/println) cli/eprintln)' app/hello.dx |
+  ./dx fmt - |
+  ./dx check -
+```
+
 Use `./dx select --spans '(path 1)' app/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
 The output is a stream of `(span "FILE" START END)` records, so an editor can request context without copying the text of every ancestor.
 

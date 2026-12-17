@@ -70,7 +70,10 @@ expect --help ./greet --help
 dx check main.dx
 # Check a generated program without writing source to the project.
 printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
+  dx fix - |
   dx rename - --select '(inside (form +) (atom x))' amount |
+  dx select --check --source '(replace (atom 1) 2)' - |
+  dx fmt - |
   dx check -
 if dx rename - 1 9 y >preview 2>diagnostic <<< '(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))'; then
   echo 'Expected rename to reject capture' >&2

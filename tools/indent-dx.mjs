@@ -48,6 +48,10 @@ function formatMarkdown(source) {
 function formatSource(path, label, markdown) {
   const source = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(readFileSync(path))
   const formatted = markdown ? formatMarkdown(source) : session.format(label, source)
+  if (path === 0 && !check) {
+    process.stdout.write(formatted)
+    return
+  }
   if (formatted === source) return
   if (check) {
     console.error(label)
@@ -63,12 +67,13 @@ if (import.meta.main) {
     const compiler = takeCompiler(args) ?? join(root, 'lib/dx.wasm')
     check = args[0] === '--check'
     if (check) args.shift()
-    if (args.some(path => !path || path.startsWith('--'))) {
-      console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE...]')
+    if (args.some(path => !path || path.startsWith('--') || (path === '-' && args.length !== 1))) {
+      console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE... | -]')
       process.exitCode = 2
     } else {
       session = standaloneReader(compiler)
       if (!args.length) visit(root)
+      else if (args[0] === '-') formatFile(0, '<stdin>')
       else for (const path of args) formatFile(path, path, /\.md$/i.test(path))
       // Read and format every input before writing the first change.
       if (!process.exitCode) {

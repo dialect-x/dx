@@ -221,7 +221,7 @@ function checkTypedPatch() {
   const patch = '(patch ' + change + ' (replace (atom i32/T) bool/T))'
   const edited = original.replace('dep/value', 'dep/enabled').replace('i32/T', 'bool/T')
   const select = (...args) => command('select', '--check', ...args, file)
-  for (const options of [[], ['--write']]) {
+  for (const options of [[], ['--write'], ['--source']]) {
     const bad = select(...options, change)
     assert.equal(bad.status, 2)
     assert.equal(bad.stdout, '')
@@ -231,6 +231,10 @@ function checkTypedPatch() {
   }
   const preview = select(patch)
   assert.equal(preview.status, 0, preview.stderr)
+  assert.equal(readFileSync(file, 'utf8'), original)
+  const revised = select('--source', patch)
+  assert.equal(revised.status, 0, revised.stderr)
+  assert.equal(revised.stdout, edited)
   assert.equal(readFileSync(file, 'utf8'), original)
   const applied = select('--workspace', dir, '--write', patch)
   assert.equal(applied.status, 0, applied.stderr)
@@ -245,6 +249,48 @@ function checkTypedPatch() {
   assert.equal(select(change, file).status, 2)
   assert.equal(select('--write', change).status, 1)
   assert.equal(readFileSync(file, 'utf8'), edited)
+}
+
+function checkSourceOutput() {
+  const file = join(dir, 'revision.dx')
+  const input = '; 42 stays here 🙂\r\n(fn answer [] i32/T 42)'
+  const patch = '(replace (atom 42) 43)'
+  const expected = input.replace('42)', '43)')
+  writeFileSync(file, input, {flag: 'wx'})
+  const stream = (source, ...args) => spawnSync(dx, ['select', ...flags, '--source', ...args, '-'],
+    {cwd: dir, input: source, encoding: 'utf8'})
+  const edited = command('select', '--source', patch, file)
+  assert.equal(edited.status, 0, edited.stderr)
+  assert.equal(edited.stdout, expected)
+  const piped = spawnSync(dx, ['check', ...flags, '-'], {cwd: dir, input: edited.stdout, encoding: 'utf8'})
+  assert.equal(piped.status, 0, piped.stderr)
+  assert.equal(stream(input, '--check', patch).stdout, expected)
+  assert.equal(stream(input + '\n', patch).stdout, expected + '\n')
+  const client = '(import revision) (fn root [] i32/T (+ (revision/answer) 42))'
+  const local = stream(client, '--check', '--workspace', dir, patch)
+  assert.equal(local.status, 0, local.stderr)
+  assert.equal(local.stdout, client.replace('42', '43'))
+  const isolated = stream(client, '--check', patch)
+  assert.equal(isolated.status, 2)
+  assert.match(isolated.stderr, /revision\.dx: not found/)
+  assert.equal(isolated.stdout, '')
+  const rejected = stream(input, '--check', '(replace (atom 42) true)')
+  assert.equal(rejected.status, 2)
+  assert.match(rejected.stderr, /^<stdin>:2:.*function result expects i32\/T/)
+  assert.equal(rejected.stdout, '')
+  for (const query of ['(replace (atom absent) 1)', '(replace (atom stays) 1)']) {
+    const miss = stream(input, query)
+    assert.equal(miss.status, 1)
+    assert.equal(miss.stdout, '')
+    assert.equal(miss.stderr, '')
+  }
+  for (const args of [['--write', patch, file], ['--forms', patch, file], ['--spans', patch, file],
+    ['--json', patch, file], [patch, file, file], [patch, dir], ['(atom answer)', file]]) {
+    const invalid = command('select', '--source', ...args)
+    assert.equal(invalid.status, 2)
+    assert.equal(invalid.stdout, '')
+  }
+  assert.equal(readFileSync(file, 'utf8'), input)
 }
 
 async function checkSession() {
@@ -576,6 +622,10 @@ try {
   const broken = '(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T "🙂;)"'
   const fixed = broken.replace('2 ;', '2)) ;') + ')'
   writeFileSync(path, broken)
+  const streamFix = (...args) => spawnSync(dx, ['fix', ...flags, ...args, '-'],
+    {cwd: dir, input: broken, encoding: 'utf8'})
+  assert.equal(streamFix().stdout, fixed)
+  assert.equal(streamFix('--write').status, 1)
   const preview = command('fix', 'code.dx')
   assert.equal(preview.status, 0, preview.stderr)
   assert.equal(preview.stdout, fixed)
@@ -614,6 +664,7 @@ try {
   assert.equal(command('fix', '--write', 'code.dx').status, 1)
   assert.equal(read(), '(fn f [] i32/T\n 1')
   checkTypedPatch()
+  checkSourceOutput()
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

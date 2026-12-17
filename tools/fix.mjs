@@ -8,10 +8,11 @@ try {
   const compiler = takeCompiler(args) ?? fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
   const write = args[0] === '--write'
   if (write) args.shift()
-  if (args.length !== 1 || args[0].startsWith('--')) throw new Error('Usage: dx fix [--compiler FILE.wasm] [--write] FILE')
+  if (args.length !== 1 || args[0].startsWith('--')) throw new Error('Usage: dx fix [--compiler FILE.wasm] ([--write] FILE | -)')
   const path = args[0]
-  const source = sourceText(path)
-  const fixed = standaloneReader(compiler).repair(path, source)
+  if (write && path === '-') throw new Error('Cannot write to stdin')
+  const source = sourceText(path === '-' ? 0 : path)
+  const fixed = standaloneReader(compiler).repair(path === '-' ? '<stdin>' : path, source)
   if (!write) process.stdout.write(fixed)
   else if (fixed !== source) replaceFile(path, source, fixed)
 } catch (error) {

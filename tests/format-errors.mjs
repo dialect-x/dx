@@ -26,10 +26,24 @@ try {
     }
   }
   writeFileSync(path, ']')
+  const pipe = (input, ...options) => spawnSync(dx, ['fmt', ...options, '-'], {cwd, input, encoding: 'utf8'})
+  for (const [input, output] of [['(f\nx)', '(f\n  x)'], ['(f\n  x)', '(f\n  x)'], ['', '']]) {
+    const result = pipe(input)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, output)
+    const checked = pipe(input, '--check')
+    assert.equal(checked.status, input === output ? 0 : 1)
+    assert.equal(checked.stdout, '')
+    assert.equal(checked.stderr, input === output ? '' : '<stdin>\n')
+  }
+  const broken = pipe(']')
+  assert.equal(broken.status, 1)
+  assert.equal(broken.stdout, '')
+  assert.equal(broken.stderr, "<stdin>:1:1: unexpected ']'\n")
   const valid = join(cwd, 'valid.dx')
   const before = '(f\nx)'
   writeFileSync(valid, before, {flag: 'wx'})
-  for (const args of [[], ['--check'], ['valid.dx', '--check'], ['valid.dx', '--unknown']]) {
+  for (const args of [[], ['--check'], ['valid.dx', '--check'], ['valid.dx', '--unknown'], ['-', 'valid.dx'], ['valid.dx', '-']]) {
     const result = spawnSync(dx, ['fmt', ...args], {cwd, encoding: 'utf8'})
     assert.equal(result.status, 2)
     assert.match(result.stderr, /dx fmt .*FILE\.\.\./)

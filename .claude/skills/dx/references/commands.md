@@ -471,6 +471,10 @@ In a session it fails only the current request.
 
 ## Formatting and checking
 
+Use `./dx fmt -` to format dX from stdin and print the full result, even when unchanged.
+Use `./dx fmt --check -` to check the same input without printing source.
+Supply stdin on its own.
+
 Use `./dx fmt FILE...` to format one or more files with two-space indentation.
 Pass related files together to share one Wasm instance, for example `./dx fmt std/formatter.dx tests/formatter.test.dx README.md`.
 You can mix source files and [Markdown examples](#testing-markdown).
@@ -2270,7 +2274,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 ## Structural editing
 
-Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
@@ -2427,7 +2431,7 @@ A successful reply contains `{"ok":true,"matches":[...]}` with the same records 
 No matches gives an empty array.
 An error returns `{"ok":false,"diagnostic":"..."}` without partial matches and leaves the session available for the next query.
 Close stdin to exit.
-Use one-shot mode for `--write`, `--forms`, multiline queries or reading source text from `-`.
+Use one-shot mode for `--write`, `--source`, `--check`, `--forms`, multiline queries or reading source text from `-`.
 
 A session keeps one reader generation.
 It enumerates directories and reads selected sources again on each request.
@@ -2449,10 +2453,15 @@ Add `--write` before the query to apply it to one regular file.
 The tool rejects overlapping hits, token merges, malformed syntax and writes through links.
 It reparses the result before replacing the file.
 Outside matched ranges, comments, indentation and line endings stay intact.
-Use `--check` with one regular file to preview only patches that pass type checking.
+Use `--source` with one regular file or `-` to print the entire revised source instead of match records.
+The command preserves line endings and adds no final newline.
+It cannot be combined with `--write`, `--json`, `--forms` or `--spans`.
+
+Use `--check` with one regular file or stdin to preview only patches that pass type checking.
 Add `--write` to apply the checked text atomically.
 The compiler checks all replacements together under the original file name, so a patch can repair an existing type error.
 Add `--workspace DIR` for sibling library dependencies as with `dx check`.
+Checked stdin has access to standard imports and needs `--workspace DIR` for local imports.
 A type error exits with status 2, writes the diagnostic to stderr and leaves both stdout and the file untouched.
 No matches still exit with status 1 without checking the file.
 Omit `--check` for data or incomplete programs.
@@ -2573,6 +2582,7 @@ It can also insert a missing `)` immediately before `]` when the last pair in a 
 It refuses other mismatched closers, unterminated strings and inconsistent indentation.
 The reader verifies the proposal but cannot infer the intended expression boundary in general.
 Review it before running `./dx fix --write FILE`.
+Use `./dx fix -` to read dX from stdin and print the proposal without writing a file.
 
 ### Typed tables
 
