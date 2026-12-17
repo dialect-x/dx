@@ -1,0 +1,56 @@
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {closeSync, mkdirSync, openSync, readFileSync} from 'node:fs'
+import {join, resolve} from 'node:path'
+
+/** Stops taking work after a failure and drains active jobs before the caller removes their inputs. */
+export async function runPool(tasks, jobs, run) {
+  if (!Number.isInteger(jobs) || jobs < 1) throw new RangeError('Expected a positive worker count')
+  const pending = tasks.values()
+  let failure
+  let stopped = false
+  async function worker() {
+    try {
+      for (const task of pending) {
+        if (stopped) return
+        await run(task)
+      }
+    } catch (error) {
+      if (!stopped) failure = error
+      stopped = true
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(jobs, tasks.length)}, worker))
+  if (stopped) throw failure
+}
+
+/** Runs independent checks with private caches and replays each log in declaration order. */
+export async function runChecks(checks, jobs, {cwd, env, work}) {
+  const start = performance.now()
+  const logs = new Map()
+  async function check([name, command, ...args]) {
+    const dir = resolve(work, name)
+    mkdirSync(dir)
+    const log = join(dir, 'output')
+    const fd = openSync(log, 'wx')
+    logs.set(name, log)
+    try {
+      const child = spawn(command, args, {
+        cwd, stdio: ['ignore', fd, 'inherit'],
+        env: {...env, TMPDIR: dir, DX_CACHE_DIR: join(dir, 'cache')},
+      })
+      const [code, signal] = await once(child, 'close')
+      if (code !== 0) throw new Error(name + ' check failed with ' + (signal ?? code))
+    } finally {
+      closeSync(fd)
+    }
+  }
+  try {
+    await runPool(checks, jobs, check)
+  } finally {
+    for (const [name] of checks) {
+      if (logs.has(name)) process.stdout.write(readFileSync(logs.get(name)))
+    }
+  }
+  console.log(`Independent checks with ${jobs} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
+}

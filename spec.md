@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Reduce the time from compiler edits to verified self-hosting.
-Measure the independent checks after the clean example build and overlap suitable work with isolated caches and a bounded worker count.
-Compare serial and parallel results, including diagnostics, test inventory and failure cleanup.
+Report specialized callable types for `array/length` and `array/get` at their written tokens in `dx type`.
+Cover ordinary calls, pipeline stages and imported aliases while preserving declaration lookup for shadowing namespaces.
+Keep definitions absent for compiler intrinsics and compare CLI replies with in-memory queries.
 
 ## Implementation notes
+
+The [clean bootstrap](tests/bootstrap.mjs) runs independent checks with up to four workers after compiler reproduction.
+Use `--check-jobs 1` to isolate failures in that phase.
+Each suite gets its own temporary directory and dX cache.
 
 `dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.
 The reported length counts appended elements and the shared display budget applies to nested vector elements.

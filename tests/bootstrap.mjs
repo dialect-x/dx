@@ -6,20 +6,22 @@ import {availableParallelism, tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
+import {runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
 
-const {values: {candidate, native, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
+const {values: {candidate, native, 'check-jobs': checkJobs, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
     candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'native-wasm': {type: 'boolean'}, 'commands-only': {type: 'boolean'},
-    'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
+    'check-jobs': {type: 'string'}, 'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
   },
 })
 const [seed, ...groups] = positionals
 const outputs = [keepAdapter, saveCommand].filter(path => path !== undefined)
 const includeNative = native || nativeWasm || commandsOnly
-if (!seed || outputs.includes('') || (native && nativeWasm) ||
+if ((checkJobs !== undefined && (commandsOnly || !/^[1-4]$/.test(checkJobs))) ||
+    !seed || outputs.includes('') || (native && nativeWasm) ||
     (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs 1..4] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
 }
 
 if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
@@ -124,22 +126,8 @@ async function verify() {
   // Warm the launcher once before sharing its compiler across independent builds.
   assert.ok(examples.includes('hello.dx'))
   await buildExample('hello.dx')
-  const pending = examples.filter(name => name !== 'hello.dx').values()
   const jobs = Math.min(4, availableParallelism())
-  let failure
-  async function worker() {
-    try {
-      for (const name of pending) {
-        if (failure) return
-        await buildExample(name)
-      }
-    } catch (error) {
-      failure ??= error
-    }
-  }
-  // Wait for every active child before removing the temporary checkout on failure.
-  await Promise.all(Array.from({length: jobs}, worker))
-  if (failure) throw failure
+  await runPool(examples.filter(name => name !== 'hello.dx'), jobs, buildExample)
   console.log(`Example builds with ${jobs} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
   run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples`)
@@ -189,18 +177,21 @@ async function verify() {
   assert.ok(readFileSync(fromMemory).equals(readFileSync(compiler)), 'In-memory seed changed the compiler command')
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
-  run('node', 'tests/editor.mjs', adapter, compiler)
-  run('node', 'tests/frontend.mjs', next)
-  run('node', 'tests/propagation.mjs', next, compiler)
-  run('node', 'tests/compiler-tools.mjs', next, compiler)
   const reference = join(work, 'hello.wasm')
   run('./dx', 'build', 'app/hello.dx', '-o', reference)
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
-  run('node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites'))
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
-  run('./dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx')
+  // Schedule the long suites first once the source mutation and compiler comparisons are complete.
+  await runChecks([
+    ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
+    ['documentation', './dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx'],
+    ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
+    ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
+    ['editor', 'node', 'tests/editor.mjs', adapter, compiler],
+    ['frontend', 'node', 'tests/frontend.mjs', next],
+  ], Number(checkJobs ?? jobs), {cwd, env, work})
   if (includeNative) checkNative(compiler)
   if (keepAdapter) {
     writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
