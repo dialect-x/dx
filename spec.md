@@ -2240,14 +2240,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support alternatives at one step of a structural query.
-Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations in one pass.
-Support the same pattern inside `inside`, `child` and `enclosing` and in patch previews.
-Emit each matching span once in source order even if two alternatives match.
-Require all alternatives to select atoms for semantic queries and keep the directory prefilter sound when branches require different tokens.
-Check selectors in dX, through the ordinary CLI and in a resident session.
+Add Unicode case folding for text comparisons as a separate standard library module.
+Keep ASCII protocol operations unchanged.
+Start with locale-independent full case folding and compare every published mapping with a pinned Unicode data file.
+Cover multi-character folds, supplementary characters, empty inputs and idempotence.
+Use the same operation in a real tool and check that unrelated commands retain no Unicode tables.
+Keep table generation reproducible and record the data version and license.
 
 ### Recent progress
+
+[Structural queries](.claude/skills/dx/references/commands.md#structural-editing) accept `any` at one step, including the scope of an enclosing query.
+Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.
+A patch edits each matched span once and semantic queries accept alternatives that all return atoms.
+The [selector tests](tests/selector.test.dx) compare generated choices with independent queries and exercise deeply nested alternatives.
 
 A callback can now pass through another lambda on its way into a lazy factory.
 The checker follows the receiving argument slot to the immutable field and keeps setup calls visible.

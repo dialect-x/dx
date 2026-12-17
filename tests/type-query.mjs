@@ -194,12 +194,17 @@ try {
       const answers = JSON.parse(run(0, mode, ...args, calls, '--offsets', ...spans.map(s => String(s.start))).stdout)
       const selected = JSON.parse(run(0, mode, ...args, calls, '--select', selector).stdout)
       assert.deepEqual(selected, spans.map(({start, end}, i) => ({start, end, [mode]: answers[i]})))
+      const alternatives = '(any (atom value) (atom h/value) (atom value))'
+      const combined = [...selected, {start: hit.start, end: hit.end, [mode]: expected.trimEnd()}]
+      assert.deepEqual(JSON.parse(run(0, mode, ...args, calls, '--select', alternatives).stdout),
+        combined.sort((a, b) => a.start - b.start))
       const scoped = '(inside (form fn use) (atom h/value))'
       assert.deepEqual(JSON.parse(run(0, mode, ...args, calls, '--select', scoped).stdout),
         [{start: hit.start, end: hit.end, [mode]: expected.trimEnd()}])
     }
     assert.equal(run(0, 'type', ...args, calls, '--select', '(atom missing)').stdout, '[]\n')
     assert.match(run(1, 'type', ...args, calls, '--select', '(form missing)').stderr, /returns atoms/)
+    assert.match(run(1, 'type', ...args, calls, '--select', '(any (atom value) (form missing))').stderr, /returns atoms/)
     assert.match(run(2, 'definition', ...args, calls, '--select').stderr, /Usage: dx definition/)
     const references = (...anchor) => JSON.parse(run(0, 'references', ...args, calls, ...anchor).stdout)
     const definitions = spans.map(({start, end, line, column}) => ({

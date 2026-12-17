@@ -10,7 +10,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Pattern (At i32/T) (Path i32/T) (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
+(enum/private Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
 (struct/private Step [(direct bool/T) (pattern Pattern)])
 
 ; Holds a compiled query reusable across documents.
@@ -29,6 +29,23 @@
   (let name (token source form)
     (if (text/= name "") (raise "Expected an unquoted token") (variant _ Ok name))))
 
+; Flatten nested choices before matching so neither depth nor branch order changes the result.
+(fn/private prepend-choices [(items (array/T reader/Form)) (i i32/T) (rest (list/T reader/Form))] (list/T reader/Form)
+  (if (= i 0) rest (prepend-choices items (- i 1) (list/prepend (array/get items i) rest))))
+
+(fn/private alternatives [(source text/T) (pending (list/T reader/Form)) (out (vector/T Pattern))]
+  (result/T Pattern text/T)
+  (match pending
+    ((Empty) (variant _ Ok (variant _ Any (array/of-vector out))))
+    ((Link expr rest)
+      (match (get expr value)
+        ((Group 40 (:as (:array {value (Symbol "any")} :rest) items))
+          (if (< (array/length items) 3) (raise "any needs at least two patterns")
+            (alternatives source (prepend-choices items (- (array/length items) 1) rest) out)))
+        (_ (do
+          (vector/push out (try/result (pattern source expr)))
+          (alternatives source rest out)))))))
+
 (fn/private pattern [(source text/T) (expr reader/Form)] (result/T Pattern text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol (:as (:or "at" "path") op))} arg))
@@ -37,6 +54,8 @@
           ((Some offset) :when (! (text/starts-with digits "-"))
             (variant _ Ok (if (text/= op "at") (variant _ At offset) (variant _ Path offset))))
           (_ (raise "Expected a nonnegative decimal i32 offset")))))
+    ((Group 40 (:array {value (Symbol "any")} :rest))
+      (alternatives source (list/prepend expr (list/empty)) (vector/create)))
     ((Group 40 (:array {value (Symbol "atom")} arg))
       (variant _ Ok (variant _ Atom (try/result (required source arg)))))
     ((Group 40 (:array {value (Symbol "form")})) (variant _ Ok (variant _ Group)))
@@ -74,17 +93,24 @@
     ((Ok doc) (variant _ Ok doc))
     ((Err error) (raise (reader/format-error label source error)))))
 
+(fn/private groups-only [(rule Pattern)] bool/T
+  (match rule
+    ((Any rules) (array/all rules groups-only))
+    ((:or (Group) (Head _) (Named _ _) (Quoted _ _)) true)
+    (_ false)))
+
 (fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
   (let steps ((vector/create Step))
     (match (get expr value)
-      ((Group 40 (:array {value (Symbol "enclosing")}
-        (:as {value (Group 40 (:array {value (Symbol "form")} :rest))} scope) target))
+      ((Group 40 (:array {value (Symbol "enclosing")} scope target))
         (let owner (try/result (pattern source scope))
-          (do
-            (try/result (visit source target false steps))
-            (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner))))))
+          (if (groups-only owner)
+            (do
+              (try/result (visit source target false steps))
+              (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner))))
+            (raise "Expected form patterns for the enclosing scope"))))
       ((Group 40 (:array {value (Symbol "enclosing")} :rest))
-        (raise "Expected (enclosing (form ...) SELECTOR)"))
+        (raise "Expected (enclosing FORM-PATTERN SELECTOR)"))
       (_
         (do
           (try/result (visit source expr false steps))
@@ -97,19 +123,34 @@
       ((:array expr) (compile-query source expr))
       (_ (raise "Expected one selector")))))
 
+(fn/private atoms-only [(rule Pattern)] bool/T
+  (match rule
+    ((Any rules) (array/all rules atoms-only))
+    ((Atom _) true)
+    (_ false)))
+
 ; Checks whether a query returns individual tokens instead of enclosing forms.
 (fn selects-atoms [(query T)] bool/T
   (let steps (get query steps)
     (and (match (get query scope) ((None) true) (_ false))
-      (match (get (array/get steps (- (array/length steps) 1)) pattern)
-        ((Atom _) true)
-        (_ false)))))
+      (atoms-only (get (array/get steps (- (array/length steps) 1)) pattern)))))
 
 (fn/private longer [(a text/T) (b text/T)] text/T
   (if (> (text/code-unit-length b) (text/code-unit-length a)) b a))
 
+; A directory search can skip a document only when every alternative requires the token.
+(fn/private shared-token [(rules (array/T Pattern)) (word text/T)] text/T
+  (if (and (! (text/= word "")) (array/all rules (lambda [rule]
+    (match rule
+      ((Named head name) (or (text/= word head) (text/= word name)))
+      (_ (text/= word (required-by rule))))))) word ""))
+
 (fn/private required-by [(rule Pattern)] text/T
   (match rule
+    ((Any rules)
+      (match (array/get rules 0)
+        ((Named head name) (longer (shared-token rules head) (shared-token rules name)))
+        (_ (shared-token rules (required-by (array/get rules 0))))))
     ((:or (Group) (At _) (Path _)) "")
     ((:or (Head key) (Atom key) (Quoted key _)) key)
     ((Named key name) (longer key name))))
@@ -127,9 +168,15 @@
     ((Group _ (:array _ first :rest)) (token source first))
     (_ (token source item))))
 
-(fn/private matches [(source text/T) (form reader/Form) (rule Pattern) (point bool/T :default false)] bool/T
+; Short-circuit without allocating a predicate closure for every form in the document.
+(fn/private matches-any [(source text/T) (form reader/Form) (rules (array/T Pattern)) (i i32/T)] bool/T
+  (and (< i (array/length rules))
+    (or (matches source form (array/get rules i)) (matches-any source form rules (+ i 1)))))
+
+(fn/private matches [(source text/T) (form reader/Form) (rule Pattern)] bool/T
   (match rule
-    ((At _) point)
+    ((Any rules) (matches-any source form rules 0))
+    ((At start) (= start (get form start)))
     ((Path offset) (and (<= (get form start) offset) (< offset (get form end))))
     ((Atom word) (text/= word (token source form)))
     ((Group) (match (get form value) ((Group _ _) true) (_ false)))
@@ -206,16 +253,23 @@
 (fn path [(doc Document) (offset i32/T)] (array/T reader/Form)
   (ancestors doc (point-index doc offset) (list/empty)))
 
+; Resolve each point once per document to the unique start of its innermost written form.
+(fn/private resolve-points [(doc Document) (rule Pattern)] Pattern
+  (match rule
+    ((Any rules) (variant _ Any (array/map rules (lambda [item] (resolve-points doc item)))))
+    ((At offset) (variant _ At (match (maybe-at doc offset) ((Some form) (get form start)) (_ -1))))
+    (_ rule)))
+
 ; Each pass records whether a node or any strict ancestor matched the previous step.
 (fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))
-  (seen (array/T bool/T)) (point i32/T) (i i32/T)] unit/T
+  (seen (array/T bool/T)) (i i32/T)] unit/T
   (if (< i 0) ()
     (let p (array/get (get doc parents) i)
       (do
         (array/set seen i (or (array/get hits i) (and (! (get step direct)) (array/get seen p))))
         (array/set hits i (and (array/get seen p)
-          (matches (get doc source) (array/get (get doc forms) i) (get step pattern) (= i point))))
-        (advance doc step hits seen point (- i 1))))))
+          (matches (get doc source) (array/get (get doc forms) i) (get step pattern))))
+        (advance doc step hits seen (- i 1))))))
 
 (fn/private owners [(doc Document) (scope Pattern) (hits (array/T bool/T)) (nearest (array/T i32/T))
   (out (array/T bool/T)) (i i32/T)] unit/T
@@ -242,7 +296,7 @@
     (seen (array/repeat true size))
     (_ (array/for-each (get query steps) (lambda [step]
       (do
-        (advance doc step hits seen (match (get step pattern) ((At offset) (point-index doc offset)) (_ n)) (- n 1))
+        (advance doc (with step {pattern (resolve-points doc (get step pattern))}) hits seen (- n 1))
         (array/set seen n false)))))
     (selected (match (get query scope)
       ((None) hits)
@@ -256,8 +310,9 @@
     (do
       (match query
         ({steps (:array step) scope (None)}
-          (array/for-each (get doc forms) (lambda [form]
-            (if (matches (get doc source) form (get step pattern)) (vector/push out form) ()))))
+          (let rule (resolve-points doc (get step pattern))
+            (array/for-each (get doc forms) (lambda [form]
+              (if (matches (get doc source) form rule) (vector/push out form) ())))))
         (_ (collect-chain query doc out)))
       (let forms (array/of-vector out)
         (do

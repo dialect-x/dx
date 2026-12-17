@@ -2023,9 +2023,26 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(form cli/println)` | Parenthesized forms headed by `cli/println` |
 | `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
 | `(atom cli/println)` | Exact unquoted tokens, including uses as values |
+| `(any (form fn) (form fn/private))` | Public and private function declarations |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
 | `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
+
+Use `any` with two or more patterns at a single step.
+Each alternative can be an `atom`, `form`, `at`, `path` or another `any`.
+The query visits each matching occurrence once in source order.
+Use `inside` or `child` around the alternatives to constrain the relationship.
+
+```sh
+./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx
+./dx select --forms '(enclosing (any (form fn) (form fn/private)) (atom closure-reads))' compiler/effect.dx
+./dx type app/hello.dx --select '(any (atom main) (atom cli/println))'
+```
+
+An enclosing scope requires only form alternatives.
+Semantic queries require only atom alternatives at the final step.
+A replacement applies once per span even if several patterns match it.
+Distinct overlapping spans still reject the patch.
 
 Use `./dx select --forms '(at 1)' app/hello.dx` to print `import`.
 The offset is a zero-based decimal integer from 0 through 2147483647 and applies separately to each input.
@@ -2037,7 +2054,7 @@ Semantic commands that require an atom selector accept `--offset N` for a cursor
 
 Use `(enclosing (form ...) SELECTOR)` to return an enclosing group once even when several descendants match.
 The matched node itself never counts as its own ancestor.
-The inner selector can combine `at`, `path`, `atom`, `form`, `child` and `inside`.
+The inner selector can combine `at`, `path`, `atom`, `form`, `any`, `child` and `inside`.
 Place `enclosing` at the outer level of a source query or immediately under a file filter.
 For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
 An enclosing patch replaces whole groups and rejects overlapping edits.

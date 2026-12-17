@@ -88,6 +88,61 @@
       (= 0 (array/length (selector/select query (read ""))))
       (= 0 (array/length (selector/select query (read "; (f)\n\"(f)\"")))))))
 
+(test "alternatives match each written span once in source order"
+  (let doc (read "(fn a x) (fn/private b y) (fn c x)")
+    (and
+      (match (selector/select (parse "(any (form fn/private) (form fn a) (form fn))") doc)
+        ((:array {start 0 end 8} {start 9 end 25} {start 26 end 34}) true)
+        (_ false))
+      (= 3 (count doc "(inside (any (form fn) (form fn/private)) (any (atom x) (atom y)))"))
+      (= 3 (count doc "(child (form fn) (any (atom x) (atom a)))"))
+      (= 3 (count doc "(enclosing (any (form fn) (form fn/private)) (any (atom x) (atom y)))")))))
+
+(test "alternative matches are the ordered union of independent queries" [seed]
+  (let/* [
+    (sources (gen/choose (array/literal _ "(fn name 🙂)" "(fn/private name y)" "x" "[x y]" "(f (f x))" "; gap\r\n")))
+    (doc (read (text/join (gen/sample (gen/array sources 16) seed) " ")))
+    (patterns (gen/choose (array/literal _ "(form fn)" "(form)" "(form f)" "(atom x)" "(at 4)" "(path 12)" "(atom 🙂)")))
+    ([left right] (gen/sample (gen/both patterns patterns) seed))
+    (both (selector/select-forms (parse (text/format "(any " left " " right ")")) doc))
+    (a (selector/select-forms (parse left) doc))
+    (b (selector/select-forms (parse right) doc))
+    (has (lambda [(forms (array/T reader/Form)) (item reader/Form)]
+      (array/any forms (lambda [candidate] (ref/same candidate item)))))]
+    (and
+      (array/all a (lambda [item] (has both item)))
+      (array/all b (lambda [item] (has both item)))
+      (array/all both (lambda [item] (or (has a item) (has b item))))
+      (iter/all (iter/range 1 (array/length both)) (lambda [i]
+        (< (get (array/get both (- i 1)) start) (get (array/get both i) start)))))))
+
+(test "deeply nested alternatives compile without growing the call stack"
+  (let expr (text/format
+    (text/join (array/repeat "(any (atom z) " 2048) "")
+    "(atom x)" (text/join (array/repeat ")" 2048) ""))
+    (= 2 (count (read "z x") expr))))
+
+(test "point alternatives resolve independently for each document"
+  (let query (parse "(any (at 2) (any (at 5) (atom x)))")
+    (and
+      (match (selector/select query (read "(🙂 x)"))
+        ((:array {start 0 end 6} {start 1 end 3} {start 4 end 5}) true) (_ false))
+      (match (selector/select query (read "a x"))
+        ((:array {start 2 end 3}) true) (_ false))
+      (= 3 (count (read "(a b c)") "(child (form) (any (at 1) (at 3) (path 5)))")))))
+
+(test "alternatives require a common filter token and consistent result kind"
+  (and
+    (selector/selects-atoms (parse "(any (atom x) (atom y))"))
+    (! (selector/selects-atoms (parse "(any (atom x) (at 2))")))
+    (text/= "" (selector/required-token (parse "(any (form fn) (form fn/private))")))
+    (text/= "fn" (selector/required-token (parse "(any (form fn long-name) (form fn other-name))")))
+    (text/= "a" (selector/required-token (parse "(any (form fn a) (form fn/private a))")))
+    (text/= "fn" (selector/required-token (parse "(inside (form fn) (any (atom first) (atom second)))")))
+    (array/all (array/literal text/T "(any)" "(any (form))" "(any (atom x) bad)"
+      "(enclosing (any (form fn) (atom y)) (atom x))")
+      (lambda [expr] (match (selector/try-parse expr) ((Err _) true) (_ false))))))
+
 (test "atom selection depends on the final step and enclosing scope"
   (and
     (selector/selects-atoms (parse "(atom item)"))

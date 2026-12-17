@@ -90,7 +90,7 @@ function messages(rpc, method, requests) {
 function compareRpcQueries(rpc) {
   const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
   const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)',
-    '(path 15)', '(path 20)', '(path 25)']
+    '(path 15)', '(path 20)', '(path 25)', '(any (form fn f) (atom x) (at 15))']
   const atom = '(atom x)'
   const full = Array(4).fill(atom.padEnd(1024))
   const requests = [
@@ -104,7 +104,10 @@ function compareRpcQueries(rpc) {
   const [group, ...rest] = messages(rpc, 'dx/select', requests)
   assert.deepEqual(group.result, rest.splice(0, selectors.length).map(r => r.result))
   assert.deepEqual(group.result[2], [[12, 13], [18, 19]])
-  assert.deepEqual(group.result.slice(4), [[[14, 17]], [], [[6, 20], [14, 17]], [], [[21, 29], [25, 26]]])
+  assert.deepEqual(group.result.slice(4), [
+    [[14, 17]], [], [[6, 20], [14, 17]], [], [[21, 29], [25, 26]],
+    [[6, 20], [12, 13], [14, 17], [18, 19], [27, 28]],
+  ])
   assert.deepEqual(rest.shift().result, [])
   for (const count of [4, 32]) assert.deepEqual(rest.shift().result, Array(count).fill([[0, 1]]))
   for (const reply of rest.slice(0, -1)) assert.equal(reply.error.code, -32602)
@@ -225,6 +228,9 @@ async function checkSession() {
     const query = '(enclosing (form fn) (atom read))'
     assert.equal((await compare(query)).matches[0].name, 'a')
     assert.equal((await compare('(at 4)')).matches[0].text, 'a')
+    const alternatives = '(any (atom absent) (atom read) (at 18))'
+    assert.deepEqual((await compare(alternatives)).matches.map(hit => hit.text), ['read'])
+    assert.equal((await compare('(any (atom read))')).ok, false)
     await compare('(atom absent)')
     await compare('(replace (atom read) next)')
     const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
@@ -353,6 +359,8 @@ try {
   comparePatch('(g (g))', '(replace (form g) [1])', /Overlapping/)
   comparePatch('(g) (g)tail', '(replace (form g) atom)', /merge/)
   comparePatch('abc', '(replace (atom missing) x)', 'abc')
+  comparePatch('a b c', '(replace (any (atom b) (atom a) (at 0)) x)', 'x x c')
+  comparePatch('(f x)', '(replace (any (form f) (atom x)) x)', /Overlapping/)
   const wide = '🙂'.repeat(17000)
   comparePatch('x x', '(replace (atom x) "' + wide + '")', '"' + wide + '" "' + wide + '"')
   const swap = '(patch (replace (atom y) x) (replace (atom x) y))'

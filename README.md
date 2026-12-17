@@ -278,6 +278,14 @@ Use [structural editing](.claude/skills/dx/references/commands.md#structural-edi
 ./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
+Use `any` to inspect several names in one pass.
+Each occurrence appears once in source order, even when it matches multiple alternatives.
+
+```sh
+./dx select --forms '(any (form fn map) (form fn scan))' std/iter.dx
+./dx type app/hello.dx --select '(any (atom main) (atom cli/println))'
+```
+
 Use a patch to preview several replacements against the same source.
 The following command changes the output stream and renames both occurrences of `first`.
 
