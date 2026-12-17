@@ -659,7 +659,13 @@ Recovery rejects that declaration because dX would assign it the group’s funct
 This check also applies to a callback nested in another signature.
 A visitor may take records from earlier visitor groups, so compare the signature with the visitor of each distinct record it mentions.
 
-Both `call_ref` and `return_call_ref` can invoke a callback read from a field.
+A local function can take or return the visitor itself, including a nullable visitor.
+For example, a dispatcher can take `(FnRef Node i32/T)` and `Node` as separate parameters.
+It can also take a factory of type `(FnRef (FnRef Node i32/T))`.
+Each inline visitor shares the enclosing expansion budget and counts toward the depth limit.
+An imported function still needs package identity for the visitor’s record.
+
+Both `call_ref` and `return_call_ref` can invoke a visitor supplied directly or read from a field.
 A null callback traps before the callee runs.
 A local or block result holding the callback uses the same type index as the field after equivalent groups have been merged.
 The [linking tests](../../../../tests/gc-recovery.mjs) pass records between independently assembled and rebuilt modules and check the number of calls, the returned reference and null traps.

@@ -3095,11 +3095,12 @@
                 (_ false)))
             (_ false))))))))
 
-(fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType)] (result/T SlotType ExpressionError)
+(fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType) (depth i32/T) (budget SignatureBudget)]
+  (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
     (sig (try/result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature))))
-    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings (get group first) (signature-budget)))))]
+    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings (get group first) depth budget))))]
     (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
 
 (fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask))
@@ -3292,7 +3293,7 @@
             (match (get ref heap)
               ((TypeIndex child) :when (in-group group child)
                 (match (indexed-heap-kind types child)
-                  ((Some (Func)) (try/result (record-callback-slot bindings group ref)))
+                  ((Some (Func)) (try/result (record-callback-slot bindings group ref 1 (signature-budget))))
                   (_ (variant SlotType Gc ref (source-aggregate bindings child)))))
               (_ (try/result (reference-slot bindings ref (variant _ Body bindings) fail)))))))
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
@@ -3425,7 +3426,7 @@
     (_ (variant _ Unavailable))))
 
 ; Siblings share the expansion budget but descend independently from the same depth.
-(enum/private SignatureScope (Recursive DeclarationBindings i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
+(enum/private SignatureScope (Recursive DeclarationBindings i32/T i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -4245,8 +4246,8 @@
 
 (struct/private CallSignature [(parameters ParameterLayout) (result ResultLayout)])
 
-(fn/private signature-aggregate [(use AggregateUse) (index i32/T) (kind HeapType) (nullable bool/T)]
-  (result/T SlotType ExpressionError)
+(fn/private signature-aggregate-layout [(use AggregateUse) (index i32/T) (kind HeapType)]
+  (result/T AggregateLayout ExpressionError)
   (let/* [
     (fail (variant ExpressionError UnsupportedSignature))
     (bindings (match use
@@ -4261,7 +4262,28 @@
           (if (and identity (! (get layout abi-stable))) (return (raise fail))
             (set (get layout visibility) exposed true)))
         (_ ()))
-      (variant _ Ok (aggregate-slot layout nullable)))))
+      (variant _ Ok layout))))
+
+(fn/private signature-aggregate [(use AggregateUse) (index i32/T) (kind HeapType) (nullable bool/T)]
+  (result/T SlotType ExpressionError)
+  (let layout (try/result (signature-aggregate-layout use index kind))
+    (variant _ Ok (aggregate-slot layout nullable))))
+
+; Use the canonical record for equivalent groups and charge each inline visitor to the enclosing signature.
+(fn/private signature-visitor [(use AggregateUse) (record i32/T) (nullable bool/T) (depth i32/T) (budget SignatureBudget)]
+  (result/T SlotType ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedSignature))
+    (_ (if (> depth (callback-depth-limit))
+      (return (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit)))) ()))
+    (bindings (match use
+      ((:or (Body b) (Exposed b false)) b)
+      (_ (return (raise fail)))))
+    (layout (try/result (signature-aggregate-layout use record (variant HeapType Struct))))
+    (index (get layout index))
+    (canonical (try/result (result/of-option (type-group (get (get bindings interface) types) index) fail)))
+    (ref (new RefType nullable (variant HeapType TypeIndex (+ index 1))))]
+    (record-callback-slot bindings canonical ref depth budget)))
 
 (fn/private signature-slot [(ty ValueType) (scope SignatureScope)] (result/T SlotType ExpressionError)
   (match ty
@@ -4273,14 +4295,14 @@
       (let/* [
         (fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
-          ((Recursive bindings first budget)
+          ((Recursive bindings first depth budget)
             (match (get ref heap)
               ((TypeIndex i) :when (= i first)
                 (return (variant _ Ok (variant SlotType Gc ref (source-aggregate bindings first)))))
               ; Earlier dependencies follow ordinary nested signature rules.
               ((TypeIndex _)
                 (return (signature-slot ty (variant SignatureScope Inside (get (get bindings interface) types)
-                  first 1 budget (variant _ Body bindings)))))
+                  first depth budget (variant _ Body bindings)))))
               (_ (return (raise fail)))))
           ((Direct types use budget)
             (let i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail))))
@@ -4288,8 +4310,10 @@
                 ((Some (Cont)) (return (continuation-slot (variant SignatureScope Module types budget use) types i ref fail)))
                 ((Some (:as (:or (Struct) (Array)) kind))
                   (return (signature-aggregate use i kind (get ref nullable))))
+                ((Some (Func)) :when (record-callback-member types i)
+                  (return (signature-visitor use (- i 1) (get ref nullable) 1 budget)))
                 (_ (variant SignatureScope Module types budget use)))))
-          ((Inside types parent _ _ use)
+          ((Inside types parent depth budget use)
             (match (get ref heap)
               ((TypeIndex i) :when (i32/less-unsigned i parent)
                 (match (indexed-heap-kind types i)
@@ -4297,6 +4321,8 @@
                     (return (continuation-slot scope types i ref fail)))
                   ((Some (:as (:or (Struct) (Array)) kind)) :when (callback-aggregate types i parent)
                     (return (signature-aggregate use i kind (get ref nullable))))
+                  ((Some (Func)) :when (record-callback-member types i)
+                    (return (signature-visitor use (- i 1) (get ref nullable) (+ depth 1) budget)))
                   (_ scope)))
               (_ scope)))
           (_ scope)))
@@ -4307,7 +4333,7 @@
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
     (_ (match scope
-      ((:or (Inside _ _ _ budget _) (Recursive _ _ budget))
+      ((:or (Inside _ _ _ budget _) (Recursive _ _ _ budget))
         (if (reserve-signature budget sig) ()
           (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
       (_ ())))

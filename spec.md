@@ -7,6 +7,8 @@ Ordinary records remain final.
 [Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
 A callback can accept or return a record or array from an earlier recursive group, including a record that holds its own visitor.
+A local function can also take or return the visitor itself, directly or through a callback factory.
+Equivalent groups share one record declaration while each inline visitor counts toward the enclosing callback limits.
 Recovery rejects a separate callback with the visitor’s exact signature because dX would merge two distinct Wasm types.
 The reader shares the group with direct parameters and preserves dependencies visible only through callback signatures.
 
@@ -1399,6 +1401,8 @@ Resolve earlier aggregates before constructing the group and propagate visibilit
 The callback field and each record reference can be nullable independently.
 Zero and multiple results use native result lists subject to the usual package identity checks.
 The reader supports mutable and nullable callback fields, typed callback locals, ordinary and tail calls through fields and equivalent groups at different type indices.
+A direct visitor parameter can be nullable and can use the callback type from an equivalent group.
+Exposing the visitor also exposes its record even when no other parameter mentions it.
 
 [Wasm record names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups.
 GC slot equality and recursive array checks use typed references independently of their source names.
@@ -2406,10 +2410,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a function that takes the visitor type from a record and callback pair as a direct parameter.
-Start with a dispatcher taking the visitor and the record and calling the visitor with `call_ref`.
-Preserve the original group identity for nullable references and tail calls.
-Keep rejecting lookalike signatures declared outside the group.
+Support a declared WasmGC parent for records with a matching field prefix.
+Start with an open base containing an immutable i32 field and a final child that adds an i64 field.
+Use `:wasm/parent Base` after the child’s complete field list and keep ordinary record declarations final.
+Reject closed parents, cycles and mismatched field types or mutability before emission.
+Retain the parent when only the child is reachable and emit the parent before its child.
+Validate and recover a module that exports a child constructor and a base reader.
+Pass the constructed child to the reader across modules in both directions and reject an unrelated layout.
 
 ### Recent progress
 

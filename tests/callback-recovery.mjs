@@ -266,6 +266,24 @@ function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {
   const inputs = '(ref $wide) '.repeat(5) + 'i32 '.repeat(4)
   assert.equal(recover(record(wide, inputs), 'run').match(/i32\/T/g)?.length, 4085)
   assert.equal(recover(record(wide, inputs + 'i32'), 'run'), 'size 4096')
+
+  // Each visitor uses 512 units even when several positions share its canonical group.
+  const visitors = extra => assemble(`(module
+    (rec (type $node (struct (field (ref $visit))))
+         (type $visit (func (param (ref $node) ${'i32 '.repeat(510)}))))
+    (type $empty (func))
+    (func (export "run") (param ${'(ref $visit) '.repeat(8)} ${extra}) i32.const 0 drop))`)
+  assert.equal(recover(visitors(''), 'run').match(/i32\/T/g)?.length, 9 * 510)
+  assert.equal(recover(visitors('(ref $empty)'), 'run'), 'size 4096')
+
+  // The factory and the visitor each consume one level before the inner chain.
+  const factory = inner => assemble(`(module ${chain}
+    (rec (type $node (struct (field (ref $visit))))
+         (type $visit (func (param (ref $node) (ref ${inner})))))
+    (type $make (func (result (ref $visit))))
+    (func (export "run") (param (ref $make)) (result i32) i32.const 1))`)
+  assert.ok(WebAssembly.validate(compile(recover(factory('$t13'), 'run'))))
+  assert.equal(recover(factory('$t14'), 'run'), 'depth 16')
 }
 
 function checkCallbackGlobals(compile, assemble, recover, recoverAll) {

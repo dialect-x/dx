@@ -84,6 +84,21 @@
           (text/contains source "(FnRef R0000000000 i32/T)")))
       (_ false))))
 
+(test "a visitor parameter shares the callback type of its recursive record"
+  (let bytes (binary (byte-array/literal
+    1 22 2 78 2 95 1 100 1 0 96 1 100 0 1 127
+    96 2 100 1 100 0 1 127
+    3 2 1 2
+    7 12 1 8 100 105 115 112 97 116 99 104 0 0
+    10 10 1 8 0 32 1 32 0 20 1 11))
+    (match (wasm/all-declarations bytes)
+      ((Ok source)
+        (and
+          (text/contains source "(p0 (FnRef R0000000000 i32/T)) (p1 R0000000000)")
+          (text/contains source "(field0 (FnRef R0000000000 i32/T))")
+          (text/contains source "(apply p0 p1)")))
+      (_ false))))
+
 (test "body and local offsets address the original module bytes"
   (let bytes (identity-module)
     (match (wasm/code-bodies bytes)
