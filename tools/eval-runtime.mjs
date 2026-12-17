@@ -32,6 +32,7 @@ function render(reply, api, value) {
   if (value === null) return {ok: true, type, value: 'null'}
   if (typeof shape === 'string') return {ok: true, type, value: display(shape, api, value)}
   const preview = {ok: true, type, truncated: false}
+  const aggregates = new Map()
   let remaining = limit
   function field(items, name, shape) {
     if (!remaining) {
@@ -55,6 +56,22 @@ function render(reply, api, value) {
         }
         parts.push(field(items, 'head' + id, child))
         items = api['tail' + id](items)
+      }
+      return '(' + parts.join(' ') + ')'
+    }
+    if (kind === 'ancestor') return visit(items, aggregates.get(id))
+    if (kind === 'enum' || kind === 'record') aggregates.set(id, node)
+    if (kind === 'enum') {
+      const tag = api['tag' + id](items)
+      const [name, payloads] = child[tag]
+      const parts = [name]
+      for (const [i, shape] of payloads.entries()) {
+        if (!remaining) {
+          preview.truncated = true
+          parts.push('…')
+          break
+        }
+        parts.push(field(items, 'payload' + id + '-' + tag + '-' + i, shape))
       }
       return '(' + parts.join(' ') + ')'
     }

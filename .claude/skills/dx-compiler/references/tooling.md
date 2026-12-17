@@ -98,7 +98,7 @@ Validate every leaf even when its branch is inactive or too deep to display.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
 Check for null before reading lengths or text units and charge the containing slot even when a child is absent.
 Use a strict null comparison to preserve zero, false and the unit result.
-The compiler sends a bounded shape tree and a shared slot limit.
+The compiler sends a finite shape tree with references to enclosing shapes and a shared slot limit.
 Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
 A cut child is encoded as JSON `null` and has no accessor.
 Recognize `std/vector/T`, `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
@@ -110,8 +110,12 @@ For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN`
 At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
 Resolve public record fields with `record/fields` in the evaluation context and retain their labels in declaration order.
 For record ID `N` and zero-based field index `I`, generate `fieldN-I` only when the minimum cost of preceding fields leaves a slot.
-Validate every field and guard against recursive or growing layouts because preview planning precedes the final program check.
+Validate every field and guard against growing layouts because preview planning precedes the final program check.
 Keep the standard containers ahead of general record handling.
+For public enums, `tagN` returns the checked constructor index and `payloadN-C-I` reads slot `I` of constructor `C`.
+Keep the tag at the budget boundary and omit payload accessors that cannot be reached.
+An `ancestor` node reuses an enclosing record or enum ID for an identical specialization.
+Every path to that reference must consume a slot so cyclic values terminate.
 For pair ID `N`, `firstN` and `secondN` each cost one slot.
 Plan the second field one slot deeper than the first because the host always visits them in order.
 Check the remaining budget again after visiting the first subtree.

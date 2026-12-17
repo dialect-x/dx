@@ -703,7 +703,7 @@
         ((Ok (Compiled "(array/T (std/option/T i32/T))" (Items 0 (Optional 1 (Leaf "i32/T"))) _)) true)
         (_ false))
       (match (pipeline/evaluate "(variant (lookalike/T i32/T) None)" :imports imports)
-        ((Err "cannot display evaluation result of type (lookalike/T i32/T)") true)
+        ((Ok (Compiled _ (Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf "i32/T"))})) _)) true)
         (_ false)))))
 
 (test "vector previews call public accessors through transitive imports"
@@ -728,7 +728,7 @@
         ((Ok (Compiled _ (Record 0 (:array {name "item" shape (Leaf "i32/T")})) _)) true)
         (_ false)))))
 
-(test "list previews preserve transitive names and reject lookalike enums"
+(test "list previews preserve transitive names and distinguish lookalike enums"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
@@ -742,13 +742,13 @@
         ((Ok (Compiled "(std/list/T i32/T)" (Linked 0 (Leaf "i32/T")) _)) true)
         (_ false))
       (match (pipeline/evaluate "(variant (other/T i32/T) Empty)" :imports imports)
-        ((Err "cannot display evaluation result of type (other/T i32/T)") true)
+        ((Ok (Compiled _ (Enum 0 (:array _ {name "Link" items (:array (Leaf "i32/T") (Ancestor 0))})) _)) true)
         (_ false))
       (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
         ((Ok (Compiled _ (Items 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
-(test "record previews resolve transitive fields and reject opaque and recursive records"
+(test "record previews resolve transitive and recursive fields and reject opaque records"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
@@ -770,7 +770,7 @@
         ((Err "cannot display evaluation result of type demo/Secret") true)
         (_ false))
       (match (run "(new demo/Node (array/literal demo/Node))")
-        ((Err "cannot display evaluation result of type demo/Node") true)
+        ((Ok (Compiled _ (Record 0 (:array {shape (Items 1 (Ancestor 0))})) _)) true)
         (_ false)))))
 
 (test "record previews validate fields outside the slot budget"
@@ -805,6 +805,34 @@
         ((Ok (Compiled _ (Record 0 (:array {name "first" shape (Leaf "i32/T")} {name "second" shape (Leaf "bool/T")})) _)) true)
         (_ false)))))
 
+(test "enum previews specialize positional payloads and protect opaque constructors"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (variant _ Ok (text/format
+        "(enum/opaque Hidden (Secret i32/T)) (fn hidden [] Hidden (variant _ Secret 1)) "
+        "(enum (Choice A) (Empty) (Two A A)) (enum Only (Single i32/T)) "
+        "(enum Tree (End) (Branch Tree Tree))"))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
+    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (and
+      (match (run "(variant (demo/Choice (array/T i32/T)) Empty)")
+        ((Ok (Compiled _ (Enum 0 (:array {name "Empty" items (:array)}
+          {name "Two" items (:array (Items 1 (Leaf "i32/T")) (Items 2 (Leaf "i32/T")))})) _)) true)
+        (_ false))
+      (match (run "(variant demo/Only Single 42)")
+        ((Ok (Compiled _ (Enum 0 (:array {name "Single" items (:array (Leaf "i32/T"))})) _)) true)
+        (_ false))
+      (match (run "(variant (demo/Choice (-> i32/T)) Empty)")
+        ((Err "cannot display evaluation result of type (demo/Choice (-> i32/T))") true)
+        (_ false))
+      (match (run "(demo/hidden)")
+        ((Err "cannot display evaluation result of type demo/Hidden") true)
+        (_ false))
+      (match (run "(variant demo/Tree End)")
+        ((Ok (Compiled _ (Enum 0 (:array _ {name "Branch" items (:array (Ancestor 0) (Ancestor 0))})) _)) true)
+        (_ false)))))
+
 (test "result previews plan distinct branches and reject hidden unsupported types"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
@@ -825,7 +853,7 @@
         ((Err "cannot display evaluation result of type (result/T bool/T (-> i32/T i32/T))") true)
         (_ false))
       (match (run "(variant (other/T i32/T text/T) Ok 1)")
-        ((Err "cannot display evaluation result of type (other/T i32/T text/T)") true)
+        ((Ok (Compiled _ (Enum 0 (:array {name "Ok" items (:array (Leaf "i32/T"))} {name "Err" items (:array (Leaf "text/T"))})) _)) true)
         (_ false)))))
 
 (test "expression type queries check the body without requiring a displayable result"

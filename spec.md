@@ -26,15 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `dx eval` to public enums with nullary and positional constructors.
-Resolve the active tag in Wasm, validate every payload type and read only the selected payloads.
-Cover ordinary and resident replies, nested records, opaque enums and the existing option and result displays.
+Check that `dx calls --bindings` and the flow checker agree on multi-stage pipelines.
+Intermediate results currently span synthetic prefixes that share the input start offset.
+Trace each stage independently, preserve exact written locations and test malformed snapshots alongside unit and encoding warnings.
 
 ## Implementation notes
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nonrecursive public records with named fields in declaration order.
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews public record fields in declaration order and enum payloads in constructor order.
+Recursive values reuse the enclosing type’s accessors, including nested JSON values and reader forms.
 Generated accessors share the 16-slot budget with nested containers.
-Opaque record layouts remain hidden.
+Opaque record and enum layouts remain hidden.
 
 [Generic layout checking](compiler/growth.dx) skips cycle detection when every wrapping edge ends at a node without successors.
 The [layout benchmark](bench/generic-layout.mjs) compares shared and independent leaves with chains and cycles.

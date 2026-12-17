@@ -79,6 +79,8 @@ async function checkExecutionLimits() {
 
 async function checkPreviews() {
   checkOptionPreviews()
+  checkRecursivePreviews()
+  await checkEnumPreviews()
   checkRecordPreviews()
   await checkVectorPreviews()
   await checkListPreviews()
@@ -293,6 +295,58 @@ function checkOptionPreviews() {
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   assert.deepEqual(execute({wasm, type: option, shape: ['option', 0, 'i32/T'], limit: 16}),
     {ok: true, type: option, value: '(Some 42)', truncated: false})
+}
+
+function checkRecursivePreviews() {
+  // Point the group back to itself through its mutable array.
+  const cycle = '(let xs (array/repeat (new reader/Form 0 1 (variant reader/Value Null)) 1) ' +
+    '(let node (new reader/Form 1 2 (variant reader/Value Group 40 xs)) (do (array/set xs 0 node) node)))'
+  const input = ['(json/read "{\\"nums\\":[1,true,null]}")', cycle, '(reader/read-one "(a)")'].join('\n')
+  const args = ['eval', '--import', 'std/json', '--import', 'std/reader', '--stdio']
+  const replies = invoke(args, {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies, [
+    {ok: true, type: '(std/result/T json/T i32/T)', truncated: false,
+      value: '(Ok (Object [{:key "nums" :value (Array [(Number "1") (Bool true) (Null)])}]))'},
+    {ok: true, type: 'reader/Form', truncated: true,
+      value: '{:start 1 :end 2 :value (Group 40 ['.repeat(2) + '{:start 1 :end 2 :value (Group 40 …)}' + '])}'.repeat(2)},
+    {ok: true, type: '(std/result/T (std/option/T reader/Form) reader/Error)', truncated: false,
+      value: '(Ok (Some {:start 0 :end 3 :value (Group 40 [{:start 1 :end 2 :value (Symbol "a")}])}))'},
+  ])
+}
+
+async function checkEnumPreviews() {
+  const progress = '(variant diagnostic/T Progress "start" (new diagnostic/Counts 8 2))'
+  assert.equal(invoke(['eval', '--import', 'std/diagnostic', progress]),
+    '(Progress "start" {:processed 8 :failed 2}) : diagnostic/T\n')
+  const imports = ['std/diff', 'std/order']
+  const type = '(diff/T i32/T text/T)'
+  const both = '(variant ' + type + ' Both 7 "λ")'
+  const less = '(variant order/T Less)'
+  const nest = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
+  const unsupported = '(diff/T i32/T (-> i32/T))'
+  const input = [less, both, '(variant ' + type + ' Left 4)', '(variant ' + type + ' Right "r")',
+    nest(15, both), nest(16, both), nest(16, less),
+    '(variant ' + unsupported + ' Left (i32// 1 0))', both].join('\n')
+  const args = ['eval', ...imports.flatMap(name => ['--import', name]), '--stdio']
+  const replies = invoke(args, {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies[0], {ok: true, type: 'order/T', value: '(Less)', truncated: false})
+  assert.deepEqual(replies.slice(1, 4), ['(Both 7 "λ")', '(Left 4)', '(Right "r")']
+    .map(value => ({ok: true, type, value, truncated: false})))
+  for (const [i, depth, body] of [[4, 15, '(Both 7 …)'], [5, 16, '(Both …)'], [6, 16, '(Less)']]) {
+    assert.equal(replies[i].value, '['.repeat(depth) + body + ']'.repeat(depth))
+    assert.equal(replies[i].truncated, i !== 6)
+  }
+  assert.deepEqual(replies[7], {ok: false, diagnostic: 'cannot display evaluation result of type ' + unsupported})
+  assert.deepEqual(replies[8], replies[1])
+  const session = evaluationSession(compiler, imports)
+  try {
+    const deep = await session.compile(nest(16, both))
+    const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
+    const names = WebAssembly.Module.exports(module).map(item => item.name)
+    assert.ok(names.includes('tag16') && !names.some(name => name.startsWith('payload16-')))
+  } finally {
+    session.close()
+  }
 }
 
 function checkRecordPreviews() {

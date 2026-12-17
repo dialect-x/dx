@@ -367,12 +367,24 @@ Public records show named fields in declaration order.
 Each field costs one slot before its contents are visited.
 A single `…` marks any remaining fields when the budget runs out.
 Every field must have a displayable type, even if it falls outside the preview.
-Recursive records and the private fields of opaque types are unavailable.
+Opaque representations stay hidden.
 Use `--type` to inspect the type of a value without displaying it.
 
 ```console
 $ ./dx eval --import std/diagnostic '(new diagnostic/Counts 8 2)'
 {:processed 8 :failed 2} : diagnostic/Counts
+```
+
+Public enums show the active constructor followed by its positional values.
+The evaluator checks every constructor’s payload types before execution and reads only the selected values.
+The tag costs no slots, so an empty constructor stays visible at the limit.
+Recursive records and enums share the same budget, even when a value points back to itself.
+
+```console
+$ ./dx eval --import std/diff '(variant (diff/T i32/T text/T) Both 7 "λ")'
+(Both 7 "λ") : (diff/T i32/T text/T)
+$ ./dx eval --import std/json '(json/read "[1,true,null]")'
+(Ok (Array [(Number "1") (Bool true) (Null)])) : (std/result/T json/T i32/T)
 ```
 
 A standard pair shows `(Pair first second)`.
@@ -385,7 +397,7 @@ A standard result shows `(Ok value)` or `(Err error)`.
 Both types must be displayable even when the expression always returns one branch.
 Only the selected payload consumes a slot.
 At the limit the tag remains visible as `(Ok …)` or `(Err …)`.
-An outer record, pair, option or result includes `truncated` in its JSON reply and omits `length`.
+An outer record, enum, pair, option or result includes `truncated` in its JSON reply and omits `length`.
 An array stored in a slot costs one slot even when empty or absent.
 The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.

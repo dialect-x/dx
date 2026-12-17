@@ -2,6 +2,7 @@
 (import record)
 (import signature)
 (import symbol)
+(import variant)
 (import std/array)
 (import std/json)
 (import std/list)
@@ -16,7 +17,10 @@
 (enum Shape
   (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Linked i32/T Shape)
   (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape)
-  (Record i32/T (array/T Member)) (Cut))
+  (Record i32/T (array/T Member)) (Enum i32/T (array/T Constructor)) (Ancestor i32/T) (Cut))
+
+; Associates a public constructor with its positional payload shapes.
+(struct Constructor [(name text/T) (items (array/T Shape))])
 
 ; Associates a public field label with its preview shape.
 (struct Member [(name text/T) (shape Shape)])
@@ -35,14 +39,21 @@
       (let parts (array/map fields (lambda [field]
         (text/format "[" (json/quote (get field name)) "," (encode (get field shape)) "]")))
         (text/format "[\"record\"," id ",[" (text/join parts ",") "]]")))
+    ((Enum id cases)
+      (let parts (array/map cases (lambda [ctor]
+        (text/format "[" (json/quote (get ctor name)) ",[" (text/join (array/map (get ctor items) encode) ",") "]]")))
+        (text/format "[\"enum\"," id ",[" (text/join parts ",") "]]")))
+    ((Ancestor id) (text/format "[\"ancestor\"," id "]"))
     ((Cut) "null")))
 
 ; Keeps the original type spelling and generated helpers together across compiler passes.
 (struct Plan [(type text/T) (shape Shape) (names (array/T text/T)) (source text/T)])
 
+(struct/private Active [(type signature/Type) (id i32/T)])
+
 (struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
   (functions (vector/T text/T)) (prefix text/T) (ctx signature/Context)
-  (mut active (list/T signature/Type)) (modules (vector/T text/T))])
+  (mut active (list/T Active)) (modules (vector/T text/T))])
 
 (fn/private add [(state State) (name text/T) (body text/T)] unit/T
   (do
@@ -183,27 +194,36 @@
                       (extract state (text/format "err" id) arg "Err" err)) ()))) ())
             (variant _ Ok (if (< depth (limit)) (variant _ Result id success failure)
               (variant _ Result id (variant _ Cut) (variant _ Cut)))))))
-      ({head (Named (:as {private false form {value (Group 40 (:array {value (Symbol "struct")} :rest))}} item))}
-        (record-shape state item layer depth))
+      ({head (Named (:as {private false form {value (Group 40 (:array {value (Symbol (:or "struct" "enum"))} :rest))}} item))}
+        (aggregate-shape state item layer depth))
       (_ (raise "cannot display evaluation result")))))
 
-(fn/private record-shape [(state State) (item symbol/Definition) (type signature/Type) (depth i32/T)]
+(fn/private aggregate-shape [(state State) (item symbol/Definition) (type signature/Type) (depth i32/T)]
   (result/T Shape text/T)
   (let/* [
-    (ctx (get state ctx))
     (active (get state active))
+    ; A recursive value spends a slot on the way back to its enclosing shape.
+    ; Reuse that shape only for the same specialization.
+    (_ (match (list/find active (lambda [parent] (signature/same (get parent type) type)))
+      ((Some parent) (return (variant _ Ok (variant _ Ancestor (get parent id)))))
+      ((None) ())))
+    ; Planning precedes the program-wide check for expanding layouts.
+    (_ (if (list/any active (lambda [parent]
+      (match (get parent type)
+        ({head (Named prior) args args} :when (ref/same prior item)
+          (inference/grows args (get type args)))
+        (_ false)))) (raise "cannot display evaluation result") ()))
+    (id (group state))
+    (_ (set state active (list/prepend (new Active type id) active)))
+    (shape (if (variant/is-enum type) (enum-shape state type depth id) (record-shape state type depth id)))]
+    (do (set state active active) shape)))
+
+(fn/private record-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
+  (let/* [
+    (ctx (get state ctx))
     (unsupported "cannot display evaluation result")
-    ; Planning runs before the program-wide layout check.
-    ; Stop recursive and expanding specializations before descending into their fields.
-    (_ (if (list/any active (lambda [ancestor]
-      (match (get ancestor head)
-        ((Named prior) :when (ref/same prior item)
-          (or (signature/same ancestor type) (inference/grows (get ancestor args) (get type args))))
-        (_ false)))) (raise unsupported) ()))
-    (_ (set state active (list/prepend type active)))
     (slots (try/result (record/fields ctx (signature/entry ctx) type (signature/source ctx) (get type token))
       :map-error (lambda [_] unsupported)))
-    (id (group state))
     (arg (text/format "[(a " (signature/render-type type) ")] "))
     (fields (try/result (array/try-map slots (lambda [(slot record/Field)] (result/T Member text/T)
       (let/* [
@@ -217,9 +237,39 @@
           (if (< at (limit))
             (add state (text/format "field" id "-" index)
               (text/format arg (payload (signature/render-type item) (text/format "(get a " name ")")))) ())
-          (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut))))))))))
-    (_ (set state active active))]
+          (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut))))))))))]
     (variant _ Ok (variant _ Record id fields))))
+
+; A negative position discards every payload for the tag query.
+(fn/private pattern [(ctor variant/Case) (position i32/T)] text/T
+  (let args (array/init (array/length (get ctor payload)) (lambda [i] (if (= i position) " v" " _")))
+    (text/format "(" (get ctor name) (text/join args "") ")")))
+
+(fn/private enum-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
+  (let/* [
+    (ctx (get state ctx))
+    (cases (try/result (variant/cases ctx type (signature/source ctx) (get type token))
+      :map-error (lambda [_] "cannot display evaluation result")))
+    (arg (text/format "[(a " (signature/render-type type) ")] "))
+    (_ (if (<= depth (limit))
+      (let arms (array/map cases (lambda [ctor]
+        (text/format "(" (pattern ctor -1) " " (get ctor index) ")")))
+        (add state (text/format "tag" id) (text/format arg "i32/T (match a " (text/join arms " ") ")"))) ()))
+    (fallback (if (= (array/length cases) 1) "" " (_ (trap))"))
+    (choices (try/result (array/try-map cases (lambda [(ctor variant/Case)] (result/T Constructor text/T)
+      (let items (try/result (array/try-init (array/length (get ctor payload)) (lambda [(i i32/T)] (result/T Shape text/T)
+        (let/* [
+          (at (+ depth i))
+          (item (array/get (get ctor payload) i))
+          (child (try/result (visit state item (+ at 1))))]
+          (if (>= at (limit)) (variant _ Ok (variant _ Cut))
+            (let read (text/format "(match a (" (pattern ctor i) " v)" fallback ")")
+              (do
+                (add state (text/format "payload" id "-" (get ctor index) "-" i)
+                  (text/format arg (payload (signature/render-type item) read)))
+                (variant _ Ok child))))))))
+        (variant _ Ok (new Constructor (get ctor name) items)))))))]
+    (variant _ Ok (variant _ Enum id choices))))
 
 ; Only generated helpers see the private aliases for transitive dependencies.
 (fn/private qualify [(source text/T) (prefix text/T) (name text/T)] text/T
