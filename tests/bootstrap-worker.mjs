@@ -34,11 +34,12 @@ export async function runPool(tasks, jobs, run) {
 }
 
 /** Runs independent checks with private caches and replays each log in declaration order. */
-export async function runChecks(checks, jobs, {cwd, env, work}) {
+export async function runChecks(checks, jobs, {cwd, env, work, timings = false}) {
   const start = performance.now()
   jobs = Math.min(jobs, checks.length)
   const logs = new Map()
   async function check([name, command, ...args]) {
+    const started = performance.now()
     const dir = resolve(work, name)
     mkdirSync(dir)
     const log = join(dir, 'output')
@@ -51,6 +52,7 @@ export async function runChecks(checks, jobs, {cwd, env, work}) {
       })
       const [code, signal] = await once(child, 'close')
       if (code !== 0) throw new Error(name + ' check failed with ' + (signal ?? code))
+      if (timings) console.log(`${name} passed in ${((performance.now() - started) / 1000).toFixed(1)}s`)
     } finally {
       closeSync(fd)
     }
@@ -62,5 +64,5 @@ export async function runChecks(checks, jobs, {cwd, env, work}) {
       if (logs.has(name)) process.stdout.write(readFileSync(logs.get(name)))
     }
   }
-  console.log(`Independent checks with ${jobs} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
+  console.log(`Independent checks with ${jobs} ${jobs === 1 ? 'worker' : 'workers'} ${((performance.now() - start) / 1000).toFixed(3)}s`)
 }

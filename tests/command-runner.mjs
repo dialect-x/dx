@@ -84,6 +84,10 @@ try {
     return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
   }
   assert.deepEqual(JSON.parse(wasm('text').stdout), ['--compiler', compiler, 'text'])
+  for (const extra of [[], ['0'], ['x'], ['1', 'text']]) {
+    assert.equal(wasm(...selected, '--jobs', ...extra).status, 2)
+  }
+  assert.equal(wasm('--runtime', ...selected, '--jobs', '1').status, 2)
   assert.deepEqual(JSON.parse(wasm(...selected, 'text').stdout), [...selected, 'text'])
   writeFileSync(join(cwd, 'tests/runtime.mjs'), `
     console.log(JSON.stringify([...process.argv.slice(3)]))

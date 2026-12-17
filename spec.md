@@ -45,10 +45,14 @@ Large test modules materialize single-use text literals on demand.
 Repeated references and global initializers still share direct reads.
 Ordinary modules and commands keep their original literal layout.
 
+The [runtime fixtures](tests/fixture.mjs) reuse compiled code with private source trees and a fresh WASI instance for each module query.
+Depth checks still exercise Wasmtime's default stack.
+Run `tests/run-wasm.sh --jobs 1` for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
+
 ## Next small milestone
 
-Share compiled code across the standalone runtime fixtures while keeping a fresh compiler instance, files and grants for every query.
-Verify emitted modules, diagnostics, descriptor use and Wasmtime stack coverage.
+Measure the cost of resolving checked functions and queueing specializations during self-compilation.
+Shorten repeated lookups while preserving function identity, discovery order, diagnostics and emitted bytes.
 
 ## Implementation notes
 

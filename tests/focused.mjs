@@ -1,5 +1,5 @@
 import {moduleGroups} from './module-group.mjs'
-import {cliGroups, runCliFiles} from './cli-files.mjs'
+import {cliGroups, runFixtures} from './cli-files.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -51,9 +51,10 @@ if (names.length === 1 && names[0] === '--list') {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
   try {
     let compile = adapter ? memoryFixtures(adapter).compile : undefined
-    // These groups each compile enough independent modules to amortize a shared image.
+    // Share compiled code across recovery fixtures and give each one a fresh instance.
     const fullInterface = names.includes('wasm-interface')
-    const precompile = fullInterface || names.includes('callback-recovery') || names.includes('gc-recovery')
+    const precompile = fullInterface || names.includes('callback-recovery') || names.includes('gc-recovery') ||
+      names.includes('wasm-bodies') || names.includes('wasm-sections')
     const included = fullInterface
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))
       : []
@@ -64,11 +65,11 @@ if (names.length === 1 && names[0] === '--list') {
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
       }
-      groups[name](work, compile)
+      groups[name](work, selected && precompile && name === 'depth' ? moduleCompiler(work, selected) : compile)
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))
-    if (cli.length) await runCliFiles(join(work, 'cli'), cli, selected)
+    if (cli.length) await runFixtures(join(work, 'cli'), cli, selected)
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

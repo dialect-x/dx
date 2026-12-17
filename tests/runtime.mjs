@@ -20,7 +20,10 @@ const adapter = !command && args[0] === '--adapter' && args[1] ? args.splice(0, 
 if (!work || (!command && !adapter) || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm | --adapter FILE.wasm]')
 const memory = adapter && memoryFixtures(adapter)
 const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
-for (const check of Object.values(moduleGroups)) check(work, compile)
+for (const [name, check] of Object.entries(moduleGroups)) {
+  // Exercise deeply nested programs on Wasmtime's default compiler stack.
+  check(work, command && name === 'depth' ? moduleCompiler(work, command) : compile)
+}
 
 {
   const source = '(import example :as e) (fn run [] i32/T (e/read))'

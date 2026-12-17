@@ -208,7 +208,7 @@ async function verify() {
     env.PATH += ':/usr/bin:/bin'
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
-    if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler)
+    if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler, '--jobs', String(jobs))
     if (!nativeWasm) run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs), ...groups)
   }
 }

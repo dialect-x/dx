@@ -9,7 +9,8 @@ esac
 compiler=
 selection=()
 usage() {
-  echo 'Usage: tests/run-wasm.sh [--modules | --runtime | --abi] [--compiler FILE.wasm] [--list | GROUP ...]' >&2
+  echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--jobs N | --list | GROUP ...]' >&2
+  echo '       tests/run-wasm.sh (--modules | --runtime | --abi) [--compiler FILE.wasm]' >&2
   echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | GROUP ...)' >&2
   echo '       tests/run-wasm.sh --runtime --adapter FILE.wasm' >&2
   exit 2
@@ -28,7 +29,12 @@ case ${1-} in
     compiler=$(node tools/local-compiler.mjs) ;;
 esac
 if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
+jobs=
 case ${1-} in
+  --jobs)
+    [[ $mode == full && -n $compiler && $# == 2 && $2 =~ ^[1-9][0-9]*$ ]] || usage
+    jobs=$2
+    shift 2 ;;
   --list)
     [[ $mode == full && $# == 1 ]] || usage
     exec node tests/focused.mjs "${selection[@]}" --list ;;
@@ -45,11 +51,11 @@ verify_abi() {
 }
 case $mode in
   abi) verify_abi "${selection[@]}" "$@"; exit 0 ;;
-  runtime) node tests/runtime.mjs "$work" "${selection[@]}" "$@"; exit 0 ;;
+  runtime) node --disable-warning=ExperimentalWarning tests/runtime.mjs "$work" "${selection[@]}" "$@"; exit 0 ;;
   modules) (( $# == 0 )) || usage ;;
   full)
     if (( $# )); then
-      node tests/focused.mjs "${selection[@]}" "$@"
+      node --disable-warning=ExperimentalWarning tests/focused.mjs "${selection[@]}" "$@"
       exit 0
     fi
     node tools/indent-dx.mjs "${selection[@]}" --check
@@ -592,16 +598,5 @@ if [[ $mode == modules ]]; then
   exit 0
 fi
 
-# File-based CLI fixtures and the runtime compiler use independent scratch files.
-# Wait for both before cleanup, including when either process fails.
-mkdir "$work/cli" "$work/runtime"
-node tests/cli-files.mjs "$work/cli" "${selection[@]}" &
-cli_pid=$!
-node tests/runtime.mjs "$work/runtime" "${selection[@]}" &
-runtime_pid=$!
-status=0
-wait "$cli_pid" || status=$?
-wait "$runtime_pid" || status=$?
-if (( status )); then exit "$status"; fi
-
-verify_abi "${selection[@]}" "$@"
+# Bound all independent checks together so a serial run also serializes CLI fixtures.
+node tests/cli-files.mjs "$work" "${selection[@]}" --full ${jobs:+"$jobs"}

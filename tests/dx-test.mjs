@@ -1,9 +1,10 @@
 import {cacheDir} from '../tools/cache-dir.mjs'
-import {compileStandalone, standard} from '../tools/standalone.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
+import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -21,7 +22,6 @@ function run(status, ...args) {
   return r
 }
 function changingImport(compiler) {
-  const {WASI} = process.getBuiltinModule('node:wasi')
   const file = 'changing.test.dx', dependency = 'changing.dx'
   writeFileSync(join(cwd, file), '(import changing) (test "value" (= (changing/value) 1))', {flag: 'wx'})
   const revisions = ['1', '2', 'x', '3'].map(value => `(fn value [] i32/T ${value})`)
@@ -43,37 +43,17 @@ function changingImport(compiler) {
   })
   // Change the import synchronously after each complete frame, before the next suite can open it.
   write(dependency, revisions[0])
-  const output = join(cwd, 'frames')
-  const stdout = openSync(output, 'wx')
-  try {
-    const args = ['dx', '--std-preopen', '--entry', file, 'tests', '--', '--batch', ...revisions.slice(1).map(() => file)]
-    const host = new WASI({version: 'preview1', args, preopens: {'.': cwd, std: standard}, stdout, returnOnExit: true})
-    const imports = host.getImportObject()
-    const wasi = imports.wasi_snapshot_preview1
-    const send = wasi.fd_write
-    let index = 0, end = expected[0].length
-    wasi.fd_write = (fd, ...args) => {
-      const result = send(fd, ...args)
-      if (fd === 1 && index + 1 < expected.length && fstatSync(stdout).size === end) {
-        index++
-        write(dependency, revisions[index])
-        end += expected[index].length
-      }
-      return result
+  const module = new WebAssembly.Module(readFileSync(compiler))
+  const names = ['--', '--batch', ...revisions.slice(1).map(() => file)]
+  let index = 0, end = expected[0].length
+  const output = fixtureCommand(module, cwd, join(cwd, file), 'tests', names, size => {
+    if (index + 1 < expected.length && size === end) {
+      index++
+      write(dependency, revisions[index])
+      end += expected[index].length
     }
-    assert.equal(host.start(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(compiler)), imports)), 0)
-  } finally {
-    closeSync(stdout)
-  }
-  assert.deepEqual(readFileSync(output), Buffer.concat(expected))
-}
-if (process.argv[2] === '--changing-import') {
-  try {
-    changingImport(resolve(process.env.DX_COMPILER))
-  } finally {
-    rmSync(cwd, {recursive: true, force: true})
-  }
-  process.exit(0)
+  })
+  assert.deepEqual(output, Buffer.concat(expected))
 }
 try {
   assert.match(run(1).stderr, /No tests found/)
@@ -326,7 +306,7 @@ try {
   // Each frame must match a fresh compiler invocation, including UTF-8 diagnostic bytes.
   if (process.env.DX_COMPILER) {
     const compiler = resolve(process.env.DX_COMPILER)
-    execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(import.meta.url), '--changing-import'])
+    changingImport(compiler)
     const compile = (file, ...names) => compileStandalone(compiler, join(cwd, file), 'tests', {names})
     const first = 'first.test.dx', middle = 'second λ.test.dx', last = 'third suite.test.dx'
     writeFileSync(join(cwd, first), '(fn/private local [] bool/T true) (test "first" (local))', {flag: 'wx'})

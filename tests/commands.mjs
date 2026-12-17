@@ -40,7 +40,8 @@ for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http'
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 groups.set('completion', ['bash', 'tests/completion.bash'])
-for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
+groups.set('dx-test', [process.execPath, '--disable-warning=ExperimentalWarning', 'tests/dx-test.mjs'])
+groups.set('doc-test', [process.execPath, 'tests/doc-test.mjs'])
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
   groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
