@@ -203,8 +203,11 @@
       (_ false)))
     (row-input (lambda [(input signature/Type)] bool/T
       (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
+    ; A record proven to contain only data cannot contribute a projected callback row.
     (projected (array/any inputs (lambda [input]
-      (or (record/is-record (signature/underlying input)) (demand/callback-array input)))))
+      (or (demand/callback-array input)
+        (and (record/is-record (signature/underlying input))
+          (! (function/row-data (signature/for-body (signature/context (get q index) item (get q owner))) input)))))))
     (_ (if (or projected factory (array/any inputs row-input)) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)

@@ -239,6 +239,11 @@ The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUM
 The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
 
 [Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
+Before inferring display rows for record arguments, use `function/row-data` to rule out projections from records that cannot carry callbacks.
+Keep callback inputs and returned callbacks as independent reasons to infer rows.
+Compare `./dx check std/wasm.dx` with `./dx type --sexp --with-definition std/wasm.dx --select '(name (form fn))'` to catch repeated traversal of large call graphs.
+Check record and callback projections in `compiler/position.test.dx` alongside the timing.
+
 For primitive calls, inspect the checked operation and test the cursor against the written head before rendering an arrow from the checked operands and result.
 This preserves pipeline argument order, aliases and namespace shadowing.
 Leave definitions absent for intrinsics and keep visiting operands when the cursor misses the head.

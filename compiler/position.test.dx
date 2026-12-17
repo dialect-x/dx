@@ -203,6 +203,17 @@
           (match (position/query-offset input index -1 false) ((Err "UTF-16 offset outside source") true) (_ false))))
       (_ false))))
 
+(test "type facts keep the outer result before an inferred effect row"
+  (let/* [
+    (code "(fn apply-it [(f (-> i32/T i32/T))] i32/T (f 1))")
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (prepared (match (pipeline/prepare input "function" "") ((Ok value) value) (_ (trap))))
+    (expected (text/format "[{\"start\":4,\"end\":12,\"name\":\"apply-it\",\"result\":\"i32/T\","
+      "\"type\":\"(-> (-> i32/T i32/T :effects [(row 0)]) i32/T :effects [(row 0)])\"}]"))]
+    (match (pipeline/selector-details prepared "(name (form fn))" :facts true :locations false)
+      ((Ok answer) (text/= answer expected))
+      (_ false))))
+
 (test "combined queries preserve misses and repeated positions in one checked snapshot"
   (let/* [
     (code "(fn f [(x i32/T)] i32/T x)")

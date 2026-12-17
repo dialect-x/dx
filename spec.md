@@ -32,12 +32,19 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Make checked signatures convenient to inspect in dX pipelines.
-Add structured S-expression output to `dx type` selector queries with the written name, original span and inferred type.
-Keep missing answers explicit and support optional definition locations.
-Verify that a downstream selector can find functions with a particular result type from file and stdin.
+Extend `std/unicode` with locale-independent uppercase conversion.
+Reuse the pinned Unicode version and the compact table generator used for case folding.
+Check expansions and supplementary characters against independent data and measure the cost of unused imports.
+Follow with lowercase conversion and its contextual final sigma rule.
 
 ## Implementation notes
+
+Use `dx type --sexp FILE --select QUERY` to pipe checked types into structural selectors.
+Each match includes its quoted spelling, original UTF-16 span and type from one snapshot.
+An outer arrow also exposes its result before any effect bound.
+Add `--with-definition` to include the resolved location.
+The [CLI tests](tests/type-query.mjs) cover stdin, paths with spaces, missing answers and queries over the result.
+Position queries skip projected callback inference for records proven to contain only data.
 
 Use `(name (form fn))` to query public function name atoms in one pass, including generic declarations.
 The outer `name` selector accepts queries that return groups, including enclosing scopes.

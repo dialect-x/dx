@@ -28,6 +28,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   See [hello.dx](../../../app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Query all public function signatures and definitions with `./dx type --with-definition FILE --select '(name (form fn))'`.
+  Use `--sexp` to pipe checked signatures to `./dx select --forms '(clause :result bool/T)' -` for functions returning a boolean.
   Use `./dx references FILE --offset N` to find same-spelling uses of one binding in the entry file.
   Preview an explicit local rename with `./dx rename FILE --offset N NEW-NAME` before editing.
   For an unsaved buffer, [preview on its snapshot](../../../README.md#compile-dx-in-memory) and discard the answer if the buffer changes.

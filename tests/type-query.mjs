@@ -64,6 +64,39 @@ try {
     '(fn unpack [] bool/T (let [n flag] (p/make 1 true) flag))',
   ].join('\n')
   writeFileSync(join(cwd, file), source)
+  const names = '(name (form fn))'
+  const entries = run(0, 'type', '--sexp', file, '--select', names).stdout
+  function pipe(input, ...args) {
+    const result = spawnSync(join(repo, 'dx'), args, {cwd, input, encoding: 'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stderr, '')
+    return result.stdout
+  }
+  assert.equal(pipe(source, 'type', '--sexp', '-', '--select', names), entries)
+  assert.equal(pipe(entries, 'select', '--forms', '(child (clause :result bool/T) (text))', '-'), '"unpack"\n')
+  assert.equal(run(0, 'type', '--sexp', file, '--select', '(atom absent)').stdout, '')
+  assert.match(run(2, 'type', '--sexp', file, '--offsets', '1').stderr, /--sexp/)
+  assert.match(run(1, 'type', '--sexp', file, '--select', '(form fn)').stderr, /returns atoms/)
+  const unsaved = '; 🙂\r\n(fn value [] i32/T 7)'
+  assert.equal(pipe(unsaved, 'type', '--sexp', '--with-definition', '-', '--select', '(any (atom fn) (atom value))'),
+    '(type "fn" (span 7 9) :type () :definition ())\n' +
+    '(type "value" (span 10 15) :type (-> i32/T) :result i32/T :definition "<stdin>:2:5")\n')
+  const id = source.indexOf('input')
+  const records = `(struct Data [(count i32/T)])
+(struct Job [(run (-> i32/T))])
+(fn count [(data Data)] i32/T (get data count))
+(fn apply-job [(data Data) (job Job)] i32/T (+ (count data) (apply (get job run))))
+(fn later [(data Data)] (-> i32/T) (lambda [] (count data)))
+(fn run [(data Data) (f (-> Data i32/T))] i32/T (apply f data))`
+  const report = pipe(records, 'type', '--sexp', '-', '--select', names)
+  assert.deepEqual(report.trimEnd().split('\n').map(row => row.slice(row.indexOf(':type'))), [
+    ':type (-> Data i32/T) :result i32/T)',
+    ':type (-> Data Job i32/T :effects [(row (get 1 run))]) :result i32/T)',
+    ':type (-> Data (-> i32/T :effects []) :effects []) :result (-> i32/T :effects []))',
+    ':type (-> Data (-> Data i32/T :effects [(row 1)]) i32/T :effects [(row 1)]) :result i32/T)',
+  ])
+  assert.ok(run(0, 'type', '--with-definition', '--sexp', file, '--select', '(atom input)').stdout.startsWith(
+    `(type "input" (span ${id} ${id + 5}) :type i32/T :definition ${JSON.stringify(join(cwd, file) + ':2:14')})\n`))
   const query = (status, line, column) => run(status, 'type', file, String(line), String(column))
   async function position(path, mode, line, column) {
     const answer = await request(path, mode, line, column)

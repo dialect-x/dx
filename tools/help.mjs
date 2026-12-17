@@ -212,7 +212,10 @@ function help() {
     console.log('Use --source to print the complete revised file or pass - to read source from stdin.')
     console.log('Use --check to type-check the patch before printing it or applying it with --write.\n')
   }
-  if (topic === 'type') console.log('Use --with-definition to get type and definition together for each offset or selected atom.\n')
+  if (topic === 'type') {
+    console.log('Use --with-definition to get type and definition together for each offset or selected atom.')
+    console.log('Use --sexp with --select to query written names, spans, types and function results.\n')
+  }
   if (topic === 'build') {
     console.log('Use --module - to read dX from stdin and write to stdout unless -o FILE is given.')
     console.log('Standard imports work directly. Use --workspace DIR before --module for local imports.\n')

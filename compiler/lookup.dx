@@ -290,6 +290,11 @@
           (_ (raise "references takes LINE COLUMN, --offset N or --select QUERY without --from"))))
       ((:or (TypeAt) (DefinitionAt))
         (match names
+          ((:array (:as (:or "--type-facts" "--type-facts-with-definition") mode) "--select" expression)
+            :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
+            (let rows (try/result (pipeline/selector-details prepared expression :facts true
+              :locations (text/= mode "--type-facts-with-definition")))
+              (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
           ((:array "--with-definition" "--select" expression)
             :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
             (let rows (try/result (pipeline/selector-details prepared expression))

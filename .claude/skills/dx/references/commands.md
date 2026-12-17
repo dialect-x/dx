@@ -1068,6 +1068,22 @@ An invalid offset fails the whole request without partial output.
 Use `dx type --with-definition FILE --offsets N ...` for a JSON array of paired answers from one checked snapshot.
 Use `dx type --with-definition FILE --select QUERY` for the same answers with original atom spans.
 Both forms accept `-` for stdin.
+
+Use `dx type --sexp FILE --select QUERY` to produce one form per atom in source order.
+For example, the following pipeline selects functions whose outer result is `bool/T`.
+
+```sh
+./dx type --sexp std/text.dx --select '(name (form fn))' |
+  ./dx select --forms '(child (clause :result bool/T) (text))' -
+```
+
+A row such as `(type "value" (span 4 9) :type (-> i32/T) :result i32/T)` keeps the original spelling quoted and the inferred type queryable.
+The half-open span counts UTF-16 units from zero in the original source.
+Only arrow types include `:result`, which excludes trailing effect bounds.
+An absent type prints as `:type ()` and no matches produce empty output.
+Add `--with-definition` to include `:definition "PATH:LINE:COLUMN"` or `:definition ()`.
+Pass `-` to read unsaved source from stdin.
+
 Read `type` and `definition` independently because an inferred type can have no declaration.
 For example, selecting `array/get` in `(|> flags (array/get 0))` with `flags` of type `(array/T bool/T)` gives `(-> (array/T bool/T) i32/T bool/T)` and a null definition.
 The same rule applies to ordinary calls, packed array reads and writes, text indexing and scalar arithmetic.

@@ -541,8 +541,20 @@
         (match-json (get span start) (get span end) field (encode-answer (array/get answers i)))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
+; Extracts the outer arrow result without confusing nested callbacks or trailing effects.
+(fn/private arrow-result [(type text/T)] text/T
+  (if (! (text/starts-with type "(-> ")) ""
+    (match (reader/read type)
+      ((Ok {roots (:array (:as {value (Group 40 items)} arrow))})
+        (let/* [
+          (bound (signature/callback-bound arrow))
+          (result (array/get items (- (if (= bound 0) (array/length items) bound) 1)))]
+          (text/slice type (get result start) (get result end))))
+      (_ ""))))
+
 ; Each answer can be absent independently of the other.
-(fn/private details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)]
+(fn/private details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)
+  (facts bool/T :default false) (locations bool/T :default true)]
   (result/T text/T text/T)
   (let/* [
     (input (get prepared graph))
@@ -551,15 +563,21 @@
       ((Some state) (variant option/T Some state))
       (_ (variant option/T Some (position/cache input index)))))
     (types (try/result (position/query-offsets input index offsets false :cache cache)))
-    (definitions (try/result (position/query-offsets input index offsets true :cache cache)))
+    (definitions (if locations (try/result (position/query-offsets input index offsets true :cache cache))
+      (array/literal text/T)))
+    (code (get (get (array/get (get input units) 0) source) text))
     (rows (array/init (array/length offsets) (lambda [i]
-      (let prefix (match spans
-        ((Some matches)
-          (let span (array/get matches i)
-            (text/format "\"start\":" (get span start) ",\"end\":" (get span end) ",")))
-        (_ ""))
-        (text/format "{" prefix "\"type\":" (encode-answer (array/get types i))
-          ",\"definition\":" (encode-answer (array/get definitions i)) "}")))))]
+      (let/* [
+        (type (array/get types i))
+        (prefix (match spans
+          ((Some matches)
+            (let span (array/get matches i)
+              (text/format "\"start\":" (get span start) ",\"end\":" (get span end) ","
+                (if facts (text/format "\"name\":" (json/quote (text/slice code (get span start) (get span end)))
+                  ",\"result\":" (encode-answer (arrow-result type)) ",") ""))))
+          (_ "")))]
+        (text/format "{" prefix "\"type\":" (encode-answer type)
+          (if locations (text/format ",\"definition\":" (encode-answer (array/get definitions i))) "") "}")))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Resolves types and definitions against one recording of the checked bodies.
@@ -567,9 +585,10 @@
   (details prepared offsets))
 
 ; Includes original atom spans alongside both semantic answers.
-(fn selector-details [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
+(fn selector-details [(prepared Prepared) (expression text/T) (facts bool/T :default false)
+  (locations bool/T :default true)] (result/T text/T text/T)
   (let spans (try/result (atoms prepared expression))
-    (details prepared (array/map spans (lambda [span] (get span start))) :spans spans)))
+    (details prepared (array/map spans (lambda [span] (get span start))) :spans spans :facts facts :locations locations)))
 
 ; Specifies the anchor for a reference search within one entry file.
 (enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))
