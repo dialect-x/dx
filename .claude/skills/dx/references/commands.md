@@ -1208,6 +1208,9 @@ A second call to `wait` shares the declaration ID and gets its own result ID.
 All spans are half-open UTF-16 offsets starting at zero.
 File, declaration and call IDs occupy independent spaces within one snapshot.
 Call row order does not indicate execution order.
+Intermediate pipeline calls span the original input through the end of the corresponding stage.
+The last stage spans the whole pipeline.
+Use the complete range or call ID to distinguish results sharing a start offset.
 The query covers checked function invocations before optimization, including nested closures.
 Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
 Recheck after edits and verify every referenced revision before joining results to other data.

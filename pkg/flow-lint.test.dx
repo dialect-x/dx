@@ -717,3 +717,97 @@
 
 (test "a different parameter or a constant on one path prevents forwarding"
   (and (incomplete-helper "x" " (read 2 211 212)") (incomplete-helper "0" "")))
+
+; Captures the checked calls from three pipelines with shared prefix offsets.
+(fn/private pipeline-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "p.dx" (text/format
+        "; @returns-unit ms\n"
+        "(fn clock [] i32/T 100)\n"
+        "(fn same [(x i32/T)] i32/T x)\n"
+        "; @param-unit x s\n"
+        "(fn wait [(x i32/T) (factor i32/T :default 1)] i32/T (* x factor))\n"
+        "; @encode value url\n"
+        "(fn escape [(value text/T)] text/T value)\n"
+        "(fn delay [] i32/T (|> (clock) same (wait :factor 2)))\n"
+        "(fn show [] text/T (|> \"x\" escape escape escape))\n"
+        "(fn unknown [(f (-> i32/T i32/T))] i32/T (|> 1 f wait))\n"))
+      files)))
+
+(fn/private pipeline-report [] text/T
+  (text/format
+    "(calls 1 (file 0 \"p.dx\" \"sha256:1b3afc1837bf8807e99485efa96e7798db618040b07f4484d0890667d9d59770\")"
+    " (decl 0 0 91 157 95 99)"
+    " (decl 1 0 43 72 47 51)"
+    " (decl 2 0 19 42 23 28)"
+    " (decl 3 0 178 219 182 188)"
+    " (call 0 239 273 (direct 0) (arg 0 243 255) (arg 1 270 271))"
+    " (call 1 243 255 (direct 1) (arg 0 243 250))"
+    " (call 2 243 250 (direct 2))"
+    " (call 3 294 323 (direct 3) (arg 0 298 315))"
+    " (call 4 298 315 (direct 3) (arg 0 298 308))"
+    " (call 5 298 308 (direct 3) (arg 0 298 301))"
+    " (call 6 366 379 (direct 0) (arg 0 370 373) (omitted 1))"
+    " (call 7 370 373 (indirect 372 373) (arg 0 370 371))"
+    " (bindings 1 (file \"p.dx\" \"sha256:1b3afc1837bf8807e99485efa96e7798db618040b07f4484d0890667d9d59770\")"
+    " (bind 0 \"x\" 54 55)"
+    " (read 0 70 71)"
+    " (bind 1 \"x\" 102 103)"
+    " (bind 2 \"factor\" 112 118)"
+    " (read 2 149 155)"
+    " (read 1 147 148)"
+    " (bind 3 \"value\" 191 196)"
+    " (read 3 213 218)"
+    " (bind 4 \"f\" 339 340)"
+    " (read 4 372 373)))"))
+
+(fn/private pipeline-diagnostics [(budget i32/T)] (result/T diagnostic/T text/T)
+  (let/* [
+    (files (pipeline-files))
+    (facts (try/result (call/try-parse files (pipeline-report))))
+    (state (try/result (flow/try-prepare facts flow-tag/try-read)))
+    (wire (diagnostic/write (diagnostic/collect state budget)))]
+    (diagnostic/try-parse files wire)))
+
+(test "pipeline prefixes retain separate producers, returned slots and indirect targets"
+  (match (pipeline-diagnostics 100)
+    ((Ok {groups (:array
+      {rule (Unit) indirect 1 findings (:array
+        {kind (UnitMismatch "ms" "s") primary {start 243 end 250} consumer {start 239 end 273}
+          steps (:array (Returned {start 243 end 255} 0))}
+        {kind (Unlabeled) primary {start 370 end 373}})}
+      {rule (Encoding) findings (:array
+        {kind (DoubleEncoding "url") primary {start 298 end 308} consumer {start 298 end 315}}
+        {kind (DoubleEncoding "url") primary {start 298 end 315} consumer {start 294 end 323}}
+        {kind (Expression) primary {start 298 end 301}})})}) true)
+    (_ false)))
+
+(test "pipeline budgets count each receiving stage even when starts coincide"
+  (match (pipeline-diagnostics 0)
+    ((Ok {groups (:array {exhausted 2} {exhausted 3})}) true)
+    (_ false)))
+
+(test "a pipeline budget note cannot identify a shorter prefix as its consumer"
+  (match (pipeline-diagnostics 0)
+    ((Ok report)
+      (let changed (text/replace (diagnostic/write report) "(at 298 315)" "(at 298 308)")
+        (match (diagnostic/try-parse (pipeline-files) changed)
+          ((Err "budget note must identify only the consumer") true)
+          (_ false))))
+    (_ false)))
+
+(test "pipeline snapshots reject partial, skipped, duplicate and unrelated stages"
+  (let/* [
+    (files (pipeline-files))
+    (bad (lambda [(before text/T) (after text/T)] bool/T
+      (match (call/try-parse files (text/replace (pipeline-report) before after))
+        ((Err _) true)
+        (_ false))))]
+    (and
+      (apply bad "arg 0 243 255" "arg 0 243 254")
+      (apply bad "arg 0 243 255" "arg 0 243 250")
+      (apply bad "arg 0 298 308" "omitted 0")
+      (apply bad "call 4 298 315" "call 4 298 308")
+      (apply bad "indirect 372 373" "indirect 370 371")
+      (apply bad "arg 1 270 271" "arg 1 243 250"))))

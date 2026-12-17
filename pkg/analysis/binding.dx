@@ -111,5 +111,5 @@
       ((Some (:as {value (Group 40 (:array _ _
         {value (Group 40 (:array _ {value (Text path)} {value (Text revision)}))} :rest))} form))
         (do (try/result (snapshot/verify source revision))
-          (try-index form path revision (try/result (snapshot/tokens source)))))
+          (try-index form path revision (get (try/result (snapshot/index source :pipelines false)) written))))
       (_ (raise "expected a bindings version 1 snapshot")))))

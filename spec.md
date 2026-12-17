@@ -26,11 +26,14 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Check that `dx calls --bindings` and the flow checker agree on multi-stage pipelines.
-Intermediate results currently span synthetic prefixes that share the input start offset.
-Trace each stage independently, preserve exact written locations and test malformed snapshots alongside unit and encoding warnings.
+Extend the [flow checker](pkg/analysis/README.md) to recognize helpers that return a parameter through another verified identity helper.
+Test nested calls, pipelines, named arguments, shadowed locals, recursion and independent annotations for each rule.
+Leave summaries unknown when forwarding is ambiguous or would depend on an omitted argument.
 
 ## Implementation notes
+
+The [call reader](pkg/analysis/call.dx) reconstructs intermediate pipeline results from the entry source.
+Flow searches and diagnostic checks distinguish results by both UTF-16 offsets because consecutive stages can share their start.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews public record fields in declaration order and enum payloads in constructor order.
 Recursive values reuse the enclosing type’s accessors, including nested JSON values and reader forms.

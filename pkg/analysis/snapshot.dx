@@ -3,6 +3,8 @@
 
 (import std/array)
 (import std/map)
+(import std/option)
+(import std/pair)
 (import std/reader)
 (import std/result)
 (import std/sha256)
@@ -24,11 +26,55 @@
     (if (text/= revision (text/format "sha256:" (sha256/hex bytes)))
       (variant _ Ok ()) (raise "source revision mismatch"))))
 
-; Indexes only written forms so synthesized group heads cannot hide the original delimiters.
-(fn tokens [(source text/T)] (result/T (map/T i32/T reader/Form) text/T)
+; Identifies a written expression or a checked pipeline prefix.
+(type/alias Range (pair/T i32/T i32/T))
+
+; Includes the end because a pipeline input and successive prefixes start together.
+(fn range [(form reader/Form)] Range
+  (pair/make (get form start) (get form end)))
+
+; Retains the original stage head and its incoming value followed by written arguments.
+(struct Stage [(form reader/Form) (head reader/Form) (args (array/T reader/Form))])
+
+; Separates checked prefix ranges from written tokens used by binding reports.
+(struct Index [(written (map/T i32/T reader/Form)) (stages (map/T Range Stage))])
+
+; Reconstructs only complete pipeline steps, preserving the written outer form for the last one.
+(fn/private pipeline [(index Index) (form reader/Form) (parts (array/T reader/Form)) (i i32/T) (input reader/Form)] unit/T
+  (let/* [
+    (stage (array/get parts i))
+    (terms (match (get stage value)
+      ((Symbol _) (array/literal _ stage))
+      ((Group 40 (:as (:array _ :rest) items)) items)
+      (_ (return ()))))
+    (last (= (+ i 1) (array/length parts)))
+    (result (if last form
+      (new reader/Form (get input start) (get stage end)
+        (variant _ Group 40 (array/literal _ (array/get parts 0) input stage)))))
+    (args (array/init (array/length terms) (lambda [n] (if (= n 0) input (array/get terms n)))))]
+    (do
+      (map/put (get index stages) (range result) (new Stage result (array/get terms 0) args))
+      (if last () (pipeline index form parts (+ i 1) result)))))
+
+; Indexes pipeline steps in the same pass as the written forms.
+; @param pipelines Skips stage reconstruction for files used only for declarations or bindings when false.
+(fn index [(source text/T) (pipelines bool/T :default true)] (result/T Index text/T)
   (let/* [
     (doc (try/result (reader/read source) :map-error (lambda [_] "invalid source syntax")))
-    (table ((map/create i32/T reader/Form)))]
+    (out (new Index (map/create) (map/create)))]
     (do
-      (array/for-each (get doc written) (lambda [token] (map/put table (get token start) token)))
-      (variant _ Ok table))))
+      (array/for-each (get doc written) (lambda [form]
+        (do
+          (map/put (get out written) (get form start) form)
+          (if pipelines
+            (match (get form value)
+              ((Group 40 (:as (:array {value (Symbol "|>")} input _ :rest) parts))
+                (pipeline out form parts 2 input))
+              (_ ())) ()))))
+      (variant _ Ok out))))
+
+; Resolves exact source ranges including complete intermediate pipeline results.
+(fn find [(index Index) (start i32/T) (end i32/T)] (option/T reader/Form)
+  (match (map/get (get index written) start)
+    ((Some form) :when (= end (get form end)) (variant _ Some form))
+    (_ (option/map (map/get (get index stages) (pair/make start end)) (lambda [stage] (get stage form))))))

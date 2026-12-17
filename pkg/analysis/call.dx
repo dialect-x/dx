@@ -50,7 +50,7 @@
 (struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown (option/T Gap)) (exhausted bool/T)])
 
 (struct/private Source [(file File) (text text/T)])
-(struct/private FileIndex [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
+(struct/private FileIndex [(file File) (tokens snapshot/Index) (docs (map/T i32/T comment/Block))])
 (struct/private Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
   (calls (vector/T reader/Form)) (mut locals (option/T reader/Form))])
 
@@ -79,7 +79,7 @@
   (let/* [
     (id (get (get source file) id))
     (_ (if (map/contains files id) (raise "duplicate file ID") ()))
-    (tokens (try/result (snapshot/tokens (get source text))))
+    (tokens (try/result (snapshot/index (get source text) :pipelines (= id 0))))
     (docs ((map/create i32/T comment/Block)))]
     (do
       (array/for-each (comment/declarations (get source text)) (lambda [decl]
@@ -92,8 +92,8 @@
   (let/* [
     (start (try/result (snapshot/number lo)))
     (end (try/result (snapshot/number hi)))]
-    (match (map/get (get file tokens) start)
-      ((Some form) :when (= end (get form end)) (variant _ Ok form))
+    (match (snapshot/find (get file tokens) start end)
+      ((Some form) (variant _ Ok form))
       (_ (raise (text/format "unknown source form at " (get (get file file) path) ":" start))))))
 
 (fn/private declaration [(files (map/T i32/T FileIndex)) (targets (map/T i32/T Declaration)) (row reader/Form)]
@@ -117,10 +117,8 @@
         (variant _ Ok (map/put targets id (new Declaration id (get file file) form token leading)))))
     (_ (raise "invalid declaration row"))))
 
-(fn/private child [(entry FileIndex) (form reader/Form) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
-  (let value (try/result (form-at entry lo hi))
-    (if (and (> (get value start) (get form start)) (< (get value end) (get form end)))
-      (variant _ Ok value) (raise "expression outside call"))))
+(fn/private stage [(entry FileIndex) (form reader/Form)] (option/T snapshot/Stage)
+  (map/get (get (get entry tokens) stages) (snapshot/range form)))
 
 (fn/private target [(entry FileIndex) (targets (map/T i32/T Declaration)) (form reader/Form) (head reader/Form)]
   (result/T Target text/T)
@@ -130,7 +128,12 @@
         ((Some item) (variant _ Ok (variant _ Direct item)))
         (_ (raise "unknown call target"))))
     ((Group 40 (:array {value (Symbol "indirect")} lo hi))
-      (variant _ Ok (variant _ Indirect (try/result (child entry form lo hi)))))
+      (let/* [
+        (value (try/result (form-at entry lo hi)))
+        (valid (match (stage entry form)
+          ((Some step) (ref/same value (get step head)))
+          (_ (and (> (get value start) (get form start)) (< (get value end) (get form end))))))]
+        (if valid (variant _ Ok (variant _ Indirect value)) (raise "expression outside call"))))
     (_ (raise "invalid call target"))))
 
 (struct/private Cursor [(mut end i32/T)])
@@ -140,30 +143,39 @@
   (let/* [
     (count (- (array/length parts) 5))
     (seen (array/repeat false count))
-    (children (match (get form value) ((Group 40 values) values) (_ (raise "expected a call"))))
+    (step (stage entry form))
+    (children (match step
+      ((Some item) (get item args))
+      (_ (match (get form value) ((Group 40 values) values) (_ (raise "expected a call"))))))
+    (_ (match step
+      ((Some _) :when (= count 0) (raise "missing pipeline input"))
+      (_ ())))
     (cursor (new Cursor (get form start)))
     (slot (lambda [(key reader/Form)] (result/T i32/T text/T)
       (let n (try/result (snapshot/number key))
         (if (or (>= n count) (array/get seen n)) (raise "invalid parameter slot")
           (do (array/set seen n true) (variant _ Ok n))))))]
     (array/try-init count (lambda [(i i32/T)] (result/T Input text/T)
-      (match (get (array/get parts (+ 5 i)) value)
-        ((Group 40 (:array {value (Symbol "arg")} key lo hi))
-          (let/* [
-            (value (try/result (child entry form lo hi)))
-            (at (array/lower-bound-by children (get value start) (lambda [item] (get item start))))
-            (_ (match (array/maybe-get children at)
-              ((Some item) :when (and (> at 0) (ref/same value item) (>= (get item start) (get cursor end)))
-                (set cursor end (get value end)))
-              (_ (raise "expected a complete argument in source order"))))]
-            (variant _ Ok (new Input (try/result (slot key)) (variant _ Some value)))))
-        ((Group 40 (:array {value (Symbol "omitted")} key))
-          (do (set cursor end (get form end))
-            (variant _ Ok (new Input (try/result (slot key)) (variant _ None)))))
-        (_ (raise "invalid call input")))))))
+      (let first (and (= i 0) (match step ((Some _) true) (_ false)))
+        (match (get (array/get parts (+ 5 i)) value)
+          ((Group 40 (:array {value (Symbol "arg")} key lo hi))
+            (let/* [
+              (value (try/result (form-at entry lo hi)))
+              (position (try/result (slot key)))
+              (at (array/lower-bound-by children (get value start) (lambda [item] (get item start))))
+              (_ (match (array/maybe-get children at)
+                ((Some item) :when (and (if first (and (= at 0) (= position 0)) (> at 0))
+                  (ref/same value item) (>= (get item start) (get cursor end)))
+                  (set cursor end (get value end)))
+                (_ (raise "expected a complete argument in source order"))))]
+              (variant _ Ok (new Input position (variant _ Some value)))))
+          ((Group 40 (:array {value (Symbol "omitted")} key)) :when (! first)
+            (do (set cursor end (get form end))
+              (variant _ Ok (new Input (try/result (slot key)) (variant _ None)))))
+          (_ (raise "invalid call input"))))))))
 
 (fn/private site [(entry FileIndex) (targets (map/T i32/T Declaration)) (ids (set/T i32/T))
-  (starts (set/T i32/T)) (row reader/Form)] (result/T Site text/T)
+  (spans (set/T snapshot/Range)) (row reader/Form)] (result/T Site text/T)
   (match (get row value)
     ((Group _ (:as (:array _ key lo hi head :rest) parts))
       (let/* [
@@ -171,7 +183,7 @@
         (_ (if (set/insert ids id) () (raise "duplicate call ID")))
         (form (try/result (form-at entry lo hi)))
         (_ (match (get form value) ((Group 40 _) ()) (_ (raise "invalid call form"))))
-        (_ (if (set/insert starts (get form start)) () (raise "ambiguous call result")))
+        (_ (if (set/insert spans (snapshot/range form)) () (raise "ambiguous call result")))
         (callee (try/result (target entry targets form head)))
         (args (try/result (inputs entry form parts)))]
         (variant _ Ok (new Site id form callee args))))
@@ -194,15 +206,15 @@
     (file (get entry file))
     (locals (match (get rows locals)
       ((Some row) (variant (option/T binding/T) Some
-        (try/result (binding/try-index row (get file path) (get file revision) (get entry tokens)))))
+        (try/result (binding/try-index row (get file path) (get file revision) (get (get entry tokens) written)))))
       (_ (variant _ None))))
     (targets ((map/create i32/T Declaration)))
     (_ (try/result (array/try-for-each (array/of-vector (get rows declarations))
       (lambda [row] (declaration files targets row)))))
     (ids ((set/create i32/T)))
-    (starts ((set/create i32/T)))
+    (spans ((set/create snapshot/Range)))
     (sites (try/result (array/try-map (array/of-vector (get rows calls))
-      (lambda [row] (site entry targets ids starts row)))))]
+      (lambda [row] (site entry targets ids spans row)))))]
     (variant _ Ok (new T file (array/sorted-by
       (array/map (array/of-vector (get rows files)) (lambda [source] (get source file)))
       (lambda [item] (get item id))) sites locals))))
@@ -236,14 +248,14 @@
     (_ (variant _ None))))
 
 (struct/private Pending [(value reader/Form) (steps (list/T Step))])
-(struct/private Search [(results (map/T i32/T Site)) (aliases (map/T i32/T Link))
+(struct/private Search [(results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
   (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
-(struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T i32/T))
+(struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T snapshot/Range))
   (mut pending (queue/T Pending)) (mut unknown (option/T Gap))])
 
 ; Queue each form once per argument so shared aliases cannot multiply the work.
 (fn/private enqueue [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
-  (if (set/insert (get work seen) (get value start))
+  (if (set/insert (get work seen) (snapshot/range value))
     (set work pending (queue/push (get work pending) (new Pending value steps))) ()))
 
 (fn/private record-gap [(work Work) (value reader/Form) (reason Stop) (steps (list/T Step))] unit/T
@@ -303,7 +315,7 @@
       ((Other) (record-gap work value (variant Stop Expression) steps)))))
 
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
-  (match (map/get (get search results) (get value start))
+  (match (map/get (get search results) (snapshot/range value))
     ((Some producer) :when (ref/same value (get producer form))
       (match (match (get producer target)
         ((Direct item) (map/get (get search returns) (get item id)))
@@ -335,16 +347,16 @@
 (fn default-budget [] i32/T 65536)
 
 ; Stores the result sites, source order and immutable bindings shared by rules on one snapshot.
-(struct/opaque Index [(ordered (array/T Site)) (results (map/T i32/T Site)) (aliases (map/T i32/T Link))])
+(struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))])
 
 ; Indexes the checked snapshot once before any rule spends its traversal budget.
 (fn index [(facts T)] Index
   (let/* [
-    (results ((map/create i32/T Site)))
-    (ordered (array/sorted-by (get facts sites) (lambda [item] (get (get item form) start))))]
+    (results ((map/create snapshot/Range Site)))
+    (ordered (array/sorted-by (get facts sites) (lambda [item] (snapshot/range (get item form)))))]
     (do
       (array/for-each ordered (lambda [item]
-        (map/put results (get (get item form) start) item)))
+        (map/put results (snapshot/range (get item form)) item)))
       (new Index ordered results (links facts)))))
 
 ; An initializer can return before the final expression even when its binding is unused.

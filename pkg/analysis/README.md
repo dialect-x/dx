@@ -67,6 +67,12 @@ A direct target includes the defining file, declaration, name token and any atta
 Nested declarations without a top-level comment record have no documentation in this view.
 An indirect target keeps the callee expression so clients can explain gaps in coverage.
 
+In `(|> (clock) same wait)`, the result of `clock` spans `(clock)` and the intermediate result spans `(clock) same`.
+The final result spans the whole pipeline.
+Use both endpoints to distinguish sites, including when consuming diagnostic paths or grouping coverage gaps.
+Each stage receives the preceding result in slot zero before its written arguments.
+A stage that performs arithmetic stops the trace as an unknown expression.
+
 Build `(call/index facts)` once and reuse the resulting index for all rules on that snapshot.
 Use `(call/origins index (call/default-budget))` to obtain one result per supplied input.
 Each result contains the consumer, zero-based parameter slot, possible flows, an optional `unknown` path and an independent `exhausted` flag.
@@ -120,6 +126,7 @@ A missing argument leaves the origin unknown.
 Without a summary the call remains a producer.
 
 After indexing, the search spends its shared budget in consumer source order and then written input order.
+Consumers with the same start offset use the shorter span first.
 The default allows 65,536 visits.
 Each first visit to a form costs one unit, including a producer or an unknown expression.
 A nonpositive budget leaves every selected input exhausted.

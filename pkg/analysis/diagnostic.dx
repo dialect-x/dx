@@ -155,21 +155,20 @@
 
 (enum/private Shape (Any) (Call) (Name))
 
-(fn/private range [(tokens (map/T i32/T reader/Form)) (lo reader/Form) (hi reader/Form) (shape Shape)]
+(fn/private range [(tokens snapshot/Index) (lo reader/Form) (hi reader/Form) (shape Shape)]
   (result/T binding/Span text/T)
   (let/* [
     (start (try/result (snapshot/number lo)))
     (end (try/result (snapshot/number hi)))]
-    (match (map/get tokens start)
-      ((Some form) :when (and (= (get form end) end)
-        (match shape
-          ((Any) true)
-          ((Call) (match (get form value) ((Group 40 _) true) (_ false)))
-          ((Name) (match (get form value) ((:or (Symbol _) (Keyword _)) true) (_ false)))))
+    (match (snapshot/find tokens start end)
+      ((Some form) :when (match shape
+        ((Any) true)
+        ((Call) (match (get form value) ((Group 40 _) true) (_ false)))
+        ((Name) (match (get form value) ((:or (Symbol _) (Keyword _)) true) (_ false))))
         (variant _ Ok (new binding/Span start end)))
       (_ (raise (text/format "invalid diagnostic span " start ".." end))))))
 
-(fn/private read-step [(tokens (map/T i32/T reader/Form)) (form reader/Form)] (result/T call/Step text/T)
+(fn/private read-step [(tokens snapshot/Index) (form reader/Form)] (result/T call/Step text/T)
   (match (get form value)
     ((Group 40 (:array {value (Symbol "read")} lo hi key))
       (variant _ Ok (variant _ Read (new binding/Read (try/result (snapshot/number key))
@@ -209,7 +208,8 @@
     (_ (raise "invalid diagnostic payload"))))
 
 (fn/private encloses [(outer binding/Span) (inner binding/Span)] bool/T
-  (and (< (get outer start) (get inner start)) (> (get outer end) (get inner end))))
+  ; Only verified pipeline prefixes can share a start with a shorter expression.
+  (and (<= (get outer start) (get inner start)) (> (get outer end) (get inner end))))
 
 ; An alias moves from its initializer to a later read while other steps wrap the prior value.
 (fn/private advance [(prior binding/Span) (item call/Step)] (result/T binding/Span text/T)
@@ -220,7 +220,7 @@
     ((:or (Returned s _) (Then s) (Else s) (Body s) (Last s) (Arm s))
       (if (encloses s prior) (variant _ Ok s) (raise "out of order diagnostic step")))))
 
-(fn/private read-finding [(tokens (map/T i32/T reader/Form)) (rule Rule) (form reader/Form)] (result/T Finding text/T)
+(fn/private read-finding [(tokens snapshot/Index) (rule Rule) (form reader/Form)] (result/T Finding text/T)
   (match (get form value)
     ((Group 40 (:as (:array _ {value (Symbol code)}
       {value (Group 40 (:array {value (Symbol "at")} lo hi))}
@@ -236,7 +236,8 @@
         (do
           (match kind
             ((Budget)
-              (if (or (!= (array/length steps) 0) (!= (get primary start) (get consumer start)))
+              (if (or (!= (array/length steps) 0) (!= (get primary start) (get consumer start))
+                (!= (get primary end) (get consumer end)))
                 (raise "budget note must identify only the consumer") ()))
             (_
               (if (encloses consumer (try/result (array/try-fold steps primary advance))) ()
@@ -250,7 +251,7 @@
     (unknown ((set/create text/T)))
     (exhausted ((set/create text/T)))
     (warnings (try/result (array/try-fold (get section findings) 0 (lambda [(count i32/T) (row Finding)] (result/T i32/T text/T)
-      (let key (text/format (get (get row consumer) start) "/" (get row slot))
+      (let key (text/format (get (get row consumer) start) "/" (get (get row consumer) end) "/" (get row slot))
         (match (get row kind)
           ((:or (UnitMismatch _ _) (DoubleEncoding _)) (variant _ Ok (+ count 1)))
           ((Budget) (if (set/insert exhausted key) (variant _ Ok count) (raise "duplicate budget note")))
@@ -259,7 +260,7 @@
       (= (set/size exhausted) (get section exhausted)))
       (variant _ Ok ()) (raise "inconsistent diagnostic counts"))))
 
-(fn/private read-group [(tokens (map/T i32/T reader/Form)) (form reader/Form)] (result/T Group text/T)
+(fn/private read-group [(tokens snapshot/Index) (form reader/Form)] (result/T Group text/T)
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol label)}
       {value (Group 40 (:array {value (Symbol "counts")} checked unknown exhausted indirect))} :rest) parts))
@@ -282,7 +283,7 @@
       (let/* [
         (files (try/result (revisions sources header)))
         (source (match (map/get sources (get (array/get files 0) path)) ((Some value) value) (_ (trap))))
-        (tokens (try/result (snapshot/tokens source)))
+        (tokens (try/result (snapshot/index source)))
         (groups (try/result (rows parts 3 (lambda [part] (read-group tokens part)))))]
         (match groups
           ((:array _) (variant _ Ok (new T files groups)))

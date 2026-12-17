@@ -2,6 +2,7 @@
 ; Checks units and repeated encoding on direct calls using checked parameter slots and typed annotations.
 
 (import call)
+(import snapshot)
 (import std/array)
 (import std/map)
 (import std/option)
@@ -146,7 +147,7 @@
     (inputs (call/origins (get state index) budget :returns (variant _ Some (get policy returns)) :include (variant _ Some include)))
     (_ (array/for-each inputs (lambda [input] (compare models totals out input))))
     (warnings (array/sorted-by (array/of-vector out)
-      (lambda [item] (get (get (get (get item flow) producer) form) start))))]
+      (lambda [item] (snapshot/range (get (get (get item flow) producer) form)))))]
     (new Report warnings (array/of-vector (get totals details)) (get totals checked) (get totals unknown) (get totals exhausted)
       (get state indirect))))
 
