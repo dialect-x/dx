@@ -1668,12 +1668,10 @@
     ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
       (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
-    ((Match subject arms) :when (> (array/length arms) 0)
-      (let selected (if (variant/is-enum (get subject type))
-        (match (get (reachable-match bindings scope expr) op)
-          ((Match _ subset) subset)
-          (_ arms))
-        (do (unpack bindings scope subject arms) arms))
+    ((Match _ arms) :when (> (array/length arms) 0)
+      (let selected (match (get (reachable-match bindings scope expr) op)
+        ((Match _ subset) subset)
+        (_ arms))
         (array/fold selected ((list/empty Target)) (lambda [items arm]
           (union items (targets bindings scope (get arm body)))))))
     ((Let entries value) (do (learn bindings scope entries) (targets bindings scope value)))
@@ -2329,19 +2327,37 @@
               ((:as _ other) other)))
           (_ (variant _ None)))))))
 
+; Only immutable fields retain the constructor selected at initialization.
+(fn/private nested-fields [(members (array/T pattern/Projection)) (entries (list/T Field)) (i i32/T)] (option/T bool/T)
+  (match (array/maybe-get members i)
+    ((None) (variant _ Some true))
+    ((Some {field key pattern part})
+      (if (accepts-all part) (nested-fields members entries (+ i 1))
+        (if (get key mutable) (variant _ None)
+          (match (list/find entries (lambda [entry] (same-field key (get entry field))))
+            ((Some field)
+              (match (nested-case (get field value) part)
+                ((Some true) (nested-fields members entries (+ i 1)))
+                ((:as _ other) other)))
+            (_ (variant _ None))))))))
+
 ; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
 (fn/private nested-case [(value Known) (part pattern/T)] (option/T bool/T)
   (if (accepts-all part) (variant _ Some true)
-    (match value
-      ((Aggregate {partial false content (Choices (Link {tag actual slots slots} (Empty)))})
-        (match (get part op)
-          ((Alias child _) (nested-case value child))
-          ((Or choices)
-            (match (selected-choice value choices 0)
-              ((Selected _) (variant _ Some true))
-              ((NoMatch) (variant _ Some false))
-              ((Undecided) (variant _ None))))
-          ((Case _ expected _ parts)
+    (match (get part op)
+      ((Alias child _) (nested-case value child))
+      ((Or choices)
+        (match (selected-choice value choices 0)
+          ((Selected _) (variant _ Some true))
+          ((NoMatch) (variant _ Some false))
+          ((Undecided) (variant _ None))))
+      ((Record _ members)
+        (match value
+          ((Aggregate {partial false content (Record entries)}) (nested-fields members entries 0))
+          (_ (variant _ None))))
+      ((Case _ expected _ parts)
+        (match value
+          ((Aggregate {partial false content (Choices (Link {tag actual slots slots} (Empty)))})
             (if (! (same-case actual expected)) (variant _ Some false)
               (nested-parts parts slots 0)))
           (_ (variant _ None))))
@@ -2371,7 +2387,7 @@
               (_ false))))
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
             (_ expr)))
-        ((Some value) :when (variant/is-enum (get subject type))
+        ((Some value)
           (match (nested-arm value arms 0)
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
             (_ expr)))
@@ -3231,12 +3247,17 @@
 (fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
   (deferred-match uses expr params value value (list/empty)))
 
+(fn/private matchable [(type signature/Type)] bool/T
+  (or (variant/is-enum type) (record/is-record (signature/underlying type))))
+
 ; Moving an immutable match into the effect view keeps every arm.
 ; Selecting one arm by the outer tag alone still requires by-tag.
 (fn/private deferred-pattern [(part pattern/T)] bool/T
   (match (get part op)
     ((Alias child _) (deferred-pattern child))
     ((Or choices) (array/all choices (lambda [choice] (deferred-pattern (get choice pattern)))))
+    ((Record _ members) (array/all members (lambda [member]
+      (and (! (get (get member field) mutable)) (deferred-pattern (get member pattern))))))
     ((Case _ _ _ parts) (array/all parts deferred-pattern))
     (_ (accepts-all part))))
 
@@ -3255,7 +3276,7 @@
       (deferred-match uses expr params original rest
         (list/prepend (variant _ Setup (with value {type (get expr type)}) rest) parents)))
     ((Match subject arms)
-      :when (and (captured-path params subject) (variant/is-enum (get subject type))
+      :when (and (captured-path params subject) (matchable (get subject type))
         (array/all arms deferred-arm))
       (let choices (array/map arms (lambda [arm]
         (let/* [
@@ -3395,7 +3416,7 @@
         ((Some {op (Lambda params body)})
           (match (forwarding-op body)
             ((Match {op (Local token) type type} arms)
-              (and (signature/row-value (get body type)) (variant/is-enum type) (array/all arms deferred-arm)
+              (and (signature/row-value (get body type)) (matchable type) (array/all arms deferred-arm)
                 (array/any params (lambda [param] (ref/same token (get param token))))
                 (iter/all (iter/range 0 (array/length (get (get checked signature) parameters))) (lambda [slot]
                   (match (classify-input checked slot) ((Unread) true) (_ false))))))

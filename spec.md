@@ -26,12 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Follow nested constructor patterns through immutable record fields in the host effect checker.
-Given a known record containing `Run local`, matching `{task (Run f)}` should exclude an unreachable host fallback.
-Use resolved field identity regardless of written field order.
-Exercise aliases, conflicting alternatives, stale mutable fields, guards, unknown payloads and argument setup.
+Recognize literal boolean guards when selecting nested match arms for host effects.
+A known `Run local` under `:when true` should exclude a host fallback, while `:when false` should leave that fallback reachable.
+Keep calls in guard expressions observable and preserve uncertainty for dynamic guards.
 
 ## Implementation notes
+
+The host effect checker follows nested constructor patterns through immutable record fields by declaration identity.
+Reordered fields and overlapping alternatives select the first proven callback even when a returned closure performs the match.
+Unknown or mutable fields cannot establish a constructor from its initializer.
+The [recordArms model](verify/README.md) checks 320 programs against emitted Wasm.
 
 Nested enum matches keep their inferred host effects through `:as` aliases.
 For overlapping `:or` alternatives the first proven match supplies the bindings, using the original tokens shared by the guard and body.

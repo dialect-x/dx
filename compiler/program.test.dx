@@ -4701,6 +4701,27 @@
         ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
         (_ false)))))
 
+(test "nested record matches require immutable evidence and an unguarded arm"
+  (let/* [
+    (run (lambda [(field text/T) (guard text/T) (body text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(enum Task (Run (-> i32/T)) (Stop)) (struct Box [(" field "task Task)]) "
+        "(fn local [] i32/T 3) (fn choose [(box Box)] i32/T "
+        "  (match box ({task (:as (Run f) task)} " guard " (f)) (_ (read)))) "
+        "(fn root [(other Task)] i32/T :effects [] "
+        "  (let box (new Box (variant _ Run local)) " body "))") "")))
+    (denied (lambda [(field text/T) (guard text/T) (body text/T)]
+      (match (run field guard body)
+        ((Err {message message})
+          (or (text/contains message "env.read") (text/contains message "indirect call")))
+        (_ false))))]
+    (and
+      (result/is-ok (run "" "" "(choose box)"))
+      (denied "" ":when false" "(choose box)")
+      (denied "" "" "(choose (new Box other))")
+      (denied "mut " "" "(do (set box task (variant _ Run read)) (choose box))"))))
+
 (test "nested enum aliases preserve the matched value and shadow outer callbacks"
   (let/* [
     (dep (text/format

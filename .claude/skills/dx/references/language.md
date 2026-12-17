@@ -2283,6 +2283,8 @@ A recursive helper that keeps following the same link can leave a call unresolve
 A `match` can invoke a callback stored in a known enum case.
 The checker follows the case and payload position through immutable records and named factories.
 For nested constructors, it checks each payload by position and uses the first arm that is certain to match.
+For `{task (Run f)}` it follows the immutable field named `task` regardless of the order of fields in the initializer or pattern.
+A mutable field may have changed since construction, so its initial value cannot rule out a fallback.
 For example, a known `(Mail (Run local))` can exclude a host fallback after a `(Mail (Run f))` pattern.
 A guard or an unknown nested case can keep the fallback reachable.
 Calls used to construct the message still count.
