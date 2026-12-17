@@ -15,6 +15,23 @@
       (= (get entry doc-line) 2)
       (= (get entry line) 4))))
 
+(test "declaration and name positions count original UTF-16 units"
+  (let/* [
+    (prefix "; 🦊\r\n  ")
+    (first "(fn a [] i32/T 1) ")
+    (second "(fn ( ; name follows\r\n  ")
+    (source (text/format prefix first second "keep A) [(x A)] A x)"))]
+    (match (declaration/entries source)
+      ((:array a b)
+        (and (= (get a line) 2)
+          (= (get a offset) 8)
+          (= (get a name-offset) 12)
+          (= (get b line) 2)
+          (= (get b offset) (text/code-unit-length (text/format prefix first)))
+          (= (get b name-offset) (text/code-unit-length (text/format prefix first second)))
+          (text/= (get b name) "keep")))
+      (_ false))))
+
 (test "opaque types omit their representation and private forms stay hidden"
   (let entries (declaration/entries (text/format
     "(struct/opaque Box [(secret i32/T)]) (enum/opaque (Key T) (Private T))\n"

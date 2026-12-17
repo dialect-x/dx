@@ -44,7 +44,7 @@ function fail(message) {
 // An unbuilt checkout must also answer help queries before the first compiler download.
 function checkoutCatalog(source) {
   const members = []
-  for (const {head, markdown, tail, fields} of declarations(source, true)) {
+  for (const {head, markdown, tail, fields, row, offset, nameOffset} of declarations(source, true)) {
     // Match the public declaration kinds in pkg/documentation/declaration.dx.
     if (fields.length < 2 || !['fn', 'struct', 'enum', 'struct/opaque', 'enum/opaque', 'type/alias',
       'trait', 'trait/view', 'import/fn', 'import/values', 'memory'].includes(head)) continue
@@ -52,7 +52,7 @@ function checkoutCatalog(source) {
     const symbol = fields[1].match(/^[ (]*([^\s()]+)/)?.[1] ?? ''
     const limit = head === 'fn' ? fields.length - 1 : head.endsWith('/opaque') ? 2 : fields.length
     const signature = '(' + fields.slice(0, limit).join(' ') + ')'
-    members.push({symbol, signature, doc: markdown || tail})
+    members.push({symbol, signature, doc: markdown || tail, line: row + 1, offset, nameOffset})
   }
   return {header: moduleHeader(source)?.markdown, members}
 }
@@ -88,13 +88,14 @@ function library(name) {
 }
 
 // Keep declarations as queryable forms and quote prose so examples cannot create matches.
-function moduleForm(name, header, members) {
+function moduleForm(name, header, members, locations = false) {
   const lines = ['(module ' + JSON.stringify(name)]
   if (header) lines.push('  (doc ' + JSON.stringify(header) + ')')
-  for (const {symbol, signature, doc, call} of members) {
+  for (const {symbol, signature, doc, call, line, offset, nameOffset} of members) {
     lines.push('  (member ' + JSON.stringify(name + '/' + symbol),
-      '    ' + (call ? '(builtin ' + signature + ')' : signature),
-      '    (doc ' + JSON.stringify(doc) + '))')
+      '    ' + (call ? '(builtin ' + signature + ')' : signature))
+    if (locations) lines.push(`    (location ${line} ${offset} ${nameOffset})`)
+    lines.push('    (doc ' + JSON.stringify(doc) + '))')
   }
   return lines.join('\n') + ')'
 }
@@ -108,17 +109,17 @@ function showFile(path, symbol) {
   try {
     const name = path === '-' ? '<stdin>' : path
     const source = readFile(path === '-' ? 0 : path)
-    showModule(name, catalog(source), symbol, name, '--file ' + JSON.stringify(path))
+    showModule(name, catalog(source), symbol, name, '--file ' + JSON.stringify(path), true)
   } catch (error) {
     if (error instanceof SourceError) fail(error.message)
     throw error
   }
 }
 
-function showModule(name, mod, symbol, heading, topic) {
+function showModule(name, mod, symbol, heading, topic, locations = false) {
   const members = symbol ? mod.members.filter(item => item.symbol === symbol) : mod.members
   if (symbol && !members.length) fail('Unknown symbol ' + symbol + '. Try dx help ' + topic + '.')
-  if (sexp) return console.log(moduleForm(name, mod.header, members))
+  if (sexp) return console.log(moduleForm(name, mod.header, members, locations))
   if (symbol) {
     for (const item of members) {
       if (item.call) console.log('Built-in operation (no import required)\n')

@@ -19,7 +19,10 @@ export function declarations(source, signatures = false) {
   let leading = []
   const counts = []
   let current
-  for (const [row, line] of source.split(/\r\n|[\r\n]/).entries()) {
+  let row = -1
+  for (const match of source.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
+    row++
+    const line = match[1]
     const comment = /^\s*;(.*)$/.exec(line)
     if (!counts.length && comment) {
       leading.push(comment[1].replace(/^ /, ''))
@@ -47,10 +50,18 @@ export function declarations(source, signatures = false) {
       }
       const depth = counts.length
       const index = depth ? counts[depth - 1]++ : 0
+      // A generic declaration places its name inside the second field.
+      if (current?.fields && ((depth === 1 && index === 1) ||
+          (depth === 2 && counts[0] === 2 && index === 0))) {
+        current.nameOffset = match.index + token.index
+      }
       if ('([{'.includes(value)) {
         if (!depth) {
           current = {row, leading, markdown: leading.join('\n').trim(), tail: ''}
-          if (signatures) current.fields = []
+          if (signatures) {
+            current.fields = []
+            current.offset = match.index + token.index
+          }
           leading = []
         }
         counts.push(0)

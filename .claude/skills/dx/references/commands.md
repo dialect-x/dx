@@ -24,8 +24,16 @@ Modules appear in name order and members retain declaration order followed by bu
 For `--sexp --file FILE`, the supplied path replaces `std/NAME` in both forms.
 Stdin uses `<stdin>` and local files never inherit standard built-ins.
 
+Each local member includes `(location LINE FORM-OFFSET NAME-OFFSET)` between its signature and documentation.
+The one-based line and first offset point to the opening parenthesis.
+The second offset points to the name token, including inside a generic parameter list.
+Both offsets count UTF-16 code units from zero in the original source.
+Use the name offset with `dx type --with-definition FILE --offset N` on the same revision.
+A name can appear on a later line than its declaration.
+
 ```sh
 ./dx help --file pkg/catalog.dx length
+./dx help --sexp --file pkg/catalog.dx length | ./dx select --forms '(child (form member) (form location))' -
 ./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
 ./dx help --sexp std/immutable-array
 ./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -

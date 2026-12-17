@@ -10,19 +10,19 @@
 (import std/vector)
 
 ; Describes one public declaration with one-based source and documentation lines.
-; The UTF-16 offset distinguishes declarations sharing the same line.
-(struct T [(name text/T) (signature text/T) (offset i32/T) (line i32/T)
+; Zero-based UTF-16 offsets point to the opening parenthesis and the name token.
+(struct T [(name text/T) (signature text/T) (offset i32/T) (name-offset i32/T) (line i32/T)
   (markdown text/T) (doc-line i32/T) (tail text/T)])
 
 (fn/private value [(s text/T) (field comment/Field)] text/T
   (text/slice s (get field start) (get field end)))
 
-(fn/private symbol [(s text/T) (field comment/Field)] text/T
+(fn/private symbol [(s text/T) (field comment/Field)] comment/Field
   (let at (get field start)
-    (if (!= (text/code-unit-at s at) 40) (value s field)
+    (if (!= (text/code-unit-at s at) 40) field
       (match (array/maybe-get (comment/fields s at :limit 1) 0)
-        ((Some first) (value s first))
-        (_ "")))))
+        ((Some first) first)
+        (_ (new comment/Field at at))))))
 
 (fn/private visible [(kind text/T) (size i32/T)] i32/T
   (match kind
@@ -47,7 +47,7 @@
             (doc-line (+ 1 (location/offset cursor (match leading ((Some b) (get b start)) (_ at)))))
             (line (+ 1 (location/offset cursor at)))
             (tail (match (get form tail) ((Some b) (get b markdown)) (_ "")))]
-            (vector/push out (new T name signature at line markdown doc-line tail))))))))
+            (vector/push out (new T (value s name) signature at (get name start) line markdown doc-line tail))))))))
 
 ; Lists public functions, host imports, memories, data types, aliases and traits in source order.
 ; Reads complete top-level forms without type checking or following imports.

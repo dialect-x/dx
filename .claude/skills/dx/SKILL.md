@@ -23,6 +23,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   For repeated single-line queries use [`./dx eval --stdio`](references/commands.md#evaluating-expressions).
 - Inspect public signatures with `./dx help --file FILE` or add a symbol for the full Markdown.
   Pipe `./dx help --sexp --file FILE` to `./dx select --forms '(form fn)' -` to list functions without bodies.
+  Pass the last offset from a local member’s `(location LINE FORM-OFFSET NAME-OFFSET)` to `./dx type --with-definition FILE --offset N` on the same source.
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
   See [hello.dx](../../../app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.

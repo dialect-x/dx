@@ -8,7 +8,7 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
   Each entry contains the declaration line, form head and first issue if present.
   The checker skips Markdown fences and distinguishes documentation tags from annotations such as `@param-unit`.
 - `declaration/entries` extracts public top-level functions, host function imports, memories, data types, aliases and traits from a dX module.
-  Each entry retains the UTF-16 offset, one-based declaration and comment lines, leading Markdown and tail text.
+  Each entry retains zero-based UTF-16 offsets for the opening delimiter and name token, one-based declaration and comment lines, leading Markdown and tail text.
   Function signatures omit the body and opaque types show only their kind and name.
   The reader uses source syntax and does not perform a visibility or type check.
 - `markdown/parts` returns prose lines and fenced regions in order.

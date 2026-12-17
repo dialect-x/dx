@@ -29,6 +29,9 @@
     (doc (if (text/= (get entry markdown) "") (get entry tail) (get entry markdown)))]
     (text/format "{\"symbol\":" (json/quote (get entry name))
       ",\"signature\":" (json/quote (compact signature 0 (text/code-unit-length signature)))
+      ",\"line\":" (get entry line)
+      ",\"offset\":" (get entry offset)
+      ",\"nameOffset\":" (get entry name-offset)
       ",\"doc\":" (json/quote doc) "}")))
 
 ; Reads a source snapshot and returns the module overview and public members in source order.

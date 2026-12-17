@@ -107,15 +107,17 @@ try {
   const signature = '(fn (keep A) [(x A)] A :effects [])'
   const markdown = 'Keeps `x` unchanged.\n@returns a value like (fn pretend [] i32/T)'
   assert.equal(run(['help', '--file', path, 'keep']), signature + '\n\n' + markdown + '\n')
+  const input = readFileSync(path)
+  const start = input.toString().indexOf('(fn (keep')
   const member = `  (member ${JSON.stringify(path + '/keep')}
     ${signature}
+    (location 9 ${start} ${start + 5})
     (doc ${JSON.stringify(markdown)}))`
   const header = `(module ${JSON.stringify(path)}
   (doc "Local **tools**.")`
   assert.equal(run(['help', '--sexp', '--file', path, 'keep']), header + '\n' + member + ')\n')
   localCatalog = run(['help', '--sexp', '--file', path])
   assert.ok(localCatalog.includes(member))
-  const input = readFileSync(path)
   assert.equal(run(['help', '--sexp', '--file', '-'], 0, input),
     localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
   assert.equal(run(['help', '--file', '-', 'keep'], 0, input), signature + '\n\n' + markdown + '\n')
@@ -134,6 +136,12 @@ try {
 } finally {
   rmSync(local, {recursive: true, force: true})
 }
+
+// The second name starts on another line inside its generic parameter list.
+const buffer = '; 🦊\r\n  (fn a [] i32/T 1) (fn ( ; name follows\r\n  keep A) [(x A)] A x)'
+const unsaved = run(['help', '--sexp', '--file', '-'], 0, buffer)
+const locations = [...unsaved.matchAll(/\(location (\d+) (\d+) (\d+)\)/g)].map(m => m.slice(1).map(Number))
+assert.deepEqual(locations, [[2, 8, 12], [2, 26, 50]])
 
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
@@ -169,6 +177,17 @@ function checkExamples() {
     const select = (query, input = catalog) => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
       {...options, input, encoding: 'utf8'})
     assert.equal(select('(form fn)', localCatalog), '(fn (keep A) [(x A)] A :effects [])\n(fn count [] i32/T)\n')
+    assert.equal(select('(child (form member) (form location))', unsaved),
+      '(location 2 8 12)\n(location 2 26 50)\n')
+    assert.equal(select('(child (form member) (form doc))', unsaved), '(doc "🦊")\n(doc "")\n')
+    const query = args => execFileSync(join(root, 'dx'), args, {...options, input: buffer, encoding: 'utf8'})
+    const spans = query(['select', '--spans', '(form fn)', '-'])
+    assert.deepEqual([...spans.matchAll(/\(span ".*?" (\d+) /g)].map(m => Number(m[1])), locations.map(x => x[1]))
+    const offsets = locations.map(x => String(x[2]))
+    assert.deepEqual(JSON.parse(query(['type', '--with-definition', '-', '--offsets', ...offsets])), [
+      {type: '(-> i32/T)', definition: '<stdin>:2:7'},
+      {type: '(-> A A)', definition: '<stdin>:3:3'},
+    ])
     const bounded = select('(enclosing (form member) (child (form member) (clause :effects [])))')
     const paths = select('(child (form member) (text))', bounded).trimEnd().split('\n').map(JSON.parse)
     assert.ok(paths.includes('std/argument/help') && paths.includes('std/argument/parse'))

@@ -32,10 +32,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Make public API queries point back to source declarations.
-Expose the declaration line and UTF-16 offset for local members in structured help.
-Check same-line declarations, CRLF, non-BMP characters and unsaved source against compiler location queries.
-Keep selectors over signature and documentation forms working.
+Let a structural query select the name atom of each matching declaration.
+Support ordinary and generic functions so a single `dx type --with-definition` query can inspect a file’s functions without computing offsets by hand.
+Keep whole-form matches distinct from atom matches and exercise the same selector in edits and unsaved checker queries.
 
 ## Implementation notes
 
@@ -924,6 +923,9 @@ Use `dx help` to browse commands and `dx help std` to inspect the standard libra
 Use `dx help --file FILE [SYMBOL]` for public declarations in a local module or `--file -` for unsaved source.
 The same `--sexp` format uses the supplied path or `<stdin>` in place of the standard library name.
 Local documentation requires no compiler, import resolution or execution.
+Each local member carries `(location LINE FORM-OFFSET NAME-OFFSET)` in its structured output.
+The line counts from one and both offsets count UTF-16 units from zero in the original source.
+The [help tests](tests/help.mjs) compare form positions with selector spans and name positions with compiler definitions.
 Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.
 Select quoted strings with `(text)` or match a decoded value with `(text "name")` while retaining the original source spelling.
 Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
