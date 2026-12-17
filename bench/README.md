@@ -136,6 +136,10 @@ It also asks for the definition and compares all four replies byte for byte with
 | First type query | 1,400 ms | 14 ms |
 | First call report | 1,629 ms | 163 ms |
 
+Add `--multiple` to change both the fallback in `position/offset` and the diagnostic in `position/spelling-at` on each revision.
+The first replacement shifts the second function by one UTF-16 code unit relative to the original source.
+Compare the median check time with a compiler built before support for multiple body edits.
+
 Add `--site validate-offset` to edit a diagnostic in `position/validate-offset`, which returns `(result/T unit/T text/T)`.
 Against `1aa3319`, the median check fell from 987 to 120 ms across six edits.
 The median first type query took 8 ms in both versions and the first call report took 71 ms before and 62 ms after.

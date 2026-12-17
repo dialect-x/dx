@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const large = process.argv[2] === '--large'
-const fallback = '(if (>= at (text/code-unit-length s)) '
+const fallback = '(option/value-or (line-index/maybe-offset (source/lines file) line column) '
 const workloads = {
   '--large': ['compiler/position.dx', fallback + '-1', n => fallback + `-${n + 1}`, fallback + 'false'],
   '--wasm': ['tools/wasm-to-dx.dx', '(byte-array/repeat 0 size)', n => `(byte-array/repeat ${n} size)`],

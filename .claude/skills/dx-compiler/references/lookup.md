@@ -59,7 +59,10 @@ Reuse a document by path and exact text before `module/collect` so changed manif
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 
 For editor requests after a public or private function body edit, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
-Compare the prefix through the start of the final body form so type parameters, constraints, effect bounds and priorities remain unchanged.
+Compare unchanged spans up to each edited body and resume at the two respective body ends.
+Include comments and whitespace between declarations in the comparison.
+Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.
+When changing a compiler function used as an edit fixture, search `bench/` for the old source fragment and verify each matching workload.
 Use `signature/has-hole` to exclude results with nested inference holes before reusing independent functions.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
 The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.

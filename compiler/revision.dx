@@ -32,30 +32,47 @@
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} _ _ result _ :rest) parts))
       :when (! (signature/has-hole result))
-      (variant _ Some (array/get parts (- (array/length parts) 1))))
+      ; Synthetic packers can point back to tokens outside their generated declaration.
+      (let body (array/get parts (- (array/length parts) 1))
+        (if (and (< (get form start) (get body start)) (< (get body end) (get form end)))
+          (variant _ Some body) (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private difference [(a text/T) (b text/T) (at i32/T)] i32/T
-  (if (or (= at (text/code-unit-length a)) (= at (text/code-unit-length b))
-    (!= (text/code-unit-at a at) (text/code-unit-at b at))) at
-    (difference a b (+ at 1))))
+(fn/private common-prefix [(a text/T) (i i32/T) (b text/T) (j i32/T) (width i32/T)] i32/T
+  (if (or (= i (text/code-unit-length a)) (= j (text/code-unit-length b))
+    (!= (text/code-unit-at a i) (text/code-unit-at b j))) width
+    (common-prefix a (+ i 1) b (+ j 1) (+ width 1))))
 
-; Check the prefix and suffix once, even when a large file has many functions.
+(fn/private next-slot [(forms (array/T reader/Form)) (slot i32/T) (at i32/T)] i32/T
+  (if (or (= slot (array/length forms)) (< at (get (array/get forms slot) end))) slot
+    (next-slot forms (+ slot 1) at)))
+
+; Walk both sources once, resuming at the respective body ends after each difference.
+; The next common prefix includes both the gap between declarations and the next header.
+(fn/private same-outside-bodies [(left (array/T reader/Form)) (old text/T) (i i32/T)
+  (right (array/T reader/Form)) (next text/T) (j i32/T) (slot i32/T)] bool/T
+  (let/* [
+    (width (common-prefix old i next j 0))
+    (x (+ i width))
+    (y (+ j width))
+    (_ (if (or (= x (text/code-unit-length old)) (= y (text/code-unit-length next)))
+      (return (and (= x (text/code-unit-length old)) (= y (text/code-unit-length next)))) ()))
+    (k (next-slot left slot x))
+    (_ (if (or (= k (array/length left)) (!= k (next-slot right slot y))) (return false) ()))
+    (a (match (function-body (array/get left k)) ((Some body) body) (_ (return false))))
+    (b (match (function-body (array/get right k)) ((Some body) body) (_ (return false))))]
+    (and
+      (= (- (get a start) i) (- (get b start) j))
+      (<= (get a start) x) (<= x (get a end)) (<= y (get b end))
+      (same-outside-bodies left old (get a end) right next (get b end) (+ k 1)))))
+
 (fn/private body-edit [(before source/Unit) (after source/Unit)] bool/T
   (let/* [
     (left (get (get before body) declarations))
-    (right (get (get after body) declarations))
-    (old (get (get before source) text))
-    (next (get (get after source) text))
-    (at (difference old next 0))
-    (slot (match (array/find-index left (lambda [form] (< at (get form end))))
-      ((Some i) :when (= (array/length left) (array/length right)) i)
-      (_ (return false))))
-    (a (match (function-body (array/get left slot)) ((Some body) body) (_ (return false))))
-    (b (match (function-body (array/get right slot)) ((Some body) body) (_ (return false))))]
-    (and (= (get a start) (get b start)) (<= (get a start) at)
-      (text/= (text/slice old (get a end) (text/code-unit-length old))
-        (text/slice next (get b end) (text/code-unit-length next))))))
+    (right (get (get after body) declarations))]
+    (and (= (array/length left) (array/length right))
+      (same-outside-bodies left (get (get before source) text) 0
+        right (get (get after source) text) 0 0))))
 
 ; Keep all namespaces in a file on one source identity for cursor and call reports.
 ; Follow reverse imports through cycles, including the edited namespace itself.

@@ -9,17 +9,17 @@ import {parseArgs} from 'node:util'
 import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
 
 const sites = {
-  offset: '(if (>= at (text/code-unit-length s)) -1',
+  offset: '(option/value-or (line-index/maybe-offset (source/lines file) line column) -1',
   'validate-offset': 'UTF-16 offset outside source',
   'spelling-at': 'expected a written symbol at this position',
   record: '(variant _ Ok previous)',
 }
-const {values: {site}, positionals} = parseArgs({
-  allowPositionals: true, options: {site: {type: 'string', default: 'offset'}},
+const {values: {site, multiple}, positionals} = parseArgs({
+  allowPositionals: true, options: {site: {type: 'string', default: 'offset'}, multiple: {type: 'boolean'}},
 })
 const [compiler, baseline] = positionals
-assert.ok(compiler && positionals.length <= 2 && Object.hasOwn(sites, site),
-  `Usage: node bench/edit-query.mjs [--site ${Object.keys(sites).join('|')}] COMMAND.wasm [BASELINE.wasm]`)
+assert.ok(compiler && (!multiple || site === 'offset') && positionals.length <= 2 && Object.hasOwn(sites, site),
+  `Usage: node bench/edit-query.mjs [--multiple | --site ${Object.keys(sites).join('|')}] COMMAND.wasm [BASELINE.wasm]`)
 const root = mkdtempSync(join(tmpdir(), 'dx-edit-query-'))
 const layout = {root, file: 'lookup.dx'}
 function args(image) {
@@ -57,6 +57,8 @@ try {
   const original = readFileSync(dependency, 'utf8')
   const markerText = sites[site]
   assert.equal(original.split(markerText).length, 2, `Update position/${site} edit site`)
+  const second = sites['spelling-at']
+  if (multiple) assert.equal(original.split(second).length, 2, 'Update position/spelling-at edit site')
   const entry = readFileSync(join(root, layout.file), 'utf8')
   const marker = '(match query\n    ((Function) "fn")'
   assert.equal(entry.split(marker).length, 2, 'Update lookup/spelling query site')
@@ -69,9 +71,10 @@ try {
   for (const worker of sessions) assert.deepEqual(JSON.parse(await worker.request('check')), {ok: true})
   for (let i = 0; i < 6; i++) {
     let edit = markerText + ' ' + i
-    if (site === 'offset') edit = markerText.slice(0, -1) + (i + 2)
+    if (site === 'offset') edit = markerText.slice(0, -1) + (i + (multiple ? 20 : 2))
     if (site === 'record') edit = `(let cached${i} previous (variant _ Ok cached${i}))`
-    writeFileSync(dependency, original.replace(markerText, edit))
+    const changed = original.replace(markerText, edit)
+    writeFileSync(dependency, multiple ? changed.replace(second, second + ' ' + i) : changed)
     const queries = i % 2 ? ['check', calls, type, definition] : ['check', type, definition, calls]
     const fresh = spawnSync('wasmtime', args(compiler), {input: queries.join('\n') + '\n', encoding: 'utf8'})
     assert.equal(fresh.status, 0, fresh.stderr)
@@ -92,7 +95,7 @@ try {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
     const medians = Object.fromEntries(Object.entries(samples).map(([key, values]) => [key, median(values)]))
-    console.log(JSON.stringify({name, site, medians_ms: medians, samples_ms: samples}))
+    console.log(JSON.stringify({name, site: multiple ? 'multiple' : site, medians_ms: medians, samples_ms: samples}))
   }
 } finally {
   for (const {proc} of sessions) proc.kill()

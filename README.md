@@ -994,7 +994,7 @@ Both positions use zero-based `line` and `character` values measured in UTF-16 c
 Omitting the range replaces the entire document.
 Each range refers to the result of the preceding change.
 Related snapshots share the parsed documents of the last successfully loaded project.
-When only a function body changes, editor queries can also reuse checked functions in namespaces unaffected by the edit.
+When edits change only function bodies in one namespace, editor queries can reuse checked functions in unaffected namespaces.
 Builds still check the whole program.
 Opening a different entry can evict those documents without affecting the results of earlier snapshots.
 An unknown file or an invalid range throws a `RangeError` and leaves the original snapshot intact.

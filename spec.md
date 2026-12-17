@@ -26,11 +26,11 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend the incremental checker to handle edits to multiple function bodies in one namespace.
-Keep function headers and all text outside the changed bodies identical, including gaps between declarations.
-Compare against the independent baseline even when an earlier edit moved later source positions.
-Test a second edit after a length change, signature edits, comments between declarations and recovery from type errors.
-Verify reuse in a separate namespace and compare fresh diagnostics, effects and cursor queries.
+Allow an editor revision to change function bodies in several source files.
+Require stable declarations and resolved imports for every changed namespace.
+Recheck the union of their reverse imports and keep all namespaces in one file together.
+Fall back to a full check for changes to shared implementations or standard namespaces.
+Test overlapping import paths, independent siblings and cycles against a fresh workspace.
 
 ## Implementation notes
 
@@ -41,7 +41,9 @@ A snapshot and its descendants share one syntax cache for the last successfully 
 Checks and builds reuse parsed documents only when both the path and text agree.
 A failed load leaves the last complete graph available for recovery.
 Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
-An isolated function body edit can reuse checked functions outside the edited namespace and its reverse imports.
+Edits to one or more function bodies in a single namespace can reuse checked functions outside that namespace and its reverse imports.
+The checker compares the text between bodies at their respective offsets in both revisions.
+Changes to a header, an inferred result body or even a comment between declarations prevent reuse.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 A changed signature requires a fresh check and builds always check independently.
 The [snapshot benchmark](bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.

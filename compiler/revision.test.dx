@@ -46,6 +46,30 @@
 (test "a public body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] i32/T (stable/id 200))")))
 
+(test "length changes in separate bodies preserve a generic dependency through an import cycle"
+  (let/* [
+    (short (graph "(fn/private helper [] i32/T 1)" :call "(+ (helper) 100)"))
+    (long (graph "(fn/private helper [] i32/T 12345)" :call "(helper)"))
+    (multi (graph "(fn/private helper [] i32/T (do \"🙂\"\r\n  3))" :call "(stable/id (helper))"))]
+    (and (rechecks-cycle short long) (rechecks-cycle long short)
+      (rechecks-cycle long multi) (rechecks-cycle multi short))))
+
+(test "a body edit cannot hide a second change outside an eligible body"
+  (let/* [
+    (program (lambda [(value text/T) (gap text/T) (result text/T) (last text/T)]
+      (graph (text/format "(fn/private helper [] i32/T " value ")" gap
+        "(fn/private second [] " result " " last ")"))))
+    (old (program "9" " ; same\n" "i32/T" "1"))
+    (rejects (lambda [(gap text/T) (result text/T)]
+      (match (revision/plan old (program "900" gap result "2")) ((None) true) (_ false))))]
+    (and
+      (rejects " ; diff\n" "i32/T")
+      (rejects " ; same\n " "i32/T")
+      (rejects " ; same\n" "f32/T")
+      (rejects " ; same\n" "i32/T :effects []")
+      (match (revision/plan (program "9" " " "_" "1") (program "900" " " "_" "2"))
+        ((None) true) (_ false)))))
+
 (test "generic body edits retain independent checks through effect and priority clauses"
   (and
     (rechecks-cycle

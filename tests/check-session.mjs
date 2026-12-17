@@ -5724,6 +5724,20 @@ async function checkReuse() {
   await revision(false)
   writeFileSync(dep, helper('1'))
   await revision(true)
+  // A later edit uses the shifted public body while the independent baseline still has both original bodies.
+  const pair = (a, b) => `(import stable)\n(fn/private helper [] i32/T ${a}) (fn value [] i32/T ${b})`
+  for (const [a, b, first, ok, host] of [
+    ['1', '(helper)', 'check', true, false],
+    ['(stable/id 234)', '(helper)', 'definition 2 21', true, false],
+    ['(stable/id 234)', '(+ (helper) (stable/tick))', 'effects run', true, true],
+    ['(stable/id 234)', '(+ (helper) false)', 'type 2 21', false, false],
+    ['12', '(stable/id (helper))', 'calls --bindings', true, false],
+  ]) {
+    writeFileSync(dep, pair(a, b))
+    await revision(ok, first)
+    if (ok) assert.equal((await request('effects run')).effects.includes('clock'), host)
+    else assert.match((await request()).diagnostic, /bool\/T/)
+  }
   // Changing a public body can add a host effect through an unchanged import chain.
   const provider = join(dir, 'provider.dx')
   const library = expr => `(import stable) (fn read [] i32/T ${expr})`
