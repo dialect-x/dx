@@ -1,0 +1,107 @@
+; @module
+; Checks documentation summaries and tags without loading imports or evaluating source.
+
+(import location)
+(import markdown)
+(import std/array)
+(import std/ascii)
+(import std/comment)
+(import std/option)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Records the one-based declaration line, form head and first documentation problem.
+(struct Entry [(line i32/T) (head text/T) (issue (option/T text/T))])
+
+; Separates module header diagnostics from the inventory of checked declarations.
+(struct Report [(header (option/T text/T)) (entries (array/T Entry))])
+
+(fn/private trim-range [(s text/T) (start i32/T) (end i32/T)] text/T
+  (if (>= start end) ""
+    (if (ascii/is-whitespace (text/code-unit-at s start)) (trim-range s (+ start 1) end)
+      (if (ascii/is-whitespace (text/code-unit-at s (- end 1))) (trim-range s start (- end 1))
+        (text/slice s start end)))))
+
+(fn/private trim [(s text/T)] text/T
+  (trim-range s 0 (text/code-unit-length s)))
+
+(fn/private value [(s text/T) (field comment/Field)] text/T
+  (text/slice s (get field start) (get field end)))
+
+(fn/private declared [(s text/T) (params i32/T) (name text/T)] bool/T
+  (and (! (text/= name "_"))
+    (array/any (comment/fields s params) (lambda [param]
+      (let fields (comment/fields s (get param start))
+        (and (> (array/length fields) 0) (text/= name (value s (array/get fields 0)))))))))
+
+(fn/private matches-tag [(line text/T) (prefix text/T)] bool/T
+  (let i (text/code-unit-length prefix)
+    (and (text/starts-with line prefix)
+      (or (= i (text/code-unit-length line))
+        (match (text/code-unit-at line i)
+          ((:or (:range 65 90) (:range 97 122) (:range 48 57) 45 95) false)
+          (_ true))))))
+
+(struct/private Tags [(mut returns bool/T)])
+
+(fn/private problem [(s text/T) (params i32/T) (body text/T)] (option/T text/T)
+  (let/* [
+    (_ (if (or (text/= body "") (text/starts-with body "@"))
+      (return (variant _ Some "expected a documentation summary")) ()))
+    (seen ((set/create text/T)))
+    (tags (new Tags false))]
+    (array/find-map (markdown/parts body) (lambda [part]
+      (match part
+        ((Prose _ line) :when (or (text/starts-with line ";") (text/starts-with line "Use to ")
+          (text/starts-with line "Use when you want to "))
+          (variant option/T Some "write a direct summary with a single ;"))
+        ((Prose _ line) :when (matches-tag line "@returns")
+          (match (array/of-iter (text/words line))
+            ((:array {value "@returns"} _ :rest) :when (! (get tags returns))
+              (do (set tags returns true) (variant _ None)))
+            (_ (variant _ Some "expected one nonempty @returns description"))))
+        ((Prose _ line) :when (matches-tag line "@param")
+          (match (array/of-iter (text/words line))
+            ((:array {value "@param"} {value name} _ :rest)
+              (if (! (set/insert seen name)) (variant _ Some (text/format "duplicate @param " name))
+                (if (and (>= params 0) (! (declared s params name))) (variant _ Some (text/format "unknown @param " name))
+                  (variant _ None))))
+            (_ (variant _ Some "expected @param NAME DESCRIPTION"))))
+        (_ (variant _ None)))))))
+
+(fn/private header [(s text/T)] (option/T text/T)
+  (match (comment/maybe-header s)
+    ((Some h) (problem s -1 (trim (get h markdown))))
+    (_ (if (or (text/= s "; @module") (text/starts-with s "; @module\n") (text/starts-with s "; @module\r"))
+      (variant _ Some "expected a detached module header") (variant _ None)))))
+
+(fn/private visible [(head text/T)] bool/T
+  (match head
+    ((:or "import" "impl" "test") false)
+    (_ (! (array/any (text/split head "/") (lambda [part]
+      (array/any (text/split part "&") (lambda [word] (text/= word "private")))))))))
+
+(fn/private note [(block (option/T comment/Block))] text/T
+  (match block ((Some b) (trim (get b markdown))) (_ "")))
+
+(fn/private inspect [(s text/T) (cursor location/T) (form comment/Declaration) (out (vector/T Entry))] unit/T
+  (let/* [
+    (start (get form start))
+    (fields (comment/fields s start))
+    (_ (if (= (array/length fields) 0) (return ()) ()))
+    (head (value s (array/get fields 0)))
+    (_ (if (! (visible head)) (return ()) ()))
+    (params (if (and (text/= head "fn") (> (array/length fields) 2)) (get (array/get fields 2) start) -1))
+    (leading (note (get form leading)))
+    (body (if (text/= leading "") (note (get form tail)) leading))]
+    (vector/push out (new Entry (+ 1 (location/offset cursor start)) head (problem s params body)))))
+
+; Checks the optional header and every public top-level declaration in source order.
+(fn inspect-source [(source text/T)] Report
+  (let/* [
+    (cursor (location/create source))
+    (out ((vector/create Entry)))]
+    (do
+      (array/for-each (comment/declarations source) (lambda [form] (inspect source cursor form out)))
+      (new Report (header source) (array/of-vector out)))))

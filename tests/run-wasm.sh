@@ -53,7 +53,7 @@ case $mode in
       exit 0
     fi
     node tools/indent-dx.mjs "${selection[@]}" --check
-    node tools/check-docs.mjs ;;
+    DX_COMPILER="$compiler" tools/check-docs.sh ;;
 esac
 compile_fixture_module() {
   local name=$1 source=$2

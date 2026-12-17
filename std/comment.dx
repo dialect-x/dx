@@ -152,8 +152,10 @@
 ; Lists complete top-level forms in source order up to the first unbalanced form or bare token.
 ; Blank source lines detach leading comments and quoted delimiters stay inside strings.
 (fn declarations [(source text/T)] (array/T Declaration)
-  (let out ((vector/create Declaration))
-    (do (collect source 0 (variant _ None) out) (array/of-vector out))))
+  (let/* [
+    (out ((vector/create Declaration)))
+    (start (if (text/starts-with source "#!") (next-line source (line-end source 2)) 0))]
+    (do (collect source start (variant _ None) out) (array/of-vector out))))
 
 (fn/private line-start [(s text/T) (i i32/T)] i32/T
   (if (= i 0) 0

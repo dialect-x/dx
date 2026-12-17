@@ -1,0 +1,65 @@
+(import check)
+(import std/array)
+(import std/option)
+(import std/text)
+
+(fn/private issue [(source text/T)] text/T
+  (let entries (get (check/inspect-source source) entries)
+    (option/value-or (get (array/get entries 0) issue) "")))
+
+(fn/private summary [(body text/T)] text/T
+  (issue (text/format "; " body "\n(fn read [(x i32/T)] i32/T x)")))
+
+(test "module headers need a summary and a blank line before code"
+  (and
+    (match (get (check/inspect-source "; @module\n; Attached.\n(x)") header)
+      ((Some "expected a detached module header") true) (_ false))
+    (match (get (check/inspect-source "; @module\n;\n\n(x)") header)
+      ((Some "expected a documentation summary") true) (_ false))
+    (match (get (check/inspect-source "; @module\r; Detached.\r\r(x)") header)
+      ((None) true) (_ false))))
+
+(test "public inventory preserves lines, opaque forms and tail summaries"
+  (let/* [
+    (s (text/format "(import std/text)\r(impl X Y) (test \"ok\" true)\r\n"
+      "(fn/private f [] i32/T 0) (struct/opaque&private Hidden [])\n"
+      "; Detached.\n\n(struct/opaque Public []) (enum T (A)) ; Describes T."))
+    (entries (get (check/inspect-source s) entries))]
+    (match entries
+      ((:array {line 6 head "struct/opaque" issue (Some "expected a documentation summary")}
+        {line 6 head "enum" issue (None)}) true)
+      (_ false))))
+
+(test "summaries reject missing or redundant markers and repeated instructions"
+  (and
+    (text/= (summary "@param x Value.") "expected a documentation summary")
+    (array/all (array/literal text/T "; Redundant." "Use to read." "Use when you want to read.")
+      (lambda [body] (text/= (summary body) "write a direct summary with a single ;")))))
+
+(test "return and parameter tags require descriptions and occur once"
+  (and
+    (text/= (summary "Reads.\n; @returns") "expected one nonempty @returns description")
+    (text/= (summary "Reads.\n; @returns one\n; @returns two") "expected one nonempty @returns description")
+    (text/= (summary "Reads.\n; @param x") "expected @param NAME DESCRIPTION")
+    (text/= (summary "Reads.\n; @param x First.\n; @param x Again.") "duplicate @param x")))
+
+(test "unit annotations stay distinct from parameter and return descriptions"
+  (text/= (summary "Reads.\n; @param-unit x ms\n; @returns-unit ms\n; @param x Time.\n; @returns Time.") ""))
+
+(fn/private generic [(name text/T)] text/T
+  (issue (text/format "; Applies a callback.\r\n; @param " name " Description.\r\n"
+    "(fn (apply A) [(step (-> A A)) ; Ignore (fake A).\r\n"
+    "  (value A) (label text/T :default \";)\") ([x y] (pair/T A A)) (_ A)] A\r\n"
+    "  (let local value (step local)))")))
+
+(test "parameter checks exclude types, defaults, comments, patterns and local bindings"
+  (and
+    (array/all (array/literal text/T "step" "value" "label") (lambda [name] (text/= (generic name) "")))
+    (array/all (array/literal text/T "old-name" "A" "fake" "x" "_" "local")
+      (lambda [name] (text/= (generic name) (text/format "unknown @param " name))))))
+
+(test "nested and indented fences hide tags and comments only inside the example"
+  (let body (text/format "Reads.\n;   ~~~dx\n; ; A comment.\n; @param x\n;   ~~~~\n"
+    "; ````markdown\n; ```dx\n; @returns\n; ```\n; ````\n; @param x Input.\n; @returns Output.")
+    (and (text/= (summary body) "")
+      (text/= (summary (text/format body "\n; @returns Again.")) "expected one nonempty @returns description"))))

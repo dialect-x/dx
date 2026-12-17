@@ -17,7 +17,8 @@ Write a direct third-person summary immediately above the form or a short tail c
 Use Markdown and optional `@param name description` and `@returns description` tags for details that the signature leaves out.
 See [documentation comments](.claude/skills/dx/references/language.md#documentation-comments).
 Use the host language’s documentation syntax outside dX.
-Run `node tools/check-docs.mjs` to check the public dX modules.
+Run `tools/check-docs.sh` to check the public dX modules.
+Append relative file paths to check only the modules being edited.
 
 Indent dX source with two spaces per level.
 Start the first binding on the line after `(let/* [`.

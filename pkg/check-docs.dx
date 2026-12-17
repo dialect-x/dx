@@ -1,0 +1,54 @@
+; @module
+; Checks public documentation in the repository or in the supplied source files.
+
+(import doc/check)
+(import std/array)
+(import std/cli)
+(import std/directory)
+(import std/text)
+
+(struct/private State [(list bool/T) (mut count i32/T) (mut failed bool/T)])
+
+(fn/private fail [(state State) (message text/T)] unit/T
+  (do (set state failed true) (cli/eprintln message)))
+
+(fn/private file [(state State) (path text/T)] unit/T
+  (match (cli/read-file-text path)
+    ((Err _) (fail state (text/format path ": cannot read source")))
+    ((Ok source)
+      (let report (check/inspect-source source)
+        (do
+          (match (get report header)
+            ((Some issue) (fail state (text/format path ":1: " issue)))
+            (_ ()))
+          (array/for-each (get report entries) (lambda [entry]
+            (do
+              (set state count (+ 1 (get state count)))
+              (if (get state list) (cli/println (text/format path ":" (get entry line) ":" (get entry head))) ())
+              (match (get entry issue)
+                ((Some issue) (fail state (text/format path ":" (get entry line) ": " issue " for " (get entry head))))
+                (_ ()))))))))))
+
+(fn/private walk [(state State) (path text/T)] unit/T
+  (match (cli/read-directory path)
+    ((Err _) (fail state (text/format path ": cannot list directory")))
+    ((Ok entries)
+      (array/for-each (array/sorted-by entries (lambda [entry] (get entry name))) (lambda [entry]
+        (let child (text/format path "/" (get entry name))
+          (match (get entry kind)
+            ((Directory) (walk state child))
+            ((File) :when (and (text/ends-with child ".dx") (! (text/ends-with child ".test.dx"))) (file state child))
+            (_ ()))))))))
+
+; Checks maintained modules by default and lists public declarations with `--list`.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (inventory (match args ((:array "--list") true) (_ false)))
+    (state (new State inventory 0 false))]
+    (do
+      (if (or inventory (= (array/length args) 0))
+        (array/for-each (array/literal text/T "std" "pkg" "compiler" "tools" "app" "bench") (lambda [path] (walk state path)))
+        (array/for-each args (lambda [path] (file state path))))
+      (if (get state failed) (cli/exit 1)
+        (if inventory () (cli/println (text/format (get state count) " documented dX declarations")))))))

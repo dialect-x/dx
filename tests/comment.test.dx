@@ -1,6 +1,14 @@
 (import std/comment)
 (import std/text)
 
+(test "a script shebang leaves declaration and comment offsets in the original source"
+  (let source "#!/usr/bin/env dx\r\n; Runs.\r\n(fn main [] unit/T ())"
+    (match (comment/declarations source)
+      ((:array entry)
+        (and (text/= (text/slice source (get entry start) (text/code-unit-length source)) "(fn main [] unit/T ())")
+          (match (get entry leading) ((Some block) (text/= (get block markdown) "Runs.")) (_ false))))
+      (_ false))))
+
 (test "module headers keep fenced tags, indentation and UTF-16 source offsets"
   (let source "; @module\r\n; 🍋\r\n;\r\n; ```dx\r\n;   @param\r\n; ```\r\n\r\n(fn x [] unit/T ())"
     (match (comment/maybe-header source)

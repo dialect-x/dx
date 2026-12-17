@@ -1,4 +1,4 @@
-import {codeBlocks, proseLines} from './markdown.mjs'
+import {codeBlocks} from './markdown.mjs'
 
 /** Read the same detached first-line block as std/comment and keep its example coordinates. */
 export function moduleHeader(source) {
@@ -56,37 +56,11 @@ export function declarations(source, signatures = false) {
         counts.push(0)
       } else if (depth === 1 && index === 0) {
         current.head = value
-        if (value === 'fn') current.parameters = new Set()
-      } else if (depth === 3 && counts[0] === 3 && index === 0 && value !== '_') {
-        // Only the first atom of each parameter in (fn NAME [(NAME TYPE ...)] ...) binds a name.
-        current.parameters?.add(value)
       }
     }
     leading = []
   }
   return forms
-}
-
-/** Check a public declaration's summary and optional documentation tags. */
-export function problem({markdown, tail, parameters: declared}) {
-  const text = markdown || tail
-  if (!text || text.startsWith('@')) return 'expected a documentation summary'
-  const parameters = new Set()
-  let returns = false
-  for (const line of proseLines(text)) {
-    if (/^(?:;|Use (?:to|when you want to) )/.test(line)) return 'write a direct summary with a single ;'
-    if (/^@returns\b/.test(line)) {
-      if (returns || !/^@returns\s+\S/.test(line)) return 'expected one nonempty @returns description'
-      returns = true
-    }
-    if (/^@param\b/.test(line)) {
-      const name = /^@param\s+(\S+)\s+\S/.exec(line)?.[1]
-      if (!name) return 'expected @param NAME DESCRIPTION'
-      if (parameters.has(name)) return 'duplicate @param ' + name
-      if (declared && !declared.has(name)) return 'unknown @param ' + name
-      parameters.add(name)
-    }
-  }
 }
 
 /** Exposes marked examples in the module scope while retaining source coordinates. */

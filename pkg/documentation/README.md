@@ -4,6 +4,9 @@ Expose this directory as a local library with `(depend doc (path "../documentati
 Import `doc/markdown` to separate top-level backtick and tilde fences from prose.
 Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract public signatures.
 
+- `check/inspect-source` returns the optional header issue and an entry for every checked public form.
+  Each entry contains the declaration line, form head and first issue if present.
+  The checker skips Markdown fences and distinguishes documentation tags from annotations such as `@param-unit`.
 - `declaration/entries` extracts public top-level functions, host function imports, data types, aliases and traits from a dX module.
   Each entry retains the UTF-16 offset, one-based declaration and comment lines, leading Markdown and tail text.
   Function signatures omit the body and opaque types show only their kind and name.

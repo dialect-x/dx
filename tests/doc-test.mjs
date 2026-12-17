@@ -1,4 +1,4 @@
-import {declarations, moduleHeader, problem} from '../tools/documentation.mjs'
+import {declarations, moduleHeader} from '../tools/documentation.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -27,40 +27,9 @@ const [documented, detached, trailing, bare] = declarations([
 ].join('\n'))
 assert.equal(documented.markdown, 'Parses `input`.\n\n@param input Text to parse.\n@returns the parsed value.')
 assert.equal(documented.tail, 'Tail note.')
-assert.equal(problem(documented), undefined)
-assert.match(problem(detached), /summary/)
-assert.equal(problem(trailing), undefined)
-assert.match(problem(bare), /summary/)
-assert.match(problem({markdown: '; Redundant marker.'}), /single/)
-assert.match(problem({markdown: 'Use to read a value.'}), /direct/)
-assert.equal(problem({markdown: 'Example.\n```dx\n; A comment.\n```'}), undefined)
-assert.match(problem({markdown: 'Reads a value.\n@returns one\n@returns two'}), /@returns/)
-assert.match(problem({markdown: 'Reads a value.\n@returns'}), /@returns/)
-assert.match(problem({markdown: 'Reads a value.\n@param x'}), /@param/)
-
-assert.match(problem({markdown: 'Reads a value.\n@param x First.\n@param x Again.'}), /duplicate @param x/)
-const [generic] = declarations([
-  '; Applies a callback.',
-  '; @param step Receives the current value.',
-  '(fn (apply A) [(step (-> A A)) ; Ignore (fake A).',
-  '  (value A) (label text/T :default ";)") ([x y] (pair/T A A)) (_ A)] A',
-  '  (let local value (step local)))',
-].join('\r\n'))
-assert.equal(problem(generic), undefined)
-assert.deepEqual([...generic.parameters], ['step', 'value', 'label'])
-for (const name of ['old-name', 'A', 'fake', 'x', '_', 'local']) {
-  assert.equal(problem({...generic, markdown: generic.markdown.replace('step', name)}), 'unknown @param ' + name)
-}
-assert.equal(problem({...generic, markdown: 'Example.\n~~~dx\n@param stale Example only.\n~~~'}), undefined)
-
-const example = [
-  'Reads a value.',
-  '  ~~~dx', '; A comment.', '@param x', '  ~~~~',
-  '````markdown', '```dx', '@returns', '```', '````',
-  '@param x Input value.', '@returns the result.',
-].join('\n')
-assert.equal(problem({markdown: example}), undefined)
-assert.match(problem({markdown: example + '\n@returns another result.'}), /@returns/)
+assert.equal(detached.markdown, '')
+assert.equal(trailing.tail, 'An empty value.')
+assert.equal(bare.tail, '')
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
@@ -86,6 +55,18 @@ const source = [
   '(test "same" [seed]', '  (= (value) (+ 4 seed)))', '  ~~~~',
 ].join('\r\n')
 try {
+  const check = (...paths) => spawnSync(join(repo, 'tools/check-docs.sh'), paths, {cwd, encoding: 'utf8'})
+  writeFileSync(join(cwd, 'valid.dx'), '#!/usr/bin/env dx\n; Reads.\n(fn read [] i32/T 1)', {flag: 'wx'})
+  const valid = check('valid.dx')
+  assert.equal(valid.status, 0, valid.stderr)
+  assert.equal(valid.stdout, '1 documented dX declarations\n')
+  writeFileSync(join(cwd, 'bad.dx'), '; @module\r\n; Attached.\r\n(fn f [] unit/T ())\r\n(struct Empty [])', {flag: 'wx'})
+  const rejected = check('bad.dx')
+  assert.equal(rejected.status, 1)
+  assert.equal(rejected.stdout, '')
+  assert.equal(rejected.stderr, 'bad.dx:1: expected a detached module header\n' +
+    'bad.dx:3: expected a documentation summary for fn\nbad.dx:4: expected a documentation summary for struct\n')
+
   mkdirSync(join(cwd, 'guide'))
   const helper = join(cwd, 'guide/helper.dx')
   writeFileSync(helper, '(fn n [] i32/T 42)')

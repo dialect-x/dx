@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Run `tools/check-docs.sh` to check public documentation in maintained modules.
+Pass relative module paths to shorten the feedback loop or use `--list` to inspect the inventory.
+The [pure checker](pkg/documentation/check.dx) reads declarations after a script shebang and keeps source line numbers.
+The [tests](pkg/documentation/check.test.dx) cover parameter names, Markdown fences and tags that share a prefix with flow annotations.
+
 The Wasm reader recovers function imports and indirect calls that take a callback from the same [function group](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types).
 The [boundary checks](tests/callback-recovery.mjs) link a recovered client to an independent provider and reject private record types nested inside callbacks.
 Cached groups count toward both signature limits, so resolving inner types first cannot bypass either check.
@@ -2543,10 +2548,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use dX to validate the documentation comments in our own modules.
-Build a pure checker on the existing comment and [documentation readers](pkg/documentation/README.md).
-Compare the diagnostics and public declaration inventory with the current checker on real sources and malformed fixtures before switching the repository command.
-Keep the check fast enough to run during every edit cycle.
+Reduce repeated source scans in the documentation checker.
+Measure a full inventory and a focused file on a warm build, then try reading only the declaration fields needed for visibility and parameter checks.
+Verify identical diagnostics and inventory before adopting the change.
+Use the same reader for offline help when it covers the public signatures and can ship in the toolchain.
 
 ### Recent progress
 

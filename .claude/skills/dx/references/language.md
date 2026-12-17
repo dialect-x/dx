@@ -30,7 +30,8 @@ In existing modules without an overview, an ordinary first comment still documen
 ```
 
 Run `./dx test std/comment.dx` to exercise a header's fenced `@example` in its own module.
-Use `node tools/check-docs.mjs` to check summaries and tag usage.
+Use `tools/check-docs.sh` to check summaries and tag usage.
+Append one or more relative module paths for a focused check or `--list` for the repository inventory.
 
 A block of single-semicolon comments immediately before a form documents that form.
 A blank source line breaks the association.
@@ -66,7 +67,7 @@ Document each parameter at most once and use one `@returns` description for all 
 Keep types in the signature and describe units, bounds, ownership or failure behavior in the comment.
 Inside a fenced Markdown example, lines beginning with `@param` or `@returns` belong to the example.
 Keep side effects in prose.
-The [documentation checker](../../../../tools/check-docs.mjs) checks top-level declarations in maintained modules.
+The [documentation checker](../../../../pkg/check-docs.dx) checks top-level declarations in maintained modules.
 The reader ignores comments during compilation.
 Use [`@example`](commands.md#testing-source-examples) for a fenced example that should run during testing.
 

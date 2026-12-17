@@ -38,7 +38,7 @@ Targets use UTF-16 offsets to distinguish declarations on the same line and may 
 Use a checked dX module as input.
 This command reads the source directly and stops at an unbalanced form.
 It does not resolve imports, infer omitted types, expand inline namespaces or run code.
-Use `./dx check FILE` for language diagnostics and `node tools/check-docs.mjs` to check the repository's summaries and tags.
+Use `./dx check FILE` for language diagnostics and `tools/check-docs.sh` to check the repository's summaries and tags.
 
 ## Checking unit annotations
 
