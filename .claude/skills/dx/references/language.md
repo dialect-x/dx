@@ -2482,6 +2482,10 @@ An empty list never invokes the step.
 A step that counts items without calling them needs no permission for the stored callbacks.
 The same rules apply to `list/for-each`.
 
+The checker follows a transform such as `(list/map tasks (lambda [f] (f)))` through the fold that builds the result.
+A predicate in `list/any`, `list/all` or `list/filter` can also invoke each callback it receives.
+A permission must cover all calls that are possible across inputs, even when one execution stops early.
+
 ```dx
 (import std/iter)
 (import/fn read "env" "read" [i32/T] i32/T)

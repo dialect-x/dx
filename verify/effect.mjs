@@ -4657,16 +4657,52 @@ function* listTails() {
   }
 }
 
+function callbackList(order) {
+  const values = [...order].map((name, i) => ({target: name === 'r' ? 'read' : 'local', n: i + 2}))
+  const tasks = values.reduceRight((tail, {target, n}) =>
+    `(list/prepend (lambda [] (${target} ${n})) ${tail})`, '((list/empty (-> i32/T)))')
+  return {values, tasks}
+}
+
+// The checker covers possible calls while the runtime stops at the first decisive item.
+function* listPredicates() {
+  for (const mode of ['any', 'all', 'filter']) {
+    for (const order of ['', 'l', 'r', 'lr', 'rl', 'llr', 'rlr', 'rrrr']) {
+      const {values, tasks} = callbackList(order)
+      const call = `(list/${mode} (make) (lambda [f] (> (f) limit)))`
+      const body = mode === 'filter' ? `(list/length ${call})` : `(if ${call} 1 0)`
+      const text = `(import std/list)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn local [(n i32/T)] i32/T (+ n 1))
+(fn make [] (list/T (-> i32/T)) ${tasks})
+(fn root [(limit i32/T)] i32/T :effects [] ${body})`
+      const runs = [0, 4, 9].map(input => {
+        const readInputs = []
+        const test = ({target, n}) => {
+          if (target === 'read') readInputs.push(n)
+          return (target === 'read' ? 7 : n + 1) > input
+        }
+        const result = mode === 'filter' ? values.filter(test).length
+          : Number(mode === 'any' ? values.some(test) : values.every(test))
+        return {input, result, calls: readInputs.length, readInputs}
+      })
+      const helper = mode === 'filter' ? 'list/filter-into' : 'list/find'
+      const path = order.includes('r') ? ['root', ...(mode === 'all' ? ['list/all', 'list/any'] : ['list/' + mode]),
+        ...Array(order.indexOf('r') + 1).fill(helper), 'read'] : null
+      yield {text, expected: !!path, path, runs, input: mode === 'any' ? 9 : 0}
+    }
+  }
+}
+
 // A recursive step receives each concrete callback exactly once, in list order.
 function* listFolds() {
-  for (const mode of ['inline', 'saved', 'named', 'ignore', 'each']) {
+  for (const mode of ['map', 'inline', 'saved', 'named', 'ignore', 'each']) {
     for (const order of ['', 'l', 'r', 'lr', 'rl', 'llr', 'rlr', 'rrrr']) {
-      const values = [...order].map((name, i) => ({target: name === 'r' ? 'read' : 'local', n: i + 2}))
-      const tasks = values.reduceRight((tail, {target, n}) =>
-        `(list/prepend (lambda [] (${target} ${n})) ${tail})`, '((list/empty (-> i32/T)))')
+      const {values, tasks} = callbackList(order)
       const step = mode === 'named' ? 'invoke' : mode === 'saved' ? 'step'
         : mode === 'ignore' ? '(lambda [s f] (+ s 1))' : '(lambda [s f] (+ s (f)))'
-      const fold = mode === 'each' ? '(do (list/for-each (make) (lambda [f] (do (f) ()))) 0)' : `(list/fold (make) 0 ${step})`
+      const fold = mode === 'map' ? '(list/fold (list/map (make) (lambda [f] (f))) 0 (lambda [n v] (+ (* n 10) v)))'
+        : mode === 'each' ? '(do (list/for-each (make) (lambda [f] (do (f) ()))) 0)' : `(list/fold (make) 0 ${step})`
       const body = mode === 'saved' ? `(let step (lambda [(s i32/T) (f (-> i32/T))] (+ s (f))) ${fold})` : fold
       const text = `(import std/list)
 (import/fn read "env" "read" [i32/T] i32/T)
@@ -4675,8 +4711,8 @@ function* listFolds() {
 (fn make [] (list/T (-> i32/T)) ${tasks})
 (fn root [] i32/T :effects [] ${body})`
       const readInputs = mode === 'ignore' ? [] : values.filter(v => v.target === 'read').map(v => v.n)
-      const result = mode === 'each' ? 0 : mode === 'ignore' ? order.length : values.reduce((s, v) => s + (v.target === 'read' ? 7 : v.n + 1), 0)
-      const path = readInputs.length ? ['root', ...Array(order.indexOf('r') + 1).fill(mode === 'each' ? 'list/for-each' : 'list/fold'),
+      const result = mode === 'each' ? 0 : mode === 'ignore' ? order.length : values.reduce((s, v) => s * (mode === 'map' ? 10 : 1) + (v.target === 'read' ? 7 : v.n + 1), 0)
+      const path = readInputs.length ? ['root', ...(mode === 'map' ? ['list/map'] : []), ...Array(order.indexOf('r') + 1).fill(mode === 'each' ? 'list/for-each' : 'list/fold'),
         ...(mode === 'named' ? ['invoke'] : []), 'read'] : null
       yield {text, expected: !!path, path, runs: [{result, calls: readInputs.length, readInputs}]}
     }
@@ -5365,11 +5401,12 @@ ${wrap}
 
 const models = [
   [nestedPulls, 240, '(stores-input factory view types slot (list/empty))',
-    '(match (input-use view slot) ((CapturedBy _) false) (_ (stores-input factory view types slot (list/empty))))'],
+    '(match (input-use view slot) ((CapturedBy _ _) false) (_ (stores-input factory view types slot (list/empty))))'],
   [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
   [delayedPayloads, 176, '(resume-value bindings scope next (stored-target scope bindings value))',
     '(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
-  [listFolds, 40, '(same-case tag item)', '(! (same-case tag item))'],
+  [listPredicates, 24, '(same-case tag item)', '(! (same-case tag item))'],
+  [listFolds, 48, '(same-case tag item)', '(! (same-case tag item))'],
   [listTails, 68, '(same-case tag item)', '(! (same-case tag item))'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
@@ -5869,7 +5906,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listFolds, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listFolds, listPredicates, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

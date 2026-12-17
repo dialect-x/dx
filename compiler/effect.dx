@@ -30,7 +30,7 @@
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
-(enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay) (Forwarded (list/T Relay) bool/T) (OtherUse))
+(enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -1804,7 +1804,7 @@
       (array/get count 0))))
 
 ; Account for every non-copy read in a returned record, case or closure passed to a factory.
-; The latter still needs a storage proof for the receiving slot in its own specialization.
+; Check storage or traversal separately in the receiving specialization.
 (fn/private nested-use [(tail body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] InputUse
   (match (get tail op)
     ((New items)
@@ -1822,15 +1822,34 @@
             (_ :when (stored-payload tail item i value) (+ n (closure-reads value ours)))
             (_ n)))))
         (if (= reads stored) (variant _ Stored) (variant _ OtherUse))))
-    ((Call {op (Function item types)} args)
-      (match (array/find args (lambda [arg]
-        (match arg
-          ({contract (None) omitted false value (:as {op (Lambda _ _)} closure)}
-            (= reads (closure-reads closure ours)))
-          (_ false))))
-        ((Some arg) (variant _ CapturedBy (new Relay tail item types (get arg slot))))
-        (_ (variant _ OtherUse))))
+    ((Primitive _ values)
+      (option/value-or (array/find-map values (lambda [value] (capture-use value reads ours))) (variant _ OtherUse)))
+    ((Call _ args)
+      (match (capture-use tail reads ours)
+        ((Some use) use)
+        (_ (option/value-or (array/find-map args (lambda [arg]
+          (capture-use (get arg value) reads ours))) (variant _ OtherUse)))))
     (_ (variant _ OtherUse))))
+
+; All non-copy reads must belong to one argument lambda.
+; Only calls in its own body can establish traversal use.
+(fn/private capture-use [(expr body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] (option/T InputUse)
+  (match (get expr op)
+    ((Call {op (Function item types)} args)
+      (array/find-map args (lambda [arg]
+        (match arg
+          ({contract (None) omitted false value (:as {op (Lambda _ body)} closure)}
+            :when (= reads (closure-reads closure ours))
+            (let calls (array/literal i32/T 0)
+              (do
+                (demand/inspect body (lambda [node]
+                  (match (get node op)
+                    ((Call target _) :when (apply ours target) (array/set calls 0 (+ 1 (array/get calls 0))))
+                    (_ ()))) :nested false)
+                (variant _ Some (variant _ CapturedBy (new Relay expr item types (get arg slot))
+                  (= reads (array/get calls 0)))))))
+          (_ (variant _ None))))))
+    (_ (variant _ None))))
 
 ; Count every read and account separately for direct calls, copies and named arguments.
 ; Unproved stores and captures must keep the eager walk.
@@ -1895,7 +1914,7 @@
   (slot i32/T) (seen (list/T symbol/Definition))] bool/T
   (match (input-use view slot)
     ((Stored) true)
-    ((:or (CapturedBy edge) (Forwarded (Link edge (Empty)) _))
+    ((:or (CapturedBy edge _) (Forwarded (Link edge (Empty)) _))
       (let checked (get view checked)
         (match (get checked body)
           ((Some expr) :when (and (ref/same (get edge call) (result-tail expr))
@@ -1945,12 +1964,13 @@
       (_ false))))
 
 ; A traversal can invoke a step and pass it unchanged to the same specialized slot.
+; Its result may contain input elements because the step itself cannot escape and returns data.
 (fn/private recursive-step [(view View) (actual (array/T signature/Type)) (slot i32/T) (edges (list/T Relay))] bool/T
   (let/* [
     (checked (get view checked))
     (sig (get checked signature))
     (bindings (substitutions sig actual))]
-    (and (function/row-data (get sig body-context) (specialize bindings (get sig result)))
+    (and
       (match (signature/underlying (specialize bindings (get (array/get (get sig parameters) slot) type)))
         ({head (Builtin) name "->" :args} :when (> (array/length args) 0)
           (function/row-data (get sig body-context) (array/get args (- (array/length args) 1))))
@@ -1961,6 +1981,13 @@
       (list/all edges (lambda [edge]
         (and (ref/same (get edge item) (get sig definition)) (= slot (get edge slot))
           (signature/same-types actual (array/map (get edge types) (lambda [t] (specialize bindings t))))))))))
+
+; A step may be consumed before the outer helper returns, as in a fold followed by reversal.
+(fn/private step-capture [(factory Factories) (view View) (actual (array/T signature/Type)) (edge Relay)] bool/T
+  (let sig (get (get view checked) signature)
+    (and (function/row-data (get sig body-context) (specialize (substitutions sig actual) (get sig result)))
+      (mapper-paths factory (specialized-relays sig actual (list/prepend edge (list/empty)) (list/empty))
+        (map/create) false))))
 
 ; Follow every forwarded slot before delaying a mapper.
 ; A recursive edge can revisit a slot but cannot certify a chain without a matching callee.
@@ -1982,7 +2009,9 @@
                     (match (input-use view slot)
                       ((DirectCalls) :when (data-mapper view types)
                         (mapper-paths factory rest seen true))
-                      ((Forwarded edges _) :when (simple sig types)
+                      ((Forwarded edges true) :when (recursive-step view types slot edges)
+                        (mapper-paths factory rest seen true))
+                      ((Forwarded edges calls) :when (or (! calls) (simple sig types))
                         (mapper-paths factory (specialized-relays sig types edges rest) seen matched))
                       (_ false)))))
               (_ false))))))))
@@ -2005,13 +2034,15 @@
               ((Some view)
                 (match (input-use view (get arg slot))
                   ((Stored) true)
-                  ((CapturedBy _) (stores-input (get scope factory) view actual (get arg slot) (list/empty)))
+                  ((CapturedBy edge calls)
+                    (or (stores-input (get scope factory) view actual (get arg slot) (list/empty))
+                      (and calls (step-capture (get scope factory) view actual edge))))
                   ((DirectCalls) (or (mapper-argument bindings arg) (data-mapper view actual)))
                   ((Forwarded edges calls)
                     (let sig (get (get view checked) signature)
                       (or (stores-input (get scope factory) view actual (get arg slot) (list/empty))
                         (and calls (recursive-step view actual (get arg slot) edges))
-                        (and (simple sig actual)
+                        (and (or (! calls) (simple sig actual))
                           (mapper-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false)))))
                   (_ false)))
               (_ false))))
@@ -3166,6 +3197,8 @@
   (match (get (result-tail expr) op)
     ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
+    ; A scalar operation can consume a traversal without exposing its step.
+    ((Primitive _ _) :when (signature/row-value (get (result-tail expr) type)) true)
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))

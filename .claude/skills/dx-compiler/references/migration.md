@@ -360,9 +360,13 @@ Use case depth only to reject unequal shapes and test equal depths with differen
 Run the `listTails`, `arms` and `caseMappers` models together after changing branch selection.
 
 For recursive traversals distinguish a directly invoked step from forwarding alone.
-Require a tag match without guards, data results for the step and traversal and the same declaration, specialization and callback slot on every forwarding edge.
+Require a tag match without guards, a data result for the step and the same declaration, specialization and callback slot on each recursive edge.
+The traversal may return input elements because every use of the step is a call or a forward to itself.
+For a captured transform, count direct calls in the step without entering nested lambdas and compare them with all non-copy reads in the enclosing helper.
+Require the enclosing helper to return data and follow each forwarded slot to a proven consumer.
+Keep the storage proof restricted to the exact returned expression even when a call or primitive consumes a traversal result.
 Check the actual argument at each invocation and keep unknown tails conservative.
-Use `listFolds` to verify the order of calls and compare named, inline and saved steps.
+Use `listFolds` and `listPredicates` to verify call order, forwarded predicates and short circuits.
 
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.

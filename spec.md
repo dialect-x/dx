@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The host effect checker follows transforms that invoke callback elements in `list/map` and predicates passed through `list/any`, `list/all` and `list/filter`.
+It distinguishes a direct call inside the traversal step from storing a callback for later.
+Setup calls still count when the list is empty.
+The [traversal models](verify/README.md#host-access-through-callbacks) check mapped values in order and compare possible host effects with actual calls under several predicate thresholds.
+
 The host effect checker follows inline and saved steps through `list/fold` and `list/for-each` over finite lists of callbacks.
 It checks the body with the element supplied at each invocation.
 An empty traversal skips the step, while invoking a callback from an unknown tail still requires a proof.
@@ -2586,10 +2591,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Resolve inline transforms that invoke callback elements through `list/map`.
-The equivalent fold can already prove which elements run, but `(list/map tasks (lambda [f] (f)))` currently reports an unresolved indirect call.
-Follow captures inside the step supplied by the mapping helper without delaying unrelated setup or treating an escaping closure as a traversal.
-Check empty, pure and mixed lists and compare the resulting sequence as well as host call order.
+Track the callback returned by a search over a known finite list.
+Invoking the `Some` payload from `(list/find tasks predicate)` currently reports an unresolved call even for an empty list or one containing only pure functions.
+Distinguish the predicate's own effects from the possible results of the search.
+Use a proof that follows a known smaller tail and stops for an unknown tail or a recursive call without progress.
+Check the selected callback against actual execution with empty, pure and mixed inputs.
 
 ### Recent progress
 

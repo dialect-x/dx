@@ -6540,6 +6540,58 @@
         ((Err {message message}) (text/contains message "indirect call"))
         (_ false)))))
 
+(test "a transform captured by a traversal keeps setup and escaping callbacks separate"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) (struct Box [(mut run (-> i32/T))]) "
+      "(fn visit [(items Jobs) (k (-> (-> i32/T) i32/T))] i32/T "
+      "  (match items ((Empty) 0) ((Link f rest) (+ (k f) (visit rest k))))) "
+      "(fn finish [(x i32/T)] i32/T x) "))
+    (run (lambda [(items text/T) (setup text/T) (step text/T) (after text/T)] (check (text/format helpers
+      "(fn collect [(jobs Jobs) (box Box) (transform (-> (-> i32/T) i32/T))] i32/T "
+      "  (let saved transform (do " setup " (finish (visit jobs (lambda [f] " step ")))))) "
+      "(fn root [] i32/T :effects [] (let box (new Box local) "
+      "  (do (collect " items " box (lambda [f] (f))) " after ")))") "")))
+    (empty "(variant Jobs Empty)")
+    (host "(variant Jobs Link read (variant Jobs Empty))")
+    (step "(saved f)")
+    (denied (lambda [(result (result/T (array/T body/Function) signature/Error))] (match result
+      ((Err {message message}) (text/contains message "cannot verify :effects []"))
+      (_ false))))]
+    (and
+      (result/is-ok (run empty "0" step "0"))
+      (result/is-ok (run "(variant Jobs Link local (variant Jobs Empty))" "0" step "0"))
+      (match (run host "0" step "0")
+        ((Err {message message}) (text/contains message "root -> collect -> visit -> read -> env.read"))
+        (_ false))
+      (match (run empty "(read)" step "0")
+        ((Err {message message}) (text/contains message "root -> collect -> read -> env.read"))
+        (_ false))
+      (denied (run empty "(saved read)" step "0"))
+      (denied (run host "0" "(do (set box run (lambda [] (saved f))) 0)" "(apply (get box run))")))))
+
+(test "a predicate can pass through a wrapper while the traversal returns a callback element"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
+      "(fn seek [(items Jobs) (keep (-> (-> i32/T) bool/T))] Jobs "
+      "  (match items ((Empty) items) ((Link f rest) (if (keep f) items (seek rest keep))))) "
+      "(fn found [(items Jobs) (keep (-> (-> i32/T) bool/T))] bool/T "
+      "  (match (seek items keep) ((Empty) false) ((Link _ _) true))) "
+      "(fn every [(items Jobs) (test (-> (-> i32/T) bool/T))] bool/T "
+      "  (! (found items (lambda [f] (! (test f)))))) "))
+    (run (lambda [(target text/T) (predicate text/T)] (check (text/format helpers
+      "(fn root [] bool/T :effects [] (every (variant Jobs Link " target " (variant Jobs Empty)) "
+      "(lambda [f] " predicate ")))") "")))]
+    (and
+      (result/is-ok (run "local" "(> (f) 0)"))
+      (result/is-ok (run "read" "true"))
+      (match (run "read" "(> (f) 0)")
+        ((Err {message message}) (text/contains message "root -> every -> found -> seek -> read -> env.read"))
+        (_ false)))))
+
 (test "returned cases retain unknown tails and widen recursive captures"
   (let helpers (text/format
     "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
