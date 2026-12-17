@@ -620,6 +620,21 @@
             (_ false)))))
       (_ false))))
 
+(test "declarations at the same offset in different files emit separate bodies"
+  (let/* [
+    (prefix "(import dep) ")
+    (padding (text/join (array/repeat " " (text/code-unit-length prefix)) ""))
+    (entry (text/format prefix "(fn value [] i32/T 11) "
+      "(fn add [] i32/T (+ (value) (dep/value)))"))
+    (dependency "(fn value [] i32/T 31)")
+    (aligned (client entry (text/format padding dependency)))
+    (shifted (client entry dependency))
+    (bytes (output aligned false))]
+    (and (equal/same bytes (output shifted false))
+      (match (wasm/defined-functions bytes)
+        ((Ok (:array _ _ _)) true)
+        (_ false)))))
+
 (test "a public generic template shares repeated specializations without becoming an export"
   (let bytes (output (editor (text/format
     "(fn (id T) [(x T)] T x)\n"

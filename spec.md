@@ -49,10 +49,14 @@ The [runtime fixtures](tests/fixture.mjs) reuse compiled code with private sourc
 Depth checks still exercise Wasmtime's default stack.
 Run `tests/run-wasm.sh --jobs 1` for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
 
+The emitter indexes checked bodies and queued specializations by declaration offset.
+It still compares definition identity within each bucket and keeps the first reusable slot in discovery order.
+The [pipeline checks](compiler/pipeline.test.dx) cover unrelated declarations at the same offset in different files.
+
 ## Next small milestone
 
-Measure the cost of resolving checked functions and queueing specializations during self-compilation.
-Shorten repeated lookups while preserving function identity, discovery order, diagnostics and emitted bytes.
+Reduce repeated checker startup in the signature and emission fixtures.
+Compare every response, including failed requests and diagnostics, and align the command runner's worker budget with the clean bootstrap.
 
 ## Implementation notes
 

@@ -43,8 +43,8 @@
 (enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 (struct/private Plan [(command bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
-  (symbols symbol/T) (items (vector/T body/Function)) (outgoing (vector/T signature/Type))
-  (queue (vector/T Work)) (globals (vector/T binary/Global))
+  (symbols symbol/T) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
+  (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) i32/T))
   (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
@@ -310,10 +310,33 @@
             (signature/same-types (get item types) (get known types))))
         (_ false)))))
 
-(fn/private enqueue [(queue (vector/T Work)) (item Work) (i i32/T)] i32/T
-  (match (vector/maybe-get queue i)
-    ((None) (do (vector/push queue item) i))
-    ((Some known) (if (can-reuse item known) i (enqueue queue item (+ i 1))))))
+; Offsets are cheap keys shared by declarations from unrelated files.
+; Each lookup still checks definition identity and preserves insertion order.
+(fn/private (bucket A) [(index (map/T i32/T (vector/T A))) (key i32/T)] (vector/T A)
+  (match (map/get index key)
+    ((Some known) known)
+    (_ (let fresh ((vector/create A))
+      (do (map/put index key fresh) fresh)))))
+
+(fn/private offset [(target symbol/Definition)] i32/T
+  (get (get target token) start))
+
+; A direct call can reuse an earlier normalized entry for the same specialization.
+(fn/private enqueue [(plan Plan) (item Work)] i32/T
+  (let/* [
+    (queue (get plan queue))
+    (key (match item
+      ((:or (User origin) (Entry origin) (Unpack origin _)) (offset (get origin target)))
+      (_ -1)))
+    (candidates (bucket (get plan candidates) key))
+    (known (vector/find candidates (lambda [i]
+      (match (vector/maybe-get queue i)
+        ((Some entry) (can-reuse item entry))
+        (_ (trap))))))]
+    (match known
+      ((Some i) i)
+      (_ (let i (vector/length queue)
+        (do (vector/push queue item) (vector/push candidates i) i))))))
 
 (fn/private call-op [(state State) (tail bool/T)] unit/T
   (vector/push (get state out) (if (and tail (! (native-body state))) 18 16)))
@@ -321,7 +344,7 @@
 (fn/private call [(state State) (item Work) (tail bool/T)] unit/T
   (let out (get state out)
     (do (call-op state tail)
-      (binary/function-index out (enqueue (get (get state plan) queue) item 0)))))
+      (binary/function-index out (enqueue (get state plan) item)))))
 
 ; Resolve the host slot after the operands so an early exit cannot retain an unused import.
 ; Ordinary calls to multi-result imports still need the adapter that constructs the result pair.
@@ -571,14 +594,14 @@
   (let plan (get state plan)
     (match (get target op)
       ((Function item _) :when (get plan command)
-        (match (checked plan item 0)
+        (match (checked plan item)
           ((Ok {body (Some value)})
             (let budget (array/literal i32/T 16)
               (demand/harmless-body value total (lambda [callee]
                 (match (get callee op)
                   ((Function next _) :when (> (array/get budget 0) 0)
                     (do (array/set budget 0 (- (array/get budget 0) 1))
-                      (match (checked plan next 0) ((Ok f) (get f body)) (_ (variant _ None)))))
+                      (match (checked plan next) ((Ok f) (get f body)) (_ (variant _ None)))))
                   (_ (variant _ None)))))))
           (_ false)))
       ((Local _) (match (get state live)
@@ -1010,7 +1033,7 @@
 
 ; Only forward the two operands if the helper constructs the pair directly in parameter order.
 (fn/private pair-builder [(plan Plan) (target symbol/Definition)] bool/T
-  (match (checked plan target 0)
+  (match (checked plan target)
     ((Ok {signature {parameters (:array {token first} {token second})}
       body (Some {op (New (:array {field {index 0} value {op (Local a)}} {field {index 1} value {op (Local b)}}))})})
       (and (ref/same first a) (ref/same second b)))
@@ -1064,7 +1087,7 @@
               (mark state out (get expr form))
               (instruction-hints state (get expr form))
               (if (and (! tail) (function/imports-values target))
-                (emit-host-call state (try/result (host-binding plan (get (try/result (checked plan target 0)) signature))))
+                (emit-host-call state (try/result (host-binding plan (get (try/result (checked plan target)) signature))))
                 (try/result (native-call state target tail)))
               (variant _ Ok (restore state)))))
         ((Indirect target callback args) :when (and (> count 1) (= count (result-arity state expr)))
@@ -1812,7 +1835,7 @@
         (if (match work
           ((Entry origin) (and (! (get item multiple)) (ref/same target (get origin target))))
           ((User origin) :when (and (! (get item multiple)) (ref/same target (get origin target)))
-            (match (checked plan target 0)
+            (match (checked plan target)
               ((Ok entry) (! (array/any (get (get entry signature) parameters) (lambda [p] (marked (get p type))))))
               (_ false)))
           ((Unpack origin _) (and (get item multiple) (ref/same target (get origin target))))
@@ -1827,7 +1850,7 @@
     (do
       (match (find-host plan target 0)
         ((Some binding)
-          (match (checked plan target 0)
+          (match (checked plan target)
             ((Ok entry) :when (direct-slot (get entry signature) binding (get item multiple) false)
               (return (variant _ Some (new binary/Weighted (variant _ Host (get binding index)) (get item percent)))))
             (_ ())))
@@ -1873,7 +1896,7 @@
     ; Reserve slots below -1 for its case index unless a source map needs distinct sites.
     (callee (match (get expr op)
       ((Function target types)
-        (enqueue (get plan queue) (try/result (instance state (get expr form) target types)) 0))
+        (enqueue plan (try/result (instance state (get expr form) target types))))
       ((Lambda _ {op (Variant _ item _)})
         (match (get (get expr form) value)
           ((Group 40 (:array {value (Symbol "variant/fn")} _ _))
@@ -3086,7 +3109,7 @@
           (work (if (vector-result parts)
             (match ordinary ((:or (Entry item) (User item)) (variant Work Unpack item (array/get parts (- (array/length parts) 1)))) (_ (trap)))
             ordinary))
-          (index (enqueue (get plan queue) work 0))]
+          (index (enqueue plan work))]
           (do (binary/declare-function (get plan heap) index base)
             (vector/push out 210)
             (variant _ Ok (binary/function-index out index)))))
@@ -3135,17 +3158,13 @@
     (vector/push out 33)
     (binary/unsigned out index)))
 
-(fn/private checked [(plan Plan) (target symbol/Definition) (i i32/T)]
+(fn/private checked [(plan Plan) (target symbol/Definition)]
   (result/T body/Function signature/Error)
-  (match (vector/maybe-get (get plan items) i)
-    ((Some item)
-      (if (ref/same target (get (get item signature) definition))
-        (variant _ Ok item)
-        (checked plan target (+ i 1))))
-    ((None)
-      (let item (try/result (program/check-definition (get plan symbols) target))
-        (do (vector/push (get plan items) item)
-          (variant _ Ok item))))))
+  (let items (bucket (get plan items) (offset target))
+    (match (vector/find items (lambda [item] (ref/same target (get (get item signature) definition))))
+      ((Some item) (variant _ Ok item))
+      (_ (let item (try/result (program/check-definition (get plan symbols) target))
+        (do (vector/push items item) (variant _ Ok item)))))))
 
 ; Spill only the results above the first boolean and restore them in order.
 (fn/private normalize-results [(state State) (slots (array/T signature/Type)) (types (array/T binary/Value))
@@ -3251,7 +3270,7 @@
   (match (get (get target form) value)
     ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
       (let/* [
-        (sig (get (try/result (checked plan target 0)) signature))
+        (sig (get (try/result (checked plan target)) signature))
         (binding (try/result (host-binding plan sig)))]
         (variant _ Ok (if (direct-slot sig binding native reexport)
           (variant _ Some (get binding index)) (variant _ None)))))
@@ -3324,7 +3343,7 @@
     (target (get instance target))
     (source (get target source))
     (token (get target token))
-    (item (try/result (checked plan target 0)))
+    (item (try/result (checked plan target)))
     (sig (get item signature))
     (_ (binary/priority (get plan heap) ordinal (get sig priority)))
     ; Direct exports and ref.func must use the same declared heap type.
@@ -3458,7 +3477,7 @@
           (work (try/result (method-work plan (get item origin) (get item trait) name
             (signature/underlying field) (array/repeat field (if hash 1 2)) (get item output) (array/literal signature/Type))))
           (packed (and (! payload) (> (get (array/get members i) width) 0)))
-          (target (enqueue (get plan queue) work 0))]
+          (target (enqueue plan work))]
           (do (if hash (do (constant out 31) (vector/push out 108)) ())
             (read-field out 0 index i payload packed)
             (if hash () (read-field out 1 index i payload packed))
@@ -3693,7 +3712,7 @@
     (_ (match (try/result (direct-host plan target native :reexport true))
       ((Some index) (return (variant _ Ok (variant _ Host index))))
       (_ ())))
-    (sig (get (try/result (checked plan target 0)) signature))
+    (sig (get (try/result (checked plan target)) signature))
     (_ (if (function/restricted sig)
       (raise (signature/problem (get target source) (get target token)
         "cannot export a function requiring a bounded callback")) ()))
@@ -3704,10 +3723,9 @@
       ((Group 40 (:array {value (Symbol "import/fn")} :rest))
         (text/= (get (signature/underlying (get sig result)) name) "unit/T"))
       (_ false)))
-    (instance (new specialization/T target (array/literal signature/Type) (variant _ None)))
-    (queue (get plan queue))]
+    (instance (new specialization/T target (array/literal signature/Type) (variant _ None)))]
     (if (! (or native host-procedure (function/imports-values target) (function/native-values sig)))
-      (let index (enqueue queue (variant _ Entry instance) 0)
+      (let index (enqueue plan (variant _ Entry instance))
         (do (if (and (! wrapper) (array/any (body/arrow sig) marked))
           (binary/declare-function (get plan heap) index (try/result (boundary-type plan sig false))) ())
           (if component (component-slot plan sig index (array/literal _ (get sig result)))
@@ -3725,7 +3743,7 @@
           ((Ref base) base)
           (_ (trap))))
         (output (array/get parts (- (array/length parts) 1)))
-        (index (enqueue queue (variant _ Unpack instance output) 0))]
+        (index (enqueue plan (variant _ Unpack instance output)))]
         (do
           (binary/declare-function (get plan heap) index base)
           (if component (component-slot plan sig index (get output args))
@@ -3823,15 +3841,17 @@
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
     (plan (new Plan command (match mode ((Component) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index
-      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (map/create)
+      (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (match mode ((Suite) (variant _ Some (vector/create))) (_ (variant _ None)))
       (vector/create) (vector/create) (vector/create)))
+    (_ (array/for-each (get checked-graph functions) (lambda [item]
+      (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
     (_ (if command
       (let/* [
         (target (get (array/get exports (- (array/length exports) 1)) target))
-        (sig (get (try/result (checked plan target 0)) signature))]
+        (sig (get (try/result (checked plan target)) signature))]
         (if (and (= (array/length (get sig parameters)) 0)
           (= (array/length (get sig variables)) 0)
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
@@ -3854,8 +3874,8 @@
     (data (try/result (array/try-map (memory/initializers (get plan memories)) (lambda [item] (data-segment plan item)))))
     (slots (try/result (retain-externals plan externals)))
     (startup (match (get checked-graph startup)
-      ((Some target) (enqueue (get plan queue)
-        (variant _ User (new specialization/T target (array/literal signature/Type) (variant _ None))) 0))
+      ((Some target) (enqueue plan
+        (variant _ User (new specialization/T target (array/literal signature/Type) (variant _ None)))))
       ((None) -1)))
     (functions (try/result (reachable plan (vector/create))))
     ; Wasmtime 48 looks up captured stacks by canonical index.
