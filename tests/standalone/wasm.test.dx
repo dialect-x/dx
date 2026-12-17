@@ -79,6 +79,22 @@
           (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
       (_ false))))
 
+; A read must see the declared callback type even when the initializer is more specific.
+(test "a callback global preserves its parent when only the caller is selected"
+  (let bytes (binary (byte-array/literal
+    1 20 3 80 0 96 1 109 1 110 79 1 0 96 1 110 1 109 96 0 1 110
+    3 3 2 1 2
+    6 7 1 100 0 0 210 0 11
+    7 15 2 5 115 97 118 101 100 3 0 3 114 117 110 0 1
+    10 15 2 4 0 208 109 11 8 0 208 109 35 0 20 0 11))
+    (match (wasm/declaration bytes "run")
+      ((Ok source)
+        (and
+          (text/contains source "(global g0 R0000000000 (as R0000000000 (ref/func f0)))")
+          (text/contains source "(apply (global/get g0)")
+          (text/contains source ":wasm/parent R0000000000")))
+      (_ false))))
+
 ; The parameter keeps the narrower type even though the returned reference is widened.
 (test "a callback parameter can return through its open parent"
   (let bytes (binary (byte-array/literal

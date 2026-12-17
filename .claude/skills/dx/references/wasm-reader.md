@@ -1984,15 +1984,19 @@ A different field width makes the signatures incompatible.
 Test selection separately from whole-module recovery.
 Keeping every function can hide a missing dependency when only one global is selected.
 
-A locally defined immutable callback global with a single `ref.func` or `ref.null` initializer supplies a known value to `global.get`.
-The reference keeps the global’s declared heap type.
-A declared supertype can be called through that supertype, while an abstract `funcref` cannot satisfy a typed call.
+The reader can inline a known function or typed null from an immutable global with a final root signature.
+For an open or derived function type, recovery retains the global and reads its declared type with `global/get`.
+A child function can initialize a parent global or replace the value of a mutable parent cell.
+The reader emits `as` to widen the initializer or assignment and preserves the parent signature at the call site.
+Calling the parent as a child is invalid even when the initializer happens to be that child.
+An abstract `funcref` cannot satisfy a typed call.
+
 Repeated reads of a named callback share the recovered function declaration.
 For an imported immutable callback global, recovery emits `import/global` with the original nullability and calls its instance-specific value with `apply`.
 Imported callbacks follow the signature rules above.
 `ref.is_null` reads the runtime value, and `ref.as_non_null` on a nullable callback checks it at the original instruction.
 For a mutable imported cell, recovery binds each read before subsequent host calls so a callback already on the stack retains its identity.
-A recovered `global.set` can install a named callback, copy another cell’s current value, or clear a nullable cell with a typed null.
+A recovered `global.set` can install a named callback, copy another cell’s current value or clear a nullable cell with a typed null.
 The destination checks the source’s declared signature and nullability.
 A write completed before a trap remains visible to the host.
 A locally defined mutable cell initialized by `ref.func` or `ref.null` has independent storage in each rebuilt instance.

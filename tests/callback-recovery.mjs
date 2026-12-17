@@ -14,6 +14,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
+  checkSubtypeGlobals(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
   checkCallbackFields(compile, assemble, recover, recoverAll)
   const types = `
@@ -823,6 +824,80 @@ function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {
     (func (export "run") (param (ref $make)) (result i32) i32.const 1))`)
   assert.ok(WebAssembly.validate(compile(recover(factory('$t13'), 'run'))))
   assert.equal(recover(factory('$t14'), 'run'), 'depth 16')
+}
+
+function checkSubtypeGlobals(compile, assemble, recover, recoverAll) {
+  const types = `(type $base (sub (func (param eqref) (result anyref))))
+    (type $child (sub final $base (func (param anyref) (result (ref i31)))))`
+  const definitions = `${types}
+    (func $child (type $child) i32.const 42 ref.i31)
+    (func $base (type $base) ref.null any)
+    (elem declare func $base $child)`
+  const original = assemble(`(module ${definitions}
+    (global $saved (export "saved") (ref $base) (ref.func $child))
+    (global $seed (ref $child) (ref.func $child))
+    (global (export "erased") funcref (ref.func $child))
+    (global $slot (export "slot") (mut (ref null $base)) (global.get $seed))
+    (func (export "run") (result anyref) ref.null eq global.get $saved call_ref $base)
+    (func (export "call") (result anyref) ref.null eq global.get $slot return_call_ref $base)
+    (func (export "clear") ref.null $child global.set $slot))`)
+  const consumer = assemble(`(module ${types}
+    (import "api" "saved" (global $saved (ref $base)))
+    (import "api" "slot" (global $slot (mut (ref null $base))))
+    (func (export "invoke") (result anyref) ref.null eq global.get $saved call_ref $base)
+    (func (export "set") (param (ref $child)) local.get 0 global.set $slot)
+    (func (export "reset") global.get $saved global.set $slot))`)
+  const narrow = new WebAssembly.Module(assemble(`(module ${types}
+    (import "api" "saved" (global (ref $child))))`))
+  const alternate = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    (func (export "other") (type $child) i32.const 17 ref.i31))`))).exports.other
+  const clients = [consumer, compile(recoverAll(consumer))].map(bytes => new WebAssembly.Module(bytes))
+  const rebuilt = compile(recoverAll(original))
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const module = new WebAssembly.Module(bytes)
+    for (const client of clients) {
+      const api = new WebAssembly.Instance(module).exports
+      assert.throws(() => new WebAssembly.Instance(narrow, {api}), WebAssembly.LinkError)
+      const {invoke, set, reset} = new WebAssembly.Instance(client, {api}).exports
+      assert.equal(invoke(), 42)
+      assert.equal(api.erased.value, api.saved.value)
+      assert.equal(api.run(), 42)
+      assert.equal(api.call(), 42)
+      api.clear()
+      assert.throws(() => api.call(), WebAssembly.RuntimeError)
+      set(alternate)
+      assert.equal(api.call(), 17)
+      reset()
+      assert.equal(api.call(), 42)
+    }
+  }
+  for (const name of ['run', 'saved', 'slot']) {
+    const selected = compile(recover(original, name))
+    const api = new WebAssembly.Instance(new WebAssembly.Module(selected)).exports
+    assert.deepEqual(Object.keys(api), [name])
+    if (name === 'run') assert.equal(api.run(), 42)
+    else assert.equal(api[name].value(null), 42)
+  }
+  const wrongStore = assemble(`(module ${definitions}
+    (global $slot (mut (ref $child)) (ref.func $child))
+    (func (export "run") ref.func $base global.set $slot))`)
+  assert.equal(WebAssembly.validate(wrongStore), false)
+  assert.equal(recover(wrongStore, 'run'), 'invalid')
+  const wrong = assemble(`(module ${definitions}
+    (global $saved (ref $base) (ref.func $child))
+    (func (export "run") (result anyref) ref.null eq global.get $saved call_ref $child))`)
+  assert.equal(WebAssembly.validate(wrong), false)
+  assert.equal(recover(wrong, 'run'), 'invalid')
+  for (const body of [
+    '(global (export "bad") (ref $child) (ref.func $base))',
+    '(global (export "bad") (ref null $child) (ref.null $base))',
+    '(global (ref $base) (ref.func $child)) (global (export "bad") (ref $child) (global.get 0))',
+  ]) {
+    const bad = assemble(`(module ${definitions} ${body})`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'bad'), 'unsupported global type')
+    assert.equal(recoverAll(bad), 'unsupported global type')
+  }
 }
 
 function checkCallbackGlobals(compile, assemble, recover, recoverAll) {

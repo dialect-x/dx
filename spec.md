@@ -32,13 +32,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover an immutable callback global declared with an open parent and initialized with a child function.
-Both selected and whole-module recovery currently report `unsupported global type at index 0` for a valid exported global of this kind.
-Preserve the declared type on reads and exports, including a nullable imported global supplied by another module.
-Check that calling a parent as a child remains invalid even when the initializer is a child.
-Follow with mutable globals and typed table entries.
+Recover typed tables with open or derived callback entries.
+A validated table of nullable parent references with an active segment of child functions fails with `unsupported table at index 0` in selected and whole-module recovery.
+Preserve the segment’s element type and the static signature of `call_indirect`.
+Compare reads, writes, null traps and out-of-bounds behavior against an independent Wasm client.
+Keep mutable tables invariant across imports even when individual entries can widen.
 
 ## Implementation notes
+
+Callback globals retain their declared function type when the initializer is a child.
+The reader emits explicit widening for initializers and assignments and keeps reads of open and derived globals at their declared type.
+The [callback global tests](tests/callback-recovery.mjs) link original and rebuilt modules, update a shared mutable cell and reject narrowing on initialization, read or write.
 
 The reader preserves named callback subtypes in parameters and results, including nested callbacks and multiple results.
 The [boundary tests](tests/callback-recovery.mjs) link a separate provider and client before and after two recovery passes.

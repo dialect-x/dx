@@ -5138,8 +5138,17 @@ export function checkFunctionInterface(compile, work) {
     const raw = assemble(`(module (type $t ${type})
       (import "env" "cb" (global $g (ref null $t)))
       (func (export "run") (result i32) global.get $g ref.is_null))`)
-    assert.ok(WebAssembly.validate(raw))
-    assert.equal(recover(raw, 'run'), 'unsupported global type')
+    const env = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+      (type $t ${type})
+      (func $f (type $t) i32.const 42)
+      (global (export "full") (ref null $t) (ref.func $f))
+      (global (export "empty") (ref null $t) (ref.null $t)))`))).exports
+    for (const bytes of [raw, compile(recover(raw, 'run'))]) {
+      const module = new WebAssembly.Module(bytes)
+      const run = cb => new WebAssembly.Instance(module, {env: {cb}}).exports.run()
+      assert.equal(run(env.full), 0)
+      assert.equal(run(env.empty), 1)
+    }
   }
   const switchingProvider = assemble(`(module
     (type $f (func (param i32) (result i32)))
