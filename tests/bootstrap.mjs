@@ -8,16 +8,18 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {moduleExamples} from './application.mjs'
 
-const {values: {candidate, native, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
+const {values: {candidate, native, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
-    candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'commands-only': {type: 'boolean'},
+    candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'native-wasm': {type: 'boolean'}, 'commands-only': {type: 'boolean'},
     'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
   },
 })
 const [seed, ...groups] = positionals
 const outputs = [keepAdapter, saveCommand].filter(path => path !== undefined)
-if (!seed || outputs.includes('') || (commandsOnly ? candidate || native || outputs.length : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
+const includeNative = native || nativeWasm || commandsOnly
+if (!seed || outputs.includes('') || (native && nativeWasm) ||
+    (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
 }
 
 if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
@@ -36,7 +38,6 @@ function timed(label, build) {
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx clean bootstrap '))
 async function verify() {
-  const includeNative = native || commandsOnly
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
@@ -200,7 +201,7 @@ async function verify() {
   run('node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites'))
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx')
-  if (native) checkNative(compiler)
+  if (includeNative) checkNative(compiler)
   if (keepAdapter) {
     writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
     console.log('Saved verified adapter to ' + keepAdapter)
@@ -217,7 +218,7 @@ async function verify() {
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler)
-    run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', ...groups)
+    if (!nativeWasm) run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', ...groups)
   }
 }
 

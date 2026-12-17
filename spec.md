@@ -4844,7 +4844,9 @@ The [release workflow](.github/workflows/compiler-release.yml) builds a candidat
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
-Publication requires both the Linux native bootstrap and the Apple Silicon installation and execution checks.
+Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.
+The Linux jobs run in parallel on the same downloaded candidate.
+One reproduces the compiler byte for byte and runs the Wasm checks while the other tests the downloaded compiler in an isolated checkout.
 The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.

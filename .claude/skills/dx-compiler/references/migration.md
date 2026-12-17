@@ -1040,6 +1040,10 @@ After changing emission, rebuild the first adapter with itself before comparing 
 The first build still uses the previous compiler’s emission rules.
 Compare the printed bootstrap times on a command candidate from the same revision to measure the two seed paths.
 The `--commands-only` shortcut skips the rebuild and cannot save either output.
+Use `--native` for both native suites locally.
+The release workflow runs `--candidate --native-wasm` and `--commands-only` in parallel on the same downloaded compiler.
+The first job checks that the rebuilt compiler matches the download byte for byte before running the Wasm suite.
+The second job can expose command failures without waiting for the rebuild.
 Pass `--candidate` only for an artifact emitted by this exact source revision.
 After an emitter change, a single build with an older seed still reflects that seed’s encoding.
 To check whether a refactor changed code generation, compile one frozen source tree with both compiler versions and compare those outputs.
