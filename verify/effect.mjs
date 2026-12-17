@@ -4689,6 +4689,55 @@ function* listReverse() {
   }
 }
 
+// Slice the model independently and read every surviving position plus one past the end.
+function* listSlices() {
+  for (const order of ['rl', 'lr', '', 'r', 'lrl', 'rlr']) {
+    const {values, tasks} = callbackList(order)
+    for (const count of [1, 0, -1, 2, 3, 2147483647]) {
+      const split = Math.max(count, 0)
+      for (const [mode, items] of [['take', values.slice(0, split)], ['drop', values.slice(split)]]) {
+        let access = `(list/${mode} xs n)`
+        for (const item of [...items, null]) {
+          const text = `(import std/list)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn local [(n i32/T)] i32/T (+ n 1))
+(fn root [] i32/T :effects []
+  (let/* [
+    (xs ${tasks})
+    (n ${count})]
+    (match (list/head ${access}) ((None) 0) ((Some f) (f)))))`
+          const expected = item?.target === 'read'
+          const result = !item ? 0 : expected ? 7 : item.n + 1
+          const path = expected ? ['root', 'read'] : null
+          yield {text, expected, path, runs: [{result, calls: Number(expected), readInputs: expected ? [item.n] : []}]}
+          access = `(list/tail ${access})`
+        }
+      }
+    }
+  }
+  // An unknown count can reach the host, while setup runs even for an empty slice.
+  const {tasks, values} = callbackList('rl')
+  for (const mode of ['take', 'drop']) {
+    for (const setup of [false, true]) {
+      const text = `(import std/list)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn local [(n i32/T)] i32/T (+ n 1))
+(fn root [(n i32/T)] i32/T :effects []
+  (let xs ${setup ? `(do (read 99) ${tasks})` : tasks}
+    (match (list/head (list/${mode} xs n)) ((None) 0) ((Some f) (f)))))`
+      const runs = [-1, 0, 1, 2, 3].map(input => {
+        const split = Math.max(0, input)
+        const item = mode === 'take' ? values.slice(0, split)[0] : values[split]
+        const readInputs = setup ? [99] : []
+        if (item?.target === 'read') readInputs.push(item.n)
+        const result = !item ? 0 : item.target === 'read' ? 7 : item.n + 1
+        return {input, result, calls: readInputs.length, readInputs}
+      })
+      yield {text, expected: true, path: ['root', 'read'], runs}
+    }
+  }
+}
+
 // Flatten the input independently and compare each position with the corresponding append chain.
 function* listConcat() {
   const empty = '((list/empty (-> i32/T)))'
@@ -5500,6 +5549,7 @@ const models = [
   [listSearch, 32, '(branches bindings scope (array/literal _ yes no) stack)',
     '(branches bindings scope (array/literal _ yes) stack)'],
   [listFolds, 48, '(same-case tag item)', '(! (same-case tag item))'],
+  [listSlices, 142, '(lambda [n] (< n limit))', '(lambda [n] (<= n limit))'],
   [listConcat, 78, '(= (get arg slot) (get slot value))', '(= (get arg slot) (get slot slot))'],
   [listReverse, 48, '(variant _ Direct (mapped-targets items actual))', '(variant _ Direct (list/empty))'],
   [listTails, 68, '(same-case tag item)', '(! (same-case tag item))'],
@@ -6001,7 +6051,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listFolds, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

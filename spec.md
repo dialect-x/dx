@@ -26,13 +26,19 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Track callbacks through `list/take` and `list/drop` when the count and the input list are known.
-Today even a two-element list with a literal count of one can report an unresolved indirect call.
-Keep the analysis independent of library names and require a decreasing input before following recursive calls.
-Test negative, zero and oversized counts alongside dynamic counts and setup effects.
-Compare the checker with executed programs that select local and imported callbacks in different orders.
+Preserve callback identities through `list/filter` when a predicate always returns a known boolean.
+The current checker can report a callback invocation even when the predicate rejects every element.
+Keep the predicate’s own effects and the effects of constructing the input.
+For unknown predicates retain all possible results.
+Compare named and inline predicates against the executed host calls.
 
 ## Implementation notes
+
+The [host effect checker](#row-polymorphic-host-effects) follows callbacks through `list/take` and `list/drop` with known inputs and literal counts.
+A helper can compare a known count with a signed integer literal and pass a positive count minus one to its recursive step.
+A shrinking input still has to justify the recursion.
+Unknown counts retain both possible branches and setup effects still apply.
+The [slice model](verify/README.md#host-access-through-callbacks) compares the selected callbacks with executed Wasm.
 
 The [host effect checker](#row-polymorphic-host-effects) follows callback groups through `list/concat`.
 A nested fold can work on an element type of the enclosing collection.

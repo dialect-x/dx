@@ -872,6 +872,12 @@ The longer lists select the first, middle or last callback after merging two cal
 Execute both branches to distinguish equal-depth lists that differ in the selected callback.
 Check both invocation orders, repeated calls and the exact sequence of host inputs.
 
+Run `node verify/effect.mjs --model listSlices --mutate` for 142 programs using `list/take` and `list/drop`.
+Compare each callback and the position just past the end with a slice of the original sequence.
+Exercise negative, zero, positive and oversized counts, including the largest signed 32-bit integer.
+For dynamic counts compare the exact host inputs across five executions of each program, including setup before an empty slice.
+The mutation changes a strict comparison at the boundary and must allow a forbidden host call to execute.
+
 Run `node verify/effect.mjs --model listConcat --mutate` for 78 selections from nested lists.
 Compare `list/concat`, an append chain and a fold with reordered arguments against the original groups in order.
 Include empty groups, repeated references to the same group and reads just past the end.

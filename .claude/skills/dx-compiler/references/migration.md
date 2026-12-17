@@ -383,6 +383,11 @@ Restore the previous subject when returning to the caller.
 A growing accumulator cannot justify another step or prevent descent through the shrinking input.
 Run `listReverse` and `listSearch` with `optional`, `nestedOptions` and `optionalRows` after changing this rule.
 
+For a count guard before a structural match, retain the matched input even on the final call.
+Keep derived countdown values inside return summaries and include them in the summary cache key.
+The general effect work queue must stay finite, so only forward existing literal indices there.
+Run `node verify/effect.mjs --model listSlices --mutate` and check that the changed guard admits an executed host call.
+
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
 Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
 Subtract immutable copies on both sides so an inner copy cannot hide an eager call.

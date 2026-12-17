@@ -679,17 +679,27 @@
             (_ (variant _ None)))))))
     (_ (variant _ None))))
 
+; Only return summaries can follow a countdown.
+; Their recursion guard still requires a shrinking aggregate independently of the count.
+(fn/private summary-index [(scope Scope) (value body/Expr)] (option/T i32/T)
+  (match (get value op)
+    ((Primitive (:or "-" "i32/-") (:array count {op (Int 1)}))
+      (match (known-index scope count)
+        ((Some n) :when (> n 0) (variant _ Some (- n 1)))
+        (_ (variant _ None))))
+    (_ (known-index scope value))))
+
 ; A captured lambda can read a callback array even when every argument is scalar.
-; Forward only existing literals so recursion cannot manufacture new index values.
+; The work queue only forwards existing literals so recursion cannot manufacture new index values.
 (fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)
-  (items Targets :default (variant _ Empty))] Indices
-  (if (or (list/any items (lambda [item] (match item ((Captured _ _ _) true) (_ false))))
+  (items Targets :default (variant _ Empty)) (countdown bool/T :default false)] Indices
+  (if (or countdown (list/any items (lambda [item] (match item ((Captured _ _ _) true) (_ false))))
     (list/any known (lambda [arg]
       (match (get arg value)
         ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
         (_ false)))))
     (array/fold args ((list/empty Index)) (lambda [out arg]
-      (match (known-index scope (get arg value))
+      (match (if countdown (summary-index scope (get arg value)) (known-index scope (get arg value)))
         ((Some i) (list/prepend (new Index (get arg slot) i) out))
         (_ out))))
     (list/empty)))
@@ -704,8 +714,10 @@
 
 ; A complete match supplies the decreasing input even when a fold grows another argument.
 (fn/private search-input [(sig function/T) (expr body/Expr) (args Callbacks)] (option/T Shape)
+  ; A count guard can stop before the structural match, including on the last call.
   (match (get expr op)
-    ((Match {op (Local token)} arms) :when (array/all arms by-tag)
+    ((:or (Match {op (Local token)} arms)
+      (If _ _ {op (Match {op (Local token)} arms)})) :when (array/all arms by-tag)
       (list/find-map args (lambda [arg]
         (match (get arg value)
           ((Aggregate (:as {partial false content (Choices _)} shape))
@@ -760,7 +772,9 @@
       (factory (get scope factory))
       (types (get call types))
       (expr (factory-expression call))
-      (indices (index-arguments scope (get call args) args))
+      (countdown (list/any args (lambda [arg]
+        (match (get arg value) ((Aggregate {content (Choices _)}) true) (_ false)))))
+      (indices (index-arguments scope (get call args) args :countdown countdown))
       (prior (option/value-or (map/get (get factory results) key) (list/empty)))]
       (match (list/find prior (lambda [entry]
         (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
@@ -1347,7 +1361,13 @@
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
-      (branches bindings scope (array/literal _ yes no) stack))
+      (let choice (match (get value op)
+        ((If {op (Primitive (:or "<" "i32/<") (:array count {op (Int limit)}))} _ _)
+          (option/map (known-index scope count) (lambda [n] (< n limit))))
+        (_ (variant _ None)))
+        (match choice
+          ((Some take) (descend bindings scope (if take yes no) stack))
+          (_ (branches bindings scope (array/literal _ yes no) stack)))))
     ((Match _ arms) :when (and (> (array/length arms) 0) (aggregate-result bindings value))
       (let selected (match (get (reachable-match bindings scope value) op)
         ((Match _ subset) subset)

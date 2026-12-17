@@ -6620,6 +6620,31 @@
       (unknown first "(seek jobs stop)")
       (unknown first "(seek (variant Jobs Link f jobs) stop)"))))
 
+(test "counted callback traversals distinguish literal counts and require a smaller input"
+  (let/* [
+    (run (lambda [(next text/T) (body text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+        "(enum Jobs (Empty) (Link (-> i32/T) Jobs)) "
+        "(fn skip [(n i32/T) (xs Jobs)] Jobs "
+        "  (if (i32/< n 1) xs (match xs ((Empty) xs) "
+        "    ((Link _ rest) (skip (i32/- n 1) " next "))))) "
+        "(fn invoke [(xs Jobs)] i32/T (match xs ((Empty) 0) ((Link f _) (f)))) "
+        "(fn root [(count i32/T)] i32/T :effects [] "
+        "  (let xs (variant Jobs Link local (variant Jobs Link read (variant Jobs Empty))) "
+        body "))") "")))
+    (denied (lambda [(next text/T) (body text/T) (why text/T)]
+      (match (run next body)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (run "rest" "(invoke (skip -1 xs))"))
+      (result/is-ok (run "rest" "(invoke (skip 2147483647 xs))"))
+      (denied "rest" "(invoke (skip count xs))" "env.read")
+      (denied "rest" "(do (invoke (skip 0 xs)) (invoke (skip 1 xs)))" "env.read")
+      (denied "rest" "(invoke (skip 0 (do (read) xs)))" "env.read")
+      (denied "xs" "(invoke (skip 1 xs))" "indirect call"))))
+
 (test "folded callback cases keep their accumulator and require a shrinking input"
   (let/* [
     (helpers (text/format
