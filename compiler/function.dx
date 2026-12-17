@@ -142,6 +142,12 @@
       ({head (Builtin) name "[values]" args slots} (array/all slots accept))
       (_ (apply accept arg))))))
 
+; Recognizes a single result callback beneath one or more standard options.
+(fn option-result [(type signature/Type)] bool/T
+  (match (default/payload type)
+    ((Some inner) (propagation/single-callback (default/row-leaf inner)))
+    (_ false)))
+
 ; Resolves the representative callback for a parameter's row.
 ; The success callback represents the slot when both payloads are callable.
 (fn row-input [(ctx signature/Context) (type signature/Type)] signature/Type
@@ -149,6 +155,7 @@
     ((Some {success success}) :when (propagation/callback-pair type) success)
     ((Some {success success failure failure}) :when (row-data ctx failure) success)
     ((Some {success success failure failure}) :when (and (propagation/error-callback type) (row-data ctx success)) failure)
+    (_ :when (option-result type) (row-input ctx (default/row-leaf type)))
     (_ (default/row-leaf type))))
 
 ; Checks every callback that can supply a row from one parameter position.
@@ -837,6 +844,27 @@
       (_ (variant _ Ok (with type {token written}))))))
 
 (fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
+  (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
+  (let inner (option-input ctx written)
+    (if (and (! (ref/same inner written)) (result-input ctx inner)
+      (match (row-binder (helper-input ctx inner)) ((Some _) true) (_ false)))
+      (let payload (try/result (plain-input-type index ctx inner label required explicit))
+        (if (propagation/single-callback payload)
+          (wrap-options ctx written inner payload)
+          (raise (signature/error ctx inner "an optional result row requires a single callback"))))
+      (plain-input-type index ctx written label required explicit))))
+
+; Rebuilds the exact option chain traversed by option-input around the checked result.
+(fn/private wrap-options [(ctx signature/Context) (written reader/Form) (inner reader/Form) (payload signature/Type)]
+  (result/T signature/Type signature/Error)
+  (if (ref/same written inner) (variant _ Ok payload)
+    (match (get written value)
+      ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+        (let item (try/result (wrap-options ctx child inner payload))
+          (signature/callback-wrapper ctx head kind (array/literal _ item))))
+      (_ (trap)))))
+
+(fn/private plain-input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
   (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
   (let arrow (helper-input ctx written)
     (match (row-binder arrow)

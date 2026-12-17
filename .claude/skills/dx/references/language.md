@@ -1275,6 +1275,29 @@ Here only the success callback can contribute host calls because the fallback mu
     (= (resolve (variant _ Err (lambda [] 7))) 7)))
 ```
 
+A required parameter can wrap a result in one or more standard options.
+One result case can bind a callback row when the other carries plain data.
+`None` and the data case contribute no callback calls.
+The caller still needs permission for any host calls used to construct the argument.
+
+```dx
+(import std/option)
+(import std/result)
+
+(fn/private run [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)))] i32/T
+  :effects [(row E)]
+  (match task
+    ((Some (Ok f)) (f))
+    ((Some (Err code)) code)
+    ((None) 0)))
+
+(test "only the present success case runs the callback"
+  (and
+    (= (run (variant _ None)) 0)
+    (= (run (variant _ Some (variant _ Err 7))) 7)
+    (= (run (variant _ Some (variant _ Ok (lambda [] 42)))) 42)))
+```
+
 A fallback can instead live in `Err` when `Ok` carries data.
 
 ```dx

@@ -123,7 +123,10 @@ Run `--model caseCalls --mutate` to compare both bounds with equivalent named ro
 Use `--model resultFieldCases --mutate` to check that widening one grant to the whole field exposes a forbidden call.
 Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.
 Use `default/row-leaf` to find a closure or native reference under consecutive standard options.
-Use `default/with-row-leaf` to preserve the wrappers when marking the callback for type queries.
+For a result beneath those options, `function/option-result` recognizes a single callback and `function/row-input` checks the opposite payload.
+Keep concrete arguments as nested case summaries so `None` and the data case stay distinct.
+Pass a delegated row through each `Some` pattern and then through the matching result case.
+Mark the callback inside the result first and use `default/with-row-leaf` to restore the options in type queries.
 Keep optional argument insertion on `default/payload` because it supplies exactly one layer.
 Run the `nestedOptions` model to compare declared and inferred rows across imports.
 When widening accepted callback shapes, run both full test files above before bootstrapping.

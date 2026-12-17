@@ -8975,6 +8975,41 @@
       ((Err {message message}) (text/contains message "root -> make -> read -> env.read"))
       (_ false))))
 
+(test "optional result rows specialize imported callbacks independently and retain argument effects"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(fn invoke [(task (o/T (r/T (-> i32/T :effects [(row E)]) i32/T)))] i32/T :effects [(row E)] "
+      "  (match task ((Some (Ok f)) (f)) ((Some (Err n)) n) ((None) 0)))"))
+    (prefix (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn allowed [] i32/T :effects [read] (dep/invoke (variant _ Some (variant _ Ok read)))) "
+      "(fn root [] i32/T :effects [] (dep/invoke "))
+    (run (lambda [(arg text/T)] (check (text/format prefix arg "))") dep)))]
+    (and
+      (result/is-ok (run "(variant _ None)"))
+      (result/is-ok (run "(variant _ Some (variant _ Err 7))"))
+      (result/is-ok (run "(variant _ Some (variant _ Ok (lambda [] 42)))"))
+      (match (run "(variant _ Some (variant _ Ok read))")
+        ((Err {message message}) (text/contains message "root -> dep/invoke -> read -> env.read"))
+        (_ false))
+      (match (run "(variant _ Some (variant _ Err (read)))")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
+(test "optional result rows reject lookalikes and ungranted calls"
+  (let/* [
+    (input (text/format
+      "(import std/option) (import std/result) "
+      "(fn invoke [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)))] i32/T "
+      ":effects [(row E)] (match task ((Some (Ok f)) (f)) (_ 0)))"))
+    (bad (lambda [(source text/T)] (! (result/is-ok (check source "")))))]
+    (and
+      (result/is-ok (check input ""))
+      (bad (text/replace (text/replace input "(import std/option)" "(enum (Maybe A) (None) (Some A))") "option/T" "Maybe"))
+      (bad (text/replace (text/replace input "(import std/result)" "(enum (Both A B) (Ok A) (Err B))") "result/T" "Both"))
+      (bad (text/replace input ":effects [(row E)] (match" ":effects [] (match"))
+      (bad (text/replace input "i32/T)))]" "(-> i32/T))))]")))))
+
 (test "success callback rows require the standard result declaration"
   (let input (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

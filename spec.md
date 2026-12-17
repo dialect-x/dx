@@ -26,12 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend [host effect rows](#row-polymorphic-host-effects) to a required `(option/T (result/T (-> i32/T :effects [(row E)]) i32/T))` parameter.
-Start with one callback in `Ok` and plain data in `Err`.
-Specialize the row at each call, keeping `None` and `Some (Err …)` free of callback invocation effects while retaining argument setup effects.
-Check cross-namespace calls, inferred types, missing permissions and lookalike declarations.
+Support omitted arguments for [host effect rows](#row-polymorphic-host-effects) on results nested in options.
+Accept `:optional` and `:default (variant _ None)` on the outer option.
+An explicitly supplied optional argument adds exactly one `Some` layer.
+Verify omitted, data and callback cases across a library boundary and retain argument setup effects.
+Keep bare result parameters required.
 
 ## Implementation notes
+
+A required parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
+The opposite case must carry data.
+Type queries retain both wrappers and mark the callback with the original parameter position.
+Concrete calls keep the nested cases separate so the checker distinguishes argument evaluation from callback invocation.
 
 [`range-set/maybe-at` and `range-map/maybe-at`](.claude/skills/dx/references/standard-library.md) select a normalized interval by zero-based position in constant and logarithmic time respectively.
 Both return `None` outside the collection.
@@ -4516,7 +4522,10 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
-On a required function parameter the opposite payload can carry data or a callback with a fixed host bound.
+A required parameter can also wrap a standard result in consecutive standard options when exactly one case carries a callback and the other carries data.
+A named row in this combination requires an explicit argument.
+The checker follows `Some` through every layer before selecting the callback case.
+When the result is the outermost parameter type, the opposite payload can carry data or a callback with a fixed host bound.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 Use `(call task Ok)` or `(call task Err)` to select a payload directly in either the immediate or returned bound.
 A shared name or `(call task)` covers both payloads.

@@ -321,7 +321,8 @@
             ((None) :when partial (project-slots scope expected parts (list/empty) true))
             ((None) (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))))
         ((Direct _) :when (or
-          (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
+          (and (or (optional-callback (get part type)) (function/option-result (get part type)))
+            (text/= (get expected name) "Some"))
           (and (propagation/is-result (get part type))
             (or (propagation/callback-pair (get part type))
               (text/= (get expected name) (result-callback-case (get part type))))))
@@ -3692,7 +3693,7 @@
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
       (let ctx (get sig body-context)
-        (and (or (propagation/is-result type) (optional-callback type))
+        (and (or (propagation/is-result type) (optional-callback type) (function/option-result type))
           (function/row-callback ctx type (lambda [arg] (function/row-data ctx (specialize bindings arg)))))))
     (_ false)))
 

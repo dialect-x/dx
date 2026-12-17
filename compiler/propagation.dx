@@ -25,6 +25,12 @@
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
+; Recognizes a standard result with a callback in exactly one case.
+(fn single-callback [(type signature/Type)] bool/T
+  (match (parts type)
+    ((Some {success success failure failure}) (if (callback success) (! (callback failure)) (callback failure)))
+    (_ false)))
+
 ; Identifies a standard result with two callback payloads.
 (fn callback-pair [(type signature/Type)] bool/T
   (match (parts type)

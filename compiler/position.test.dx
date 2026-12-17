@@ -1478,6 +1478,17 @@
 (test "optional host rows preserve slot numbers and reject higher-order callbacks"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
 
+(test "optional result rows preserve both wrappers and the callback position"
+  (let query (wrapper-query (text/format
+    "(import std/option :as o) (import std/result :as r)\n"
+    "(fn run [(x i32/T) (task (o/T (r/T (-> i32/T) i32/T)))] i32/T\n"
+    "  (match task ((Some (Ok f)) (f)) (_ x)))\n"
+    "(fn recover [(task (o/T (o/T (r/T i32/T (-> i32/T :effects [(row E)])))))] i32/T\n"
+    "  :effects [(row E)] (match task ((Some (Some (Err f))) (f)) (_ 0)))"))
+    (and
+      (text/= (query 2 5) "(-> i32/T (o/T (r/T (-> i32/T :effects [(row 1)]) i32/T)) i32/T :effects [(row 1)])")
+      (text/= (query 4 5) "(-> (o/T (o/T (r/T i32/T (-> i32/T :effects [(row 0)])))) i32/T :effects [(row 0)])"))))
+
 (test "nested options preserve the innermost callback row and the original parameter slot"
   (let/* [
     (code (text/format "(import std/option :as o)\n"
