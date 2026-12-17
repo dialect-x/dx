@@ -5482,6 +5482,43 @@
           (bad "pass alias" "pass (as (-> i32/T (-> i32/T) (d/Event i32/T)) alias)" "matching helper parameter")))))]
     (and (apply check-owner "d/Event" "true") (apply check-owner "(d/Event i32/T)" "2"))))
 
+(test "checked option fields defer nested lambdas and retain setup inside the payload"
+  (let/* [
+    (source (text/format "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Box [(run (o/T (o/T (-> i32/T :effects [read]))) :optional)]) "
+      "(fn root [(flag bool/T)] unit/T :effects [] (do "
+      "(new Box {run (variant _ Some (if flag (lambda [] (read)) (lambda [] 5)))}) ()))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "root") "(effects)")
+      (bad "(if flag" "(if (do (tick) flag)" "root -> tick -> env.tick")
+      (bad "(lambda [] 5)" "(do (tick) (lambda [] 5))" "root -> tick -> env.tick")
+      (bad "(lambda [] 5)" "(lambda [] (tick))" "callback field 'run' exceeds its permitted effects"))))
+
+(test "a discarded checked constructor keeps match setup and proves both callback branches"
+  (let/* [
+    (source (text/format "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(enum Event (Run (o/T (o/T (-> i32/T :effects [read]))))) "
+      "(fn root [(flag bool/T)] unit/T :effects [] (let send (variant/fn Event Run) "
+      "(do (send (match flag (_ :when flag (variant _ Some (variant _ Some (lambda [] (read))))) "
+      "(_ (variant _ None)))) ())))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "root") "(effects)")
+      (bad "match flag" "match (do (tick) flag)" "root -> tick -> env.tick")
+      (bad ":when flag" ":when (do (tick) flag)" "root -> tick -> env.tick")
+      (bad "(lambda [] (read))" "(lambda [] (tick))" "callback argument 'send' exceeds its permitted effects"))))
+
 (test "host effects check delayed constructor arguments without executing stored closures"
   (let/* [
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) "

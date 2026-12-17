@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
+A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
+
 A standard result can carry a fixed host bound on a closure or native reference in either case.
 Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
@@ -1894,6 +1897,9 @@ For example, `(struct Hooks [(run (-> i32/T :effects [read]))])` permits `read` 
 Every explicit initializer in `new` and replacement in `with` must satisfy the field bound even when the record is discarded.
 A field read or pattern binding carries that upper bound across dX calls and namespace imports.
 The body of a directly stored lambda is checked separately from construction.
+The delayed position follows the final value of a `let` or `do`, either choice of `if` or `select` and each `match` arm.
+Binding initializers, earlier expressions, conditions, match subjects and guards remain immediate.
+These rules also apply inside consecutive standard options and either callback case of a standard result.
 Computing an initializer still counts toward the enclosing function’s effects.
 The checker can conservatively count a lambda bound to a local before storage.
 
@@ -2273,11 +2279,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate setup effects from delayed lambda bodies consistently across checked storage expressions.
-Cover nested options and branch choices through `if`, `do` and `match` while retaining effects from conditions, guards and earlier expressions.
-Check that discarded writes still reject forbidden callbacks and compare host traces with inferred effects.
+Move the source formatting rules behind `dx fmt` into a pure dX module.
+Preserve shebangs, comments, strings and line endings while normalizing indentation, `let/*` layout and declaration modifiers.
+Compare output, diagnostic positions and idempotence against the current formatter on repository sources and focused fixtures.
+Keep file access separate and measure repeated formatting before replacing the launcher path.
 
 ### Recent progress
+
+The [storageSetup model](verify/README.md#host-access-through-callbacks) compares inferred imports with host traces for immediate setup and delayed invocation.
+The [compiler tests](compiler/program.test.dx) also reject forbidden callback bodies in discarded writes through implicit options and local enum constructors.
 
 The [result storage models](verify/README.md#host-access-through-callbacks) check imported fields and enum payloads with fixed callback permissions in one result case.
 They cover mutable aliases, discarded writes and error propagation through field reads and patterns.

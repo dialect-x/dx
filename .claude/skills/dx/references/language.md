@@ -733,6 +733,23 @@ Replacing the field with `(with hooks {run read})` checks the new value even if 
 Keep records with checked fields inside dX and export an entry point such as `run`.
 
 For a hook that may be absent, wrap its callback type in one or more standard options.
+The following initializer checks the guard immediately and saves the call to `read` for later.
+
+```dx
+(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+(import/fn enabled "env" "enabled" [] bool/T)
+
+(struct Settings [(hook (o/T (o/T (-> i32/T :effects [read]))))])
+
+(fn/private configure [(flag bool/T)] Settings :effects [enabled]
+  (new Settings
+    (match flag
+      (true :when (enabled) (variant _ Some (variant _ Some (lambda [] (read)))))
+      (_ (variant _ None)))))
+```
+
+With a single option layer, `:optional` lets the caller omit the field.
 
 ```dx
 (import std/option)
@@ -783,8 +800,11 @@ A local that already holds the previous callback keeps it after assignment.
 
 A record field or enum payload can store a standard result with a bounded callback in one case and data in the other.
 The bound survives field reads, pattern matching and error propagation.
-When an `if` selects between a directly stored lambda and the data case, the condition runs at the write site.
-Calling the lambda later requires the permissions declared on the stored callback.
+Choosing a callback requires permission for the setup calls at the write site.
+Invoking the stored callback later requires its declared permissions.
+This applies to a direct lambda, a lambda inside consecutive standard options and a lambda in either standard result case.
+Conditions, match subjects, guards, binding initializers and earlier expressions in a `do` run at the write site.
+The bound still applies when the caller discards the record or enum.
 
 ```dx
 (import std/result :as r)

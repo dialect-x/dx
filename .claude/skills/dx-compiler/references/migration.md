@@ -385,7 +385,11 @@ Use `--model optionalProducers --mutate` for results inside one standard option.
 Check both the direct return and the early exit because they reach the proof separately.
 
 For checked fields, collect obligations from both `New` and `With` before pruning unused code.
-Only defer directly stored lambdas during invocation analysis and keep their bodies visible to the proof walk.
+Use `demand/value-steps` to carry a delayed position through a checked write or return.
+During invocation analysis a false visit flag follows only the supplied value through wrappers and branch results.
+Visit conditions, subjects, guards, binding initializers and earlier sequence elements normally.
+Keep every lambda body visible to the independent storage proof even if nobody reads the field.
+Run `--model storageSetup --mutate` to check the inferred imports and expose a skipped guard.
 When a pattern lacks a summary for its container, descend far enough to recover declared bounds on nested fields.
 Check the corresponding Wasm boundaries through `reference/guarded` including imported opaque records and enum payloads.
 Run `node verify/effect.mjs --model fieldBounds --mutate` and compare captured construction with invocation in the self-host suite.

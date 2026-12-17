@@ -1270,6 +1270,60 @@ function* storageContracts(examples) {
   }
 }
 
+// The read happens while choosing a callback and tick runs only on invocation.
+function* storageSetup() {
+  for (const shape of ['nested', 'result', 'direct']) {
+    const hook = '(-> i32/T :effects [tick])'
+    const closure = '(lambda [] (tick))'
+    const [type, yes, no, invoke] = {
+      nested: [`(o/T (o/T ${hook}))`, `(variant _ Some (variant _ Some ${closure}))`,
+        '(variant _ None)', '(match value ((Some (Some f)) (f)) (_ 5))'],
+      result: [`(r/T i32/T ${hook})`, `(variant _ Err ${closure})`,
+        '(variant _ Ok 5)', '(match value ((Err f) (f)) ((Ok n) n))'],
+      direct: [hook, closure, '(lambda [] 5)', '(value)'],
+    }[shape]
+    const choices = [
+      `(match flag (_ :when (do (read) flag) ${yes}) (_ ${no}))`,
+      `(match (do (read) flag) (true ${yes}) (false ${no}))`,
+      `(if (do (read) flag) ${yes} ${no})`,
+      `(do (read) (if flag ${yes} ${no}))`,
+      `(let n (read) (if (and flag (= n 7)) ${yes} ${no}))`,
+      `(select ${yes} ${no} (do (read) flag))`,
+      `(if flag ${yes} ${no})`,
+    ]
+    for (const value of choices) for (const write of ['new', 'copy', 'set', 'variant', 'apply']) {
+      const event = write === 'variant' || write === 'apply'
+      const init = {
+        new: `(new Box ${value})`,
+        copy: `(with (new Box ${no}) {run ${value}})`,
+        set: `(let b (new Box ${no}) (do (set b run ${value}) b))`,
+        variant: `(variant Event Run ${value})`,
+        apply: `(apply (variant/fn Event Run) ${value})`,
+      }[write]
+      const decl = event ? '(enum Event (Run Hook))' : `(struct Box [(${write === 'set' ? 'mut ' : ''}run Hook)])`
+      const consume = event ? `(match item ((Run value) ${invoke}))` : `(let value (get item run) ${invoke})`
+      for (const used of [false, true]) {
+        const expected = value.includes('(read)')
+        const bound = used ? ['tick'] : []
+        const header = ` :effects [${bound.join(' ')}] `
+        const text = `(import std/option :as o)
+(import std/result :as r)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(type/alias Hook ${type})
+${decl}
+(fn root [(flag bool/T)] i32/T${header}(let item ${init} ${used ? consume : '0'}))`
+        const unbounded = text.replace(header, ' ')
+        const names = expected ? ['read', ...bound] : bound
+        const report = '(effects' + names.map(name => `\n  (import/fn "env" "${name}" (path "root" "${name}"))`).join('') + ')'
+        const runs = [0, 1].map(input => ({input, calls: Number(expected), ticks: used ? input : 0,
+          result: !used ? 0 : input ? 11 : 5}))
+        yield {text, expected, bound, via: '', report, runs, unbounded, replay: expected ? unbounded : text}
+      }
+    }
+  }
+}
+
 function* resultStorageTypes() {
   for (const tag of ['Ok', 'Err']) for (const native of [false, true]) {
     const id = tag + (native ? 'Native' : 'Closure')
@@ -4489,6 +4543,8 @@ const models = [
   [resultWrites, 144, '(field-proof pending field value)', '()'],
   [fieldWrites, 336, '(field-proof pending field value)', '()'],
   [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
+  [storageSetup, 210, '(list/prepend (variant _ Visit (get arm body) ordinary)\n          (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))',
+    '(list/prepend (variant _ Visit (get arm body) ordinary) stack)', 'compiler/demand.dx'],
   [resultFields, 288, '(field-proof pending (get input field) (get input value))', '()'],
   [fieldBounds, 288, '(field-proof pending (get input field) (get input value))', '()'],
   [resultBounds, 144, '(vector/push pending (argument-proof (get arg value) param))', '()'],
@@ -4567,10 +4623,12 @@ if (requested.size && chosen.length !== requested.size) {
 }
 
 // A checker refactor can leave a mutation stale even when all programs still pass.
-const original = readFileSync('compiler/effect.dx', 'utf8')
+const effectFile = 'compiler/effect.dx'
+const originals = new Map([effectFile, 'compiler/demand.dx'].map(file => [file, readFileSync(file, 'utf8')]))
+const original = originals.get(effectFile)
 const reporting = '(record-finding report work kind (array/literal _ module field))'
-for (const [source, , before] of models) {
-  assert.equal(original.split(before).length - 1, 1, `Expected one ${source.name} mutation site for ${before}`)
+for (const [source, , before, , file = effectFile] of models) {
+  assert.equal(originals.get(file).split(before).length - 1, 1, `Expected one ${source.name} mutation site for ${before}`)
 }
 assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mutation site')
 
@@ -4659,8 +4717,8 @@ async function verify(args, source, count, mutation = null, evidence) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
-      if (path !== undefined && mutation !== 'bound') {
+    for (const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
+      if ((path !== undefined || report !== undefined) && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
         const answer = JSON.parse((await lines.next()).value)
@@ -4673,7 +4731,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           console.log('Mutation hid a reachable import from the report:\n' + text)
           return
         }
-        assert.deepEqual(answer, {ok: true, effects}, text)
+        assert.deepEqual(answer, {ok: true, effects: report ?? effects}, text)
         if (helperType) {
           proc.stdin.write('type 3 5\n')
           assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true, type: helperType}, text)
@@ -4798,9 +4856,9 @@ async function verify(args, source, count, mutation = null, evidence) {
 function snapshotBuilder(path) {
   const host = createCompiler(new WebAssembly.Module(readFileSync(path)), moduleSnapshot('std'))
   const sources = moduleSnapshot('compiler')
-  assert.equal(sources['compiler/effect.dx'], original)
-  return (source, output) => {
-    const result = host.buildCommand({...sources, 'compiler/effect.dx': source}, 'compiler/lookup.dx')
+  for (const [file, content] of originals) assert.equal(sources[file], content)
+  return (source, output, file = effectFile) => {
+    const result = host.buildCommand({...sources, [file]: source}, 'compiler/lookup.dx')
     if (result.error) throw new Error(result.error)
     writeFileSync(output, result.bytes, {flag: 'wx'})
   }
@@ -4836,7 +4894,7 @@ try {
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
-    resultFields, resultWrites, resultPayloads, constructorAliases])
+    resultFields, resultWrites, resultPayloads, storageSetup, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.
@@ -4888,11 +4946,12 @@ try {
       }
     }
     // Change only the checker and require a counterexample that executes the missed call.
-    for (const [source, count, before, after] of chosen) {
-      const mutant = original.replace(before, after)
-      assert.notEqual(mutant, original)
+    for (const [source, count, before, after, file = effectFile] of chosen) {
+      const content = originals.get(file)
+      const mutant = content.replace(before, after)
+      assert.notEqual(mutant, content)
       const output = join(work, source.name + '.wasm')
-      compile(mutant, output)
+      compile(mutant, output, file)
       await verify(['--compiler', output], source, count, 'bound')
     }
   }

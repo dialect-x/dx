@@ -667,6 +667,13 @@ The five storage models pair each inline contract with a generic alias declared 
 Compare diagnostics for rejected pairs and require identical Wasm for accepted pairs.
 Replay rejected inputs without bounds to observe the forbidden calls.
 
+Run `node verify/effect.mjs --model storageSetup --mutate` to compare the reported imports with 420 executions of 210 programs.
+Store direct, nested optional and result callbacks through construction, copying, assignment and direct or applied enum constructors.
+Compare a discarded write with a later invocation under both input flags.
+The setup import runs in a guard, match subject, condition, sequence, binding or selection.
+The invocation import runs only when the callback is selected and used.
+Removing the guard visit from `compiler/demand.dx` must admit a program that calls the forbidden setup import.
+
 Run `node verify/effect.mjs --model resultFields --model resultWrites --model resultPayloads --mutate` for 312 pairs of programs storing a bounded callback inside a standard result.
 Exercise imported fields, copies, writes through aliases and direct and applied constructors with both result cases.
 Check reads through field access and patterns followed by `try/result`.

@@ -358,6 +358,25 @@
     ((Some {read false forward true}) true)
     (_ false)))
 
+; Only the value supplied to a return or checked write inherits its delayed position.
+; Conditions, match subjects, guards and earlier sequence elements always run immediately.
+(fn/private value-steps [(live T) (expr body/Expr) (ordinary bool/T) (rest (list/T Step))] (list/T Step)
+  (match (get expr op)
+    ((Let entries value) :when (! ordinary)
+      (list/prepend (variant _ Visit value ordinary)
+        (array/fold entries rest (lambda [stack binding] (list/prepend (variant _ Define binding) stack)))))
+    ((Do values)
+      (let last (- (array/length values) 1)
+        (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
+          (list/prepend (variant _ Visit (array/get values i) (or ordinary (!= i last))) stack)))))
+    ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (! ordinary)
+      (need test (list/prepend (variant _ Visit yes ordinary) (list/prepend (variant _ Visit no ordinary) rest))))
+    ((Match subject arms) :when (! ordinary)
+      (need subject (array/fold arms rest (lambda [stack arm]
+        (list/prepend (variant _ Visit (get arm body) ordinary)
+          (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
+    (_ (children live expr true (lambda [_] false) rest true))))
+
 ; A false visit flag denotes a result position here.
 ; All other reads escape unless they invoke the local directly.
 (fn/private result-steps [(uses T) (fallback bool/T) (steps (list/T Step))] T
@@ -378,19 +397,6 @@
           ((Local token) (if ordinary (do (record uses token) rest) (local-use uses expr rest true)))
           ((Call target args)
             (local-use uses target (array/fold args rest (lambda [stack arg] (need (get arg value) stack)))))
-          ((Let entries value)
-            (list/prepend (variant _ Visit value ordinary)
-              (array/fold entries rest (lambda [stack binding] (list/prepend (variant _ Define binding) stack)))))
-          ((Do values)
-            (let last (- (array/length values) 1)
-              (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
-                (list/prepend (variant _ Visit (array/get values i) (or ordinary (!= i last))) stack)))))
-          ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (! ordinary)
-            (need test (list/prepend (variant _ Visit yes false) (list/prepend (variant _ Visit no false) rest))))
-          ((Match subject arms) :when (! ordinary)
-            (need subject (array/fold arms rest (lambda [stack arm]
-              (list/prepend (variant _ Visit (get arm body) false)
-                (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
           ; A fallback exits the current function even when the unwrapped value is discarded.
           ((TryOption _ operand (Some (:as {op (Local _)} reason))) :when fallback
             (need operand (local-use uses reason rest true)))
@@ -404,7 +410,7 @@
             (list/prepend (variant _ Visit value false) rest))
           ((:or (Return value) (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
             (list/prepend (variant _ Visit value false) rest))
-          (_ (children uses expr true (lambda [_] false) rest true)))))))
+          (_ (value-steps uses expr ordinary rest)))))))
 
 ; Find the delayed body without discarding earlier effects in an initializer.
 (fn/private helper-value [(value body/Expr)] (option/T body/Expr)
@@ -537,17 +543,9 @@
             (_ rest)))
         (_ (need value rest))))))
 
-; Directly stored lambdas are proved at the field boundary.
-; Evaluating the receiver and producing the callback still count at the write site.
+; A false visit flag in invocation analysis marks a value proved at a checked storage boundary.
 (fn/private field-step [(checked bool/T) (value body/Expr) (rest (list/T Step))] (list/T Step)
-  (match (get value op)
-    ((:or (Lambda _ _) (Present {op (Lambda _ _)})
-      (Variant _ {name "Some"} (:array {op (Lambda _ _)}))) :when checked rest)
-    ((Variant _ {name (:or "Ok" "Err")} (:array {op (Lambda _ _)}))
-      :when (and checked (propagation/is-result (get value type))) rest)
-    ((If test yes no) :when (and checked (propagation/is-result (get value type)))
-      (need test (field-step true yes (field-step true no rest))))
-    (_ (need value rest))))
+  (list/prepend (variant _ Visit value (! checked)) rest))
 
 (fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step)) (returned bool/T :default false)] (list/T Step)
   (array/fold items rest (lambda [stack item]
@@ -570,7 +568,7 @@
     ((Link (Define binding) rest)
       (inspect-steps returned live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
         visit nested defer-fields delay fallback refine-match))
-    ((Link (Visit original _) rest)
+    ((Link (Visit original ordinary) rest)
       ; The mapper and the operand walk must agree on the callback carried by Err.
       (let expr (match (get original op)
         ((Match _ _) :when defer-fields
@@ -589,7 +587,13 @@
           (apply visit expr)
           (inspect-steps returned live
             (match (get expr op)
-              ((Lambda _ _) :when (or (! nested) (deferred live expr)) rest)
+              ((Lambda _ _) :when (or (! nested) (and defer-fields (! ordinary)) (deferred live expr)) rest)
+              ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
+                :when (and defer-fields (! ordinary) (function/closure-input (get expr type)))
+                (field-step true inner rest))
+              ((Variant _ {name (:or "Ok" "Err")} (:array inner))
+                :when (and defer-fields (! ordinary) (propagation/is-result (get expr type)))
+                (field-step true inner rest))
               ((TryOption _ operand (Some reason)) :when defer-fields
                 (need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest)))
               ; Effect analysis schedules an inline mapper with the actual error argument.
@@ -614,7 +618,7 @@
                   ((Some saved) (ref/same saved expr))
                   (_ false))))
               ((With base items) :when defer-fields (need base (field-steps items rest)))
-              (_ (children live expr true (lambda [_] false) rest true)))
+              (_ (value-steps live expr ordinary rest)))
             visit nested defer-fields delay fallback refine-match))))))
 
 ; Keeps local helper proofs and captured bodies in the same lexical context.
