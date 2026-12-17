@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
 import {appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {availableParallelism, tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
@@ -34,7 +35,7 @@ function timed(label, build) {
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx clean bootstrap '))
-function verify() {
+async function verify() {
   const includeNative = native || commandsOnly
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
@@ -105,18 +106,40 @@ function verify() {
     .filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx')).sort()
   const directory = join(work, 'examples')
   mkdirSync(directory)
-  for (const name of examples) {
+  const start = performance.now()
+  async function buildExample(name) {
     const base = name.slice(0, -3)
     const output = join(directory, base + '.wasm')
     const flags = name === 'hello.dx' ? ['--source-map'] : moduleExamples.has(base) ? ['--module'] : []
-    run('./dx', 'build', ...flags, join('app', name), '-o', output)
+    const child = spawn('./dx', ['build', ...flags, join('app', name), '-o', output], {cwd, env, stdio: 'inherit'})
+    const [code, signal] = await once(child, 'close')
+    assert.equal(code, 0, `Building ${name} failed with ${signal ?? code}`)
     if (name === 'supervise.dx') run('node', 'tests/supervise.mjs', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
       assert.equal(greeting, 'bootstrap\n')
     }
   }
+  // Warm the launcher once before sharing its compiler across independent builds.
   assert.ok(examples.includes('hello.dx'))
+  await buildExample('hello.dx')
+  const pending = examples.filter(name => name !== 'hello.dx').values()
+  const jobs = Math.min(4, availableParallelism())
+  let failure
+  async function worker() {
+    try {
+      for (const name of pending) {
+        if (failure) return
+        await buildExample(name)
+      }
+    } catch (error) {
+      failure ??= error
+    }
+  }
+  // Wait for every active child before removing the temporary checkout on failure.
+  await Promise.all(Array.from({length: jobs}, worker))
+  if (failure) throw failure
+  console.log(`Example builds with ${jobs} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
   run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
@@ -199,7 +222,7 @@ function verify() {
 }
 
 try {
-  verify()
+  await verify()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
