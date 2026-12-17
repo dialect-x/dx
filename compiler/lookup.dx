@@ -333,8 +333,11 @@
         (let/* [
           (tests (try/result (suite/list input index) :map-error signature/format-error))
           (rows (array/map tests (lambda [test]
-            (let body (get test body)
-              (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end) "]")))))]
+            (let/* [
+              (body (get test body))
+              (point (suite/position test))]
+              (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end)
+                "," (get point line) "," (get point column) "]")))))]
           (variant _ Ok (variant _ Lines (array/literal text/T
             (text/format "{\"tests\":[" (text/join rows ",") "],\"inputs\":" (try/result (source-inputs original files)) "}"))))))
       ((Tests)

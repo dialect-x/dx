@@ -7,16 +7,24 @@
 (import test-case)
 (import std/array)
 (import std/byte-array)
+(import std/line-index)
 (import std/result)
 
-; Store half-open UTF-16 ranges in function export order.
+; Locates the test body using the same one-based scalar coordinates as compiler diagnostics.
+(fn position [(test test-case/T)] line-index/Position
+  (line-index/position (source/lines (get (get test target) source)) (get (get test body) start)))
+
+; Store half-open UTF-16 ranges and diagnostic coordinates in function export order.
 (fn/private ranges [(tests (array/T test-case/T))] byte-array/T
-  (let data (byte-array/create (* 8 (array/length tests)))
+  (let data (byte-array/create (* 16 (array/length tests)))
     (do
       (array/fold tests 0 (lambda [at test]
-        (do (byte-array/write-i32-le data at (get (get test body) start))
-          (byte-array/write-i32-le data (+ at 4) (get (get test body) end))
-          (+ at 8))))
+        (let point (position test)
+          (do (byte-array/write-i32-le data at (get (get test body) start))
+            (byte-array/write-i32-le data (+ at 4) (get (get test body) end))
+            (byte-array/write-i32-le data (+ at 8) (get point line))
+            (byte-array/write-i32-le data (+ at 12) (get point column))
+            (+ at 16)))))
       data)))
 
 ; Checks the module and each entry-file test without lowering any Wasm instructions.

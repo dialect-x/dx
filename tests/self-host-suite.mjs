@@ -172,17 +172,20 @@ function checkModules(command) {
     const sections = WebAssembly.Module.customSections(module, 'dx.tests')
     assert.equal(sections.length, 1)
     const ranges = new DataView(sections[0])
-    assert.equal(ranges.byteLength, 8 * bodies.length)
+    assert.equal(ranges.byteLength, 16 * bodies.length)
     for (const [i, body] of bodies.entries()) {
       const start = source.indexOf(body)
       assert.ok(start >= 0)
-      assert.equal(ranges.getUint32(i * 8, true), start)
-      assert.equal(ranges.getUint32(i * 8 + 4, true), start + body.length)
+      const lines = source.slice(0, start).split(/\r\n?|\n/)
+      assert.equal(ranges.getUint32(i * 16, true), start)
+      assert.equal(ranges.getUint32(i * 16 + 4, true), start + body.length)
+      assert.equal(ranges.getUint32(i * 16 + 8, true), lines.length)
+      assert.equal(ranges.getUint32(i * 16 + 12, true), [...lines.at(-1)].length + 1)
     }
     return new WebAssembly.Instance(module).exports
   }
   assert.deepEqual(Object.keys(check('(fn unused [] bool/T true)', [])), [])
-  const source = '(test "ordinary 🙂" false)\r\n(test "property" [x] (= x -2))'
+  const source = '(test "ordinary 🙂" false)\r\n(test "property" [x]\r   (= x -2))'
   const exports = check(source, ['false', '(= x -2)'])
   const names = Object.keys(exports).filter(name => name.startsWith('dx.test:'))
   assert.deepEqual(names, ['dx.test:ordinary 🙂', 'dx.test:property'])

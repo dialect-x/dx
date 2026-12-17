@@ -38,10 +38,13 @@ Component targets accept `bool/T` for WIT Boolean parameters and results.
 Use `export/values` when the WIT function returns no values.
 The [component checks](tests/component.mjs) exercise both Boolean inputs and call through a typed dX reference.
 
+The compiler supplies the same one-based Unicode scalar coordinates to test listings, failure reports and source diagnostics.
+Use a rebuilt compiler with the checkout's test runner.
+
 ## Next small milestone
 
-Use the dX compiler's line index to report test coordinates for both listing and execution.
-Remove the duplicate JavaScript scan and compare diagnostics across CRLF, lone carriage returns and supplementary characters.
+Reduce the cost of repeatedly starting large test modules with thousands of text literals.
+Preserve fresh Wasm state for every case, literal identity and the speed of direct reads in ordinary programs.
 
 ## Implementation notes
 
@@ -5285,9 +5288,11 @@ Standalone `check` validates these bodies without emitting code or running them.
 The type and definition queries inspect test expressions and seed references without exposing generated function names.
 The [test compiler](compiler/suite.dx) exports the same declarations for execution.
 Each exported `dx.test:NAME` returns a boolean and optionally accepts one signed 32-bit seed.
-The `dx.tests` custom section stores a pair of little-endian 32-bit UTF-16 offsets per test in export order.
-The first offset includes the beginning of the body and the second points just past its end.
-The runner recovers the expression and Unicode scalar location from the source.
+The `dx.tests` custom section stores four little-endian 32-bit words per test in export order.
+The first two delimit the body by UTF-16 offsets with an exclusive end.
+The last two give the one-based line and Unicode scalar column where the body starts.
+The `test-list` query returns the export name followed by these same four numbers.
+The runner slices the source to show the expression on failure.
 Imported tests stay out of the suite.
 The [test runner checks](tests/self-host-suite.mjs) compare the recursively discovered `*.test.dx` files with the listing and match the listed names to execution results.
 An empty test module exports nothing and carries one empty range section.

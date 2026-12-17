@@ -52,32 +52,27 @@ function save(path, suite) {
 function exportedTests(module) {
   const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
   const sections = WebAssembly.Module.customSections(module, 'dx.tests')
-  if (sections.length !== 1 || sections[0].byteLength !== exports.length * 8) {
-    throw new Error('Invalid dx.tests section')
+  if (sections.length !== 1 || sections[0].byteLength !== exports.length * 16) {
+    throw new Error('Invalid dx.tests section. Rebuild the standalone compiler from this checkout.')
   }
   const ranges = new DataView(sections[0])
-  return exports.map(({name}, i) => [name, ranges.getUint32(i * 8, true), ranges.getUint32(i * 8 + 4, true)])
+  return exports.map(({name}, i) => [name, ...[0, 4, 8, 12].map(offset => ranges.getUint32(i * 16 + offset, true))])
 }
 
-// Both queries use half-open UTF-16 ranges in declaration order.
-// Report columns in Unicode scalars and treat CRLF as a single line break.
+// Both queries supply the diagnostic coordinates and a half-open UTF-16 range for the expression.
 function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const rows = list ? report.tests : exportedTests(module)
   if (!Array.isArray(rows)) throw new Error('Invalid test listing. Rebuild the standalone compiler from this checkout.')
-  let offset = 0, line = 1, column = 1
-  const tests = rows.map(([name, start, end]) => {
+  let offset = 0
+  const tests = rows.map(([name, start, end, line, column]) => {
     if (!name.startsWith('dx.test:') || !Number.isInteger(start) || !Number.isInteger(end) ||
-        start < offset || end <= start || end > source.length) throw new Error('Invalid test range')
-    while (offset < start) {
-      const point = source.codePointAt(offset)
-      if (point === 13 || point === 10) {
-        if (point !== 10 || source.charCodeAt(offset - 1) !== 13) line++
-        column = 1
-      } else column++
-      offset += point > 0xffff ? 2 : 1
+        start < offset || end <= start || end > source.length || !Number.isInteger(line) || line < 1 ||
+        !Number.isInteger(column) || column < 1) {
+      throw new Error('Invalid test range. Rebuild the standalone compiler from this checkout.')
     }
+    offset = end
     return [name.slice('dx.test:'.length), name, line, column, source.slice(start, end)]
   })
   const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
@@ -134,12 +129,7 @@ async function compileGroup(standalone, group) {
     const bytes = await compile(standalone.compiler, group)
     results = frames(bytes, group.length)
   } catch (error) {
-    // Retry independently only when the selected seed predates the batch protocol.
-    if (group.length > 1 && error.message === 'tests takes no names or --from') {
-      for (const job of group) await compileGroup(standalone, [job])
-    } else {
-      for (const job of group) job.finish({error: error.message})
-    }
+    for (const job of group) job.finish({error: error.message})
     return
   }
   for (const [i, job] of group.entries()) {

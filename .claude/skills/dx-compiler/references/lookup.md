@@ -353,7 +353,10 @@ Keep future source suites in that comparison automatically by naming them `*.tes
 A file error prevents all its tests from running.
 
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
-Use `test-list` in place of `tests` for a JSON report with `tests` rows of export name, start and end.
+Use `test-list` in place of `tests` for a JSON report with `tests` rows of export name, start, end, line and column.
+The `dx.tests` section carries the four numbers as little-endian 32-bit words in export order.
+Use `suite/position` for one-based scalar coordinates in both queries and slice the reported UTF-16 range to recover the expression.
+When changing this layout, rebuild from the seed and check the new command against `tests/self-host-suite.mjs` before using it with the runner.
 Its `inputs` field and the test module's `dx.inputs` custom section contain pairs of source paths and SHA-256 digests.
 Library resolution records each manifest, every verified file and the lockfile with a null digest if absent.
 Record workspace paths starting with `std/` as `./std/...` so the host can distinguish them from its own standard library.

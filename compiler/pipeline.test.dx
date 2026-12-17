@@ -2,6 +2,7 @@
 (import pipeline)
 (import position)
 (import source)
+(import suite)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -22,6 +23,14 @@
   (match (get prepared positions)
     ((Some cache) (position/saved cache))
     (_ (trap))))
+
+(test "test locations count scalar columns and mixed line endings like diagnostics"
+  (let prepared (editor "(test \"a🙂\" true)\r(test \"b\"\r\n  false)")
+    (match (suite/list (get prepared graph) (get prepared index))
+      ((Ok (:array first second))
+        (and (match (suite/position first) ({line 1 column 12} true) (_ false))
+          (match (suite/position second) ({line 3 column 3} true) (_ false))))
+      (_ false))))
 
 (test "whole checks and cursor moves share one successful editor pass"
   (let/* [
