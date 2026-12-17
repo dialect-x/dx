@@ -151,18 +151,45 @@
     ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
     ((:as _ resolved) resolved)))
 
-; Checks whether an explicit view or a read-only field can widen a record reference.
+(fn/private array-reference [(type signature/Type)] bool/T
+  (match (get type head)
+    ((Builtin) (signature/array-heap (get type name)))
+    (_ false)))
+
+(fn/private data-reference [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name (:or "any/T" "eq/T" "i31/T" "none/T" "structref" "arrayref")} true)
+    (_ (or (array-reference type) (is-record type)))))
+
+(fn/private nullable [(type signature/Type)] bool/T
+  (match (signature/underlying type) ({head (Builtin) name "Nullable"} true) (_ false)))
+
+; Checks whether an explicit view can widen a record or array reference.
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
     (source (field-heap actual))
-    (target (field-heap expected))
-    (nullable (lambda [(type signature/Type)]
-      (match (signature/underlying type) ({head (Builtin) name "Nullable"} true) (_ false))))]
-    (variant _ Ok (and (is-record source) (is-record target)
-      (or (nullable expected) (! (nullable actual)))
-      (or (signature/same source target)
-        (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))
+    (target (field-heap expected))]
+    (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
+      (if (array-reference source) (signature/same source target)
+        (and (is-record source) (is-record target)
+          (or (signature/same source target)
+            (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))))
+
+; A read-only slot can refine an abstract heap without changing a concrete array's elements.
+(fn/private refines [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
+  (result/T bool/T signature/Error)
+  (let/* [
+    (source (field-heap actual))
+    (target (field-heap expected))]
+    (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
+      (data-reference source) (data-reference target)
+      (or (signature/same source target) (signature/heap-widens target source)
+        (match target
+          ({head (Builtin) name "any/T"} true)
+          ({head (Builtin) name "eq/T"}
+            (match source ({head (Builtin) name "any/T"} false) (_ true)))
+          (_ (try/result (widens ctx expected actual)))))))))
 
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
@@ -179,15 +206,17 @@
           (if (and (= (get actual width) (get expected width))
             (bool/= (get actual mutable) (get expected mutable))
             (or (signature/same (get actual type) (get expected type))
-              (and (! (get expected mutable)) (try/result (widens ctx (get expected type) (get actual type))))))
+              (and (! (get expected mutable)) (try/result (refines ctx (get expected type) (get actual type))))))
             (variant _ Ok ())
             (raise (signature/problem file (get actual token)
               "inherited field requires a compatible type, matching packed width and matching mutability")))))))
       (array/try-for-each slots (lambda [slot]
         (match (signature/underlying (get slot type))
           ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
-          (_ :when (is-record (field-heap (get slot type))) (variant _ Ok ()))
-          (_ (raise (signature/problem file (get slot token) "records with a WasmGC parent require numeric, vector or record fields")))))))))
+          (_ (let heap (field-heap (get slot type))
+            (if (data-reference heap) (variant _ Ok ())
+              (raise (signature/problem file (get slot token)
+                "records with a WasmGC parent require numeric, vector or GC data fields")))))))))))
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.

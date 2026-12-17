@@ -1212,6 +1212,11 @@ function checkRecursiveParents(compile, recover, recoverAll) {
   }
 }
 
+function loadInherited(bytes) {
+  execFileSync('wasm-tools', ['validate'], {input: bytes})
+  return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+}
+
 function checkInheritedReferences(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (type $cell (struct (field i32)))
@@ -1233,16 +1238,12 @@ function checkInheritedReferences(compile, recover, recoverAll) {
     (fn first [(r Root)] Cell (get r initial))
     (fn write [(r Root) (v (Nullable Cell))] unit/T (set r slot v))
     (fn read [(x Leaf)] (Nullable Cell) (get x current))`)
-  const load = bytes => {
-    execFileSync('wasm-tools', ['validate'], {input: bytes})
-    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  }
   // Only the inherited fields refer to the cell in this selected export.
   const selected = recover(raw, 'keep')
   assert.equal(selected.match(/\(struct /g)?.length, 3, selected)
-  const {keep} = load(compile(selected))
+  const {keep} = loadInherited(compile(selected))
   const rebuilt = compile(recoverAll(raw))
-  const modules = [raw, direct, rebuilt, compile(recoverAll(rebuilt))].map(load)
+  const modules = [raw, direct, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
   for (const writer of modules) {
     for (const reader of modules) {
       const initial = reader.cell(11)
@@ -1267,11 +1268,112 @@ function checkInheritedReferences(compile, recover, recoverAll) {
   assert.equal(recover(invalid, 'keep'), 'signature')
 }
 
+function checkInheritedArrays(compile, recover, recoverAll) {
+  const roots = []
+  for (const element of ['(mut i32)', 'i32', '(mut i8)', 'i16', '(mut (ref null $items))']) {
+    // The first field narrows to non-null and the second field stays writable for every element type.
+    const raw = assemble(`(module
+      (type $items (array ${element}))
+      (type $root (sub (struct (field (ref null $items)) (field (mut (ref null $items))))))
+      (type $leaf (sub final $root (struct (field (ref $items)) (field (mut (ref null $items))))))
+      (func (export "items") (result (ref $items)) i32.const 1 array.new_default $items)
+      (func (export "make") (param (ref $items)) (result (ref $leaf))
+        local.get 0 ref.null $items struct.new $leaf)
+      (func (export "first") (param (ref $root)) (result (ref null $items)) local.get 0 struct.get $root 0)
+      (func (export "write") (param (ref $root) (ref null $items)) local.get 0 local.get 1 struct.set $root 1)
+      (func (export "read") (param (ref $leaf)) (result (ref null $items)) local.get 0 struct.get $leaf 1)
+      ${element === '(mut i32)' ? `
+        (func (export "put") (param (ref $leaf)) local.get 0 struct.get $leaf 0
+          i32.const 0 i32.const 42 array.set $items)
+        (func (export "head") (param (ref $items)) (result i32) local.get 0 i32.const 0 array.get $items)` : ''})`)
+    const rebuilt = compile(recoverAll(raw))
+    const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
+    const {read} = loadInherited(compile(recover(raw, 'read')))
+    for (const writer of modules) {
+      for (const reader of modules) {
+        const first = writer.items()
+        const next = reader.items()
+        const leaf = reader.make(first)
+        assert.equal(writer.first(leaf), first)
+        assert.equal(read(leaf), null)
+        writer.write(leaf, next)
+        assert.equal(reader.read(leaf), next)
+        assert.equal(read(leaf), next)
+        if (element === '(mut i32)') {
+          writer.put(leaf)
+          assert.equal(reader.head(first), 42)
+          assert.equal(reader.head(next), 0)
+        }
+        writer.write(leaf, null)
+        assert.equal(reader.read(leaf), null)
+      }
+      for (const other of roots) assert.throws(() => writer.first(other), TypeError)
+    }
+    roots.push(modules[0].make(modules[0].items()))
+  }
+
+  const refined = assemble(`(module
+    (type $items (array (mut i32)))
+    (type $root (sub (struct (field anyref))))
+    (type $mid (sub $root (struct (field eqref))))
+    (type $view (sub $mid (struct (field arrayref))))
+    (type $leaf (sub final $view (struct (field (ref $items)))))
+    (func (export "make") (result (ref $leaf)) i32.const 1 array.new_default $items struct.new $leaf)
+    (func (export "root") (param (ref $root)) (result anyref) local.get 0 struct.get $root 0)
+    (func (export "view") (param (ref $view)) (result arrayref) local.get 0 struct.get $view 0)
+    (func (export "read") (param (ref $leaf)) (result (ref $items)) local.get 0 struct.get $leaf 0))`)
+  const recovered = compile(recoverAll(refined))
+  const views = [refined, recovered, compile(recoverAll(recovered))].map(loadInherited)
+  for (const maker of views) {
+    const leaf = maker.make()
+    for (const reader of views) {
+      assert.equal(reader.view(leaf), maker.read(leaf))
+      assert.equal(reader.root(leaf), maker.read(leaf))
+    }
+  }
+
+  const invalid = assemble(`(module
+    (type $items (array (mut i32)))
+    (type $root (sub (struct (field (mut arrayref)))))
+    (type $leaf (sub final $root (struct (field (mut (ref $items))))))
+    (func (export "run") (param (ref $leaf))))`)
+  assert.equal(WebAssembly.validate(invalid), false)
+  assert.equal(recover(invalid, 'run'), 'signature')
+
+  // The array itself points back to the child, so all three types must share one group.
+  const graph = assemble(`(module
+    (rec (type $root (sub (struct (field (mut (ref null $links))))))
+         (type $child (sub final $root (struct (field (mut (ref null $links))) (field i32))))
+         (type $links (array (mut (ref $child)))))
+    (func (export "make") (result (ref $child)) struct.new_default $child)
+    (func (export "link") (param (ref $root) (ref $child))
+      local.get 0 local.get 1 i32.const 1 array.new $links struct.set $root 0)
+    (func (export "head") (param (ref $child)) (result (ref $child))
+      local.get 0 struct.get $child 0 i32.const 0 array.get $links))`)
+  const direct = compile(`
+    (struct Leaf [(mut children (Nullable (array/T Leaf))) (value i32/T)] :wasm/parent Parent)
+    (struct Parent [(mut links (Nullable (array/T Leaf)))] :wasm/open)
+    (fn make [] Leaf (new Leaf (ref/null (array/T Leaf)) 0))
+    (fn link [(p Parent) (x Leaf)] unit/T (set p links (ref/nullable (array/repeat x 1))))
+    (fn head [(x Leaf)] Leaf (array/get (ref/require-non-null (get x children)) 0))`)
+  const rebuilt = compile(recoverAll(graph))
+  const modules = [graph, direct, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
+  for (const writer of modules) {
+    for (const reader of modules) {
+      const leaf = reader.make()
+      const child = writer.make()
+      writer.link(leaf, child)
+      assert.equal(reader.head(leaf), child)
+    }
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkOpenRecords(compile, recover, recoverAll)
   checkRecordParents(compile, recover, recoverAll)
   checkRecordAncestors(compile, recover, recoverAll)
   checkInheritedReferences(compile, recover, recoverAll)
+  checkInheritedArrays(compile, recover, recoverAll)
   checkRecursiveParents(compile, recover, recoverAll)
   checkReadOnlyRefinement(compile, recoverAll)
   checkCallbackReferences(compile, recover, recoverAll)

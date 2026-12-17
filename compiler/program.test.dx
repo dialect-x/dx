@@ -1429,8 +1429,34 @@
         "(x i64/T) (mut y i32/T :packed 8)"
         "(x i32/T) (y i32/T :packed 8)"
         "(x i32/T) (mut y i32/T :packed 16)"
-        "(x i32/T) (mut y i32/T :packed 8) (z (array/T i32/T))")
+        "(x i32/T) (mut y i32/T :packed 8) (z (-> i32/T))")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
+
+(test "WasmGC parent array fields distinguish field writes from element writes"
+  (let/* [
+    (accepts (lambda [parent child]
+      (result/is-ok (check (text/format
+        "(struct Root [(" parent ")] :wasm/open) "
+        "(struct Leaf [(" child ")] :wasm/parent Root)") ""))))]
+    (and
+      (accepts "items (Nullable (array/T i32/T))" "items (array/T i32/T)")
+      (accepts "mut items (immutable-array/T i32/T)" "mut items (immutable-array/T i32/T)")
+      (accepts "items (Nullable byte-array/T)" "items byte-array/T")
+      (accepts "items immutable-u16-array/T" "items immutable-u16-array/T")
+      (accepts "items recursive-array/T" "items recursive-array/T")
+      (accepts "items (Nullable arrayref)" "items (array/T i32/T)")
+      (accepts "items eq/T" "items arrayref")
+      (accepts "items any/T" "items eq/T")
+      (accepts "items (Nullable eq/T)" "items i31/T")
+      (! (accepts "items eq/T" "items any/T"))
+      (! (accepts "items structref" "items arrayref"))
+      (! (accepts "mut items arrayref" "mut items (array/T i32/T)"))
+      (! (accepts "mut items (Nullable (array/T i32/T))" "mut items (array/T i32/T)"))
+      (! (accepts "items (array/T i32/T)" "items (immutable-array/T i32/T)"))
+      (! (accepts "items (array/T i32/T)" "items (array/T bool/T)"))
+      (! (accepts "items (array/T i32/T)" "mut items (array/T i32/T)"))
+      (! (accepts "items byte-array/T" "items u16-array/T"))
+      (! (accepts "items text/T" "items u16-array/T")))))
 
 (test "WasmGC parent reference slots preserve type, mutability and nullability"
   (let/* [

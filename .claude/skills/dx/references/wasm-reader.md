@@ -477,9 +477,10 @@ Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
 A record can extend an earlier open record, including a parent in the same recursion group.
 The reader follows up to 63 parent links and emits `:wasm/open :wasm/parent Base` for an open intermediate record.
-The layouts can contain scalar numbers, packed integers, vectors and concrete record references.
+The layouts can contain scalar numbers, packed integers, vectors and GC data references.
+An inherited array may have packed or immutable elements and may refer back to the child in the same recursion group.
 Mutable reference fields preserve the exact heap type and nullability.
-A read-only reference may become non-null or refer to a descendant.
+A read-only reference may become non-null or narrow to a subtype, including a concrete array in an `arrayref` field.
 Recovery checks the field prefix including packed width and mutability and emits `:wasm/parent Base` with the recovered parent name.
 Selecting a leaf retains its entire chain even when no ancestor appears in a signature.
 A field access through the base uses `(as Base child)` so different field labels still resolve by position.

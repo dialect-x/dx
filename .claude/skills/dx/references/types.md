@@ -219,12 +219,29 @@ The root has depth zero.
 The inherited fields must come first in the same order, with matching mutability and packed widths.
 Labels can differ because Wasm addresses fields by position.
 All records in a chain must be non-generic.
-Their fields can hold numbers, packed integers, vectors and required or nullable record references.
+Their fields can hold numbers, packed integers, vectors and required or nullable GC data references.
 A field may refer back to the child even though parent links must be acyclic.
 
-An inherited field keeps its type unless it holds a read-only record reference.
-A child can make that reference required or narrow it to a declared descendant.
-Mutable references must keep the exact type and nullability because a writer using the parent view can still replace the value.
+A child can make a read-only reference required or narrow its heap type.
+For example, a record reference can narrow to a declared descendant and an `arrayref` can narrow to `(array/T i32/T)`.
+A concrete array keeps its element type, packing and element mutability.
+Mutable fields must keep the exact type and nullability because a writer using the parent view can still replace the value.
+
+A read-only field can still point to an array with writable elements.
+
+```dx
+(struct Shelf [(items (Nullable (array/T i32/T)))] :wasm/open)
+(struct Full [(items (array/T i32/T))] :wasm/parent Shelf)
+
+(test "a read-only field can carry writable elements"
+  (let/* [
+    (items (array/literal i32/T 1))
+    (full (new Full items))
+    (shelf (as Shelf full))]
+    (do
+      (array/set (get full items) 0 42)
+      (= (array/get (ref/require-non-null (get shelf items)) 0) 42))))
+```
 
 Use `(as Base child)` to view the same object through its parent or any earlier ancestor.
 A nullable child requires a nullable parent view.

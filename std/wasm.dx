@@ -2948,8 +2948,8 @@
         (list/all fields (lambda [field]
           (match (get field storage)
             ((Value (Reference {heap (TypeIndex i)}))
-              (match (indexed-heap-kind types i) ((Some (Struct)) true) (_ false)))
-            ((Value (Reference _)) false)
+              (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false)))
+            ((Value (Reference ref)) (internal-slot-type ref))
             (_ true)))))
       (variant _ Ok fields))
     ({final true supertype (None) composite (Array field)} :when is-array
@@ -3209,17 +3209,27 @@
     (member (if required (if (text/= name "T") "Required" (text/format name "/required")) name))]
     (text/format namespace "/" member)))
 
-; A read-only field may refine the referenced record and remove nullability.
+; Read-only references follow the data heap hierarchy and can remove nullability.
 (fn/private narrower-field [(bindings DeclarationBindings) (expected SlotType) (actual SlotType)] bool/T
   (match expected
-    ((Gc {nullable accepts-null heap (TypeIndex parent)} _)
+    ((Gc target _)
       (match actual
-        ((Gc {nullable optional heap (TypeIndex child)} _)
-          (and (or accepts-null (! optional))
-            (or (indexed-subtype (get (get bindings interface) types) child parent)
-              (match (map/get (get bindings aggregates) child)
-                ((Some layout) (layout-fits layout parent))
-                (_ false)))))
+        ((Gc source _) :when (or (get target nullable) (! (get source nullable)))
+          (let types (get (get bindings interface) types)
+            (match (get target heap)
+              ((TypeIndex parent)
+                (match (get source heap)
+                  ((TypeIndex child)
+                    (or (indexed-subtype types child parent)
+                      (match (map/get (get bindings aggregates) child)
+                        ((Some layout) (layout-fits layout parent))
+                        (_ false))))
+                  ((None) true)
+                  (_ false)))
+              (_ (let kind (match (get source heap)
+                ((TypeIndex child) (match (indexed-heap-kind types child) ((Some k) k) (_ (return false))))
+                ((:as _ heap) heap))
+                (abstract-heap-subtype kind (get target heap)))))))
         (_ false)))
     (_ false)))
 
