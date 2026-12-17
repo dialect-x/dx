@@ -1694,6 +1694,9 @@
       "(type/alias Alias A) (struct (Box T) [(value T)]) " group) "(struct D [])")))
     (and
       (accept "(wasm/rec [B A C])")
+      (accept "(fn/type Visit (FnRef i32/T)) (wasm/rec [A Visit]) (fn run [(f Visit)] i32/T (apply f))")
+      (! (accept "(fn/type Visit i32/T)"))
+      (! (accept "(fn/type Visit (FnRef i32/T)) (wasm/rec [A Visit]) (fn bad [(f Visit)] (FnRef i32/T) f)"))
       (! (accept "(wasm/rec [A])"))
       (! (accept "(wasm/rec [A A])"))
       (! (accept "(wasm/rec [B C]) (wasm/rec [A B])"))

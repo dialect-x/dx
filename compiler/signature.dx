@@ -34,12 +34,12 @@
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
-  (permissions (option/T Effects))])
+  (permissions (option/T Effects)) (native-id (option/T symbol/Definition))])
 
 ; Constructs a type without a callback requirement.
 ; A checked callback can add a bound without changing its Wasm representation.
 (fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
-  (new Type file token name head args (variant _ None)))
+  (new Type file token name head args (variant _ None) (variant _ None)))
 
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
@@ -271,6 +271,13 @@
               (try/result (check-arity ctx token name (- (array/length params) 1) (array/length args)
                 (match tag ((:or "type/alias" "type/alias/private") "type alias") (_ "type"))))
               (match tag
+                ((:or "fn/type" "fn/type/private")
+                  (match forms
+                    ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body))
+                      (match (try/result (expand ctx token item params args body contract))
+                        ((Alias _ value) (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))
+                        (_ (trap))))
+                    (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
                     (raise (error ctx token "invalid type alias"))))
@@ -780,7 +787,12 @@
 ; Checks builtin names or declaration identities without inspecting arguments.
 (fn same-head [(a Type) (b Type)] bool/T
   (match (get a head)
-    ((Builtin) (match (get b head) ((Builtin) (text/= (get a name) (get b name))) (_ false)))
+    ((Builtin) (match (get b head)
+      ((Builtin) (and (text/= (get a name) (get b name))
+        (match (get a native-id)
+          ((None) (match (get b native-id) ((None) true) (_ false)))
+          ((Some item) (match (get b native-id) ((Some other) (ref/same item other)) (_ false))))))
+      (_ false)))
     ((Projection _ item name) (match (get b head)
       ((Projection _ other label) (and (ref/same item other) (text/= name label)))
       (_ false)))
@@ -1006,17 +1018,19 @@
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
 (fn render-type [(type Type)] text/T
-  (match (get type head)
-    ((Builtin) :when (text/= (get type name) "[values]")
+  (match type
+    ({native-id (Some {token {value (Symbol name)}})} name)
+    ({head (Builtin) name "[values]"}
       (text/format "[" (text/join (array/map (get type args) render-type) " ") "]"))
-    ((:or (Alias _ value) (Substitution value)) (render-type value))
+    ({head (:or (Alias _ value) (Substitution value))} (render-type value))
     (_ (if (= (array/length (get type args)) 0) (get type name)
       (text/format "(" (get type name) " " (text/join (array/map (get type args) render-type) " ") (suffix type))))))
 
 ; Formats a type with the import names visible in the querying namespace.
 (fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
-  (match (get type head)
-    ((:or (Substitution value) (Alias _ value)) (render-in index owner value))
+  (match type
+    ({native-id (Some item)} (symbol/display-name index owner item))
+    ({head (:or (Substitution value) (Alias _ value))} (render-in index owner value))
     (_
       (let/* [
         (name (match (get type head)

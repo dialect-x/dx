@@ -37,10 +37,29 @@ The list determines binary order independently of declaration order and first us
 Reaching `Header` keeps `Detail` in the emitted group even if the selected function never constructs one.
 An entirely unused group can still be omitted.
 
-List at least two distinct local, non-generic records or declared arrays.
+List at least two distinct local declarations of concrete records, arrays or native function types.
 Each declaration can belong to only one explicit group.
 Place parents before children and include every member of a recursive cycle.
 Keep ordinary declarations ungrouped when automatic grouping already matches the intended layout.
+
+### Named native callbacks
+
+Use `fn/type` or `fn/type/private` when a native callback needs a specific position in a recursion group.
+The declaration takes a name and a concrete `FnRef` signature.
+
+```dx
+(fn/type Read (FnRef (Nullable extern/T)))
+(struct Source [(read Read)])
+(wasm/rec [Source Read])
+
+; Calls the reader supplied by the host.
+(fn read [(source Source)] (Nullable extern/T)
+  (apply (get source read)))
+```
+
+The checker distinguishes `Read` from an ordinary `(FnRef (Nullable extern/T))` and from another named declaration with the same signature.
+Use `type/alias` when the names should be interchangeable.
+An ordinary function definition cannot provide a callback belonging to this explicit group.
 
 ## Declared WasmGC arrays
 

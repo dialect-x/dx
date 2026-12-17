@@ -2856,12 +2856,15 @@ function checkCallbackPositions(compile, recover, recoverAll) {
     assert.equal(WebAssembly.validate(outside), true)
     assert.equal(recover(outside, 'outside'), 'signature')
   }
-  // A field alone cannot keep the record and callback in one recursive component.
+  // The explicit group keeps a callback whose signature has no reference back to the record.
   const disconnected = assemble(`(module
     (rec (type (struct (field (ref 1)))) (type (func (result externref))))
     (func (export "outside") (param (ref 0)) (result externref) ref.null extern))`)
   assert.equal(WebAssembly.validate(disconnected), true)
-  assert.equal(recover(disconnected, 'outside'), 'signature')
+  const recovered = recover(disconnected, 'outside')
+  assert.match(recovered, /\(fn\/type /)
+  assert.match(recovered, /\(wasm\/rec /)
+  assert.ok(WebAssembly.validate(compile(recovered)))
 }
 
 function checkVisitorParameters(compile, recover, recoverAll) {

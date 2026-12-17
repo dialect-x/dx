@@ -195,7 +195,7 @@
   (match tag
     ((:or "fn" "fn/private" "import/fn" "import/values") (variant _ Some (variant Kind Function)))
     ((:or "struct" "struct/private" "struct/opaque" "enum" "enum/private" "enum/opaque"
-      "array/type" "array/type/private" "type/alias" "type/alias/private" "trait/view" "trait/private&view")
+      "array/type" "array/type/private" "fn/type" "fn/type/private" "type/alias" "type/alias/private" "trait/view" "trait/private&view")
       (variant _ Some (variant Kind Type)))
     ((:or "trait" "trait/private") (variant _ Some (variant Kind Trait)))
     ((:or "tag" "import/tag") (variant _ Some (variant Kind Tag)))

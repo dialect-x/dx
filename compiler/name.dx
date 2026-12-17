@@ -132,7 +132,7 @@
       "ref/values" "wasm/rec" "array/type" "array/type/private" "struct/opaque" "struct/private" "table/call" "table/call-values" "table/copy" "table/fill"
       "table/get" "table/grow" "table/init" "table/set" "table/size" "text/code-unit-at" "text/code-unit-length"
       "text/from-code-units" "text/slice" "trait/private" "try/option" "try/result" "type/alias"
-      "type/alias/private" "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"
+      "type/alias/private" "fn/type" "fn/type/private" "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"
       "v128/or" "v128/xor" "variant/fn") true)
     ((:or "memory/copy" "memory/fill" "memory/init") true)
     (_ :when (! (text/= (recursive-constructor name) "")) true)
@@ -189,7 +189,7 @@
     (_ :when (primitive name) false)
     (_ :when (! (text/contains name "/")) true)
     (_ (match tag
-      ((:or "type/alias" "type/alias/private") false)
+      ((:or "fn/type" "fn/type/private" "type/alias" "type/alias/private") false)
       ((:or "struct/private" "enum/private" "array/type/private") true)
       (_ (! (member owner entry)))))))
 

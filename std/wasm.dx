@@ -2442,7 +2442,7 @@
           (do (write-callback-type out ty shape) (write-expression rest out)))
         ((NullContinuation shape) (do (text/append out "(ref/null ") (write-native-signature out "(cont/T " shape)
           (text/append out ")") (write-expression rest out)))
-        ((NullCallback shape) (do (text/append out "(ref/null ") (write-native-signature out "(FnRef " shape)
+        ((NullCallback shape) (do (text/append out "(ref/null ") (write-callback-name out shape)
           (text/append out ")") (write-expression rest out)))
         ((StoreGlobal label value)
           (do (text/append out "(global/set ") (text/append out label) (text/append out " ")
@@ -2998,17 +2998,17 @@
     (group (try/result (result/of-option (type-group types index) fail)))
     (first (get group first))
     (count (get group count))
-    ; Only aggregate members get declarations.
-    ; The record field emits the final callback type, which still participates in the connectivity check.
+    ; Process a trailing native signature through its record field.
     (callback (record-callback-type types group))
     (has-callback (match callback ((Some _) true) (_ false)))
+    (independent (match callback ((Some sig) (! (callback-back-edge sig (visitor-record group)))) (_ false)))
     (members (if has-callback (- count 1) count))
     (end (+ first members))
     (_ (if (and (< index end) (bool/= is-array (array-at types index))) () (return (variant _ Err fail))))
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
     (_ (match graph
-      ((Some edges) :when has-callback (digraph/connect edges end (- end 1)))
+      ((Some edges) :when (and has-callback (! independent)) (digraph/connect edges end (- end 1)))
       (_ false)))
     (visibility (new Visibility false (variant _ None)))
     (emit (list/prepend (variant AggregateTask Emit group members visibility) rest))
@@ -3031,15 +3031,15 @@
             (_ tasks)))]
           (aggregate-dependencies types group i graph fields next fail))))))]
     ; A disconnected group needs explicit layout edges between its declared members.
-    ; Inline callback signatures cannot be listed as independent declarations.
+    ; A callback without a back edge needs its own declaration.
     (match graph
       ((Some edges) :when (or (!= count (digraph/size edges)) (! (digraph/is-strongly-connected edges)))
-        (if has-callback (variant _ Err fail)
+        (if (and has-callback (! independent)) (variant _ Err fail)
           (do (set visibility explicit (variant _ Some group)) (variant _ Ok pending))))
       (_ (variant _ Ok pending)))))
 
 ; dX emits a parent chain followed by its native callback.
-; The callback must refer back to the last record.
+; A callback referring back to the last record can use an inline signature.
 ; A matching signature outside it is distinct.
 (fn/private callback-record [(value ValueType) (index i32/T)] bool/T
   (match value
@@ -3062,6 +3062,10 @@
 (fn/private visitor-record [(group RecGroup)] i32/T
   (- (+ (get group first) (get group count)) 2))
 
+(fn/private callback-back-edge [(sig FunctionType) (index i32/T)] bool/T
+  (let back (lambda [(ty ValueType)] (callback-record ty index))
+    (or (list/any (get sig parameters) back) (list/any (get sig results) back))))
+
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
   (if (or (< (get group count) 2) (> (get group count) 65)) (variant _ None)
     (let/* [
@@ -3077,9 +3081,14 @@
         (match (get callback composite)
           ((Function sig)
             (let/* [
-              (back-edge (lambda [(ty ValueType)] (callback-record ty last)))
+              (direct (and (= first last) (match (get node composite)
+                ((Struct fields) (list/any fields (lambda [field]
+                  (match (get field storage)
+                    ((Value value) (callback-record value (+ last 1)))
+                    (_ false)))))
+                (_ false))))
               (supported (lambda [(ty ValueType)] (record-callback-value types ty last first)))]
-              (if (and (or (list/any (get sig parameters) back-edge) (list/any (get sig results) back-edge))
+              (if (and (or direct (callback-back-edge sig last))
                 (list/all (get sig parameters) supported) (list/all (get sig results) supported))
                 (variant _ Some sig) (variant _ None))))
           (_ (variant _ None)))
@@ -3128,8 +3137,9 @@
   (let/* [
     (types (get (get bindings interface) types))
     (sig (try/result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature))))
-    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings group depth budget))))]
-    (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
+    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings group depth budget))))
+    (label (if (callback-back-edge sig (visitor-record group)) "" (source-aggregate bindings (+ (visitor-record group) 1))))]
+    (variant _ Ok (variant SlotType Callback (new CallbackType ref (with shape {label label}))))))
 
 (fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask))
   (seen (set/T i32/T)) (fail ExpressionError)]
@@ -3369,8 +3379,17 @@
                 (_ ()))
               (text/append out ")\n")
               (match (get (get layout visibility) explicit)
-                ((Some group) :when (= (+ (get layout index) 1) (+ (get group first) (get group count)))
-                  (do (text/append out "(wasm/rec [")
+                ((Some group) :when (or (= (+ (get layout index) 1) (+ (get group first) (get group count)))
+                  (and (= (get layout index) (visitor-record group))
+                    (record-callback-group (get (get bindings interface) types) group)))
+                  (do (match (layout-callback layout)
+                    ((Some shape) :when (! (text/= (get shape label) ""))
+                      (do (text/append out (if (get (get layout visibility) exposed) "(fn/type " "(fn/type/private "))
+                        (text/append out (get shape label))
+                        (write-native-signature out " (FnRef " shape)
+                        (text/append out ")\n")))
+                    (_ ()))
+                    (text/append out "(wasm/rec [")
                     (iter/for-each (iter/range 0 (get group count)) (lambda [i]
                       (do (if (= i 0) () (text/append out " "))
                         (text/append out (source-aggregate bindings (+ (get group first) i))))))
@@ -3670,7 +3689,7 @@
           (same-slot (result-slot a i) (result-slot b i)))))))))
 
 (fn/private same-signature [(a CallSignature) (b CallSignature)] bool/T
-  (and (= (get (get a parameters) count) (get (get b parameters) count))
+  (and (text/= (get a label) (get b label)) (= (get (get a parameters) count) (get (get b parameters) count))
     (same-results (get a result) (get b result))
     (same-parameters (get a parameters) (get b parameters) 0)))
 
@@ -4345,7 +4364,7 @@
 (fn/private uniform-results [(count i32/T) (slot SlotType)] ResultLayout
   (new ResultLayout count slot slot (variant _ None)))
 
-(struct/private CallSignature [(parameters ParameterLayout) (result ResultLayout)])
+(struct/private CallSignature [(parameters ParameterLayout) (result ResultLayout) (label text/T)])
 
 (fn/private signature-aggregate-layout [(use AggregateUse) (index i32/T) (kind HeapType)]
   (result/T AggregateLayout ExpressionError)
@@ -4455,7 +4474,7 @@
               (lambda [ty] (signature-slot ty pair-scope)))))
             (count (array/length slots))]
             (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))
-    (shape (new CallSignature params layout))]
+    (shape (new CallSignature params layout ""))]
     (match scope
       ((Inside _ index _ _ (:or (Body bindings) (TableCall bindings) (Exposed bindings _)))
         :when (conflicts-with-record-callback bindings index shape)
@@ -4761,7 +4780,7 @@
     (rows (match (map/get (get bindings predictions) offset) ((Some items) items) (_ (return (variant _ None)))))
     (_ (match target ((Direct _) (return (variant _ None))) (_ ())))
     (layout (match params ((Some p) p) (_ (return (variant _ None)))))
-    (shape (new CallSignature layout results))
+    (shape (new CallSignature layout results ""))
     (names ((vector/create text/T)))]
     (do
       (array/for-each rows (lambda [item]
@@ -7610,9 +7629,12 @@
           (text/append out "]")))
       (text/append out ")"))))
 
+(fn/private write-callback-name [(out text/Builder) (shape CallSignature)] unit/T
+  (if (text/= (get shape label) "") (write-native-signature out "(FnRef " shape) (text/append out (get shape label))))
+
 (fn/private write-callback-type [(out text/Builder) (ty RefType) (shape CallSignature)] unit/T
   (do (if (get ty nullable) (text/append out "(Nullable ") ())
-    (write-native-signature out "(FnRef " shape)
+    (write-callback-name out shape)
     (if (get ty nullable) (text/append out ")") ())))
 
 ; Validate each initializer when emitting the dependency-ordered globals.
@@ -7765,7 +7787,9 @@
         (do (set bindings pending rest)
           (let/* [
             (shape (try/result (signature-layout sig (direct-scope bindings false))))
-            (_ (if (conflicts-with-record-callback bindings ty shape)
+            ; An ordinary function declaration cannot bind an independent member of an explicit group.
+            (_ (if (or (and (record-callback-member (get interface types) ty) (! (callback-back-edge sig (- ty 1))))
+              (conflicts-with-record-callback bindings ty shape))
               (return (variant _ Err (variant ExpressionError UnsupportedSignature))) ()))
             (_ (if (> (map/size (get bindings predictions)) 0) (map/put (get bindings retained) index shape) ()))
             (layout (named-layout (get bindings names) index (get shape parameters)))

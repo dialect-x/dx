@@ -76,17 +76,20 @@
     (members (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
       (let/* [
         (token (array/get items (+ i 1)))
-        (invalid (signature/problem file token "wasm/rec expects local record or array declarations"))
+        (invalid (signature/problem file token "wasm/rec expects local record, array or function type declarations"))
         (name (match (get token value) ((Symbol name) name) (_ (raise invalid))))
         (item (try/result (symbol/lookup index owner (variant _ Type) name) :map-error (lambda [_] invalid)))
         (_ (if (text/= owner (get item owner)) () (raise invalid)))
         (ctx (signature/context index item owner))
         (type (try/result (signature/annotation ctx token)))]
-        (if (or (is-record type) (signature/named-array type)) (variant _ Ok type) (raise invalid)))))))]
+        (match (signature/underlying type)
+          ((:as {native-id (Some original)} native) :when (ref/same original item) (variant _ Ok native))
+          (_ :when (or (is-record type) (signature/named-array type)) (variant _ Ok type))
+          (_ (raise invalid))))))))]
     (iter/try-for-each (iter/range 0 count) (lambda [i]
       (let/* [
         (type (array/get members i))
-        (item (match (get type head) ((Named item) item) (_ (trap))))
+        (item (match type ({head (Named item)} item) ({native-id (Some item)} item) (_ (trap))))
         (key (symbol/result-key item))]
         (if (map/contains groups key)
           (raise (signature/problem file (get type token) "type already belongs to a Wasm recursion group"))

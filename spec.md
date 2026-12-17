@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Use [named native callbacks](.claude/skills/dx/references/types.md#named-native-callbacks) to keep a record field's function signature in an explicit WasmGC recursion group.
+Recovery preserves an independent callback after its record and distinguishes it from an ordinary signature with the same parameters and results.
+The [linking tests](tests/cli-array-recovery.mjs) invoke both signatures through an independent client and repeat the grouped call after selecting one export.
+
 Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types.md#explicit-wasmgc-recursion-groups) to keep independent records or declared arrays together in binary order.
 Selecting a single export preserves its complete group, including members that have no incoming field references.
 Ordinary dX declarations continue to use automatic grouping.
@@ -2505,11 +2509,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve a WasmGC group containing a record and an independent final function signature used by a field.
-Start with a record holding a non-null callback that returns an external reference.
-Keep the callback in its original type slot and distinct from an identical signature outside the group.
-Verify selected export recovery and invocation with an independently assembled client.
-Reject layouts where the compiler would merge or split the declared signatures.
+Recover a record whose independent callback precedes it in the WasmGC recursion group.
+Preserve binary order when the record is the only exported parameter and the callback appears only in its field.
+Link both orderings against independently assembled clients and reject a client expecting the opposite order.
+Keep rejecting function definitions that would lose the identity of their grouped type.
 
 ### Recent progress
 

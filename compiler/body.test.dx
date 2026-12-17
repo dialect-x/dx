@@ -1155,6 +1155,11 @@
     (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (g true)))"
       "argument 1 of 'g' expects i32/T, got bool/T")))
 
+(test "named callbacks retain distinct names in type errors"
+  (reports (text/format "(fn/type Read (FnRef i32/T)) (fn/type Other (FnRef i32/T)) "
+    "(wasm/rec [Read Other]) (fn f [(value Other)] Read value)")
+    "function result expects Read, got Other"))
+
 (test "joining function references cannot recover an erased signature or drop nullability"
   (and
     (reports "(fn f [(a (FnRef i32/T)) (b (FnRef i64/T))] (FnRef i32/T) (if true a b))"

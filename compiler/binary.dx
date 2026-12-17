@@ -322,7 +322,7 @@
 
 ; Emits mutually dependent heap types.
 ; Writes member definitions in planned order followed by their identity markers.
-(fn group [(heap Heap) (members (array/T Member))] unit/T
+(fn group [(heap Heap) (members (array/T Member)) (register-native bool/T :default true)] unit/T
   (let/* [
     (entries (get heap entries))
     (marked (array/any members (lambda [item] (> (array/length (get item marker)) 0))))
@@ -355,7 +355,7 @@
                   ; A recursive callback must retain its group identity when exported as a function.
                   ; Exclude the group header from the signature key and keep scalar markers distinct.
                   (let bytes (array/of-vector out)
-                    (do (if (and (> (array/length members) 1) (= (array/length (get item marker)) 0))
+                    (do (if (and register-native (> (array/length members) 1) (= (array/length (get item marker)) 0))
                       (map/put (get heap native-signatures) (text/from-code-units bytes start (array/length bytes)) (next-index heap)) ())
                       (vector/push entries bytes))))))
             ((Closure parts) (write-closure heap out parts))

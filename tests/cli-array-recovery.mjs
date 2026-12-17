@@ -9,7 +9,45 @@ import {recoveryFixtures} from './recovery-fixtures.mjs'
 mkdirSync(root, {recursive: true})
 const compile = moduleCompiler(root, compiler)
 const binaryPath = join(root, 'out.wasm')
-const {reverse} = recoveryFixtures(root, compiler, compile)
+const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
+
+{
+  // Both callbacks return externref but only one belongs to the record's group.
+  const types = `(rec (type $node (struct (field (ref $cb))))
+    (type $cb (func (result externref))))
+    (type $plain (func (result externref)))`
+  const wat = `(module ${types}
+    (func (export "run") (param (ref $node)) (result externref)
+      local.get 0 struct.get $node 0 call_ref $cb)
+    (func (export "ordinary") (param (ref $plain)) (result externref)
+      local.get 0 call_ref $plain)
+    (func (export "get") (type $plain) ref.null extern))`
+  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
+    `(module ${types} (func (export "direct") (type $cb) ref.null extern))`})
+  for (const selection of [[], ['direct']]) {
+    const result = reverse(...selection)
+    assert.equal(result.status, 1, result.stdout)
+    assert.match(result.stderr, /unsupported/)
+  }
+  for (const names of [[], ['run']]) {
+    const client = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+      (import "api" "run" (func $run (param (ref $node)) (result externref)))
+      (import "env" "read" (func $read (type $cb)))
+      ${names.length ? '' : `(import "api" "ordinary" (func $ordinary (param (ref $plain)) (result externref)))
+        (import "api" "get" (func $get (type $plain)))
+        (elem declare func $get)
+        (func (export "plain") (result externref) ref.func $get call $ordinary)`}
+      (elem declare func $read)
+      (func (export "go") (result externref) ref.func $read struct.new $node call $run))`}))
+    for (const mod of recoveredModules(wat, names)) {
+      const api = new WebAssembly.Instance(mod).exports
+      const value = {}
+      const {go, plain} = new WebAssembly.Instance(client, {api, env: {read: () => value}}).exports
+      assert.equal(go(), value)
+      if (!names.length) assert.equal(plain(), null)
+    }
+  }
+}
 
 {
   // An explicit group may retain an extra sibling but cannot omit a cycle or reverse a parent link.

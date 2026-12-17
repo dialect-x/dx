@@ -39,6 +39,7 @@
 (fn/private key [(type signature/Type)] (pair/T text/T text/T)
   (match (signature/underlying type)
     ({head (Named item)} (symbol/result-key item))
+    ({native-id (Some item)} (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
 (fn/private known [(state T) (type signature/Type)] (option/T Node)
@@ -193,9 +194,8 @@
       (do (vector/push members node) (reserve next node)))))
 
 (fn/private group-member [(state T) (type signature/Type)] (option/T record/GroupMember)
-  (match (get type head)
-    ((Named item) :when (> (map/size (get state groups)) 0) (map/get (get state groups) (symbol/result-key item)))
-    (_ (variant _ None))))
+  (if (> (map/size (get state groups)) 0) (map/get (get state groups) (key type))
+    (variant _ None)))
 
 ; An explicit group may join components but cannot split a real cycle.
 (fn/private finish [(state T) (root Node)] (result/T unit/T signature/Error)
@@ -220,7 +220,7 @@
                   (let type (get node type)
                     (raise (signature/problem (get type source) (get type token) "wasm/rec requires the parent before its child"))))
                 (_ (variant _ Ok (reserve index node))))))))]
-          (variant _ Ok (binary/group heap (array/map ordered (lambda [node] (member state node)))))))
+          (variant _ Ok (binary/group heap (array/map ordered (lambda [node] (member state node))) :register-native false))))
       ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
         (let item (member state root)
           (set root index (match (get item shape)
