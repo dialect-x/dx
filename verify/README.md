@@ -560,6 +560,11 @@ Use the same arguments as `omittedResultRows` and either invoke or discard each 
 Setup calls must occur in both cases and callback calls only on invocation.
 Removing the nested dependency must allow a forbidden host call.
 
+Run `node verify/effect.mjs --model nestedEnumArms --mutate` for 80 programs with two tasks separated by a scalar payload.
+Swap the two matching arms and check which callback runs when both tasks are available.
+Compare setup calls, fallback calls and the selected callback with the emitted Wasm.
+The mutation assumes that every known payload matches and must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
 A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
 Count setup calls separately when the argument itself calls the host.

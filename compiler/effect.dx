@@ -1653,7 +1653,7 @@
       (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
     ((Match subject arms) :when (> (array/length arms) 0)
-      (let selected (if (function/option-result (get subject type))
+      (let selected (if (variant/is-enum (get subject type))
         (match (get (reachable-match bindings scope expr) op)
           ((Match _ subset) subset)
           (_ arms))
@@ -2301,6 +2301,18 @@
             (array/literal signature/Type) (list/empty)))))))
     (_ (trap))))
 
+; Payload summaries can omit scalar or unresolved slots and need not follow source order.
+(fn/private nested-parts [(parts (array/T pattern/T)) (slots Callbacks) (i i32/T)] (option/T bool/T)
+  (if (= i (array/length parts)) (variant _ Some true)
+    (let part (array/get parts i)
+      (if (accepts-all part) (nested-parts parts slots (+ i 1))
+        (match (list/find slots (lambda [entry] (= (get entry slot) i)))
+          ((Some entry)
+            (match (nested-case (get entry value) part)
+              ((Some true) (nested-parts parts slots (+ i 1)))
+              ((:as _ other) other)))
+          (_ (variant _ None)))))))
+
 ; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
 (fn/private nested-case [(value Known) (part pattern/T)] (option/T bool/T)
   (if (accepts-all part) (variant _ Some true)
@@ -2309,11 +2321,7 @@
         (match (get part op)
           ((Case _ expected _ parts)
             (if (! (same-case actual expected)) (variant _ Some false)
-              (if (array/all parts accepts-all) (variant _ Some true)
-                (match slots
-                  ((Link {slot 0 value child} (Empty)) :when (= (array/length parts) 1)
-                    (nested-case child (array/get parts 0)))
-                  (_ (variant _ None))))))
+              (nested-parts parts slots 0)))
           (_ (variant _ None))))
       (_ (variant _ None)))))
 
@@ -2341,7 +2349,7 @@
               (_ false))))
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
             (_ expr)))
-        ((Some value) :when (function/option-result (get subject type))
+        ((Some value) :when (variant/is-enum (get subject type))
           (match (nested-arm value arms 0)
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
             (_ expr)))

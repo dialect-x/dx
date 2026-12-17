@@ -4874,6 +4874,44 @@
         ((Err {message "cannot verify :effects []: root -> choose -> invoke -> read -> env.read"}) true)
         (_ false)))))
 
+(test "nested enum arms specialize across imports and preserve construction effects"
+  (let/* [
+    (dep (text/format
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task) (Empty)) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn choose [(msg Inbox)] i32/T (match msg ((Mail (Run f)) (f)) (_ (tick))))"))
+    (run (lambda [(arg text/T)]
+      (check (text/format "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [] i32/T :effects [] (api/choose " arg "))") dep)))
+    (bad (lambda [(arg text/T) (reason text/T)]
+      (match (apply run arg)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(variant _ Mail (variant _ Run local))"))
+      (bad "(variant _ Mail (variant _ Run read))" "root -> api/choose -> read -> env.read")
+      (bad "(variant _ Mail (variant _ Run (do (read) local)))" "root -> read -> env.read")
+      (bad "(variant _ Mail (variant _ Stop))" "env.tick")
+      (bad "(variant _ Empty)" "env.tick"))))
+
+(test "nested enum arms retain unknown payloads and guarded alternatives"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Inbox (Mail Task) (Empty)) "))
+    (check-arm (lambda [(guard text/T) (task text/T) (bound text/T) (reason text/T)]
+      (match (check (text/format prefix
+        "(fn choose [(msg Inbox) (flag bool/T)] i32/T "
+        "  (match msg ((Mail (Run f)) " guard " (f)) (_ (read)))) "
+        "(fn root [(other Task) (flag bool/T)] i32/T :effects [" bound "] "
+        "  (choose (variant _ Mail " task ") flag))") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (check-arm ":when flag" "(variant _ Run local)" "" "env.read")
+      (check-arm "" "(if flag (variant _ Run local) (variant _ Stop))" "" "env.read")
+      (check-arm "" "(if flag (variant _ Run local) other)" "read" "indirect call"))))
+
 (test "host effects revisit a known enum when an alternative may supply an unknown case"
   (let input (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "

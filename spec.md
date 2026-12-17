@@ -26,13 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Generalize nested match selection to user-defined enums in the host effect checker.
-Start with a direct helper matching `(Mail (Run f))` against a wildcard that calls a host import.
-A known `Mail (Run local)` should need only the effects of `local`.
-Exercise the opposite inner and outer cases, partial summaries, guards, branch order and callbacks supplied through a library.
-Use resolved constructor identity and preserve setup effects.
+Extend deferred match inference to captured user-defined enums with nested constructor patterns.
+When a factory returns a lambda matching `(Mail (Run f))`, constructing and discarding the closure must not charge calls inside the lambda.
+Verify invocation and discard with multiple payloads, alternative arm orders, unknown callbacks and a host fallback.
+Keep guards and mutable receivers conservative and count argument setup immediately.
 
 ## Implementation notes
+
+The host effect checker selects the first proven arm of a nested enum match using constructor identity and declared payload positions.
+A missing child summary or a guard prevents it from assuming that an arm matches.
+The [nestedEnumArms model](verify/README.md) checks 80 programs with two callback positions separated by a scalar.
 
 A declared callback row on a returned closure now follows nested options to the selected result case.
 A known absent option or data case contributes no callback invocation and an incomplete summary stays unresolved.

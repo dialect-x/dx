@@ -137,6 +137,8 @@ Keep eligibility for moving an unguarded nested match in the effect view separat
 A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` strict.
 Use `nested-arm` to select the first proven match through complete singleton cases and stop at guards or missing evidence.
 Check the callback targets and the ordinary effect walk together with `nestedFallbackRows`.
+Use `nestedEnumArms` to check source order and payload positions across user-defined constructors.
+Look up each refutable child by its declared slot because scalar payloads can be missing from a summary.
 When comparing an imported call path, include the namespace as displayed from the caller.
 When widening accepted callback shapes, run both full test files above before bootstrapping.
 Filtering on `host effects` misses rejection tests named for specific row forms.
