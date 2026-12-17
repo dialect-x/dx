@@ -94,7 +94,7 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}
 function compile(compiler, group) {
   const {layout, list, block} = group[0]
   const names = group.length === 1 ? [] : ['--', '--batch', ...group.slice(1).map(job => job.layout.file)]
-  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, block)
+  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block})
   return new Promise((resolve, reject) => {
     const child = execFile('wasmtime', args, {encoding: 'buffer', maxBuffer: 256 * 1024 * 1024},
       (error, stdout, stderr) => {

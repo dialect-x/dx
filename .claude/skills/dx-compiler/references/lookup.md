@@ -14,9 +14,10 @@ The launcher uses `tools/standalone.mjs` to supply the entry directory or explic
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
 
-When a compiler build or test module becomes slow, compare the same Wasmtime command with and without `-O gc-heap-initial-size=268435456`.
-Measure peak resident memory and compare the emitted bytes before changing `bootstrapHeap` in `tools/standalone.mjs`.
-Keep the larger heap scoped to bootstrap builds and test compilation or listing under this checkout’s `compiler/` directory.
+When a compiler build or test module becomes slow, sweep the initial Wasmtime GC heap size on the same inputs.
+Measure peak resident memory and compare emitted bytes, diagnostics and exit codes before changing `compilerArgs` in `tools/standalone.mjs`.
+Use its `heap` option when a benchmark needs the bootstrap heap outside this checkout’s compiler directory.
+Pass only one initial heap setting so an implicit default cannot override the benchmark.
 Measure cold listings with a fresh cache because a previous test run can serve all names without invoking the compiler.
 Check the boundary with `tests/local-compiler.mjs` and include the memory cost of parallel workers.
 

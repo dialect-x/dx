@@ -430,24 +430,15 @@ If a fixture fails, the runner waits for the others before returning a nonzero s
 ### Compiler heap sizing
 
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
-The launcher uses a 512 MiB initial Wasmtime GC heap for compiler builds, compiler test files and checks or sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx`.
-This setting increases the memory available to each compiler worker.
-Ordinary projects retain the runtime default.
+The launcher starts the Wasmtime compiler with a 128 MiB GC heap for ordinary one-shot queries.
+Resident sessions and parallel test workers start with 32 MiB to bound initial memory use across processes.
+Compiler builds, compiler test files and checks or sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` use 512 MiB.
+These settings apply to the compiler process and leave the application's runtime configuration unchanged.
 
-Two fresh checks of a temporary copy of `lookup.dx` took 7.4 and 7.5 seconds with the default heap and 1.3 seconds each with 512 MiB.
-Peak resident memory rose from 301 to 557 MiB.
-All runs produced the same signature listing.
-The `--large` edit benchmark uses a temporary checkout and keeps the runtime default for both sessions and fresh checks.
-
-These are individual local wall times in seconds on Linux with Wasmtime 48.0.11.
-Each row produced identical Wasm bytes at both sizes.
-The pipeline measurement covers compilation of the test file before its tests run.
-
-| Workload | 256 MiB | 512 MiB |
-|---|---:|---:|
-| Command rebuild | 14.1 | 4.3 |
-| In-memory compiler rebuild | 7.7 | 3.5 |
-| Pipeline suite compilation | 84.2 | 7.1 |
+The `--large` edit benchmark uses a temporary checkout with ordinary session and one-shot settings.
+The edit-query benchmark explicitly selects the bootstrap heap for both resident and fresh compiler sessions.
+When comparing settings, record the host, Wasmtime version, worker count, peak resident memory and median elapsed time.
+Measure pipeline suite compilation separately from test execution.
 
 Use the same trusted command for both runs and bypass the test cache when measuring heap changes.
 Repeat with the sizes reversed to check sensitivity to host load and engine caches.

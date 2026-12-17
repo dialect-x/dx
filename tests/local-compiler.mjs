@@ -4,7 +4,7 @@ import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmS
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compilerArgs} from '../tools/standalone.mjs'
+import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
 
 const [, , flag, seed] = process.argv
 if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
@@ -12,26 +12,28 @@ if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 // A matching basename in a user project must not change its compiler heap.
-function tunesHeap(root, file, query) {
-  return compilerArgs(seed, {root, file}, query).some(arg => arg.startsWith('gc-heap-initial-size='))
+function checkHeap(dir, file, query, mib, options) {
+  const args = compilerArgs(seed, {root: join(repo, dir), file}, query, [], options)
+  assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + mib * 2 ** 20])
 }
-assert.ok(tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'build-inputs'))
-assert.ok(tunesHeap(join(repo, 'compiler'), 'adapter.dx', 'module'))
+checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
+checkHeap('compiler', 'adapter.dx', 'module', 512)
 for (const query of ['check', 'session']) {
+  const project = query === 'check' ? 128 : 32
   for (const entry of ['lookup.dx', 'adapter.dx']) {
-    assert.ok(tunesHeap(join(repo, 'compiler'), entry, query))
-    assert.ok(!tunesHeap(join(repo, 'app'), entry, query))
+    checkHeap('compiler', entry, query, 512)
+    checkHeap('app', entry, query, project)
   }
-  assert.ok(!tunesHeap(join(repo, 'compiler'), 'symbol.dx', query))
+  checkHeap('compiler', 'symbol.dx', query, project)
 }
-assert.ok(!tunesHeap(join(repo, 'app'), 'lookup.dx', 'build-inputs'))
-
-assert.ok(tunesHeap(join(repo, 'compiler'), 'rename.test.dx', 'tests'))
-assert.ok(tunesHeap(join(repo, 'compiler'), 'rename.test.dx', 'test-list'))
-assert.ok(!tunesHeap(join(repo, 'app'), 'rename.test.dx', 'test-list'))
-assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'test-list'))
-assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'tests'))
-assert.ok(!tunesHeap(join(repo, 'app'), 'rename.test.dx', 'tests'))
+checkHeap('app', 'lookup.dx', 'build-inputs', 128)
+checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap})
+for (const query of ['tests', 'test-list']) {
+  checkHeap('compiler', 'rename.test.dx', query, 512)
+  checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
+  checkHeap('app', 'rename.test.dx', query, 32)
+  checkHeap('compiler', 'lookup.dx', query, 32)
+}
 
 const work = mkdtempSync(join(tmpdir(), 'dx development '))
 const root = join(work, 'source')

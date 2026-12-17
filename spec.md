@@ -61,10 +61,14 @@ The launcher supplies display roots independently of the compiler's directory gr
 WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
+The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries and 32 MiB for resident sessions and test workers.
+Compiling and checking the compiler itself and building its test suites still use 512 MiB.
+See [compiler heap sizing](bench/README.md#compiler-heap-sizing) for the benchmark settings.
+
 ## Next small milestone
 
-Measure Wasmtime heap sizing for ordinary queries, resident sessions and parallel test builds.
-Reduce garbage collection during compiler work while tracking peak memory per worker and keeping runtime grants unchanged.
+Reduce warm command and test latency by caching Wasm bytes alongside a small metadata record.
+Verify the entire record on every hit, preserve source and compiler invalidation and keep listing-only entries separate from executable suites.
 
 ## Implementation notes
 

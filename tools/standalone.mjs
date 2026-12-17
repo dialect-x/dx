@@ -64,8 +64,12 @@ export function sourceDiagnostic(message, layout) {
 /** Selects the Wasm features required by the standalone compiler. */
 export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
 
+const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
+// Limit the initial footprint of parallel tests and long-lived sessions.
+const workerHeap = heapSize(32)
+const projectHeap = heapSize(128)
 /** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */
-export const bootstrapHeap = 'gc-heap-initial-size=' + 512 * 1024 * 1024
+export const bootstrapHeap = heapSize(512)
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
 const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(compilerDir, name)))
 
@@ -75,14 +79,16 @@ export function compilerSuite(entry) {
 }
 
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
-export function compilerArgs(compiler, layout, query, names = [], block = false) {
+export function compilerArgs(compiler, layout, query, names = [], {block, heap} = {}) {
   const {root, file, library} = layout
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
   const bootstrap = bootstrapEntries.has(entry) &&
     (query === 'check' || query === 'check-source' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
-  const suite = (query === 'tests' || query === 'test-list') && !block && compilerSuite(entry)
-  return ['run', '-W', compilerFeatures, ...(bootstrap || suite ? ['-O', bootstrapHeap] : []),
+  const tests = query === 'tests' || query === 'test-list'
+  const large = bootstrap || (tests && !block && compilerSuite(entry))
+  const initial = large ? bootstrapHeap : tests || query === 'session' ? workerHeap : projectHeap
+  return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
 }
@@ -93,7 +99,7 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
  */
 export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry)} = {}) {
   try {
-    return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, block),
+    return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, {block}),
       {input: source ?? block?.source, stdio: layout.stdin && source === undefined ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)

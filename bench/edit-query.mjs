@@ -24,8 +24,7 @@ const root = mkdtempSync(join(tmpdir(), 'dx-edit-query-'))
 const layout = {root, file: 'lookup.dx'}
 function args(image) {
   // Match the compiler checkout's heap in the disposable copy.
-  const [run, ...rest] = compilerArgs(image, layout, 'session')
-  return [run, '-O', bootstrapHeap, ...rest]
+  return compilerArgs(image, layout, 'session', [], {heap: bootstrapHeap})
 }
 
 function session(image, name) {
