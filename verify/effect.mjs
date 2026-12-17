@@ -392,7 +392,7 @@ function* indexedInputs() {
       const get = input => `(immutable-array/get ${boxed ? `(get ${input} items)` : input} ${i})`
       const call = `(apply ${get('xs')})`
       const row = `:effects [(row ${get('0')})]`
-      const output = deferred ? `(-> i32/T ${row})` : `i32/T ${row}`
+      const output = deferred ? `(-> i32/T ${row}) :effects []` : `i32/T ${row}`
       const helperType = `(-> ${boxed ? 'Box' : type} ${output})`
       const reports = {helper: deferred ? '(effects)' :
         `(effects\n  (callback "xs"${boxed ? ' "items"' : ''} (index ${i}) (path "helper")))`}

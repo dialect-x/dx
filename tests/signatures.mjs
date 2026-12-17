@@ -155,7 +155,9 @@ function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = f
   }
   const result = spawnSync('wasmtime', ['run', ...features, ...heap, '--allow-precompiled',
     ...(root ? ['--dir', root + '::.'] : []), graph ? large : compiled, ...(file ? ['--entry', file] : []),
-    ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input})
+    ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input, maxBuffer: 256 * 1024 * 1024})
+  if (result.error) throw result.error
+  assert.equal(result.signal, null, 'Wasmtime terminated by ' + result.signal)
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal((status ? result.stdout : result.stderr).length, 0, input)
   if ((kind === 'emit' || kind === 'module') && !status) return result.stdout
@@ -270,7 +272,7 @@ function checkReader(min, max, pack, read) {
     (3 (variant _ InvalidKeyword 0))
     (4 (variant _ UnterminatedString 5))
     (_ (variant _ InvalidString 6))))
-(fn error-message [(s text/T) (r (result/T Document Error))] text/T
+(fn inspect-error [(s text/T) (r (result/T Document Error))] text/T
   (match r ((Ok _) "") ((Err e) (format-error "input" s e))))
 (fn forms [(r (result/T Document Error)) (written bool/T)] (array/T Form)
   (match r ((Ok doc) (if written (get doc written) (get doc roots))) (_ (trap))))
@@ -326,7 +328,7 @@ function checkReader(min, max, pack, read) {
   const emit = name => reader[name]
   const parse = emit('read')
   function snapshot(input, result) {
-    const error = read(host['error-message'](input, result))
+    const error = read(host['inspect-error'](input, result))
     if (error) return error
     const forms = xs => Array.from({length: host.count(xs)}, (_, i) => host.child(xs, i))
     const written = forms(host.forms(result, 1))
@@ -2109,8 +2111,12 @@ function checkNativeReferences() {
   const module = new WebAssembly.Module(query(host, 0, {kind: 'emit'}))
   assert.equal(new WebAssembly.Instance(module, {host: {next: x => x + 1}}).exports.f(), 42)
   writeFileSync(entry, '(import std/argument) (fn f [] argument/Spec (argument/integer "count"))')
-  const spec = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
-  assert.ok(new WebAssembly.Instance(new WebAssembly.Module(spec)).exports.f())
+  const options = {root: dir, file: 'main.dx', standard: true, kind: 'emit'}
+  assert.match(query('', 1, options), /cannot export a function with checked callback fields or payloads/)
+  // Keep the callback inside the module and export the rendered help.
+  writeFileSync(entry, '(import std/argument) (fn f [] text/T (argument/help "demo" "" (array/literal argument/Spec (argument/integer "count"))))')
+  const spec = query('', 0, options)
+  assert.match(textAdapter().read(new WebAssembly.Instance(new WebAssembly.Module(spec)).exports.f()), /--count/)
   const wrong = '(fn step [] i32/T 1) (fn f [] (-> i32/T) (ref/func step))'
   assert.match(query(wrong, 1, {kind: 'emit'}), /FnRef/)
 }
@@ -3898,11 +3904,11 @@ function checkCore() {
 // The editor adds inferred effect rows to unannotated callback types.
 // Compare the declared shape here and check the rows separately in type-query.mjs.
 function editorShape(type) {
-  return type.replace(/ :effects \[(?:\(row \d+\)(?: \(row \d+\))*)?\]/g, '')
+  return type.replace(/ :effects \[(?:\(row (?:\d+|\(get \d+ [^() ]+\))\) *)*\]/g, '')
 }
 
 // Compare declaration queries with the editor path through a complete file.
-function declaration(input, status = 0) {
+function declaration(input, status = 0, expectedType) {
   writeFileSync(entry, input)
   const lines = input.split('\n')
   const row = lines.findIndex(line => /\(fn(?:\/private)? \(?f /.test(line))
@@ -3911,6 +3917,7 @@ function declaration(input, status = 0) {
   const column = [...prefix].length + 1
   const result = query('', status, {root: dir, file: 'main.dx', standard: true,
     kind: 'type-at', name: [String(row + 1), String(column)]})
+  if (expectedType) assert.equal(result, expectedType)
   return status ? result.replace(/^main\.dx:/, entry + ':') : editorShape(result)
 }
 
@@ -3983,8 +3990,15 @@ function checkGraphCoverage(sources, remaining) {
     const types = query('', 0, {root: '.', file, standard: true, kind: 'signature', name: names})
     assert.deepEqual(types.split('\n'), expected, file)
   }
-  assert.deepEqual([...remaining.keys()], [])
-  console.log(`Matched ${count} compiler declarations against per-file signatures`)
+  // Imported standard functions with explicit effect contracts also enter the checked graph.
+  for (const [key, type] of remaining) {
+    assert.match(key, /^std\//)
+    const slash = key.lastIndexOf('/')
+    const file = key.slice(0, slash) + '.dx'
+    const name = key.slice(slash + 1)
+    assert.equal(query('', 0, {root: '.', file, standard: true, kind: 'signature', name}), type, key)
+  }
+  console.log(`Matched ${count} checked declarations against per-file signatures`)
 }
 
 function checkSignatures() {
@@ -4065,7 +4079,8 @@ function checkSignatures() {
 
   // The callback takes dep's T and returns the caller's T.
   writeFileSync(dep, '(struct T []) (type/alias (Callback A) (-> T A)) (struct (Box B) [(run (Callback B))])')
-  const field = declaration('(import dep :as d)\n(fn (f T) [(b (d/Box T)) (x d/T)] T (apply (get b run) x))')
+  const field = declaration('(import dep :as d)\n(fn (f T) [(b (d/Box T)) (x d/T)] T (apply (get b run) x))',
+    0, '(-> (d/Box T) d/T T :effects [(row (get 0 run))])')
   assert.equal(query('', 0, {...local, kind: 'body'}), field)
 
   const built = declaration('(import dep :as d)\n(fn (f A) [(h (-> d/T A))] (d/Box A) (new (d/Box A) h))')
