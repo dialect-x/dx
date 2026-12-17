@@ -45,6 +45,7 @@ Use `./dx select --forms '(inside (file "dx.lib") (form target))' app` to inspec
 See [structural editing](.claude/skills/dx/references/commands.md#structural-editing) for patch previews.
 Use `./dx select '(patch (replace (atom old-a) new-a) (replace (atom old-b) new-b))' FILE` to preview simultaneous edits.
 Every selector sees the original file and overlapping matches reject the whole patch.
+Use `./dx select --check --write QUERY FILE` to type-check a single-file source patch before applying it.
 If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.
 
 When changing dX syntax, migrate the compiler, libraries, examples and documentation together.

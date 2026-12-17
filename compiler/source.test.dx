@@ -18,6 +18,20 @@
       ((Ok {entry "" units (:array {source {path "<stdin>"}} {source {path "dep.dx"}} {source {path "std/text.dx"}})}) true)
       (_ false))))
 
+(test "an entry overlay keeps the module owner and reads only its dependencies"
+  (let/* [
+    (code "(import dep) (fn answer [] i32/T (dep/value))")
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("dir/dep.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+        (_ (raise file)))))
+    (program (source/load-entry "dir/main.dx" load false (variant _ None) (variant _ None)
+      :overlay (variant _ Some code)))]
+    (match program
+      ((Ok {entry "main" units (:array {source {path "dir/main.dx" text actual}} {source {path "dir/dep.dx"}})})
+        (text/= actual code))
+      (_ false))))
+
 (test "an extensionless script can import a sibling module with the same stem"
   (let load (lambda [(entry text/T)]
     (source/load entry (lambda [file]

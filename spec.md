@@ -26,13 +26,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Add an opt-in type check before applying a single-file structural edit with `dx select --check --write`.
-Use the original file location to resolve imports and check the complete edited text before the atomic replacement.
-For example, replacing `42` with `true` in `(fn answer [] i32/T 42)` must report a type error and leave the file unchanged.
-Cover a valid multi-rule patch, a rejected edit, a local import and a repair of an existing type error.
-Keep ordinary structural editing available for data files and partial programs.
+Let `dx select --source` return the complete revised source for one patch without writing the file.
+Support `--check` for a type-checked pipeline and preserve comments, line endings and the absence of a final newline.
+Keep diagnostics separate from source output and test a rejected patch, a no-match query and a successful pipe into `dx check -`.
 
 ## Implementation notes
+
+Use `dx select --check` to validate a structural patch before previewing it or `--check --write` to apply it to one file.
+The compiler checks the complete revision under the entry’s own name with its original import resolution.
+Use `--workspace DIR` to grant access to sibling libraries.
+The original file can contain a type error that the patch repairs.
+A failed check produces no edit records and leaves the file unchanged.
 
 An irrefutable arm with a literal `:when true` ends the reachable part of a match for host effects.
 Earlier branches and subject evaluation still count, even when the guarded arm returns a callback and an earlier arm continues.

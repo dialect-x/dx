@@ -25,7 +25,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -33,6 +33,7 @@
     ((Signature) "signature")
     ((Body) "body")
     ((Check) "check")
+    ((CheckSource) "check-source")
     ((Bindings) "bindings")
     ((Calls) "calls")
     ((CallsWithBindings) "calls-with-bindings")
@@ -62,7 +63,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -101,7 +102,8 @@
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T)])
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
-  (edit (option/T Edit) :default (variant _ None))] (result/T source/Program text/T)
+  (edit (option/T Edit) :default (variant _ None))
+  (overlay (option/T text/T) :default (variant _ None))] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -120,7 +122,7 @@
             (variant option/T Some (library/resolver libraries)))
           (variant _ None)))
         (reuse (option/map edit (lambda [revision] (get (get revision session) documents))))]
-        (result/map-error (source/load-entry path load standard block resolver :reuse reuse) source/format-error)))
+        (result/map-error (source/load-entry path load standard block resolver :reuse reuse :overlay overlay) source/format-error)))
     ((None)
       (if (get input library) (raise "--library requires --entry")
         (if (and (get input standard) (! (get input separate))) (raise "--std requires --entry")
@@ -204,7 +206,7 @@
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
+    (all (match query ((:or (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -265,9 +267,15 @@
           (return (variant _ Ok (variant _ Lines (array/literal text/T report))))))
       (_ ())))
     (files ((vector/create InputFile)))
+    (overlay (match query
+      ((CheckSource)
+        (match (get request entry)
+          ((None) (raise "check-source requires --entry"))
+          (_ (variant option/T Some (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read source"))))))
+      (_ (variant _ None))))
     (original (try/result (program request (match query
       ((:or (Tests) (TestList) (BuildInputs) (EmitInputs) (ModuleInputs)) (variant _ Some files))
-      (_ (variant _ None))))))
+      (_ (variant _ None))) :overlay overlay)))
     (prepared (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0)))))
     (input (get prepared graph))
     (index (get prepared index))
@@ -311,7 +319,7 @@
           ((:array "--select" :rest) (raise "effects --select expects one selector without --from"))
           (_ (pipeline/effects prepared start names))))
           (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
-      ((Check)
+      ((:or (Check) (CheckSource))
         (let functions (try/result (pipeline/check prepared))
           (variant _ Ok (variant _ Lines (array/map functions describe)))))
       ((TestList)
@@ -610,6 +618,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit.")
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ CheckSource) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/rest "name" "Local or qualified names. Omit for check, check-source, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit.")
       run)))

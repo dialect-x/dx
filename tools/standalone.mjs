@@ -75,7 +75,7 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
   const bootstrap = bootstrapEntries.has(entry) &&
-    (query === 'check' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
+    (query === 'check' || query === 'check-source' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
   const suite = (query === 'tests' || query === 'test-list') && !block &&
     dirname(entry) === compilerDir && entry.endsWith('.test.dx')
   return ['run', '-W', compilerFeatures, ...(bootstrap || suite ? ['-O', bootstrapHeap] : []),
@@ -87,10 +87,10 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
  * Runs a trusted compiler with independent source and standard library directories.
  * @returns The compiler output, consuming stdin only for an explicit source stream.
  */
-export function compileStandalone(compiler, entry, query, {block, names = [], layout = sourceLayout(entry)} = {}) {
+export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry)} = {}) {
   try {
     return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, block),
-      {input: block?.source, stdio: layout.stdin ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
+      {input: source ?? block?.source, stdio: layout.stdin ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }

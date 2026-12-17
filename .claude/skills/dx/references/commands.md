@@ -2270,7 +2270,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 ## Structural editing
 
-Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--write] QUERY} FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
@@ -2449,7 +2449,14 @@ Add `--write` before the query to apply it to one regular file.
 The tool rejects overlapping hits, token merges, malformed syntax and writes through links.
 It reparses the result before replacing the file.
 Outside matched ranges, comments, indentation and line endings stay intact.
-Review the preview and follow up with `./dx fmt --check FILE` and `./dx check FILE` for formatting and type checks.
+Use `--check` with one regular file to preview only patches that pass type checking.
+Add `--write` to apply the checked text atomically.
+The compiler checks all replacements together under the original file name, so a patch can repair an existing type error.
+Add `--workspace DIR` for sibling library dependencies as with `dx check`.
+A type error exits with status 2, writes the diagnostic to stderr and leaves both stdout and the file untouched.
+No matches still exit with status 1 without checking the file.
+Omit `--check` for data or incomplete programs.
+Run `./dx fmt --check FILE` separately to verify formatting.
 
 Group one or more replacements under `patch` to match every rule against the original document.
 This lets you swap tokens without an intermediate name.

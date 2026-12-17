@@ -211,6 +211,42 @@ function compareRpcBatches(rpc) {
   assert.deepEqual(replies.at(-1).result.edits, [])
 }
 
+function checkTypedPatch() {
+  const folder = mkdtempSync(join(dir, 'checked patch '))
+  const file = join(folder, 'entry.dx')
+  const original = '(import dep)\r\n(fn answer [] i32/T (dep/value)) ; original\r\n'
+  writeFileSync(file, original, {flag: 'wx'})
+  writeFileSync(join(folder, 'dep.dx'), '(fn value [] i32/T 42) (fn enabled [] bool/T true)', {flag: 'wx'})
+  const change = '(replace (atom dep/value) dep/enabled)'
+  const patch = '(patch ' + change + ' (replace (atom i32/T) bool/T))'
+  const edited = original.replace('dep/value', 'dep/enabled').replace('i32/T', 'bool/T')
+  const select = (...args) => command('select', '--check', ...args, file)
+  for (const options of [[], ['--write']]) {
+    const bad = select(...options, change)
+    assert.equal(bad.status, 2)
+    assert.equal(bad.stdout, '')
+    assert.ok(bad.stderr.includes(file + ':2:'), bad.stderr)
+    assert.match(bad.stderr, /function result expects i32\/T, got bool\/T/)
+    assert.equal(readFileSync(file, 'utf8'), original)
+  }
+  const preview = select(patch)
+  assert.equal(preview.status, 0, preview.stderr)
+  assert.equal(readFileSync(file, 'utf8'), original)
+  const applied = select('--workspace', dir, '--write', patch)
+  assert.equal(applied.status, 0, applied.stderr)
+  assert.equal(applied.stdout, preview.stdout)
+  assert.equal(readFileSync(file, 'utf8'), edited)
+  // The original can be ill-typed as long as the complete patch repairs it.
+  writeFileSync(file, original.replace('dep/value', 'dep/enabled'))
+  const repair = select('--write', '(replace (atom i32/T) bool/T)')
+  assert.equal(repair.status, 0, repair.stderr)
+  assert.equal(readFileSync(file, 'utf8'), edited)
+  assert.equal(select('(atom answer)').status, 2)
+  assert.equal(select(change, file).status, 2)
+  assert.equal(select('--write', change).status, 1)
+  assert.equal(readFileSync(file, 'utf8'), edited)
+}
+
 async function checkSession() {
   for (const args of [[], ['-'], ['--write', '.']]) {
     assert.equal(command('select', '--stdio', ...args).status, 2)
@@ -577,6 +613,7 @@ try {
   writeFileSync(path, '(fn f [] i32/T\n 1')
   assert.equal(command('fix', '--write', 'code.dx').status, 1)
   assert.equal(read(), '(fn f [] i32/T\n 1')
+  checkTypedPatch()
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

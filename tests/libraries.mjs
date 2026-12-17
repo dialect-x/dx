@@ -51,6 +51,13 @@ try {
   assert.equal(run(), 'local\n')
   assert.deepEqual(await query(), {ok: true})
   connect('first')
+  // Resolve the edited entry through the same sibling library as a regular check.
+  const patch = '(replace (atom cli/println) cli/eprintln)'
+  const deniedPatch = spawnSync(dx, ['select', '--check', '--write', patch, entry], {cwd: app, encoding: 'utf8'})
+  assert.equal(deniedPatch.status, 2, deniedPatch.stderr)
+  assert.match(deniedPatch.stderr, /first\/dx\.lib: outside the granted directory/)
+  assert.match(command(0, 'select', '--check', patch, entry), /cli\/println => cli\/eprintln/)
+  assert.equal(readFileSync(entry, 'utf8'), program)
   if (workspace.length) {
     const denied = spawnSync(dx, ['check', entry], {cwd: app, encoding: 'utf8'})
     assert.equal(denied.status, 1)

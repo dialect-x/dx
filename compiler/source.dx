@@ -213,8 +213,10 @@
 
 ; Loads a source graph with optional syntax reuse across edits.
 ; A failed load leaves the previous complete set of documents intact.
+; @param overlay Replaces only the entry text while preserving its path and import resolution.
 (fn load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
-  (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))]
+  (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))
+  (overlay (option/T text/T) :default (variant _ None))]
   (result/T Program Error)
   (do
     (match reuse ((Some cache) (set cache reads 0)) (_ ()))
@@ -238,7 +240,9 @@
         (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
         (state (new-state standard resolver revision))
         (content (match block
-          ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
+          ((None) (match overlay
+            ((Some text) text)
+            (_ (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))))
           ((Some text) (if (reader/has-test text) text ""))))
         (_ (match block
           ((None) :when (and (! module-file) (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)))

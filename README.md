@@ -54,7 +54,7 @@ To send the greeting to stderr, preview a change scoped to `main`.
 ```
 
 The selector skips comments and strings.
-An agent can review the proposed edit, apply it with `--write` and run `./dx check app/hello.dx` to catch type errors.
+Use `--check` to type-check the proposed edit or `--check --write` to apply it only if it passes.
 
 ## What works today
 
@@ -307,10 +307,10 @@ Use a patch to preview several replacements against the same source.
 The following command changes the output stream and renames both occurrences of `first`.
 
 ```sh
-./dx select '(patch (replace (atom cli/println) cli/eprintln) (replace (atom first) greeting))' app/hello.dx
+./dx select --check '(patch (replace (atom cli/println) cli/eprintln) (replace (atom first) greeting))' app/hello.dx
 ```
 
-Add `--write` before the patch to apply it to one file.
+Add `--write` before the patch to apply it to one file after the complete revision passes type checking.
 If two rules target overlapping ranges, the entire patch fails and the file stays unchanged.
 
 Use `./dx select --spans '(path 1)' app/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
