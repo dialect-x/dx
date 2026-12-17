@@ -519,7 +519,7 @@
         (_ (trap)))))
     (imports (lambda [(name text/T)]
       (variant (option/T pipeline/EvaluationImports) Some
-        (new pipeline/EvaluationImports (array/literal _ name) load (source/cache)))))
+        (new pipeline/EvaluationImports (array/literal _ name) load (pipeline/evaluation-cache)))))
     (demo (imports "std/demo"))]
     (and
       (match (pipeline/evaluate "(demo/answer)" :imports demo)
@@ -536,6 +536,38 @@
           (match (pipeline/evaluate "1" :imports (imports name))
             ((Err "expected a standard library namespace such as std/path") true)
             (_ false)))))))
+
+(test "evaluation snapshots read once for display and invalidate transitive effects"
+  (let/* [
+    (reads (array/literal _ 0))
+    (pure "(fn get [] text/T \"hello\")")
+    (leaf (array/literal _ pure))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok "(import std/leaf) (fn read [] text/T (leaf/get))"))
+        ("std/leaf.dx"
+          (do
+            (array/set reads 0 (+ 1 (array/get reads 0)))
+            (variant _ Ok (array/get leaf 0))))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
+    (query (lambda [expression] (pipeline/evaluate expression :imports imports :type-only true)))]
+    (and
+      (match (pipeline/evaluate "(demo/read)" :imports imports)
+        ((Ok (Compiled "text/T" "text/T" 0 _)) true)
+        (_ false))
+      (= (array/get reads 0) 1)
+      (match (query "(text/code-unit-length (demo/read))") ((Ok (Typed "i32/T")) true) (_ false))
+      (= (array/get reads 0) 2)
+      (do
+        (array/set leaf 0 "(import/fn poll \"host\" \"poll\" [] i32/T) (fn get [] text/T (do (poll) \"hello\"))")
+        (match (query "(demo/read)")
+          ((Err message) (text/contains message "cannot verify :effects []"))
+          (_ false)))
+      (do
+        (array/set leaf 0 pure)
+        (match (query "(demo/read)") ((Ok (Typed "text/T")) true) (_ false))))))
 
 (test "expression type queries check the body without requiring a displayable result"
   (and

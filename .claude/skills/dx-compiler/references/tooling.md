@@ -80,6 +80,12 @@ Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` a
 The session accepts `eval [--type] [--import std/path,std/option] JSON_STRING`.
 With imports the launcher preopens only the bundled standard library at descriptor 3.
 Validate transitive names before loading them and reuse the session document cache.
+Keep byte comparisons and reads on the same descriptor with symlink following disabled.
+The evaluator reuses one prepared graph only when the import list and every dependency still match.
+Rebuild the expression scope and inference tables for each pass and reuse the same library snapshot for display helpers.
+Reuse checked dependency bodies for effect analysis only.
+Run the proof for each expression because callback arguments can change the permitted calls.
+Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
 Keep the default session free of directory grants.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
 

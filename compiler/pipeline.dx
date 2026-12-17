@@ -199,8 +199,16 @@
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
   (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
 
-; Supplies standard sources and a parsed document cache for a single evaluator session.
-(struct EvaluationImports [(names (array/T text/T)) (load source/Loader) (cache source/Cache)])
+; Keeps one prepared standard library graph per evaluator session.
+(struct/opaque EvaluationCache [(documents source/Cache) (mut previous (option/T EvaluationSnapshot))])
+
+(struct/private EvaluationSnapshot [(imports text/T) (prepared Prepared) (dependencies graph/Dependencies)])
+
+; Creates an empty cache for a new evaluator session.
+(fn evaluation-cache [] EvaluationCache (new EvaluationCache (source/cache) (variant _ None)))
+
+; Supplies the standard sources and cache for one expression.
+(struct EvaluationImports [(names (array/T text/T)) (load source/Loader) (cache EvaluationCache)])
 
 ; Each namespace must be a single standard module name before it enters generated source.
 (fn/private standard-name [(name text/T) (i i32/T)] bool/T
@@ -291,6 +299,49 @@
           (+ i 1))))
       (array/of-vector out))))
 
+(fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
+  (array/all (get graph units) (lambda [unit]
+    (let file (get unit source)
+      (or (text/= (get file path) "eval.dx")
+        (match (apply load (get file path))
+          ((Ok content) (text/= content (get file text)))
+          (_ false)))))))
+
+; The generated entry contains only imports and functions, so it cannot change library trait views.
+; Rebuild its declarations and all inference tables while retaining the expanded library units.
+(fn/private replace-expression [(prior Prepared) (wrapper text/T) (name text/T)] (result/T Prepared text/T)
+  (let/* [
+    (graph (get prior graph))
+    (units (get graph units))
+    (root (try/result (source/single (new source/Source "eval.dx" wrapper) :owner (get graph entry))
+      :map-error source/format-error))
+    (updated (with root {units (array/init (array/length units) (lambda [i]
+      (if (= i 0) (array/get (get root units) 0) (array/get units i))))}))
+    (index (try/result (symbol/collect updated :previous (variant _ Some (get prior index)))
+      :map-error (lambda [error] (explain "function" name error))))]
+    (variant _ Ok (with prior {graph updated index index}))))
+
+; Accessors belong to the same request and must see exactly the sources used to infer the type.
+(fn/private evaluation-input [(sources EvaluationImports) (declarations text/T) (wrapper text/T)
+  (name text/T) (same-request bool/T)] (result/T Prepared text/T)
+  (let/* [
+    (cache (get sources cache))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (if (text/= file "eval.dx") (variant _ Ok wrapper)
+        (if (text/starts-with file "std/") (apply (get sources load) file)
+          (raise "only standard library imports are available")))))
+    (_ (match (get cache previous)
+      ((Some snapshot) :when (and (text/= declarations (get snapshot imports))
+        (or same-request (unchanged-library (get (get snapshot prepared) graph) load)))
+        (return (replace-expression (get snapshot prepared) wrapper name)))
+      (_ ())))
+    (input (try/result (source/load-entry "eval.dx" load true (variant _ None) (variant _ None)
+      :reuse (variant _ Some (get cache documents))) :map-error source/format-error))
+    (prepared (try/result (prepare input "function" name)))]
+    (do
+      (set cache previous (variant _ Some (new EvaluationSnapshot declarations prepared (graph/dependency-cache))))
+      (variant _ Ok prepared))))
+
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
 (fn/private compile-expression [(expression text/T) (imports (option/T EvaluationImports)) (declarations text/T)
   (helpers text/T :default "") (type-only bool/T :default false)] (result/T Evaluation text/T)
@@ -302,26 +353,23 @@
     (report (lambda [(problem signature/Error)] text/T
       (let at (- (get (get problem token) start) (text/code-unit-length header))
         (text/format (reader/location "<eval>" expression (if (< at 0) 0 at)) ": " (get problem message)))))
-    (input (try/result (match imports
-      ((None) (source/single (new source/Source "<eval>" wrapper)))
-      ((Some sources)
-        (source/load-entry "eval.dx" (lambda [file]
-          (if (text/= file "eval.dx") (variant _ Ok wrapper)
-            (if (text/starts-with file "std/") (apply (get sources load) file)
-              (raise "only standard library imports are available"))))
-          true (variant _ None) (variant _ None) :reuse (variant _ Some (get sources cache)))))
-      :map-error source/format-error))
-    (owner (get input entry))
-    (prepared (try/result (prepare input "function" name)))
+    (prepared (try/result (match imports
+      ((None) (prepare (try/result (source/single (new source/Source "<eval>" wrapper))
+        :map-error source/format-error) "function" name))
+      ((Some sources) (evaluation-input sources declarations wrapper name (! (text/= helpers "")))))))
+    (owner (get (get prepared graph) entry))
     (index (get prepared index))
     (target (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))
     (sig (try/result (body/resolve index target) :map-error report))
     (type (signature/render-type (get sig result)))
+    (dependencies (match imports
+      ((Some sources) (option/map (get (get sources cache) previous) (lambda [snapshot] (get snapshot dependencies))))
+      (_ (variant _ None))))
     ; Type queries still check the entire body, including the host bound.
     (_ (if type-only
       (do
-        (try/result (graph/check (get prepared graph) index) :map-error report)
+        (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report)
         (return (variant _ Ok (variant _ Typed type)))) ()))
     (layers ((vector/create signature/Type)))
     (leaf (display-leaf (get sig result) layers))
@@ -340,7 +388,7 @@
         (return (compile-expression expression imports declarations (if simd
           (text/format functions "\n(fn " preview " [] byte-array/T " (vector-bytes (text/format "(" name ")")) ")")
           functions)))) ()))
-    (checked (try/result (graph/check (get prepared graph) index) :map-error report))
+    (checked (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report))
     (exports ((vector/create emit/Export)))]
     (do
       (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index owner preview)) target) false))

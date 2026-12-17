@@ -106,11 +106,11 @@
 
 ; Checks a standalone document.
 ; Parses one source and collects its inline namespaces.
-(fn single [(source Source)] (result/T Program Error)
+(fn single [(source Source) (owner text/T :default "")] (result/T Program Error)
   (let/* [
     (state (create false (variant _ None) (variant _ None)))
-    (entry (try/result (register state source "")))]
-    (variant _ Ok (new Program "" (array/of-vector (get state units)) (get entry document)))))
+    (entry (try/result (register state source owner)))]
+    (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document)))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
 

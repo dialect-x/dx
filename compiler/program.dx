@@ -16,6 +16,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/set)
 (import std/result)
 (import std/text)
@@ -76,6 +77,22 @@
       ((None) (variant (option/T body/Expr) None))
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new body/Function sig body))))
+
+; Retains checked dependencies for effect analysis while their entire library graph stays fixed.
+(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function))])
+
+; Starts a fresh body cache for a single library revision.
+(fn dependency-cache [] Dependencies (new Dependencies (map/create)))
+
+; Callers still prove each bound against the current expression and its callback arguments.
+(fn/private dependency [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
+  (result/T body/Function signature/Error)
+  (if (! (text/starts-with (get item owner) "std/")) (check-definition index item)
+    (let key (symbol/result-key item)
+      (match (map/get (get cache items) key)
+        ((Some prior) :when (ref/same item (get (get prior signature) definition)) (variant _ Ok prior))
+        (_ (let checked (try/result (check-definition index item))
+          (do (map/put (get cache items) key checked) (variant _ Ok checked))))))))
 
 ; Records host declarations in source order across all five index spaces.
 (enum Import (Host function/T) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
@@ -191,10 +208,12 @@
 ; Validates functions across a local graph.
 ; Checks local definitions and retains host signatures without executable bodies.
 ; @param command-main Identifies the function the command wrapper will invoke after initialization.
+; @param dependencies Reuses library bodies only while all standard sources and imported namespaces remain unchanged.
 ; @param previous Supplies checked functions in declaration order for validation of an editor revision.
 (fn check [(input source/Program) (index symbol/T)
   (command-main (option/T symbol/Definition) :default (variant _ None))
-  (previous (array/T body/Function) :default (array/literal _))] (result/T Checked signature/Error)
+  (previous (array/T body/Function) :default (array/literal _))
+  (dependencies (option/T Dependencies) :default (variant _ None))] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
     (layouts (growth/create))
@@ -288,7 +307,9 @@
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
         (_ (try/result (instance/check index items)))
-        (_ (try/result (effect/check index items check-definition)))]
+        (_ (try/result (effect/check index items (match dependencies
+          ((None) check-definition)
+          ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))))]
         (variant _ Ok (new Checked (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))

@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+A resident evaluator reuses the expanded standard library and checked function bodies for effect analysis while the imports and dependency contents stay unchanged.
+Each request checks the expression and its host effect bound afresh.
+Display accessors use the same source snapshot as type inference.
+
 Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
 Repeat `--import` for more namespaces or add `--type` to inspect the inferred type.
 
@@ -2381,10 +2385,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reduce the cost of repeated `dx eval --import std/path` requests.
-Use [the evaluator benchmark](bench/README.md) to measure type queries and value requests separately.
-Look for repeated library checks across requests and during display accessor generation.
-Preserve source invalidation, diagnostic positions and restrictions on host access.
+Display `std/option/T` results in `dx eval`, starting with `(path/maybe-relative "a" "b")` under `--import std/path`.
+Show both `(Some "../b")` and `(None)` without requiring an explicit import of the transitive option namespace.
+Use the nominal type identity and typed Wasm accessors so user-defined enums with the same constructor names stay distinct.
+Test absent values, bounded previews, unsupported payloads and single evaluation in both CLI and resident sessions.
 
 ### Recent progress
 

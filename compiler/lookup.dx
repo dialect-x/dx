@@ -346,6 +346,7 @@
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
+  (evaluation pipeline/EvaluationCache) (mut standard (map/T text/T StandardFile))
   (mut sources (map/T text/T CachedFile))])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
@@ -429,6 +430,31 @@
     (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
       "\",\"sources\":[" (text/join paths ",") "]}"))))
 
+(struct/private StandardFile [(content text/T) (bytes byte-array/T)])
+
+; Compare bytes before decoding and keep only files read for this request.
+; Both paths reject symlinks even if the target has identical contents.
+(fn/private standard-loader [(cache SessionCache)] source/Loader
+  (let/* [
+    (previous (get cache standard))
+    (current ((map/create text/T StandardFile)))]
+    (do
+      (set cache standard current)
+      (lambda [(file text/T)] (result/T text/T text/T)
+        (let/* [
+          (path (text/slice file 4 (text/code-unit-length file)))
+          (item (match (map/get current path)
+            ((Some loaded) loaded)
+            (_ (match (map/get previous path)
+              ((Some old) :when (match (cli/file-equals-at 3 path (get old bytes) :follow false)
+                ((Ok true) true)
+                (_ false)) old)
+              (_ (let content (try/result (read false path :follow false))
+                (new StandardFile content (match (utf8/encode content) ((Ok bytes) bytes) (_ (trap))))))))))]
+          (do
+            (map/put current path item)
+            (variant _ Ok (get item content))))))))
+
 (fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
@@ -443,8 +469,8 @@
           (if (and (get entry standard) (! (get entry separate)))
             (variant (option/T pipeline/EvaluationImports) Some
               (new pipeline/EvaluationImports (text/split (get fields first) ",")
-                (lambda [file] (read false (text/slice file 4 (text/code-unit-length file)) :follow false))
-                (get cache documents)))
+                (standard-loader cache)
+                (get cache evaluation)))
             (raise "evaluation imports require the standard library directory")))
         (_ (variant _ None))))
       (expression (try/result (json/read-string (match selection ((Some fields) (get fields second)) (_ payload)))
@@ -520,7 +546,7 @@
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
-  (let cache (new SessionCache (variant _ None) (source/cache) (pipeline/history) (map/create))
+  (let cache (new SessionCache (variant _ None) (source/cache) (pipeline/history) (pipeline/evaluation-cache) (map/create) (map/create))
     (match (cli/fold-stdin-lines ()
       (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
         (variant _ Ok (cli/println (match (reply cache entry line)

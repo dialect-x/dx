@@ -239,6 +239,41 @@ async function checkArrayPreviews() {
     {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
 }
 
+async function checkEvaluationEdits() {
+  const {evaluationSession} = await import(join(checkout, 'tools/standalone-session.mjs'))
+  const entry = join(checkout, 'std/sample.dx')
+  const file = join(checkout, 'std/leaf.dx')
+  const twin = join(checkout, 'std/twin.dx')
+  const text = n => `(fn number [] i32/T ${n})`
+  writeFileSync(entry, '(import std/leaf) (fn read [] i32/T (leaf/number))', {flag: 'wx'})
+  writeFileSync(file, text(41), {flag: 'wx'})
+  writeFileSync(twin, text(42), {flag: 'wx'})
+  const session = evaluationSession(compiler, ['std/sample'])
+  const expression = '(sample/read)'
+  async function value() {
+    const result = await session.compile(expression)
+    assert.equal(result.ok, true, result.diagnostic)
+    const module = new WebAssembly.Module(Buffer.from(result.wasm, 'base64'))
+    return new WebAssembly.Instance(module).exports.value()
+  }
+  try {
+    assert.equal(await value(), 41)
+    assert.deepEqual(await session.type(expression), {ok: true, type: 'i32/T'})
+    writeFileSync(file, text(42))
+    assert.equal(await value(), 42)
+    rmSync(file)
+    symlinkSync('twin.dx', file)
+    assert.match((await session.type(expression)).diagnostic, /std\/leaf\.dx: cannot read/)
+    rmSync(file)
+    assert.match((await session.type(expression)).diagnostic, /std\/leaf\.dx: not found/)
+    writeFileSync(file, text(43), {flag: 'wx'})
+    assert.equal(await value(), 43)
+  } finally {
+    session.close()
+    for (const path of [entry, file, twin]) rmSync(path, {force: true})
+  }
+}
+
 function checkEvaluationImports() {
   const resolve = '(path/resolve "src/lib" "../main.dx")'
   const args = ['eval', '--import', 'std/path']
@@ -257,6 +292,14 @@ function checkEvaluationImports() {
   } finally {
     rmSync(shadow, {recursive: true})
   }
+  // The same higher-order function needs a new host proof for each callback.
+  const map = body => `(array/map (array/literal _ 1) (lambda [x] ${body}))`
+  const callbacks = [map('(+ x 1)'), map('(do (cli/println "hi") x)'), map('(+ x 2)')]
+  const replies = invoke(['eval', '--import', 'std/array', '--import', 'std/cli', '--stdio'],
+    {input: callbacks.join('\n')}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.equal(replies[0].value, '[2]')
+  assert.match(replies[1].diagnostic, /cannot verify :effects \[\]: .*cli\/println/)
+  assert.equal(replies[2].value, '[3]')
   const relative = '(path/maybe-relative "a" "b")'
   assert.equal(invoke(['eval', '--type', '--import', 'std/path', relative]), '(std/option/T text/T)\n')
   const input = [`(option/value-or ${relative} "missing")`, '(path/resolve 1 "x")', resolve].join('\n')
@@ -918,6 +961,7 @@ async function checkLauncher() {
   await checkExecutionLimits()
   checkEvaluation()
   checkEvaluationImports()
+  await checkEvaluationEdits()
   checkExpressionTypes()
   checkReferencePreviews()
   await checkArrayPreviews()
