@@ -1,0 +1,27 @@
+; @module
+; Plans explicit source reads for a flow check without consulting the snapshot.
+
+(import std/array)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Pairs a logical snapshot name with a file under the granted directory.
+(struct T [(name text/T) (path text/T)])
+
+; Parses plain paths and NAME=PATH mappings in command order before any file opens.
+(fn try-parse [(args (array/T text/T))] (result/T (array/T T) text/T)
+  (let seen ((set/create text/T))
+    (array/try-map args (lambda [(arg text/T)] (result/T T text/T)
+      (let/* [
+        (item (match (text/split-once arg "=")
+          ((Some parts) (new T (get parts first) (get parts second)))
+          (_ (new T arg arg))))
+        (name (get item name))
+        (path (get item path))]
+        (do
+          (if (or (text/= name "") (text/= path "")) (raise "expected a source path or NAME=PATH") ())
+          (if (or (text/starts-with path "/") (array/any (text/split path "/") (lambda [part] (text/= part ".."))))
+            (raise (text/format "expected a file under the granted directory: " path)) ())
+          (if (set/insert seen name) (variant _ Ok item)
+            (raise (text/format "duplicate source: " name)))))))))

@@ -1221,6 +1221,8 @@ Query the `lambda` keyword with `dx type` for the checked function signature and
 The query covers checked function invocations before optimization, including nested closures.
 Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
 Recheck after edits and verify every referenced revision before joining results to other data.
+When the report names files relative to different roots, pass explicit `NAME=PATH` arguments to `pkg/check-flow.dx` under one directory grant.
+For example, `check-flow.dx=pkg/check-flow.dx` maps the entry while `std/text.dx` needs no mapping.
 Use [`call/try-parse`](../../../../pkg/analysis#linking-nested-results-to-parameters) for these checks and [`pkg/check-flow.dx`](../../../../pkg/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
 Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form warning unit-mismatch)' -` to extract warnings or use [the typed reader](../../../../pkg/analysis/README.md#reading-flow-diagnostics) to verify revisions before displaying paths.
 

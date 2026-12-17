@@ -26,12 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Make the [flow checker](pkg/check-flow.dx) usable on repository files that import both package and standard modules without copying sources into a temporary tree.
-Allow explicit mappings from snapshot paths to files under a single granted root while preserving digest checks.
-Reject duplicate logical paths and never open a path just because a snapshot names it.
-Exercise the command on its own checked report and on a labeled fixture.
+Extend the [host effect checks](verify/README.md#host-access-through-callbacks) to first-argument pipelines.
+Compare named stages, immutable local callbacks and inline lambdas with equivalent nested calls.
+Vary host reads in the input and stages, check empty and explicit effect bounds and compare the ordered runtime calls.
+Include a failing mutation to show the check detects a dropped or repeated effect.
 
 ## Implementation notes
+
+The [flow checker](pkg/README.md#running-the-flow-rules) accepts explicit `NAME=PATH` mappings under a single granted directory.
+It validates the command-line mappings before reading files and checks source digests under their original snapshot names.
 
 The flow checker follows immutable local callback aliases through their checked bindings.
 Each rule summarizes a lambda once and uses the supplied arguments of each invocation independently.

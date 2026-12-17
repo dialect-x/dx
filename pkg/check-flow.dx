@@ -5,6 +5,7 @@
 (import analysis/call)
 (import analysis/diagnostic)
 (import analysis/flow)
+(import flow-source)
 (import flow-tag)
 (import std/array)
 (import std/cli)
@@ -13,9 +14,10 @@
 (import std/result)
 (import std/text)
 
-(fn/private load [(sources (map/T text/T text/T)) (path text/T)] (result/T unit/T text/T)
-  (let code (try/result (cli/read-file-text path) :map-error (lambda [_] (text/format "cannot read " path)))
-    (variant _ Ok (map/put sources path code))))
+(fn/private load [(sources (map/T text/T text/T)) (item flow-source/T)] (result/T unit/T text/T)
+  (let code (try/result (cli/read-file-text (get item path))
+    :map-error (lambda [_] (text/format "cannot read " (get item path))))
+    (variant _ Ok (map/put sources (get item name) code))))
 
 (fn/private via [(label text/T) (span binding/Span)] text/T
   (text/format " via " label (get span start) ".." (get span end)))
@@ -78,8 +80,9 @@
 (fn/private run [(paths (array/T text/T)) (budget i32/T) (output Output) (rule (option/T diagnostic/Rule))]
   (result/T unit/T text/T)
   (let/* [
+    (files (try/result (flow-source/try-parse paths)))
     (sources ((map/create text/T text/T)))
-    (_ (try/result (array/try-for-each paths (lambda [path] (load sources path)))))
+    (_ (try/result (array/try-for-each files (lambda [item] (load sources item)))))
     (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
     (facts (try/result (call/try-parse sources input)))
     (state (try/result (flow/try-prepare facts flow-tag/try-read)))
@@ -93,7 +96,7 @@
 (fn main [] unit/T
   (match (cli/parse-as "check-flow" "Check a dx calls snapshot from stdin."
     (cli/combine4
-      (cli/rest "source" "Source paths as named in the report." :required true)
+      (cli/rest "source" "Source PATH or NAME=PATH mapping from a snapshot name to a file under the granted directory." :required true)
       (cli/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
       (cli/combine
         (cli/flag "explain" :help "Show why each incomplete check stopped.")

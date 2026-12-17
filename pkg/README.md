@@ -121,7 +121,24 @@ Either selection validates all recognized tags on referenced declarations.
 Each rule has its own return summaries and visit budget.
 See the [analysis API](analysis/README.md#checking-typed-annotations) to supply annotations without Markdown.
 
-For multiple files, list each source path exactly as it appears in the report under the granted directory.
+List each source as `PATH` when the report and the granted directory use the same path.
+Use `NAME=PATH` when a snapshot name differs from its location under the granted directory.
+Only the first equals sign separates the name from the file path.
+The checker rejects duplicate names, empty names or paths, absolute file paths and parent components before opening any source.
+The directory grant still controls filesystem access.
+
+For example, check the tool itself from the repository root.
+
+```sh
+./dx calls --bindings pkg/check-flow.dx |
+  ./dx run --read-dir . pkg/check-flow.dx \
+    check-flow.dx=pkg/check-flow.dx flow-source.dx=pkg/flow-source.dx \
+    analysis/diagnostic.dx=pkg/analysis/diagnostic.dx \
+    analysis/flow.dx=pkg/analysis/flow.dx analysis/call.dx=pkg/analysis/call.dx \
+    std/map.dx std/cli.dx std/array.dx std/text.dx
+```
+
+The report uses package-relative names for the entry and local imports while standard imports retain their `std/` prefix.
 The [command](check-flow.dx) opens only files named on its command line.
 A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
 Warnings leave the exit status at zero.

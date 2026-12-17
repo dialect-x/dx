@@ -1,0 +1,20 @@
+(import flow-source)
+(import std/array)
+(import std/text)
+
+(test "source mappings preserve logical names and split only the first equals sign"
+  (match (flow-source/try-parse (array/literal text/T "std/map.dx" "lib/time.dx=pkg/a b=c.dx"))
+    ((Ok (:array {name "std/map.dx" path "std/map.dx"} {name "lib/time.dx" path "pkg/a b=c.dx"})) true)
+    (_ false)))
+
+(test "plain paths and explicit mappings share a single logical namespace"
+  (match (flow-source/try-parse (array/literal text/T "time.dx" "time.dx=pkg/time.dx"))
+    ((Err "duplicate source: time.dx") true)
+    (_ false)))
+
+(test "source mappings reject empty names, missing files and paths outside the root"
+  (array/all (array/literal text/T "" "=a.dx" "a.dx=" "x=/tmp/a.dx" "x=lib/../a.dx" "../a.dx")
+    (lambda [arg]
+      (match (flow-source/try-parse (array/literal text/T arg))
+        ((Err _) true)
+        (_ false)))))
