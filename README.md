@@ -209,6 +209,15 @@ See the [test reference](.claude/skills/dx/references/commands.md#running-tests)
 
 ## Generating a module reference
 
+In the current checkout, inspect a local module without building it or following its imports.
+Pass a symbol for its full documentation or pipe the public signatures into a selector.
+
+```sh
+./dx help --file pkg/catalog.dx
+./dx help --file pkg/catalog.dx length
+./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
+```
+
 Run the [manual generator](pkg/README.md#generating-an-api-page) on a dX source file to create a self-contained HTML document.
 
 ```sh

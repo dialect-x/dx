@@ -30,7 +30,7 @@ if [[ ${1-} == upgrade ]]; then
 fi
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
-  usage 2>&1 | node "$repo/tools/help.mjs" "$@"
+  node "$repo/tools/help.mjs" "$(usage 2>&1)" "$@"
   exit $?
 fi
 [[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }

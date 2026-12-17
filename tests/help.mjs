@@ -6,9 +6,9 @@ import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'nod
 import {join, resolve} from 'node:path'
 
 const root = resolve(process.argv[2] || '.')
-function run(args, status = 0) {
+function run(args, status = 0, input = '') {
   const result = spawnSync(join(root, 'dx'), args, {
-    encoding: 'utf8', env: {...process.env, DX_COMPILER: '/missing/compiler.wasm'},
+    encoding: 'utf8', input, env: {...process.env, DX_COMPILER: '/missing/compiler.wasm'},
   })
   assert.equal(result.status, status, result.stderr)
   assert.equal(status ? result.stdout : result.stderr, '')
@@ -82,6 +82,59 @@ for (const args of [[], ['run'], ['std/array/copy-range'], ['std/../dx'], ['--se
   run(['help', '--sexp', ...args], 2)
 }
 
+// A local file can share a standard module name without inheriting its built-ins.
+const local = mkdtempSync(join(tmpdir(), 'dx local help-'))
+let localCatalog
+try {
+  const path = join(local, 'array.dx')
+  writeFileSync(path, `; @module
+; Local **tools**.
+
+(import unavailable)
+; Hides the representation.
+(struct/opaque Box [(secret i32/T)])
+; Keeps \`x\` unchanged.
+; @returns a value like (fn pretend [] i32/T)
+(fn (keep A) [(x A)] A :effects [] (helper x))
+(fn/private helper [(x i32/T)] i32/T x)
+(fn count [] i32/T 42) ; Counts items.
+(test "private test" true)
+`, {flag: 'wx'})
+  const summary = run(['help', '--file', path])
+  assert.ok(summary.startsWith(path + '\n\nLocal **tools**.\n'))
+  assert.ok(summary.includes('(fn count [] i32/T)\n  Counts items.'))
+  assert.doesNotMatch(summary, /@returns|secret|helper|Built-in|unavailable|private test/)
+  const signature = '(fn (keep A) [(x A)] A :effects [])'
+  const markdown = 'Keeps `x` unchanged.\n@returns a value like (fn pretend [] i32/T)'
+  assert.equal(run(['help', '--file', path, 'keep']), signature + '\n\n' + markdown + '\n')
+  const member = `  (member ${JSON.stringify(path + '/keep')}
+    ${signature}
+    (doc ${JSON.stringify(markdown)}))`
+  const header = `(module ${JSON.stringify(path)}
+  (doc "Local **tools**.")`
+  assert.equal(run(['help', '--sexp', '--file', path, 'keep']), header + '\n' + member + ')\n')
+  localCatalog = run(['help', '--sexp', '--file', path])
+  assert.ok(localCatalog.includes(member))
+  const input = readFileSync(path)
+  assert.equal(run(['help', '--sexp', '--file', '-'], 0, input),
+    localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
+  assert.equal(run(['help', '--file', '-', 'keep'], 0, input), signature + '\n\n' + markdown + '\n')
+  assert.match(run(['help', '--file', '-'], 2, Buffer.from([0xff])), /<stdin>: invalid UTF-8/)
+  assert.match(localCatalog, /\(struct\/opaque Box\)/)
+  assert.doesNotMatch(localCatalog, /secret|helper|builtin|unavailable|private test/)
+  assert.match(run(['help', '--file', path, 'helper'], 2), /Unknown symbol helper/)
+  assert.match(run(['help', '--file', path + '.missing'], 2), /Failed to read file/)
+  assert.match(run(['help', '--file', local], 2), /directory/i)
+  const invalid = join(local, 'invalid.dx')
+  writeFileSync(invalid, Buffer.from([0xff]), {flag: 'wx'})
+  assert.match(run(['help', '--sexp', '--file', invalid], 2), /invalid UTF-8/)
+  for (const args of [[], [path, 'keep', 'extra']]) {
+    assert.match(run(['help', '--file', ...args], 2), /Usage: dx help/)
+  }
+} finally {
+  rmSync(local, {recursive: true, force: true})
+}
+
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
 if (process.argv[2]) checkExamples()
@@ -115,6 +168,7 @@ function checkExamples() {
     const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
     const select = (query, input = catalog) => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
       {...options, input, encoding: 'utf8'})
+    assert.equal(select('(form fn)', localCatalog), '(fn (keep A) [(x A)] A :effects [])\n(fn count [] i32/T)\n')
     const bounded = select('(enclosing (form member) (child (form member) (clause :effects [])))')
     const paths = select('(child (form member) (text))', bounded).trimEnd().split('\n').map(JSON.parse)
     assert.ok(paths.includes('std/argument/help') && paths.includes('std/argument/parse'))

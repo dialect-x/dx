@@ -1,4 +1,5 @@
 import {existsSync, readFileSync, readdirSync} from 'node:fs'
+import {readFile, SourceError} from './check-source.mjs'
 import {builtins} from './builtin-help.mjs'
 import {declarations, moduleHeader} from './documentation.mjs'
 
@@ -25,12 +26,13 @@ const commands = {
   locate: 'Map Wasm offsets to source positions.',
   recover: 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).',
   upgrade: 'Update a managed installation to the latest release.',
-  help: 'Browse commands and standard library documentation.',
+  help: 'Browse commands, standard library documentation and local modules.',
 }
 const root = new URL('../std/', import.meta.url)
-const usage = readFileSync(0, 'utf8').split('\n')[0].replace(/^Usage: dx /, '').split(' | dx ')
-const sexp = process.argv[2] === '--sexp'
-const topics = process.argv.slice(sexp ? 3 : 2)
+const [synopsis, ...args] = process.argv.slice(2)
+const usage = synopsis.split('\n')[0].replace(/^Usage: dx /, '').split(' | dx ')
+const sexp = args[0] === '--sexp'
+const topics = sexp ? args.slice(1) : args
 const modules = readdirSync(root).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 
@@ -43,10 +45,12 @@ function fail(message) {
 function checkoutCatalog(source) {
   const members = []
   for (const {head, markdown, tail, fields} of declarations(source, true)) {
-    if (!head || head.split(/[&/]/).includes('private') || ['import', 'impl', 'export'].includes(head)) continue
-    const symbol = fields[1].match(/^[ (]*([^\s()]+)/)[1]
-    const limit = head === 'fn' ? (fields[4] === ':effects' ? 6 : 4)
-      : head.endsWith('/opaque') ? 2 : fields.length
+    // Match the public declaration kinds in pkg/documentation/declaration.dx.
+    if (fields.length < 2 || !['fn', 'struct', 'enum', 'struct/opaque', 'enum/opaque', 'type/alias',
+      'trait', 'trait/view', 'import/fn', 'import/values', 'memory'].includes(head)) continue
+    if (head === 'fn' && fields.length < 4) continue
+    const symbol = fields[1].match(/^[ (]*([^\s()]+)/)?.[1] ?? ''
+    const limit = head === 'fn' ? fields.length - 1 : head.endsWith('/opaque') ? 2 : fields.length
     const signature = '(' + fields.slice(0, limit).join(' ') + ')'
     members.push({symbol, signature, doc: markdown || tail})
   }
@@ -73,18 +77,22 @@ function catalogReader() {
 }
 
 let readCatalog
-function library(name) {
+function catalog(source) {
   readCatalog ??= catalogReader()
-  const {header, members} = readCatalog(readFileSync(new URL(name + '.dx', root), 'utf8'))
+  return readCatalog(source)
+}
+
+function library(name) {
+  const {header, members} = catalog(readFileSync(new URL(name + '.dx', root), 'utf8'))
   return {header, members: members.concat(builtins(name))}
 }
 
 // Keep declarations as queryable forms and quote prose so examples cannot create matches.
 function moduleForm(name, header, members) {
-  const lines = ['(module ' + JSON.stringify('std/' + name)]
+  const lines = ['(module ' + JSON.stringify(name)]
   if (header) lines.push('  (doc ' + JSON.stringify(header) + ')')
   for (const {symbol, signature, doc, call} of members) {
-    lines.push('  (member ' + JSON.stringify('std/' + name + '/' + symbol),
+    lines.push('  (member ' + JSON.stringify(name + '/' + symbol),
       '    ' + (call ? '(builtin ' + signature + ')' : signature),
       '    (doc ' + JSON.stringify(doc) + '))')
   }
@@ -93,9 +101,23 @@ function moduleForm(name, header, members) {
 
 function showLibrary(name, symbol) {
   if (!modules.includes(name)) fail('Unknown module std/' + name + '. Try dx help std.')
-  const mod = library(name)
+  showModule('std/' + name, library(name), symbol, '(import std/' + name + ')', 'std/' + name)
+}
+
+function showFile(path, symbol) {
+  try {
+    const name = path === '-' ? '<stdin>' : path
+    const source = readFile(path === '-' ? 0 : path)
+    showModule(name, catalog(source), symbol, name, '--file ' + JSON.stringify(path))
+  } catch (error) {
+    if (error instanceof SourceError) fail(error.message)
+    throw error
+  }
+}
+
+function showModule(name, mod, symbol, heading, topic) {
   const members = symbol ? mod.members.filter(item => item.symbol === symbol) : mod.members
-  if (symbol && !members.length) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
+  if (symbol && !members.length) fail('Unknown symbol ' + symbol + '. Try dx help ' + topic + '.')
   if (sexp) return console.log(moduleForm(name, mod.header, members))
   if (symbol) {
     for (const item of members) {
@@ -104,7 +126,7 @@ function showLibrary(name, symbol) {
     }
     return
   }
-  console.log('(import std/' + name + ')\n')
+  console.log(heading + '\n')
   if (mod.header) console.log(mod.header + '\n')
   let builtIn = false
   for (const item of members) {
@@ -118,13 +140,17 @@ function showLibrary(name, symbol) {
 
 function help() {
   const [topic, arg, member] = topics
+  if (topic === '--file') {
+    if (!arg || topics.length > 3 || member === '') fail('Usage: dx help [--sexp] --file FILE [SYMBOL]')
+    return showFile(arg, member)
+  }
   if (sexp && topic !== 'std' && !topic?.startsWith('std/') && topic !== '--search') {
-    fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM}')
+    fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}')
   }
   if (!topics.length || (topics.length === 1 && ['-h', '--help'].includes(topic))) {
     console.log('Usage: dx COMMAND [OPTIONS]\n')
     for (const [name, summary] of Object.entries(commands)) console.log('  ' + name.padEnd(13) + summary)
-    console.log('\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --search TERM\ndx help --sexp std')
+    console.log('\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL]\ndx help --search TERM\ndx help --sexp std')
     return
   }
   if (topic === '--search' && arg && topics.length === 2) {
@@ -136,7 +162,7 @@ function help() {
         ('std/' + name + '/' + symbol + ' ' + doc).toLowerCase().includes(term))
       if (!found.length) continue
       hits += found.length
-      if (sexp) console.log(moduleForm(name, header, found))
+      if (sexp) console.log(moduleForm('std/' + name, header, found))
       else for (const {symbol, doc} of found) console.log('std/' + name + '/' + symbol + '  ' + doc.split('\n')[0])
     }
     if (!hits) fail('No standard library documentation matches ' + arg + '.')
@@ -154,7 +180,11 @@ function help() {
   if (topics.length !== 1 || !Object.hasOwn(commands, topic)) fail('Unknown help topic. Try dx help.')
   console.log(commands[topic] + '\n')
   if (topic === 'upgrade') return console.log('dx upgrade  (quick installs only)')
-  if (topic === 'help') return console.log('dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM}]')
+  if (topic === 'help') {
+    console.log('dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}]')
+    console.log('Use --file - to read source from stdin. Local help reads declarations without resolving imports.')
+    return
+  }
   if (topic === 'eval') {
     console.log("Try dx eval '(i31/from-i32 -1)' or omit the expression for an interactive session.")
     console.log('Each expression starts with fresh bindings and can use builtins without imports.')

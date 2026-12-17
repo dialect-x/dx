@@ -9,13 +9,24 @@ Compare `./dx help std/immutable-array/get` with `./dx help std/immutable-array/
 Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
 
+Use `./dx help --file FILE [SYMBOL]` to inspect public top-level declarations without checking the source, loading imports or running the module.
+Pass `-` for stdin, including unsaved edits.
+A module summary shows the first line of each declaration’s documentation.
+A symbol lookup shows the full Markdown.
+The reader omits function bodies, private declarations and opaque layouts.
+Use `./dx check` separately to validate the program.
+
 Add `--sexp` before the library topic or `--search` to get one `(module "std/NAME" ...)` form per matching module.
 An optional `(doc "MARKDOWN")` header precedes the members.
 Each `(member "std/NAME/SYMBOL" SIGNATURE (doc "MARKDOWN"))` contains a declaration without its body or a `(builtin CALL TYPE)` example.
 Documentation stays inside strings so examples in the prose cannot match a declaration query.
 Modules appear in name order and members retain declaration order followed by built-ins.
+For `--sexp --file FILE`, the supplied path replaces `std/NAME` in both forms.
+Stdin uses `<stdin>` and local files never inherit standard built-ins.
 
 ```sh
+./dx help --file pkg/catalog.dx length
+./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
 ./dx help --sexp std/immutable-array
 ./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -
 ./dx help --sexp std | ./dx select --forms '(enclosing (form member) (child (form member) (clause :effects [])))' - |

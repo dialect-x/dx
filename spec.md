@@ -32,9 +32,10 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend offline help to a local dX module so a caller can inspect its public API without building or running the project.
-Reuse the standard library’s human-readable and S-expression formats.
-Check public and private declarations, Markdown comments, paths with spaces and a selector pipeline over the result.
+Make public API queries point back to source declarations.
+Expose the declaration line and UTF-16 offset for local members in structured help.
+Check same-line declarations, CRLF, non-BMP characters and unsaved source against compiler location queries.
+Keep selectors over signature and documentation forms working.
 
 ## Implementation notes
 
@@ -920,6 +921,9 @@ The [Linux installer](install.sh) manages a complete release under the user’s 
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
 [`dx help --sexp std`](.claude/skills/dx/references/commands.md) emits module and member forms with queryable signatures and quoted Markdown.
+Use `dx help --file FILE [SYMBOL]` for public declarations in a local module or `--file -` for unsaved source.
+The same `--sexp` format uses the supplied path or `<stdin>` in place of the standard library name.
+Local documentation requires no compiler, import resolution or execution.
 Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.
 Select quoted strings with `(text)` or match a decoded value with `(text "name")` while retaining the original source spelling.
 Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
