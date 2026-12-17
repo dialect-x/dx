@@ -248,6 +248,10 @@ The checker benchmark validates the complete diagnostic against the one-shot com
 Its `valid_edit` and `invalid_edit` fields separate the two workloads.
 The first request includes startup with the current compiler build state.
 
+Run `node bench/check-session.mjs --unsaved` to send the payment edits as JSON strings over a resident session and compare each reply with `dx check -`.
+The benchmark keeps the entry on disk unchanged and normalizes the one-shot `<stdin>` path before comparing diagnostics.
+Times include JSON encoding, transport and response parsing.
+
 Run `node bench/check-session.mjs --payments` to edit the payment amount expression in a temporary copy of `app/json-total.dx`.
 The entry includes derived decoders and calls a generic fold.
 A valid edit adds an integer to the amount and an invalid edit replaces the expression with a boolean.

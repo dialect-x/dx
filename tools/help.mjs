@@ -169,6 +169,10 @@ function help() {
   if (['check', 'type', 'definition', 'references', 'rename', 'effects', 'bindings', 'calls'].includes(topic)) {
     console.log('Use - to read dX from stdin. Use --workspace DIR for local imports.\n')
   }
+  if (topic === 'check') {
+    console.log('With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.')
+    console.log('Each line receives one JSON reply.\n')
+  }
   if (topic === 'fmt') console.log('Use - to format dX from stdin and write to stdout or --check - to check without printing the source.\n')
   if (topic === 'select') {
     console.log('Use --source to print the complete revised file or pass - to read source from stdin.')

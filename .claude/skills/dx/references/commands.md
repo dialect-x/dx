@@ -522,7 +522,21 @@ The checker skips ambiguous matches and leaves an already bound prefix alone.
 
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 Send `check` followed by a newline after saving.
-Each request rereads the entry and its reachable imports, then writes one JSON line to stdout: `{"ok":true}` or `{"ok":false,"diagnostic":"..."}`.
+To check an unsaved revision, send `check-source`, a space and a JSON string containing the entire entry.
+Escape line breaks inside the string as `\n`.
+The checker resolves imports from the original entry location and validates the current contents of all dependencies.
+It never writes the revision to disk.
+The following session checks two unsaved revisions and then returns to the saved file.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check-source "(fn answer [] i32/T\n  true)"
+check-source "(fn answer [] i32/T\n  42)"
+check
+EOF
+```
+
+Each request writes one JSON line to stdout, either `{"ok":true}` or `{"ok":false,"diagnostic":"..."}`.
 Requests run in order.
 A diagnostic leaves the session available for the next edit.
 Close stdin to exit.

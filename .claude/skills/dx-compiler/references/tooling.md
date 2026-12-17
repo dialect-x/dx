@@ -16,7 +16,10 @@ Run the `local-compiler` command group to verify that `dx fix` can restore an un
 ## Checker sessions, caches and startup
 
 For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.
-Write each revision to the same entry or dependency, send `check` followed by a newline and read one JSON reply before the next edit.
+For entry edits, send `check-source ` followed by `JSON.stringify(source)` and a newline without writing the file.
+For dependency edits, update the dependency on disk and resend the entry or use `check` for the saved entry.
+Read one JSON reply before the next edit.
+Run `node tests/check-session.mjs --compiler FILE.wasm --overlay` to check cache invalidation across these transitions.
 Close standard input and wait for the process before removing its workspace.
 Restart the checker when changing compiler binaries.
 Compare the full diagnostic including its path and position with a fresh `./dx check --compiler FILE.wasm ENTRY.dx` when investigating a discrepancy.

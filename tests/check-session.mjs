@@ -13,7 +13,7 @@ import {codeBlocks} from '../tools/markdown.mjs'
 
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'},
-  ...Object.fromEntries(['reuse', 'names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results', 'project']
+  ...Object.fromEntries(['overlay', 'reuse', 'names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results', 'project']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const selected = options.compiler ? ['--compiler', options.compiler] : []
@@ -46,6 +46,45 @@ async function compare(ok, expected) {
   if (!ok) assert.ok(diagnostic)
   else assert.equal(diagnostic, '')
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+}
+
+async function checkOverlay() {
+  const disk = '(fn saved [] i32/T 7)'
+  const code = '; 🙂 "quoted"\r\n(import dep)\n(fn value [] i32/T (dep/value))'
+  const overlay = text => request('check-source ' + JSON.stringify(text))
+  const ok = {ok: true}
+  writeFileSync(file, disk)
+  writeFileSync(dep, '(fn value [] i32/T 42)')
+  assert.deepEqual(await request(), ok)
+  assert.deepEqual(await overlay(code), ok)
+  assert.deepEqual(await overlay(code), ok)
+  const bad = await overlay(code.replace('i32/T', 'i64/T'))
+  assert.equal(bad.ok, false)
+  assert.ok(bad.diagnostic.startsWith(file + ':3:'), bad.diagnostic)
+  assert.match(bad.diagnostic, /expects i64\/T, got i32\/T/)
+  assert.deepEqual(await overlay(code), ok)
+  writeFileSync(dep, '(fn value [] bool/T true)')
+  assert.equal((await overlay(code)).ok, false)
+  assert.deepEqual(await request(), ok)
+  assert.equal((await overlay(code)).ok, false)
+  rmSync(dep)
+  assert.match((await overlay(code)).diagnostic, /dep\.dx: not found/)
+  assert.deepEqual(await overlay(disk), ok)
+  writeFileSync(dep, '(fn value [] i32/T 43)', {flag: 'wx'})
+  assert.deepEqual(await overlay(code), ok)
+  for (const invalid of ['null', '"unterminated', '"ok" false']) {
+    assert.deepEqual(await request('check-source ' + invalid),
+      {ok: false, diagnostic: 'expected a JSON string containing the entry source'})
+  }
+  assert.equal((await overlay('(')).ok, false)
+  assert.deepEqual(await overlay(code), ok)
+  assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
+  assert.equal(readFileSync(file, 'utf8'), disk)
+  writeFileSync(file, '(')
+  assert.deepEqual(await overlay(code), ok)
+  assert.equal((await request()).ok, false)
+  assert.deepEqual(await overlay(code), ok)
+  assert.equal(readFileSync(file, 'utf8'), '(')
 }
 
 async function checkNameSuggestions() {
@@ -5626,7 +5665,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries) {
   const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
@@ -5829,7 +5868,7 @@ async function checkReuse() {
   assert.match((await request()).diagnostic, /stable\.dx:.*missing/)
 }
 try {
-  const groups = {reuse: checkReuse, names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
+  const groups = {overlay: checkOverlay, reuse: checkReuse, names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
     bindings: checkBindings, annotations: checkAnnotations, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])

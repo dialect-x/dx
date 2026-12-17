@@ -13,7 +13,11 @@ Diagnostics and local definitions retain `<stdin>`.
 Standard imports work directly and loose local imports require `--workspace DIR`.
 Rename rechecks edited text against the original dependency snapshot.
 The external project checks pipe a rename into a check and verify that a rejected edit leaves stdout empty.
-Resident sessions require a file because requests use stdin.
+Resident sessions use a file path to resolve imports.
+Send `check-source` followed by a JSON string to `dx check --stdio FILE` to check one unsaved revision.
+The next plain `check` reads the saved file.
+Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.
+Use `node bench/check-session.mjs --unsaved` to measure repeated edits against `dx check -`.
 
 Use `dx type --with-definition FILE --offsets N ...` or `dx type --with-definition FILE --select QUERY` for paired answers in a single command.
 One checked snapshot supplies both fields, including for stdin and resident checker requests.
@@ -26,11 +30,10 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support checking unsaved entry text in a resident `dx check --stdio FILE` session.
-Use a JSON string on one request line to carry multiline edits without changing the file.
-Keep imports relative to the entry and recheck changed dependencies.
-Test successful edits, diagnostics, recovery and a return to the on-disk file in one session.
-Measure repeated edits against one-shot checking.
+Support position and selector queries against unsaved entry text in a resident session.
+Let a client request types and definitions together without saving a file or changing what a subsequent plain query sees.
+Compare offsets, spans, diagnostics and import changes against a fresh check of the same revision.
+Reuse the prepared revision across checks and queries for identical text.
 
 ## Implementation notes
 

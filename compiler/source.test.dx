@@ -2,6 +2,7 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -31,6 +32,30 @@
       ((Ok {entry "main" units (:array {source {path "dir/main.dx" text actual}} {source {path "dir/dep.dx"}})})
         (text/= actual code))
       (_ false))))
+
+(test "entry overlays reuse unchanged imports and restore the saved source"
+  (let/* [
+    (cache (source/cache))
+    (saved "(fn disk [] i32/T 0)")
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("main.dx" (variant _ Ok saved))
+        ("dep.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+        (_ (raise file)))))
+    (parse (lambda [(overlay (option/T text/T)) (expected text/T) (reads i32/T)]
+      (match (source/load-entry "main.dx" load false (variant _ None) (variant _ None)
+        :reuse (variant _ Some cache) :overlay overlay)
+        ((Ok {units (:array {source {text code}} :rest)})
+          (and (text/= code expected) (= (source/parse-count cache) reads)))
+        (_ false))))
+    (first "(import dep) (fn f [] i32/T 1)")
+    (other "(import dep) (fn f [] i32/T 2)")]
+    (and
+      (parse (variant _ None) saved 1)
+      (parse (variant _ Some first) first 2)
+      (parse (variant _ Some first) first 0)
+      (parse (variant _ Some other) other 1)
+      (parse (variant _ None) saved 1))))
 
 (test "an extensionless script can import a sibling module with the same stem"
   (let load (lambda [(entry text/T)]

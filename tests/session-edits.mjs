@@ -3,7 +3,7 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs'
 
 /** Partitions standalone checker revisions into independent command tests. */
 export const standaloneEditGroups = {
-  'check-edits': ['reuse', 'names', 'suggestions', 'propagation', 'growth', 'items', 'derivations', 'annotations'],
+  'check-edits': ['overlay', 'reuse', 'names', 'suggestions', 'propagation', 'growth', 'items', 'derivations', 'annotations'],
   // The callback suite also runs bindings, constructors, private results, indirect calls and exits.
   'callback-edits': ['callbacks'],
   'pattern-edits': ['patterns'],

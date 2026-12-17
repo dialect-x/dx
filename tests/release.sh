@@ -68,6 +68,11 @@ chmod +x greet
 expect 'two words' ./greet 'two words'
 expect --help ./greet --help
 dx check main.dx
+# Check an unsaved revision under the original entry name and return to disk.
+expect $'{"ok":true}\n{"ok":true}' dx check --stdio main.dx <<'DX'
+check-source "(import answer)\n(fn other [] i32/T (answer/value))"
+check
+DX
 # Check a generated program without writing source to the project.
 printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
   dx fix - |

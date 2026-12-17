@@ -15,8 +15,11 @@ const workloads = {
   '--wasm': ['tools/wasm-to-dx.dx', '(byte-array/repeat 0 size)', n => `(byte-array/repeat ${n} size)`],
   '--payments': ['app/json-total.dx', '(get item cents)', n => `(+ (get item cents) ${n})`],
 }
-const workload = Object.hasOwn(workloads, process.argv[2]) && workloads[process.argv[2]]
-assert.ok(process.argv.length === (workload ? 3 : 2), 'Usage: node bench/check-session.mjs [--wasm|--payments|--large]')
+const unsaved = process.argv[2] === '--unsaved'
+const mode = unsaved ? '--payments' : process.argv[2]
+const workload = Object.hasOwn(workloads, mode) && workloads[mode]
+let revision
+assert.ok(process.argv.length === (workload ? 3 : 2), 'Usage: node bench/check-session.mjs [--wasm|--payments|--unsaved|--large]')
 const work = mkdtempSync(join(tmpdir(), 'dx-check-edits-'))
 const file = join(work, large ? 'compiler/lookup.dx' : 'main.dx')
 const leaf = large ? join(work, workload[0]) : workload ? file : join(work, 'step0.dx')
@@ -25,7 +28,9 @@ function edit(value) {
   if (workload) {
     const [path, body, replacement, invalid = 'false'] = workload
     assert.equal(client.split(body).length, 2, 'Update the edit site in ' + path)
-    writeFileSync(leaf, client.replace(body, value === 'false' ? invalid : replacement(value)))
+    const next = client.replace(body, value === 'false' ? invalid : replacement(value))
+    if (unsaved) revision = next
+    else writeFileSync(leaf, next)
   } else {
     writeFileSync(leaf, `(fn value [] i32/T ${value})`)
   }
@@ -35,7 +40,7 @@ function session(args) {
   const closed = once(proc, 'close')
   const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   async function check() {
-    proc.stdin.write('check\n')
+    proc.stdin.write(unsaved ? 'check-source ' + JSON.stringify(revision) + '\n' : 'check\n')
     const {value, done} = await replies.next()
     assert.equal(done, false, 'checker exited before replying')
     return JSON.parse(value)
@@ -43,7 +48,7 @@ function session(args) {
   return {proc, closed, check}
 }
 function single() {
-  const result = spawnSync(dx, ['check', file], {encoding: 'utf8'})
+  const result = spawnSync(dx, ['check', unsaved ? '-' : file], {input: revision, encoding: 'utf8'})
   assert.equal(result.stdout, '')
   const diagnostic = result.stderr.replace(/^Blocking waiting for file lock [^\n]*\n/gm, '').trimEnd()
   if (result.status === 0) {
@@ -51,8 +56,8 @@ function single() {
     return {ok: true}
   }
   assert.equal(result.status, 1, diagnostic)
-  assert.ok(diagnostic.includes(leaf), diagnostic)
-  return {ok: false, diagnostic}
+  assert.ok(diagnostic.includes(unsaved ? '<stdin>:' : leaf), diagnostic)
+  return {ok: false, diagnostic: unsaved ? diagnostic.replace(/^<stdin>:/, file + ':') : diagnostic}
 }
 const samples = {session: [], single: [], unchanged: [], unchangedInvalid: []}
 const edits = {valid: {session: [], single: []}, invalid: {session: [], single: []}}
@@ -73,6 +78,7 @@ try {
       writeFileSync(join(work, `step${i}.dx`), `(import step${i - 1}) (fn value [] i32/T (+ 1 (step${i - 1}/value)))`)
     }
   }
+  if (unsaved) writeFileSync(file, client, {flag: 'wx'})
   edit(0)
   const start = performance.now()
   current = session([])
@@ -116,7 +122,7 @@ try {
   }
   const editMedians = group => Object.fromEntries(modes.map(mode => [mode + '_ms', median(group[mode])]))
   console.log(JSON.stringify({
-    workload: large ? 'compiler' : workload ? basename(workload[0], '.dx') : 'import-chain',
+    workload: unsaved ? 'unsaved-json-total' : large ? 'compiler' : workload ? basename(workload[0], '.dx') : 'import-chain',
     valid_edit: editMedians(edits.valid), invalid_edit: editMedians(edits.invalid),
     recovery_edit: Object.fromEntries(modes.map(mode => [
       mode + '_ms', median(samples[mode].filter((_, i) => i % 3 === 2)),

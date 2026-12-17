@@ -368,7 +368,7 @@
     (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) bytes)
       (new Watched 3 path bytes))))
 
-(struct/private Snapshot [(inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
+(struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
   (mut answers (map/T text/T text/T))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
@@ -408,11 +408,20 @@
       (vector/push (get edit inputs) (get file watch))
       (variant _ Ok (get file content)))))
 
-(fn/private snapshot [(cache SessionCache) (entry Input) (kind Query) (name text/T)]
+; An unsaved revision replaces only the entry for one request.
+; Switching between disk and memory invalidates answers even if the imports are unchanged.
+(fn/private same-entry [(previous (option/T text/T)) (overlay (option/T text/T))] bool/T
+  (match previous
+    ((Some old) (match overlay ((Some current) (text/= old current)) (_ false)))
+    (_ (match overlay ((None) true) (_ false)))))
+
+(fn/private snapshot [(cache SessionCache) (entry Input) (kind Query) (name text/T)
+  (overlay (option/T text/T) :default (variant _ None))]
   (result/T Snapshot text/T)
   (let/* [
     (changed (match (get cache current)
       ((None) -1)
+      ((Some previous) :when (! (same-entry (get previous overlay) overlay)) -1)
       ((Some previous)
         (match (array/find-index (get previous inputs) (lambda [file] (! (unchanged file))))
           ((Some i) i)
@@ -420,7 +429,7 @@
     (_ (set cache current (variant _ None)))
     (files ((vector/create InputFile)))
     (edit (new Edit cache changed (map/create) (vector/create)))
-    (original (try/result (program entry (variant _ Some files) (variant _ Some edit))))
+    (original (try/result (program entry (variant _ Some files) (variant _ Some edit) :overlay overlay)))
     (_ (set cache sources (get edit sources)))
     (prepared (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
     (_ (array/for-each (array/of-vector files) (lambda [file]
@@ -428,13 +437,14 @@
     (present (array/filter (source-files original files) (lambda [file]
       (match (get file content) ((Some _) true) (_ false)))))
     (paths (array/map present (lambda [file] (get file path))))
-    (next (new Snapshot (array/of-vector (get edit inputs)) prepared paths (map/create)))]
+    (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared paths (map/create)))]
     (do (set cache current (variant _ Some next)) (variant _ Ok next))))
 
 (fn/private inspect [(cache SessionCache) (entry Input) (line text/T) (kind Query) (name text/T)
-  (run (-> pipeline/Prepared (result/T text/T text/T)))] (result/T text/T text/T)
+  (run (-> pipeline/Prepared (result/T text/T text/T)))
+  (overlay (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
-    (state (try/result (snapshot cache entry kind name)))
+    (state (try/result (snapshot cache entry kind name :overlay overlay)))
     (_ (match (map/get (get state answers) line)
       ((Some answer) (return (variant _ Ok answer)))
       (_ ())))
@@ -482,7 +492,20 @@
             (map/put current path item)
             (variant _ Ok (get item content))))))))
 
+(fn/private check-reply [(cache SessionCache) (entry Input) (overlay (option/T text/T))] (result/T text/T text/T)
+  (inspect cache entry "check" (variant _ Check) ""
+    (lambda [prepared]
+      (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))
+    :overlay overlay))
+
 (fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
+  (if (text/starts-with line "check-source ")
+    (let code (try/result (json/read-string (text/slice line (text/code-unit-length "check-source ") (text/code-unit-length line)))
+      :map-error (lambda [_] "expected a JSON string containing the entry source"))
+      (check-reply cache entry (variant _ Some code)))
+    (query-reply cache entry line)))
+
+(fn/private query-reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
       (type-only (text/starts-with line "eval --type "))
@@ -544,10 +567,7 @@
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
       ((:array "build") (build-reply cache entry false))
       ((:array "module") (build-reply cache entry true))
-      ((:array "check")
-        (inspect cache entry line (variant _ Check) ""
-          (lambda [prepared]
-            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
+      ((:array "check") (check-reply cache entry (variant _ None)))
       ((:array "bindings")
         (inspect cache entry line (variant _ Bindings) ""
           (lambda [prepared]
@@ -577,7 +597,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
