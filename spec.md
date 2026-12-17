@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) displays `v128/T` as 16 hexadecimal bytes in lane order.
+The generated Wasm binds each vector once and packs its bytes before returning to the host.
+Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
+
 [Path resolution](.claude/skills/dx/references/standard-library.md#posix-paths) combines a directory and a child path with `path/resolve`.
 The compiler uses it for manifests, dependency snapshots and library sources.
 Use `path/join` when the original spelling of dot components matters.
@@ -2364,10 +2368,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend `dx eval` to display a top-level `v128/T` such as `(i32x4/splat 42)`.
-Show its 16 bytes in lane order because the result type does not identify the original lane shape.
-Evaluate the expression once and keep vector values inside Wasm.
-Check CLI and resident replies, traps and recovery after an error.
+Extend `dx eval` to display `i31/T` and `(Nullable i31/T)` as signed integers or `null`.
+Check the sign boundary, truncation from `i32/T`, absent values and nested arrays.
+Keep other opaque reference types out of the display path and test recovery after an unsupported result.
 
 ### Recent progress
 

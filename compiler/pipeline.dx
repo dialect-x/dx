@@ -221,11 +221,20 @@
   (match (signature/underlying type)
     ((:as {head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} layer)
       (do (vector/push layers layer) (display-leaf item layers)))
+    ((:as {head (Builtin) name "v128/T"} layer)
+      (do (vector/push layers layer) "byte-array/T"))
     ((:as {head (Builtin) name label} layer) :when (packed-array label)
       (do (vector/push layers layer) label))
     (_ (signature/render-type type))))
 
 (struct/private Accessor [(name text/T) (body text/T)])
+
+; Bind the vector once inside Wasm because a host call cannot return a raw SIMD value.
+; Packing the signed lane reads as bytes preserves their low eight bits.
+(fn/private vector-bytes [(source text/T)] text/T
+  (let lanes (array/init 16 (lambda [i]
+    (text/format "(i8x16/extract-lane v " i ")")))
+    (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
 
 ; Each WasmGC array level needs its own statically typed accessors.
 ; At the budget boundary only the length can still be observed.
@@ -241,17 +250,21 @@
           (if (<= i (preview-limit))
             (let/* [
               (suffix (text/of-i32 i))
-              (label (get layer name))
+              (simd (text/= (get layer name) "v128/T"))
+              (label (if simd "byte-array/T" (get layer name)))
               (packed (packed-array label))
               (prefix (if packed (text/slice label 0 (- (text/code-unit-length label) 1)) "array/"))
               (t (if packed "i32/T" (signature/render-type (array/get (get layer args) 0))))
-              (arg (text/format " [(a " (signature/render-type layer) ")"))]
+              (arg (text/format " [(a " (if simd label (signature/render-type layer)) ")"))
+              (read (text/format "(" prefix "get a i)"))]
               (do
                 (vector/push out (new Accessor (text/format "size" suffix)
                   (text/format arg "] i32/T (" prefix "length a)")))
                 (if (< i (preview-limit))
                   (vector/push out (new Accessor (text/format "item" suffix)
-                    (text/format arg " (i i32/T)] " t " (" prefix "get a i)"))) ()))) ())
+                    (text/format arg " (i i32/T)] " (if (text/= t "v128/T")
+                      (text/format "byte-array/T " (vector-bytes read))
+                      (text/format t " " read))))) ()))) ())
           (+ i 1))))
       (array/of-vector out))))
 
@@ -281,13 +294,18 @@
       (_ (raise (text/format "cannot display evaluation result of type " type)))))
     (strings (and (text/= leaf "text/T") (<= depth (preview-limit))))
     (accessors (if (or strings (> depth 0)) (display-helpers layers strings) (array/literal Accessor)))
+    (simd (text/= type "v128/T"))
+    (preview (if simd (text/format prefix "preview") ""))
     (_ (if (and (text/= helpers "") (> (array/length accessors) 0))
-      (return (compile-expression expression (text/join (array/map accessors (lambda [entry]
-        (text/format "(fn " prefix (get entry name) (get entry body) ")"))) "\n"))) ()))
+      (let functions (text/join (array/map accessors (lambda [entry]
+        (text/format "(fn " prefix (get entry name) (get entry body) ")"))) "\n")
+        (return (compile-expression expression (if simd
+          (text/format functions "\n(fn " preview " [] byte-array/T " (vector-bytes (text/format "(" name ")")) ")")
+          functions)))) ()))
     (checked (try/result (graph/check (get prepared graph) index) :map-error report))
     (exports ((vector/create emit/Export)))]
     (do
-      (vector/push exports (new emit/Export "value" target false))
+      (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index "" preview)) target) false))
       (try/result (array/try-for-each accessors (lambda [(entry Accessor)] (result/T unit/T text/T)
         (let label (get entry name)
           (variant _ Ok (vector/push exports (new emit/Export label

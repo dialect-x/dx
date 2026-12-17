@@ -253,7 +253,16 @@ The `--stdio` input is one raw dX expression per line.
 Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
-Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, packed arrays or nested arrays of these types.
+Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.
+The type `v128/T` preserves the bits without recording which lane shape produced them.
+The evaluator shows all 16 bytes in increasing byte-lane order, starting with the low byte of the first lane.
+For example, each copy of `42` below occupies four bytes.
+
+```console
+$ ./dx eval '(i32x4/splat 42)'
+[0x2a 0x00 0x00 0x00 0x2a 0x00 0x00 0x00 0x2a 0x00 0x00 0x00 0x2a 0x00 0x00 0x00] : v128/T
+```
+
 Mutable and immutable packed arrays display each unsigned byte with two hexadecimal digits and each unsigned 16-bit element with four.
 For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
 Each packed element costs one slot in the same budget as an ordinary array element.
@@ -263,7 +272,8 @@ The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.
 Each text element shows up to 128 UTF-16 code units without splitting a surrogate pair.
 A clipped string has an ellipsis outside its closing quote.
-Array replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+A vector inside an array costs one slot for the vector and one per displayed byte.
+Array and vector replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 
 ```sh
 printf '%s\n' '(array/literal i32/T)' '(array/repeat 7 18)' '(array/repeat (array/repeat 7 8) 3)' | ./dx eval --stdio

@@ -517,6 +517,15 @@
       ((Ok (Compiled "(array/T immutable-u16-array/T)" "immutable-u16-array/T" 2 _)) true)
       (_ false))))
 
+(test "SIMD evaluation preserves the result type and exposes only packed bytes at the leaf"
+  (and
+    (match (pipeline/evaluate "(i32x4/splat 42)")
+      ((Ok (Compiled "v128/T" "byte-array/T" 1 _)) true)
+      (_ false))
+    (match (pipeline/evaluate "(immutable-array/repeat (i8x16/splat -1) 2)")
+      ((Ok (Compiled "(immutable-array/T v128/T)" "byte-array/T" 2 _)) true)
+      (_ false))))
+
 (test "evaluation stops before following a required recursive element forever"
   (match (pipeline/evaluate "(recursive-array/literal/required)")
     ((Err "cannot display evaluation result of type recursive-array/Required") true)

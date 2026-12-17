@@ -132,9 +132,43 @@ async function checkArrayPreviews() {
   assert.equal(invoke(['eval', nest('(byte-array/literal 1)', 16)]),
     '['.repeat(17) + '… 1 more' + ']'.repeat(17) + ' : ' + '(array/T '.repeat(16) + 'byte-array/T' + ')'.repeat(16) + '\n')
 
+  const lanes = [255, 1, 128, 3, 4, 0, 6, 7, 8, 11, 10, 9, 12, 13, 14, 254]
+  const literal = `(v128/literal [${lanes.join(' ')}])`
+  const bytesOf = values => values.map(n => '0x' + n.toString(16).padStart(2, '0')).join(' ')
+  const vector = values => ({ok: true, type: 'v128/T', length: 16, truncated: false, value: '[' + bytesOf(values) + ']'})
+  assert.equal(invoke(['eval', literal]), vector(lanes).value + ' : v128/T\n')
+  const expressions = [
+    '(i32x4/splat 67305985)',
+    '(if true (trap) (i32x4/splat 1))',
+    '(f32x4/splat (f32/literal "-0.0"))',
+    `(array/repeat ${literal} 2)`,
+    '(immutable-array/repeat (i8x16/splat 1) 0)',
+    nest(literal, 16),
+    literal,
+  ]
+  const replies = invoke(['eval', '--timeout', '100', '--stdio'], {input: expressions.join('\n')})
+  assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    vector(Array(4).fill([1, 2, 3, 4]).flat()),
+    {ok: false, diagnostic: 'unreachable'},
+    vector(Array(4).fill([0, 0, 0, 128]).flat()),
+    {ok: true, type: '(array/T v128/T)', length: 2, truncated: true,
+      value: '[[' + bytesOf(lanes.slice(0, 15)) + ' … 1 more] … 1 more]'},
+    {ok: true, type: '(immutable-array/T v128/T)', length: 0, truncated: false, value: '[]'},
+    {ok: true, type: '(array/T '.repeat(16) + 'v128/T' + ')'.repeat(16), length: 1, truncated: true,
+      value: '['.repeat(17) + '… 16 more' + ']'.repeat(17)},
+    vector(lanes),
+  ])
+
   // Inspect the actual compiler reply so deeper types cannot silently grow the accessor set.
   const session = evaluationSession(compiler)
   try {
+    const simd = await session.compile(literal)
+    assert.equal(simd.type, 'v128/T')
+    assert.equal(simd.leaf, 'byte-array/T')
+    assert.equal(simd.depth, 1)
+    const compiled = new WebAssembly.Module(Buffer.from(simd.wasm, 'base64'))
+    assert.deepEqual(WebAssembly.Module.imports(compiled), [])
+    assert.deepEqual(WebAssembly.Module.exports(compiled).map(item => item.name).sort(), ['item0', 'size0', 'value'])
     const pair = await session.compile(nest('true', 2))
     assert.equal(pair.type, '(array/T (array/T bool/T))')
     assert.equal(pair.leaf, 'bool/T')
