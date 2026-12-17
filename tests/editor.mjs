@@ -91,6 +91,25 @@ function compareRename(files, anchor, name, expected) {
   compared++
 }
 
+async function checkArraySignatures() {
+  for (const item of ['bool/T', 'text/T', 'bool/T']) {
+    const code = `(fn read [(xs (array/T ${item}))] ${item} (array/get xs 0))
+(fn size [(xs (array/T (array/T ${item})))] i32/T (|> xs (array/get 0) array/length))`
+    writeFileSync(file, code)
+    const first = code.indexOf('array/get')
+    const second = code.lastIndexOf('array/get')
+    const length = code.indexOf('array/length')
+    const get = {type: `(-> (array/T ${item}) i32/T ${item})`, definition: null}
+    const nested = {type: `(-> (array/T (array/T ${item})) i32/T (array/T ${item}))`, definition: null}
+    const size = {type: `(-> (array/T ${item}) i32/T)`, definition: null}
+    assert.deepEqual(await request('type --with-definition --offsets ' + [length, second + 6, first, length].join(' ')),
+      {ok: true, matches: [size, nested, get, size]})
+    assert.deepEqual(await request('type --with-definition --select (atom array/get)'), {
+      ok: true, matches: [{start: first, end: first + 9, ...get}, {start: second, end: second + 9, ...nested}],
+    })
+  }
+}
+
 async function checkShadowedCallback() {
   for (const [param, problem] of [
     ['x'],
@@ -976,6 +995,7 @@ ${use}
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
+  await checkArraySignatures()
   await checkShadowedCallback()
   await checkArrayCopies()
   await checkSetterEdits()

@@ -239,6 +239,10 @@ The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUM
 The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
 
 [Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
+For primitive calls, inspect the checked operation and test the cursor against the written head before rendering an arrow from the checked operands and result.
+This preserves pipeline argument order, aliases and namespace shadowing.
+Leave definitions absent for intrinsics and keep visiting operands when the cursor misses the head.
+Only use this rule when the operand list represents the source parameters.
 When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
 Keep the original cursor array in request order and let `symbol/for-pass` index a sorted copy.
 For native declarations, check `symbol/cursors-at` before rendering a signature and use `signature/render-in` with the querying owner.

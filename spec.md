@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Report specialized callable types for `array/length` and `array/get` at their written tokens in `dx type`.
-Cover ordinary calls, pipeline stages and imported aliases while preserving declaration lookup for shadowing namespaces.
-Keep definitions absent for compiler intrinsics and compare CLI replies with in-memory queries.
+Extend `dx type` to SIMD operations with ordinary value operands, including splats, arithmetic and comparisons.
+Keep lane indices and shuffle masks distinct from runtime parameters.
+Verify source locations and operand navigation in both the CLI and in-memory checker.
 
 ## Implementation notes
+
+[`dx type`](.claude/skills/dx/references/commands.md) shows specialized signatures at the names of checked array reads and writes, text operations and scalar arithmetic.
+Ordinary calls and pipeline stages share the same query path.
+An intrinsic has no source definition, while an identically named function in a local namespace keeps its own declaration.
 
 The [clean bootstrap](tests/bootstrap.mjs) runs independent checks with up to four workers after compiler reproduction.
 Use `--check-jobs 1` to isolate failures in that phase.

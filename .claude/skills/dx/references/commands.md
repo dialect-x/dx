@@ -958,6 +958,9 @@ Use `dx type --with-definition FILE --offsets N ...` for a JSON array of paired 
 Use `dx type --with-definition FILE --select QUERY` for the same answers with original atom spans.
 Both forms accept `-` for stdin.
 Read `type` and `definition` independently because an inferred type can have no declaration.
+For example, selecting `array/get` in `(|> flags (array/get 0))` with `flags` of type `(array/T bool/T)` gives `(-> (array/T bool/T) i32/T bool/T)` and a null definition.
+The same rule applies to ordinary calls, packed array reads and writes, text indexing and scalar arithmetic.
+A function in a local namespace still points to its own declaration.
 
 With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.

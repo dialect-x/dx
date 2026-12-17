@@ -34,6 +34,45 @@
       (at code 4 32 "sample.dx:1:5")
       (at code 5 5 "sample.dx:4:8"))))
 
+(test "scalar calls display checked operand and result types"
+  (let code (text/format
+    "(fn compare [(n i32/T)] bool/T\n"
+    "  (< (|> n (+ 1) (i32/* 2)) 10))\n"
+    "(fn widen [(n i32/T)] i64/T\n"
+    "  (i64/from-i32 n))\n"
+    "(fn same [(x f64/T)] bool/T\n"
+    "  (f64/= x x))")
+    (and
+      (at code 2 4 "(-> i32/T i32/T bool/T)" false)
+      (at code 2 13 "(-> i32/T i32/T i32/T)" false)
+      (at code 2 19 "(-> i32/T i32/T i32/T)" false)
+      (at code 4 4 "(-> i32/T i64/T)" false)
+      (at code 6 4 "(-> f64/T f64/T bool/T)" false))))
+
+(test "collection operations specialize their written heads without stealing operand locations"
+  (let code (text/format
+    "(fn (read A) [(xs (array/T A))] A\n"
+    "  (array/get xs 0))\n"
+    "(fn size [(xs (immutable-array/T bool/T))] i32/T\n"
+    "  (|> xs immutable-array/length))\n"
+    "(fn byte [(xs byte-array/T)] i32/T\n"
+    "  (|> xs (byte-array/get-signed 0)))\n"
+    "(fn suffix [(s text/T)] text/T\n"
+    "  (text/slice s 1 2))\n"
+    "(fn store [(xs (array/T bool/T))] unit/T\n"
+    "  (array/set xs 0 true))")
+    (and
+      (at code 2 4 "(-> (array/T A) i32/T A)" false)
+      (at code 2 14 "sample.dx:1:16")
+      (at code 4 10 "(-> (immutable-array/T bool/T) i32/T)" false)
+      (at code 6 11 "(-> byte-array/T i32/T i32/T)" false)
+      (at code 8 4 "(-> text/T i32/T i32/T text/T)" false)
+      (at code 10 4 "(-> (array/T bool/T) i32/T bool/T unit/T)" false))))
+
+(test "an imported array alias preserves the intrinsic signature in a pipeline"
+  (let query (wrapper-query "(import std/array :as a)\n(fn read [(xs (a/T bool/T))] bool/T (|> xs (a/get 0)))")
+    (text/= (query 2 45) "(-> (array/T bool/T) i32/T bool/T)")))
+
 (test "a local array namespace keeps its own length function in a pipeline"
   (let code (text/format
     "(namespace custom :as array (fn length [(n i32/T)] i32/T n))\n"
@@ -1138,6 +1177,7 @@
     (loaded (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok code))
+        ("std/array.dx" (variant _ Ok ""))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
         ("std/list.dx" (variant _ Ok "(enum (T A) (Empty) (Link A (T A))) (fn (empty A) [] (T A) (variant _ Empty))"))
