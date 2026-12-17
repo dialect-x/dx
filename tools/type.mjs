@@ -7,7 +7,7 @@ const snapshot = mode === 'bindings' || mode === 'calls'
 const effects = mode === 'effects'
 const rename = mode === 'rename'
 const references = mode === 'references' || rename
-const syntax = snapshot ? '' : effects ? 'NAME [NAME ...]' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
+const syntax = snapshot ? '' : effects ? '{NAME [NAME ...] | --select QUERY}' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
   : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
 const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] ${mode === 'calls' ? '[--bindings] ' : ''}FILE ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
 const definition = mode === 'definition'
@@ -36,7 +36,8 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
   }
   if (!effects) console.log('Use --offset N for a zero-based UTF-16 offset from dx select --json.')
   if (!effects) console.log('Use --offsets N ... for a JSON array of answers in request order with null for misses.')
-  if (!effects) console.log('Use --select QUERY to resolve atom matches with their UTF-16 spans in a single snapshot.')
+  if (effects) console.log('Use --select QUERY to report matching top-level function declarations in source order.')
+  else console.log('Use --select QUERY to resolve atom matches with their UTF-16 spans in a single snapshot.')
   console.log(effects
     ? 'Report host imports, callback dependencies and unresolved calls.\nPass several names for a single (reports ...) tree in request order.'
     : definition
@@ -46,10 +47,10 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
 }
 const offset = value === '--offset' && !effects
 const batch = value === '--offsets' && !effects
-const select = value === '--select' && !effects
+const select = value === '--select'
 function validRequest() {
   if (snapshot) return args.length === 1
-  if (effects) return args.length >= 2 && args.slice(1).every(Boolean)
+  if (effects) return select ? args.length === 3 && Boolean(column) : args.length >= 2 && args.slice(1).every(Boolean)
   if (batch) return !references && args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
   if (rename ? args.length !== 4 || !args[3] : args.length !== 3) return false
   if (select) return Boolean(column)

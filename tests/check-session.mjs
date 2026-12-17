@@ -4209,6 +4209,29 @@ ${annotation}
     (callback "items" "pull" (path "fold" "next"))
     (callback "step" (path "fold")))))
 `)
+    const byForm = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', '--select',
+      '(any (form fn fold) (form fn next) (form fn fold))'], {encoding: 'utf8'})
+    assert.equal(byForm.status, 0, byForm.stderr)
+    assert.equal(byForm.stdout, batch.stdout)
+    for (const [args, status] of [[[], 2], [['(form fn)', 'extra'], 2], [['(form fn'], 1], [['(atom fold)'], 1]]) {
+      const rejected = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', '--select', ...args], {encoding: 'utf8'})
+      assert.equal(rejected.status, status, rejected.stderr)
+      assert.equal(rejected.stdout, '')
+    }
+    // Reusing a query across edits must refresh both its matches and their host paths.
+    const query = 'effects --select (enclosing (form fn) (atom read))'
+    for (const name of ['first', 'last', null, 'first']) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn first [] i32/T ${name === 'first' ? '(read)' : '0'})
+(fn last [] i32/T ${name === 'last' ? '(read)' : '0'})`)
+      const expected = {ok: true, effects: name
+        ? `(reports\n  (report "${name}" (effects\n    (import/fn "env" "read" (path "${name}" "read")))))`
+        : '(reports)'}
+      assert.deepEqual(await request(query), expected)
+      assert.deepEqual(freshReplies([query]), [expected])
+      assert.equal((await request('effects --select (form fn')).ok, false)
+      assert.deepEqual(await request(query), expected)
+    }
     const missing = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'next', 'missing', 'fold'], {encoding: 'utf8'})
     assert.equal(missing.status, 1)
     assert.equal(missing.stdout, '')
@@ -5292,7 +5315,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME [NAME ...], references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries) {
   const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {

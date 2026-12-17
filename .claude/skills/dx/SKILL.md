@@ -27,6 +27,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   For an unsaved buffer, [preview on its snapshot](../../../README.md#compile-dx-in-memory) and discard the answer if the buffer changes.
   For a broader change, use `./dx definition FILE --select '(atom NAME)'` to distinguish bindings that share a spelling.
   Use `./dx type FILE --select '(inside (form fn NAME) (atom TOKEN))'` to inspect types in one function.
+  Use `./dx effects FILE --select '(form fn)'` to inspect host imports and unresolved calls across public functions in a single check.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
 - Run `node tools/seed.mjs` once in a fresh checkout to install its pinned [seed](../../../README.md#bootstrap-the-standalone-compiler).
   With a trusted command at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.

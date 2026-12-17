@@ -11,7 +11,7 @@ try {
     let reply
     try {
       const parts = request.split(/\s+/)
-      const selection = /^(type|definition|references)\s+--select\s+(.+)$/.exec(request)
+      const selection = /^(type|definition|references|effects)\s+--select\s+(.+)$/.exec(request)
       const position = ['type', 'definition', 'references'].includes(parts[0])
       if (request === 'check') reply = await session.check()
       else if (request === 'bindings') reply = await session.bindings()
@@ -29,7 +29,7 @@ try {
       } else if (parts.length === 3 && position && coordinate(parts[1]) && coordinate(parts[2])) {
         reply = await session.check({kind: parts[0], line: Number(parts[1]), column: Number(parts[2])})
       } else reply = {ok: false, diagnostic:
-        'expected check, bindings, calls [--bindings], effects NAME [NAME ...], references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}
+        'expected check, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}
     } catch (error) {
       if (!(error instanceof SourceError)) throw error
       reply = {ok: false, diagnostic: error.message}

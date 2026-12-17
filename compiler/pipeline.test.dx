@@ -58,6 +58,37 @@
       (match missing ((Err "unknown function missing") true) (_ false))
       (match (saved prepared) ((Some next) (ref/same pass next)) (_ false)))))
 
+(test "effect selectors keep generic and private declarations in entry source order"
+  (let/* [
+    (prepared (editor (text/format
+      "#!/usr/bin/env dx\n; 🌱\n"
+      "(namespace sample/lib :as sub (fn first [] i32/T 2))\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn/private first [] i32/T (read))\n"
+      "(fn (id A) [(x A)] A x)\n"
+      "(fn last [] i32/T (first))")))
+    (owner (get (get prepared graph) entry))
+    (all (pipeline/effects prepared owner (array/literal _ "read" "first" "id" "last")))]
+    (and
+      (match (pipeline/effect-selector prepared "(any (form fn) (form fn/private) (form import/fn))")
+        ((Ok found) (match all ((Ok expected) (text/= found expected)) (_ false)))
+        (_ false))
+      (match (pipeline/effect-selector prepared "(form fn first)") ((Ok "(reports)") true) (_ false))
+      (match (pipeline/effect-selector prepared "(form fn id)")
+        ((Ok "(reports\n  (report \"id\" (effects)))") true)
+        (_ false))
+      (match (pipeline/effect-selector prepared "(atom id)")
+        ((Err "expected a selector that returns function declarations") true)
+        (_ false))
+      (match (pipeline/effect-selector prepared "(any (form fn) (form namespace))")
+        ((Err "sample.dx:3:1: expected a function declaration") true)
+        (_ false)))))
+
+(test "empty effect selections still check the whole program"
+  (match (pipeline/effect-selector (editor "(fn bad [] i32/T false)") "(form fn/private)")
+    ((Err message) (text/contains message "i32/T"))
+    (_ false)))
+
 (test "editor checks and binding reports reuse one type diagnostic"
   (let/* [
     (prepared (editor "(fn f [] i32/T false)"))

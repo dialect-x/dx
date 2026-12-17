@@ -727,6 +727,21 @@ An unknown or inaccessible name fails the entire request without writing a parti
 
 The second command selects the report for `main` because only that entry point reaches host functions.
 
+Use `--select QUERY` to inspect functions without listing their names.
+The compiler matches written top-level `fn`, `fn/private`, `import/fn` and `import/values` declarations in the entry file.
+It skips nested forms, including functions inside inline namespaces.
+A selector for atoms or a matching top-level declaration of another kind produces a diagnostic.
+
+```sh
+./dx effects std/iter.dx --select '(form fn)'
+./dx effects std/iter.dx --select '(any (form fn fold) (form fn next))'
+./dx effects app/serve.dx --select '(any (form fn) (form fn/private))'
+```
+
+Selector results always use the `(reports ...)` tree.
+Each selected declaration appears once in source order, including generic functions.
+An empty selection returns `(reports)` after checking the program.
+
 Parse the full report with `sexp/try-read`.
 The children of `effects` are sorted by their printed form.
 
@@ -752,7 +767,7 @@ A report can contain all three kinds of findings.
 Only an empty report establishes host independence under the checker’s rules.
 Use `dx inspect FILE.wasm` for runtime requirements after compilation.
 
-Send `effects NAME [NAME ...]` to `./dx check --stdio FILE` for repeated queries.
+Send `effects NAME [NAME ...]` or `effects --select QUERY` to `./dx check --stdio FILE` for repeated queries.
 The reply carries the report as a string, for example `{"ok":true,"effects":"(effects)"}`.
 An unknown name or invalid program produces a diagnostic and leaves the session open.
 

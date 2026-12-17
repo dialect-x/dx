@@ -3,6 +3,7 @@
 ## Current bootstrap
 
 Run `dx effects FILE NAME [NAME ...]` to trace several functions in one checked graph.
+Use `dx effects FILE --select '(form fn)'` to inspect public functions in source order without naming them individually.
 Both `argument/parse` and `argument/help` now have checked host-independent bounds, including their stored conversion and formatting callbacks.
 The [command guide](.claude/skills/dx/references/commands.md#querying-host-access) shows how to filter the named reports with `dx select`.
 
@@ -2309,11 +2310,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use a structural query to select functions for `dx effects FILE --select QUERY` without listing names by hand.
-Start with top-level function declarations and preserve source order, generic names and private visibility.
-Exercise the query on a real standard library module and compare with a batch of explicitly requested names.
+Trace calls through immutable array literals containing callbacks.
+Select a known element for a constant index and account for all possible elements for a dynamic index.
+Keep mutable reads conservative and verify that effects from constructing each element and evaluating the index stay visible.
 
 ### Recent progress
+
+Structural effect queries reuse the entry document and the checked graph.
+The [pipeline tests](compiler/pipeline.test.dx) cover generic functions, private declarations, nested namespaces and empty selections.
+The [session tests](tests/check-session.mjs) compare a selector with an explicit batch and move a matching call between functions.
 
 The server’s effect report now resolves argument conversion and default rendering.
 Checking the stored callbacks leaves the server Wasm unchanged and rejects replacements that perform host I/O.

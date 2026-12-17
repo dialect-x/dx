@@ -390,8 +390,29 @@
   (let pass (try/result (whole prepared))
     (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests) locals)))
 
+; Reports matching top-level functions in the entry file’s source order.
+; An inline namespace may declare a different function with the same spelling.
+(fn effect-selector [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
+  (let/* [
+    (plan (try/result (selector/try-parse expression)))
+    (_ (if (selector/selects-atoms plan) (raise "expected a selector that returns function declarations") ()))
+    (matches (selector/select-forms plan (entry-document prepared)))
+    (starts ((set/create i32/T)))
+    (_ (array/for-each matches (lambda [form] (do (set/insert starts (get form start)) ()))))
+    (graph (get prepared graph))
+    (file (get (array/get (get graph units) 0) source))
+    (roots (array/filter (get (get graph document) roots) (lambda [form] (set/contains starts (get form start)))))
+    (names (try/result (array/try-map roots (lambda [(form reader/Form)] (result/T text/T text/T)
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))}
+          {value (:or (Symbol name) (Group 40 (:array {value (Symbol name)} :rest)))} :rest))
+          (variant _ Ok name))
+        (_ (raise (text/format (source/location file (get form start)) ": expected a function declaration"))))))))]
+    (effects prepared (get graph entry) names :always-wrap true)))
+
 ; Reports host dependencies in request order after resolving every name in one checked graph.
-(fn effects [(prepared Prepared) (owner text/T) (names (array/T text/T))] (result/T text/T text/T)
+(fn effects [(prepared Prepared) (owner text/T) (names (array/T text/T)) (always-wrap bool/T :default false)]
+  (result/T text/T text/T)
   (let/* [
     (pass (try/result (whole prepared)))
     (index (symbol/without-cursors (get pass index)))
@@ -401,7 +422,8 @@
     (reports (try/result (effect/reports index (get pass functions) owner roots graph/check-definition)
       :map-error signature/format-error))]
     (match reports
-      ((:array answer) (variant _ Ok answer))
+      ((:array) (variant _ Ok "(reports)"))
+      ((:array answer) :when (! always-wrap) (variant _ Ok answer))
       (_ (let entries (array/init (array/length names) (lambda [i]
         (text/format "  (report " (json/quote (array/get names i)) " "
           (text/replace (array/get reports i) "\n" "\n  ") ")")))

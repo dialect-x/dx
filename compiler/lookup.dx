@@ -286,7 +286,12 @@
       ((Bindings)
         (variant _ Ok (variant _ Lines (array/literal text/T (try/result (pipeline/bindings prepared))))))
       ((Effects)
-        (variant _ Ok (variant _ Lines (array/literal text/T (try/result (pipeline/effects prepared start names))))))
+        (let answer (try/result (match names
+          ((:array "--select" expression) :when (match owner ((None) true) (_ false))
+            (pipeline/effect-selector prepared expression))
+          ((:array "--select" :rest) (raise "effects --select expects one selector without --from"))
+          (_ (pipeline/effects prepared start names))))
+          (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
       ((Check)
         (let functions (try/result (pipeline/check prepared))
           (variant _ Ok (variant _ Lines (array/map functions describe)))))
@@ -481,8 +486,12 @@
         (inspect cache entry line (variant _ Effects) name
           (lambda [prepared]
             (let/* [
-              (names (array/init (- (array/length parts) 1) (lambda [i] (array/get parts (+ i 1)))))
-              (answer (try/result (pipeline/effects prepared (get (get prepared graph) entry) names)))]
+              (answer (try/result (if (text/= name "--select")
+                (if (< (array/length parts) 3) (raise "effects --select expects one selector")
+                  (pipeline/effect-selector prepared
+                    (text/slice line (text/code-unit-length "effects --select ") (text/code-unit-length line))))
+                (let names (array/init (- (array/length parts) 1) (lambda [i] (array/get parts (+ i 1))))
+                  (pipeline/effects prepared (get (get prepared graph) entry) names)))))]
               (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
       ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
         (let definition (text/= mode "definition")
@@ -491,7 +500,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, bindings, calls [--bindings], effects NAME [NAME ...], references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
@@ -533,5 +542,5 @@
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give one or more functions for effects or public functions for emit.")
+      (cli/rest "name" "Local or qualified names. Omit for check, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit.")
       run)))
