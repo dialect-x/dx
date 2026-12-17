@@ -2746,8 +2746,16 @@ Use [std/ascii](../../../../std/ascii.dx) when a protocol restricts case convers
 Folding can expand a scalar into several characters, so offsets in a key need not correspond to source offsets.
 Canonically equivalent inputs can still differ because folding does no normalization.
 
+Use `unicode/nfd` for canonical decomposition with stable combining-mark order.
+Use `unicode/nfc` to compose the decomposed text where Unicode permits it.
+Both include Hangul syllables and preserve unpaired UTF-16 units.
+Neither expands compatibility characters such as the ligature `ﬃ`.
+
 ```dx
 (import std/unicode)
+
+(test "canonical composition reconciles different spellings"
+  (text/= (unicode/nfc "e\u0301") (unicode/nfc "é")))
 
 (test "case conversion preserves the distinction between lowercase and case folds"
   (and (text/= (unicode/uppercase "Straße") "STRASSE")

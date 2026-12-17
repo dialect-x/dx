@@ -1,6 +1,23 @@
 (import std/ascii)
 (import std/unicode)
 
+(test "canonical normalization expands recursively and leaves compatibility forms alone"
+  (and (text/= (unicode/nfd "ÅḈﬃ") "A\u030aC\u0327\u0301ﬃ")
+    (text/= (unicode/nfc "ÅḈﬃ") "ÅḈﬃ")
+    (text/= (unicode/nfc "\u0344") "\u0308\u0301")
+    (text/= (unicode/nfd "") "")
+    (text/= (unicode/nfc "") "")))
+
+(test "canonical ordering respects starter boundaries and equal classes block composition"
+  (and (text/= (unicode/nfd "\u0301\u0327a\u0301\u0300\u0327") "\u0327\u0301a\u0327\u0301\u0300")
+    (text/= (unicode/nfc "A\u0305\u030a") "A\u0305\u030a")
+    (text/= (unicode/nfc "A\u030a\u0301") "Ǻ")
+    (text/= (unicode/nfc "A\u0327\u030a") "Å\u0327")))
+
+(test "Hangul syllables with and without trailing consonants round trip"
+  (and (text/= (unicode/nfd "가각힣🙂") "가각힣🙂")
+    (text/= (unicode/nfc "가각힣🙂") "가각힣🙂")))
+
 (test "uppercase expands ligatures and preserves combining marks"
   (and (text/= (unicode/uppercase "Straße ﬃ 𐐨 🙂") "STRASSE FFI 𐐀 🙂")
     (text/= (unicode/uppercase "ıi é e\u0301") "II É E\u0301")

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -27,7 +28,7 @@ try {
   writeFileSync(path, '(import std/unicode)\n' + base)
   assert.deepEqual(compile('value'), original)
   console.log('Identical unused import build in bytes:', original.length)
-  const names = ['fold-case', 'uppercase', 'lowercase']
+  const names = ['fold-case', 'uppercase', 'lowercase', 'nfd', 'nfc']
   writeFileSync(path, [
     '(import std/unicode)',
     '(memory scratch 1)',
@@ -63,6 +64,8 @@ try {
     console.log(name, size, 'bytes')
   }
   for (const s of ['a\ud800Σ', 'a\udc00Σ', 'AΣ\ud800B', '𐐀Σ\u{E0100}A', 'A' + '\u0345'.repeat(8192) + 'Σ']) {
+    assert.equal(convert('nfd', s), s.normalize('NFD'))
+    assert.equal(convert('nfc', s), s.normalize('NFC'))
     assert.equal(convert('lowercase', s), s.toLowerCase())
     assert.equal(convert('uppercase', s), s.toUpperCase())
   }
@@ -76,6 +79,7 @@ try {
       result += expected.get(i) ?? character
     }
     for (const [name, target] of [
+      ['nfd', source.normalize('NFD')], ['nfc', source.normalize('NFC')],
       ['fold-case', result], ['uppercase', source.toUpperCase()], ['lowercase', source.toLowerCase()],
     ]) {
       assert.equal(convert(name, source), target, name + ' at block ' + start)
@@ -84,6 +88,21 @@ try {
     assert.equal(convert('lowercase', contexts), contexts.toLowerCase(), 'Sigma contexts at block ' + start)
   }
   console.log('Verified all Unicode scalars, idempotence and sigma contexts')
+  const vectors = readFileSync(join(ucd, 'NormalizationTest.txt'))
+  assert.equal(createHash('sha256').update(vectors).digest('hex'),
+    '5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db')
+  let count = 0
+  for (const line of vectors.toString().split('\n')) {
+    if (!/^[0-9A-F]/.test(line)) continue
+    const columns = line.split(';').slice(0, 5).map(field =>
+      String.fromCodePoint(...field.trim().split(' ').map(code => parseInt(code, 16))))
+    columns.forEach((source, i) => {
+      assert.equal(convert('nfd', source), columns[i < 3 ? 2 : 4], line)
+      assert.equal(convert('nfc', source), columns[i < 3 ? 1 : 3], line)
+    })
+    count++
+  }
+  console.log('Verified normalization vectors:', count)
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

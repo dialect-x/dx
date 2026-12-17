@@ -32,11 +32,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Add canonical decomposition to `std/unicode` as `unicode/nfd`.
-Use the pinned Unicode data for recursive decompositions and canonical combining classes, with algorithmic Hangul decomposition.
-Preserve the order of marks with equal combining classes and check the official normalization vectors.
-Keep normalization independent of casing and measure the impact on programs using only case folding.
-Follow with canonical composition as `unicode/nfc`.
+Complete the Unicode normalization family with `unicode/nfkd` and `unicode/nfkc`.
+Keep compatibility mappings separate so programs using only canonical normalization omit their tables.
+Check all five input columns of the pinned normalization vectors and compare standalone Wasm sizes.
 
 ## Implementation notes
 
@@ -3049,9 +3047,15 @@ Use `unicode/fold-case` for comparison keys.
 All three preserve unpaired UTF-16 units and omit normalization and locale tailoring.
 
 Run `node tools/unicode.mjs --write UCD_DIRECTORY` to regenerate the tables or omit the directory to fetch the pinned data.
-The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt` and `CaseFolding.txt`.
+The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt`, `DerivedNormalizationProps.txt` and `CaseFolding.txt`.
 Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` with a Unicode 17.0 Node runtime to check reproducibility, every scalar, sigma contexts, idempotence and tree shaking.
 The verification bridge passes raw UTF-16 units so malformed input reaches the implementation.
+
+Use `unicode/nfd` and `unicode/nfc` for canonical decomposition and composition.
+The generator expands canonical mappings recursively and excludes forbidden composition pairs.
+The runtime orders marks stably and handles Hangul algorithmically.
+Put `NormalizationTest.txt` in the same directory for the verifier to check every normalization vector.
+The unused-import build remains byte-identical and the case folding probe still occupies 3,971 bytes.
 The [search tests](tests/search.mjs) exercise full folding across line endings and paths.
 
 [Structural queries](.claude/skills/dx/references/commands.md#structural-editing) accept `any` at one step, including the scope of an enclosing query.
