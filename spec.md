@@ -2,6 +2,12 @@
 
 ## Current bootstrap
 
+Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.
+The [documentation checker](pkg/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
+A limited read validates only the requested fields.
+The [field tests](tests/comment.test.dx) distinguish an unfinished field from an unread suffix.
+
+
 Run `tools/check-docs.sh` to check public documentation in maintained modules.
 Pass relative module paths to shorten the feedback loop or use `--list` to inspect the inventory.
 The [pure checker](pkg/documentation/check.dx) reads declarations after a script shebang and keeps source line numbers.
@@ -2548,10 +2554,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reduce repeated source scans in the documentation checker.
-Measure a full inventory and a focused file on a warm build, then try reading only the declaration fields needed for visibility and parameter checks.
-Verify identical diagnostics and inventory before adopting the change.
-Use the same reader for offline help when it covers the public signatures and can ship in the toolchain.
+Compare the [dX declaration reader](pkg/documentation/declaration.dx) with offline help across the full standard library.
+Cover memory declarations, opaque types, generics and explicit effects.
+Check names, signature tokens and documentation separately from built-in operations.
+Keep `dx help --sexp std` usable before a compiler is installed and test packaged help separately from a checkout.
 
 ### Recent progress
 

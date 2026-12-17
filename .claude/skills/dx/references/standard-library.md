@@ -2503,6 +2503,9 @@ Use the compiler to validate syntax.
 Use `comment/fields` with the opening delimiter's UTF-16 offset to inspect the direct children of a grouped form.
 Each field spans a single atom, quoted string or nested group.
 The source reader skips separators and comments and returns an empty array for a mismatched group or invalid opening offset.
+Use `(comment/fields source start :limit 3)` to inspect a function's head, name and parameter list without rescanning the body.
+A limited read stops at the last requested child and leaves the suffix unchecked.
+Use the default when you need the entire group checked.
 
 Pass the opening semicolon's offset to `comment/maybe-replace-block`.
 It preserves the exact surrounding text, reuses indentation and keeps each existing line separator.

@@ -92,16 +92,17 @@
 
 (fn/private quoted-end [(s text/T) (i i32/T)] i32/T
   (match (unit-at s i)
-    (-1 i)
+    (-1 -1)
     (34 (+ i 1))
-    (92 (if (= (unit-at s (+ i 1)) -1) (+ i 1) (quoted-end s (+ i 2))))
+    (92 (if (= (unit-at s (+ i 1)) -1) -1 (quoted-end s (+ i 2))))
     (_ (quoted-end s (+ i 1)))))
 
 ; Stop before a malformed form can donate its nested comments to later declarations.
 (fn/private form-end [(s text/T) (i i32/T) (stack (list/T i32/T))] i32/T
   (match (unit-at s i)
     (-1 -1)
-    (34 (form-end s (quoted-end s (+ i 1)) stack))
+    (34 (let end (quoted-end s (+ i 1))
+      (if (< end 0) -1 (form-end s end stack))))
     (59 (form-end s (line-end s i) stack))
     (40 (form-end s (+ i 1) (list/prepend 41 stack)))
     (91 (form-end s (+ i 1) (list/prepend 93 stack)))
@@ -229,23 +230,25 @@
     (34 (quoted-end s (+ i 1)))
     (_ (atom-end s i))))
 
-(fn/private read-fields [(s text/T) (at i32/T) (close i32/T) (out (vector/T Field))] (array/T Field)
+(fn/private read-fields [(s text/T) (at i32/T) (close i32/T) (remaining i32/T) (out (vector/T Field))] (array/T Field)
   (let i (skip-space s at)
     (match (unit-at s i)
-      ((:or 10 13 44) (read-fields s (+ i 1) close out))
-      (59 (read-fields s (line-end s i) close out))
+      ((:or 10 13 44) (read-fields s (+ i 1) close remaining out))
+      (59 (read-fields s (line-end s i) close remaining out))
       (_ :when (= (unit-at s i) close) (array/of-vector out))
       (_ (let end (field-end s i)
         (if (<= end i) (array/literal _)
           (do
             (vector/push out (new Field i end))
-            (read-fields s end close out))))))))
+            (if (= remaining 1) (array/of-vector out)
+              (read-fields s end close (- remaining 1) out)))))))))
 
 ; Lists the fields of a group at its opening delimiter, skipping comments and separators.
 ; Nested groups and quoted strings each occupy one field.
-; Returns an empty array for an invalid opening offset or unbalanced group.
-(fn fields [(source text/T) (at i32/T)] (array/T Field)
-  (if (i32/greater-equal-unsigned at (text/code-unit-length source)) (array/literal _)
+; Stops after `limit` fields without reading or validating the remaining source.
+; Returns an empty array for a nonpositive limit, invalid offset or unbalanced input encountered before stopping.
+(fn fields [(source text/T) (at i32/T) (limit i32/T :default 2147483647)] (array/T Field)
+  (if (or (<= limit 0) (i32/greater-equal-unsigned at (text/code-unit-length source))) (array/literal _)
     (let close (match (unit-at source at) (40 41) (91 93) (123 125) (_ -1))
       (if (= close -1) (array/literal _)
-        (read-fields source (+ at 1) close (vector/create))))))
+        (read-fields source (+ at 1) close limit (vector/create))))))

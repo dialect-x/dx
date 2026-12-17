@@ -32,7 +32,7 @@
 (fn/private declared [(s text/T) (params i32/T) (name text/T)] bool/T
   (and (! (text/= name "_"))
     (array/any (comment/fields s params) (lambda [param]
-      (let fields (comment/fields s (get param start))
+      (let fields (comment/fields s (get param start) :limit 1)
         (and (> (array/length fields) 0) (text/= name (value s (array/get fields 0)))))))))
 
 (fn/private matches-tag [(line text/T) (prefix text/T)] bool/T
@@ -88,7 +88,7 @@
 (fn/private inspect [(s text/T) (cursor location/T) (form comment/Declaration) (out (vector/T Entry))] unit/T
   (let/* [
     (start (get form start))
-    (fields (comment/fields s start))
+    (fields (comment/fields s start :limit 3))
     (_ (if (= (array/length fields) 0) (return ()) ()))
     (head (value s (array/get fields 0)))
     (_ (if (! (visible head)) (return ()) ()))

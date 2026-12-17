@@ -91,6 +91,22 @@
       (let f (array/get fields 4)
         (text/= (text/slice s (get f start) (get f end)) "\"; )\"")))))
 
+(test "a field limit counts whole children and leaves the rest unexamined"
+  (let/* [
+    (s "🍋(fn ; ignore )\r\n (read A), [(x A)] \"unfinished")
+    (prefix (comment/fields s 2 :limit 3))]
+    (and (= (array/length prefix) 3)
+      (let f (array/get prefix 2)
+        (text/= (text/slice s (get f start) (get f end)) "[(x A)]"))
+      (= (array/length (comment/fields s 2 :limit 4)) 0)
+      (= (array/length (comment/fields s 2)) 0))))
+
+(test "nonpositive limits yield no fields and a short form ends at its closer"
+  (and (= (array/length (comment/fields "(a)" 0 :limit 0)) 0)
+    (= (array/length (comment/fields "(a)" 0 :limit -1)) 0)
+    (= (array/length (comment/fields "[a] b" 0 :limit 2)) 1)
+    (= (array/length (comment/fields "(a [b)" 0 :limit 2)) 0)))
+
 (test "field lookup rejects unbalanced groups and out-of-bounds offsets"
   (and (= (array/length (comment/fields "(a [b)" 0)) 0)
     (= (array/length (comment/fields "(a \"b)" 0)) 0)
