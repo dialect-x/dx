@@ -184,15 +184,16 @@
               (array/literal _ marked failure)))}))
         (_ marked))))))
 
-(fn/private row-bound [(row effect/Row)] signature/Effects
-  (new signature/Effects (get row imports) (get row slots) (array/literal _)))
+(fn/private slot-bound [(slot i32/T) (tag text/T :default "")] signature/Effects
+  (new signature/Effects (array/literal _) (array/literal _ slot) (array/literal _)
+    (if (text/= tag "") (array/literal _) (array/literal _ (new signature/RowBinding slot tag)))))
 
 (fn/private mark-cases [(type signature/Type) (rows effect/CaseRows)] signature/Type
   (match (propagation/parts type)
     ((Some {type base success success failure failure})
       (with base {args (array/literal _
-        (with-row success (row-bound (get rows success)))
-        (with-row failure (row-bound (get rows failure))))}))
+        (with-row success (get rows success))
+        (with-row failure (get rows failure)))}))
     (_ type)))
 
 ; A row variable belongs to one argument position in this arrow.
@@ -215,7 +216,7 @@
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
       (_ (new effect/Rows (variant _ None) (variant _ None) (variant _ None)))))
-    (supported (lambda [(row effect/Row)] bool/T
+    (supported (lambda [(row signature/Effects)] bool/T
       (array/all (get row slots) (lambda [slot]
         (and (< slot (array/length inputs)) (apply candidate (row-type (array/get inputs slot))))))))
     (inferred (option/filter (get rows result) (lambda [row]
@@ -225,26 +226,30 @@
     (slots (match inferred ((Some row) (get row slots)) (_ written)))
     (output (match cases
       ((Some pair) (mark-cases result pair))
-      (_ (match inferred ((Some row) (with-row result (row-bound row))) (_ result)))))
+      (_ (match inferred ((Some row) (with-row result row)) (_ result)))))
+    (distinct (array/map inputs function/distinct-rows))
     (call (option/filter (get rows call) (lambda [row]
-      (and (or (match cases ((Some _) true) (_ false)) (> (array/length slots) 0) (> (array/length (get row slots)) 0))
+      (and (or (array/any distinct (lambda [split] split)) (match cases ((Some _) true) (_ false))
+        (> (array/length slots) 0) (> (array/length (get row slots)) 0))
         (supported row)))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
-        (if (or (array/any slots (lambda [slot] (= i slot)))
-          (match cases
-            ((Some pair) (or (array/any (get (get pair success) slots) (lambda [slot] (= i slot)))
-              (array/any (get (get pair failure) slots) (lambda [slot] (= i slot)))))
-            (_ false))
-          (match call ((Some row) (array/any (get row slots) (lambda [slot] (= i slot)))) (_ false)))
-          (with-row input (new signature/Effects (array/literal _) (array/literal _ i) (array/literal _))) input)))))]
+        (if (array/get distinct i)
+          (mark-cases input (new effect/CaseRows (slot-bound i "Ok") (slot-bound i "Err")))
+          (if (or (array/any slots (lambda [slot] (= i slot)))
+            (match cases
+              ((Some pair) (or (array/any (get (get pair success) slots) (lambda [slot] (= i slot)))
+                (array/any (get (get pair failure) slots) (lambda [slot] (= i slot)))))
+              (_ false))
+            (match call ((Some row) (array/any (get row slots) (lambda [slot] (= i slot)))) (_ false)))
+            (with-row input (slot-bound i)) input))))))]
     (match call
       ((Some row)
         (let/* [
           (labels ((set/create text/T)))
           (_ (array/for-each (get row imports) (lambda [decl]
             (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
-          (effects (signature/effect-labels (set/values labels) (get row slots)))]
+          (effects (signature/effect-labels (set/values labels) (get row slots) (get row projections)))]
           (text/format "(-> " (text/join (array/map marked (lambda [input] (render q input))) " ") " "
             (render q output) " :effects [" effects "])")))
       (_ (arrow q marked output)))))

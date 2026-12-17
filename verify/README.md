@@ -695,6 +695,7 @@ The mutation checks that an abstract callback permission cannot authorize an unr
 
 Run `node verify/effect.mjs --model distinctRows --mutate` for 56 programs with independently named result callbacks.
 Vary the selected case, closure or native reference, grant order and caller bound.
+Check that each declaration and call site report the same case even when both callbacks are permitted.
 Replay both inputs after correcting invalid grants and compare the two host counters with the selected branch.
 Granting the opposite case must expose an executable forbidden call.
 

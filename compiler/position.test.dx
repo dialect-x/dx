@@ -1094,6 +1094,48 @@
           "(-> (r/T (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 0)])) i32/T :effects [(row 0)])"))))]
     (and (matches "") (matches " :effects [(row E)]"))))
 
+(test "distinct result row queries retain cases across calls and aliases"
+  (let/* [
+    (task "(r/T (-> i32/T :effects [(row E)]) (FnRef i32/T :effects [(row F)]))")
+    (shown "(r/T (-> i32/T :effects [(row 0 Ok)]) (FnRef i32/T :effects [(row 0 Err)]))")
+    (matches (lambda [(arms text/T) (effects text/T)] bool/T
+      (let/* [
+        (query (wrapper-query (text/format
+          "(import std/result :as r)\n"
+          "(fn invoke [(task " task ")] i32/T :effects [(row F) (row E)]\n"
+          "  (let copy task (match copy " arms ")))\n"
+          "(fn run [] i32/T (invoke (variant _ Ok (lambda [] 7))))")))
+        (expected (text/format "(-> " shown " i32/T :effects [" effects "])"))]
+        (and (text/= (query 2 5) expected) (text/= (query 4 19) expected)))))]
+    (and
+      (matches "((Ok f) (+ (f) (f))) ((Err _) 0)" "(row 0 Ok)")
+      (matches "((Ok _) 0) ((Err g) (apply g))" "(row 0 Err)")
+      (matches "((Err g) (apply g)) ((Ok f) (f))" "(row 0 Ok) (row 0 Err)")
+      (matches "((Ok _) 1) ((Err _) 0)" ""))))
+
+(test "distinct result row queries separate construction and invocation"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result :as r)\n"
+      "(fn delay [(x i32/T) (task (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]\n"
+      "  (-> i32/T) :effects []\n"
+      "  (lambda [] (match task ((Ok _) x) ((Err f) (f)))))")))]
+    (text/= (query 2 5) (text/format
+      "(-> i32/T (r/T (-> i32/T :effects [(row 1 Ok)]) (-> i32/T :effects [(row 1 Err)])) "
+      "(-> i32/T :effects [(row 1 Err)]) :effects [])"))))
+
+(test "distinct result row queries follow an immediate call through a helper"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result :as r)\n"
+      "(fn forward [(f (-> i32/T))] i32/T (f))\n"
+      "(fn use [(task (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]\n"
+      "  i32/T :effects [(row E)]\n"
+      "  (match task ((Ok f) (forward f)) ((Err _) 0)))")))]
+    (text/= (query 3 5) (text/format
+      "(-> (r/T (-> i32/T :effects [(row 0 Ok)]) (-> i32/T :effects [(row 0 Err)])) "
+      "i32/T :effects [(row 0 Ok)])"))))
+
 (test "split result callbacks expose independent slots on declarations and references"
   (let/* [
     (query (wrapper-query (text/format

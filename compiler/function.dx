@@ -270,8 +270,17 @@
       (raise (signature/error ctx site (text/format "unknown callback row " name)))
       (variant _ Ok matching))))
 
-; Identifies a whole callback parameter or one case of a result parameter.
-(struct RowBinding [(slot i32/T) (tag text/T)])
+; Distinguishes independently named callback payloads from a shared parameter row.
+(fn distinct-rows [(type signature/Type)] bool/T
+  (match (propagation/parts type)
+    ((Some {success success failure failure}) :when (propagation/callback-pair type)
+      (match (row-binder (get success token))
+        ((Some {value (Symbol name)})
+          (match (row-binder (get failure token))
+            ((Some {value (Symbol other)}) (! (text/= name other)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
 
 (fn/private binds-row [(type signature/Type) (name text/T)] bool/T
   (match (row-binder (get type token))
@@ -280,8 +289,8 @@
 
 ; Resolves a named effect row without granting access to a differently named payload.
 (fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
-  (result/T (array/T RowBinding) signature/Error)
-  (let matches ((vector/create RowBinding))
+  (result/T (array/T signature/RowBinding) signature/Error)
+  (let matches ((vector/create signature/RowBinding))
     (do
       (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
         (let type (get (array/get params slot) type)
@@ -289,10 +298,10 @@
             ((Some {success success failure failure}) :when (propagation/callback-pair type)
               (let error (binds-row failure name)
                 (if (binds-row success name)
-                  (vector/push matches (new RowBinding slot (if error "" "Ok")))
-                  (if error (vector/push matches (new RowBinding slot "Err")) ()))))
+                  (vector/push matches (new signature/RowBinding slot (if error "" "Ok")))
+                  (if error (vector/push matches (new signature/RowBinding slot "Err")) ()))))
             (_ (if (binds-row (row-input ctx type) name)
-              (vector/push matches (new RowBinding slot "")) ()))))))
+              (vector/push matches (new signature/RowBinding slot "")) ()))))))
       (if (= (vector/length matches) 0)
         (raise (signature/error ctx site (text/format "unknown callback row " name)))
         (variant _ Ok (array/of-vector matches))))))
@@ -353,7 +362,7 @@
                   (_ (array/literal signature/Dependency))))
                 (fixed (array/filter entries (lambda [entry] (! (apply dependency entry)))))
                 (allowed (try/result (permissions index ctx fixed)))]
-                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls))}))))
+                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls (array/literal _)))}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 

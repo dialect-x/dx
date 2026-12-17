@@ -38,7 +38,7 @@
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
 (struct/private ArmResult [(pattern pattern/T) (result Target)])
 (struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
-(enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
+(enum/private Target (CaseInput signature/RowBinding) (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
   (CheckedHelper Targets Targets)
   (Matched Selection) (ProducedShape Shape)
@@ -80,7 +80,7 @@
 ; Slots are zero-based positions in this signature and have no identity outside it.
 (struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
 (struct/private Inference [(params (array/T function/Parameter)) (imports (vector/T symbol/Definition))
-  (slots (set/T i32/T)) (compose bool/T) (mut complete bool/T)])
+  (slots (set/T i32/T)) (projections (vector/T signature/RowBinding)) (compose bool/T) (mut complete bool/T)])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report) (Infer Inference))
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope))
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
@@ -118,6 +118,7 @@
     ((Captured expr _ scope) (match b
       ((Captured other _ caller) (and (ref/same expr other) (ref/same scope caller)))
       (_ false)))
+    ((CaseInput input) (match b ((CaseInput other) (ref/same input other)) (_ false)))
     ((RowInput slot) (match b ((RowInput other) (= slot other)) (_ false)))
     ((Dependency target) (match b ((Dependency other) (same-target target other)) (_ false)))
     ((CheckedHelper calls results) (match b
@@ -1011,7 +1012,7 @@
 (fn/private stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
   (list/all items (lambda [item]
     (match item
-      ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure) (Unknown)) true)
+      ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _) (Closure) (Unknown)) true)
       ((:or (FromFactory token slot) (FromInput {token token slot slot})) (match (array/maybe-get params slot)
         ((Some param) (ref/same token param))
         (_ false)))
@@ -1369,6 +1370,14 @@
     (match item
       ((Dependency target) (invoke search work (single target) (list/empty)))
       ((CheckedHelper calls _) (invoke search work calls actual))
+      ((CaseInput input)
+        (match (get search mode)
+          ((Infer out)
+            (do
+              (set/insert (get out slots) (get input slot))
+              (if (vector/any (get out projections) (lambda [other] (ref/same input other))) ()
+                (vector/push (get out projections) input))))
+          (_ (unknown search work "indirect call"))))
       ((RowInput slot)
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
@@ -1779,15 +1788,20 @@
         (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
         (variant _ Ok (list/prepend (new Callback slot value) others)))))))
 
-; Both cases remain reachable even when the bound permits only one payload.
-(fn/private case-grant [(sig function/T) (type signature/Type) (tag text/T) (allowed Known)]
+; Keep both cases reachable and associate each payload with its own abstract target.
+(fn/private result-input [(sig function/T) (type signature/Type) (select (-> text/T Known))]
   (result/T Known signature/Error)
   (let/* [
     (cases (try/result (variant/cases (get sig body-context) type (get type source) (get type token))))
     (entries (array/map cases (lambda [item]
-      (let target (if (text/= (get item name) tag) allowed (variant Known Direct (single (variant _ Unknown))))
+      (let target (apply select (get item name))
         (new Payload item (list/prepend (new Callback 0 target) (list/empty)))))))]
     (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) (variant _ Choices (list/of-array entries)) false)))))
+
+(fn/private case-grant [(sig function/T) (type signature/Type) (tag text/T) (allowed Known)]
+  (result/T Known signature/Error)
+  (result-input sig type (lambda [name]
+    (if (text/= name tag) allowed (variant Known Direct (single (variant _ Unknown)))))))
 
 ; Complementary grants cover the whole slot while overlapping grants are duplicates.
 (fn/private authorize-row [(sig function/T) (site reader/Form) (name text/T) (calls Callbacks)]
@@ -1796,7 +1810,7 @@
     (file (get (get sig definition) source))
     (params (get sig parameters))
     (matching (try/result (function/named-slots (get sig body-context) params site name)))]
-    (array/try-fold matching calls (lambda [(acc Callbacks) (binding function/RowBinding)] (result/T Callbacks signature/Error)
+    (array/try-fold matching calls (lambda [(acc Callbacks) (binding signature/RowBinding)] (result/T Callbacks signature/Error)
       (let/* [
         (slot (get binding slot))
         (tag (get binding tag))
@@ -2471,12 +2485,18 @@
 
 ; Inspect only fields visible from the query site.
 ; An opaque parameter must not expose its representation through a helper.
-(fn/private input-value [(sig function/T) (owner text/T) (param function/Parameter)] (option/T Known)
+(fn/private input-value [(sig function/T) (owner text/T) (param function/Parameter) (slot i32/T) (display bool/T)]
+  (option/T Known)
   (let/* [
     (token (get param token))
     (type (signature/underlying (get param type)))]
     (match (get type head)
       (_ :when (signature/bounded type) (variant _ None))
+      (_ :when (and display (function/distinct-rows type))
+        (match (result-input sig type (lambda [tag]
+          (variant Known Direct (single (variant _ CaseInput (new signature/RowBinding slot tag))))))
+          ((Ok pair) (variant _ Some pair))
+          (_ (variant _ None))))
       (_ :when (row-parameter sig type)
         (variant _ Some (variant _ Direct (single (variant _ Delegated token)))))
       (_ :when (record/is-record type)
@@ -2484,13 +2504,13 @@
       (_ (variant _ None)))))
 
 ; Treat each named callback as an input and record it only if a call uses it.
-(fn/private inputs [(sig function/T) (owner text/T)] Callbacks
+(fn/private inputs [(sig function/T) (owner text/T) (display bool/T :default false)] Callbacks
   (let params (get sig parameters)
     (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
       (let param (array/get params slot)
         (match (get (get param token) value)
           ((Symbol name) :when (! (text/= name "_"))
-            (match (input-value sig owner param)
+            (match (input-value sig owner param slot display)
               ((Some value) (list/prepend (new Callback slot value) calls))
               (_ calls)))
           (_ calls)))))))
@@ -2518,10 +2538,10 @@
       (array/of-vector values))))
 
 ; Describes the independent invocation requirements of Ok and Err callbacks.
-(struct CaseRows [(success Row) (failure Row)])
+(struct CaseRows [(success signature/Effects) (failure signature/Effects)])
 
 ; Separates construction from invocation of a single callback or two case-specific callbacks.
-(struct Rows [(call (option/T Row)) (result (option/T Row)) (cases (option/T CaseRows))])
+(struct Rows [(call (option/T signature/Effects)) (result (option/T signature/Effects)) (cases (option/T CaseRows))])
 
 ; Infers display rows without changing checked types or the concrete call graph.
 (fn infer-rows [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
@@ -2619,14 +2639,16 @@
 ; A closed row with no imports is positive evidence of host independence.
 (fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
   (compose bool/T) (types (array/T signature/Type)) (invocation (option/T text/T) :optional)]
-  (result/T (option/T Row) signature/Error)
+  (result/T (option/T signature/Effects) signature/Error)
   (let/* [
     (view (try/result (checked-body index cache root resolve types)))
     (sig (get (get view checked) signature))
     (params (get sig parameters))
     (bindings (substitutions sig types))
-    (out (new Inference params (vector/create) (set/create) compose true))
-    (calls (inputs sig owner))
+    (out (new Inference params (vector/create) (set/create) (vector/create) compose true))
+    ; Only a display query projects individual cases.
+    ; A reusable scheme must conservatively account for the entire argument.
+    (calls (inputs sig owner :display compose))
     (_ (try/result (match invocation
       ((Some tag) (infer-invocation index cache view resolve out calls types tag))
       (_ (walk index cache (map/create) root (variant _ Infer out) calls resolve types)))))
@@ -2644,7 +2666,8 @@
               ({head (Builtin) name (:or "->" "FnRef")} true)
               (_ false)))
             (_ false)))))
-        (variant _ Some (new Row (array/of-vector (get out imports)) slots))
+        (variant _ Some (new signature/Effects (array/of-vector (get out imports)) slots
+          (array/literal _) (array/of-vector (get out projections))))
         (variant _ None)))))
 
 ; Resolve data arguments with the visibility of the function being specialized.
@@ -2680,7 +2703,7 @@
         (let value (match (checked-body index cache item resolve types)
           ((Ok {checked checked}) :when (simple (get checked signature) types)
             (match (infer index cache (get item owner) item resolve false types)
-              ((Ok row) row)
+              ((Ok row) (option/map row (lambda [summary] (new Row (get summary imports) (get summary slots)))))
               (_ (variant option/T None))))
           (_ (variant _ None)))
           (do (map/put schemes key (list/prepend (new Scheme types value) prior)) value))))))

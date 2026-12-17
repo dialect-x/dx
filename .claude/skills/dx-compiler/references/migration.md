@@ -148,7 +148,7 @@ Check the current scope for an existing pattern binding since an outer walk can 
 Use `optionalHelperRows` to compare inline and named helpers with and without a payload.
 For `resultHelperRows`, keep concrete cases intact until invocation and check the opposite payload with `function/row-data` when only one case is callable.
 For `pairedRows`, check both callback signatures with `function/row-callback` and display the same slot on each payload.
-For `distinctRows`, keep both cases reachable in `effect/case-grant` and give the unpermitted callback an unknown target.
+For `distinctRows`, keep both cases reachable in `effect/result-input` and give the unpermitted callback an unknown target in `effect/case-grant`.
 Omitting that case would make a forbidden call appear unreachable.
 Test a helper’s own bound with an unrestricted caller so the caller’s diagnostic cannot mask the failing obligation.
 Use `effect/result-input-targets` for input rows and keep `try/result` on `success-targets`.
@@ -269,6 +269,9 @@ Test a known, unknown and absent payload separately.
 Compare inferred and explicitly bounded versions for identical emitted bytes.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
+For independent result binders, query inference uses a separate `CaseInput` per payload and records the cases actually invoked.
+Keep the case tags in display rows and leave reusable schemes conservative at the whole-parameter level.
+Check that removing row substitution preserves type replies as well as host-access decisions with `node verify/effect.mjs --model distinctRows --mutate`.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.
 Test the declaration, initializer, binding and call separately.
 Ordinary aliases survive in the typed body while declaration aliases can disappear during checking.

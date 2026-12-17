@@ -1075,7 +1075,17 @@ A pure caller may pass a host function in a discarded case.
 Computing the argument must still respect the caller’s bound.
 
 Higher-order helper types and returned callback contracts currently require whole-parameter dependencies.
-Type queries also summarize both payloads with one positional slot.
+For the example above, `dx type` shows the following inferred signature.
+
+```text
+(-> (result/T (-> i32/T :effects [(row 0 Ok)]) (-> i32/T :effects [(row 0 Err)])) i32/T :effects [(row 0 Ok)])
+```
+
+The number selects the parameter and the tag selects its callback.
+The outer row lists only `Ok` because the body discards the error callback.
+A function that invokes both callbacks on different paths shows `[(row 0 Ok) (row 0 Err)]` in its outer bound.
+These tags appear in query output only.
+Write named rows in source.
 
 #### Sharing a host row with a result parameter
 

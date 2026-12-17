@@ -2656,6 +2656,28 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /use -> indirect call/)
     }
 
+    // Query an unchanged reference after switching the grant between equally sized binders.
+    for (const [ok, err, active] of [['E', 'F', 'Ok'], ['F', 'E', 'Err'], ['E', 'E', 'Ok'], ['E', 'F', 'Ok']]) {
+      const body = active === 'Ok' ? '((Ok f) (f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (g))'
+      writeFileSync(dep, `(import std/result)
+(fn use [(task (result/T (-> i32/T :effects [(row ${ok})]) (-> i32/T :effects [(row ${err})])))]
+  i32/T :effects [(row E)]
+  (match task ${body}))`)
+      const row = tag => ok === err ? '(row 0)' : `(row 0 ${tag})`
+      const type = `(-> (result/T (-> i32/T :effects [${row('Ok')}]) (-> i32/T :effects [${row('Err')}])) i32/T :effects [${row(active)}])`
+      assert.deepEqual(await request('type 2 32'), {ok: true, type})
+    }
+
+    // The generic declaration leaves A unresolved until the call selects a data type.
+    writeFileSync(file, `(import std/result)
+(fn (invoke A) [(task (result/T (-> A :effects [(row E)]) (-> A :effects [(row F)]))) (fallback A)]
+  A :effects [(row E)]
+  (match task ((Ok f) (f)) ((Err _) fallback)))
+(fn run [] i32/T (invoke (variant _ Ok (lambda [] 7)) 0))`)
+    const taskType = a => `(result/T (-> ${a} :effects [(row 0 Ok)]) (-> ${a} :effects [(row 0 Err)]))`
+    assert.deepEqual(await request('type 2 6'), {ok: true, type: `(-> ${taskType('A')} A A)`})
+    assert.deepEqual(await request('type 5 19'), {ok: true, type: `(-> ${taskType('i32/T')} i32/T i32/T :effects [(row 0 Ok)])`})
+
     // An edit to the supplied case changes whether the helper can invoke the host callback.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

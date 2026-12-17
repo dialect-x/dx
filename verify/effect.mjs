@@ -1454,6 +1454,8 @@ function* distinctRows() {
   for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
     const input = Number(ok)
     const active = ok ? 'E' : 'F'
+    const type = `(-> (r/T (${yes} i32/T :effects [(row 0 Ok)]) (${no} i32/T :effects [(row 0 Err)])) i32/T :effects [(row 0 ${ok ? 'Ok' : 'Err'})])`
+    const queries = [['4 5', type], ['8 4', type]]
     const arms = ok ? '((Ok f) (apply f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (apply g))'
     const runs = [0, 1].map(flag => ({
       input: flag, calls: Number(ok && flag === 1), ticks: Number(!ok && flag === 0),
@@ -1472,13 +1474,13 @@ function* distinctRows() {
       const denied = [ok ? 'read' : 'tick']
       if (!rows.includes(active)) {
         const replay = text.replace(`[${permission}]\n`, `[(row ${active})]\n`)
-        yield {text, replay, runs, input, expected: true, denied, slot: permission}
+        yield {text, replay, runs, queries, input, expected: true, denied, slot: permission}
         continue
       }
       for (const expected of [false, true]) {
         const bound = expected ? [] : denied
         const checked = text.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${bound.join(' ')}]`)
-        yield {text: checked, replay: text, runs, input, expected, bound, denied}
+        yield {text: checked, replay: text, runs, queries, input, expected, bound, denied}
       }
     }
   }
@@ -3926,7 +3928,7 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
-  [distinctRows, 56, '(text/= (get item name) tag) allowed', 'true allowed'],
+  [distinctRows, 56, '(text/= name tag) allowed', 'true allowed'],
   [pairedRows, 576, '(union (case-targets value "Ok") (case-targets value "Err"))', '(case-targets value "Err")'],
   [namedResultRows, 384, '(union items (list/map (result-input-targets shape) dependency))',
     '(if (propagation/error-callback (get shape type)) items (union items (list/map (result-input-targets shape) dependency)))'],

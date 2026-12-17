@@ -1753,6 +1753,8 @@ A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls 
 Entries resolve in the declaring namespace and must be unique by declaration identity.
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
 A named row on one callback payload of a required `result/T` grants only that case when the other payload binds a different name.
+For these parameters `dx type` distinguishes `(row 0 Ok)` from `(row 0 Err)` in the first slot.
+A shared name keeps the whole-slot display `(row 0)`.
 
 A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
 The guarantee belongs to invocation of the supplied callback.
@@ -2217,13 +2219,31 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve distinct result callback rows in [type queries](compiler/position.dx).
-For a direct helper whose `Ok` and `Err` arrows bind `E` and `F`, `dx type` currently prints `(row 0)` on both arrows even when the helper invokes only one.
-Keep those dependencies distinct on declarations and references and show the selected case in the enclosing effect row.
-Check both cases, a helper invoking both callbacks and an edit that swaps the row names without changing any parameter types.
-Retain the compact single-slot display for shared rows and avoid claiming precision for unsupported forwarding paths.
+Defer the host effects of a callback passed through a direct helper inside a returned closure.
+The following factory currently fails its empty construction bound at `forward`.
+
+```dx
+(import std/result)
+
+(fn forward [(f (-> i32/T))] i32/T (f))
+
+(fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
+  (-> i32/T) :effects []
+  (lambda []
+    (match task
+      ((Ok _) x)
+      ((Err f) (forward f)))))
+```
+
+With the construction bound widened to `[(row F)]`, a Wasm replay of `Err read` performs no host call when the closure is discarded and one call when it runs.
+Start with the direct forwarding case in [effect analysis](compiler/effect.dx).
+Keep argument evaluation and any setup imports in the correct phase and leave unresolved helpers conservative.
+Check discarded and invoked closures in pure callers, require the error row on the returned arrow and repeat with the cases reversed.
 
 ### Recent progress
+
+[Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
+The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.
 
 Direct functions can grant [separate callback rows](.claude/skills/dx/references/language.md#separate-permissions-for-result-cases) for `Ok` and `Err`.
 The [distinctRows verifier](verify/README.md#host-access-through-callbacks) checks 56 programs and replays both outcomes of each.

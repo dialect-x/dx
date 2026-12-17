@@ -20,8 +20,13 @@
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
 ; Links a returned callback’s effect to a parameter of its enclosing function.
 (struct Dependency [(slot i32/T) (entry reader/Form)])
+; Identifies a whole callback parameter or one case of a result parameter.
+(struct RowBinding [(slot i32/T) (tag text/T)])
+
 ; Records fixed imports, local helper rows and dependencies on enclosing parameters.
-(struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T)) (calls (array/T Dependency))])
+; Only display types carry projections of positional slots onto individual result cases.
+(struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T)) (calls (array/T Dependency))
+  (projections (array/T RowBinding))])
 
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
@@ -898,22 +903,31 @@
   (array/map imports (lambda [item]
     (with (get item token) {value (variant _ Symbol (symbol/spelling index owner item))}))))
 
-; Renders fixed imports followed by the callback positions shared by a helper and its inputs.
-(fn effect-labels [(names (array/T text/T)) (slots (array/T i32/T))] text/T
+(fn/private row-label [(slot i32/T) (projections (array/T RowBinding))] text/T
+  (let has (lambda [(tag text/T)] bool/T
+    (array/any projections (lambda [binding]
+      (and (= slot (get binding slot)) (text/= tag (get binding tag))))))
+    (if (has "Ok")
+      (if (has "Err") (text/format "(row " slot " Ok) (row " slot " Err)") (text/format "(row " slot " Ok)"))
+      (if (has "Err") (text/format "(row " slot " Err)") (text/format "(row " slot ")")))))
+
+; Renders fixed imports followed by callback positions in parameter and case order.
+(fn effect-labels [(names (array/T text/T)) (slots (array/T i32/T))
+  (projections (array/T RowBinding) :default (array/literal _))] text/T
   (let count (array/length names)
     (text/join (array/init (+ count (array/length slots)) (lambda [i]
-      (if (< i count) (array/get names i) (text/format "(row " (array/get slots (- i count)) ")")))) " ")))
+      (if (< i count) (array/get names i) (row-label (array/get slots (- i count)) projections)))) " ")))
 
 (fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
   (match (get type permissions)
     ((None) ")")
-    ((Some {:imports :slots :calls})
+    ((Some {:imports :slots :calls :projections})
       (let names (array/map imports (lambda [item]
         (match display
           ((Some show) (apply show item))
           (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
         (let rows (if (= (array/length calls) 0) slots (array/map calls (lambda [dep] (get dep slot))))
-          (text/format " :effects [" (effect-labels names rows) "])"))))))
+          (text/format " :effects [" (effect-labels names rows projections) "])"))))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
