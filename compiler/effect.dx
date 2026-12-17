@@ -46,7 +46,7 @@
   (Matched Selection) (ProducedShape Shape)
   (Produced Targets) (FromFactory reader/Form i32/T) (FromInput InputPath)
   (Captured body/Expr inference/T Scope)
-  (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
+  (Delegated reader/Form) (Projected reader/Form (list/T Step) text/T) (Unknown))
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
@@ -117,8 +117,8 @@
       (match b
         ((Named other args) (and (ref/same item other) (signature/same-types types args)))
         (_ false)))
-    ((Projected token path) (match b
-      ((Projected binder other) (and (ref/same token binder) (same-path path other)))
+    ((Projected token path tag) (match b
+      ((Projected binder other name) (and (ref/same token binder) (text/= tag name) (same-path path other)))
       (_ false)))
     ((Delegated token) (match b ((Delegated other) (ref/same token other)) (_ false)))
     ((Captured expr _ scope) (match b
@@ -1107,7 +1107,7 @@
 (fn/private stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
   (list/all items (lambda [item]
     (match item
-      ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _) (Closure) (Unknown)) true)
+      ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _ _) (Closure) (Unknown)) true)
       ((:or (FromFactory token slot) (FromInput {token token slot slot})) (match (array/maybe-get params slot)
         ((Some param) (ref/same token param))
         (_ false)))
@@ -1504,14 +1504,14 @@
       ((Named decl types) (follow search work decl types actual))
       ((:or (Closure) (Produced _) (Matched _) (ProducedShape _)) ())
       ((Captured expr types outer) (capture search work item expr types outer actual))
-      ((Projected token path)
+      ((Projected token path tag)
         (match (get search mode)
           ((Infer out) (set out complete false))
           ((Collect report)
             (match (get token value)
               ((Symbol name)
                 (let fields (list/map (list/reverse path) (lambda [step] (get (get step field) name)))
-                  (record-finding report work "callback" (array/of-list (list/prepend name fields)))))
+                  (record-finding report work "callback" (array/of-list (list/prepend name fields)) tag)))
               (_ (trap))))
           (_ ())))
       ((Delegated token)
@@ -1940,6 +1940,26 @@
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
+; Retain both alternatives so a concrete result can join a projected field case by case.
+(fn/private result-field [(ctx signature/Context) (type signature/Type) (paths Targets)] (option/T Known)
+  (let paired (propagation/callback-pair type)
+    (match (result-input ctx type (lambda [tag]
+      (if (or paired (text/= tag (result-callback-case type)))
+        (variant Known Direct (list/map paths (lambda [target]
+          (match target
+            ((Projected token steps "") (variant Target Projected token steps tag))
+            (_ (variant _ Unknown))))))
+        (variant _ Direct (single (variant _ Unknown))))))
+      ((Ok value) (variant _ Some value))
+      (_ (variant _ None)))))
+
+; Reports and explicit field grants must agree on which payloads can be invoked.
+(fn/private field-callback [(sig function/T) (type signature/Type) (paths Targets)] (option/T Known)
+  (if (callback-parameter type) (variant _ Some (variant _ Direct paths))
+    (if (and (propagation/is-result type) (row-parameter sig type))
+      (result-field (get sig body-context) type paths)
+      (variant _ None))))
+
 ; Expand only the selected path, even when a branch also contributes a concrete record.
 ; Re-entering the same selection site at the same type can create unbounded paths.
 (fn/private input-field [(sig function/T) (owner text/T) (roots Targets) (type signature/Type)
@@ -1951,16 +1971,15 @@
           (child (signature/underlying (get field type)))
           (paths (list/map roots (lambda [root]
             (match root
-              ((Projected token path)
+              ((Projected token path "")
                 (if (list/any path (lambda [step]
                   (and (ref/same (get step site) site) (signature/same (get (get step field) type) child))))
                   (variant Target Unknown)
-                  (variant _ Projected token (list/prepend (new Step field site) path))))
+                  (variant _ Projected token (list/prepend (new Step field site) path) "")))
               (_ (variant _ Unknown))))))]
-          (if (callback-parameter child) (variant _ Some (variant _ Direct paths))
-            (if (and (record/is-record child) (! (contains paths (variant _ Unknown))))
-              (aggregate child (variant _ Inputs sig owner paths (variant _ None)))
-              (variant _ None)))))
+          (if (and (record/is-record child) (! (contains paths (variant _ Unknown))))
+            (aggregate child (variant _ Inputs sig owner paths (variant _ None)))
+            (field-callback sig child paths))))
       (_ (variant _ None)))))
 
 (fn/private select-field [(shape Shape) (key record/Field) (site reader/Form) (matches (-> Field bool/T))]
@@ -2028,13 +2047,13 @@
             (do
               (if (get field checked)
                 (raise (signature/problem file label "a bounded callback field needs no call permission")) ())
-              (if (callback-parameter (get field type)) ()
-                (raise (signature/problem file label (text/format key " is not a callback field"))))
-              (match previous
-                ((Some _) (raise (signature/problem file label (text/format "duplicate callback effect "
-                  (text/slice (get file text) (get written start) (get written end))))))
-                (_ (let target (variant Known Direct (single (variant _ Projected binder next)))
-                  (variant _ Ok (list/fold pending target rebuild-grant)))))))
+              (match (field-callback sig (signature/underlying (get field type)) (single (variant _ Projected binder next "")))
+                ((None) (raise (signature/problem file label (text/format key " is not a callback field"))))
+                ((Some target)
+                  (match previous
+                    ((Some _) (raise (signature/problem file label (text/format "duplicate callback effect "
+                      (text/slice (get file text) (get written start) (get written end))))))
+                    (_ (variant _ Ok (list/fold pending target rebuild-grant))))))))
           (_ (authorize index sig binder (get field type) rest next previous written pending)))))))
 
 ; Authorize this binder only while checking the helper's own declaration.
@@ -2928,7 +2947,7 @@
           (_ (variant _ Delegated token)))
           (variant _ Some (variant _ Direct (single target)))))
       (_ :when (record/is-record type)
-        (aggregate type (variant _ Inputs sig owner (single (variant _ Projected token (list/empty))) (variant _ None))))
+        (aggregate type (variant _ Inputs sig owner (single (variant _ Projected token (list/empty) "")) (variant _ None))))
       (_ (variant _ None)))))
 
 ; Treat each named callback as an input and record it only if a call uses it.

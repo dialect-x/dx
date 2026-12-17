@@ -202,6 +202,43 @@ function* projections() {
   }
 }
 
+// A field permission covers both alternatives while the report follows the arms that actually call.
+function* resultFieldPaths() {
+  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
+  for (const ok of ['->', 'FnRef']) for (const err of ['->', 'FnRef']) {
+    for (const nested of [false, true]) for (const pattern of [false, true]) {
+      const fields = nested ? '"inner" "task"' : '"task"'
+      const field = nested ? '(get (get box inner) task)' : '(get box task)'
+      const source = nested ? '(get box inner)' : 'box'
+      const tag = nested ? 'Outer' : 'Box'
+      for (const mask of [1, 2, 3]) for (const success of targets) for (const failure of targets) {
+        const cases = [mask & 2 && 'Err', mask & 1 && 'Ok'].filter(Boolean)
+        const rows = cases.map(name => `(callback "box" ${fields} (case "${name}") (path "helper"))`)
+        const reports = {helper: `(effects\n  ${rows.join('\n  ')})`}
+        const match = `(match ${pattern ? 'task' : field} ((Ok f) ${mask & 1 ? '(apply f)' : '0'}) ((Err g) ${mask & 2 ? '(apply g)' : '0'}))`
+        const body = pattern ? `(match ${source} ({task task} ${match}))` : match
+        const value = `(new Box (if flag (variant _ Ok ${ref(ok, success)}) (variant _ Err ${ref(err, failure)})))`
+        const text = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(struct Box [(task (result/T (${ok} i32/T) (${err} i32/T)))])
+(struct Outer [(inner Box)])
+(fn local [] i32/T 42)
+(fn helper [(box ${tag})] i32/T :effects [(call ${field})]
+  ${body})
+(fn root [(flag bool/T)] i32/T :effects []
+  (helper ${nested ? `(new Outer ${value})` : value}))`
+        const runs = [failure, success].map((name, input) => {
+          const called = mask & (input ? 1 : 2)
+          return {input, calls: Number(!!called && name === 'read'), result: !called ? 0 : name === 'read' ? 7 : 42}
+        })
+        const expected = runs.some(run => run.calls)
+        yield {text, expected, reports, path: expected ? ['root', 'helper', 'read'] : null,
+          runs, input: runs[1].calls}
+      }
+    }
+  }
+}
+
 // Both parents lead to the same leaf declaration.
 // A cached visit must distinguish their positions even after the children exchange places.
 function* paths() {
@@ -4895,6 +4932,7 @@ const models = [
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (TryResult _ _ _) (TryOption _ _ _))'],
+  [resultFieldPaths, 192, '(list/append shared extras)', 'shared'],
   [paths, 128, '(same-field (get x field) (get y field))',
     '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
   [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
@@ -5236,7 +5274,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, fields, projections, resultFieldPaths, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

@@ -727,6 +727,8 @@ The children of `effects` are sorted by their printed form.
   For example, `(callback "task" (case "Err") (path "run" "recover"))` means `run` passes its error callback to `recover`, which invokes it.
   A fixed bound contributes its permitted imports when invoked and a pure fallback adds no host calls.
   For a callback reached through immutable record fields, each field name follows the parameter in selection order.
+  A result field appends its case after the last field name, as in `(callback "request" "task" "action" (case "Err") (path "run"))`.
+  Without a declared bound, a mutable or hidden field leaves the indirect call unresolved.
   For example, `(callback "box" "inner" "run" (path "invoke"))` means `invoke` calls `(get (get box inner) run)`.
   For example, `./dx effects std/iter.dx fold` reports `(callback "items" "pull" (path "fold" "next"))` and `(callback "step" (path "fold"))`.
   A query from outside `std/iter` cannot see the opaque iterator’s fields and reports the indirect call through `next` as unresolved.

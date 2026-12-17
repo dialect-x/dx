@@ -4069,6 +4069,27 @@ ${wrappers.join('\n')}
         })
       }
     }
+    // A case projection must not outlive a change to the field's visibility or mutability.
+    writeFileSync(file, `(import dep :as api)
+(struct Outer [(inner api/Box)])
+(fn run [(o Outer)] i32/T (api/invoke (get o inner)))`)
+    for (const [kind, field, tag] of [
+      ['struct', 'task', 'Ok'], ['struct/opaque', 'task', 'Ok'],
+      ['struct', 'task', 'Err'], ['struct', 'mut task', 'Err'], ['struct', 'task', 'Ok'],
+    ]) {
+      writeFileSync(dep, `(import std/result)
+(${kind} Box [(${field} (result/T (-> i32/T) (-> i32/T)))])
+(fn invoke [(box Box)] i32/T
+  (match (get box task) ((${tag} f) (f)) (_ 0)))`)
+      const query = 'effects run'
+      const finding = kind === 'struct' && field === 'task'
+        ? `callback "o" "inner" "task" (case "${tag}")`
+        : 'unresolved "indirect call"'
+      const expected = {ok: true, effects: `(effects\n  (${finding} (path "run" "api/invoke")))`}
+      assert.deepEqual(freshReplies([query]), [expected])
+      assert.deepEqual(await request(query), expected)
+    }
+
     // A visible parent cannot expose the fields of an opaque child.
     for (const kind of ['struct', 'struct/opaque', 'struct']) {
       writeFileSync(dep, `(${kind} (Hook A) [(run (-> A))])

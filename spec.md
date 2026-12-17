@@ -4,6 +4,8 @@
 
 [`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
 Each case keeps a shortest call path even when both bind the same effect row.
+For a visible immutable result field, the report includes the field path before the case.
+A helper can grant both cases with `(call (get box task))`.
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
@@ -2296,11 +2298,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Trace result callbacks held in visible immutable record fields in `dx effects`.
-Retain the field path and the selected case through forwarding while keeping mutable and opaque fields unresolved.
-Check both direct and nested fields against concrete calls.
+Allow a helper to grant just one case of a result field in its host bound.
+Check that invoking the other case fails even when the caller supplies a pure callback.
+Reject duplicate and overlapping grants and keep the case visible in diagnostics.
 
 ### Recent progress
+
+The [resultFieldPaths model](verify/README.md#host-access-through-callbacks) checks result callbacks reached through nested record fields.
+The [session tests](tests/check-session.mjs) change a field’s visibility and mutability without changing the caller.
 
 The [effect report tests](compiler/program.test.dx) check separate shortest paths for result cases and distinguish case tags from record field names.
 The [generated checks](verify/README.md#host-access-through-callbacks) compare abstract callback reports with concrete host calls, including delayed calls and mixed fixed and named bounds.

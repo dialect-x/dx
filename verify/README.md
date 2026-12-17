@@ -521,6 +521,11 @@ The model varies direct and aliased reads, ordinary functions and native referen
 Only the 128 callers that select the local function satisfy the empty bound.
 Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
 
+Run `node verify/effect.mjs --model resultFieldPaths --mutate` for 192 programs and 384 executions.
+Select one or both result callbacks through a direct or nested field using a read or a record pattern.
+Check the reported field and case against each selected arm and compare the caller’s bound with the observed host calls.
+Dropping one branch from a merged result must expose a forbidden read.
+
 Run `node verify/effect.mjs --model paths --mutate` for 128 programs where both `left` and `right` lead to the same `run` declaration.
 The helper permits one or both paths and calls one field directly or through an alias of the child record.
 Its report must name the parameter, parent field and leaf in order.

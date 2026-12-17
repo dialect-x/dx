@@ -1888,6 +1888,26 @@ Here `local` stores `read` in `other` and never calls it.
 Changing the body of `invoke` to call `other` would require its own `(call (get h other))` entry.
 List both entries if the helper may call either field.
 Each field can hold a function, a native function reference or either wrapped in consecutive `option/T` layers.
+A field can also hold a standard result with a callback in either or both cases.
+A single `call` entry covers both callbacks in that field.
+A known data case contributes no callback calls.
+
+```dx
+(import std/result)
+
+(struct Task [(action (result/T i32/T (-> i32/T)))])
+(struct Request [(task Task)])
+
+(fn/private run [(request Request)] i32/T
+  :effects [(call (get (get request task) action))]
+  (match (get (get request task) action)
+    ((Ok value) value)
+    ((Err recover) (recover))))
+
+(test "a nested field can supply a recovery callback"
+  (= (run (new Request (new Task (variant _ Err (lambda [] 7))))) 7))
+```
+
 For a nested callback, write a `get` for each field from the parameter to the callback.
 Every field on the path must be immutable and visible in the declaring namespace.
 The caller must still cover any host calls made by the supplied callback.

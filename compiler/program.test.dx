@@ -4230,6 +4230,40 @@
         (_ false))
       (result/is-ok (check (text/replace helpers "(call (get h right))" "(call (get h right)) (call (get h left))") "")))))
 
+(test "result field permissions follow a nested alias and keep the selected case"
+  (let/* [
+    (code (text/format
+      "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (r/T i32/T (-> i32/T))) "
+      "(struct (Box A) [(task A) (other A)]) (struct Outer [(inner (Box Task))]) "
+      "(fn invoke [(box (Box Task))] i32/T :effects [(call (get box task))] "
+      "  (match (get box task) ((Ok n) n) ((Err f) (f)))) "
+      "(fn run [(o Outer)] i32/T :effects [(call (get (get o inner) task))] (invoke (get o inner))) "
+      "(fn root [] i32/T :effects [] (run (new Outer (new (Box Task) (variant _ Ok 3) (variant _ Err read)))))"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)] bool/T
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "run")
+        "(effects\n  (callback \"o\" \"inner\" \"task\" (case \"Err\") (path \"run\" \"invoke\")))")
+      (reject "Ok 3" "Err read" "root -> run -> invoke -> read -> env.read")
+      (reject "inner) task" "inner) other" "run -> invoke -> indirect call")
+      (reject "[(task A)" "[(mut task A)" "mutable callback field task")
+      (reject "(call (get box task))" "(call (get box task)) (call (get box task))" "duplicate callback effect"))))
+
+(test "projected result cases remain distinct when joined with a concrete record"
+  (let code (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(struct Box [(task (result/T (-> i32/T) i32/T))]) "
+    "(fn run [(box Box) (flag bool/T)] i32/T "
+    "  (let choice (if flag box (new Box (variant _ Ok read))) "
+    "    (match (get choice task) ((Ok f) (f)) ((Err n) n))))")
+    (text/= (report-effects code "run") (text/format "(effects"
+      "\n  (callback \"box\" \"task\" (case \"Ok\") (path \"run\"))"
+      "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))
+
 (test "host effects reject mutable, noncallback and duplicate field projections"
   (let problem (lambda [(effect text/T)]
     (match (check (text/format

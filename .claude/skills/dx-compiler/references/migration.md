@@ -64,7 +64,9 @@ Run the standalone annotation checks on the 40-level tree and `node verify/effec
 For recursive paths, distinguish a repeated selection site at the same type from two written selections of the same field.
 For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
-Use `effect/callback-parameter` for both bound validation and report inputs.
+Use `effect/field-callback` for both field grants and report inputs.
+Keep a result field’s two alternatives separate when joining it with a concrete record and include its case when comparing projected targets.
+Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.
 Use `default/row-leaf` to find a closure or native reference under consecutive standard options.
 Use `default/with-row-leaf` to preserve the wrappers when marking the callback for type queries.
 Keep optional argument insertion on `default/payload` because it supplies exactly one layer.
