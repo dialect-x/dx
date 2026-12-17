@@ -2110,7 +2110,21 @@ function* returnedCases() {
   yield* casePermissions(true)
 }
 
-function* casePermissions(delayed) {
+// Direct case grants and named rows should agree on the inferred type and the entire Wasm module.
+function* caseCalls() {
+  for (const delayed of [false, true]) {
+    const named = casePermissions(delayed)
+    for (const direct of casePermissions(delayed, true)) {
+      yield direct
+      yield {...named.next().value, sameAsPrevious: true}
+    }
+    assert.ok(named.next().done)
+  }
+}
+
+function* casePermissions(delayed, direct = false) {
+  const label = name => direct ? `(call task ${name === 'E' ? 'Ok' : 'Err'})` : `(row ${name})`
+  const binder = name => direct ? '' : ` :effects [(row ${name})]`
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
   for (const yes of ['->', 'FnRef']) for (const no of ['->', 'FnRef']) for (const ok of [true, false]) {
     const active = ok ? 'E' : 'F'
@@ -2123,7 +2137,7 @@ function* casePermissions(delayed) {
       result: flag === input ? (ok ? 7 : 11) : 0,
     }))
     for (const rows of ['E', 'F', 'E F', 'F E']) {
-      const permission = rows.split(' ').map(name => `(row ${name})`).join(' ')
+      const permission = rows.split(' ').map(label).join(' ')
       // A returned contract promises an upper bound even when the body uses less.
       const both = delayed && rows.length > 1
       const grant = both ? '(row 0 Ok) (row 0 Err)' : `(row 0 ${ok ? 'Ok' : 'Err'})`
@@ -2135,14 +2149,14 @@ function* casePermissions(delayed) {
       const program = effects => `(import std/result :as r)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn helper [(task (r/T (${yes} i32/T :effects [(row E)]) (${no} i32/T :effects [(row F)])))]
+(fn helper [(task (r/T (${yes} i32/T${binder('E')}) (${no} i32/T${binder('F')})))]
   ${output(effects)}
   ${delayed ? `(lambda [] ${body})` : body})
 (fn root [(flag bool/T)] i32/T
   ${delayed ? `(apply ${call})` : call})`
       const text = program(permission)
       if (!rows.includes(active)) {
-        const replay = program(`(row ${active})`)
+        const replay = program(label(active))
         yield {text, replay, runs, queries, input, expected: true, denied, slot: permission}
         continue
       }
@@ -4993,6 +5007,7 @@ const models = [
   [independentResults, 160, '(result-targets grant args)',
     '(if (text/= name "Err") (variant Known Direct (list/empty)) (result-targets grant args))'],
   [delegatedResults, 80, '(result-targets grant args)', '(variant Known Direct (list/empty))'],
+  [caseCalls, 224, '(text/= name tag) allowed', 'true allowed'],
   [returnedCases, 56, '(case-targets (variant _ Some actual) tag)', '(list/empty)'],
   [distinctRows, 56, '(text/= name tag) allowed', 'true allowed'],
   [pairedRows, 576, '(union (case-targets value "Ok") (case-targets value "Err"))', '(case-targets value "Err")'],
@@ -5171,7 +5186,7 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields || source === resultWrites
-        if ((source === distinctRows || source === returnedCases) && !bound) {
+        if ((source === distinctRows || source === returnedCases || source === caseCalls) && !bound) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === relayRows && slot === 'forwarder') {
           assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
@@ -5236,7 +5251,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
         } else if (bound) {
           const helper = source === genericRows ? 'invoke' : 'helper'
-          const via = route ?? ((source === namedResultRows || source === pairedRows || source === returnedCases) && slot === 'returned' ? '' : helper + ' -> ')
+          const via = route ?? ((source === namedResultRows || source === pairedRows || source === returnedCases || source === caseCalls) && slot === 'returned' ? '' : helper + ' -> ')
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)
@@ -5295,7 +5310,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])

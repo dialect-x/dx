@@ -5,6 +5,7 @@
 [`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
 Each case keeps a shortest call path even when both bind the same effect row.
 For a visible immutable result field, the report includes the field path before the case.
+Direct parameters accept `(call task Ok)` or `(call task Err)` in the function bound and in a returned callback bound.
 A helper can grant both cases with `(call (get box task))` or only the error callback with `(call (get box task) Err)`.
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
@@ -2301,11 +2302,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support `(call task Ok)` and `(call task Err)` for direct result parameters in function bodies and returned callback bounds.
-Check for overlap with named rows and whole-parameter grants.
-Verify that invoking a returned closure charges only the selected callback to the caller.
+Allow a returned closure to depend on an immutable callback field with `(call (get box task))`.
+Preserve the field path across imports and type queries.
+Check that unrelated fields remain outside the caller’s effects.
 
 ### Recent progress
+
+The [caseCalls model](verify/README.md#host-access-through-callbacks) compares direct case grants with named rows for immediate calls and returned closures.
+A grant overlaps any other permission for the same payload, including the whole parameter.
 
 The [resultFieldCases model](verify/README.md#host-access-through-callbacks) checks each grant separately and both orders of complementary grants.
 The [compiler tests](compiler/program.test.dx) reject overlapping permissions and wrong-case calls through forwarding helpers.
@@ -4006,6 +4010,7 @@ In a function with an explicit host bound, a named callback can bind a row with 
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
 On a required function parameter the opposite payload can carry data or a callback with a fixed host bound.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
+Use `(call task Ok)` or `(call task Err)` to select a payload directly in either the immediate or returned bound.
 A shared name or `(call task)` covers both payloads.
 Only a shared name ties the two inputs together for inference.
 Without annotations the checker infers separate dependencies for the two cases.

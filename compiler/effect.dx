@@ -2034,13 +2034,7 @@
   (let/* [
     (ctx (get sig body-context))
     (type (signature/underlying (get field type)))
-    (tag (match (get entry value)
-      ((Group 40 (:array _ _ (:as {value (Symbol (:as (:or "Ok" "Err") name))} site)))
-        (if (and (propagation/is-result type) (row-parameter sig type)
-          (or (propagation/callback-pair type) (text/= name (result-callback-case type)))) name
-          (raise (signature/error ctx site (text/format "expected a result field with a callback in " name)))))
-      ((Group 40 (:array _ _ site)) (raise (signature/error ctx site "expected Ok or Err in a callback field permission")))
-      (_ "")))
+    (tag (try/result (function/call-case ctx type entry "field")))
     (_ (match prior
       ((None) :when (! (text/= tag ""))
         (return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag))))))
@@ -2101,7 +2095,6 @@
 (fn/private authorize-parameter [(index symbol/T) (sig function/T) (written reader/Form)
   (token reader/Form) (name text/T) (labels Labels) (calls Callbacks)] (result/T Callbacks signature/Error)
   (let/* [
-    (file (get (get sig definition) source))
     (params (get sig parameters))
     (slot (try/result (function/callback-slot index (get sig body-context) params token name)))
     (param (array/get params slot))
@@ -2110,12 +2103,8 @@
     (prior (list/find calls (lambda [arg] (= (get arg slot) slot))))]
     (match labels
       ((Empty)
-        (do
-          (if (row-parameter sig type) ()
-            (raise (signature/problem file token (text/format name " is not a callback parameter"))))
-          (match prior
-            ((Some _) (raise (signature/problem file token (text/format "duplicate callback effect " name))))
-            (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) calls))))))
+        (let binding (try/result (function/call-binding (get sig body-context) type slot token name written))
+          (grant-binding sig binding calls written)))
       (_ (let/* [
         (previous (option/map prior (lambda [arg] (get arg value))))
         (value (try/result (authorize index sig binder type labels (list/empty) previous written (list/empty))))
@@ -2153,9 +2142,13 @@
   (site reader/Form)] (result/T Callbacks signature/Error)
   (let/* [
     (file (get (get sig definition) source))
-    (name (match (get site value)
-      ((:or (Symbol label) (Group 40 (:array _ {value (Symbol label)}))) label)
-      (_ (trap))))
+    (duplicate (lambda []
+      (match (get site value)
+        ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token) :rest))
+          (signature/problem file token (text/format "duplicate callback effect " name)))
+        ((:or (Symbol label) (Group 40 (:array _ {value (Symbol label)})))
+          (signature/problem file site (text/format "duplicate callback row " label)))
+        (_ (trap)))))
     (params (get sig parameters))
     (slot (get binding slot))
     (tag (get binding tag))
@@ -2171,8 +2164,8 @@
           ((Link (Unknown) (Empty))
             (variant _ Ok (list/prepend (new Callback slot allowed)
               (list/filter acc (lambda [arg] (!= (get arg slot) slot))))))
-          (_ (raise (signature/problem file site (text/format "duplicate callback row " name))))))
-      (_ (raise (signature/problem file site (text/format "duplicate callback row " name)))))))
+          (_ (raise (duplicate)))))
+      (_ (raise (duplicate))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -2191,6 +2184,8 @@
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
           ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} site)))
             (authorize-row sig site name calls))
+          ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol _)} arg) _))
+            (delegate index sig entry arg (list/empty) calls))
           ((Group 40 (:array {value (Symbol "call")} (:as {value (Group 40 (:array {value (Symbol "get")} _ _))} arg) _))
             (delegate index sig entry arg (list/empty) calls))
           ((Group 40 (:array {value (Symbol "call")} arg))

@@ -263,8 +263,6 @@
     (do
       (symbol/refer index file token file (get param token))
       (signature/report ctx token (get param type))
-      (if (signature/bounded (get param type))
-        (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
       (variant _ Ok slot))))
 
 (fn/private binder-matches [(arrow reader/Form) (name text/T)] bool/T
@@ -324,18 +322,47 @@
         (raise (signature/error ctx site (text/format "unknown callback row " name)))
         (variant _ Ok (array/of-vector matches))))))
 
+; Checks the optional case selector on a direct or projected callback.
+(fn call-case [(ctx signature/Context) (type signature/Type) (entry reader/Form) (kind text/T)]
+  (result/T text/T signature/Error)
+  (match (get entry value)
+    ((Group 40 (:array _ _ (:as {value (Symbol (:as (:or "Ok" "Err") name))} site)))
+      (if (and (propagation/is-result type)
+        (or (propagation/callback-pair type)
+          (and (bool/= (text/= name "Err") (propagation/error-callback type))
+            (match (signature/underlying (row-input ctx type))
+              ({head (Builtin) name (:or "->" "FnRef")} true)
+              (_ false)))))
+        (variant _ Ok name)
+        (raise (signature/error ctx site (text/format "expected a result " kind " with a callback in " name)))))
+    ((Group 40 (:array _ _ site))
+      (raise (signature/error ctx site (text/format "expected Ok or Err in a callback " kind " permission"))))
+    (_ (variant _ Ok ""))))
+
+; Resolves the same binding for immediate calls and delayed callback dependencies.
+(fn call-binding [(ctx signature/Context) (type signature/Type) (slot i32/T) (token reader/Form)
+  (name text/T) (entry reader/Form)] (result/T signature/RowBinding signature/Error)
+  (let tag (try/result (call-case ctx type entry "parameter"))
+    (do
+      (if (and (signature/bounded type) (or (text/= tag "") (! (text/= tag (open-case type)))))
+        (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
+      (match (signature/underlying (row-input ctx type))
+        ({head (Builtin) name (:or "->" "FnRef")}
+          (variant _ Ok (new signature/RowBinding slot (if (propagation/callback-pair type) tag ""))))
+        (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
+
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T signature/RowBinding) signature/Error)
   (match (get entry value)
     ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
       (named-slots ctx params token name))
-    ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
+    ((Group 40 (:as (:array {value (Symbol "call")} (:as {value (Symbol name)} token) :rest) parts))
+      :when (<= (array/length parts) 3)
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
-        (param (array/get params slot))]
-        (match (signature/underlying (row-input ctx (get param type)))
-          ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal signature/RowBinding (new signature/RowBinding slot ""))))
-          (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))))
+        (param (array/get params slot))
+        (binding (try/result (call-binding ctx (get param type) slot token name entry)))]
+        (variant _ Ok (array/literal signature/RowBinding binding))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
 
 (fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
@@ -350,7 +377,7 @@
           (if (claim-row success failure binding)
             (variant _ Ok (vector/push calls (new signature/Dependency binding entry)))
             (match (get entry value)
-              ((Group 40 (:array _ (:as {value (Symbol name)} token)))
+              ((Group 40 (:array _ (:as {value (Symbol name)} token) :rest))
                 (raise (signature/error ctx token (text/format "duplicate callback effect " name))))
               (_ (trap)))))))))))]
     (variant _ Ok (array/sorted-by (array/of-vector calls) (lambda [dep] (get (get dep binding) slot))))))

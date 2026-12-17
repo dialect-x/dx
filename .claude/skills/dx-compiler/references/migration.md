@@ -68,6 +68,8 @@ Use `effect/field-callback` for both field grants and report inputs.
 Keep a result field’s two alternatives separate when joining it with a concrete record and include its case when comparing projected targets.
 Use `effect/case-grant` to leave the ungranted alternative reachable with an unknown target.
 Only a complementary grant can fill that target.
+Use `function/call-case` to validate the selected payload and `function/call-binding` to share the same slot and case between direct and returned bounds.
+Run `--model caseCalls --mutate` to compare both bounds with equivalent named rows.
 Use `--model resultFieldCases --mutate` to check that widening one grant to the whole field exposes a forbidden call.
 Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.
 Use `default/row-leaf` to find a closure or native reference under consecutive standard options.

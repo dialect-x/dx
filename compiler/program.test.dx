@@ -3406,6 +3406,43 @@
       (reject "(row 0 Ok)" "(row 0 Bad)" "expected (row position)")
       (reject "Task i32/T" "(-> i32/T) i32/T" "a case row requires callbacks in both result cases"))))
 
+(test "direct case grants reject overlap in immediate and returned bounds"
+  (let/* [
+    (run (lambda [(grant text/T) (later bool/T)]
+      (check (text/format
+        "(import std/result) (fn run [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))] " (if later "(-> " "") "i32/T :effects [" grant "] "
+        (if later ") :effects [] (lambda [] 0))" "0)")) "")))
+    (valid (lambda [(later bool/T)] bool/T
+      (let duplicate (lambda [(grant text/T)] bool/T
+        (match (run grant later)
+          ((Err {message message}) (text/contains message "duplicate callback"))
+          (_ false)))
+        (and
+          (result/is-ok (run "(row E) (call task Err)" later))
+          (duplicate "(row E) (call task Ok)")
+          (duplicate "(call task Ok) (row E)")
+          (duplicate "(call task Err) (call task Err)")
+          (duplicate "(call task) (call task Err)")
+          (duplicate "(call task Ok) (call task)")))))]
+    (and (valid false) (valid true))))
+
+(test "direct case grants distinguish data and fixed callbacks from open payloads"
+  (let/* [
+    (run (lambda [(success text/T) (tag text/T)]
+      (check (text/format
+        "(import std/result) (fn run [(task (result/T " success " (-> i32/T :effects [(row E)])))] "
+        "i32/T :effects [(call task " tag ")] (match task ((Ok _) 0) ((Err f) (f))))") "")))
+    (fixed "(-> i32/T :effects [])")]
+    (and
+      (result/is-ok (run "i32/T" "Err"))
+      (result/is-ok (run fixed "Err"))
+      (match (run "i32/T" "Ok")
+        ((Err {message message}) (text/contains message "expected a result parameter with a callback in Ok"))
+        (_ false))
+      (match (run fixed "Ok")
+        ((Err {message message}) (text/contains message "a bounded callback needs no call permission"))
+        (_ false)))))
+
 (test "a returned callback grants only its declared result case across imports"
   (let/* [
     (body "(lambda [] (match task ((Ok _) 0) ((Err f) (forward f))))")
@@ -3554,7 +3591,7 @@
       ((Err {message "duplicate callback effect f"}) true)
       (_ false))
     (match (check "(fn run [(f (-> i32/T))] i32/T :effects [(call f 1)] 1)" "")
-      ((Err {message "expected a host function name, (call parameter) or (call (get parameter field))"}) true)
+      ((Err {message "expected Ok or Err in a callback parameter permission"}) true)
       (_ false))))
 
 (fn/private report-effects [(code text/T) (name text/T)] text/T

@@ -1323,7 +1323,27 @@ For positional permissions, omit both names and use `(call task)` on the functio
 
 #### Separate permissions for result cases
 
-Give each callback a different row name when a direct function should invoke only one of them.
+Use `(call task Ok)` or `(call task Err)` to permit just one callback in a function body or a returned callback.
+The caller pays for the selected callback when the returned closure runs.
+
+```dx
+(import std/result)
+
+(type/alias Task (result/T (-> i32/T) (-> i32/T)))
+
+(fn delay [(task Task)] (-> i32/T :effects [(call task Err)]) :effects []
+  (lambda []
+    (match task
+      ((Ok _) 0)
+      ((Err recover) (recover)))))
+
+(test "only the delayed error callback runs"
+  (and
+    (= (apply (delay (variant _ Ok (lambda [] (trap))))) 0)
+    (= (apply (delay (variant _ Err (lambda [] 7)))) 7)))
+```
+
+Give the callbacks different row names to refer to their effects elsewhere in the signature.
 The following function can call `run` and must leave `recover` uncalled.
 
 ```dx
@@ -1341,7 +1361,7 @@ The following function can call `run` and must leave `recover` uncalled.
     (= (success (variant _ Err (lambda [] (trap)))) 0)))
 ```
 
-Calling `recover` here requires `(row F)`.
+Calling `recover` here requires `(row F)` or `(call task Err)`.
 Grant both with `:effects [(row E) (row F)]` or use `:effects [(call task)]` for the whole parameter.
 A pure caller may pass a host function in a discarded case.
 Computing the argument must still respect the caller’s bound.

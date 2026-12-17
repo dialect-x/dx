@@ -2748,13 +2748,16 @@ async function checkAnnotations() {
 (import/fn read "env" "read" [] i32/T)
 (fn root [] i32/T :effects []
   (apply (dep/save (variant _ Ok read))))`)
-    for (const row of ['F', 'E', 'F']) {
+    for (const permission of ['row F', 'row E', 'row F', 'call task Err', 'call task Ok', 'call task Err']) {
+      const task = permission.startsWith('row')
+        ? '(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))'
+        : '(result/T (-> i32/T) (-> i32/T))'
       writeFileSync(dep, `(import std/result)
-(fn save [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
-  (-> i32/T :effects [(row ${row})]) :effects []
+(fn save [(task ${task})]
+  (-> i32/T :effects [(${permission})]) :effects []
   (lambda [] 0))`)
       const reply = await request()
-      if (row === 'E') assert.match(reply.diagnostic, /root -> read -> env\.read/)
+      if (permission === 'row E' || permission === 'call task Ok') assert.match(reply.diagnostic, /root -> read -> env\.read/)
       else {
         assert.deepEqual(reply, {ok: true})
         assert.deepEqual(await request('type 4 11'), {
