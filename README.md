@@ -1224,6 +1224,11 @@ Recovery and checking use the same compiler selection as the launcher.
 )
 ```
 
+You can also recover WebAssembly text with `./dx recover counter.wat increment read > counter.dx`.
+For `.wat` files, dX runs `wasm-tools parse` and recovers the assembled module.
+WAT source comments do not survive assembly.
+Binary `.wasm` input works without `wasm-tools`.
+
 The recovered source follows the same two-space indentation and multiline `let/*` conventions as `dx fmt`.
 Pass just the filename to recover all exports in binary order and every supported local function, including unreferenced private bodies.
 Supply export names after the file to select a subset in the given order.

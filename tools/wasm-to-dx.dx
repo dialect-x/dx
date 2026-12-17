@@ -97,6 +97,18 @@
         ((MemorySection _) "invalid memory declaration")
         ((Section _) "invalid section count")
         ((Bodies _) "invalid code section")
+        ((Interface (Read error))
+          (match error
+            ((UnexpectedEnd at) (text/format "unexpected end of Wasm input at byte " at))
+            ((InvalidMagic at) (text/format "invalid Wasm magic at byte " at))
+            ((UnsupportedVersion at) (text/format "unsupported Wasm version at byte " at))
+            ((LengthTooLong at) (text/format "Wasm section length exceeds five bytes at byte " at))
+            ((LengthOverflow at) (text/format "Wasm section length exceeds u32 at byte " at))
+            ((PayloadOutOfBounds at) (text/format "truncated Wasm section payload at byte " at))
+            ((UnknownSection at) (text/format "unknown Wasm section at byte " at))
+            ((SectionOutOfOrder at) (text/format "duplicate or out-of-order Wasm section at byte " at))))
+        ((Interface (DuplicateExport name)) (text/format "duplicate Wasm export " name))
+        ((Interface (UnknownFunctionIndex index)) (text/format "unknown Wasm function index " index))
         ((Interface _) "invalid or unsupported Wasm interface"))))))
 
 ; Reconstructs dX declarations from Wasm.

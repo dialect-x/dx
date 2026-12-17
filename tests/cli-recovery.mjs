@@ -31,7 +31,8 @@ const binaryPath = join(root, 'out.wasm')
 const compile = moduleCompiler(root, compiler)
 {
   // A quoted export contains binding syntax that the formatter must leave alone.
-  const input = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const wat = file('branch and loop.wat', `(module
+      ;; This comment disappears during assembly.
       (type $base (sub (struct (field i32))))
       (type $leaf (sub final $base (struct (field i32) (field i32))))
       (func (export "choose") (param i32) (result i32) (local (ref null $base))
@@ -46,7 +47,8 @@ const compile = moduleCompiler(root, compiler)
         local.get 0 loop (param i32) (result i32 i32)
           i32.const 1 i32.sub local.tee 0 local.get 0 br_if 0
           i32.const 42
-        end))`})
+        end))`)
+  const input = execFileSync('wasm-tools', ['parse', wat])
   writeFileSync(binaryPath, input)
   const reader = standaloneReader(compiler)
   for (const names of [[], ['choose']]) {
@@ -54,15 +56,57 @@ const compile = moduleCompiler(root, compiler)
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /\(let\/\* \[\n    \(/)
     assert.equal(reader.format('recovered.dx', result.stdout), result.stdout)
-    for (const bytes of [input, compile(result.stdout)]) {
+    const text = launch('recover', wat, ...names)
+    assert.equal(text.status, 0, text.stderr)
+    assert.equal(text.stdout, result.stdout)
+    assert.equal(text.stderr, '')
+    for (const bytes of [input, compile(text.stdout)]) {
       const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
       assert.equal(api.choose(1), 41)
       assert.equal(api.choose(0), 42)
       if (!names.length) assert.deepEqual(api['pair (let/* ['](4), [0, 42])
+      else if (bytes !== input) assert.equal(api['pair (let/* ['], undefined)
     }
+  }
+  const unknown = launch('recover', wat, 'choose', 'missing')
+  assert.equal(unknown.status, 1)
+  assert.equal(unknown.stdout, '')
+  assert.equal(unknown.stderr, 'unknown export missing\n')
+  const bad = launch('recover', file('broken module.wat', '(module\n  (func bogus))'))
+  assert.equal(bad.status, 1)
+  assert.equal(bad.stdout, '')
+  assert.match(bad.stderr, /broken module\.wat:2:\d+/)
+  assert.match(bad.stderr, /bogus/)
+  for (const [source, message] of [
+    ['(module (func (export "dup")) (func (export "dup")))', 'duplicate Wasm export dup'],
+    ['(module (export "bad" (func 42)))', 'unknown Wasm function index 42'],
+  ]) {
+    const invalid = launch('recover', file('invalid interface.wat', source))
+    assert.equal(invalid.status, 1)
+    assert.equal(invalid.stdout, '')
+    assert.equal(invalid.stderr, message + '\n')
   }
 }
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
+{
+  const header = [0, 97, 115, 109, 1, 0, 0, 0]
+  for (const [bytes, message] of [
+    [[0], 'unexpected end of Wasm input at byte 0'],
+    [[1, 2, 3, 4], 'invalid Wasm magic at byte 0'],
+    [header.slice(0, 6), 'unexpected end of Wasm input at byte 4'],
+    [[...header.slice(0, 4), 2, 0, 0, 0], 'unsupported Wasm version at byte 4'],
+    [[...header, 1, 128, 128, 128, 128, 128], 'Wasm section length exceeds five bytes at byte 13'],
+    [[...header, 1, 128, 128, 128, 128, 16], 'Wasm section length exceeds u32 at byte 13'],
+    [[...header, 1, 2, 0], 'truncated Wasm section payload at byte 10'],
+    [[...header, 14, 0], 'unknown Wasm section at byte 8'],
+    [[...header, 1, 1, 0, 1, 1, 0], 'duplicate or out-of-order Wasm section at byte 11'],
+  ]) {
+    writeFileSync(binaryPath, Buffer.from(bytes))
+    for (const names of [[], ['answer']]) {
+      assert.deepEqual(reverse(...names), {status: 1, stdout: '', stderr: message + '\n'})
+    }
+  }
+}
 checkContinuations()
 {
   let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module

@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Use `dx recover module.wat` for WebAssembly text or `dx recover module.wasm` for a binary.
+Only the `.wat` path needs `wasm-tools parse`.
+Both inputs use the same dX reader and export selection.
+The [recovery tests](tests/cli-recovery.mjs) rebuild whole modules and selected exports and compare their results.
+
 For a returned lambda that calls a field on a captured record, the checker keeps calls in a receiver sequence on the invocation row.
 A local copy can preserve the receiver even when another binding shadows its name.
 The [computed receiver checks](verify/README.md) compare the call trace with an equivalent field lookup performed during construction.
@@ -489,9 +494,13 @@ The build cache checks the seed and compiler input graph including standard libr
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 If the seed is missing, commands that need a compiler stop with setup instructions.
 
-`dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
+`dx recover [--compiler FILE.wasm] (FILE.wasm | FILE.wat) [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
 It uses the launcher’s compiler selection to build the reader and treats the input module as data.
 A failed selection reports a diagnostic without emitting partial source.
+WAT syntax diagnostics retain the input file name and source location.
+Assembly drops source comments.
+Header and section directory errors report the cause and zero-based byte offset in the binary.
+Duplicate exports and unknown function indices identify the offending name or index.
 
 A distribution uses its bundled binary directly.
 The [distribution tool](tools/distribute.mjs) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
@@ -2454,12 +2463,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Accept WebAssembly text as input to `dx recover`.
-Use the existing `wasm-tools` dependency for explicit `.wat` files and pass the assembled bytes through the same dX reader as binary modules.
-Keep binary recovery independent of external tools.
-Compare whole modules and selected exports, then rebuild the recovered dX and run it.
-Exercise malformed text, unavailable tooling and paths containing spaces.
-Document the dependency and the fact that source comments do not survive assembly.
+Support recovery from a pipe so scripts can transform a module without an intermediate file.
+Use `dx recover -` with binary input and provide an unambiguous way to request WAT on standard input.
+Keep binary recovery usable without an assembler and preserve export selection and failure diagnostics.
+Check a build, recovery and rebuild pipeline with a real command and verify that malformed input leaves stdout empty.
 
 ### Recent progress
 

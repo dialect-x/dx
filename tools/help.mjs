@@ -23,7 +23,7 @@ const commands = {
   effects: 'Explain host access for one or more functions.',
   inspect: 'Inspect a Wasm command and its requested permissions.',
   locate: 'Map Wasm offsets to source positions.',
-  recover: 'Recover dX declarations from Wasm.',
+  recover: 'Recover dX declarations from Wasm or WAT (.wat requires wasm-tools).',
   upgrade: 'Update a managed installation to the latest release.',
   help: 'Browse commands and standard library documentation.',
 }

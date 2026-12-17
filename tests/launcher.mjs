@@ -965,7 +965,9 @@ async function checkLauncher() {
   assert.deepEqual(readFileSync(join(app, 'unused.wasm')), readFileSync(join(app, 'answer.wasm')))
   const originalModule = new WebAssembly.Module(readFileSync(join(app, 'answer.wasm')))
   assert.equal(new WebAssembly.Instance(originalModule).exports.answer(), 42)
-  assert.match(invoke(['recover', '--help']), /^Usage: dx recover /)
+  assert.match(invoke(['recover', '--help']), /^Usage: dx recover .*FILE\.wat.*\n.*\n.*wasm-tools/)
+  write('answer.wat', '(module (func (export "answer") (result i32) i32.const 42))')
+  assert.equal(invoke(['recover', 'answer.wat'], {status: 1}), 'Recovering .wat files requires wasm-tools on PATH.\n')
   assert.match(invoke(['recover'], {status: 2}), /^Usage: dx recover /)
   assert.match(invoke(['recover', '--compiler'], {status: 2}), /requires FILE.wasm/)
   const recovered = invoke(['recover', '--compiler', compiler, 'answer.wasm', 'answer'],
