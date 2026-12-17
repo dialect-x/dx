@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+A local alias of an imported higher-order function instantiates its host effect row independently at each use.
+For a helper that ignores an unrestricted callback, `dx type` shows the known host imports or `:effects []` on the outer arrow.
+An unresolved indirect call still leaves that arrow unannotated.
+The [session checks](tests/check-session.mjs) compare direct and aliased calls for inferred and explicit rows, including rejected bounds, emitted imports and runtime call order.
+
 Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root.
 Ordinary records remain final.
 A record can declare `:wasm/parent Base` after its complete field list.
@@ -2437,11 +2442,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check independent instantiation of host effect rows across a library boundary.
-Use one imported higher-order helper twice through a local alias with disjoint host callbacks.
-Compare inferred types, explicit bounds, emitted imports and runtime traces with direct calls.
-Include a rejected bound that identifies the offending import and keep an unknown row distinct from an empty one.
-Use the results to guide the next generalization of [row-polymorphic host effects](#row-polymorphic-host-effects).
+Distinguish the effects of creating a closure from the effects of invoking it when the returned callback has no row variables.
+Check a factory returning a pure closure, a closure calling a fixed host import and a callback obtained from an unresolved call.
+Report complete empty and fixed rows on the returned arrow without promising anything about an unknown target.
+Compare direct calls and imported aliases against explicit bounds and runtime traces.
+See [row-polymorphic host effects](#row-polymorphic-host-effects).
 
 ### Recent progress
 

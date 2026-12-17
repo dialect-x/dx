@@ -240,7 +240,8 @@
       (_ (match inferred ((Some row) (with-row result row)) (_ result)))))
     (distinct (array/map inputs function/distinct-rows))
     (call (option/filter (get rows call) (lambda [row]
-      (and (or (array/any distinct (lambda [split] split)) (match cases ((Some _) true) (_ false))
+      (and (or (array/any inputs row-input)
+        (array/any distinct (lambda [split] split)) (match cases ((Some _) true) (_ false))
         (> (array/length slots) 0) (> (array/length (get row slots)) 0)
         (> (array/length (get row calls)) 0)
         (and (> (array/length (get row imports)) 0) (match inferred ((Some _) true) (_ false))))

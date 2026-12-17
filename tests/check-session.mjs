@@ -2840,7 +2840,7 @@ async function checkAnnotations() {
       if (tag === 'Err') assert.match(reply.diagnostic, /root -> apply-one -> dep\/use -> read -> env\.read/)
       else {
         assert.deepEqual(reply, {ok: true})
-        assert.deepEqual(await request('type 3 5'), {ok: true, type: '(-> (-> i32/T i32/T) i32/T)'})
+        assert.deepEqual(await request('type 3 5'), {ok: true, type: '(-> (-> i32/T i32/T) i32/T :effects [])'})
       }
     }
 
@@ -2860,7 +2860,7 @@ async function checkAnnotations() {
       if (tag === 'Err') assert.match(reply.diagnostic, /root -> apply-one -> dep\/relay -> dep\/use -> read -> env\.read/)
       else {
         assert.deepEqual(reply, {ok: true})
-        assert.deepEqual(await request('type 3 5'), {ok: true, type: '(-> (-> i32/T i32/T) i32/T)'})
+        assert.deepEqual(await request('type 3 5'), {ok: true, type: '(-> (-> i32/T i32/T) i32/T :effects [])'})
       }
     }
 
@@ -2928,7 +2928,7 @@ async function checkAnnotations() {
       } else if (body === '(relay f)') {
         assert.deepEqual(reply, {ok: true})
         assert.deepEqual(await request('type 3 5'), {
-          ok: true, type: '(-> (-> i32/T) (-> i32/T))',
+          ok: true, type: '(-> (-> i32/T) (-> i32/T) :effects [])',
         })
       } else assert.match(reply.diagnostic, /delay -> dep\/relay -> dep\/forward -> dep\/tick -> env\.tick/)
     }
@@ -3186,7 +3186,7 @@ async function checkAnnotations() {
       const early = known ? '(lambda [] (f))' : '(array/get (array/literal (-> i32/T) f) 0)'
       const type = known
         ? '(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) (-> i32/T :effects [(row 1) (row 2)]) :effects [])'
-        : '(-> bool/T (-> i32/T) (-> i32/T) (-> i32/T))'
+        : '(-> bool/T (-> i32/T) (-> i32/T) (-> i32/T) :effects [])'
       for (const body of [
         `(do (if flag (return ${early}) ()) (lambda [] (g)))`,
         `(let h (match flag (true (return ${early})) (false g)) (lambda [] (h)))`,
@@ -3247,7 +3247,7 @@ async function checkAnnotations() {
   (if flag (variant _ Some (lambda [] (f))) ${other}))`)
       const type = known
         ? '(-> bool/T (-> i32/T :effects [(row 1)]) (array/T (-> i32/T)) (option/T (-> i32/T :effects [(row 1)])) :effects [])'
-        : '(-> bool/T (-> i32/T) (array/T (-> i32/T)) (option/T (-> i32/T)))'
+        : '(-> bool/T (-> i32/T) (array/T (-> i32/T)) (option/T (-> i32/T)) :effects [])'
       assert.deepEqual(await request('type 2 5'), {ok: true, type})
     }
 
@@ -3309,7 +3309,7 @@ async function checkAnnotations() {
       writeFileSync(file, client.replace('[api/log read]', '[api/log]'))
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
       writeFileSync(dep, library.replace('(+ (apply g) (apply g))', '0'))
-      assert.deepEqual(await request('type 5 43'), {ok: true, type: `(-> i32/T (opt/T (${kind} i32/T)) i32/T)`})
+      assert.deepEqual(await request('type 5 43'), {ok: true, type: `(-> i32/T (opt/T (${kind} i32/T)) i32/T :effects [api/log])`})
       writeFileSync(dep, library)
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
     }
@@ -3513,7 +3513,7 @@ async function checkAnnotations() {
   (if flag (variant _ Ok (lambda [] (f))) ${other}))`)
       const type = known
         ? '(-> bool/T (-> i32/T :effects [(row 1)]) (result/T (-> i32/T :effects [(row 1)]) i32/T) :effects [])'
-        : '(-> bool/T (-> i32/T) (result/T (-> i32/T) i32/T))'
+        : '(-> bool/T (-> i32/T) (result/T (-> i32/T) i32/T) :effects [])'
       assert.deepEqual(await request('type 3 5'), {ok: true, type})
     }
 
@@ -3542,6 +3542,43 @@ async function checkAnnotations() {
       } else {
         assert.match((await request()).diagnostic, /run -> indirect call/)
       }
+    }
+
+    // Each use of the same imported helper instantiates its callback row independently.
+    for (const row of ['', ' :effects [(row E)]']) {
+      writeFileSync(dep, `(fn invoke [(f (-> i32/T${row}))] i32/T${row} (f))`)
+      const source = `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn direct [] i32/T :effects [read tick]
+  (+ (api/invoke read) (api/invoke tick)))
+(fn alias [] i32/T :effects [read tick]
+  (let via api/invoke
+    (+ (via read) (via tick))))`
+      writeFileSync(file, source)
+      const type = '(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])'
+      for (const at of ['5 7', '5 25', '7 8', '8 9', '8 20']) {
+        assert.deepEqual(await request('type ' + at), {ok: true, type})
+      }
+      const output = join(dir, 'independent-rows.wasm')
+      const built = spawnSync(dx, ['build', ...selected, '--module', file, '-o', output])
+      assert.equal(built.status, 0, built.stderr.toString())
+      const module = new WebAssembly.Module(readFileSync(output))
+      const names = ['read', 'tick']
+      assert.deepEqual(WebAssembly.Module.imports(module), names.map(name => ({module: 'env', name, kind: 'function'})))
+      const trace = []
+      const instance = new WebAssembly.Instance(module, {env: {
+        read() { trace.push('read'); return 17 },
+        tick() { trace.push('tick'); return 25 },
+      }})
+      for (const name of ['direct', 'alias']) {
+        const paths = names.map(host => `  (import/fn "env" "${host}" (path "${name}" "api/invoke" "${host}"))`)
+        assert.deepEqual(await request('effects ' + name), {ok: true, effects: `(effects\n${paths.join('\n')})`})
+        assert.equal(instance.exports[name](), 42)
+        assert.deepEqual(trace.splice(0), names)
+      }
+      writeFileSync(file, source.replace('[read tick]\n  (let', '[read]\n  (let'))
+      assert.match((await request()).diagnostic, /cannot verify :effects \[read\]: alias -> api\/invoke -> tick -> env.tick/)
     }
 
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
@@ -3623,7 +3660,7 @@ async function checkAnnotations() {
     for (const [line, type] of [
       [2, '(-> (-> i32/T :effects [(row 0)]) Hooks i32/T :effects [(row (get 1 method)) (row 0)])'],
       [4, '(-> (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])'],
-      [6, '(-> (-> i32/T) i32/T)'],
+      [6, '(-> (-> i32/T) i32/T :effects [])'],
       [7, '(-> (-> i32/T) (-> (-> i32/T)) i32/T)'],
     ]) {
       assert.deepEqual(await request(`type ${line} 6`), {ok: true, type})

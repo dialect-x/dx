@@ -1481,7 +1481,7 @@
       (text/= (query 7 31) "(-> i32/T (o/T (-> i32/T i32/T :effects [(row 1)])) i32/T :effects [(row 1)])")
       (text/= (query 8 22) boolean)
       (text/= (query 9 34) "(-> (-> i32/T i32/T) (o/T (-> (-> i32/T i32/T) (-> i32/T i32/T))) (-> i32/T i32/T))")
-      (text/= (query 12 33) "(-> (-> i32/T i32/T) (o/T (-> i32/T i32/T)) (-> i32/T i32/T))"))))
+      (text/= (query 12 33) "(-> (-> i32/T i32/T) (o/T (-> i32/T i32/T)) (-> i32/T i32/T) :effects [])"))))
 
 (test "host rows survive shadowing and retain local definition targets"
   (let/* [
@@ -1496,6 +1496,19 @@
       (at code 4 28 expected false)
       (at code 4 41 expected false)
       (at code 4 41 "sample.dx:4:27"))))
+
+(test "ignored callbacks expose empty and fixed host rows through aliases"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn skip [(task (-> i32/T))] i32/T 0)\n"
+      "(fn fixed [(task (-> i32/T))] i32/T (read))\n"
+      "(fn run [] i32/T (let via skip (via read)))"))
+    (empty "(-> (-> i32/T) i32/T :effects [])")]
+    (and (at source 2 5 empty false)
+      (at source 3 5 "(-> (-> i32/T) i32/T :effects [read])" false)
+      (at source 4 23 empty false)
+      (at source 4 33 empty false))))
 
 (test "host rows omit partial answers when a choice can call an unknown result"
   (let/* [

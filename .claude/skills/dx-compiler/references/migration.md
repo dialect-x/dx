@@ -426,6 +426,9 @@ Fall back to traversal for unknown dependencies, unsupported signatures and any 
 When multiple forbidden calls are equally close, accept any shortest path in the independent model and compare the exact diagnostic against the concrete checker.
 Use explicit `runs` entries for replay cases with more than one host counter.
 Run `tests/commands.sh --compiler FILE.wasm type-query` before full integration when changing displayed types.
+Run `node tests/editor.mjs ADAPTER.wasm FILE.wasm` alongside it to check exact signatures after generic specialization and dependency edits.
+For callback rows, compare an ignored callback, a fixed import and an unresolved invocation separately.
+Only the first of these three should show an empty row on the outer arrow.
 For a deliberate difference, assert both complete answers at the affected position and keep exact comparisons elsewhere.
 
 Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` after editing the host-access guide.

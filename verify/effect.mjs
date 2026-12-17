@@ -106,7 +106,7 @@ function forwardedType(invoked, swaps) {
     slots.push(row)
     return `(-> i32/T :effects [${row}])`
   })
-  const effects = slots.length ? ` :effects [${slots.join(' ')}]` : ''
+  const effects = ` :effects [${slots.join(' ')}]`
   return `(-> ${parameters.join(' ')} i32/T${effects})`
 }
 
@@ -3126,7 +3126,7 @@ function* transformRows({type, inferred = type, initial, change, extract, result
     const lambda = mode === 'lambda'
     const target = lambda ? `(lambda [y g] ${invoke ? '(g y)' : 'y'})` : invoke ? 'data/through' : 'data/skip'
     const mark = invoke ? ' :effects [(row 1)]' : ''
-    const signature = `(-> ${inferred} (-> ${inferred} ${inferred}${mark}) ${inferred}${mark})`
+    const signature = `(-> ${inferred} (-> ${inferred} ${inferred}${mark}) ${inferred}${mark || ' :effects []'})`
     for (const host of [true, false]) for (const setup of [false, true]) for (const allow of [false, true]) {
       const bound = allow ? ' :effects [read]' : ' :effects []'
       const callback = host ? 'change' : 'local'
@@ -3458,7 +3458,7 @@ function* openRows() {
     const calls = used.filter(name => name === 'read').length
     const ticks = used.filter(name => name === 'x').length
     const labels = calls ? ['read', ...slots] : slots
-    const suffix = slots.length ? ` :effects [${labels.join(' ')}]` : ''
+    const suffix = ` :effects [${labels.join(' ')}]`
     const type = `(-> ${params.join(' ')} i32/T${suffix})`
     for (const allow of [false, true]) for (const call of [
       `(inner :g ${g} :f ${f})`, `(let alias inner (alias ${f} ${g}))`,
@@ -3513,7 +3513,7 @@ function* rowChoices() {
           return `(-> i32/T :effects [${variable}])`
         })
         const labels = [...(expected ? ['read'] : []), ...(prepare ? ['tick'] : []), ...slots]
-        const suffix = slots.length ? ` :effects [${labels.join(' ')}]` : ''
+        const suffix = ` :effects [${labels.join(' ')}]`
         const type = `(-> bool/T ${params.join(' ')} i32/T${suffix})`
         yield {text, expected, type, runs, input: Number(left === 'read'),
           replay: expected ? text.replace(clause, '') : text}
@@ -4155,7 +4155,7 @@ function* chainedResults() {
           const g = row(eager || returned === 1 ? 1 : 0)
           const h = row(returned === 2 ? 2 : 0)
           const outputType = type.replace('(-> i32/T)', `(-> i32/T${row(returned)})`)
-          const effects = eager ? row(1) : returned ? ' :effects []' : ''
+          const effects = eager ? row(1) : ' :effects []'
           const queries = [['4 5', `(-> i32/T (-> i32/T${g}) (-> i32/T${h}) ${outputType}${effects})`]]
           yield {text, replay, runs, path, queries, expected: !!path}
         }
@@ -4657,7 +4657,7 @@ function* caseMappers() {
     const arms = optional ? '((Some n) n) ((None) 5)' : '((Ok n) n) ((Err n) n)'
     const queries = [
       ['3 5', `(-> ${type} (-> i32/T i32/T :effects [(row 1)]) ${type} :effects [(row 1)])`],
-      ['4 5', `(-> (-> i32/T i32/T) ${type})`],
+      ['4 5', `(-> (-> i32/T i32/T) ${type} :effects [])`],
       ['5 5', `(-> (-> i32/T i32/T :effects [(row 0)]) ${type} :effects [(row 0)])`],
     ]
     for (const style of ['direct', 'wrapper', 'inline', 'wrapped', 'twice']) for (const mode of ['active', 'inactive', 'choice']) {

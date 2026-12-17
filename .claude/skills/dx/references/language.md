@@ -1875,6 +1875,9 @@ If a record contains a function, the checker must still account for invoking tha
 Required native references and closures can contribute separate rows in the same signature.
 A call through an unresolved callback or a mutable field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.
+When a helper ignores an unrestricted callback, `dx type` can show `:effects []` on the helper while leaving the callback arrow unannotated.
+If the helper only calls a host import such as `read`, its own row shows `:effects [read]`.
+Each call through a local alias of an imported helper specializes the row independently.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.
 With supported built-in type arguments, `dx type` can include imports from the selected trait implementation.

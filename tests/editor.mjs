@@ -483,7 +483,8 @@ async function checkProjectedOperands() {
         for (const query of ['check', 'type 5 4']) assert.deepEqual(await request(query), {ok: false, diagnostic})
       } else {
         await compare(true)
-        assert.deepEqual(await request('type 5 4'), {ok: true, type: `(-> (${kind} structref) i32/T unit/T)`})
+        const row = kind === '->' ? ' :effects []' : ''
+        assert.deepEqual(await request('type 5 4'), {ok: true, type: `(-> (${kind} structref) i32/T unit/T${row})`})
         if (kind === 'array/T') assert.deepEqual(await request('type 5 24'), {ok: true, type: 'structref'})
       }
     }
@@ -568,7 +569,7 @@ ${build}
 (fn run [] bool/T (wrap (array/literal _ true)))`)
     await compare(true)
     assert.deepEqual(await request('type 3 ' + (build.indexOf('factory') + 1)),
-      {ok: true, type: `(-> (-> ${type} ${type}) (array/T ${type}))`})
+      {ok: true, type: `(-> (-> ${type} ${type}) (array/T ${type}) :effects [])`})
     assert.deepEqual(await request('type 3 ' + (build.indexOf('[x]') + 2)), {ok: true, type})
     assert.deepEqual(await request('type 4 42'), {ok: true, type: '(type/of d/Source Item T)'})
     assert.deepEqual(await request('type 5 20'), {ok: true, type: '(-> (array/T bool/T) bool/T)'})

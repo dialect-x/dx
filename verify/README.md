@@ -107,6 +107,7 @@ Each argument can be one of the outer parameters, a host import or a local funct
 The outer helper calls the declaration with reversed argument labels or invokes a local alias positionally.
 Two possible permissions for the fixed import give 256 programs.
 The model checks both the inferred type and the explicit bound and replays the program with distinct concrete callbacks.
+When no callback parameter contributes to the outer row, the expected type still shows the fixed imports or an explicit empty row.
 It compares both replies and the emitted bytes with substitution disabled.
 The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
 
