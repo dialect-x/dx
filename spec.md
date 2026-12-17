@@ -1760,6 +1760,8 @@ Each call must preserve the data arguments by slot, even when labels change thei
 A cycle alone cannot establish a callback dependency.
 A returned callback can declare a dependency on either named result case or both.
 The checker verifies this promise separately from construction and substitutes only the permitted cases when the callback runs.
+A higher-order helper can likewise grant one callback in a result input using a local name or a position and case such as `(row 0 Ok)`.
+A receiver alias cannot widen the permission or switch cases.
 
 A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
 The guarantee belongs to invocation of the supplied callback.
@@ -2224,13 +2226,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support separate result cases in the contract of a higher-order helper parameter.
-Start with `(-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])) i32/T :effects [(row E)])`.
-The checker currently requires both callbacks to bind the same row in this position.
-Accept a helper that calls only the success callback and reject one that can also call the error callback.
-Check a named function and a lambda, repeat through a type alias and verify that a host function in the unselected case stays unreachable.
+Infer case-specific rows for a result parameter with two unannotated callbacks.
+For `(fn invoke [(t (result/T (-> i32/T) (-> i32/T)))] i32/T (match t ((Ok f) (f)) ((Err _) 0)))`, `dx type` currently reports `(row 0)` on both inputs and the call.
+Show the independent input cases and only `(row 0 Ok)` on the call.
+Retain a shared row when the programmer binds the same name on both callbacks.
+Check aliases, returned closures and a call through a helper with a case-specific contract.
+Compare declaration and call-site queries with row substitution disabled and replay both outcomes.
 
 ### Recent progress
+
+[Higher-order helper contracts](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) support independent permissions for result callbacks.
+The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) compares named and positional contracts across 128 programs.
 
 [Returned callback contracts](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
 The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
@@ -3818,7 +3824,7 @@ If just one case binds a row, the opposite payload must contain only data.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 A shared name or `(call task)` covers both payloads.
 Returned callback contracts can grant either or both case names independently.
-Higher-order helper types still express dependencies on whole positions.
+Higher-order helper types can select one callback by name or by position and case.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
@@ -3891,7 +3897,7 @@ The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closures, native function references and value inputs.
 A closure or native reference input may be wrapped in one standard option or in either case of one standard result.
-The opposite result payload must pass the data check in the declaring namespace or be a second callback in the same row.
+The opposite result payload must pass the data check in the declaring namespace or be a second callback.
 In the latter case check both callback signatures and preserve the known case during substitution.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire wrapper.
@@ -3899,7 +3905,7 @@ A known `None` contributes no callback imports while a possible `Some` contribut
 The helper’s own imports and the effects of evaluating the argument still apply.
 Its result and the inputs and result slots of each callback must independently qualify as supported data or type variables.
 A bare type variable never declares a callback position, even if a caller specializes it to a closure.
-Write one `(row i)` per permitted callback, counting all inputs from zero.
+Write `(row i)` for a whole position or use `(row i Ok)` and `(row i Err)` for individual callbacks in a pair, counting all inputs from zero.
 The checker rejects duplicate positions, non-callback positions and positions outside the input list.
 Type queries and diagnostics show the fixed imports followed by the positions in ascending order.
 At a call the receiver accounts for every listed callback even when a particular helper omits one.

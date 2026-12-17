@@ -1106,7 +1106,6 @@ Computing the argument must still respect the caller’s bound.
 
 A [returned callback](#forwarding-a-captured-callback) can also depend on either case or both.
 Each permission may appear once, so `(call task)` overlaps either case.
-Higher-order helper types still require whole-parameter dependencies.
 
 For the example above, `dx type` shows the following inferred signature.
 
@@ -1117,8 +1116,37 @@ For the example above, `dx type` shows the following inferred signature.
 The number selects the parameter and the tag selects its callback.
 The outer row lists only `Ok` because the body discards the error callback.
 A function that invokes both callbacks on different paths shows `[(row 0 Ok) (row 0 Err)]` in its outer bound.
-These tags appear in query output only.
-Write named rows in source.
+On a named function, use the row names bound by its parameters.
+
+#### Checking a helper against one result case
+
+A helper parameter can promise to invoke only the callback in a particular case.
+The names inside its arrow belong to that arrow.
+
+```dx
+(import std/result)
+
+(type/alias Task (result/T (-> i32/T) (-> i32/T)))
+(type/alias OnSuccess
+  (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))
+    i32/T :effects [(row E)]))
+
+(fn/private run [(handler OnSuccess) (task Task)] i32/T :effects [(call task)]
+  (handler task))
+
+(test "a helper skips the error callback"
+  (= (run (lambda [t]
+    (match t
+      ((Ok f) (f))
+      ((Err _) 5)))
+    (variant _ Err (lambda [] (trap)))) 5))
+```
+
+The positional spelling of `OnSuccess` is `(-> Task i32/T :effects [(row 0 Ok)])`.
+Use `(row 0 Err)` for the error callback or `(row 0)` for both.
+Case tags require a standard result with two callbacks.
+The checker verifies the handler even if the caller always supplies a known case.
+A handler that invokes the error callback fails the check even when that callback is pure.
 
 #### Sharing a host row with a result parameter
 

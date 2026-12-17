@@ -209,13 +209,21 @@
 
 (fn/private row-slot [(ctx signature/Context) (entry reader/Form)] (result/T i32/T signature/Error)
   (match (get entry value)
-    ((Group 40 (:array _ {value (Number raw n)}))
+    ((Group 40 (:array _ {value (Number raw n)} :rest))
       (match (reader/maybe-i32 n)
         ((Some slot) :when (and (>= slot 0) (text/= raw (text/of-i32 slot))) (variant _ Ok slot))
         (_ (raise (signature/error ctx entry "expected a nonnegative decimal callback row position")))))
     (_ (raise (signature/error ctx entry "expected (row position) for a callback row")))))
 
-(fn/private row-slots [(ctx signature/Context) (type signature/Type) (direct bool/T) (rows (array/T reader/Form))]
+; A whole-parameter permission overlaps either individual case.
+(fn/private claim-row [(success (set/T i32/T)) (failure (set/T i32/T)) (binding signature/RowBinding)] bool/T
+  (match binding
+    ({slot slot tag "Ok"} (set/insert success slot))
+    ({slot slot tag "Err"} (set/insert failure slot))
+    ({slot slot} (and (set/insert success slot) (set/insert failure slot)))))
+
+(fn/private row-slots [(ctx signature/Context) (type signature/Type) (direct bool/T) (rows (array/T reader/Form))
+  (projections (vector/T signature/RowBinding))]
   (result/T (array/T i32/T) signature/Error)
   (if (= (array/length rows) 0) (variant _ Ok (array/literal _))
     (let/* [
@@ -225,15 +233,29 @@
           "a callback row requires a helper parameter with a callback input and supported value types or type variables"))))
       (args (get type args))
       (seen ((set/create i32/T)))
-      (slots (try/result (array/try-map rows (lambda [(entry reader/Form)] (result/T i32/T signature/Error)
-        (let slot (try/result (row-slot ctx entry))
+      (success ((set/create i32/T)))
+      (failure ((set/create i32/T)))
+      (_ (try/result (array/try-for-each rows (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
+        (let/* [
+          (slot (try/result (row-slot ctx entry)))
+          (tag (match (get entry value)
+            ((Group 40 (:array _ _)) "")
+            ((Group 40 (:array _ _ {value (Symbol (:as (:or "Ok" "Err") name))})) name)
+            (_ (raise (signature/error ctx entry "expected (row position), (row position Ok) or (row position Err) for a callback row")))))
+          (binding (new signature/RowBinding slot tag))]
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
             (if (row-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
-            (if (set/insert seen slot) (variant _ Ok slot)
-              (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]
+            (if (or (text/= tag "") (propagation/callback-pair (array/get args slot))) ()
+              (raise (signature/error ctx entry "a case row requires callbacks in both result cases")))
+            (if (claim-row success failure binding) ()
+              (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))
+            (set/insert seen slot)
+            (if (text/= tag "") () (vector/push projections binding))
+            (variant _ Ok ())))))))
+      (slots (set/values seen))]
       (do (array/sort slots) (variant _ Ok slots)))))
 
 (fn/private call-entry [(entry reader/Form)] bool/T
@@ -260,15 +282,25 @@
         (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
       (variant _ Ok slot))))
 
-(fn/private matching-slots [(ctx signature/Context) (slots (array/T i32/T)) (input (-> i32/T reader/Form))
-  (site reader/Form) (name text/T)] (result/T (array/T i32/T) signature/Error)
-  (let matching (array/filter slots (lambda [slot]
-    (match (row-binder (apply input slot))
-      ((Some {value (Symbol label)}) (text/= name label))
-      (_ false))))
-    (if (= (array/length matching) 0)
-      (raise (signature/error ctx site (text/format "unknown callback row " name)))
-      (variant _ Ok matching))))
+(fn/private binder-matches [(arrow reader/Form) (name text/T)] bool/T
+  (match (row-binder arrow)
+    ((Some {value (Symbol label)}) (text/= label name))
+    (_ false)))
+
+; The same name on both payloads denotes the whole slot.
+(fn/private pair-tag [(success reader/Form) (failure reader/Form) (name text/T)] (option/T text/T)
+  (let first (binder-matches success name)
+    (if (binder-matches failure name) (variant _ Some (if first "" "Err"))
+      (if first (variant _ Some "Ok") (variant _ None)))))
+
+; Only a result with two named payloads can grant less than the whole position.
+(fn/private helper-binding [(ctx signature/Context) (input reader/Form) (name text/T)] (option/T text/T)
+  (let arrow (helper-input ctx input)
+    (match (get input value)
+      ((Group 40 (:array _ success failure))
+        :when (and (ref/same arrow success) (match (row-binder failure) ((Some _) true) (_ false)))
+        (pair-tag success failure name))
+      (_ (if (binder-matches arrow name) (variant _ Some "") (variant _ None))))))
 
 ; Distinguishes independently named callback payloads from a shared parameter row.
 (fn distinct-rows [(type signature/Type)] bool/T
@@ -282,11 +314,6 @@
         (_ false)))
     (_ false)))
 
-(fn/private binds-row [(type signature/Type) (name text/T)] bool/T
-  (match (row-binder (get type token))
-    ((Some {value (Symbol label)}) (text/= name label))
-    (_ false)))
-
 ; Resolves a named effect row without granting access to a differently named payload.
 (fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
   (result/T (array/T signature/RowBinding) signature/Error)
@@ -296,11 +323,10 @@
         (let type (get (array/get params slot) type)
           (match (propagation/parts type)
             ((Some {success success failure failure}) :when (propagation/callback-pair type)
-              (let error (binds-row failure name)
-                (if (binds-row success name)
-                  (vector/push matches (new signature/RowBinding slot (if error "" "Ok")))
-                  (if error (vector/push matches (new signature/RowBinding slot "Err")) ()))))
-            (_ (if (binds-row (row-input ctx type) name)
+              (match (pair-tag (get success token) (get failure token) name)
+                ((Some tag) (vector/push matches (new signature/RowBinding slot tag)))
+                (_ ())))
+            (_ (if (binder-matches (get (row-input ctx type) token) name)
               (vector/push matches (new signature/RowBinding slot "")) ()))))))
       (if (= (vector/length matches) 0)
         (raise (signature/error ctx site (text/format "unknown callback row " name)))
@@ -329,11 +355,7 @@
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (let slots (try/result (result-slots index ctx params entry))
         (array/try-for-each slots (lambda [(binding signature/RowBinding)] (result/T unit/T signature/Error)
-          ; A whole-parameter permission overlaps either individual case.
-          (if (match binding
-            ({slot slot tag "Ok"} (set/insert success slot))
-            ({slot slot tag "Err"} (set/insert failure slot))
-            ({slot slot} (and (set/insert success slot) (set/insert failure slot))))
+          (if (claim-row success failure binding)
             (variant _ Ok (vector/push calls (new signature/Dependency binding entry)))
             (match (get entry value)
               ((Group 40 (:array _ (:as {value (Symbol name)} token)))
@@ -354,8 +376,9 @@
                 (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
                 (type (try/result (signature/annotation ctx plain)))
                 ; Input rows index the helper’s own arguments while result rows refer to the enclosing parameters.
+                (projections ((vector/create signature/RowBinding)))
                 (slots (match parameters
-                  ((None) (try/result (row-slots ctx type direct (array/filter entries row-entry))))
+                  ((None) (try/result (row-slots ctx type direct (array/filter entries row-entry) projections)))
                   (_ (array/literal i32/T))))
                 (dependency (lambda [(entry reader/Form)] bool/T
                   (or (row-entry entry) (match parameters ((Some _) (call-entry entry)) (_ false)))))
@@ -364,7 +387,7 @@
                   (_ (array/literal signature/Dependency))))
                 (fixed (array/filter entries (lambda [entry] (! (apply dependency entry)))))
                 (allowed (try/result (permissions index ctx fixed)))]
-                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls (array/literal _)))}))))
+                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls (array/of-vector projections)))}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
@@ -419,18 +442,28 @@
         (match (row-binder arrow)
           ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
           ((Some _) :when (ref/same input arrow) (variant _ Ok (array/set plain i (unbound-arrow arrow))))
-          ((Some name)
-            (let [stripped _] (try/result (unbound-wrapper ctx input arrow name))
+          ((Some _)
+            (let [stripped _] (try/result (unbound-wrapper ctx input arrow))
               (variant _ Ok (array/set plain i stripped))))
           (_ (variant _ Ok ()))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)
         ((Group 40 (:array (:as {value (Symbol "row")} head) (:as {value (Symbol name)} site)))
-          (let slots (try/result (matching-slots ctx positions (lambda [slot] (helper-input ctx (array/get parts (+ slot 1)))) site name))
-            (variant _ Ok (array/for-each slots (lambda [slot]
-              (let number (with site {value (variant reader/Value Number (text/of-i32 slot) (f64/from-i32 slot))})
-                (vector/push out (with entry {value (variant _ Group 40 (array/literal _ head number))}))))))))
+          (let start (vector/length out)
+            (do
+              (array/for-each positions (lambda [slot]
+                (match (helper-binding ctx (array/get parts (+ slot 1)) name)
+                  ((Some tag)
+                    (let/* [
+                      (number (with site {value (variant reader/Value Number (text/of-i32 slot) (f64/from-i32 slot))}))
+                      (row (if (text/= tag "") (array/literal _ head number)
+                        (array/literal _ head number (with site {value (variant _ Symbol tag)}))))]
+                      (vector/push out (with entry {value (variant _ Group 40 row)}))))
+                  (_ ()))))
+              (if (= start (vector/length out))
+                (raise (signature/error ctx site (text/format "unknown callback row " name)))
+                (variant _ Ok ())))))
         (_ (variant _ Ok (vector/push out entry))))))))]
     (do
       (array/set plain (+ end 1) (with bound {value (variant _ Group 91 (array/of-vector out))}))
@@ -603,8 +636,7 @@
     (_ 0)))
 
 ; Resolve a named wrapper once and retain the plain form for higher-order contracts.
-(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form) (name reader/Form)
-  (direct bool/T :default false)]
+(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
   (let/* [
     (children (match (get input value) ((Group 40 children) children) (_ (trap))))
@@ -615,12 +647,8 @@
     (paired (match children
       ((:array _ _ err) :when (= slot 0)
         (match (row-binder err)
-          ((Some (:as {value (Symbol label)} second))
-            (match (get name value)
-              (_ :when (text/= label "_") (raise (signature/error ctx second "expected a callback row name")))
-              ((Symbol first) :when (or direct (text/= first label))
-                (do (array/set updated 2 (unbound-arrow err)) true))
-              (_ (raise (signature/error ctx second "both result callbacks must bind the same row")))))
+          ((Some (:as {value (Symbol "_")} second)) (raise (signature/error ctx second "expected a callback row name")))
+          ((Some _) (do (array/set updated 2 (unbound-arrow err)) true))
           (_ false)))
       (_ false)))
     (plain (with input {value (variant _ Group 40 updated)}))
@@ -647,7 +675,7 @@
     (match (row-binder arrow)
       ((Some name) :when (! (ref/same arrow written))
         (let/* [
-          ([_ type] (try/result (unbound-wrapper ctx written arrow name :direct true)))
+          ([_ type] (try/result (unbound-wrapper ctx written arrow)))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
           (slot (payload-index written arrow))

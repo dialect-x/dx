@@ -39,7 +39,7 @@
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
 (struct/private ArmResult [(pattern pattern/T) (result Target)])
 (struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
-(enum/private Target (CaseInput signature/RowBinding) (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
+(enum/private Target (CaseInput signature/RowBinding) (RowInput i32/T text/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
   (CheckedHelper Targets Targets)
   (Matched Selection) (ProducedShape Shape)
@@ -72,7 +72,8 @@
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
 (type/alias/private Visits (map/T Key (list/T Work)))
-(struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))])
+(struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
+  (projections (array/T signature/RowBinding))])
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
@@ -120,7 +121,7 @@
       ((Captured other _ caller) (and (ref/same expr other) (ref/same scope caller)))
       (_ false)))
     ((CaseInput input) (match b ((CaseInput other) (ref/same input other)) (_ false)))
-    ((RowInput slot) (match b ((RowInput other) (= slot other)) (_ false)))
+    ((RowInput slot tag) (match b ((RowInput other name) (and (= slot other) (text/= tag name))) (_ false)))
     ((Dependency target) (match b ((Dependency other) (same-target target other)) (_ false)))
     ((CheckedHelper calls results) (match b
       ((CheckedHelper other outputs) (and (same-targets calls other) (same-targets results outputs)))
@@ -315,7 +316,7 @@
     ({calls (:array _ :rest)} (variant _ Direct (single (variant _ Unknown))))
     ({imports (:array) slots (:array)} (variant _ Direct (single (variant _ Closure))))
     ({:imports :slots}
-      (let inputs (list/of-array (array/map slots (lambda [slot] (variant Target RowInput slot))))
+      (let inputs (list/of-array (array/map slots (lambda [slot] (variant Target RowInput slot (signature/row-case bound slot)))))
         (variant _ Direct (array/fold imports inputs (lambda [items item]
           (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))))
 
@@ -1382,11 +1383,13 @@
               (if (vector/any (get out projections) (lambda [other] (ref/same input other))) ()
                 (vector/push (get out projections) input))))
           (_ (unknown search work "indirect call"))))
-      ((RowInput slot)
+      ((RowInput slot tag)
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
-          ((Some {value (Aggregate shape)}) :when (propagation/is-result (get shape type))
-            (invoke search work (result-input-targets shape) (list/empty)))
+          ((Some {value (:as (Aggregate shape) value)}) :when (propagation/is-result (get shape type))
+            (if (text/= tag "")
+              (invoke search work (result-input-targets shape) (list/empty))
+              (invoke search work (case-targets (variant _ Some value) tag) (list/empty))))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual))
       ((:or (Closure) (Produced _) (Matched _) (ProducedShape _)) ())
@@ -1625,7 +1628,7 @@
       (:as {value (Keyword "effects")} site) {value (Group 91 entries)} :rest))
       ; Drop the synthetic list head before interpreting the written effects.
       (variant _ Some (new Annotation site (array/init (- (array/length entries) 1)
-        (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T))))
+        (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T) (array/literal _))))
     (_ (variant _ None))))
 
 ; A single standard option carries the callback's invocation bound on its payload.
@@ -1793,18 +1796,18 @@
         (variant _ Ok (list/prepend (new Callback slot value) others)))))))
 
 ; Keep both cases reachable and associate each payload with its own abstract target.
-(fn/private result-input [(sig function/T) (type signature/Type) (select (-> text/T Known))]
+(fn/private result-input [(ctx signature/Context) (type signature/Type) (select (-> text/T Known))]
   (result/T Known signature/Error)
   (let/* [
-    (cases (try/result (variant/cases (get sig body-context) type (get type source) (get type token))))
+    (cases (try/result (variant/cases ctx type (get type source) (get type token))))
     (entries (array/map cases (lambda [item]
       (let target (apply select (get item name))
         (new Payload item (list/prepend (new Callback 0 target) (list/empty)))))))]
     (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) (variant _ Choices (list/of-array entries)) false)))))
 
-(fn/private case-grant [(sig function/T) (type signature/Type) (tag text/T) (allowed Known)]
+(fn/private case-grant [(ctx signature/Context) (type signature/Type) (tag text/T) (allowed Known)]
   (result/T Known signature/Error)
-  (result-input sig type (lambda [name]
+  (result-input ctx type (lambda [name]
     (if (text/= name tag) allowed (variant Known Direct (single (variant _ Unknown)))))))
 
 ; Complementary grants cover the whole slot while overlapping grants are duplicates.
@@ -1831,7 +1834,7 @@
     (prior (list/find acc (lambda [arg] (= (get arg slot) slot))))]
     (match prior
       ((None)
-        (let value (if (text/= tag "") allowed (try/result (case-grant sig (get param type) tag allowed)))
+        (let value (if (text/= tag "") allowed (try/result (case-grant (get sig body-context) (get param type) tag allowed)))
           (variant _ Ok (list/prepend (new Callback slot value) acc))))
       ((Some {value (:as (Aggregate {content (Choices _)}) previous)}) :when (! (text/= tag ""))
         (match (case-targets (variant _ Some previous) tag)
@@ -1887,7 +1890,7 @@
           (text/format "(call " (text/slice (get (get root source) text) (get arg start) (get arg end)) ")"))
         (_ (trap))))))]
     (signature/problem (get root source) (get bound site)
-      (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots)) "]: " (text/join chain " -> ") " -> " reason))))
+      (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots) (get bound projections)) "]: " (text/join chain " -> ") " -> " reason))))
 
 (struct/private ResultUses [(live demand/T) (forwards Forwarder)])
 
@@ -2559,7 +2562,7 @@
     (match (get type head)
       (_ :when (signature/bounded type) (variant _ None))
       (_ :when (and display (function/distinct-rows type))
-        (match (result-input sig type (lambda [tag]
+        (match (result-input (get sig body-context) type (lambda [tag]
           (variant Known Direct (single (variant _ CaseInput (new signature/RowBinding slot tag))))))
           ((Ok pair) (variant _ Some pair))
           (_ (variant _ None))))
@@ -2899,7 +2902,7 @@
 ; Check invocation separately from evaluating the expression that produces the callback.
 ; A caller's own host permissions cannot discharge an argument's stronger requirement.
 (fn/private prove [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
-  (scope Scope) (bindings inference/T) (value body/Expr) (permissions signature/Effects) (label text/T)]
+  (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)]
   (result/T unit/T signature/Error)
   (let/* [
     (site (get value form))
@@ -2911,7 +2914,7 @@
     (written (array/filter (get permissions calls) (lambda [dep] (set/insert seen (get (get dep entry) start)))))
     (entries (array/of-list (list/append (list/of-array fixed)
       (list/of-array (array/map written (lambda [dep] (get dep entry)))))))
-    (bound (new Annotation site entries slots))
+    (bound (new Annotation site entries slots (get permissions projections)))
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
@@ -2920,8 +2923,13 @@
       ; Only the listed callback positions are free in this proof.
       ; The helper must account for every other import itself.
       (invoke search work (targets bindings scope value)
-        (list/of-array (array/map slots (lambda [slot]
-          (new Callback slot (variant _ Direct (single (variant _ Closure))))))))
+        (list/of-array (try/result (array/try-map slots (lambda [(slot i32/T)] (result/T Callback signature/Error)
+          (let/* [
+            (tag (signature/row-case permissions slot))
+            (free (variant Known Direct (single (variant _ Closure))))
+            (value (if (text/= tag "") free
+              (try/result (case-grant (get scope context) (array/get (get (callback-type contract) args) slot) tag free))))]
+            (variant _ Ok (new Callback slot value))))))))
       (result/map-error (finish index cache root search resolve) (lambda [issue]
         (signature/problem (get root source) site
           (text/format label
@@ -2967,7 +2975,7 @@
             (get (get (get entry argument) form) start)))
             (try/result (array/try-for-each ordered (lambda [entry]
               (let allowed (match (signature/permissions (get entry type)) ((Some imports) imports) (_ (trap)))
-                (prove index cache resolve (get sig definition) scope bindings (get entry argument) allowed (get entry label)))))))
+                (prove index cache resolve (get sig definition) scope bindings (get entry argument) (get entry type) allowed (get entry label)))))))
           (match (signature/permissions (get sig result))
             ((Some allowed)
               (let/* [
@@ -2978,7 +2986,7 @@
                   ((Empty) scope)
                   (_ (environment (get sig body-context) factory (get sig parameters) calls))))]
                 (array/try-for-each (exits bindings scope expr) (lambda [value]
-                  (prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")))))
+                  (prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")))))
             (_ (variant _ Ok ()))))))
     (_ (variant _ Ok ()))))
 

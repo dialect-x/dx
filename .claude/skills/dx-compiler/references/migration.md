@@ -173,6 +173,9 @@ Compare imported permissions by declaration identity even if the host field and 
 For a helper parameter with nested row binders, `function.dx` resolves each name against that helper’s input arrows in `helper-contract`.
 Keep the normalized token on the checked helper so a shadowed name cannot become an enclosing function’s permission.
 Run the `helperRows` and `genericHelperRows` models to compare named and numeric contracts.
+For paired callbacks, preserve the projected case in `signature/accepts-bound`, the abstract argument in `effect/prove` and each `RowInput` target during invocation.
+Use `caseHelperRows` to compare named and positional permissions and test an imported alias edit with `tests/check-session.mjs`.
+Keep bounded receivers private in module replays and export a host-callable entry point.
 
 For named host rows, follow `function/named-slots` from the written input tokens to `effect/authorize-row` on the enclosing bound or `result-slots` on a returned callback.
 Keep every slot for checking but render each written row only once in diagnostics.

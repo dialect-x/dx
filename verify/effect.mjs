@@ -1924,6 +1924,38 @@ function* arrayRows() {
   })
 }
 
+// Compare the selected case at the helper boundary with the independent row on the caller.
+function* caseHelperRows() {
+  const kinds = ['->', 'FnRef']
+  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
+  for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
+    const task = `(result/T (${yes} i32/T) (${no} i32/T))`
+    const pair = (a, b) => `(result/T (${yes} i32/T :effects [(row ${a})]) (${no} i32/T :effects [(row ${b})]))`
+    const tag = ok ? 'Ok' : 'Err'
+    const body = ok ? '(match t ((Ok f) (apply f)) ((Err _) 0))' : '(match t ((Ok _) 0) ((Err g) (apply g)))'
+    const call = `(if flag (variant _ Ok ${ref(yes, ok ? 'read' : 'tick')}) (variant _ Err ${ref(no, ok ? 'tick' : 'read')}))`
+    const input = Number(ok)
+    const runs = [0, 1].map(flag => ({input: flag, calls: Number(flag === input), result: flag === input ? 7 : 0}))
+    const normalized = `(-> ${task} i32/T :effects [(row 0 ${tag})])`
+    const type = `(-> ${normalized} ${pair('1 Ok', '1 Err')} i32/T :effects [(row 1 ${tag})])`
+    for (const inline of [false, true]) for (const alias of [false, true]) for (const allow of [true, false]) {
+      for (const named of [true, false]) {
+        const contract = named ? `(-> ${pair('E', 'F')} i32/T :effects [(row ${ok ? 'E' : 'F'})])` : normalized
+        const target = inline ? `(lambda [t] ${body})` : 'invoke'
+        const replay = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+${alias ? `(type/alias Handler ${contract})` : ''}
+(fn/private invoke [(t ${task})] i32/T ${body})
+(fn/private use [(k ${alias ? 'Handler' : contract}) (t ${pair('X', 'Y')})] i32/T :effects [(row ${ok ? 'X' : 'Y'})] (k t))
+(fn root [(flag bool/T)] i32/T (use ${target} ${call}))`
+        const text = replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${allow ? 'read' : ''}]`)
+        yield {text, replay, runs, input, expected: !allow, queries: [['6 13', type]], sameAsPrevious: !named}
+      }
+    }
+  }
+}
+
 function* resultHelperRows() {
   yield* callbackHelperRows('result')
   yield* callbackHelperRows('error')
@@ -3901,9 +3933,10 @@ const models = [
     '(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))'],
   [aliasRows, 32, '(add-callback out (get arg slot) (variant _ Some (permitted-targets bound)))',
     '(add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
-  [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
+  [slotRows, 160, '(variant Target RowInput slot (signature/row-case bound slot))', '(variant Target RowInput 0 (signature/row-case bound slot))'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
+  [caseHelperRows, 128, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
   [resultHelperRows, 768, '(invoke search work (result-input-targets shape) (list/empty))',
     '(if (propagation/error-callback (get shape type)) () (invoke search work (result-input-targets shape) (list/empty)))'],
   [optionalHelperRows, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -3927,11 +3960,11 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
-  [optionalProducers, 432, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+  [optionalProducers, 432, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [nativeProducers, 288, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+  [nativeProducers, 288, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [producers, 288, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+  [producers, 288, '(prove index cache resolve (get sig definition) scope bindings value (get sig result) allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [constructorAliases, 192, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "alias") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
@@ -4256,7 +4289,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

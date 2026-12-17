@@ -24,7 +24,7 @@
 (struct RowBinding [(slot i32/T) (tag text/T)])
 
 ; Records fixed imports, local helper rows and dependencies on enclosing parameters.
-; Only display types carry projections of positional slots onto individual result cases.
+; A projection selects a result case within a positional slot.
 (struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T)) (calls (array/T Dependency))
   (projections (array/T RowBinding))])
 
@@ -886,14 +886,27 @@
 (fn bounded [(type Type)] bool/T
   (match (permissions type) ((Some _) true) (_ false)))
 
+(fn/private projected [(projections (array/T RowBinding)) (slot i32/T) (tag text/T)] bool/T
+  (array/any projections (lambda [binding]
+    (and (= slot (get binding slot)) (text/= tag (get binding tag))))))
+
+; Returns the sole permitted result case or an empty tag for a whole slot.
+(fn row-case [(bound Effects) (slot i32/T)] text/T
+  (let/* [
+    (ok (projected (get bound projections) slot "Ok"))
+    (err (projected (get bound projections) slot "Err"))]
+    (if ok (if err "" "Ok") (if err "Err" ""))))
+
 ; Checks whether a receiving slot promises every restriction needed by a helper.
 (fn accepts-bound [(required Type) (offered Type)] bool/T
   (match (permissions required)
     ((None) true)
-    ((Some {imports allowed slots required-slots})
+    ((Some (:as {imports allowed slots required-slots} wanted))
       (match (permissions offered)
-        ((Some {imports actual slots offered-slots calls (:array)}) :when (array/all offered-slots (lambda [slot]
-          (array/any required-slots (lambda [allowed] (= slot allowed)))))
+        ((Some (:as {imports actual slots offered-slots calls (:array)} given)) :when (array/all offered-slots (lambda [slot]
+          (let tag (row-case wanted slot)
+            (and (array/any required-slots (lambda [allowed] (= slot allowed)))
+              (or (text/= tag "") (text/= tag (row-case given slot)))))))
           (array/all actual (lambda [item]
             (array/any allowed (lambda [other] (ref/same item other))))))
         (_ false)))))
@@ -904,12 +917,10 @@
     (with (get item token) {value (variant _ Symbol (symbol/spelling index owner item))}))))
 
 (fn/private row-label [(slot i32/T) (projections (array/T RowBinding))] text/T
-  (let has (lambda [(tag text/T)] bool/T
-    (array/any projections (lambda [binding]
-      (and (= slot (get binding slot)) (text/= tag (get binding tag))))))
-    (if (has "Ok")
-      (if (has "Err") (text/format "(row " slot " Ok) (row " slot " Err)") (text/format "(row " slot " Ok)"))
-      (if (has "Err") (text/format "(row " slot " Err)") (text/format "(row " slot ")")))))
+  (let err (projected projections slot "Err")
+    (if (projected projections slot "Ok")
+      (if err (text/format "(row " slot " Ok) (row " slot " Err)") (text/format "(row " slot " Ok)"))
+      (if err (text/format "(row " slot " Err)") (text/format "(row " slot ")")))))
 
 ; Renders fixed imports followed by callback positions in parameter and case order.
 (fn effect-labels [(names (array/T text/T)) (slots (array/T i32/T))

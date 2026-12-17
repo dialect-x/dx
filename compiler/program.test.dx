@@ -3342,11 +3342,49 @@
       (invalid "[(row E)] (let" "[(call task) (row E)] (let" "duplicate callback row E")
       (invalid "[(row F)]" "[(row _)]" "expected a callback row name"))))
 
-(test "distinct result rows cannot widen a higher-order helper contract"
-  (let input "(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))"
-    (match (check (text/format "(import std/result) (fn use [(k (-> " input " i32/T :effects [(row E)]))] i32/T 0)") "")
-      ((Err {message message}) (text/contains message "must bind the same row"))
-      (_ false))))
+(test "a helper must leave the ungranted result case uncalled even across imports"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) "
+      "(type/alias Handler (-> (r/T (-> i32/T :effects [(row A)]) (-> i32/T :effects [(row B)])) "
+      "i32/T :effects [(row A)])) "
+      "(fn use [(k Handler) (task (r/T (-> i32/T :effects [(row X)]) (-> i32/T :effects [(row Y)])))] "
+      "i32/T :effects [(row X)] (k task))"))
+    (code (text/format
+      "(import dep) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn invoke [(t (result/T (-> i32/T) (-> i32/T)))] i32/T (match t ((Ok f) (f)) ((Err _) 0))) "
+      "(fn root [] i32/T :effects [] (dep/use invoke (variant _ Err read)))"))
+    (inline (text/replace code "dep/use invoke" "dep/use (lambda [t] (match t ((Ok f) (f)) ((Err _) 0)))"))
+    (reject (lambda [(source text/T) (library text/T) (why text/T)] bool/T
+      (match (check source library)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))
+    (verify (lambda [(source text/T)] bool/T
+      (and
+        (result/is-ok (check source dep))
+        (reject (text/replace source "Err read" "Ok read") dep "read -> env.read")
+        (reject (text/replace source "((Err _) 0)" "((Err g) (g))") dep "cannot verify :effects [(row 0 Ok)]")
+        (reject source (text/replace dep "[(row X)] (k" "[(row Y)] (k") "use -> indirect call"))))]
+    (and (verify code) (verify inline))))
+
+(test "case rows reject invalid projections, overlapping permissions and wider aliases"
+  (let/* [
+    (code (text/format
+      "(import std/result) (type/alias Task (result/T (-> i32/T) (-> i32/T))) "
+      "(fn use [(k (-> Task i32/T :effects [(row 0 Ok)]))] i32/T 0) "
+      "(fn root [] i32/T (let (safe (-> (-> Task i32/T :effects [(row 0 Ok)]) i32/T)) use 0))"))
+    (reject (lambda [(before text/T) (after text/T) (why text/T)] bool/T
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "0 Ok)]) i32/T" "0 Err)]) i32/T" "alias widens")
+      (reject "0 Ok)]) i32/T" "0)]) i32/T" "alias widens")
+      (reject "(row 0 Ok)" "(row 0 Ok) (row 0)" "duplicate callback row position")
+      (reject "(row 0 Ok)" "(row 0) (row 0 Err)" "duplicate callback row position")
+      (reject "(row 0 Ok)" "(row 0 Bad)" "expected (row position)")
+      (reject "Task i32/T" "(-> i32/T) i32/T" "a case row requires callbacks in both result cases"))))
 
 (test "a returned callback grants only its declared result case across imports"
   (let/* [

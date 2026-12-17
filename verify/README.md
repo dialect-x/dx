@@ -146,6 +146,12 @@ Compare closure and native signatures with callbacks in either result payload fo
 Check that the data case skips invocation while setup calls remain visible in every case.
 Discarding the callback target during row substitution must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model caseHelperRows --mutate` for 128 programs and 256 executions.
+Compare named and positional permissions on a helper whose input carries two callbacks.
+Exercise inline and named helpers, type aliases and all combinations of closures and native references.
+Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.
+Dropping a selected callback during invocation must expose a forbidden host read.
+
 Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
 Pass an imported generic record or an enum containing that record through a helper with a written callback row.
 Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.
