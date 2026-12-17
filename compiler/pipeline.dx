@@ -503,7 +503,8 @@
         (do (set prepared document (variant _ Some doc)) doc)))))
 
 ; Checks simultaneous replacements without changing the original snapshot.
-(fn preview-patch [(prepared Prepared) (clauses text/T) (entry text/T) (read source/Loader) (standard bool/T)]
+(fn preview-patch [(prepared Prepared) (clauses text/T) (entry text/T) (read source/Loader)
+  (standard bool/T) (documents source/Cache)]
   (result/T text/T text/T)
   (let/* [
     (rules (try/result (selector/try-parse-patch (text/format "(patch " clauses ")"))))
@@ -511,8 +512,10 @@
     (_ (if (= (array/length (get batch edits)) 0) (raise "patch matched no forms") ()))
     (code (get batch source))
     (input (try/result (source/load-entry entry read standard (variant _ None)
-      (get (get prepared graph) resolver) :overlay (variant _ Some code)) :map-error source/format-error))
-    (after (try/result (prepare input "function" "")))
+      (get (get prepared graph) resolver) :reuse (variant _ Some (source/fork-cache documents))
+      :overlay (variant _ Some code)) :map-error source/format-error))
+    (history (new History (variant _ Some prepared)))
+    (after (try/result (prepare-edit history input "function" "")))
     (_ (try/result (check after)))]
     (variant _ Ok code)))
 

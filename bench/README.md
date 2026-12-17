@@ -227,6 +227,9 @@ Run `node bench/query-session.mjs --unsaved` to repeat the mixed requests with a
 Each request includes the full JSON string and the benchmark checks that definition lines move with the edit.
 A paired selector also checks that both written occurrences of `total` resolve to the same function and that the returned ranges select its name.
 A rename preview checks that the parameter and use of `batch` in `total` change together while a separate binding and comments remain intact.
+The patch benchmark checks the complete revised entry against three fresh `dx select --source --check` invocations on stdin.
+It also measures eleven different replacements inside the same function body, reporting the first separately from the median of the next ten.
+These distinct requests exercise incremental checking without a repeated answer.
 
 Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
 It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.

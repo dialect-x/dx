@@ -135,6 +135,8 @@ async function checkOverlay() {
     return ['rename ' + args.join(' '), fresh.status === 0 ? {ok: true, source: preview}
       : {ok: false, diagnostic: fresh.stderr.trimEnd()}]
   })
+  // Prime a checked pass before trying different edits against the same function.
+  assert.deepEqual(await request(), ok)
   const changeImport = '(replace (atom dep) other) (replace (atom dep/value) other/value)'
   const other = join(dir, 'other.dx')
   writeFileSync(other, '(fn value [] i32/T 10)', {flag: 'wx'})
@@ -163,7 +165,18 @@ async function checkOverlay() {
   for (const [query, expected] of cases) assert.deepEqual(await request(query), expected)
   assert.equal(readFileSync(file, 'utf8'), draft)
   writeFileSync(file, disk)
+  assert.deepEqual(await overlay(draft), ok)
   for (const [query, expected] of cases) assert.deepEqual(await overlay(draft, query), expected)
+  const subtraction = draft.replace('(+ x y)', '(- x y)')
+  assert.deepEqual(await overlay(subtraction), ok)
+  for (const op of ['*', '+', '*']) {
+    assert.deepEqual(await overlay(subtraction, 'patch (replace (atom -) ' + op + ')'),
+      {ok: true, source: subtraction.replace('(- x y)', '(' + op + ' x y)')})
+    const invalid = await overlay(subtraction, 'patch (replace (form -) false)')
+    assert.equal(invalid.ok, false)
+    assert.match(invalid.diagnostic, /expects i32\/T, got bool\/T/)
+    assert.deepEqual(await overlay(subtraction), ok)
+  }
   assert.deepEqual(await overlay(draft, cases[0][0]), cases[0][1])
   const patch = 'patch ' + changeImport
   const revised = {ok: true, source: draft.replaceAll('dep', 'other')}
@@ -174,7 +187,19 @@ async function checkOverlay() {
   assert.match((await overlay(draft, patch)).diagnostic, /other\.dx: not found/)
   writeFileSync(other, '(fn value [] i32/T 11)', {flag: 'wx'})
   assert.deepEqual(await overlay(draft, patch), revised)
+  // The same request becomes cacheable when the original graph starts watching other.
+  writeFileSync(dep, '(import other) (fn value [] i32/T (other/value))')
+  assert.deepEqual(await overlay(draft, patch), revised)
+  assert.deepEqual(await overlay(draft, patch), revised)
+  writeFileSync(other, '(fn value [] bool/T false)')
+  assert.equal((await overlay(draft, patch)).ok, false)
+  writeFileSync(other, '(fn value [] i32/T 12)')
+  assert.deepEqual(await overlay(draft, patch), revised)
+  // Removing the transitive edge must also remove coverage for the preview.
+  writeFileSync(dep, '(fn value [] i32/T 43)')
+  assert.deepEqual(await overlay(draft, patch), revised)
   rmSync(other)
+  assert.match((await overlay(draft, patch)).diagnostic, /other\.dx: not found/)
   assert.deepEqual(await overlay(draft, 'type 3 9'), {ok: true, type: 'i32/T'})
   writeFileSync(dep, '(fn value [] bool/T true)')
   assert.equal((await overlay(draft, cases[0][0])).ok, false)

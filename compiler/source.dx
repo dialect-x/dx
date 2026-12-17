@@ -70,6 +70,9 @@
 ; Starts a separate document cache for one source loader.
 (fn cache [] Cache (new Cache (map/create) 0))
 
+; Shares parsed documents until the preview or original loader publishes its next graph.
+(fn fork-cache [(original Cache)] Cache (new Cache (get original documents) 0))
+
 ; Counts parser calls during the most recent graph load, including failed reads.
 (fn parse-count [(cache Cache)] i32/T (get cache reads))
 

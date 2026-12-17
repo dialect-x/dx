@@ -441,8 +441,18 @@
     (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared paths (map/create)))]
     (do (set cache current (variant _ Some next)) (variant _ Ok next))))
 
+(struct/private PreviewReads [(mut covered bool/T)])
+
+; Only the current snapshot's sources have already passed byte validation.
+(fn/private preview-loader [(cache SessionCache) (entry Input) (reads PreviewReads)] source/Loader
+  (lambda [(path text/T)] (result/T text/T text/T)
+    (match (map/get (get cache sources) path)
+      ((Some file) (variant _ Ok (get file content)))
+      (_ (do (set reads covered false) (read (get entry separate) path))))))
+
 (fn/private inspect [(cache SessionCache) (entry Input) (overlay (option/T text/T)) (line text/T)
-  (kind Query) (name text/T) (run (-> pipeline/Prepared (result/T text/T text/T)))] (result/T text/T text/T)
+  (kind Query) (name text/T) (run (-> pipeline/Prepared (result/T text/T text/T)))
+  (reads (option/T PreviewReads) :optional)] (result/T text/T text/T)
   (let/* [
     (state (try/result (snapshot cache entry kind name :overlay overlay)))
     (_ (match (map/get (get state answers) line)
@@ -450,6 +460,9 @@
       (_ ())))
     (answer (try/result (apply run (get state prepared))))]
     (do
+      (match reads
+        ((Some {covered false}) (return (variant _ Ok answer)))
+        (_ ()))
       (if (>= (map/size (get state answers)) 16) (set state answers (map/create)) ())
       (map/put (get state answers) line answer)
       (variant _ Ok answer))))
@@ -530,14 +543,15 @@
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
       ((:array "patch" _ :rest)
-        ; A replacement can introduce dependencies outside the original answer cache.
-        (let/* [
-          (state (try/result (snapshot cache entry (variant _ Check) "" :overlay overlay)))
-          (clauses (text/slice line 6 (text/code-unit-length line)))
-          (code (try/result (pipeline/preview-patch (get state prepared) clauses
-            (option/value-or (get entry entry) "") (lambda [file] (read (get entry separate) file))
-            (get entry standard))))]
-          (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}"))))
+        (let reads (new PreviewReads true)
+          (inspect cache entry overlay line (variant _ Check) ""
+            (lambda [prepared]
+              (let code (try/result (pipeline/preview-patch prepared
+                (text/slice line 6 (text/code-unit-length line))
+                (option/value-or (get entry entry) "") (preview-loader cache entry reads)
+                (get entry standard) (get cache documents)))
+                (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}"))))
+            :reads reads)))
       ((:as (:array "rename" :rest) parts)
         (let request (try/result (session-request/try-rename parts))
           (inspect cache entry overlay line (variant _ Rename) ""

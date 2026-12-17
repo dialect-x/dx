@@ -50,6 +50,19 @@ try {
       samples.get(query).push(elapsed)
     }
   }
+  if (unsaved) {
+    const times = []
+    for (let i = 0; i <= 10; i++) {
+      const replacement = '(i64/literal "' + i + '")'
+      const query = 'patch (replace (form i64/from-i32) ' + replacement + ')'
+      const before = performance.now()
+      proc.stdin.write('check-source ' + JSON.stringify(source) + ' ' + query + '\n')
+      const {value} = await replies.next()
+      times.push(performance.now() - before)
+      assert.deepEqual(JSON.parse(value), {ok: true, source: source.replace('(i64/from-i32 (get item cents))', replacement)})
+    }
+    samples.set('distinct body patches', times)
+  }
   proc.stdin.end()
   assert.deepEqual(await closed, [0, null])
   const results = {}
@@ -57,20 +70,22 @@ try {
     const sorted = warm.toSorted((a, b) => a - b)
     results[query] = {first_ms: first, median_ms: (sorted[4] + sorted[5]) / 2, samples_ms: warm}
   }
-  if (file) {
-    const query = queries[0]
-    const expected = JSON.parse(answers.get(query)).calls
+  if (file || unsaved) {
+    const query = file ? queries[0] : queries.find(q => q.startsWith('patch '))
+    const answer = JSON.parse(answers.get(query))
+    const expected = file ? answer.calls + '\n' : answer.source
+    const args = file ? ['calls', '--bindings', file] : ['select', '--source', '--check', '(' + query + ')', '-']
     const fresh = []
     for (let i = 0; i < 3; i++) {
       const before = performance.now()
-      const result = spawnSync('./dx', ['calls', '--bindings', file], {encoding: 'utf8', maxBuffer: 64 << 20})
+      const result = spawnSync('./dx', args, {input: source ?? undefined, encoding: 'utf8', maxBuffer: 64 << 20})
       fresh.push(performance.now() - before)
       assert.ifError(result.error)
       assert.equal(result.status, 0, result.stderr)
-      assert.equal(result.stdout, expected + '\n')
+      assert.equal(result.stdout, expected)
     }
     Object.assign(results[query], {
-      file, bytes: Buffer.byteLength(expected), fresh_ms: fresh, fresh_median_ms: fresh.toSorted((a, b) => a - b)[1],
+      file: entry, bytes: Buffer.byteLength(file ? answer.calls : expected), fresh_ms: fresh, fresh_median_ms: fresh.toSorted((a, b) => a - b)[1],
     })
   }
   console.log(JSON.stringify(results, null, 2))

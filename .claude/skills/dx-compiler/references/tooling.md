@@ -23,7 +23,9 @@ Key cached answers by the query within the validated snapshot, excluding the sou
 Use an atom selector for rename anchors or pass the UTF-16 offset directly with `--offset`.
 Compare rename previews with the one-shot command and invalidate them when an import, manifest or lockfile changes.
 A structural patch can introduce imports that the original snapshot does not watch.
-Recheck those dependencies on every preview and test changes, deletion and recovery with an identical request.
+Reuse validated text through the preview loader and bypass the answer cache on any extra read.
+Test a dependency moving into and back out of the original graph with an identical request.
+Keep preview documents and checking history separate so a speculative edit cannot replace the original baseline.
 For dependency edits, update the dependency on disk and resend the entry or use `check` for the saved entry.
 Read one JSON reply before the next edit.
 Run `node tests/check-session.mjs --compiler FILE.wasm --overlay` to check cache invalidation across these transitions.

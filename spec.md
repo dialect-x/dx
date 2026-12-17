@@ -32,16 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Reduce the time to repeat a checked structural patch in a resident session.
-Cache a successful preview only when every file it read belongs to the validated entry snapshot with the same contents.
-Keep rechecking any newly introduced dependencies and test an edit that changes the import graph.
-Measure repeated patches with `node bench/query-session.mjs --unsaved` and compare against fresh checks.
+Recover `br_table` when the labels have equal arity and each accepts the actual operand types.
+A non-null i31 reference can branch to an inner `eqref` block or an outer `anyref` block.
+Test both choices, reversed target order and the default with an unsigned out-of-range selector.
+Compare the original and rebuilt modules and reject a wider operand or mismatched arity.
 
 ## Implementation notes
 
 Resident sessions accept `patch (replace QUERY FORM) ...` on disk or after `check-source JSON`.
 Each preview reuses the indexed entry for selection and checks all replacements together with the original library resolver.
-The checker reloads dependencies for the proposal because its imports can differ from the original snapshot.
+A preview shares validated source text and parsed imports and uses a separate incremental checking pass.
+Only successful replies whose reads all belong to the original snapshot enter the session cache.
+New imports are loaded again on every preview until the original graph also watches them.
 The response contains the complete revised source on success or a diagnostic on failure.
 The original snapshot stays available after either outcome.
 
