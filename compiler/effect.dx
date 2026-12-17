@@ -600,7 +600,16 @@
     (let/* [
       (sig (get call sig))
       (_ (match (signature/permissions (get sig result))
-        ((Some bound) (return (resume-value bindings scope stack (variant _ Some (result-targets bound args)))))
+        ((Some bound)
+          (let/* [
+            (type (get sig result))
+            (targets (result-targets bound args))
+            (value (if (propagation/is-result type)
+              (match (case-grant (get sig body-context) type (result-callback-case type) targets)
+                ((Ok tagged) (variant (option/T Known) Some tagged))
+                (_ (variant _ None)))
+              (variant _ Some targets)))]
+            (return (resume-value bindings scope stack value))))
         (_ ())))
       (key (symbol/result-key (get sig definition)))
       (factory (get scope factory))

@@ -170,6 +170,9 @@ Resolve fixed standard result cases at checked boundaries.
 Require `function/row-data` only on an unbounded sibling of a fixed callback.
 Use the individual payload permissions for proofs and alias checks because `signature/permissions` returns only one representative bound.
 Preserve both tags in `effect/permitted-value` so an imported bound survives another `try/result`.
+Pass the enclosing parameters to `function/result-payload` only from the function’s declared return type.
+For a dependent payload, substitute the actual callback targets before restoring the result tag in `effect/arguments`.
+Run `--model delegatedResults --mutate` to test that removing the selected targets exposes a host call through propagation.
 Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
 Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.
 Run `--model pairedProducers --model inlineMappers --mutate` to compare setup reports with host traces and verify both the mapper and the callback it returns.

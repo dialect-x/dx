@@ -682,7 +682,32 @@ The `None` branch can still perform work that needs permission from the producer
 Forward the entire option to a required option parameter with the same or a broader allowance.
 Matching and invoking a possible payload requires its declared permissions.
 
-A function can return a bounded callback in either or both cases of a standard result.
+A function can return a callback that depends on an input inside either case of a standard result.
+Write `(call f)` or a named row on the returned callback and use a [data-only payload](#values-in-callback-rows) for the other case.
+The producer can return an error without calling `f`.
+Forwarding the result with `try/result` preserves the dependency until invocation.
+
+```dx
+(import std/result :as r)
+
+(fn/private defer [(f (-> i32/T)) (ready bool/T)] (r/T (-> i32/T :effects [(call f)]) i32/T)
+  :effects []
+  (if ready (variant _ Ok (lambda [] (f))) (variant _ Err 0)))
+
+(fn/private forward [(g (-> i32/T)) (ready bool/T)] (r/T (-> i32/T :effects [(call g)]) i32/T)
+  :effects []
+  (variant _ Ok (try/result (defer g ready))))
+
+(fn/private run [(ready bool/T)] i32/T :effects []
+  (match (forward (lambda [] 42) ready)
+    ((Ok task) (task))
+    ((Err code) code)))
+
+(test "a forwarded result keeps the callback on success"
+  (and (= (run true) 42) (= (run false) 0)))
+```
+
+A function can return a callback with fixed permissions in either or both cases of a standard result.
 For example, `(r/T (-> i32/T :effects [read]) (-> i32/T :effects [retry]))` allows only `read` through the success callback and only `retry` through the error callback.
 The caller needs both permissions if it invokes whichever callback arrives.
 A caller that invokes only the success callback needs just `read` in addition to any effects of constructing the result.
@@ -1509,7 +1534,8 @@ Use `dx type` on the alias name to inspect the expanded arrow and `dx definition
 
 Use helper contracts with callback positions directly on checked parameters.
 A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
-Only fixed callback contracts can appear in a [result or standard option](#host-access-bounds).
+An alias for a [result or standard option](#host-access-bounds) can declare fixed permissions.
+Write a dependency on an enclosing parameter directly in the function’s return type.
 Use fixed contracts on record fields and enum payloads as well.
 The compiler rejects contract aliases inside arbitrary generic containers.
 

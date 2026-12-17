@@ -656,6 +656,12 @@ Check the displayed return type and the separate effect reports for construction
 Replay both flag values with the result matched or discarded.
 Skipping the early error proof must let a forbidden call run.
 
+Run `node verify/effect.mjs --model delegatedResults --mutate` for 80 programs returning a callback with an input dependency in either result case.
+Compare `(call f)` with a named row on closures and native references.
+Match or discard the result directly and through a second producer using `try/result`.
+Check the inferred rows, host paths and both runtime inputs.
+Dropping the dependency after substitution must allow a forbidden host call.
+
 Run `node verify/effect.mjs --model pairedProducers --mutate` for 192 programs with independent permissions on `Ok` and `Err`.
 Vary closure and native reference representations independently, then return branches directly, exit explicitly or propagate a fallback or mapped error.
 Compare inline and aliased contracts, query the producer type and check separate reports for construction and use.

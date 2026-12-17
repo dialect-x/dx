@@ -10,6 +10,10 @@ File handling and Markdown fence selection remain in the host.
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
 
+A returned standard result can delegate a callback’s host effects to enclosing parameters with `(call f)` or `(row E)`.
+The callback may be in `Ok` or `Err` when the opposite payload is data.
+Construction needs its own permissions and propagation preserves the callback’s dependency.
+
 Each case of a standard result can carry its own fixed host bound on a closure or native reference.
 Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
@@ -2285,12 +2289,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a returned standard result to delegate a success callback’s effects to a named input with `(call f)`.
-Start with a data-only error payload and a direct callback parameter.
-Verify that construction stays independent of invocation and the delegated imports follow the caller through matching and propagation.
-Keep parameter and storage permissions fixed unless an explicit row binder provides a checked dependency.
+Allow independent callback dependencies in both cases of a returned standard result.
+Prove each case in its own scope and preserve the other case’s fixed permissions when only one delegates.
+Verify the displayed input rows and compare host traces for direct calls, early errors, forwarding and discard.
 
 ### Recent progress
+
+The [delegatedResults model](verify/README.md#host-access-through-callbacks) follows a closure or native reference through a returned result and another producer.
+It checks reported effects and types against execution for both named rows and individual callback dependencies.
 
 The [pairedProducers model](verify/README.md#host-access-through-callbacks) checks independent fixed permissions on both result cases through inline and aliased signatures.
 The [pairedStorage model](verify/README.md#host-access-through-callbacks) exercises imported fields, mutable aliases and enum payloads with separate setup and invocation counts.

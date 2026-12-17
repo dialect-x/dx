@@ -4975,6 +4975,53 @@
       (! (accepts "(fn ignore [(x (o/T Task))] i32/T 0)"))
       (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)"))))
 
+(test "a returned result delegates invocation across imports without granting setup"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(f (-> i32/T))] (r/T (-> i32/T :effects [(call f)]) i32/T) "
+      ":effects [] (variant _ Ok (lambda [] (f))))"))
+    (input (text/format "(import dep) (import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn pass [(g (-> i32/T))] (r/T (-> i32/T :effects [(call g)]) i32/T) "
+      ":effects [] (variant _ Ok (try/result (dep/make g)))) "
+      "(fn root [] i32/T :effects [read] (match (pass read) ((Ok f) (f)) ((Err n) n)))"))
+    (discard (text/format "(import dep) (fn root [] i32/T :effects [] (do (dep/make dep/tick) 0))"))
+    (bad (lambda [(code text/T) (library text/T) (why text/T)] bool/T
+      (match (check code library)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (check input dep))
+      (result/is-ok (check discard dep))
+      (bad (text/replace input "[read]" "[]") dep "root -> read -> env.read")
+      (bad (text/replace input "[(call g)]" "[]") dep "returned callback must be host-independent")
+      (bad discard (text/replace dep "(lambda [] (f))" "(do (f) f)") "cannot verify :effects []")
+      (bad discard (text/replace dep "(lambda [] (f))" "tick") "returned callback exceeds")
+      (bad discard (text/replace dep "(call f)" "(call f) (call f)") "duplicate callback effect f"))))
+
+(test "an early error callback must follow its declared input even on discard"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import std/option :as o) "
+      "(fn fallback [(f (-> i32/T)) (g (-> i32/T)) (x (o/T i32/T))] "
+      "(r/T i32/T (-> i32/T :effects [(call f)])) :effects [] "
+      "(variant _ Ok (try/option x :error (lambda [] (f)))))"))]
+    (and
+      (result/is-ok (check source ""))
+      (match (check (text/replace source "(lambda [] (f))" "(lambda [] (g))") "")
+        ((Err {message message}) (text/contains message "returned callback exceeds"))
+        (_ false)))))
+
+(test "a result callback can only name dependencies at a return boundary"
+  (let rejects (lambda [(decl text/T)] bool/T
+    (let source (text/format "(import std/result :as r) "
+      (text/replace decl "Task" "(r/T (-> i32/T :effects [(call f)]) i32/T)"))
+      (! (result/is-ok (check source "")))))
+    (and
+      (rejects "(fn use [(f (-> i32/T)) (x Task)] i32/T 0)")
+      (rejects "(struct Box [(f (-> i32/T)) (x Task)])")
+      (rejects "(enum Job (Run Task))")
+      (rejects "(type/alias Alias Task) (fn make [(f (-> i32/T))] Alias (variant _ Ok f))")
+      (rejects "(fn make [(f (-> i32/T))] (r/T (-> i32/T :effects [(call f)]) (-> i32/T :effects [])) (variant _ Ok f))"))))
+
 (test "a returned result keeps each callback grant across imports and propagation"
   (let/* [
     (dep (text/format "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "

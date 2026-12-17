@@ -481,25 +481,31 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
-; Each bounded result payload must be a direct callback with fixed permissions.
-(fn/private result-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))] (result/T signature/Type signature/Error)
+; Only a function return can delegate to parameters in the enclosing signature.
+(fn/private result-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
+  (parameters (option/T (array/T Parameter)))] (result/T signature/Type signature/Error)
   (let type (if (> (signature/callback-bound site) 0)
-    (try/result (callback-type (signature/index ctx) ctx site))
+    (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
     (try/result (outer-alias ctx site holes)))
     (match (get type permissions)
       ((None) :when (! (signature/bounded type)) (variant _ Ok type))
-      ((Some {slots (:array) calls (:array)}) (variant _ Ok type))
-      (_ (raise (signature/error ctx site "expected a direct fixed callback contract in a standard result"))))))
+      ((Some {slots (:array)}) (variant _ Ok type))
+      (_ (raise (signature/error ctx site "expected a direct callback contract in a standard result"))))))
 
-; A checked boundary can enforce a fixed result case or a chain of standard options.
+; A checked boundary can enforce a result case or a chain of standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
-  (holes (option/T signature/Holes) :default (variant _ None))] (result/T signature/Type signature/Error)
+  (holes (option/T signature/Holes) :default (variant _ None))
+  (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
       (let/* [
-        (ok (try/result (result-payload ctx success holes)))
-        (err (try/result (result-payload ctx failure holes)))]
+        (ok (try/result (result-payload ctx success holes parameters)))
+        (err (try/result (result-payload ctx failure holes parameters)))
+        (delegates (lambda [(item signature/Type)] bool/T
+          (match (get item permissions) ((Some {calls (:array _ :rest)}) true) (_ false))))
+        (_ (if (and (signature/bounded ok) (signature/bounded err) (or (delegates ok) (delegates err)))
+          (raise (signature/error ctx written "a delegated result callback requires data in the opposite case")) ()))]
         (if (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))
           (and (signature/bounded err) (! (signature/bounded ok)) (! (row-data ctx ok))))
           (raise (signature/error ctx written "the opposite result case must carry data or a fixed callback bound"))
@@ -822,11 +828,11 @@
       (_ (variant _ Ok (pair/make value (array/literal _)))))))
 
 ; Keep private inference slots in the contract so substitution preserves the written bound.
-(fn/private result-alias [(ctx signature/Context) (written reader/Form) (infer bool/T)]
+(fn/private result-alias [(ctx signature/Context) (written reader/Form) (inputs (array/T Parameter)) (infer bool/T)]
   (result/T signature/Constructor signature/Error)
   (let/* [
     (holes (if infer (variant option/T Some (new signature/Holes "_" (vector/create))) (variant _ None)))
-    (type (try/result (checked-alias ctx written holes)))
+    (type (try/result (checked-alias ctx written holes (variant _ Some inputs))))
     (variables (match holes
       ((Some open) (array/map (array/of-vector (get open slots)) (lambda [slot] (get slot token))))
       (_ (array/literal reader/Form))))]
@@ -884,7 +890,7 @@
           (plan (match resolve
             (_ :when (signature/written-bound result)
               (new signature/Constructor (try/result (contract-type index ctx result :parameters (variant _ Some inputs))) (array/literal reader/Form)))
-            (_ (try/result (result-alias ctx result (and (get item private)
+            (_ (try/result (result-alias ctx result inputs (and (get item private)
               (match resolve ((Some _) true) (_ false))))))))
           (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false priority))]
           (match resolve
