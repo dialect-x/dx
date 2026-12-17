@@ -77,10 +77,13 @@ Inherited read-only callbacks may narrow their allowed host imports.
 Writable callbacks require the same effect bound in both views, including when a declaration uses a type alias.
 The [checker tests](tests/check-session.mjs) revalidate the child after edits to its imported parent.
 
+The public resident checker uses `session check` to validate requests in [dX](compiler/session-request.dx).
+It preserves selector text and source overlays and rejects build and evaluation requests without closing the session.
+
 ## Next small milestone
 
-Move the public resident checker's request validation into dX.
-Preserve coordinate limits, selector text, source overlays and failure recovery while removing duplicate parsing from the host.
+Reduce repeated comparisons when checking the effects of a recursive traversal over a deep enum value.
+Keep distinct calls at the same depth visible and preserve the order of effect paths.
 
 ## Implementation notes
 

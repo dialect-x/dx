@@ -56,6 +56,16 @@ async function checkOverlay() {
   writeFileSync(file, disk)
   writeFileSync(dep, '(fn value [] i32/T 42)')
   assert.deepEqual(await request(), ok)
+  const invalid = await request('unknown')
+  assert.equal(invalid.ok, false)
+  for (const line of ['build', 'module', 'eval "42"', 'type --offset -0', 'type --offsets 1 2147483648',
+    'definition 0 1', 'references --offsets 0 1']) {
+    assert.deepEqual(await request(line), invalid, line)
+  }
+  assert.deepEqual(await request('type\t--offset 4'), {ok: true, type: '(-> i32/T)'})
+  assert.deepEqual(await request('type --select  '), {ok: false, diagnostic: 'Expected one selector'})
+  assert.deepEqual(await request('type --with-definition  --select\t(atom saved)'),
+    await request('type --with-definition --select (atom saved)'))
   assert.deepEqual(await overlay(code), ok)
   assert.deepEqual(await overlay(code), ok)
   const names = '; 🙂\r\n(fn a [] i32/T 7) (fn (keep A) [(x A)] A x)'

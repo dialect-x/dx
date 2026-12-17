@@ -41,7 +41,7 @@ export function compilerSession(args) {
 }
 
 /** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
-export function standaloneSession(compiler, entry, workspace) {
+export function standaloneSession(compiler, entry, workspace, {checker = false} = {}) {
   let worker
   function close() {
     worker?.close()
@@ -49,25 +49,15 @@ export function standaloneSession(compiler, entry, workspace) {
   }
   return {
     close,
-    check(position) {
-      if (position?.selector !== undefined) return request(position.kind + ' --select ' + position.selector)
-      if (position?.offsets) return request(position.kind + ' --offsets ' + position.offsets.join(' '))
-      if (position?.offset !== undefined) return request(`${position.kind} --offset ${position.offset}`)
-      return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
-    },
-    // Keep the JSON payload intact for the compiler's string decoder.
-    checkSource(payload) { return request('check-source ' + payload) },
-    preview(args) { return request(args) },
-    bindings() { return request('bindings') },
-    calls(locals) { return request(locals ? 'calls --bindings' : 'calls') },
-    effects(names) { return request('effects ' + names.join(' ')) },
+    request,
+    check() { return request('check') },
     build(module) { return request(module ? 'module' : 'build') },
   }
 
   async function request(line) {
     try {
       const layout = sourceLayout(entry, workspace)
-      const args = compilerArgs(compiler, layout, 'session')
+      const args = compilerArgs(compiler, layout, 'session', checker ? ['check'] : [])
       // A directory replaced at the same path needs a new WASI descriptor.
       const identity = [layout.root, standard].map(dir => {
         const {dev, ino} = statSync(dir, {bigint: true})

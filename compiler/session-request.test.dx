@@ -3,6 +3,42 @@
 (import std/json)
 (import std/text)
 
+(test "checker commands accept only complete decimal positions"
+  (and
+    (array/all (array/literal _ "references 1 1" "definition --offset 0"
+      "type --offsets 0 3 2147483647" "type --with-definition --offsets 3 0 3")
+      (lambda [line] (match (session-request/try-checker line)
+        ((Ok accepted) (text/= accepted line))
+        (_ false))))
+    (array/all (array/literal _ "type 0 1" "definition 1 0" "type --offset -0"
+      "references --offset 2147483648" "definition --offsets 0 -1"
+      "type --with-definition --offsets" "type --offsets 4 1.0" "type --offset +2"
+      "references --offsets 1 2" "type --with-definition 1 1")
+      (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
+
+(test "checker commands keep quoted text and selectors intact"
+  (let/* [
+    (selector "(inside (form fn) (text \"a  b\"))")
+    (overlay (text/format "check-source \"; 🙂  x\" type --select " selector))
+    (line (text/format "type --with-definition\t--select   " selector))]
+    (and
+      (match (session-request/try-checker overlay)
+        ((Ok accepted) (text/= accepted overlay))
+        (_ false))
+      (match (session-request/try-checker line)
+        ((Ok accepted) (text/= accepted (text/format "type --with-definition --select " selector)))
+        (_ false))
+      (match (session-request/try-checker "effects\uFEFF root\t\u3000child")
+        ((Ok "effects root child") true)
+        (_ false)))))
+
+(test "public checker requests exclude module, command and evaluation operations"
+  (array/all (array/literal _ "" "build" "module" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
+    (lambda [line]
+      (match (session-request/try-checker line)
+        ((Err message) (text/starts-with message "expected check, check-source JSON"))
+        (_ false)))))
+
 (test "unsaved requests split at the end of the JSON string"
   (let/* [
     (code "; 🙂 \"type --select\"\r\n(fn value [] i32/T 42)")

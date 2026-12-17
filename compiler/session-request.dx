@@ -1,10 +1,70 @@
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 ; Carries a single unsaved entry and the inspection to run against it.
 (struct T [(source text/T) (query text/T)])
+
+; The line protocol accepts ECMAScript whitespace and line terminators, including U+FEFF.
+(fn/private separator [(code i32/T)] bool/T
+  (match code
+    ((:or (:range 9 13) 32 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288 65279) true)
+    (_ false)))
+
+(fn/private next-word [(line text/T) (at i32/T)] i32/T
+  (if (and (< at (text/code-unit-length line)) (separator (text/code-unit-at line at)))
+    (next-word line (+ at 1)) at))
+
+; Stop at the selector so spaces inside its string literals survive intact.
+; A blank expression after the separator belongs to the selector parser.
+(fn/private fields [(line text/T) (words (vector/T text/T)) (start i32/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length line)) (vector/push words (text/slice line start at))
+    (if (separator (text/code-unit-at line at))
+      (let/* [
+        (word (text/slice line start at))
+        (next (next-word line (+ at 1)))]
+        (do
+          (vector/push words word)
+          (if (text/= word "--select")
+            (let end (text/code-unit-length line)
+              (vector/push words (text/slice line (if (= next end) (+ at 1) next) end)))
+            (fields line words next next))))
+      (fields line words start (+ at 1)))))
+
+(fn/private coordinate [(token text/T) (minimum i32/T)] bool/T
+  (and (! (text/starts-with token "-"))
+    (match (text/parse-i32 token) ((Some n) (>= n minimum)) (_ false))))
+
+(fn/private offsets [(parts (array/T text/T)) (start i32/T)] bool/T
+  (iter/all (iter/range start (array/length parts)) (lambda [i] (coordinate (array/get parts i) 0))))
+
+(fn/private valid [(parts (array/T text/T))] bool/T
+  (match parts
+    ((:or (:array (:or "type" "definition" "references" "effects") "--select" expression)
+      (:array "type" "--with-definition" "--select" expression)) (! (text/= expression "")))
+    ((:array "effects" _ :rest) (array/all parts (lambda [part] (! (text/= part "")))))
+    ((:array (:or "type" "definition") "--offsets" _ :rest) (offsets parts 2))
+    ((:array "type" "--with-definition" "--offsets" _ :rest) (offsets parts 3))
+    ((:array (:or "type" "definition" "references") "--offset" n) (coordinate n 0))
+    ((:array (:or "type" "definition" "references") row col) (and (coordinate row 1) (coordinate col 1)))
+    (_ false)))
+
+; Validates a public checker request before opening source files.
+; Preserves literal payloads and excludes internal build and evaluation commands.
+(fn try-checker [(line text/T)] (result/T text/T text/T)
+  (match line
+    ((:or "check" "bindings" "calls" "calls --bindings") (variant _ Ok line))
+    (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "patch ") (text/starts-with line "rename "))
+      (variant _ Ok line))
+    (_ (let/* [
+      (words ((vector/create text/T)))
+      (_ (fields line words 0 0))
+      (parts (array/of-vector words))]
+      (if (valid parts) (variant _ Ok (text/join parts " "))
+        (raise "expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY"))))))
 
 (fn/private skip-space [(line text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length line))

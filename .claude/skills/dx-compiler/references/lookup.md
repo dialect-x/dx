@@ -38,7 +38,10 @@ Clearing `_build` keeps the seed intact.
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
-The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
+Use `session check` for the public checker so `compiler/session-request.dx` validates coordinates and rejects build and evaluation requests.
+Preserve spaces in selector text and quoted overlays when normalizing argument separators.
+The launcher maps definition paths through the same grants as one-shot queries.
+Exercise malformed requests followed by valid ones with `node tests/check-session.mjs --compiler FILE.wasm --overlay`.
 For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
 Use `source/create` for new text and `source/lines` for repeated conversions in a checked snapshot.
 The parsed document cache retains the original source and its lazy index only while the path and contents match.

@@ -523,11 +523,12 @@
             (map/put current path item)
             (variant _ Ok (get item content))))))))
 
-(fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
-  (if (text/starts-with line "check-source ")
-    (let request (try/result (session-request/try-parse line))
-      (query-reply cache entry (get request query) (variant _ Some (get request source))))
-    (query-reply cache entry line (variant _ None))))
+(fn/private reply [(cache SessionCache) (entry Input) (input text/T) (checker bool/T)] (result/T text/T text/T)
+  (let line (if checker (try/result (session-request/try-checker input)) input)
+    (if (text/starts-with line "check-source ")
+      (let request (try/result (session-request/try-parse line))
+        (query-reply cache entry (get request query) (variant _ Some (get request source))))
+      (query-reply cache entry line (variant _ None)))))
 
 (fn/private query-reply [(cache SessionCache) (entry Input) (line text/T) (overlay (option/T text/T))]
   (result/T text/T text/T)
@@ -646,11 +647,11 @@
       (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
-(fn/private session [(entry Input)] unit/T
+(fn/private session [(entry Input) (checker bool/T)] unit/T
   (let cache (new SessionCache (variant _ None) (source/cache) (pipeline/history) (pipeline/evaluation-cache) (map/create) (map/create))
     (match (cli/fold-stdin-lines ()
       (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
-        (variant _ Ok (cli/println (match (reply cache entry line)
+        (variant _ Ok (cli/println (match (reply cache entry line checker)
           ((Ok answer) answer)
           ((Err message) (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))
       ((Ok _) ())
@@ -680,9 +681,9 @@
       (test-batch entry names 0 (source/cache)))
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
-        (match owner ((None) true) (_ false)) (= (array/length names) 0))
-        (session entry)
-        (do (cli/eprintln "session requires --entry without --from, --test-block or names") (cli/exit 1))))
+        (match owner ((None) true) (_ false)) (match names ((:or (:array) (:array "check")) true) (_ false)))
+        (session entry (= (array/length names) 1))
+        (do (cli/eprintln "session [check] requires --entry without --from or --test-block") (cli/exit 1))))
     (_ (match (batch entry owner query names)
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Module data)) (cli/write-bytes data))
@@ -705,5 +706,5 @@
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ CheckSource) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, check-source, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit.")
+      (cli/rest "name" "Local or qualified names. Omit for check, check-source, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check to session to allow only checker requests.")
       run)))
