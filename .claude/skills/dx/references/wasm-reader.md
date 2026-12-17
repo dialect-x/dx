@@ -656,6 +656,8 @@ An empty result list stays distinct from a single i32 result.
 The reader checks both directions of the cycle and compares the ordered field types before sharing a declaration across equivalent groups.
 A function declared outside the group with the same parameters and result has a different Wasm identity.
 Recovery rejects that declaration because dX would assign it the group’s function type.
+This check also applies to a callback nested in another signature.
+A visitor may take records from earlier visitor groups, so compare the signature with the visitor of each distinct record it mentions.
 
 Both `call_ref` and `return_call_ref` can invoke a callback read from a field.
 A null callback traps before the callee runs.
@@ -1551,7 +1553,8 @@ The aggregate can occupy a singleton group or belong to an earlier strongly conn
 The entire group must precede the callback even if only one member appears in its signature.
 Members must have no parent.
 Records may be open and arrays must be final.
-A record grouped with its own callback still cannot appear in an external callback signature.
+A record grouped with its own visitor can also appear in a separate callback with a different signature.
+For example, a record with a field of type `(FnRef Node i32/T)` can pass through a callback of type `(FnRef Node Node)`.
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.
 The reader also follows these references through nested callbacks.
 Types used only by callback locals remain private.

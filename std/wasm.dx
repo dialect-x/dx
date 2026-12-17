@@ -2860,14 +2860,11 @@
     (_ false)))
 
 ; An earlier aggregate group can supply a callback slot.
-; Keep record and callback pairs separate because their function identity belongs to the group.
 ; Declaration checks the entire layout including connectivity and parent types.
 (fn/private callback-aggregate [(types TypeSection) (index i32/T) (before i32/T)] bool/T
   (match (type-group types index)
     ((Some {:first :count})
-      (let end (+ first count)
-        (and (<= end before)
-          (match (indexed-heap-kind types (- end 1)) ((Some (:or (Struct) (Array))) true) (_ false)))))
+      (<= (+ first count) before))
     (_ false)))
 
 (fn/private final-root-type [(types TypeSection) (index i32/T)] bool/T
@@ -3085,17 +3082,18 @@
     (params (get shape parameters))
     (count (get params count))
     (results (get shape result))
-    ; An earlier standalone aggregate can precede the recursive record.
-    (record (iter/find-map (iter/range 0 (+ count (get results count))) (lambda [i]
-      (let slot (if (< i count) (parameter-type params i) (result-slot results (- i count)))
-        (match slot
-          ((Gc {heap (TypeIndex child)} _) :when (record-callback-member types child)
-            (map/get (get bindings aggregates) child))
-          (_ (variant _ None)))))))]
+    (seen ((set/create i32/T)))]
+    ; A visitor can also take records from earlier visitor groups.
+    ; Check each distinct record because the matching one may occur last.
     (and (! (record-callback-member types index))
-      (match (option/and-then record layout-callback)
-        ((Some expected) (same-signature shape expected))
-        (_ false)))))
+      (iter/any (iter/range 0 (+ count (get results count))) (lambda [i]
+        (let slot (if (< i count) (parameter-type params i) (result-slot results (- i count)))
+          (match slot
+            ((Gc {heap (TypeIndex child)} _) :when (and (set/insert seen child) (record-callback-member types child))
+              (match (option/and-then (map/get (get bindings aggregates) child) layout-callback)
+                ((Some expected) (same-signature shape expected))
+                (_ false)))
+            (_ false))))))))
 
 (fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType)] (result/T SlotType ExpressionError)
   (let/* [
@@ -4329,8 +4327,13 @@
             (slots (try/result (array/try-map (array/of-list results)
               (lambda [ty] (signature-slot ty pair-scope)))))
             (count (array/length slots))]
-            (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
-    (variant result/T Ok (new CallSignature params layout))))
+            (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))
+    (shape (new CallSignature params layout))]
+    (match scope
+      ((Inside _ index _ _ (:or (Body bindings) (TableCall bindings) (Exposed bindings _)))
+        :when (conflicts-with-record-callback bindings index shape)
+        (raise (variant ExpressionError UnsupportedSignature)))
+      (_ (variant result/T Ok shape)))))
 
 (fn/private write-result-type [(out text/Builder) (layout ResultLayout)] unit/T
   (match (get layout count)
