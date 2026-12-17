@@ -3425,26 +3425,33 @@ function* enumClosures(dispatch) {
 // Vary both the callback representation and the data forwarded unchanged through a helper.
 function* deferredHelpers() {
   for (const data of [false, true]) for (const relay of [false, true]) yield* forwardedPayloads(data, relay)
+  for (const data of [false, true]) yield* forwardedPayloads(data, true, true)
 }
 
-function* forwardedPayloads(data, relay) {
+function* forwardedPayloads(data, relay, copies = false) {
   const types = data ? 'i32/T i32/T i32/T' : 'i32/T'
   const params = data ? '(x i32/T) (y i32/T)' : ''
   const args = data ? ' x y' : ''
   const run = data ? '(run 8 5)' : '(run)'
-  const call = relay ? (data ? '(relay :y y :f f :x x)' : '(relay f)') : `(forward f${args})`
+  const invoke = copies
+    ? data ? '(let/* [(run f) (a x) (b y)] (apply run a b))' : '(let run f (apply run))'
+    : `(apply f${args})`
+  const call = copies ? `(let saved f (relay saved${args}))`
+    : relay && data ? '(relay :y y :f f :x x)' : `(${relay ? 'relay' : 'forward'} f${args})`
+  const forward = copies ? `(let saved f (forward ${data ? ':y y :f saved :x x' : 'saved'}))`
+    : `(forward ${data ? ':x x :y y :f f' : 'f'})`
   for (const kind of ['->', 'FnRef']) for (const active of ['Ok', 'Err']) for (const setup of [false, true]) {
     const inactive = active === 'Ok' ? 'Err' : 'Ok'
     const callback = name => kind === '->' ? name : `(ref/func ${name})`
     const pair = `(result/T (${kind} ${types} :effects [(row 0 Ok)]) (${kind} ${types} :effects [(row 0 Err)]))`
     const inputs = `[(f (${kind} ${types}))${data ? ' ' + params : ''}]`
-    const helper = relay ? `
-(fn relay ${inputs} i32/T (forward ${data ? ':x x :y y :f f' : 'f'}))` : ''
+    const helper = relay ? `\n(fn relay ${inputs} i32/T ${forward})` : ''
     const type = `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`
     const queries = [[relay ? '7 5' : '6 5', type], [relay ? '9 42' : '8 42', type]]
     const closure = `(lambda [${data ? 'x y' : ''}] (match task ((${active} f) ${call}) ((${inactive} _) 5)))`
     const body = setup ? `(do (tick) ${closure})` : closure
     for (const name of ['local', 'read']) for (const mode of ['active', 'inactive', 'choice']) {
+      if (copies && mode !== 'choice') continue
       const yes = `(variant _ ${active} ${callback(name)})`
       const no = `(variant _ ${inactive} ${callback('read')})`
       const arg = mode === 'active' ? yes : mode === 'inactive' ? no : `(if flag ${yes} ${no})`
@@ -3454,7 +3461,7 @@ function* forwardedPayloads(data, relay) {
 (import/fn read "env" "read" [${data ? "i32/T i32/T" : ""}] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [${params}] i32/T ${data ? '(- x y)' : '3'})
-(fn forward ${inputs} i32/T (apply f${args}))${helper}
+(fn forward ${inputs} i32/T ${invoke})${helper}
 (fn save [(task ${task})]
   (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body})
 (fn root [(flag bool/T)] i32/T (let run (save ${arg}) ${use}))`
@@ -3466,7 +3473,7 @@ function* forwardedPayloads(data, relay) {
         for (const named of [false, true]) {
           const callbackType = row => `(${kind} ${types}${named ? ` :effects [(row ${row})]` : ''})`
           const replay = program(`(result/T ${callbackType('E')} ${callbackType('F')})`)
-          const text = replay.replace('i32/T (let run', 'i32/T :effects [tick] (let run')
+          const text = replay.replace('(fn root [(flag bool/T)] i32/T', '$& :effects [tick]')
           yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0), sameAsPrevious: named}
         }
       }
@@ -3909,7 +3916,7 @@ const models = [
     '(variant _ Direct (list/empty))'],
   [enumParameters, 256, '(same-callbacks (get entry args) actual)', 'true'],
   [capturedEnums, 256, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [deferredHelpers, 1152, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
+  [deferredHelpers, 1344, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
   [capturedResults, 288, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
   [savedFallbacks, 24, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
   [raisedErrors, 72, '(array/of-vector early)', '(array/literal body/Arm (new body/Arm fallback (variant _ None) next))'],

@@ -1757,6 +1757,8 @@ For a result carrying two callbacks, `dx type` distinguishes `(row 0 Ok)` from `
 A shared name keeps the whole-slot display `(row 0)`.
 A returned closure can defer a captured callback through a chain of named helpers that ends by invoking the callback.
 Each call must preserve the data arguments by slot, even when labels change their written order.
+A closure or helper can copy local inputs through `let` and `let/*` before the call.
+The checker follows the original bindings through shadowing and checks setup calls even in unused bindings.
 A cycle alone cannot establish a callback dependency.
 A returned callback can declare a dependency on either named result case or both.
 The checker verifies this promise separately from construction and substitutes only the permitted cases when the callback runs.
@@ -2226,16 +2228,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recognize immutable local aliases in a forwarding helper.
-In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), replace `(f)` in `forward` with `(let run f (run))`.
-This works with the written return contract.
-Change the return type to `(-> i32/T)` and keep the construction bound `:effects []`.
-The checker currently rejects construction with `delay -> relay -> forward -> indirect call`.
-Preserve the dependency on the error callback through aliases of the callback and its arguments.
-Reject hidden setup calls, swapped arguments and shadowed targets.
-Check declaration and call-site queries, then compare host calls and emitted bytes with the direct version.
+Avoid redundant Wasm locals for immutable copies of a callback parameter.
+Build `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` with `dx build --module` and compare it with the direct body `(f)`.
+The copy currently adds a local and a store, increasing the module from 72 to 76 bytes.
+Reuse the input slot when the checked value and Wasm representation permit it.
+Keep initializers with effects and preserve captures, shadowing and argument order.
+Compare emitted bytes, runtime host calls and the self-built compiler.
 
 ### Recent progress
+
+[Deferred callbacks](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain their inferred result case through local copies of the callback and its arguments.
+The verifier checks 96 additional pairs with local copies and a runtime choice of case.
 
 [Type queries](compiler/position.test.dx) infer independent result cases through aliases, deferred calls and higher-order helpers.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares the inferred and written forms at declarations and uses.
@@ -2247,7 +2250,7 @@ The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) co
 The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
 
 [Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
-The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 576 pairs of programs and replays both paths.
+The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 672 pairs of programs and replays both paths.
 
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.

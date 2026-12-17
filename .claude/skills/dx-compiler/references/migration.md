@@ -195,6 +195,8 @@ For a deferred match, preserve each pattern around its target and check the subj
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
 
 Inspect a forwarding helper through `effect/body-entry` to avoid recursively normalizing its body.
+Use `effect/forwarding-call` to resolve local copies in evaluation order before comparing slots.
+Check every initializer, including unread ones, because resolving only the final callee can hide a host call.
 Check binder identities against `Argument.slot` at each call with `effect/forwards-inputs`.
 The argument array preserves evaluation order, so a labeled argument can occur at a different index.
 Mark a pending chain before following its next call and keep the cache local to the checked bodies.

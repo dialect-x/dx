@@ -6628,6 +6628,13 @@
         (_ false))))]
     (and
       (result/is-ok (check input dep))
+      (result/is-ok (check
+        (text/replace input "(dep/forward :x x :f f :y y)" "(let saved f (dep/forward :x x :f saved :y y))")
+        (text/replace
+          (text/replace dep "(f x y)" "(let/* [(run f) (a x) (b y)] (apply run a b))")
+          "(invoke :y y :x x :f f)" "(let cb f (let f cb (invoke :y y :x x :f f)))")))
+      (reject "(let/* [(a y) (b x)] (invoke f a b))" "dep/invoke -> indirect call")
+      (reject "(let unused (tick) (invoke f x y))" "dep/relay -> dep/tick -> env.tick")
       (reject "(invoke :y x :x y :f f)" "dep/invoke -> indirect call")
       (reject "(invoke f x (tick))" "dep/relay -> dep/tick -> env.tick")
       (reject "(do (tick) (invoke f x y))" "dep/relay -> dep/tick -> env.tick"))))
@@ -6643,7 +6650,10 @@
         "(fn forward [(f (-> i32/T))] i32/T " body ")"))
         ((Err {message message}) (text/contains message "delay -> dep/forward -> dep/tick -> env.tick"))
         (_ false))))]
-    (and (reject "(do (tick) (f))") (reject "(let f tick (f))"))))
+    (and
+      (reject "(let run f (let run tick (run)))")
+      (reject "(do (tick) (f))")
+      (reject "(let f tick (f))"))))
 
 (test "a deferred result match retains an unresolved choice alongside a host callback"
   (let input (text/format

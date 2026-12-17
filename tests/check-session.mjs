@@ -2724,12 +2724,14 @@ async function checkAnnotations() {
 (fn delay [(f (-> i32/T :effects [(row E)]))] (-> i32/T) :effects []
   (lambda [] (dep/relay f)))
 (fn root [] i32/T :effects [] (let thunk (delay read) 0))`)
-    for (const body of ['(f)', '(do (tick) (f))', '(relay f)', '(let f tick (f))', '(f)']) {
+    const copied = '(let run f (let f run (f)))'
+    for (const body of ['(f)', '(do (tick) (f))', copied, '(let unused (tick) (f))',
+      '(relay f)', '(let f tick (f))', copied, '(f)']) {
       writeFileSync(dep, `(import/fn tick "env" "tick" [] i32/T)
 (fn relay [(f (-> i32/T))] i32/T (forward f))
 (fn forward [(f (-> i32/T))] i32/T ${body})`)
       const reply = await request()
-      if (body === '(f)') {
+      if (body === '(f)' || body === copied) {
         assert.deepEqual(reply, {ok: true})
         assert.deepEqual(await request('type 3 5'), {
           ok: true, type: '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])',

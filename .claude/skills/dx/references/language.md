@@ -943,11 +943,12 @@ To allow that extra call, write `:effects [read (row 0)]` on the helper and incl
 A returned closure can pass a captured callback through a chain of named helpers.
 Each helper passes every parameter to the next helper until the last one calls its first parameter with the remaining data arguments.
 Labels may change the written order as long as each argument still reaches its original slot.
+The closure and its helpers can use `let` or `let/*` to copy the callback and its arguments before the call.
 
 ```dx
 (import std/result)
 
-(fn forward [(f (-> i32/T))] i32/T (f))
+(fn forward [(f (-> i32/T))] i32/T (let run f (run)))
 (fn relay [(f (-> i32/T))] i32/T (forward f))
 
 (fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]

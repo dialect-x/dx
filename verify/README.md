@@ -375,11 +375,12 @@ Save both the payload before wrapping and the entire option after wrapping.
 Count initializer calls separately from unconditional setup when only the present branch saves a closure.
 The mutation ignores a present callback and must expose an undeclared host call.
 
-Run `node verify/effect.mjs --model deferredHelpers --mutate` for 576 pairs of programs and 2,304 executions.
+Run `node verify/effect.mjs --model deferredHelpers --mutate` for 672 pairs of programs and 2,688 executions.
 Compare unannotated callback payloads with independently named rows at the declaration and call site.
 Require identical emitted bytes for each pair.
 Check both result cases with a closure or a native callback forwarded through one or two helpers.
 The second helper uses labeled arguments in a different source order for the two-input cases.
+In 96 pairs a runtime flag chooses the case and local copies carry the callback through the closure and both helpers.
 Compare setup calls with zero, one and two invocations and use subtraction to expose swapped arguments.
 The mutation hides the forwarded target so a pure caller can reach the host.
 

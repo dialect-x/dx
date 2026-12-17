@@ -2047,6 +2047,41 @@
             (or (< index 0) (ref/same input (get (array/get params index) token)))))
         (_ false))))))
 
+(type/alias/private Copies (map/T i32/T (list/T body/Binding)))
+
+(fn/private original-input [(copies Copies) (value body/Expr)] body/Expr
+  (match (get value op)
+    ((Local token)
+      (let entries (option/value-or (map/get copies (get token start)) (list/empty))
+        (match (list/find entries (lambda [entry] (ref/same token (get entry token))))
+          ((Some entry) (get entry value))
+          (_ value))))
+    (_ value)))
+
+; Flatten copies in binding order and stop at any setup, even in an unread binding.
+(fn/private copied-call [(copies Copies) (expr body/Expr)] body/Op
+  (match (get expr op)
+    ((Let entries rest)
+      :when (array/all entries (lambda [entry]
+        (match (get (get entry value) op)
+          ((Local _)
+            (let/* [
+              (start (get (get entry token) start))
+              (prior (option/value-or (map/get copies start) (list/empty)))
+              (copy (with entry {value (original-input copies (get entry value))}))]
+              (do (map/put copies start (list/prepend copy prior)) true)))
+          (_ false))))
+      (copied-call copies rest))
+    ((Call target args)
+      (variant body/Op Call (original-input copies target)
+        (array/map args (lambda [arg] (with arg {value (original-input copies (get arg value))})))))
+    (_ (get expr op))))
+
+(fn/private forwarding-call [(expr body/Expr)] body/Op
+  (match (get expr op)
+    ((Let _ _) (copied-call (map/create) expr))
+    (_ (get expr op))))
+
 ; Mark each pending helper false before following its only call so a cycle cannot certify itself.
 ; Only a call to the original callback proves the whole path, independent of specialization.
 (fn/private exact-forwarder [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
@@ -2059,14 +2094,17 @@
           (set entry forwards (variant _ Some false))
           (match (get entry original)
             ({signature {parameters (:as (:array {token binder} :rest) params)}
-              body (Some {op (Call target args)})}
+              body (Some expr)}
               :when (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
-              (let path (list/prepend entry pending)
-                (match (get target op)
-                  ((Local token) (finish-forwarding path (and (ref/same binder token) (forwards-inputs params args 1))))
-                  ((Function next _) :when (forwards-inputs params args 0)
-                    (exact-forwarder index cache resolve next path))
-                  (_ false))))
+              (match (forwarding-call expr)
+                ((Call target args)
+                  (let path (list/prepend entry pending)
+                    (match (get target op)
+                      ((Local token) (finish-forwarding path (and (ref/same binder token) (forwards-inputs params args 1))))
+                      ((Function next _) :when (forwards-inputs params args 0)
+                        (exact-forwarder index cache resolve next path))
+                      (_ false))))
+                (_ false)))
             (_ false))))))
     (_ false)))
 
@@ -2078,7 +2116,7 @@
 ; Require a captured local because computing a callback can perform other work.
 (fn/private forwarding-target [(uses ResultUses) (params (array/T function/Parameter)) (expr body/Expr)]
   (option/T body/Expr)
-  (match (get expr op)
+  (match (forwarding-call expr)
     ((Call {op (Function item _)} args)
       :when (and (signature/row-value (get expr type)) (forwards-inputs params args -1))
       (match (array/find args (lambda [arg] (= (get arg slot) 0)))
