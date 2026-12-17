@@ -2773,6 +2773,29 @@ async function checkAnnotations() {
       }
     }
 
+    // A saved transform can move between construction and invocation without changing its type.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn build [] dep/T :effects []
+  (let/* [
+    (f (lambda [] (read)))
+    (alias f)]
+    (dep/wrap alias)))
+(fn root [] i32/T (dep/next (build)))`)
+    for (const setup of ['0', '(saved)', '0']) {
+      writeFileSync(dep, `(struct/opaque T [(pull (-> i32/T))])
+(fn wrap [(f (-> i32/T))] T
+  (let saved f (do ${setup} (new T (lambda [] (saved))))))
+(fn next [(item T)] i32/T (apply (get item pull)))`)
+      const reply = await request()
+      if (setup === '0') {
+        assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request('effects build'), {ok: true, effects: '(effects)'})
+        assert.deepEqual(await request('effects root'), {ok: true,
+          effects: '(effects\n  (import/fn "env" "read" (path "root" "dep/next" "read")))'})
+      } else assert.match(reply.diagnostic, /build -> read -> env\.read/)
+    }
+
     // A body-only edit can invalidate a deferred callback even when the helper signature stays fixed.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)

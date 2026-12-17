@@ -1953,7 +1953,24 @@ For example, this function can return a stream without calling the host.
 
 The first `(iter/next (build))` calls `read` with `0`.
 An inline transform such as `(lambda [x] (read x))` works the same way when the factory uses it only inside the stored lambda.
-Mutable fields and local aliases of an inline transform can still require a conservative bound.
+You can save the transform in a local binding or pass it through an immutable alias.
+
+```dx
+(import std/iter)
+(import/fn read "env" "read" [i32/T] i32/T)
+
+(fn build [] (iter/T i32/T) :effects []
+  (let/* [
+    (source read)
+    (step (lambda [(x i32/T)] (source x)))
+    (alias step)]
+    (iter/map (iter/range 0 2) alias)))
+```
+
+The closure keeps the original `source` even if a later binding shadows it.
+Calling `(step 9)` during setup would require `read` in the bound on `build`.
+A wrapper can copy the transform and reorder arguments when its final call forwards the transform to the factory.
+Mutable fields and callbacks captured by additional lambdas can still require a conservative bound.
 An early return or a cycle of factory calls can leave a field unresolved.
 
 When an `if` or a guarded `match` returns a record, the checker combines the possible callbacks for each immutable field separately.

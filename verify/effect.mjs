@@ -3426,22 +3426,26 @@ function* enumClosures(dispatch) {
   }
 }
 
-// A data argument can rule out invocation without suppressing setup of either argument.
+// Encode each pull as one digit and track the exact arguments crossing the host boundary.
+function pullScenario(first, second, pulls, readInputs) {
+  let result = 0, body = '0'
+  const indices = {a: 0, b: 0}
+  for (const key of pulls) {
+    const index = indices[key]++
+    const host = (key === 'a' ? first : second) === 'read'
+    if (index < 2 && host) readInputs.push(index)
+    result = result * 10 + (index >= 2 ? 9 : host ? 7 : index + 1)
+    body = `(+ (* ${body} 10) (match (iter/next ${key}) ((Some n) n) ((None) 9)))`
+  }
+  return {body, run: {calls: readInputs.length, result, readInputs}}
+}
+
 function* lazyPulls() {
   for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
     for (const inline of [false, true]) for (const setup of [false, true]) for (const pulls of ['', 'a', 'b', 'aba', 'aaabbb']) {
       const stream = name => `(iter/map (iter/range 0 2) ${inline ? `(lambda [x] (${name} x))` : name})`
       const left = setup ? `(do (read 9) ${stream(first)})` : stream(first)
-      const readInputs = setup ? [9] : []
-      let result = 0, body = '0'
-      const indices = {a: 0, b: 0}
-      for (const key of pulls) {
-        const index = indices[key]++
-        const host = (key === 'a' ? first : second) === 'read'
-        if (index < 2 && host) readInputs.push(index)
-        result = result * 10 + (index >= 2 ? 9 : host ? 7 : index + 1)
-        body = `(+ (* ${body} 10) (match (iter/next ${key}) ((Some n) n) ((None) 9)))`
-      }
+      const {body, run} = pullScenario(first, second, pulls, setup ? [9] : [])
       const text = `(import std/iter)
 (import/fn read "env" "read" [i32/T] i32/T)
 (fn local [(n i32/T)] i32/T (+ n 1))
@@ -3450,13 +3454,60 @@ function* lazyPulls() {
     (a ${left})
     (b ${stream(second)})]
     ${body}))`
-      const calls = readInputs.length
-      const path = setup ? ['root', 'read'] : calls ? ['root', 'iter/next', 'option/map', 'read'] : null
-      yield {text, expected: calls > 0, path, runs: [{calls, result, readInputs}]}
+      const path = setup ? ['root', 'read'] : run.calls ? ['root', 'iter/next', 'option/map', 'read'] : null
+      yield {text, expected: run.calls > 0, path, runs: [run]}
     }
   }
 }
 
+function* savedPulls() {
+  for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
+    for (const mode of ['saved', 'alias', 'setup', 'invoke', 'shared', 'recursive', 'relay', 'eagerRelay']) {
+      const recursive = mode === 'recursive'
+      const transform = `(lambda [(x i32/T)] ${recursive ? '(step source true x)' : '(source x)'})`
+      const initializer = mode === 'setup' ? `(do (read 9) ${transform})` : transform
+      const extra = mode === 'invoke' ? '(start (f 8))'
+        : mode === 'shared' ? '(unused (iter/map (iter/range 1 2) f))' : ''
+      for (const pulls of ['', 'a', 'b', 'aba', 'aaabbb']) {
+        const setup = mode === 'setup' ? [9, 9]
+          : mode === 'invoke' ? [first, second].filter(name => name === 'read').map(() => 8) : []
+        const relay = mode === 'relay' || mode === 'eagerRelay'
+        if (mode === 'eagerRelay') setup.push(6, 6)
+        const eager = setup.length
+        const {body, run} = pullScenario(first, second, pulls, setup)
+        const text = `(import std/iter)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn local [(x i32/T)] i32/T (+ x 1))
+(fn step [(source (-> i32/T i32/T)) (again bool/T) (x i32/T)] i32/T
+  (if again (step source false x) (source x)))
+(fn (forward A B) [(f (-> A B)) (xs (iter/T A))] (iter/T B)
+  (let saved f (iter/map xs saved)))
+(fn relay [(xs (iter/T i32/T)) (f (-> i32/T i32/T))] (iter/T i32/T)
+  (do ${mode === 'eagerRelay' ? '(read 6)' : '0'} (forward :xs xs :f f)))
+(fn build [(source (-> i32/T i32/T)) (other (-> i32/T i32/T))] (iter/T i32/T)
+  (let/* [
+    (f ${initializer})
+    ${extra}
+    (alias f)]
+    (let source other
+      (${relay ? 'relay' : 'iter/map'} (iter/range 0 2) ${mode === 'saved' ? 'f' : 'alias'}))))
+(fn root [] i32/T :effects []
+  (let/* [
+    (a (build ${first} ${second}))
+    (b (build ${second} ${first}))]
+    ${body}))`
+        const via = recursive ? ['step'] : []
+        // The pull and the relay have equal path lengths, with the pull queued first.
+        const path = mode === 'eagerRelay' && run.calls === eager ? ['root', 'build', 'relay', 'read']
+          : eager && mode !== 'eagerRelay' ? ['root', 'build', 'read']
+          : run.calls ? ['root', 'iter/next', 'option/map', ...via, 'read'] : null
+        yield {text, expected: run.calls > 0, path, runs: [run]}
+      }
+    }
+  }
+}
+
+// A data argument can rule out invocation without suppressing setup of either argument.
 function* caseMappers() {
   for (const name of ['result/map', 'result/map-error', 'option/map']) {
     const optional = name === 'option/map'
@@ -3975,6 +4026,7 @@ ${wrap}
 }
 
 const models = [
+  [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
   [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
@@ -4406,7 +4458,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([lazyPulls, caseMappers, optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

@@ -5043,6 +5043,42 @@
         ((Err {message message}) (text/contains message "root -> dep/next -> read -> env.read"))
         (_ false)))))
 
+(test "saved transforms keep the binding captured before shadowing across imported factories"
+  (let/* [
+    (dep (text/format
+      "(struct/opaque (T A) [(pull (-> A))]) "
+      "(fn (wrap A) [(f (-> A))] (T A) "
+      "  (let saved f (new T (lambda [] (let use saved (use)))))) "
+      "(fn (next A) [(item (T A))] A (apply (get item pull)))"))
+    (run (lambda [(item text/T)] (check (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn build [(source (-> i32/T)) (other (-> i32/T))] (dep/T i32/T) :effects [] "
+      "  (let/* [(f (lambda [] (source))) (g f) (unused g)] (let source other (dep/wrap g)))) "
+      "(fn root [] i32/T :effects [] "
+      "  (let/* [(a (build read local)) (b (build local read))] (dep/next " item ")))") dep)))]
+    (and (result/is-ok (run "b"))
+      (match (run "a")
+        ((Err {message message}) (text/contains message "root -> dep/next -> read -> env.read"))
+        (_ false)))))
+
+(test "a forwarding cycle cannot prove that a saved callback only runs on demand"
+  (match (check (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (struct H [(pull (-> i32/T))]) "
+    "(fn one [(f (-> i32/T))] H (two f)) (fn two [(f (-> i32/T))] H (one f)) "
+    "(fn root [] H :effects [] (let run (lambda [] (read)) (one run)))") "")
+    ((Err {message message}) (text/contains message "root -> read -> env.read"))
+    (_ false)))
+
+(test "copies inside a stored lambda cannot cancel a setup read outside it"
+  (let run (lambda [(setup text/T)] (check (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (struct H [(run (-> i32/T))]) "
+    "(fn wrap [(f (-> i32/T))] H "
+    "  (let saved f (do " setup " (new H (lambda [] (let use saved (use))))))) "
+    "(fn root [] H :effects [] (let f (lambda [] (read)) (wrap f)))") ""))
+    (and (result/is-ok (run "0"))
+      (! (result/is-ok (run "(saved)")))
+      (! (result/is-ok (run "(f)"))))))
+
 (test "inline callbacks delay only when every read belongs to a returned field lambda"
   (let/* [
     (run (lambda [(setup text/T) (use text/T)] (check (text/format

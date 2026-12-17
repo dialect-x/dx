@@ -29,7 +29,7 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
-(struct/private Relay [(item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
+(struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (Forwarded (list/T Relay)) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
@@ -60,7 +60,8 @@
 ; Excluded means the pattern cannot match any known case.
 ; A missing binding instead means the value is possible but unknown.
 (enum/private Known (Direct Targets) (Aggregate Shape) (Excluded))
-(struct/private Alias [(token reader/Form) (value Known)])
+; A factory may need the lexical capture even when ordinary calls use an eager summary.
+(struct/private Alias [(token reader/Form) (value Known) (saved (option/T Known))])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
@@ -165,9 +166,10 @@
   (list/prepend target (list/empty)))
 
 ; Generated binders can share a source position, so resolve names by token identity.
-(fn/private bind [(scope Scope) (token reader/Form) (items Known)] unit/T
+(fn/private bind [(scope Scope) (token reader/Form) (items Known)
+  (saved (option/T Known) :default (variant _ None))] unit/T
   (let start (get token start)
-    (map/put (get scope aliases) start (list/prepend (new Alias token items)
+    (map/put (get scope aliases) start (list/prepend (new Alias token items saved)
       (option/value-or (map/get (get scope aliases) start) (list/empty))))))
 
 (fn/private local-alias [(scope Scope) (token reader/Form)] (option/T Alias)
@@ -840,8 +842,8 @@
       (let/* [
         (arg (array/get (get call args) i))
         (view (get call view))
-        (actual (if (stored-argument view arg)
-          (stored-target scope bindings (get arg value)) value))]
+        (actual (if (stored-argument (get scope factory) view (get call types) arg)
+          (stored-value scope bindings (get arg value) value) value))]
         (arguments bindings scope call (+ i 1) (factory-argument view args arg actual) rest)))
     ((Link (Exits type errors) rest)
       (match errors
@@ -956,6 +958,20 @@
     (variant _ Captured expr bindings scope))
     (variant _ Some (variant _ Direct (single target)))))
 
+; Follow immutable copies by binder identity, including through shadowing.
+; Only the final expression of a sequence supplies the callback.
+(fn/private stored-value [(scope Scope) (bindings inference/T) (value body/Expr) (fallback (option/T Known))]
+  (option/T Known)
+  (match (get value op)
+    ((Lambda _ _) (stored-target scope bindings value))
+    ((Local token)
+      (match (lookup scope token)
+        ((Some {saved (Some target)}) (variant _ Some target))
+        (_ fallback)))
+    ((Do steps) :when (> (array/length steps) 0)
+      (stored-value scope bindings (array/get steps (- (array/length steps) 1)) fallback))
+    (_ fallback)))
+
 ; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
 (fn/private fields [(bindings inference/T) (scope Scope) (type signature/Type)
   (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stack (list/T Parent))] (option/T Known)
@@ -1039,7 +1055,9 @@
       (match (local-alias scope token)
         ((Some _) ())
         (_ (match (known-value bindings scope (get entry value))
-          ((Some value) (bind scope token value))
+          ((Some value) (bind scope token value :saved (match value
+            ((Direct _) (stored-value scope bindings (get entry value) (variant _ None)))
+            (_ (variant _ None)))))
           (_ ()))))))))
 
 (fn/private same-field [(a record/Field) (b record/Field)] bool/T
@@ -1465,9 +1483,9 @@
 (struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T)
   (mut nested bool/T) (mut relays (list/T Relay))])
 
-; Count only the original binder inside unbounded, immutable field lambdas.
-; An alias created during setup still counts as an outside read.
-(fn/private stored-reads [(expr body/Expr) (token reader/Form)] i32/T
+; Count non-copy reads inside immutable field lambdas using the complete binder map.
+; Discount copies here as well as in the total so an inner copy cannot mask an outer call.
+(fn/private stored-reads [(expr body/Expr) (ours (-> body/Expr bool/T))] i32/T
   (match (get (result-tail expr) op)
     ((New items)
       (let count (array/literal i32/T 0)
@@ -1477,7 +1495,10 @@
               ({field {mutable false checked false} value (:as {op (Lambda _ _)} closure)}
                 (demand/inspect closure (lambda [node]
                   (match (get node op)
-                    ((Local name) :when (ref/same name token) (array/set count 0 (+ 1 (array/get count 0))))
+                    ((Local _) :when (apply ours node) (array/set count 0 (+ 1 (array/get count 0))))
+                    ((Let entries _)
+                      (array/for-each entries (lambda [entry]
+                        (if (apply ours (get entry value)) (array/set count 0 (- (array/get count 0) 1)) ()))))
                     (_ ())))))
               (_ ()))))
           (array/get count 0))))
@@ -1509,13 +1530,14 @@
             (array/for-each args (lambda [arg]
               (match arg
                 ({contract (None) omitted false :slot :value} :when (ours value)
-                  (set uses relays (list/prepend (new Relay item types slot) (get uses relays))))
+                  (set uses relays (list/prepend (new Relay node item types slot) (get uses relays))))
                 (_ ())))))
           ((Call target _) :when (ours target) (set uses calls (+ 1 (get uses calls))))
           (_ ()))))
       (match uses
         ({reads 0} (variant _ Unread))
-        ({nested true :reads} (if (= reads (stored-reads expr token)) (variant _ Stored) (variant _ OtherUse)))
+        ({nested true :reads copies count}
+          (if (and (> reads count) (= (- reads count) (stored-reads expr ours))) (variant _ Stored) (variant _ OtherUse)))
         ({:reads :calls} :when (= reads calls) (variant _ DirectCalls))
         ({:reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))
@@ -1539,9 +1561,31 @@
         (let answer (classify-input (get view checked) slot)
           (do (map/put cache slot answer) answer))))))
 
-(fn/private stored-argument [(view View) (arg body/Argument)] bool/T
+; Follow a single forwarded slot only when its call supplies the enclosing result.
+; Repeating a declaration cannot establish a stored capture.
+(fn/private stores-input [(factory Factories) (view View) (types (array/T signature/Type))
+  (slot i32/T) (seen (list/T symbol/Definition))] bool/T
+  (match (input-use view slot)
+    ((Stored) true)
+    ((Forwarded (Link edge (Empty)))
+      (let checked (get view checked)
+        (match (get checked body)
+          ((Some expr) :when (and (ref/same (get edge call) (result-tail expr))
+            (! (list/any seen (lambda [prior] (ref/same prior (get edge item))))))
+            (let/* [
+              (item (get edge item))
+              (bindings (substitutions (get checked signature) types))
+              (actual (array/map (get edge types) (lambda [t] (specialize bindings t))))]
+              (match (option/and-then (apply (get factory lookup) item actual) factory-body)
+                ((Some next) (stores-input factory next actual (get edge slot) (list/prepend item seen)))
+                (_ false))))
+          (_ false))))
+    (_ false)))
+
+(fn/private stored-argument [(factory Factories) (view View) (types (array/T signature/Type)) (arg body/Argument)] bool/T
   (match arg
-    ({contract (None) :slot value {op (Lambda _ _)}} (match (input-use view slot) ((Stored) true) (_ false)))
+    ({contract (None) :slot value {op (:or (Lambda _ _) (Local _)) type type}} :when (callable type)
+      (stores-input factory view types slot (list/empty)))
     (_ false)))
 
 (fn/private direct-only [(view View) (slot i32/T)] bool/T
@@ -1614,12 +1658,13 @@
             (match (option/and-then (apply (get (get scope factory) lookup) item actual) factory-body)
               ((Some view)
                 (match (input-use view (get arg slot))
-                  ((Stored) (stored-argument view arg))
+                  ((Stored) true)
                   ((DirectCalls) (or (mapper-argument bindings arg) (data-mapper view actual)))
                   ((Forwarded edges)
                     (let sig (get (get view checked) signature)
-                      (and (simple sig actual)
-                        (mapper-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false))))
+                      (or (stores-input (get scope factory) view actual (get arg slot) (list/empty))
+                        (and (simple sig actual)
+                          (mapper-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false)))))
                   (_ false)))
               (_ false))))
         (_ false)))

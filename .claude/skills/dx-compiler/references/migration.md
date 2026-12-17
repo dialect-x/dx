@@ -247,7 +247,12 @@ Check captured inputs with `caseMappers` and edit the imported matching arm in a
 Test a helper that calls its mapper and also returns it.
 
 For returned records, pair the exact constructor skipped by `demand/inspect` with the captured targets built by `effect/fields`.
-Keep setup visible and require every read of a delayed inline argument to belong to an immutable field lambda.
+Compare non-copy reads inside the stored lambda with non-copy reads across the entire factory.
+Subtract immutable copies on both sides so an inner copy cannot hide an eager call.
+Preserve the lexical capture in factory summaries even when ordinary invocation analysis already inspected the binding.
+Follow a single forwarded argument by checked slot only when its call supplies the result.
+Use `savedPulls` for aliases, shadowing, reordered generic calls and setup effects.
+Change an imported factory in a live checker session to verify that a setup call invalidates the original pure bound.
 Check recursion through direct field calls as well as named helpers because a closure can create a fresh environment without adding a named call to the path.
 Run `node verify/effect.mjs --model lazyPulls --mutate` to compare checker paths with Wasm calls.
 

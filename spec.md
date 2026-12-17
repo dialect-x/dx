@@ -2240,13 +2240,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a locally saved transform into an immutable field of a returned record.
-In `(let f (lambda [(x i32/T)] (read x)) (iter/map (iter/range 0 2) f))` the checker still charges the host call at construction.
-Compare that spelling with passing the lambda directly and with using an immutable alias of `f`.
-Keep setup calls visible when the same local is also invoked outside the field.
-Check captured variables, shadowing, multiple consumers and recursive uses against Wasm traces.
+Track a callback captured by a second lambda passed to a lazy factory.
+Compare `(iter/scan (iter/range 0 2) 5 read)` with `(iter/scan (iter/range 0 2) 5 (lambda [acc item] (read acc item)))`.
+For a binary host function `read`, the named form reports no effect at construction and the inline form still reports `build -> read`.
+Preserve accumulator setup effects and charge each step to the pull that invokes it.
+Check the ordered accumulator and item arguments in Wasm, including interleaved streams, exhaustion and a saved step.
+With a host step returning `acc + item + 1`, two streams pulled in order `a b a a b b` produced `6 6 8 None 8 None` and called the host with `(5 0) (5 0) (6 1) (6 1)`.
+Keep ordinary uses eager and reject unsupported recursive captures conservatively.
 
 ### Recent progress
+
+A locally saved transform can flow through immutable copies and named wrappers into a lazy iterator.
+The checker follows the defining binder through shadowing and leaves setup calls visible.
+The [savedPulls model](verify/README.md#host-access-through-callbacks) compares 160 programs with host traces, including wrappers that reorder arguments and recursively invoked transforms.
 
 A named factory can defer a lambda in an immutable field of its final record constructor.
 The checker keeps setup effects at construction and resolves the captured environment when a caller invokes the field.

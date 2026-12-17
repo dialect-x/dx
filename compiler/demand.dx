@@ -488,6 +488,8 @@
     ((Link (Define binding) rest)
       (let token (get binding token)
         (helper-uses ctx uses (match (lookup uses token)
+          ; An unread copy cannot expose its source to a new caller.
+          ((None) :when (match (get (get binding value) op) ((Local _) true) (_ false)) rest)
           ((Some {read false forward true}) (forward-use uses (get binding value) rest capture))
           ((Some {read false})
             (do

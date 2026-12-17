@@ -688,6 +688,12 @@ It checks the path to the import and the ordered arguments received by the host.
 Each observed value and exhausted pull contributes a digit to the result.
 Replacing the stored closure with an already checked target must expose a forbidden host call in Wasm.
 
+Run `node verify/effect.mjs --model savedPulls --mutate` for 160 programs that bind a transform before passing it to a lazy iterator.
+A second binding shadows the captured input before the iterator is created.
+Exercise an unused copy, a shared callback, a recursive step and two wrappers that reorder the arguments.
+Check the ordered host inputs during setup and consumption as well as the path reported for each bound.
+Discarding the saved environment in a factory summary must let a rejected program reach the host.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
