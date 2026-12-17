@@ -12,7 +12,8 @@ import {parseArgs} from 'node:util'
 import {commandResult} from './fixture.mjs'
 import {sourceDiagnostic, sourceLayout, standard} from '../tools/standalone.mjs'
 import {displaySessionReply} from '../tools/standalone-session.mjs'
-import {codeBlocks} from '../tools/markdown.mjs'
+import {catalogReader} from '../tools/documentation.mjs'
+import {localCompiler} from '../tools/local-compiler.mjs'
 
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'},
@@ -2755,7 +2756,8 @@ async function checkAnnotations() {
     const guide = new URL('../.claude/skills/dx/references/language.md', import.meta.url)
     const source = readFileSync(guide, 'utf8')
     let checked = 0
-    for (const block of codeBlocks(source)) {
+    const reader = catalogReader(options.compiler ?? localCompiler())
+    for (const block of reader.codeBlocks(source)) {
       const example = source.slice(block.start, block.end)
       if (block.language !== 'dx' || !example.includes(':effects [')) continue
       writeFileSync(file, example)

@@ -14,16 +14,21 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
 - `markdown/parts` returns prose lines and fenced regions in order.
   A fence records its first info word and the lines of its delimiters.
   An unfinished fence has no closing line.
+- `markdown/code-blocks` returns only closed fences with a one-based opening line and a half-open UTF-16 body range.
+  Slice the original text from `start` to `end` to keep indentation and line endings.
 - `tag/collect` reads a Markdown body such as the `markdown` field of a `comment/Block`.
   It reports tags at the start of prose lines, including unknown names.
   The value excludes the name and one separator.
 - `tag/examples` reads an entire dX source file.
   It returns half-open line ranges for closed `dx` fences immediately following a standalone `@example` in a module or leading declaration comment.
   Slice the original lines to retain indentation and source coordinates.
+- `tag/example-source` exposes these examples in the original module by replacing each leading semicolon with a space and normalizing line endings to LF.
+  It returns `None` when the module has no marked examples.
 
 Line numbers start at one.
 CR, LF and CRLF each count as one line ending.
 The reader handles top-level fences with up to three leading spaces.
+Unicode separators in the info string delimit words without starting a new source line.
 It leaves nested containers, emphasis, links, backslash escapes and HTML uninterpreted.
 
 ## Markdown blocks

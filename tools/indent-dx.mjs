@@ -1,13 +1,13 @@
 // Normalize indentation, sequential bindings and the order of declaration modifiers.
 import {standaloneReader} from './reader.mjs'
 import {takeCompiler} from './standalone.mjs'
-import {codeBlocks} from './markdown.mjs'
+import {catalogReader} from './documentation.mjs'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-let check, session
+let check, session, documentation
 const changes = new Map()
 const ignored = new Set(['_build', 'node_modules'])
 
@@ -37,7 +37,8 @@ function formatFile(path, label, markdown = false) {
 
 function formatMarkdown(source) {
   let out = '', from = 0
-  for (const {language, start, end} of codeBlocks(source)) {
+  documentation ??= catalogReader(session.compiler)
+  for (const {language, start, end} of documentation.codeBlocks(source)) {
     if (language !== 'dx' && language !== 'lisp') continue
     out += source.slice(from, start) + session.format('', source.slice(start, end), false)
     from = end

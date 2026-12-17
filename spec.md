@@ -102,10 +102,13 @@ The resident checker accepts `type --sexp [--with-definition] --select QUERY` fo
 The `forms` field holds the same text as the one-shot command without the final newline.
 The [overlay tests](tests/check-session.mjs) compare local and standard definitions and revalidate edited dependencies.
 
+The formatter and test runner share the [dX documentation reader](pkg/documentation/README.md) for closed Markdown fences and marked source examples.
+The checkout caches this reader and the distribution includes it in `lib/catalog.wasm`.
+
 ## Next small milestone
 
-Use one dX fence reader for Markdown formatting, documentation tests and the documentation package.
-Preserve source coordinates, original line endings outside formatted blocks and test cache identities.
+Batch cold test listings and documentation tests under identical directory grants.
+Match one-shot output, diagnostics, source locations and input hashes even when one block in the batch fails.
 
 ## Implementation notes
 

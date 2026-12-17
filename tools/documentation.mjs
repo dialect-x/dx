@@ -1,4 +1,6 @@
-import {codeBlocks} from './markdown.mjs'
+import {existsSync, readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {toolModule} from './standalone.mjs'
 
 /** Read the same detached first-line block as std/comment and keep its example coordinates. */
 export function moduleHeader(source) {
@@ -74,25 +76,32 @@ export function declarations(source, signatures = false) {
   return forms
 }
 
-/** Exposes marked examples in the module scope while retaining source coordinates. */
-export function exampleSource(source) {
-  if (!source.includes('@example')) return
-  let lines
-  const header = moduleHeader(source)
-  const forms = declarations(source)
-  if (header) forms.unshift(header)
-  for (const {row, leading} of forms) {
-    if (!leading.includes('@example')) continue
-    const markdown = leading.join('\n')
-    for (const block of codeBlocks(markdown)) {
-      if (block.language !== 'dx' || leading[block.line - 2] !== '@example') continue
-      lines ??= source.split(/\r\n|[\r\n]/)
-      const start = row - leading.length + block.line
-      const count = markdown.slice(block.start, block.end).split('\n').length - 1
-      for (let i = start; i < start + count; i++) {
-        lines[i] = lines[i].replace(';', ' ')
-      }
-    }
+/** Lists the dX documentation entry points shared by the checkout and the bundle. */
+export const catalogExports = ['catalog', 'code-blocks', 'example-source', 'length', 'copy-text']
+
+/** Opens the bundled reader or builds the checkout reader when a compiler is available. */
+export function catalogReader(compiler) {
+  const path = new URL('../lib/catalog.wasm', import.meta.url)
+  const module = existsSync(path) ? new WebAssembly.Module(readFileSync(path))
+    : compiler && toolModule(compiler, fileURLToPath(new URL('../pkg/catalog.dx', import.meta.url)), catalogExports)
+  if (!module) return
+  const api = new WebAssembly.Instance(module).exports
+  function reserve(units) {
+    const bytes = units * 2
+    const extra = bytes - api.memory.buffer.byteLength
+    if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
+    return Buffer.from(api.memory.buffer, 0, bytes)
   }
-  return lines?.join('\n')
+  function read(source, operation) {
+    reserve(source.length).write(source, 'utf16le')
+    const result = operation(source.length)
+    const buffer = reserve(api.length(result))
+    api['copy-text'](result)
+    return buffer.toString('utf16le')
+  }
+  return {
+    catalog: source => JSON.parse(read(source, api.catalog)),
+    codeBlocks: source => JSON.parse(read(source, api['code-blocks'])),
+    exampleSource: source => read(source, api['example-source']) || undefined,
+  }
 }

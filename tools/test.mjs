@@ -2,8 +2,7 @@ import {localCompiler} from './local-compiler.mjs'
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
-import {exampleSource} from './documentation.mjs'
-import {codeBlocks} from './markdown.mjs'
+import {catalogReader} from './documentation.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
 
@@ -129,15 +128,23 @@ function comparison(exports) {
 let selected = 0
 let failed = 0
 let errors = 0
+let documentation
 function* entries(file) {
   if (!/\.md$/i.test(file)) {
-    const source = file.endsWith('.dx') ? exampleSource(readFile(file)) : undefined
+    const input = file.endsWith('.dx') && readFile(file)
+    if (!input || !input.includes('@example')) {
+      yield undefined
+      return
+    }
+    documentation ??= catalogReader(standalone.compiler)
+    const source = documentation.exampleSource(input)
     yield source === undefined ? undefined : {index: 0, source}
     return
   }
   const source = readFile(file)
+  documentation ??= catalogReader(standalone.compiler)
   let index = 0
-  for (const block of codeBlocks(source)) {
+  for (const block of documentation.codeBlocks(source)) {
     if (block.language !== 'dx') continue
     const body = source.slice(block.start, block.end)
     index++

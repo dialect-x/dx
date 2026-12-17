@@ -1,9 +1,11 @@
 ; @module
-; Adapts the documentation reader for offline help in the distributed toolchain.
+; Adapts the documentation reader for help, formatting and tests.
 ;
-; The host writes one module into the shared buffer and reads the returned JSON as UTF-16.
+; The host writes one document into the shared buffer and reads the result as UTF-16.
 
 (import doc/declaration)
+(import doc/markdown)
+(import doc/tag)
 (import std/array)
 (import std/comment)
 (import std/json)
@@ -13,6 +15,21 @@
 (memory scratch 1)
 ; Shares the scratch buffer with the help command.
 (export "memory" (memory scratch))
+
+(fn/private input [(size i32/T)] text/T
+  (let units (array/init size (lambda [i] (memory/load-u16 scratch (* i 2))))
+    (text/from-code-units units 0 size)))
+
+; Lists closed fences with their original line numbers and body ranges.
+(fn code-blocks [(size i32/T)] text/T
+  (let blocks (array/map (markdown/code-blocks (input size)) (lambda [block]
+    (text/format "{\"line\":" (get block line) ",\"language\":" (json/quote (get block language))
+      ",\"start\":" (get block start) ",\"end\":" (get block end) "}")))
+    (text/format "[" (text/join blocks ",") "]")))
+
+; Returns the test module with its examples exposed or empty text if there are none.
+(fn example-source [(size i32/T)] text/T
+  (match (tag/example-source (input size)) ((Some source) source) (_ "")))
 
 ; Keeps the original spelling of each token while removing comments and line breaks.
 (fn/private compact [(s text/T) (at i32/T) (end i32/T)] text/T
@@ -37,8 +54,7 @@
 ; Reads a source snapshot and returns the module overview and public members in source order.
 (fn catalog [(size i32/T)] text/T
   (let/* [
-    (units (array/init size (lambda [i] (memory/load-u16 scratch (* i 2)))))
-    (source (text/from-code-units units 0 size))
+    (source (input size))
     (header (match (comment/maybe-header source) ((Some h) (get h markdown)) (_ "")))
     (entries (array/map (declaration/entries source) member))]
     (text/format "{\"header\":" (json/quote header) ",\"members\":[" (text/join entries ",") "]}")))

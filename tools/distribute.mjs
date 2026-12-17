@@ -1,3 +1,4 @@
+import {catalogExports} from './documentation.mjs'
 import {compileStandalone} from './standalone.mjs'
 import {constants, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -19,7 +20,7 @@ if (!exports.some(item => item.kind === 'function' && item.name === '_start')) {
 // Keep the parser for structural editing and leave compiler development sources behind.
 const tools = [
   'artifact.mjs', 'builtin-help.mjs', 'build-session.mjs', 'cache-dir.mjs', 'check-session.mjs', 'check-source.mjs', 'component.mjs',
-  'coordinate.mjs', 'documentation.mjs', 'eval.mjs', 'eval-runtime.mjs', 'fetch.mjs', 'fix.mjs', 'help.mjs', 'indent-dx.mjs', 'local-compiler.mjs', 'markdown.mjs',
+  'coordinate.mjs', 'documentation.mjs', 'eval.mjs', 'eval-runtime.mjs', 'fetch.mjs', 'fix.mjs', 'help.mjs', 'indent-dx.mjs', 'local-compiler.mjs',
   'reader.mjs', 'search.mjs', 'select.mjs', 'source-map.mjs', 'standalone-cache.mjs',
   'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test.mjs',
   'trace-stderr.mjs', 'type.mjs', 'wasm-to-dx.mjs',
@@ -39,7 +40,7 @@ try {
   }
   writeFileSync(join(destination, 'lib/dx.wasm'), bytes, {flag: 'wx'})
   const catalog = compileStandalone(compiler, join(root, 'pkg/catalog.dx'), 'emit',
-    {names: ['catalog', 'length', 'copy-text']})
+    {names: catalogExports})
   writeFileSync(join(destination, 'lib/catalog.wasm'), catalog, {flag: 'wx'})
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})

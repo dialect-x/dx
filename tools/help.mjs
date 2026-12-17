@@ -1,7 +1,7 @@
-import {existsSync, readFileSync, readdirSync} from 'node:fs'
+import {readFileSync, readdirSync} from 'node:fs'
 import {readFile, SourceError} from './check-source.mjs'
 import {builtins} from './builtin-help.mjs'
-import {declarations, moduleHeader} from './documentation.mjs'
+import {catalogReader, declarations, moduleHeader} from './documentation.mjs'
 
 const commands = {
   run: 'Run a script, build target or Wasm command.',
@@ -57,28 +57,9 @@ function checkoutCatalog(source) {
   return {header: moduleHeader(source)?.markdown, members}
 }
 
-function catalogReader() {
-  const path = new URL('../lib/catalog.wasm', import.meta.url)
-  if (!existsSync(path)) return checkoutCatalog
-  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(path))).exports
-  function reserve(units) {
-    const bytes = units * 2
-    const extra = bytes - api.memory.buffer.byteLength
-    if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
-    return Buffer.from(api.memory.buffer, 0, bytes)
-  }
-  return source => {
-    reserve(source.length).write(source, 'utf16le')
-    const result = api.catalog(source.length)
-    const buffer = reserve(api.length(result))
-    api['copy-text'](result)
-    return JSON.parse(buffer.toString('utf16le'))
-  }
-}
-
 let readCatalog
 function catalog(source) {
-  readCatalog ??= catalogReader()
+  readCatalog ??= catalogReader()?.catalog ?? checkoutCatalog
   return readCatalog(source)
 }
 

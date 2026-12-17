@@ -1,4 +1,5 @@
 (import markdown)
+(import std/text)
 
 (test "paragraphs and headings keep their opening line across mixed line endings"
   (match (markdown/blocks "\r\n  One \r two\n# Title\r\n\t \rLast\n")
@@ -43,3 +44,32 @@
       ((:array (Pre 1 "" "end\n")) true)
       (_ false))
     (= (array/length (markdown/blocks " \t\r\n\n")) 0)))
+
+(test "closed fences locate the original body across supplementary text and mixed line endings"
+  (let/* [
+    (source "🪶\r\n  ~~~dx test\r  (x)\r\n\n  ~~~~\n```js\n```")
+    (blocks (markdown/code-blocks source))]
+    (match blocks
+      ((:array first second)
+        (and (= (get first line) 2)
+          (text/= (get first language) "dx")
+          (= (get first start) 17)
+          (text/= (text/slice source (get first start) (get first end)) "  (x)\r\n\n")
+          (= (get second line) 6)
+          (text/= (get second language) "js")
+          (= (get second start) (get second end))))
+      (_ false))))
+
+(test "fences ignore shorter closers and hide examples inside unclosed blocks"
+  (match (markdown/code-blocks "````md\n```dx\n(x)\n```\n````\r~~~\r```dx\r(y)\r```")
+    ((:array block)
+      (and (text/= (get block language) "md") (= (get block line) 1) (= (get block end) 21)))
+    (_ false)))
+
+(test "info strings accept Unicode separators without widening the indentation limit"
+  (let/* [
+    (spaces (text/from-code-units (array/literal i32/T 160 8199 65279) 0 3))
+    (source (text/format spaces "~~~dx\n~~~" spaces "dx" spaces "title\n~~~" spaces))]
+    (match (markdown/code-blocks source)
+      ((:array block) (and (= (get block line) 2) (text/= (get block language) "dx")))
+      (_ false))))

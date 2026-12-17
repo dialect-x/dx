@@ -1446,6 +1446,12 @@ async function checkLauncher() {
   invoke(['fmt', ...formatPaths], {selected: missing})
   assert.equal(readFileSync(join(app, 'another file.dx'), 'utf8'), '(fn other [] i32/T\n  1)')
   invoke(['fmt', '--check', ...formatPaths], {selected: missing})
+  const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
+  write('guide.md', guide)
+  invoke(['fmt', 'guide.md'], {selected: missing})
+  assert.equal(readFileSync(join(app, 'guide.md'), 'utf8'), guide.replace('true)', '  true)'))
+  write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(fn valid [] bool/T true)')
+  assert.equal(invoke(['test', '--list', 'guide.md', 'guide.dx']), 'guide.md:4:3 bundle\nguide.dx:3:15 doc\n')
 
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
     '-c', 'core.hooksPath=/dev/null', ...args], {cwd: provider, env, encoding: 'utf8'}).trim()

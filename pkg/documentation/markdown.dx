@@ -6,6 +6,7 @@
 (import std/array)
 (import std/ascii)
 (import std/bool)
+(import std/line-index)
 (import std/map)
 (import std/option)
 (import std/text)
@@ -32,20 +33,26 @@
               (variant _ Some (new Marker symbol (- end first) (text/slice s end length)))))
           (variant _ None))))))
 
-(fn/private boundary [(s text/T) (i i32/T) (space bool/T)] i32/T
-  (if (and (< i (text/code-unit-length s)) (bool/= (ascii/is-whitespace (text/code-unit-at s i)) space))
-    (boundary s (+ i 1) space) i))
+; Fence info accepts Unicode separators and a byte order mark in addition to ASCII whitespace.
+(fn/private info-space [(code i32/T)] bool/T
+  (match code
+    ((:or 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288 65279) true)
+    (_ (ascii/is-whitespace code))))
+
+(fn/private boundary [(s text/T) (i i32/T) (space bool/T) (is-space (-> i32/T bool/T))] i32/T
+  (if (and (< i (text/code-unit-length s)) (bool/= (is-space (text/code-unit-at s i)) space))
+    (boundary s (+ i 1) space is-space) i))
 
 (fn/private language [(open Marker)] text/T
   (let/* [
     (info (get open info))
-    (start (boundary info 0 true))]
-    (text/slice info start (boundary info start false))))
+    (start (boundary info 0 true info-space))]
+    (text/slice info start (boundary info start false info-space))))
 
 (fn/private closes [(open Marker) (candidate Marker)] bool/T
   (and (= (get open symbol) (get candidate symbol))
     (>= (get candidate size) (get open size))
-    (= (boundary (get candidate info) 0 true) (text/code-unit-length (get candidate info)))))
+    (= (boundary (get candidate info) 0 true info-space) (text/code-unit-length (get candidate info)))))
 
 (fn/private scan [(lines (array/T text/T)) (i i32/T) (opening i32/T)
   (active (option/T Marker)) (out (vector/T Part))] unit/T
@@ -83,6 +90,28 @@
 ; An unclosed fence consumes the remaining lines and has no closing line.
 (fn parts [(source text/T)] (array/T Part)
   (read-parts (text/lines source)))
+
+; Locates a closed fence by its one-based opening line and half-open UTF-16 body range.
+(struct CodeBlock [(line i32/T) (language text/T) (start i32/T) (end i32/T)])
+
+(fn/private start-of-line [(index line-index/T) (number i32/T)] i32/T
+  (match (line-index/maybe-offset index number 1)
+    ((Some at) at)
+    (_ (trap))))
+
+; Lists closed fences in source order, keeping the original indentation and line endings in each body.
+(fn code-blocks [(source text/T)] (array/T CodeBlock)
+  (let/* [
+    (index (line-index/create source))
+    (out ((vector/create CodeBlock)))]
+    (do
+      (array/for-each (parts source) (lambda [part]
+        (match part
+          ((Fence open (Some close) lang)
+            (vector/push out (new CodeBlock open lang
+              (start-of-line index (+ open 1)) (start-of-line index close))))
+          (_ ()))))
+      (array/of-vector out))))
 
 ; Distinguishes ordinary text from the literal contents of an inline code span.
 (enum Inline (Plain text/T) (Code text/T))
@@ -152,7 +181,7 @@
 
 (fn/private heading-body [(s text/T) (after i32/T)] text/T
   (let/* [
-    (first (boundary s after true))
+    (first (boundary s after true ascii/is-whitespace))
     (last (trim-end s (text/code-unit-length s)))
     (hashes (trailing-hashes s last))
     (end (if (and (>= hashes first) (ascii/is-whitespace (text/code-unit-at s (- hashes 1))))
@@ -196,7 +225,7 @@
         (do
           (flush pending out)
           (vector/push out (variant _ Heading number level (inline body)))))
-      (let first (boundary line 0 true)
+      (let first (boundary line 0 true ascii/is-whitespace)
         (if (= first (text/code-unit-length line)) (flush pending out)
           (do
             (if (= (get pending first) 0)
