@@ -79,6 +79,7 @@ async function checkExecutionLimits() {
 
 async function checkPreviews() {
   checkOptionPreviews()
+  checkRecordPreviews()
   await checkVectorPreviews()
   await checkListPreviews()
   await checkPairPreviews()
@@ -292,6 +293,27 @@ function checkOptionPreviews() {
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   assert.deepEqual(execute({wasm, type: option, shape: ['option', 0, 'i32/T'], limit: 16}),
     {ok: true, type: option, value: '(Some 42)', truncated: false})
+}
+
+function checkRecordPreviews() {
+  const counts = '(new diagnostic/Counts 8 2)'
+  const value = '{:processed 8 :failed 2}'
+  assert.equal(invoke(['eval', '--import', 'std/diagnostic', counts]), value + ' : diagnostic/Counts\n')
+  const args = ['eval', '--import', 'std/diagnostic', '--import', 'std/comment', '--import', 'std/map', '--stdio']
+  const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
+  const input = [counts, wrap(15, counts), wrap(16, counts),
+    '(comment/declarations "; greeting\\n(fn f [] bool/T true)")',
+    '((map/create i32/T i32/T))', counts].join('\n')
+  const replies = invoke(args, {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies[0], {ok: true, type: 'diagnostic/Counts', value, truncated: false})
+  for (const [i, depth, body] of [[1, 15, '{:processed 8 …}'], [2, 16, '{…}']]) {
+    assert.equal(replies[i].value, '['.repeat(depth) + body + ']'.repeat(depth))
+    assert.equal(replies[i].truncated, true)
+  }
+  assert.deepEqual(replies[3], {ok: true, type: '(array/T comment/Declaration)', truncated: false, length: 1,
+    value: '[{:start 11 :end 32 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
+  assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (map/T i32/T i32/T)'})
+  assert.deepEqual(replies[5], replies[0])
 }
 
 async function checkVectorPreviews() {

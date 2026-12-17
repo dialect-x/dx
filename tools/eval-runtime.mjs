@@ -58,6 +58,18 @@ function render(reply, api, value) {
       }
       return '(' + parts.join(' ') + ')'
     }
+    if (kind === 'record') {
+      const fields = []
+      for (const [name, shape] of child) {
+        if (!remaining) {
+          preview.truncated = true
+          fields.push('…')
+          break
+        }
+        fields.push(':' + name + ' ' + field(items, 'field' + id + '-' + fields.length, shape))
+      }
+      return '{' + fields.join(' ') + '}'
+    }
     if (kind === 'pair') {
       const first = field(items, 'first' + id, child)
       const second = field(items, 'second' + id, other)

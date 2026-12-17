@@ -363,6 +363,18 @@ $ ./dx eval --import std/list '(list/of-array (array/literal i32/T 3 1 2))'
 (list 3 1 2) : (list/T i32/T)
 ```
 
+Public records show named fields in declaration order.
+Each field costs one slot before its contents are visited.
+A single `…` marks any remaining fields when the budget runs out.
+Every field must have a displayable type, even if it falls outside the preview.
+Recursive records and the private fields of opaque types are unavailable.
+Use `--type` to inspect the type of a value without displaying it.
+
+```console
+$ ./dx eval --import std/diagnostic '(new diagnostic/Counts 8 2)'
+{:processed 8 :failed 2} : diagnostic/Counts
+```
+
 A standard pair shows `(Pair first second)`.
 The evaluator spends one slot per field and finishes the first field before reading the second.
 A field that no longer fits appears as `…`, as in `(Pair 42 …)`.
@@ -373,7 +385,7 @@ A standard result shows `(Ok value)` or `(Err error)`.
 Both types must be displayable even when the expression always returns one branch.
 Only the selected payload consumes a slot.
 At the limit the tag remains visible as `(Ok …)` or `(Err …)`.
-An outer pair, option or result includes `truncated` in its JSON reply and omits `length`.
+An outer record, pair, option or result includes `truncated` in its JSON reply and omits `length`.
 An array stored in a slot costs one slot even when empty or absent.
 The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.

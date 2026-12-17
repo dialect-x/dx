@@ -320,7 +320,7 @@
         (return (variant _ Ok (variant _ Typed (signature/render-type (get sig result)))))) ()))
     (plan (match planned
       ((Some ready) ready)
-      (_ (try/result (preview/plan (get sig result) prefix)))))
+      (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
     (_ (if (and (text/= helpers "") (! (text/= (get plan source) "")))
       (return (compile-expression expression imports declarations (variant _ Some plan))) ()))
     (type (get plan type))

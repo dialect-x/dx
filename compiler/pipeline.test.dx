@@ -725,7 +725,7 @@
         ((Ok (Compiled "(std/vector/T i32/T)" (Vector 0 (Leaf "i32/T")) _)) true)
         (_ false))
       (match (pipeline/evaluate "(new (other/T i32/T) 1)" :imports imports)
-        ((Err "cannot display evaluation result of type (other/T i32/T)") true)
+        ((Ok (Compiled _ (Record 0 (:array {name "item" shape (Leaf "i32/T")})) _)) true)
         (_ false)))))
 
 (test "list previews preserve transitive names and reject lookalike enums"
@@ -748,6 +748,43 @@
         ((Ok (Compiled _ (Items 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
+(test "record previews resolve transitive fields and reject opaque and recursive records"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/box) (struct/opaque Secret [(value i32/T)]) "
+          "(fn secret [] Secret (new Secret 1)) "
+          "(struct Node [(children (array/T Node))]) "
+          "(fn nested [] (box/T (box/T i32/T)) (new box/T (new box/T 42)))")))
+        ("std/box.dx" (variant _ Ok "(struct (T A) [(mut value A)])"))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
+    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (and
+      (match (run "(demo/nested)")
+        ((Ok (Compiled _ (Record 0 (:array {name "value" shape (Record 1 (:array {shape (Leaf "i32/T")}))})) _)) true)
+        (_ false))
+      (match (run "(demo/secret)")
+        ((Err "cannot display evaluation result of type demo/Secret") true)
+        (_ false))
+      (match (run "(new demo/Node (array/literal demo/Node))")
+        ((Err "cannot display evaluation result of type demo/Node") true)
+        (_ false)))))
+
+(test "record previews validate fields outside the slot budget"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (variant _ Ok "(struct (Box A) [(value A)])")))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
+    (input (text/format (text/join (array/repeat "(array/literal _ " 16) "")
+      "(new demo/Box (lambda [(n i32/T)] n))" (text/join (array/repeat ")" 16) "")))]
+    (match (pipeline/evaluate input :imports imports)
+      ((Err message) (text/starts-with message "cannot display evaluation result"))
+      (_ false))))
+
 (test "pair previews distinguish nominal records and check both field types"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
@@ -765,7 +802,7 @@
         ((Err "cannot display evaluation result of type (pair/T i32/T (-> i32/T i32/T))") true)
         (_ false))
       (match (run "(new other/T 1 true)")
-        ((Err "cannot display evaluation result of type (other/T i32/T bool/T)") true)
+        ((Ok (Compiled _ (Record 0 (:array {name "first" shape (Leaf "i32/T")} {name "second" shape (Leaf "bool/T")})) _)) true)
         (_ false)))))
 
 (test "result previews plan distinct branches and reject hidden unsupported types"

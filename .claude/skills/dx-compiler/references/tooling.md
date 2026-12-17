@@ -108,6 +108,10 @@ Qualify both generated calls and types when the vector namespace is a transitive
 Keep the `vector` shape distinct from the packed byte array used for SIMD values.
 For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN` and advancing through `tailN`.
 At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
+Resolve public record fields with `record/fields` in the evaluation context and retain their labels in declaration order.
+For record ID `N` and zero-based field index `I`, generate `fieldN-I` only when the minimum cost of preceding fields leaves a slot.
+Validate every field and guard against recursive or growing layouts because preview planning precedes the final program check.
+Keep the standard containers ahead of general record handling.
 For pair ID `N`, `firstN` and `secondN` each cost one slot.
 Plan the second field one slot deeper than the first because the host always visits them in order.
 Check the remaining budget again after visiting the first subtree.

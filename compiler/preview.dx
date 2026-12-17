@@ -1,6 +1,10 @@
+(import inference)
+(import record)
 (import signature)
+(import symbol)
 (import std/array)
 (import std/json)
+(import std/list)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -9,7 +13,13 @@
 (fn limit [] i32/T 16)
 
 ; Describes the display type and the typed accessor group at each reachable container.
-(enum Shape (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Linked i32/T Shape) (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape) (Cut))
+(enum Shape
+  (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Linked i32/T Shape)
+  (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape)
+  (Record i32/T (array/T Member)) (Cut))
+
+; Associates a public field label with its preview shape.
+(struct Member [(name text/T) (shape Shape)])
 
 ; Encodes the bounded shape for the evaluation host.
 (fn encode [(shape Shape)] text/T
@@ -21,13 +31,18 @@
     ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
     ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
     ((Pair id first second) (text/format "[\"pair\"," id "," (encode first) "," (encode second) "]"))
+    ((Record id fields)
+      (let parts (array/map fields (lambda [field]
+        (text/format "[" (json/quote (get field name)) "," (encode (get field shape)) "]")))
+        (text/format "[\"record\"," id ",[" (text/join parts ",") "]]")))
     ((Cut) "null")))
 
 ; Keeps the original type spelling and generated helpers together across compiler passes.
 (struct Plan [(type text/T) (shape Shape) (names (array/T text/T)) (source text/T)])
 
 (struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
-  (functions (vector/T text/T)) (prefix text/T)])
+  (functions (vector/T text/T)) (prefix text/T) (ctx signature/Context)
+  (mut active (list/T signature/Type)) (modules (vector/T text/T))])
 
 (fn/private add [(state State) (name text/T) (body text/T)] unit/T
   (do
@@ -69,6 +84,12 @@
 (fn/private visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
   (let/* [
     (layer (signature/underlying type))
+    (_ (match (get layer head)
+      ((Named {owner path}) :when (text/starts-with path "std/")
+        (let module (text/slice path 4 (text/code-unit-length path))
+          (if (vector/any (get state modules) (lambda [known] (text/= known module))) ()
+            (vector/push (get state modules) module))))
+      (_ ())))
     (visible (<= depth (limit)))
     (next (+ depth 1))]
     (match layer
@@ -162,7 +183,43 @@
                       (extract state (text/format "err" id) arg "Err" err)) ()))) ())
             (variant _ Ok (if (< depth (limit)) (variant _ Result id success failure)
               (variant _ Result id (variant _ Cut) (variant _ Cut)))))))
+      ({head (Named (:as {private false form {value (Group 40 (:array {value (Symbol "struct")} :rest))}} item))}
+        (record-shape state item layer depth))
       (_ (raise "cannot display evaluation result")))))
+
+(fn/private record-shape [(state State) (item symbol/Definition) (type signature/Type) (depth i32/T)]
+  (result/T Shape text/T)
+  (let/* [
+    (ctx (get state ctx))
+    (active (get state active))
+    (unsupported "cannot display evaluation result")
+    ; Planning runs before the program-wide layout check.
+    ; Stop recursive and expanding specializations before descending into their fields.
+    (_ (if (list/any active (lambda [ancestor]
+      (match (get ancestor head)
+        ((Named prior) :when (ref/same prior item)
+          (or (signature/same ancestor type) (inference/grows (get ancestor args) (get type args))))
+        (_ false)))) (raise unsupported) ()))
+    (_ (set state active (list/prepend type active)))
+    (slots (try/result (record/fields ctx (signature/entry ctx) type (signature/source ctx) (get type token))
+      :map-error (lambda [_] unsupported)))
+    (id (group state))
+    (arg (text/format "[(a " (signature/render-type type) ")] "))
+    (fields (try/result (array/try-map slots (lambda [(slot record/Field)] (result/T Member text/T)
+      (let/* [
+        (index (get slot index))
+        (name (get slot name))
+        (item (get slot type))
+        ; Each preceding field spends at least one slot before this one can be read.
+        (at (+ depth index))
+        (child (try/result (visit state item (+ at 1))))]
+        (do
+          (if (< at (limit))
+            (add state (text/format "field" id "-" index)
+              (text/format arg (payload (signature/render-type item) (text/format "(get a " name ")")))) ())
+          (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut))))))))))
+    (_ (set state active active))]
+    (variant _ Ok (variant _ Record id fields))))
 
 ; Only generated helpers see the private aliases for transitive dependencies.
 (fn/private qualify [(source text/T) (prefix text/T) (name text/T)] text/T
@@ -175,9 +232,9 @@
       source)))
 
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
-(fn plan [(type signature/Type) (prefix text/T)] (result/T Plan text/T)
+(fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)] (result/T Plan text/T)
   (let/* [
-    (state (new State 0 false (vector/create) (vector/create) prefix))
+    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)))
     (name (signature/render-type type))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
     (_ (if (get state strings)
@@ -190,5 +247,5 @@
     (source (text/join (array/of-vector (get state functions)) "\n"))]
     (variant _ Ok (new Plan name shape (array/of-vector (get state names))
       (if (text/= source "") ""
-        (array/fold (array/literal _ "option" "result" "pair" "list" "vector") source
+        (vector/fold (get state modules) source
           (lambda [code module] (qualify code prefix module))))))))

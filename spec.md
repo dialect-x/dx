@@ -26,11 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `dx eval` previews to public record values, starting with a standard library record such as `diagnostic/Counts`.
-Preserve field names in declaration order and share the existing nested display budget.
-Check ordinary and resident replies and keep opaque representations hidden.
+Extend `dx eval` to public enums with nullary and positional constructors.
+Resolve the active tag in Wasm, validate every payload type and read only the selected payloads.
+Cover ordinary and resident replies, nested records, opaque enums and the existing option and result displays.
 
 ## Implementation notes
+
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nonrecursive public records with named fields in declaration order.
+Generated accessors share the 16-slot budget with nested containers.
+Opaque record layouts remain hidden.
 
 [Generic layout checking](compiler/growth.dx) skips cycle detection when every wrapping edge ends at a node without successors.
 The [layout benchmark](bench/generic-layout.mjs) compares shared and independent leaves with chains and cycles.
