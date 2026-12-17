@@ -43,7 +43,7 @@
       (heap (binary/heap))
       (node (variant binary/Value Ref (- 1 index)))
       (field (new binary/Field (variant binary/Value Ref index) false 0))
-      (record (new binary/Member (variant _ Record (array/literal _ field) false) (array/literal _)))
+      (record (new binary/Member (variant _ Record (array/literal _ field) false (variant _ None)) (array/literal _)))
       (callback (new binary/Member (variant _ Native 1 (array/literal _ node node)) (array/literal _)))
       (_ (binary/group heap (if (= index 0) (array/literal _ callback record) (array/literal _ record callback))))
       (item (new binary/Function (array/literal _ node) node (array/literal _) (array/literal _ 32 0)))

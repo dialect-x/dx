@@ -6,6 +6,7 @@
 (import suggestion)
 (import symbol)
 (import std/array)
+(import std/bool)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -32,7 +33,24 @@
       (match (get token value)
         ((Keyword "derive") :when (= (+ at 2) (array/length forms)) (variant _ Ok ()))
         ((Keyword "wasm/open") :when (= at 3) (check-options item forms (+ at 1)))
-        (_ (raise (signature/problem (get item source) token "expected :wasm/open before optional :derive [traits]")))))))
+        ((Keyword "wasm/parent") :when (= at 3)
+          (if (< (+ at 1) (array/length forms)) (check-options item forms (+ at 2))
+            (raise (signature/problem (get item source) token "expected a record after :wasm/parent"))))
+        (_ (raise (signature/problem (get item source) token "expected :wasm/open or :wasm/parent Base before optional :derive [traits]")))))))
+
+; Resolves the explicit WasmGC parent in the child’s declaring namespace.
+(fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
+  (match (get type head)
+    ((Named (:as {form {value (Group 40 (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest))}} item))
+      (let/* [
+        (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
+        (base (signature/underlying (try/result (signature/annotation declaration token))))]
+        (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
+          (raise (signature/error declaration token "WasmGC parent and child must be non-generic records"))
+          (if (and (is-record base) (open-layout base))
+            (variant _ Ok (variant _ Some base))
+            (raise (signature/error declaration token "WasmGC parent must be a record declared with :wasm/open"))))))
+    (_ (variant _ Ok (variant _ None)))))
 
 ; Keep the declaration separate from the label used by the expression.
 
@@ -109,6 +127,29 @@
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
 
+; Wasm field identity depends on position and storage rather than the source label.
+(fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
+  (slots (array/T Field)) (data-only bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (file (get item source))
+    (token (get base token))
+    (prefix (try/result (fields ctx (get item owner) base file token :data-only data-only)))
+    (_ (if (< (array/length slots) (array/length prefix))
+      (raise (signature/problem file token "record is missing inherited fields")) ()))]
+    (do
+      (try/result (array/try-for-each prefix (lambda [expected]
+        (let actual (array/get slots (get expected index))
+          (if (and (signature/same (get actual type) (get expected type))
+            (= (get actual width) (get expected width))
+            (bool/= (get actual mutable) (get expected mutable)))
+            (variant _ Ok ())
+            (raise (signature/problem file (get actual token)
+              "inherited field must match its parent’s type, packed width and mutability")))))))
+      (array/try-for-each slots (lambda [slot]
+        (match (signature/underlying (get slot type))
+          ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
+          (_ (raise (signature/problem file (get slot token) "records with a WasmGC parent require numeric or vector fields")))))))))
+
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.
 ; Data proofs use plain annotations to avoid re-entering the contract being checked through an alias.
@@ -128,9 +169,14 @@
               (_ (try/result (check-options item forms 3)))
               (child (try/result (signature/member-context ctx item head (get type args) (text/= tag "struct"))))
               (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
-              (seen ((set/create text/T)))]
-              (array/try-init (- (array/length items) 1)
-                (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only))))))
+              (seen ((set/create text/T)))
+              (slots (try/result (array/try-init (- (array/length items) 1)
+                (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only)))))]
+              (do
+                (match (try/result (parent ctx type))
+                  ((Some base) (try/result (check-prefix ctx item base slots data-only)))
+                  (_ ()))
+                (variant _ Ok slots)))))
         (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
     (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
 

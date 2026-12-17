@@ -15,6 +15,18 @@ Reader boundaries
   (list (symbol) (symbol) (braces (symbol) (string (escape_sequence) (escape_sequence)))))
 
 ==================
+Record layout keywords
+==================
+(struct Base [(value i32/T)] :wasm/open)
+(struct Child [(n i32/T) (extra i64/T)] :wasm/parent Base)
+
+---
+
+(source_file
+  (list (symbol) (symbol) (brackets (list (symbol) (symbol))) (keyword))
+  (list (symbol) (symbol) (brackets (list (symbol) (symbol)) (list (symbol) (symbol))) (keyword) (symbol)))
+
+==================
 Only an initial shebang is skipped
 ==================
  #!dx

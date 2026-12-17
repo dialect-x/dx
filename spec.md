@@ -4,6 +4,10 @@
 
 Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root.
 Ordinary records remain final.
+A final record can declare `:wasm/parent Base` after its complete field list.
+The [record rules](.claude/skills/dx/references/types.md) require a matching field prefix and non-generic numeric or vector layouts.
+Use `(as Base child)` to access the same object through its parent.
+The compiler retains the parent for a child-only export and recovery preserves the parent even when inherited fields have different labels.
 [Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
 A callback can accept or return a record or array from an earlier recursive group, including a record that holds its own visitor.
@@ -794,7 +798,7 @@ The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized 
 Handwritten dX types are independent of these recovery limits.
 The [execution tests](tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
 The reader resolves [concrete callback arguments and results](tests/gc-recovery.mjs) against the same declarations as direct function arguments.
-A supported parentless record or final root array in an earlier supported recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
+A supported record or final root array in an earlier recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
 The reader follows the same dependencies through callback fields and elements of mutable arrays.
 Named aggregate declarations separate inline signature expansions and preserve their individual limits.
 Import boundaries still require package identity for records.
@@ -2410,13 +2414,12 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support a declared WasmGC parent for records with a matching field prefix.
-Start with an open base containing an immutable i32 field and a final child that adds an i64 field.
-Use `:wasm/parent Base` after the child’s complete field list and keep ordinary record declarations final.
-Reject closed parents, cycles and mismatched field types or mutability before emission.
-Retain the parent when only the child is reachable and emit the parent before its child.
-Validate and recover a module that exports a child constructor and a base reader.
-Pass the constructed child to the reader across modules in both directions and reject an unrelated layout.
+Extend WasmGC record parents to a chain with an open intermediate record.
+Start with three singleton records and a final leaf that adds one field.
+Allow `:wasm/open :wasm/parent Base` on the intermediate record.
+Reject cycles before layout and check the inherited prefix at every edge.
+Widen the leaf to either ancestor, retain all ancestors from a leaf-only export and exchange records with an independent module.
+Keep unrelated layouts distinct during repeated recovery.
 
 ### Recent progress
 

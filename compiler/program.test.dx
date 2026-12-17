@@ -1400,6 +1400,51 @@
             ((Err {message message}) (text/contains message "expected :wasm/open"))
             (_ false)))))))
 
+(test "WasmGC parent ascriptions preserve nullability and require a declared relationship"
+  (let/* [
+    (types (text/format
+      "(struct Base [(value i32/T)] :wasm/open) "
+      "(struct Child [(n i32/T)] :wasm/parent Base) "
+      "(struct Other [(n i32/T)]) "))
+    (valid (lambda [code] (result/is-ok (check (text/format types code) ""))))]
+    (and
+      (valid "(fn up [(x Child)] Base (as Base x))")
+      (valid "(fn up [(x (Nullable Child))] (Nullable Base) (as (Nullable Base) x))")
+      (valid "(fn up [(x Child)] (Nullable Base) (as (Nullable Base) x))")
+      (! (valid "(fn bad [(x Other)] Base (as Base x))"))
+      (! (valid "(fn bad [(x Base)] Child (as Child x))"))
+      (! (valid "(fn bad [(x (Nullable Child))] Base (as Base x))")))))
+
+(test "WasmGC parent checks inherited storage before any constructor is used"
+  (let/* [
+    (base "(struct Base [(x i32/T) (mut y i32/T :packed 8)] :wasm/open)")
+    (child "(struct Child [(a i32/T) (mut b i32/T :packed 8) (c i64/T)] :wasm/parent Base)")
+    (validate (lambda [fields]
+      (check "(import dep)" (text/format base " (struct Child [" fields "] :wasm/parent Base)"))))]
+    (and
+      (result/is-ok (check "(import dep)" (text/format child " " base)))
+      (result/is-ok (validate "(x i32/T) (mut y i32/T :packed 8) (z v128/T) (w f32/T) (u f64/T)"))
+      (array/all (array/literal _
+        "(x i32/T)"
+        "(x i64/T) (mut y i32/T :packed 8)"
+        "(x i32/T) (y i32/T :packed 8)"
+        "(x i32/T) (mut y i32/T :packed 16)"
+        "(x i32/T) (mut y i32/T :packed 8) (z Base)")
+        (lambda [fields] (! (result/is-ok (validate fields))))))))
+
+(test "WasmGC parent rejects closed roots, cycles and unsupported declarations"
+  (array/all (array/literal _
+    "(struct Base []) (struct Child [] :wasm/parent Base)"
+    "(struct A [] :wasm/parent B) (struct B [] :wasm/parent A)"
+    "(struct A [] :wasm/parent A)"
+    "(struct A [] :wasm/parent)"
+    "(struct A [] :wasm/parent i32/T)"
+    "(struct A [] :wasm/open) (struct B [] :wasm/parent A :wasm/parent A)"
+    "(struct A [] :wasm/open) (struct B [] :wasm/open :wasm/parent A)"
+    "(struct (A T) [(x T)] :wasm/open) (struct B [(x i32/T)] :wasm/parent (A i32/T))"
+    "(struct A [] :wasm/open) (struct (B T) [(x T)] :wasm/parent A)")
+    (lambda [decl] (! (result/is-ok (check "(import dep)" decl))))))
+
 (fn/private rejects-declaration [(decl text/T) (name text/T) (detail text/T)] bool/T
   (match (check "(import dep) (fn f [] unit/T ())" decl)
     ((Err {source {path "dep.dx"} token {value (Symbol token)} message message})

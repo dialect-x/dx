@@ -17,7 +17,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Shape (Continuation signature/Type) (Native (array/T signature/Type)) (Closure (array/T signature/Type)) (Array signature/Type) (Fields (array/T record/Field)) (Cases (array/T variant/Case)))
+(enum/private Shape (Continuation signature/Type) (Native (array/T signature/Type)) (Closure (array/T signature/Type)) (Array signature/Type) (Fields (array/T record/Field) (option/T signature/Type)) (Cases (array/T variant/Case)))
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
 
@@ -97,7 +97,9 @@
         (site (get type token))]
         (if (variant/is-enum type)
           (variant _ Ok (variant _ Cases (try/result (variant/cases ctx type source site))))
-          (variant _ Ok (variant _ Fields (try/result (record/fields ctx owner type source site)))))))
+          (variant _ Ok (variant _ Fields
+            (try/result (record/fields ctx owner type source site))
+            (try/result (record/parent ctx type)))))))
     (_ (raise (signature/problem (get type source) (get type token) "unsupported Wasm value type")))))
 
 ; Use declaration names so a local import alias cannot reorder the group.
@@ -161,9 +163,11 @@
     ((Native parts) (variant binary/Shape Native (- (array/length (get (get node type) args)) 1) (array/map parts (lambda [part] (assigned state part)))))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element) (! (array-type/immutable (get (get node type) name)))))
-    ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
+    ((Fields fields parent) (variant binary/Shape Record (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))
-      (record/open-layout (get node type))))
+      (record/open-layout (get node type))
+      (option/map parent (lambda [base]
+        (match (assigned state base) ((Ref index) index) (_ (trap)))))))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
       (array/map (get item payload) (lambda [part] (assigned state part))))))))
     (new binary/Member shape (get node marker))))
@@ -184,7 +188,7 @@
       (let item (member state root)
         (set root index (match (get item shape)
           ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
-          ((Record fields open) (binary/struct-type heap fields (get item marker) :open open))
+          ((Record fields open parent) (binary/struct-type heap fields (get item marker) :open open :parent parent))
           ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
           ((Array element writable) (match (get root shape)
             ((Array type) (binary/array-type heap element (get type name) :writable writable))
@@ -202,7 +206,9 @@
   (match shape
     ((:or (Closure parts) (Native parts)) (list/of-array parts))
     ((:or (Continuation part) (Array part)) (list/prepend part (list/empty)))
-    ((Fields fields) (list/map (list/of-array fields) (lambda [field] (get field type))))
+    ((Fields fields parent)
+      (let parts (list/map (list/of-array fields) (lambda [field] (get field type)))
+        (match parent ((Some base) (list/prepend base parts)) (_ parts))))
     ((Cases cases) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
 (fn/private enter [(state T) (type signature/Type) (path (list/T signature/Type))]
@@ -293,7 +299,7 @@
 (fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
-      ((Fields fields) (variant _ Ok (new Record fields (get node index))))
+      ((Fields fields _) (variant _ Ok (new Record fields (get node index))))
       (_ (trap)))))
 
 ; Lowers an enum case or payload pattern.

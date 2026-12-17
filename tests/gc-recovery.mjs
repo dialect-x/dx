@@ -1005,8 +1005,64 @@ function checkOpenRecords(compile, recover, recoverAll) {
   }
 }
 
+function checkRecordParents(compile, recover, recoverAll) {
+  // The children have identical fields and differ only in the declared parent.
+  const raw = assemble(`(module
+    (type $base (sub (struct (field $value i32))))
+    (type $child (sub final $base (struct (field $renamed i32) (field i64))))
+    (type $other (sub (struct (field i32) (field i64))))
+    (type $unrelated (sub final $other (struct (field i32) (field i64))))
+    (func (export "make") (param i32 i64) (result (ref $child))
+      local.get 0 local.get 1 struct.new $child)
+    (func (export "unrelated") (result (ref $unrelated)) struct.new_default $unrelated)
+    (func (export "read") (param (ref $base)) (result i32) local.get 0 struct.get $base 0)
+    (func (export "viaParent") (param (ref $child)) (result i32) local.get 0 struct.get $base 0)
+    (func (export "widen") (param (ref null $child)) (result (ref null $base)) local.get 0)
+    (func (export "extra") (param (ref $child)) (result i64) local.get 0 struct.get $child 1))`)
+  const constructor = `
+    (struct Child [(value i32/T) (extra i64/T)] :wasm/parent Base)
+    (struct Base [(value i32/T)] :wasm/open)
+    (fn make [(x i32/T) (y i64/T)] Child (new Child x y))`
+  const direct = compile(`${constructor}
+    (fn read [(b Base)] i32/T (get b value))
+    (fn viaParent [(c Child)] i32/T (get (as Base c) value))
+    (fn widen [(c (Nullable Child))] (Nullable Base) (as (Nullable Base) c))
+    (fn extra [(c Child)] i64/T (get c extra))`)
+  const load = bytes => {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  }
+  const source = recoverAll(raw)
+  assert.equal(source.match(/:wasm\/parent /g)?.length, 2, source)
+  const rebuilt = compile(source)
+  const original = load(raw)
+  const restored = load(rebuilt)
+  const distinct = [original.unrelated(), restored.unrelated()]
+  const modules = [original, restored, load(direct), load(compile(recoverAll(rebuilt)))]
+  // Neither the handwritten constructor nor the selected export mentions the base in its signature.
+  const selected = recover(raw, 'make')
+  assert.equal(selected.match(/:wasm\/open/g)?.length, 1, selected)
+  assert.equal(selected.match(/:wasm\/parent /g)?.length, 1, selected)
+  const children = [...modules, load(compile(constructor)), load(compile(selected))]
+    .map(api => api.make(42, 9007199254740993n))
+  for (const api of modules) {
+    assert.equal(api.widen(null), null)
+    for (const child of children) {
+      assert.equal(api.widen(child), child)
+      assert.equal(api.viaParent(child), 42)
+      assert.equal(api.read(child), 42)
+      assert.equal(api.extra(child), 9007199254740993n)
+    }
+    for (const other of distinct) {
+      assert.throws(() => api.read(other), TypeError)
+      assert.throws(() => api.extra(other), TypeError)
+    }
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkOpenRecords(compile, recover, recoverAll)
+  checkRecordParents(compile, recover, recoverAll)
   checkCallbackReferences(compile, recover, recoverAll)
   checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackDependencies(compile, recover, recoverAll)
@@ -1692,7 +1748,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub final $root (struct (field i32)))', '(sub (array exnref))']) {
+  for (const layout of ['(sub $root (struct (field i32)))', '(sub (array exnref))']) {
     const bad = assemble(`(module (type $root (sub (struct))) (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)

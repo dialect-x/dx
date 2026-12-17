@@ -749,6 +749,17 @@
       ((Some hole) (with problem {token hole message (missing-annotation binder)}))
       (_ problem)))))
 
+; Widen a child only at an explicit annotation and keep the original type on the operand.
+(fn/private checked-ascription [(scope Scope) (pattern signature/Type) (value Expr) (label text/T)]
+  (result/T Expr signature/Error)
+  (let actual (get value type)
+    (if (signature/accepts pattern actual) (variant _ Ok (ascribed value pattern))
+      (match (try/result (record/parent (get scope context) (reference/heap actual)))
+        ((Some base) :when (and (signature/same base (reference/heap pattern))
+          (or (reference/nullable pattern) (! (reference/nullable actual))))
+          (variant _ Ok (new Expr (get value form) pattern (variant Op Primitive "ref/widen" (array/literal Expr value)))))
+        (_ (raise (type-error scope pattern value label)))))))
+
 (fn/private finish-annotations [(scope Scope) (value Expr) (stack (list/T Annotation))] (result/T Expr signature/Error)
   (match stack
     ((Empty) (variant _ Ok value))
@@ -757,8 +768,7 @@
         (pattern (get plan type))
         (label (match binder ((Some token) (initializer-label token)) (_ "ascription")))]
         (if (= (array/length (get plan variables)) 0)
-          (do (try/result (require-type scope pattern value label))
-            (finish-annotations scope (ascribed value pattern) rest))
+          (finish-annotations scope (try/result (checked-ascription scope pattern value label)) rest)
           (let resolved (try/result (lambda-type/resolve (get scope context) plan (get value type) label
             (variant _ Some (missing-annotation binder))))
             (finish-annotations scope (ascribed value resolved) rest)))))))

@@ -475,7 +475,11 @@ Fields may be mutable or immutable.
 They accept i32, i64, f32, f64, v128 and the reference types below.
 Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
-Records must have no supertype.
+A final record in a singleton group can extend an earlier open root in its own singleton group.
+Both layouts must contain only scalar numbers, packed integers or vectors.
+Recovery checks the field prefix including packed width and mutability and emits `:wasm/parent Base` with the recovered parent name.
+A selected child retains its parent even when the parent appears in no signature.
+A field access through the base uses `(as Base child)` so different field labels still resolve by position.
 A record may be non-final in a singleton group or a supported recursive group.
 Recovery emits `:wasm/open` after the field list of each non-final record.
 Unsupported aggregate operations report the mnemonic and instruction position.
@@ -1557,7 +1561,7 @@ A parameter or the result can also be a typed callback with zero or one result.
 For local function signatures and `call_ref` or `return_call_ref`, callback parameters and results can reference an earlier concrete record or mutable array.
 The aggregate can occupy a singleton group or belong to an earlier strongly connected group of records and arrays.
 The entire group must precede the callback even if only one member appears in its signature.
-Members must have no parent.
+Members of a multi-record group must have no parent.
 Records may be open and arrays must be final.
 A record grouped with its own visitor can also appear in a separate callback with a different signature.
 For example, a record with a field of type `(FnRef Node i32/T)` can pass through a callback of type `(FnRef Node Node)`.
@@ -1587,7 +1591,7 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
 Except for [callbacks in recursive records](#records-with-recursive-callbacks), a callback at module scope must be a final, parentless singleton.
-Ordinary callback slots can refer to earlier parentless singleton functions, continuations, records or arrays.
+Ordinary callback slots can refer to earlier singleton functions, continuations and supported groups of records or arrays.
 Only records may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.
 The function underlying a continuation must precede the continuation itself.

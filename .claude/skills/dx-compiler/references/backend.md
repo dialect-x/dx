@@ -2,6 +2,10 @@
 
 ## Emission and lowering
 
+When changing an enum payload in the emitter, search for the case name in tests as well as the qualified type.
+Inferred constructors such as `(variant _ Record ...)` can appear only in fixtures.
+Run `./dx test compiler/binary.test.dx compiler/pipeline.test.dx` before starting the clean bootstrap.
+
 When testing deep type graphs, expose the root in a reachable function signature.
 An unused declaration can disappear before layout and a successful type check alone does not exercise emission.
 Inspect the emitted type section for dependency order and recursion groups as in the [pipeline tests](../../../../compiler/pipeline.test.dx).
@@ -160,6 +164,9 @@ These contexts differ in [visibility and package identity requirements](../../dx
 For record finality, put two identical field layouts in one module and vary only `:wasm/open`.
 Check the recovery key in `std/wasm.dx` and the grouped and standalone encoders in `compiler/binary.dx`.
 Exchange values with the original module and test a subtype from a separate provider against both records.
+For `:wasm/parent`, check child-only reachability and two equal child field lists with different parents.
+Recover an inherited field whose child label differs from the parent label and rebuild the result.
+This exercises the parent view during field lookup even when both storage types match.
 
 For recovered function references, read and rebuild the generated binary a second time.
 The compiler may introduce typed locals or block results absent from the original.

@@ -484,6 +484,18 @@
             (_ false))))
       (_ false))))
 
+(test "a child-only export retains its open parent before the final record"
+  (let bytes (output (editor (text/format
+    "(struct Child [(a i32/T) (b i64/T)] :wasm/parent Base) "
+    "(struct Base [(n i32/T)] :wasm/open) "
+    "(fn make [(a i32/T) (b i64/T)] Child (new Child a b))")) false)
+    (match (wasm/type-section bytes)
+      ((Ok {types (:array
+        {final false supertype (None) composite (Struct (Link _ (Empty)))}
+        {final true supertype (Some 0) composite (Struct (Link _ (Link _ (Empty))))}
+        {composite (Function _)})}) true)
+      (_ false))))
+
 (test "deep record layouts assign every dependency before its user without recursive groups"
   (let/* [
     (depth 3000)

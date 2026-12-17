@@ -173,10 +173,14 @@
         (vector/push (get heap entries) (array/of-vector out))
         (write-marker heap marker end callback)))))
 
-(fn/private write-struct [(out (vector/T i32/T)) (fields (array/T Field)) (open bool/T :default false)] unit/T
+(fn/private write-struct [(out (vector/T i32/T)) (fields (array/T Field))
+  (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] unit/T
   (do
-    ; A non-final root starts with sub and an empty supertype vector.
-    (if open (do (vector/push out 80) (vector/push out 0)) ())
+    ; A final root uses the short form without a subtype header.
+    (match parent
+      ((Some index)
+        (do (vector/push out (if open 80 79)) (vector/push out 1) (unsigned out index)))
+      ((None) (if open (do (vector/push out 80) (vector/push out 0)) ())))
     (vector/push out 95)
     (unsigned out (array/length fields))
     (array/for-each fields (lambda [field]
@@ -242,7 +246,7 @@
 
 ; Describes a member of a recursive group.
 ; Describes an array, a record, a callback or an enum with case payloads.
-(enum Shape (Continuation i32/T) (Native i32/T (array/T Value)) (Closure (array/T Value)) (Array Value bool/T) (Record (array/T Field) bool/T) (Cases (array/T (array/T Value))))
+(enum Shape (Continuation i32/T) (Native i32/T (array/T Value)) (Closure (array/T Value)) (Array Value bool/T) (Record (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
 
 ; Retains the nominal identity of a grouped type.
 ; Associates its layout with the marker to write after all member bodies.
@@ -355,7 +359,9 @@
                       (vector/push entries bytes))))))
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
-            ((Record fields open) (do (write-struct out fields :open open) (vector/push entries (array/of-vector out))))
+            ((Record fields open parent)
+              (do (write-struct out fields :open open :parent parent)
+                (vector/push entries (array/of-vector out))))
             ((Array element writable) (do (write-array out element writable) (vector/push entries (array/of-vector out)))))))))
       (if marked
         (array/for-each members (lambda [item]
@@ -366,13 +372,13 @@
 ; Encodes a record reference.
 ; Interns an unmarked field layout or emits a group carrying its nominal marker.
 (fn struct-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))
-  (open bool/T :default false)] i32/T
+  (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] i32/T
   (if (= (array/length marker) 0)
     (let out ((vector/create i32/T))
-      (do (write-struct out fields :open open)
+      (do (write-struct out fields :open open :parent parent)
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))
     (let index (next-index heap)
-      (do (group heap (array/literal Member (new Member (variant _ Record fields open) marker))) index))))
+      (do (group heap (array/literal Member (new Member (variant _ Record fields open parent) marker))) index))))
 
 ; Exchanges tagged values between modules.
 ; Writes one recursion group containing the open base and its ordered final subtypes.

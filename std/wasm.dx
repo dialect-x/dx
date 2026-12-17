@@ -2877,7 +2877,7 @@
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
 (struct/private Visibility [(mut exposed bool/T)])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (open bool/T) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -2934,6 +2934,15 @@
   (result/T (list/T FieldType) ExpressionError)
   (match (array/get (get types types) index)
     ({supertype (None) composite (Struct fields)} :when (! is-array) (variant _ Ok fields))
+    ({final true supertype (Some parent) composite (Struct fields)}
+      :when (and (! is-array) (i32/less-unsigned parent index)
+        (singleton-group types index) (singleton-group types parent)
+        (match (array/get (get types types) parent)
+          ({final false supertype (None) composite (Struct _)} true)
+          (_ false))
+        (list/all fields (lambda [field]
+          (match (get field storage) ((Value (Reference _)) false) (_ true)))))
+      (variant _ Ok fields))
     ({final true supertype (None) composite (Array field)} :when is-array
       (variant _ Ok (list/prepend field (list/empty))))
     (_ (variant _ Err fail))))
@@ -3009,7 +3018,12 @@
     (pending (try/result (iter/try-fold (iter/range first end)
       dependencies
       (lambda [(tasks (list/T AggregateTask)) (i i32/T)] (result/T (list/T AggregateTask) ExpressionError)
-        (aggregate-dependencies types group i graph (try/result (member-fields types i (>= i array-start) fail)) tasks fail)))))]
+        (let/* [
+          (fields (try/result (member-fields types i (>= i array-start) fail)))
+          (next (match (get (array/get (get types types) i) supertype)
+            ((Some parent) (list/prepend (variant AggregateTask Visit parent false) tasks))
+            (_ tasks)))]
+          (aggregate-dependencies types group i graph fields next fail))))))]
     ; A group that would split into multiple compiler components would silently change its Wasm identity.
     ; Check both directions from one root.
     (match graph
@@ -3177,6 +3191,16 @@
     (member (if required (if (text/= name "T") "Required" (text/format name "/required")) name))]
     (text/format namespace "/" member)))
 
+; Packed fields have the same operand type as full i32 fields but different storage.
+(fn/private inherits-fields [(base AggregateLayout) (params ParameterLayout)
+  (writable (set/T i32/T)) (widths (map/T i32/T i32/T))] bool/T
+  (let fields (get base fields)
+    (and (<= (get fields count) (get params count))
+      (iter/all (iter/range 0 (get fields count)) (lambda [i]
+        (and (same-slot (parameter-type fields i) (parameter-type params i))
+          (bool/= (set/contains (get base writable) i) (set/contains writable i))
+          (= (option/value-or (map/get (get base widths) i) 0) (option/value-or (map/get widths i) 0))))))))
+
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T)
   (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
@@ -3189,10 +3213,20 @@
     (writable ((set/create i32/T)))
     (widths ((map/create i32/T i32/T)))
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
-    (open (! (get (array/get (get (get (get bindings interface) types) types) index) final)))
+    (ty (array/get (get (get (get bindings interface) types) types) index))
+    (open (! (get ty final)))
+    (parent (match (get ty supertype)
+      ((None) (variant (option/T AggregateLayout) None))
+      ((Some i)
+        (let base (try/result (result/of-option (map/get layouts i) fail))
+          (if (inherits-fields base params writable widths) (variant _ Some base)
+            (return (raise fail)))))))
     (key (text/builder))
-    ; Equal fields alone cannot identify open and final record roots.
+    ; Equivalent parent declarations share a canonical index.
     (_ (if open (text/append key ":wasm/open ") ()))
+    (_ (match parent
+      ((Some base) (text/append key (text/format ":wasm/parent " (text/of-i32 (get base index)) " ")))
+      (_ ())))
     (_ (if (and is-array (! (text/= storage "array"))) (text/append key (text/format (array-namespace storage (set/contains writable 0)) "/T"))
       (if is-array
         (write-array-type key params (set/contains writable 0) (variant option/T Some group))
@@ -3215,7 +3249,7 @@
                 (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array open storage shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array open parent storage shape abi-stable visibility slots writable widths))))
 
 ; Wrapping a record in a callback array cannot supply the missing package identity.
 (fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
@@ -3259,7 +3293,11 @@
     (out (get bindings source))]
     (do
       (iter/for-each (iter/of-list layouts)
-        (lambda [layout] (if (get (get layout visibility) exposed) (expose-fields bindings (get layout fields) 0) ())))
+        (lambda [layout] (if (get (get layout visibility) exposed)
+          (do (match (get layout parent)
+            ((Some base) (set (get base visibility) exposed true))
+            (_ ()))
+            (expose-fields bindings (get layout fields) 0)) ())))
       (iter/for-each (iter/of-list (list/reverse layouts))
         (lambda [layout]
           (let is-array (get layout is-array)
@@ -3274,7 +3312,11 @@
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                   (_ (text/append out (get layout shape))))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
-              (text/append out (if is-array ")\n" (if (get layout open) "] :wasm/open)\n" "])\n"))))))))))
+              (if is-array () (text/append out (if (get layout open) "] :wasm/open" "]")))
+              (match (get layout parent)
+                ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
+                (_ ()))
+              (text/append out ")\n"))))))))
 
 (fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (fields (list/T FieldType)) (is-array bool/T)
   (i i32/T) (slots (map/T i32/T SlotType)) (writable (set/T i32/T)) (widths (map/T i32/T i32/T)) (fail ExpressionError)]
@@ -4578,7 +4620,13 @@
           ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((TypeIndex _) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
-            (variant result/T Ok (widen-gc ref target operand :constant (get ctx constant))))
+            ; Ascribe the parent before accessing a field whose label can differ on the child.
+            (let widened (widen-gc ref target operand :constant (get ctx constant))
+              (match (get target heap)
+                ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) (_ false))
+                  (let name (if (get target nullable) (text/format "(Nullable " label ")") label)
+                    (variant _ Ok (variant Expression Unary (variant Operator Numeric (text/format "(as " name " ")) widened))))
+                (_ (variant _ Ok widened)))))
           (_ (variant result/T Err failure)))))
     ; A block that exits through a tail call has no fallthrough value to annotate.
     ; Already erased operands also need no additional type assertion.
