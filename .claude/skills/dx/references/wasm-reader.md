@@ -828,6 +828,11 @@ For `array.init_elem`, the reader checks the mutable destination and emits `arra
 Both operations preserve the segment’s declared reference type, including non-null entries supplied by imported globals.
 
 Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
+A field or element can hold a standalone open or derived callback.
+Constructing or updating a slot declared with the parent signature widens a child callback to the parent.
+Reading the slot keeps its declared signature even when the last write used a child.
+An immutable field can narrow its signature in a derived layout, while a writable field must keep the same type.
+
 A callback stored in a field or element can refer to a record or array from an earlier aggregate group.
 For example, selecting a function that takes `(struct Holder [(read (FnRef Point i32/T))])` also retains the declaration of `Point`.
 The same dependency is visible through `(array/T (FnRef Point i32/T))`.
@@ -1733,7 +1738,7 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
-Callbacks at module scope can use final, parentless singleton types, [groups of function types](#groups-of-function-types) or [callbacks in recursive records](#records-with-recursive-callbacks).
+Callbacks at module scope can use standalone function types with or without parents, [groups of function types](#groups-of-function-types) or [callbacks in recursive records](#records-with-recursive-callbacks).
 Ordinary callback slots can refer to earlier singleton functions, continuations and supported groups of records or arrays.
 Only records may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.

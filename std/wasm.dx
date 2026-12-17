@@ -3909,17 +3909,15 @@
 ; Tables, segments and globals need visible names even for records nested inside signatures.
 (fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (reference-slot bindings ref (variant _ Exposed bindings false) fail :allow-subtypes true))
+  (reference-slot bindings ref (variant _ Exposed bindings false) fail))
 
 (fn/private declared-callback [(types TypeSection) (ref RefType)] bool/T
   (match (get ref heap) ((TypeIndex i) (declared-function types i)) (_ false)))
 
-(fn/private reference-slot [(bindings DeclarationBindings) (ref RefType) (use AggregateUse) (fail ExpressionError)
-  (allow-subtypes bool/T :default false)] (result/T SlotType ExpressionError)
+(fn/private reference-slot [(bindings DeclarationBindings) (ref RefType) (use AggregateUse) (fail ExpressionError)]
+  (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
-    ; Aggregate fields still need separate transfer checks.
-    (_ (if (and (! allow-subtypes) (declared-callback types ref)) (raise fail) ()))
     (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
       (lambda [error]

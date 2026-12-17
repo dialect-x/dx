@@ -32,13 +32,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover a standalone open or derived callback stored in a record or array.
-A valid `struct.new` with a child function in a parent field currently fails recovery at the constructor.
-Preserve the field’s declared type across reads and writes, including nullable callbacks.
-Check immutable covariance, mutable invariance and invalid downcasts with executable round trips.
-Retain the separate rules for recursive groups where a callback refers back to its record.
+Shorten the feedback loop for CLI recovery tests.
+Measure the cost of compiling recovered source separately from parsing and execution.
+Reuse compiler setup where it dominates and compare cold and warm timings on the same cases.
+Keep checks through the public launcher for argument handling, status and diagnostics.
 
 ## Implementation notes
+
+The [callback field tests](tests/callback-recovery.mjs) exercise standalone open and derived functions stored in records and arrays.
+Recovery preserves the declared type across construction, nullable reads and updates by an independent client.
+Immutable fields can narrow to a child callback in a derived layout while mutable fields remain invariant.
+Callbacks in the same recursive group as their record retain separate rules.
 
 Active element segments accept an optional reference type between the offset and the entries.
 The compiler validates the entries against that type and the segment against the table before emitting the declared segment type.

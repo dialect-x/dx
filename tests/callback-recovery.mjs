@@ -18,6 +18,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
   checkCallbackFields(compile, assemble, recover, recoverAll)
+  for (const array of [false, true]) checkSubtypeFields(compile, assemble, recover, recoverAll, array)
   const types = `
     (type $step (func (param i64 i32) (result i64)))
     (type $relay (func (param (ref null $step) i32) (result (ref null $step))))
@@ -155,7 +156,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   }
 
   for (const extra of [
-    '(type $open (sub (func))) (type $root (sub (struct))) (type $data (sub final $root (struct (field (ref null $open))))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
+    '(rec (type $open (sub (func))) (type (func))) (type $root (sub (struct))) (type $data (sub final $root (struct (field (ref null $open))))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
     '(type $outer (func (result (ref $outer))))',
     '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
   ]) {
@@ -1039,6 +1040,66 @@ function checkCallbackGlobals(compile, assemble, recover, recoverAll) {
     assert.equal(WebAssembly.validate(invalid), false, decl)
     assert.equal(recover(invalid, 'bad'), 'unsupported global type', decl)
     assert.equal(recoverAll(invalid), 'unsupported global type', decl)
+  }
+}
+
+function checkSubtypeFields(compile, assemble, recover, recoverAll, array) {
+  const types = `(type $base (sub (func (param eqref) (result anyref))))
+    (type $child (sub final $base (func (param anyref) (result (ref i31)))))`
+  const layout = field => array ? `(array ${field})` : `(struct (field ${field}))`
+  const create = array ? 'array.new_fixed $box 1' : 'struct.new $box'
+  const read = array ? 'i32.const 0 array.get $box' : 'struct.get $box 0'
+  const write = array ? 'array.set $box' : 'struct.set $box 0'
+  const index = array ? 'i32.const 0' : ''
+  const mutable = `${types} (type $box ${layout('(mut (ref null $base))')})`
+  const original = assemble(`(module ${mutable}
+    (func $answer (type $child) i32.const 42 ref.i31)
+    (elem declare func $answer)
+    (func (export "make") (result (ref $box)) ref.func $answer ${create})
+    (func (export "read") (param (ref $box)) (result anyref)
+      ref.null eq local.get 0 ${read} call_ref $base)
+    (func (export "reset") (param (ref $box))
+      local.get 0 ${index} ref.func $answer ${write}))`)
+  const client = new WebAssembly.Module(assemble(`(module ${mutable}
+    (func (export "clear") (param (ref $box))
+      local.get 0 ${index} ref.null $base ${write}))`))
+  const {clear} = new WebAssembly.Instance(client).exports
+  const rebuilt = compile(recoverAll(original))
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const host = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const box = host.make()
+    assert.equal(host.read(box), 42)
+    clear(box)
+    assert.throws(() => host.read(box), WebAssembly.RuntimeError)
+    host.reset(box)
+    assert.equal(host.read(box), 42)
+  }
+
+  for (const [writable, downcast] of [[false, false], [true, false], [false, true]]) {
+    const field = name => layout(writable ? `(mut (ref $${name}))` : `(ref $${name})`)
+    const hierarchy = `${types}
+      (type $box (sub ${field(downcast ? 'child' : 'base')}))
+      (type $derived (sub final $box ${field(downcast ? 'base' : 'child')}))`
+    const raw = assemble(`(module ${hierarchy}
+      (func (export "run") (param (ref $derived)) (result (ref $box)) local.get 0))`)
+    const valid = !writable && !downcast
+    assert.equal(WebAssembly.validate(raw), valid)
+    const source = recover(raw, 'run')
+    if (!valid) {
+      assert.equal(source, 'signature')
+      continue
+    }
+    const invoke = new WebAssembly.Module(assemble(`(module ${hierarchy}
+      (import "host" "run" (func $run (param (ref $derived)) (result (ref $box))))
+      (func $answer (type $child) i32.const 42 ref.i31)
+      (elem declare func $answer)
+      (func (export "invoke") (result anyref)
+        ref.null eq ref.func $answer ${create.replace('$box', '$derived')}
+        call $run ${read} call_ref $base))`))
+    for (const bytes of [raw, compile(source)]) {
+      const host = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(new WebAssembly.Instance(invoke, {host}).exports.invoke(), 42)
+    }
   }
 }
 
