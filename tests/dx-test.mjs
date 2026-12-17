@@ -57,6 +57,15 @@ try {
   utimesSync(record, 100, 100)
   assert.equal(run(0, 'a.test.dx').stdout, pass.stdout)
   assert.equal(statSync(record).mtimeMs, 100000)
+  // An invalid Wasm payload exposes an unnecessary decode even when no test runs.
+  const {suite} = JSON.parse(readFileSync(record))
+  suite.wasm = 'AA=='
+  const digest = createHash('sha256').update(JSON.stringify(suite)).digest('hex')
+  writeFileSync(record, JSON.stringify({suite, digest}))
+  assert.match(run(0, '--filter', 'after').stdout, /1 passed/)
+  assert.equal(JSON.parse(readFileSync(record)).suite.wasm, suite.wasm)
+  assert.equal(run(0, '--filter', 'state').stdout, pass.stdout)
+  assert.notEqual(JSON.parse(readFileSync(record)).suite.wasm, suite.wasm)
   const stamp = statSync(join(cwd, 'helper.dx')).mtime
   write('helper.dx', '(fn ok [] bool/T false) (test "dependency" true)')
   utimesSync(join(cwd, 'helper.dx'), stamp, stamp)
@@ -68,6 +77,7 @@ try {
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
   rmSync(join(cwd, 'helper.dx'))
   assert.match(run(1, 'a.test.dx').stderr, /helper.dx/)
+  assert.match(run(1, '--filter', 'after').stderr, /helper.dx/)
   write('a.test.dx', `(global (mut n) i32/T 0)
 (fn/private step [(before i32/T)] i32/T
   (if (= (global/get n) before)

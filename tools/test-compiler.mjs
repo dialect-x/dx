@@ -12,7 +12,7 @@ const cacheDir = join(root, 'dx-tests-v1')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
-function cached(path, entry, compiler, list, block, layout) {
+function cached(path, entry, compiler, list, block, layout, matchesFilter) {
   try {
     const {digest, suite} = JSON.parse(readFileSync(path, 'utf8'))
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
@@ -27,7 +27,9 @@ function cached(path, entry, compiler, list, block, layout) {
       if (realpathSync(file) !== file) return
       if (hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
     }
-    const module = list ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
+    // Check inputs first so a filter never hides a new test or a dependency error.
+    const skip = list || !suite.tests.some(matchesFilter)
+    const module = skip ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
     return {tests: suite.tests, module}
   } catch {
     // Missing inputs need a fresh diagnostic.
@@ -155,7 +157,7 @@ function startWorker(data) {
  * Compiles test entries with bounded parallelism and reuses cached results.
  * @yields Individual results in input order.
  */
-export async function* compileTests(entries, list, jobs, standalone) {
+export async function* compileTests(entries, list, jobs, standalone, matchesFilter) {
   const compiler = hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
   const workers = []
@@ -172,7 +174,7 @@ export async function* compileTests(entries, list, jobs, standalone) {
         catch (error) { item.error = error.message; continue }
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.json')
-        item.result = cached(path, entry, compiler, list, block, layout)
+        item.result = cached(path, entry, compiler, list, block, layout, matchesFilter)
         if (!item.result) {
           Object.assign(item, {entry, path, list, layout})
           queue.push(item)

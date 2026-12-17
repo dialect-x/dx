@@ -149,8 +149,10 @@ function* entries(file) {
   }
 }
 
+const matchesFilter = ([name]) => name.includes(filter)
+
 async function run(file, {module, tests}) {
-  const matches = tests.filter(([name]) => name.includes(filter))
+  const matches = tests.filter(matchesFilter)
   if (!matches.length) return
   if (list) {
     for (const [name, , line, column] of matches) console.log(`${file}:${line}:${column} ${name}`)
@@ -205,7 +207,7 @@ try {
   for (const path of paths.length ? paths : ['.']) discover(path)
   if (files.size) {
     const broken = new Set()
-    for await (const {file, result, error} of compileTests(suites(), list, jobs, standalone)) {
+    for await (const {file, result, error} of compileTests(suites(), list, jobs, standalone, matchesFilter)) {
       let message = error ?? result.error
       if (message === undefined) {
         try { await run(file, result) }
