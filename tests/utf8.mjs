@@ -163,6 +163,28 @@ export function checkStreamingUtf8(compile) {
   const feed = (d, bytes) => api.feed(d, toBytes(api, bytes))
   const text = s => Array.from({length: api['length-of'](s)}, (_, i) =>
     String.fromCharCode(api['unit-at'](s, i))).join('')
+  // Compare the earliest rejection with a strict streaming decoder before signaling EOF.
+  function checkPrefix(bytes) {
+    const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
+    let expected
+    try {
+      expected = decoder.decode(Uint8Array.from(bytes), {stream: true})
+    } catch (error) {
+      if (error.code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw error
+    }
+    const state = api.make()
+    const [status, part] = feed(state, bytes)
+    const label = bytes.map(b => b.toString(16)).join(' ')
+    assert.equal(status, expected === undefined ? 0n : -1n, label)
+    assert.equal(text(part), expected ?? '', label)
+    assert.equal(api.finish(state), expected ? -1n : 0n, label)
+  }
+  for (let lead = 0; lead <= 255; lead++) {
+    checkPrefix([lead])
+    if (lead >= 0xc2 && lead <= 0xf4) {
+      for (let second = 0; second <= 255; second++) checkPrefix([lead, second])
+    }
+  }
   // Try every partition of each character, including one-byte chunks.
   for (const scalar of ['\0', '¢', '€', '🙂', '\u0800', '\ud7ff', '\ue000', '\u{10ffff}']) {
     const bytes = encoder.encode(scalar)

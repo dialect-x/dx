@@ -1721,6 +1721,8 @@ The [cursor tests](tests/cursor.test.dx) verify exact pull counts, early termina
 [Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
 The CLI supplies the descriptor read and owns file cleanup.
 The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
+The [UTF-8 tests](tests/utf8.mjs) compare every first byte and every second byte after a legal multibyte lead with a strict streaming decoder.
+A malformed prefix fails immediately even when it is shorter than the indicated sequence length.
 
 [Native exports](.claude/skills/dx/references/wasm-interop.md) can return fresh right-nested pairs as separate Wasm results.
 The standalone compiler emits the fields of positional `new pair/T` and `pair/make` in order through sequential bindings, explicit returns and final conditionals.

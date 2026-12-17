@@ -85,7 +85,8 @@ try {
   }
   assert(sizes.nfc < sizes.nfkd, 'Even canonical composition should be smaller than compatibility decomposition')
   for (const s of ['', 'a\ud800Σ', 'a\udc00Σ', 'AΣ\ud800B', 'ﬃ\ud800Ａ\u030a\udc00①',
-    '𐐀Σ\u{E0100}A', 'A' + '\u0345'.repeat(8192) + 'Σ']) {
+    '𐐀Σ\u{E0100}A', 'A' + '\u0345'.repeat(8192) + 'Σ',
+    ...[29, 30, 31, 64].map(n => 'z' + '\u0301'.repeat(n) + '\uff9e')]) {
     for (const form of forms) checkForm(form, s, s.normalize(form.toUpperCase()), ' on boundary input')
     assert.equal(convert('lowercase', s), s.toLowerCase())
     assert.equal(convert('uppercase', s), s.toUpperCase())
