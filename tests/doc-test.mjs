@@ -72,7 +72,7 @@ try {
   writeFileSync(helper, '(fn n [] i32/T 42)')
   writeFileSync(entry, source)
   assert.match(run(1, 'guide').stderr, /No tests found/)
-  assert.equal(run(0, '--list', file).stdout,
+  assert.equal(run(0, '--jobs', '2', '--list', file).stdout,
     file + ':19:3 same\n' + file + ':25:3 same\n')
   const failure = run(1, file, '--cases', '3')
   assert.match(failure.stdout, /1 passed, 1 failed, 0 file errors/)
@@ -87,7 +87,7 @@ try {
   writeFileSync(helper, '(fn n [] i32/T 41)')
   assert.match(run(1, file).stderr, /guide\/notes.md:19:3: FAIL same/)
   writeFileSync(entry, '\n' + source.replace('(= (value) 42)', '42').replace('(+ 4 seed)', '4'))
-  const invalid = run(1, file)
+  const invalid = run(1, '--jobs', '2', file)
   assert.match(invalid.stderr, /notes.md:20:3: test expects bool\/T, got i32\/T/)
   assert.match(invalid.stdout, /1 passed, 0 failed, 1 file error/)
   writeFileSync(entry, 'intro\n```dx\n(test "unfinished" true\n```')

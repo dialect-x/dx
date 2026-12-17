@@ -3,6 +3,26 @@
 (import std/json)
 (import std/text)
 
+(test "documentation batches keep padded lines and escaped strings in order"
+  (let/* [
+    (first "\n\n(test \"🪶\" true)\r\n")
+    (second "\r(test \"next\" false)")
+    (wire (text/format "[" (json/quote first) ", \"\"," (json/quote second) "]"))]
+    (match (session-request/try-blocks wire 3)
+      ((Ok (:array a "" b)) (and (text/= a first) (text/= b second)))
+      (_ false))))
+
+(test "a malformed documentation batch cannot shift later entries"
+  (and
+    (array/all (array/literal _ "null" "[" "[\"ok\", 0]" "[\"ok\",\"end\"] extra") (lambda [input]
+      (match (session-request/try-blocks input 2)
+        ((Err "expected an array of documentation blocks") true)
+        (_ false))))
+    (array/all (array/literal _ "[]" "[\"one\"]" "[\"one\",\"two\",\"three\"]") (lambda [input]
+      (match (session-request/try-blocks input 2)
+        ((Err "expected one documentation block per entry") true)
+        (_ false))))))
+
 (test "checker commands accept only complete decimal positions"
   (and
     (array/all (array/literal _ "references 1 1" "definition --offset 0"

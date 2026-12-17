@@ -93,7 +93,7 @@ function compile(compiler, group) {
         else resolve(stdout)
       })
     child.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error) })
-    child.stdin.end(block?.source)
+    child.stdin.end(block && group.length > 1 ? JSON.stringify(group.map(job => job.source)) : block?.source)
   })
 }
 
@@ -144,16 +144,16 @@ function* batches(entries, size) {
 }
 
 // Keep the large compiler suites independent so a single batch cannot hold up the queue.
-// Only loose files under identical grants can share a compiler process.
+// Keep documentation inputs separate from files read directly under the same grants.
 function groups(queue, jobs) {
   const limit = Math.min(4, Math.ceil(queue.length / jobs))
   const pending = []
   let previous
   for (const job of queue) {
     const {root, file, library} = job.layout
-    const shared = !job.list && !job.block && !library && !compilerSuite(join(root, file))
+    const shared = !library && !compilerSuite(join(root, file))
     const group = pending.at(-1)
-    if (shared && root === previous && group.length < limit) group.push(job)
+    if (shared && root === previous && !!job.block === !!group[0].block && group.length < limit) group.push(job)
     else pending.push([job])
     previous = shared ? root : undefined
   }

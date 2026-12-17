@@ -22,6 +22,28 @@ function run(status, ...args) {
   assert.equal(r.status, status, r.stdout + r.stderr)
   return r
 }
+// Compare every frame against a separate compiler invocation, including diagnostic and listing bytes.
+function compareBatch(compiler, files, blocks) {
+  const [first, middle, last] = files
+  const names = ['--', '--batch', middle, last]
+  const entry = join(cwd, first)
+  for (const query of ['tests', 'test-list']) {
+    const compile = i => compileStandalone(compiler, join(cwd, files[i]), query,
+      {block: blocks && {source: blocks[i]}})
+    let diagnostic
+    assert.throws(() => compile(1), error => {
+      diagnostic = Buffer.from(error.message)
+      return error.message.includes(middle)
+    })
+    const a = compile(0), b = compile(2)
+    assert.deepEqual(compileStandalone(compiler, entry, query,
+      {names, block: blocks && {source: JSON.stringify(blocks)}}), Buffer.concat([
+      Buffer.from(a.length + '\n'), a,
+      Buffer.from(-diagnostic.length + '\n'), diagnostic,
+      Buffer.from(b.length + '\n'), b,
+    ]))
+  }
+}
 function changingImport(compiler) {
   const file = 'changing.test.dx', dependency = 'changing.dx'
   writeFileSync(join(cwd, file), '(import changing) (test "value" (= (changing/value) 1))', {flag: 'wx'})
@@ -321,26 +343,26 @@ try {
   assert.match(trace.stderr, /case 1 of 100, replay with --seed 37 --cases 1/)
   assert.equal(run(1, '--seed', '37', '--cases', '1', 'a.test.dx').stderr,
     trace.stderr.replace('case 1 of 100', 'case 1 of 1'))
-  // Each frame must match a fresh compiler invocation, including UTF-8 diagnostic bytes.
   if (process.env.DX_COMPILER) {
     const compiler = resolve(process.env.DX_COMPILER)
     changingImport(compiler)
-    const compile = (file, ...names) => compileStandalone(compiler, join(cwd, file), 'tests', {names})
-    const first = 'first.test.dx', middle = 'second λ.test.dx', last = 'third suite.test.dx'
-    writeFileSync(join(cwd, first), '(fn/private local [] bool/T true) (test "first" (local))', {flag: 'wx'})
-    writeFileSync(join(cwd, middle), '(test "error" 0)', {flag: 'wx'})
-    writeFileSync(join(cwd, last), '(fn/private local [] i32/T 3) (test "third" (= (local) 3))', {flag: 'wx'})
-    let diagnostic
-    assert.throws(() => compile(middle), error => {
-      diagnostic = Buffer.from(error.message)
-      return error.message.includes(middle)
-    })
-    const a = compile(first), b = compile(last)
-    assert.deepEqual(compile(first, '--', '--batch', middle, last), Buffer.concat([
-      Buffer.from(a.length + '\n'), a,
-      Buffer.from(-diagnostic.length + '\n'), diagnostic,
-      Buffer.from(b.length + '\n'), b,
-    ]))
+    const files = ['first.test.dx', 'second λ.test.dx', 'third suite.test.dx']
+    const bodies = [
+      '(fn/private local [] bool/T true) (test "first" (local))',
+      '(test "error" 0)',
+      '(fn/private local [] i32/T 3) (test "third" (= (local) 3))',
+    ]
+    for (const [i, file] of files.entries()) writeFileSync(join(cwd, file), bodies[i], {flag: 'wx'})
+    compareBatch(compiler, files)
+    // Repeated paths must still use the right revision, coordinates and digest.
+    const page = 'one 🪶.md'
+    const blocks = bodies.map((body, i) => '\n'.repeat(i * 5 + 2) + '; λ\r\n' + body + '\r\n')
+    compareBatch(compiler, [page, page, page], blocks)
+    const names = ['--', '--batch', page]
+    assert.throws(() => compileStandalone(compiler, join(cwd, page), 'tests',
+      {names, block: {source: JSON.stringify(blocks)}}), /expected one documentation block per entry/)
+    assert.throws(() => compileStandalone(compiler, join(cwd, page), 'test-list',
+      {names, block: {source: '["first",null]'}}), /expected an array of documentation blocks/)
   }
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.

@@ -390,13 +390,18 @@ Run `./dx test compiler/position.test.dx` to verify seed references and helper c
 Follow `suite/compile` for test exports, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
 
 Use `--entry a.test.dx tests -- --batch b.test.dx c.test.dx` to compile sibling suites within one set of directory grants.
+Use `test-list` instead of `tests` to batch listings.
+For a batch with `--test-block`, send one JSON array of padded source strings on stdin, including the first entry.
+Different blocks in the same file repeat its path in the arguments.
+The compiler validates the array and entry count before writing any frames.
 Each response starts with a signed decimal byte count and LF.
-A positive count introduces the original Wasm module and a negative count introduces a UTF-8 diagnostic of the indicated absolute length.
+A positive count introduces the original Wasm module or UTF-8 listing with its final LF.
+A negative count introduces a UTF-8 diagnostic of the indicated absolute length.
 A failed suite leaves later entries runnable.
 Share parsed documents and their lazy UTF-8 digests through `source/Cache` only after rereading each file and matching its path and complete text.
 Keep namespace resolution and checking local to each entry.
 To exercise changes between suites deterministically, replace an import when the WASI host receives the last byte of a frame.
-Run `tests/commands.sh dx-test` to compare the bytes with separate compilations and check serial and parallel output.
+Run `tests/commands.sh dx-test doc-test` to compare the bytes with separate compilations and check serial and parallel output.
 Keep the large compiler suites independent when tuning group sizes and measure elapsed time alongside CPU time.
 An entry with no tests emits a valid module with no function exports.
 For Markdown, pass the padded block to `--std --entry guide/example.md --test-block tests` on stdin.

@@ -105,10 +105,14 @@ The [overlay tests](tests/check-session.mjs) compare local and standard definiti
 The formatter and test runner share the [dX documentation reader](pkg/documentation/README.md) for closed Markdown fences and marked source examples.
 The checkout caches this reader and the distribution includes it in `lib/catalog.wasm`.
 
+The [test runner](tools/test-compiler.mjs) batches cold listings and documentation examples under identical directory grants.
+Repeated paths keep separate source text, locations and input hashes.
+The [batch checks](tests/dx-test.mjs) compare each module, listing and diagnostic with a separate compilation.
+
 ## Next small milestone
 
-Batch cold test listings and documentation tests under identical directory grants.
-Match one-shot output, diagnostics, source locations and input hashes even when one block in the batch fails.
+Reuse completed signatures for calls to declared functions within one checking pass.
+Resolve lexical bindings first and retain separate body flags and editor reports.
 
 ## Implementation notes
 

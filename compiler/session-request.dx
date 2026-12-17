@@ -8,6 +8,14 @@
 ; Carries a single unsaved entry and the inspection to run against it.
 (struct T [(source text/T) (query text/T)])
 
+; Reads a batch of padded documentation sources in entry order, including repeated paths.
+; Checks the count before the compiler writes any output.
+(fn try-blocks [(input text/T) (size i32/T)] (result/T (array/T text/T) text/T)
+  (let blocks (try/result (json/read-with input (json/decode-array json/decode-text))
+    :map-error (lambda [_] "expected an array of documentation blocks"))
+    (if (= (array/length blocks) size) (variant _ Ok blocks)
+      (raise "expected one documentation block per entry"))))
+
 ; The line protocol accepts ECMAScript whitespace and line terminators, including U+FEFF.
 (fn/private separator [(code i32/T)] bool/T
   (match code

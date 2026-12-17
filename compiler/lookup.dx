@@ -107,7 +107,8 @@
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
   (reuse (option/T source/Cache) :default (variant _ None))
-  (overlay (option/T text/T) :default (variant _ None))] (result/T source/Program text/T)
+  (overlay (option/T text/T) :default (variant _ None))
+  (example (option/T text/T) :default (variant _ None))] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -116,11 +117,10 @@
             ((Some revision) (read-source revision input file))
             (_ (read (get input separate) file)))))
         (standard (get input standard))
-        (block (if (get input block)
-          (match (cli/read-stdin-text)
-            ((Err _) (raise "cannot read documentation block"))
-            ((Ok text) (variant option/T Some text)))
-          (variant _ None)))
+        (block (match example
+          ((None) :when (get input block)
+            (variant option/T Some (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read documentation block"))))
+          (_ example)))
         (resolver (if (get input library)
           (let libraries (try/result (libraries (path/parent path) files))
             (variant option/T Some (library/resolver libraries)))
@@ -211,7 +211,8 @@
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
-  (reuse (option/T source/Cache) :optional)]
+  (reuse (option/T source/Cache) :optional)
+  (example (option/T text/T) :default (variant _ None))]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
@@ -283,7 +284,7 @@
       (_ (variant _ None))))
     (original (try/result (program request (match query
       ((:or (Tests) (TestList) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs)) (variant _ Some files))
-      (_ (variant _ None))) :reuse reuse :overlay overlay)))
+      (_ (variant _ None))) :reuse reuse :overlay overlay :example example)))
     (prepared (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0)))))
     (input (get prepared graph))
     (index (get prepared index))
@@ -381,11 +382,14 @@
 
 (struct/private Watched [(directory i32/T) (path text/T) (bytes (option/T byte-array/T))])
 
+; Strings decoded from files and compiler messages contain only valid scalars.
+(fn/private encoded [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
+
 (fn/private watch [(entry Input) (path text/T) (content (option/T text/T))] Watched
   (let/* [
     (std (and (get entry separate) (text/starts-with path "std/")))
-    (bytes (option/map content (lambda [data]
-      (match (utf8/encode data) ((Ok value) value) (_ (trap))))))]
+    (bytes (option/map content encoded))]
     (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) bytes)
       (new Watched 3 path bytes))))
 
@@ -522,7 +526,7 @@
                 ((Ok true) true)
                 (_ false)) old)
               (_ (let content (try/result (read false path :follow false))
-                (new StandardFile content (match (utf8/encode content) ((Ok bytes) bytes) (_ (trap))))))))))]
+                (new StandardFile content (encoded content))))))))]
           (do
             (map/put current path item)
             (variant _ Ok (get item content))))))))
@@ -680,28 +684,38 @@
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
-; Frames each suite independently so a diagnostic cannot consume a later module.
+(fn/private frame [(data byte-array/T) (error bool/T)] unit/T
+  (let size (byte-array/length data)
+    (do (cli/println (if error (- 0 size) size)) (cli/write-bytes data))))
+
+(fn/private test-blocks [(entry Input) (size i32/T)] (result/T (array/T text/T) text/T)
+  (if (! (get entry block)) (variant _ Ok (array/literal text/T))
+    (let input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read documentation blocks"))
+      (session-request/try-blocks input size))))
+
+; Frames each suite independently so a diagnostic cannot consume a later module or listing.
 ; The loader rereads every path before sharing syntax with the last complete graph.
-(fn/private test-batch [(entry Input) (names (array/T text/T)) (at i32/T) (documents source/Cache)] unit/T
+(fn/private test-batch [(entry Input) (query Query) (names (array/T text/T)) (blocks (array/T text/T))
+  (at i32/T) (documents source/Cache)] unit/T
   (if (= at (array/length names)) ()
     (let current (if (= at 0) entry (with entry {entry (variant _ Some (array/get names at))}))
       (do
-        (match (batch current (variant _ None) (variant _ Tests) (array/literal text/T) :reuse documents)
-          ((Ok (Module data)) (do (cli/println (byte-array/length data)) (cli/write-bytes data)))
-          ((Err message)
-            (match (utf8/encode message)
-              ((Ok bytes)
-                (do (cli/println (text/format "-" (byte-array/length bytes))) (cli/write-bytes bytes)))
-              (_ (trap))))
+        (match (batch current (variant _ None) query (array/literal text/T)
+          :reuse documents :example (array/maybe-get blocks at))
+          ((Ok (Module data)) (frame data false))
+          ((Ok (Lines (:array listing))) (frame (encoded (text/format listing "\n")) false))
+          ((Err message) (frame (encoded message) true))
           (_ (trap)))
-        (test-batch entry names (+ at 1) documents)))))
+        (test-batch entry query names blocks (+ at 1) documents)))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
-    ((Tests) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
-      (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
+    ((:or (Tests) (TestList)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
+      (match (get entry entry) ((Some _) true) (_ false))
       (match owner ((None) true) (_ false)))
-      (test-batch entry names 0 (source/cache)))
+      (match (test-blocks entry (array/length names))
+        ((Ok blocks) (test-batch entry query names blocks 0 (source/cache)))
+        ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
         (match owner ((None) true) (_ false))
