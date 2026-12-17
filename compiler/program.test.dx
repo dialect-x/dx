@@ -1432,6 +1432,27 @@
         "(x i32/T) (mut y i32/T :packed 8) (z (-> i32/T))")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
 
+(test "WasmGC parent callback fields respect signatures and nullability"
+  (let/* [
+    (accepts (lambda [parent child]
+      (result/is-ok (check (text/format
+        "(struct Root [(" parent ")] :wasm/open) "
+        "(struct Leaf [(" child ")] :wasm/parent Root)") ""))))]
+    (and
+      (accepts "mut f funcref" "mut f funcref")
+      (accepts "f funcref" "f (Nullable (FnRef i32/T i32/T))")
+      (accepts "f funcref" "f non-null-funcref")
+      (accepts "f non-null-funcref" "f (FnRef i32/T)")
+      (accepts "f (Nullable (FnRef i32/T))" "f (Nullable nofunc/T)")
+      (accepts "f (Nullable (FnRef Leaf i32/T))" "f (FnRef Leaf i32/T)")
+      (! (accepts "mut f funcref" "mut f (FnRef i32/T)"))
+      (! (accepts "mut f (Nullable (FnRef i32/T))" "mut f (FnRef i32/T)"))
+      (! (accepts "f (FnRef i32/T)" "f (FnRef i64/T)"))
+      (! (accepts "f (FnRef i32/T)" "f (Nullable (FnRef i32/T))"))
+      (! (accepts "f non-null-funcref" "f funcref"))
+      (! (accepts "f funcref" "f extern/T"))
+      (! (accepts "f any/T" "f (FnRef i32/T)")))))
+
 (test "WasmGC parent host and exception fields keep separate heaps"
   (let/* [
     (accepts (lambda [parent child]

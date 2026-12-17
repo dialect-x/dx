@@ -8,7 +8,9 @@ A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 The checker and reader support chains of up to 63 parent links.
 The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
-Inherited fields support numbers, vectors and references to GC data, host values or exceptions.
+Inherited fields support numbers, vectors and references to GC data, functions, host values or exceptions.
+A read-only function field can narrow from an erased reference to a typed callback.
+A mutable callback can take the child as an argument even when a parent stores it.
 A parent view preserves the identity of a host object or caught exception stored through the child.
 External and exception references each have a distinct null-only subtype.
 A read-only reference can narrow to a subtype or become non-null.
@@ -1408,8 +1410,8 @@ Positional fallback labels retain the original segment indices.
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
 
-[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and its callback second.
-The callback must refer to the record in at least one parameter or result.
+[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.
+The callback must refer to the last record in at least one parameter or result and may also refer to its ancestors.
 Other slots can carry numbers, vectors, supported abstract references, earlier records or arrays, standalone functions or continuations and the record itself.
 Resolve earlier aggregates before constructing the group and propagate visibility through the callback’s parameters and results.
 The callback field and each record reference can be nullable independently.
@@ -2424,10 +2426,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support function references in inherited record fields.
-Start with a mutable nullable function reference written through the root and called through the leaf.
-Cover erased and typed signatures, null-only refinement and callbacks whose parameter refers back to the child.
-Keep writable slots invariant and reject incompatible signatures across recovery and direct source.
+Support continuation references in inherited record fields.
+Start with a nullable typed continuation stored through a parent view and resumed through a child.
+Verify that recovery preserves the continuation signature and single-use behavior.
+Cover erased and null-only references and reject incompatible changes to writable fields.
 
 ### Recent progress
 

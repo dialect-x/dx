@@ -2853,12 +2853,6 @@
 (fn/private root-type [(ty Subtype)] bool/T
   (and (get ty final) (match (get ty supertype) ((None) true) (_ false))))
 
-; Both open and final records can participate in a supported recursive layout.
-(fn/private record-root [(ty Subtype)] bool/T
-  (match ty
-    ({supertype (None) composite (Struct _)} true)
-    (_ false)))
-
 ; An earlier aggregate group can supply a callback slot.
 ; Declaration checks the entire layout including connectivity and parent types.
 (fn/private callback-aggregate [(types TypeSection) (index i32/T) (before i32/T)] bool/T
@@ -2948,8 +2942,8 @@
         (list/all fields (lambda [field]
           (match (get field storage)
             ((Value (Reference {heap (TypeIndex i)}))
-              (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false)))
-            ((Value (Reference {heap (:or (Extern) (NoExtern) (Exn) (NoExn))})) true)
+              (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func))) true) (_ false)))
+            ((Value (Reference {heap (:or (Extern) (NoExtern) (Exn) (NoExn) (Func) (NoFunc))})) true)
             ((Value (Reference ref)) (internal-slot-type ref))
             (_ true)))))
       (variant _ Ok fields))
@@ -3004,10 +2998,10 @@
     (first (get group first))
     (count (get group count))
     ; Only aggregate members get declarations.
-    ; The record field emits the callback type, but both members participate in the connectivity check.
+    ; The record field emits the final callback type, which still participates in the connectivity check.
     (callback (record-callback-type types group))
     (has-callback (match callback ((Some _) true) (_ false)))
-    (members (if has-callback 1 count))
+    (members (if has-callback (- count 1) count))
     (end (+ first members))
     (array-start (first-array types first end))
     (_ (if (and (< index end) (bool/= is-array (>= index array-start))) () (return (variant _ Err fail))))
@@ -3018,7 +3012,7 @@
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
     (_ (match graph
-      ((Some edges) :when has-callback (digraph/connect edges (+ first 1) first))
+      ((Some edges) :when has-callback (digraph/connect edges end (- end 1)))
       (_ false)))
     (emit (list/prepend (variant AggregateTask Emit group array-start members) rest))
     ; Resolve earlier aggregates mentioned only by callback slots before constructing the record.
@@ -3046,8 +3040,8 @@
           (variant _ Ok pending) (variant _ Err fail)))
       ((None) (variant _ Ok pending)))))
 
-; dX emits the record first and its native callback second.
-; Both edges must point inside this group.
+; dX emits a parent chain followed by its native callback.
+; The callback must refer back to the last record.
 ; A matching signature outside it is distinct.
 (fn/private callback-record [(value ValueType) (index i32/T)] bool/T
   (match value
@@ -3056,29 +3050,37 @@
     (_ false)))
 
 ; External dependencies must precede the entire group.
-(fn/private record-callback-value [(types TypeSection) (value ValueType) (index i32/T)] bool/T
+(fn/private record-callback-value [(types TypeSection) (value ValueType) (index i32/T) (first i32/T)] bool/T
   (match value
     ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
     ((Reference {heap (TypeIndex i)})
-      (or (= i index) (and (i32/less-unsigned i index)
+      (or (and (>= i first) (<= i index)) (and (i32/less-unsigned i first)
         (match (indexed-heap-kind types i)
-          ((Some (:or (Struct) (Array))) (callback-aggregate types i index))
+          ((Some (:or (Struct) (Array))) (callback-aggregate types i first))
           ((Some (:or (Func) (Cont))) (final-root-type types i))
           (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
+(fn/private visitor-record [(group RecGroup)] i32/T
+  (- (+ (get group first) (get group count)) 2))
+
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
-  (if (!= (get group count) 2) (variant _ None)
+  (if (or (< (get group count) 2) (> (get group count) 65)) (variant _ None)
     (let/* [
       (first (get group first))
+      (last (visitor-record group))
       (node (array/get (get types types) first))
-      (callback (array/get (get types types) (+ first 1)))]
-      (if (and (record-root node) (root-type callback))
+      (callback (array/get (get types types) (+ last 1)))]
+      (if (and (root-type callback) (match (get node composite) ((Struct _) true) (_ false))
+        (iter/all (iter/range (+ first 1) (+ last 1)) (lambda [i]
+          (match (array/get (get types types) i)
+            ({supertype (Some parent) composite (Struct _)} (= parent (- i 1)))
+            (_ false)))))
         (match (get callback composite)
           ((Function sig)
             (let/* [
-              (back-edge (lambda [(ty ValueType)] (callback-record ty first)))
-              (supported (lambda [(ty ValueType)] (record-callback-value types ty first)))]
+              (back-edge (lambda [(ty ValueType)] (callback-record ty last)))
+              (supported (lambda [(ty ValueType)] (record-callback-value types ty last first)))]
               (if (and (or (list/any (get sig parameters) back-edge) (list/any (get sig results) back-edge))
                 (list/all (get sig parameters) supported) (list/all (get sig results) supported))
                 (variant _ Some sig) (variant _ None))))
@@ -3128,7 +3130,7 @@
   (let/* [
     (types (get (get bindings interface) types))
     (sig (try/result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature))))
-    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings (get group first) depth budget))))]
+    (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings group depth budget))))]
     (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
 
 (fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask))
@@ -3210,9 +3212,10 @@
     (member (if required (if (text/= name "T") "Required" (text/format name "/required")) name))]
     (text/format namespace "/" member)))
 
-; Read-only references follow the data heap hierarchy and can remove nullability.
+; Read-only references can narrow within a heap hierarchy and remove nullability.
 (fn/private narrower-field [(bindings DeclarationBindings) (expected SlotType) (actual SlotType)] bool/T
   (match expected
+    ((:or (Callback _) (Erased _)) (accepts-entry (get (get bindings interface) types) expected actual))
     ((Gc target _)
       (match actual
         ((Gc source _) :when (or (get target nullable) (! (get source nullable)))
@@ -3516,7 +3519,7 @@
     (_ (variant _ Unavailable))))
 
 ; Siblings share the expansion budget but descend independently from the same depth.
-(enum/private SignatureScope (Recursive DeclarationBindings i32/T i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
+(enum/private SignatureScope (Recursive DeclarationBindings RecGroup i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -4385,14 +4388,14 @@
       (let/* [
         (fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
-          ((Recursive bindings first depth budget)
+          ((Recursive bindings group depth budget)
             (match (get ref heap)
-              ((TypeIndex i) :when (= i first)
-                (return (variant _ Ok (variant SlotType Gc ref (source-aggregate bindings first)))))
+              ((TypeIndex i) :when (in-group group i)
+                (return (variant _ Ok (variant SlotType Gc ref (source-aggregate bindings i)))))
               ; Earlier dependencies follow ordinary nested signature rules.
               ((TypeIndex _)
                 (return (signature-slot ty (variant SignatureScope Inside (get (get bindings interface) types)
-                  first depth budget (variant _ Body bindings)))))
+                  (get group first) depth budget (variant _ Body bindings)))))
               (_ (return (raise fail)))))
           ((Direct types use budget)
             (let i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail))))
@@ -5333,7 +5336,7 @@
   ; Resolve the full group first.
   ; Field reads, local slots and call targets must all use the same type index when two groups share a layout.
   (let/* [
-    (layout (try/result (aggregate-layout ctx (get group first) false failure)))
+    (layout (try/result (aggregate-layout ctx (visitor-record group) false failure)))
     (shape (try/result (result/of-option (layout-callback layout) failure)))]
     (variant _ Ok (pair/make (+ (get layout index) 1) shape))))
 

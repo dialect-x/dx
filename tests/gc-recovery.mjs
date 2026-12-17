@@ -1268,6 +1268,114 @@ function checkInheritedReferences(compile, recover, recoverAll) {
   assert.equal(recover(invalid, 'keep'), 'signature')
 }
 
+function checkInheritedCallbacks(compile, recover, recoverAll) {
+  for (const [parent, child] of [
+    ['(mut funcref)', '(mut (ref null $f))'],
+    ['(mut (ref null $f))', '(mut (ref $f))'],
+    ['(ref $f)', '(ref null $f)'],
+    ['(ref $f)', '(ref $g)'],
+    ['(ref func)', 'funcref'],
+    ['funcref', 'externref'],
+  ]) {
+    const invalid = assemble(`(module
+      (type $f (func (result i32)))
+      (type $g (func (result i64)))
+      (type $root (sub (struct (field ${parent}))))
+      (type $leaf (sub final $root (struct (field ${child}))))
+      (func (export "run") (param (ref $leaf))))`)
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'run'), 'signature')
+  }
+
+  const raw = assemble(`(module
+    (type $f (func (param i32) (result i32)))
+    (type $root (sub (struct (field (mut (ref null $f))) (field (mut funcref)) (field funcref) (field funcref))))
+    (type $leaf (sub final $root (struct (field (mut (ref null $f))) (field (mut funcref))
+      (field (ref $f)) (field nullfuncref))))
+    (func (export "inc") (type $f) local.get 0 i32.const 1 i32.add)
+    (func (export "make") (param (ref $f)) (result (ref $leaf))
+      ref.null $f ref.null func local.get 0 ref.null nofunc struct.new $leaf)
+    (func (export "write") (param (ref $root) (ref null $f))
+      local.get 0 local.get 1 struct.set $root 0)
+    (func (export "erase") (param (ref $root) funcref)
+      local.get 0 local.get 1 struct.set $root 1)
+    (func (export "read") (param (ref $leaf)) (result funcref) local.get 0 struct.get $leaf 1)
+    (func (export "first") (param (ref $root)) (result funcref) local.get 0 struct.get $root 2)
+    (func (export "run") (param (ref $leaf)) (result i32)
+      i32.const 40 local.get 0 struct.get $leaf 0 call_ref $f local.get 0 struct.get $leaf 2 call_ref $f))`)
+  const rebuilt = compile(recoverAll(raw))
+  const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(loadInherited)
+  const selected = loadInherited(compile(recover(raw, 'run')))
+  for (const writer of modules) {
+    for (const reader of modules) {
+      const leaf = reader.make(writer.inc)
+      assert.equal(reader.first(leaf), writer.inc)
+      assert.throws(() => writer.run(leaf), WebAssembly.RuntimeError)
+      writer.write(leaf, reader.inc)
+      assert.equal(reader.run(leaf), 42)
+      assert.equal(selected.run(leaf), 42)
+      assert.throws(() => writer.write(leaf, writer.make), TypeError)
+      writer.erase(leaf, writer.make)
+      assert.equal(reader.read(leaf), writer.make)
+      writer.erase(leaf, null)
+      assert.equal(reader.read(leaf), null)
+      writer.write(leaf, null)
+      assert.throws(() => reader.run(leaf), WebAssembly.RuntimeError)
+    }
+  }
+
+  const chainSource = `(module
+    (type $base (sub (struct (field i32))))
+    (rec (type $mid (sub $base (struct (field i32) (field (ref $visit)))))
+         (type $child (sub final $mid (struct (field i32) (field (ref $visit)) (field i32))))
+         (type $visit (func (param (ref $mid) (ref $child)) (result i32))))
+    (func (export "sum") (type $visit)
+      local.get 0 struct.get $mid 0 local.get 1 struct.get $child 2 i32.add)
+    (func (export "make") (param (ref $visit)) (result (ref $child))
+      i32.const 40 local.get 0 i32.const 2 struct.new $child)
+    (func (export "call") (type $visit)
+      local.get 0 local.get 1 local.get 0 struct.get $mid 1 call_ref $visit))`
+  const chain = assemble(chainSource)
+  // A separate singleton with matching parameters would lose its distinct identity on recovery.
+  const separate = assemble(chainSource.replace('(export "call") (type $visit)',
+    '(export "call") (param (ref $mid) (ref $child)) (result i32)'))
+  assert.ok(WebAssembly.validate(separate))
+  assert.equal(recover(separate, 'call'), 'signature')
+  const source = loadInherited(chain)
+  const target = loadInherited(compile(recoverAll(chain)))
+  const child = source.make(target.sum)
+  assert.equal(target.call(child, target.make(source.sum)), 42)
+
+  const recursive = assemble(`(module
+    (rec (type $root (sub (struct (field (mut (ref null $visit))))))
+         (type $leaf (sub final $root (struct (field (mut (ref null $visit))) (field i32))))
+         (type $visit (func (param (ref $leaf)) (result i32))))
+    (func (export "make") (result (ref $leaf)) ref.null $visit i32.const 42 struct.new $leaf)
+    (func (export "read") (type $visit) local.get 0 struct.get $leaf 1)
+    (func (export "write") (param (ref $root) (ref null $visit))
+      local.get 0 local.get 1 struct.set $root 0)
+    (func (export "run") (type $visit)
+      local.get 0 local.get 0 struct.get $leaf 0 call_ref $visit))`)
+  const direct = compile(`
+    (struct Root [(mut f (Nullable (FnRef Leaf i32/T)))] :wasm/open)
+    (struct Leaf [(mut f (Nullable (FnRef Leaf i32/T))) (n i32/T)] :wasm/parent Root)
+    (fn make [] Leaf (new Leaf (ref/null (FnRef Leaf i32/T)) 42))
+    (fn read [(l Leaf)] i32/T (get l n))
+    (fn write [(r Root) (f (Nullable (FnRef Leaf i32/T)))] unit/T (set r f f))
+    (fn run [(l Leaf)] i32/T (apply (ref/require-non-null (get l f)) l))`)
+  const linked = compile(recoverAll(recursive))
+  const visitors = [recursive, direct, linked, compile(recoverAll(linked))].map(loadInherited)
+  for (const writer of visitors) {
+    for (const reader of visitors) {
+      const leaf = reader.make()
+      writer.write(leaf, reader.read)
+      assert.equal(writer.run(leaf), 42)
+      writer.write(leaf, null)
+      assert.throws(() => reader.run(leaf), WebAssembly.RuntimeError)
+    }
+  }
+}
+
 function checkInheritedHandles(compile, recover, recoverAll) {
   for (const [base, child] of [
     ['(mut externref)', '(mut (ref extern))'],
@@ -1463,6 +1571,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkRecordParents(compile, recover, recoverAll)
   checkRecordAncestors(compile, recover, recoverAll)
   checkInheritedReferences(compile, recover, recoverAll)
+  checkInheritedCallbacks(compile, recover, recoverAll)
   checkInheritedHandles(compile, recover, recoverAll)
   checkInheritedArrays(compile, recover, recoverAll)
   checkRecursiveParents(compile, recover, recoverAll)
@@ -2042,7 +2151,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct))))',
-    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field funcref)))))',
+    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $open))))) (type $open (sub (func))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -2152,8 +2261,8 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub final $root (struct (field funcref)))', '(sub (array exnref))']) {
-    const bad = assemble(`(module (type $root (sub (struct))) (type $t ${layout})
+  for (const layout of ['(sub final $root (struct (field (ref null $open))))', '(sub (array exnref))']) {
+    const bad = assemble(`(module (type $open (sub (func))) (type $root (sub (struct))) (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)
     assert.ok(WebAssembly.validate(bad))
@@ -2653,7 +2762,7 @@ function checkCallbackRecordGroups(compile, recover, recoverAll) {
 
   for (const group of [
     '(rec (type $a (struct)) (type $b (struct (field (ref null $a)))))',
-    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field funcref)))))',
+    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $open))))) (type $open (sub (func))))',
   ]) {
     const raw = assemble(`(module ${group} (type $id (func (result (ref $a))))
       (func (export "run") (param (ref $id)) (result i32) local.get 0 call_ref $id ref.is_null))`)

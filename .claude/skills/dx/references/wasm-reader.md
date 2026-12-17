@@ -477,7 +477,7 @@ Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
 A record can extend an earlier open record, including a parent in the same recursion group.
 The reader follows up to 63 parent links and emits `:wasm/open :wasm/parent Base` for an open intermediate record.
-The layouts can contain scalar numbers, packed integers, vectors and references to GC data, host values or exceptions.
+The layouts can contain scalar numbers, packed integers, vectors and references to GC data, functions, host values or exceptions.
 Recovery preserves external handles and caught exceptions across parent views, including fields in recursive groups.
 An inherited array may have packed or immutable elements and may refer back to the child in the same recursion group.
 Mutable reference fields preserve the exact heap type and nullability.
@@ -543,8 +543,10 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 
 ### Records with recursive callbacks
 
-The reader can recover a two-member Wasm recursion group with a record first and a callback second.
-At least one parameter or result must refer to the record.
+The reader can recover a Wasm recursion group containing one record or a chain of records followed by one callback.
+Each record after the first extends its immediate predecessor.
+At least one parameter or result must refer to the last record.
+Other parameters and results may refer to its ancestors.
 That reference can appear in any position.
 Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier types.
 These include standalone functions, continuations and members of earlier groups of records and arrays.
@@ -554,8 +556,8 @@ Selecting an export that exposes only `Node` also exposes `Point` through the co
 The [continuation tests](../../../../tests/continuation-recovery.mjs) resume the returned continuation with a record and check its field value.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
-Neither type may have a parent.
-The callback must be final and the record may be open.
+The callback must be final and have no parent.
+The first record can extend an earlier open record outside the group.
 At least one field must refer to the callback.
 The field can be nullable or mutable, and the record can have other supported fields.
 Here is the corresponding dX shape.
@@ -567,6 +569,24 @@ Here is the corresponding dX shape.
 (test "a recursive callback returns the same record"
   (let item (new Node (ref/func identity))
     (ref/same item (apply (get item visit) item))))
+```
+
+A parent can store a visitor that takes the child as its argument.
+Writing the visitor through the parent updates the same slot that the child calls.
+
+```dx
+(struct Base [(mut visit (Nullable (FnRef Leaf i32/T)))] :wasm/open)
+(struct Leaf [(mut visit (Nullable (FnRef Leaf i32/T))) (n i32/T)] :wasm/parent Base)
+
+(fn read-leaf [(leaf Leaf)] i32/T (get leaf n))
+
+(test "an inherited visitor reads the child"
+  (let/* [
+    (leaf (new Leaf (ref/null (FnRef Leaf i32/T)) 42))
+    (base (as Base leaf))]
+    (do
+      (set base visit (ref/nullable (ref/func read-leaf)))
+      (= (apply (ref/require-non-null (get leaf visit)) leaf) 42))))
 ```
 
 A visitor can accept a typed function that operates on a single value.

@@ -163,11 +163,12 @@
 
 (fn/private field-reference [(type signature/Type)] bool/T
   (match type
-    ({head (Builtin) name (:or "extern/T" "noextern/T" "exception" "noexn/T")} true)
+    ({head (Builtin) name (:or "extern/T" "noextern/T" "exception" "noexn/T"
+      "FnRef" "funcref" "non-null-funcref" "nofunc/T")} true)
     (_ (data-reference type))))
 
 (fn/private nullable [(type signature/Type)] bool/T
-  (match (signature/underlying type) ({head (Builtin) name "Nullable"} true) (_ false)))
+  (match (signature/underlying type) ({head (Builtin) name (:or "Nullable" "funcref")} true) (_ false)))
 
 ; Checks whether an explicit view can widen a record or array reference.
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
@@ -189,7 +190,7 @@
     (target (field-heap expected))]
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
       (field-reference source) (field-reference target)
-      (or (signature/same source target) (signature/heap-widens target source)
+      (or (signature/same source target) (signature/accepts expected actual) (signature/heap-widens target source)
         (match target
           ({head (Builtin) name "any/T"} (data-reference source))
           ({head (Builtin) name "eq/T"}
@@ -221,7 +222,7 @@
           (_ (let heap (field-heap (get slot type))
             (if (field-reference heap) (variant _ Ok ())
               (raise (signature/problem file (get slot token)
-                "records with a WasmGC parent require numeric, vector, GC data, external or exception fields")))))))))))
+                "records with a WasmGC parent require numeric, vector, GC data, function, external or exception fields")))))))))))
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.
