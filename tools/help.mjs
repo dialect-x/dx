@@ -1,4 +1,4 @@
-import {readFileSync, readdirSync} from 'node:fs'
+import {existsSync, readFileSync, readdirSync} from 'node:fs'
 import {builtins} from './builtin-help.mjs'
 import {declarations, moduleHeader} from './documentation.mjs'
 
@@ -39,8 +39,8 @@ function fail(message) {
   process.exit(2)
 }
 
-function library(name) {
-  const source = readFileSync(new URL(name + '.dx', root), 'utf8')
+// An unbuilt checkout must also answer help queries before the first compiler download.
+function checkoutCatalog(source) {
   const members = []
   for (const {head, markdown, tail, fields} of declarations(source, true)) {
     if (!head || head.split(/[&/]/).includes('private') || ['import', 'impl', 'export'].includes(head)) continue
@@ -50,7 +50,33 @@ function library(name) {
     const signature = '(' + fields.slice(0, limit).join(' ') + ')'
     members.push({symbol, signature, doc: markdown || tail})
   }
-  return {header: moduleHeader(source)?.markdown, members: members.concat(builtins(name))}
+  return {header: moduleHeader(source)?.markdown, members}
+}
+
+function catalogReader() {
+  const path = new URL('../lib/catalog.wasm', import.meta.url)
+  if (!existsSync(path)) return checkoutCatalog
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(path))).exports
+  function reserve(units) {
+    const bytes = units * 2
+    const extra = bytes - api.memory.buffer.byteLength
+    if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
+    return Buffer.from(api.memory.buffer, 0, bytes)
+  }
+  return source => {
+    reserve(source.length).write(source, 'utf16le')
+    const result = api.catalog(source.length)
+    const buffer = reserve(api.length(result))
+    api['copy-text'](result)
+    return JSON.parse(buffer.toString('utf16le'))
+  }
+}
+
+let readCatalog
+function library(name) {
+  readCatalog ??= catalogReader()
+  const {header, members} = readCatalog(readFileSync(new URL(name + '.dx', root), 'utf8'))
+  return {header, members: members.concat(builtins(name))}
 }
 
 // Keep declarations as queryable forms and quote prose so examples cannot create matches.

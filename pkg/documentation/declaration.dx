@@ -20,7 +20,7 @@
 (fn/private symbol [(s text/T) (field comment/Field)] text/T
   (let at (get field start)
     (if (!= (text/code-unit-at s at) 40) (value s field)
-      (match (array/maybe-get (comment/fields s at) 0)
+      (match (array/maybe-get (comment/fields s at :limit 1) 0)
         ((Some first) (value s first))
         (_ "")))))
 
@@ -28,7 +28,7 @@
   (match kind
     ("fn" (if (>= size 4) (- size 1) 0))
     ((:or "struct/opaque" "enum/opaque") 2)
-    ((:or "struct" "enum" "type/alias" "trait" "trait/view" "import/fn") size)
+    ((:or "struct" "enum" "type/alias" "trait" "trait/view" "import/fn" "import/values" "memory") size)
     (_ 0)))
 
 (fn/private collect [(s text/T) (cursor location/T) (form comment/Declaration) (out (vector/T T))] unit/T
@@ -49,7 +49,7 @@
             (tail (match (get form tail) ((Some b) (get b markdown)) (_ "")))]
             (vector/push out (new T name signature at line markdown doc-line tail))))))))
 
-; Lists public functions, host imports, data types, aliases and traits in source order.
+; Lists public functions, host imports, memories, data types, aliases and traits in source order.
 ; Reads complete top-level forms without type checking or following imports.
 (fn entries [(source text/T)] (array/T T)
   (let/* [

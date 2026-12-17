@@ -24,6 +24,16 @@
       (text/= (get (array/get entries 1) signature) "(enum/opaque (Key T))")
       (= (get (array/get entries 1) line) 1))))
 
+(test "memory declarations and native result imports retain their full types"
+  (let entries (declaration/entries (text/format
+    "(memory buffer 1 2) (export \"memory\" (memory buffer))\n"
+    "(import/values read \"api\" \"pair\" [] (pair/T i32/T i64/T))"))
+    (match entries
+      ((:array first second)
+        (and (text/= (get first signature) "(memory buffer 1 2)")
+          (text/= (get second signature) "(import/values read \"api\" \"pair\" [] (pair/T i32/T i64/T))")))
+      (_ false))))
+
 (test "public data layouts and host imports retain their full signatures"
   (let entries (declaration/entries (text/format
     "(enum Flag (On) (Off))\n(type/alias Count i32/T)\n"

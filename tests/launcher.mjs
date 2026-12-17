@@ -923,12 +923,22 @@ function checkShebang() {
   }
 }
 
+function checkCatalog() {
+  // Compare all source signatures, summaries and built-ins without running a compiler.
+  const help = ['help', '--sexp', 'std']
+  const missing = join(work, 'missing.wasm')
+  const expected = execFileSync(join(repo, 'dx'), help, {encoding: 'utf8', env: {...env, DX_COMPILER: missing}})
+  assert.equal(invoke(help, {selected: missing}), expected)
+}
+
 async function checkLauncher() {
   for (const dir of [app, provider, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')), ['dx.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm'])
+  const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
+  assert.deepEqual(WebAssembly.Module.imports(catalog), [])
   for (const file of ['LICENSE', 'AUTHORS.md']) {
     assert.deepEqual(readFileSync(join(checkout, file)), readFileSync(join(repo, file)))
   }
@@ -941,6 +951,7 @@ async function checkLauncher() {
     symlinkSync(resolve(path), join(bin, tool))
   }
   symlinkSync(process.execPath, join(bin, 'node'))
+  checkCatalog()
   const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')

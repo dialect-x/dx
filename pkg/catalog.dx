@@ -1,0 +1,53 @@
+; @module
+; Adapts the documentation reader for offline help in the distributed toolchain.
+;
+; The host writes one module into the shared buffer and reads the returned JSON as UTF-16.
+
+(import doc/declaration)
+(import std/array)
+(import std/comment)
+(import std/json)
+(import std/text)
+
+; Stores source and output text at separate times during a query.
+(memory scratch 1)
+; Shares the scratch buffer with the help command.
+(export "memory" (memory scratch))
+
+; Keeps the original spelling of each token while removing comments and line breaks.
+(fn/private compact [(s text/T) (at i32/T) (end i32/T)] text/T
+  (match (text/code-unit-at s at)
+    ((:or 40 91 123)
+      (let children (array/map (comment/fields s at)
+        (lambda [f] (compact s (get f start) (get f end))))
+        (text/format (text/slice s at (+ at 1)) (text/join children " ") (text/slice s (- end 1) end))))
+    (_ (text/slice s at end))))
+
+(fn/private member [(entry declaration/T)] text/T
+  (let/* [
+    (signature (get entry signature))
+    (doc (if (text/= (get entry markdown) "") (get entry tail) (get entry markdown)))]
+    (text/format "{\"symbol\":" (json/quote (get entry name))
+      ",\"signature\":" (json/quote (compact signature 0 (text/code-unit-length signature)))
+      ",\"doc\":" (json/quote doc) "}")))
+
+; Reads a source snapshot and returns the module overview and public members in source order.
+(fn catalog [(size i32/T)] text/T
+  (let/* [
+    (units (array/init size (lambda [i] (memory/load-u16 scratch (* i 2)))))
+    (source (text/from-code-units units 0 size))
+    (header (match (comment/maybe-header source) ((Some h) (get h markdown)) (_ "")))
+    (entries (array/map (declaration/entries source) member))]
+    (text/format "{\"header\":" (json/quote header) ",\"members\":[" (text/join entries ",") "]}")))
+
+; Counts UTF-16 units before the host reserves output space.
+(fn length [(s text/T)] i32/T (text/code-unit-length s))
+
+(fn/private copy-rest [(s text/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length s)) ()
+    (do
+      (memory/store-i16 scratch (* 2 at) (text/code-unit-at s at))
+      (copy-rest s (+ at 1)))))
+
+; Copies the result into the resized buffer.
+(fn copy-text [(s text/T)] unit/T (copy-rest s 0))

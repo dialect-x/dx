@@ -2,6 +2,12 @@
 
 ## Current bootstrap
 
+Packaged offline help reads standard library sources with [a dX Wasm module](pkg/catalog.dx) built alongside the distribution.
+The module imports no host functions.
+A fresh checkout uses the source reader in JavaScript so help works before the first compiler download.
+The [launcher checks](tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
+
+
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.
 The [documentation checker](pkg/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
 A limited read validates only the requested fields.
@@ -2554,10 +2560,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare the [dX declaration reader](pkg/documentation/declaration.dx) with offline help across the full standard library.
-Cover memory declarations, opaque types, generics and explicit effects.
-Check names, signature tokens and documentation separately from built-in operations.
-Keep `dx help --sexp std` usable before a compiler is installed and test packaged help separately from a checkout.
+Extend [host effect inference](#row-polymorphic-host-effects) to helpers that carry recursive immutable data.
+Start with a callback over `list/T` of plain values and inspect the inferred row and two independent call sites.
+Check that a callback hidden in a recursive payload, a mutable field or an expanding type argument still prevents an unsound proof.
+Retain a bounded fallback when the checker cannot establish the data contract.
 
 ### Recent progress
 

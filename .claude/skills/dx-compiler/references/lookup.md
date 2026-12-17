@@ -23,6 +23,9 @@ Check the boundary with `tests/local-compiler.mjs` and include the memory cost o
 Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
+The distributor builds `lib/catalog.wasm` from [the dX help reader](../../../../pkg/catalog.dx) using the supplied compiler.
+After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
+The launcher test compares the full output, including source signatures, documentation and built-ins.
 Check selection for a caller with its own `lib/dx.wasm`.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.
 In a source checkout, [localCompiler](../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.
