@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The Linux release rehearsal at `c12dbd8d` produced identical compiler bytes and toolchain archives from a local seed and the pinned `v0.1.0` download.
+Every standard module passed independently.
+The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
+Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
+
 The host effect checker tracks optional callbacks returned by a search such as `list/find`.
 A recursive search may continue when the next input is a known child of the matched value.
 Unknown tails and repeated inputs still prevent a proof.
@@ -2596,10 +2601,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Rehearse the next compiler milestone with the self-hosted command, executable scripts, editor support and effect checks.
-Verify a clean rebuild, validate the command and check each standard module independently.
-Compare two packages byte for byte and exercise the installed CLI, offline help and upgrade path.
-Follow the [release workflow](#organization-and-website) for cross-platform verification before tagging.
+Prepare the next milestone release for cross-platform verification.
+Check the changes since `v0.1.0` against the installed CLI and write concise release notes covering scripting, editor support, effect checking and incompatible changes.
+Run the [milestone workflow](.github/workflows/compiler-release.yml) manually and inspect the Linux and Apple Silicon jobs before tagging.
+Keep development moving independently of the tag.
 
 ### Recent progress
 

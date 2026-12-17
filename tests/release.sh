@@ -55,6 +55,18 @@ expect() {
     exit 1
   fi
 }
+# Run an extensionless script through the installed launcher and preserve arguments.
+cat > greet <<'DX'
+#!/usr/bin/env dx
+(import std/cli)
+
+; Prints the first script argument.
+(fn main [] unit/T
+  (cli/println (match (cli/args) ((:array first :rest) first) (_ "missing"))))
+DX
+chmod +x greet
+expect 'two words' ./greet 'two words'
+expect --help ./greet --help
 dx check main.dx
 # Exercise resident tools through the installed launcher in a project outside the bundle.
 printf '%s\n' check 'type 5 34' 'definition 5 34' 'effects main' | dx check --stdio main.dx | node -e '
