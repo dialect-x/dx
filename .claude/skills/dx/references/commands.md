@@ -2522,7 +2522,7 @@ Use `./dx check tools/test-group.dx` to validate the table and `./dx run tools/t
 ./dx select '(file)' std
 ./dx select '(inside (file "digraph.dx") (form import))' std
 ./dx run --read-dir std compiler/dependency.dx --prefix std std/digraph
-./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json
+./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv
 ./dx select '(inside (file "package.json") (form field "name"))' .
 ```
 
@@ -2552,10 +2552,12 @@ No manifest resolution or type checking occurs.
 
 A file imports its inline namespaces.
 Each namespace owns the imports in its body.
-The report traverses breadth first, including the starting module even when isolated.
-Use `--reverse` for dependents or `--direct` for immediate neighbors in either direction.
-Repeated imports contribute one edge.
-A read or import error stops the report before it prints any names.
+Supply one or more starting namespaces.
+The report visits the distinct starts in argument order and then traverses breadth first, printing each namespace once.
+Use `--reverse` to find namespaces that depend on any of the starts.
+Use `--direct` to list only immediate neighbors in either direction, preserving the first occurrence across all starts.
+A start appears in direct output only if it is also a neighbor.
+An unknown namespace or a read or import error stops the report before it prints any names.
 
 ### Literal search
 

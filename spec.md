@@ -26,10 +26,12 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Let the [dependency report](compiler/dependency.dx) accept several starting namespaces in a single run.
-Use the same multi-source traversal as the checker to inspect the impact of a batch of edits.
-Validate all roots before writing output and report each namespace once in breadth-first order.
-Cover forward and reverse traversal, direct neighbors, cycles, missing roots and duplicate arguments.
+Prototype a first-argument pipeline for nested transformations such as the [dependency report](compiler/dependency.dx).
+Try `(|> items iter/distinct (iter/take 5) array/of-iter)` as shorthand for ordinary nested calls.
+Evaluate the input exactly once before the remaining arguments of each stage.
+Preserve generic inference, diagnostics, effects and source locations for the original tokens.
+Check malformed stages, side effects, early exits and type queries before adopting the spelling in library code.
+Keep the compiler sources readable by the pinned seed.
 
 ## Implementation notes
 
@@ -5598,7 +5600,9 @@ Alternative bindings follow the first matching choice, even when later choices b
 The comparison suite emits the private `separator` predicate directly from [the reader](std/reader.dx) and checks every UTF-16 code unit and signed boundary cases.
 It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
 
-The [dependency report](compiler/dependency.dx) reads files directly and deduplicates graph edges.
+The [dependency report](compiler/dependency.dx) validates all starting namespaces before writing output.
+It follows imports or reverse imports from all starts in one breadth-first traversal.
+Direct reports list each immediate neighbor once in first-seen order.
 For example, `./dx run --read-dir compiler compiler/dependency.dx --direct dependency` lists the tool’s own imports.
 The graph uses source spellings and does not resolve external libraries.
 See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).

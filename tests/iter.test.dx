@@ -1,0 +1,19 @@
+(import std/array)
+(import std/iter)
+(import std/text)
+
+(test "distinct keeps the first occurrence and skips nonadjacent duplicates"
+  (match (array/of-iter (iter/distinct (iter/of-array (array/literal i32/T 3 1 3 2 1 4 2))))
+    ((:array 3 1 2 4) true)
+    (_ false)))
+
+(test "distinct-by keeps the first value for a key and pulls only on demand"
+  (let/* [
+    (items (iter/of-array (array/literal text/T "a" "b" "cd" "ef" "g" "hij")))
+    (out (iter/distinct-by items (lambda [s] (text/code-unit-length s))))]
+    (and
+      (match (iter/next items) ((Some "a") true) (_ false))
+      (match (iter/next out) ((Some "b") true) (_ false))
+      (match (iter/next items) ((Some "cd") true) (_ false))
+      (match (array/of-iter out) ((:array "ef" "hij") true) (_ false))
+      (match (iter/next out) ((None) true) (_ false)))))

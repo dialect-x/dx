@@ -324,11 +324,12 @@ For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix 
 ## Exploring dependencies and data
 
 Find the modules affected by a change to `std/json` or inspect just one file in a directory.
-The [import report](compiler/dependency.dx) reads dX files under the granted directory and visits each module once, including in cycles.
+The [import report](compiler/dependency.dx) reads dX files under the granted directory and visits each namespace once, including in cycles.
+Use `--reverse` with several starting namespaces to find their dependents in one traversal.
 Use `--prefix std` to give those files their `std/` names and `--direct` to limit the report to immediate neighbors.
 
 ```sh
-./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json
+./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv
 ./dx select '(inside (file "websocket.dx") (form fn advance))' std
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```

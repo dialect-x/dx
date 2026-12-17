@@ -839,7 +839,7 @@ For a declaration by name, use [dX lookup](lookup.md#looking-up-declarations) on
 Test the source loader with a counting callback, a diamond that closes a cycle and an inline namespace whose imports need a first visit after registration.
 Include generic heads and a forward import in a sibling namespace.
 
-For dependency impact, use `./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/MODULE`.
+For dependency impact, pass the changed namespaces together in one traversal, as in `./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv`.
 For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files.
 See [directory and data queries](../../dx/references/commands.md#directory-and-data-queries).
 

@@ -1,4 +1,5 @@
 (import std/array)
+(import std/hash)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -258,6 +259,17 @@
 ; Yields matching items lazily in source order.
 (fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
   (new T (lambda [] (find items keep))))
+
+; Yields the first item for each distinct key in source order.
+; Computes each key once on demand and retains one key per distinct result.
+(fn (distinct-by Item (Key hash/Hash)) [(items (T Item)) (key (-> Item Key))] (T Item)
+  (let seen ((set/create Key))
+    (filter items (lambda [item] (set/insert seen (apply key item))))))
+
+; Yields the first occurrence of each item in source order.
+; Retains each distinct item while the cursor is in use.
+(fn (distinct (Item hash/Hash)) [(items (T Item))] (T Item)
+  (distinct-by items (lambda [item] item)))
 
 ; Stops at the first successful conversion.
 ; @returns the first `Some` produced by transform or `None` at exhaustion.

@@ -52,23 +52,28 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private run [(backward bool/T) (direct bool/T) (prefix text/T) (start text/T)] unit/T
+(fn/private direct-neighbors [(g (digraph/T text/T)) (starts (array/T text/T)) (backward bool/T)] (iter/T text/T)
+  (iter/distinct (iter/flat-map (iter/distinct (iter/of-array starts)) (lambda [start]
+    (iter/of-array (if backward (digraph/predecessors g start) (digraph/neighbors g start)))))))
+
+(fn/private run [(backward bool/T) (direct bool/T) (prefix text/T) (starts (array/T text/T))] unit/T
   (match (graph prefix)
     ((Err message) (fail message))
     ((Ok g)
-      (if (! (digraph/contains g start)) (fail (text/format "unknown module " start))
-        (let names (if direct
-          (iter/of-array (if backward (digraph/predecessors g start) (digraph/neighbors g start)))
-          (if backward (digraph/reverse-breadth-first g start) (digraph/breadth-first g start)))
-          (iter/for-each names (lambda [name] (cli/println name))))))))
+      (match (array/find starts (lambda [name] (! (digraph/contains g name))))
+        ((Some name) (fail (text/format "unknown namespace " name)))
+        ((None)
+          (let names (if direct (direct-neighbors g starts backward)
+            (if backward (digraph/reverse-breadth-first-many g starts) (digraph/breadth-first-many g starts)))
+            (iter/for-each names (lambda [name] (cli/println name)))))))))
 
 ; Inspects source dependencies.
 ; Reads local files and reports their imports in the selected direction.
 (fn main [] unit/T
   (cli/parse-as "dependency" "Trace source imports under the granted directory."
     (cli/combine4
-      (cli/flag "reverse" "r" "Find modules that depend on this module.")
+      (cli/flag "reverse" "r" "Find namespaces that depend on any starting namespace.")
       (cli/flag "direct" "d" "Only list immediate neighbors.")
-      (cli/option-or "prefix" "" "p" "PATH" "Module prefix for the directory, e.g. std.")
-      (cli/required "module" "Starting module, e.g. std/json.")
+      (cli/option-or "prefix" "" "p" "PATH" "Namespace prefix for the directory, e.g. std.")
+      (cli/rest "namespace" "One or more starting namespaces, e.g. std/json std/text." :required true)
       run)))

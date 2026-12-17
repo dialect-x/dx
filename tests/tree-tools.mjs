@@ -120,6 +120,17 @@ try {
   assert.deepEqual(report(root, '-d', 'view'), ['model', 'std/json'])
   assert.deepEqual(report(root, '-r', 'std/json'), ['std/json', 'view', 'app'])
   assert.deepEqual(report(root, 'alone'), ['alone'])
+  assert.deepEqual(report(root, 'view', 'app', 'view', 'alone'),
+    ['view', 'app', 'alone', 'model', 'std/json', 'std/text'])
+  assert.deepEqual(report(root, '--direct', 'app', 'view', 'app'), ['std/text', 'view', 'model', 'std/json'])
+  assert.deepEqual(report(root, '-r', 'std/json', 'model'), ['std/json', 'model', 'view', 'app'])
+  assert.deepEqual(report(root, '-r', '-d', 'std/json', 'model'), ['view', 'app'])
+  for (const args of [[], ['app', 'missing', 'alone'], ['--direct', '--reverse', 'view', 'missing']]) {
+    const result = graph(root, ...args)
+    assert.notEqual(result.status, 0)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, args.length ? /unknown namespace missing/ : /namespace/)
+  }
   const named = '(module/name "entry") (namespace n (module/name "inner") ' +
     '(module/exports explicit) (import std/text)) (fn ok [] i32/T 1)'
   const mod = compile(named)
@@ -135,6 +146,8 @@ try {
   mkdirSync(join(root, 'sub'))
   writeFileSync(join(root, 'sub/b.dx'), '(import app)')
   assert.deepEqual(report(root, 'app'), ['app', 'sub/b'])
+  assert.deepEqual(report(root, 'sub/b', 'alone', 'app', 'sub/b'), ['sub/b', 'alone', 'app'])
+  assert.deepEqual(report(root, '-r', '-d', 'sub/b', 'app', 'sub/b'), ['app', 'sub/b'])
 
   for (const [source, expected, diagnostic] of [
     ['(module/name "")', /InvalidModuleName/, 'invalid module name'],

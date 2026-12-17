@@ -2227,6 +2227,23 @@ A pull through a map transforms one available item.
 A pull through a filter tests successive items until it finds a match or reaches the end.
 The adapters consume the supplied cursor, so direct pulls from it affect what the adapter sees next.
 
+Use `iter/distinct` to keep the first occurrence of each hashable item in source order.
+Use `iter/distinct-by` with a key function to keep one item per hashable key.
+Both are lazy and retain one key per distinct value encountered so far.
+Take care with unbounded inputs because a pull may scan arbitrarily many duplicates.
+
+```dx
+(import std/array)
+(import std/iter)
+(import std/text)
+
+(test "distinct word lengths retain the first word for each length"
+  (let words (iter/of-array (array/literal text/T "one" "two" "four" "six"))
+    (match (array/of-iter (iter/distinct-by words (lambda [word] (text/code-unit-length word))))
+      ((:array "one" "four") true)
+      (_ false))))
+```
+
 Use `(array/of-iter cursor)` to collect the remaining items into a fresh fixed-length array in pull order.
 It consumes the cursor once, including any lazy map or filter, and an exhausted cursor yields an empty array.
 For example, `(array/of-iter (iter/take cursor 3))` leaves the fourth item available from the original cursor.
