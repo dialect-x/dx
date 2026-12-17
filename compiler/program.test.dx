@@ -2900,7 +2900,7 @@
       ((Err {message "expected a host effect list in brackets"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [1] 1)" "")
-      ((Err {message "expected a host function name, (call parameter) or (call (get parameter field))"}) true)
+      ((Err {message "expected a host function name, (call parameter), (call (get parameter field)) or (call (immutable-array/get parameter index))"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [run] 1)" "")
       ((Err {message "run is not a host function import"}) true)
@@ -4445,6 +4445,61 @@
         (text/= (report-effects (text/replace input "Task Ignore" "Task Run read") "root")
           (text/format "(effects"
             "\n  (import/fn \"env\" \"read\" (path \"root\" \"choose\" \"invoke\" \"read\"))" missing))))))
+
+(test "immutable array grants authorize only selected positions on the named parameter"
+  (let/* [
+    (prefix (text/format
+      "(type/alias Table (immutable-array/T (-> i32/T))) "
+      "(fn pick [(xs Table)] i32/T (apply (immutable-array/get xs 1))) "
+      "(fn root [(xs Table) (other Table) (i i32/T)] i32/T :effects ["))
+    (one "(call (immutable-array/get xs 1))")
+    (last "(call (immutable-array/get xs 2147483646))")
+    (zero "(call (immutable-array/get xs 0))")
+    (accept (lambda [(bound text/T) (expr text/T)] bool/T
+      (result/is-ok (check (text/format prefix bound "] " expr ")") ""))))
+    (all (text/format last " " zero " " one))]
+    (and
+      (accept one "(pick xs)")
+      (accept all "(do (pick xs) (apply (immutable-array/get xs 0)) (apply (immutable-array/get xs 2147483646)))")
+      (! (accept one "(pick other)"))
+      (! (accept zero "(pick xs)"))
+      (! (accept all "(apply (immutable-array/get xs 2))"))
+      (! (accept all "(apply (immutable-array/get xs i))"))
+      (! (accept all "(apply (immutable-array/get xs (+ 0 1)))"))
+      (match (check (text/format prefix all " " one "] 0)") "")
+        ((Err {message "duplicate callback effect (immutable-array/get xs 1)"}) true)
+        (_ false)))))
+
+(test "immutable array grants validate the receiver and literal before checking calls"
+  (let/* [
+    (reject (lambda [(type text/T) (key text/T) (reason text/T)] bool/T
+      (match (check (text/format "(fn f [(xs " type ") (i i32/T)] i32/T "
+        ":effects [(call (immutable-array/get xs " key "))] 0)") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (table "(immutable-array/T (-> i32/T))")]
+    (and
+      (array/all (array/literal text/T "i" "-1" "1.5" "(+ 0 1)" "2147483647" "2147483648")
+        (lambda [key] (reject table key "expected a literal callback index")))
+      (reject "(array/T (-> i32/T))" "0" "expected an immutable array")
+      (reject "(immutable-array/T i32/T)" "0" "unbounded callbacks"))))
+
+(test "returned array grants preserve sibling fields and reject mismatched projections"
+  (let/* [
+    (prefix (text/format
+      "(type/alias Table (immutable-array/T (-> i32/T))) "
+      "(struct Box [(left Table) (right Table)]) "
+      "(fn save [(box Box)] (-> i32/T :effects ["))
+    (left "(call (immutable-array/get (get box left) 0))")
+    (right "(call (immutable-array/get (get box right) 0))")
+    (suffix (text/format "]) :effects [] (lambda [] (do "
+      "(apply (immutable-array/get (get box left) 0)) (apply (immutable-array/get (get box right) 0)))))"))
+    (code (text/format prefix left " " right suffix))]
+    (and
+      (result/is-ok (check code ""))
+      (! (result/is-ok (check (text/replace code "(left Table)" "(mut left Table)") "")))
+      (! (result/is-ok (check (text/format prefix left " " left suffix) "")))
+      (! (result/is-ok (check (text/format prefix left suffix) ""))))))
 
 (test "host effects distinguish callback fields and binders under the same allowance"
   (let/* [

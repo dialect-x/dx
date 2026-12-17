@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+A helper can declare `(call (immutable-array/get xs 1))` on its own body or on a returned callback.
+The receiver can be a named parameter or a path through immutable record fields.
+Only the named slot is permitted and the caller remains responsible for its actual host imports.
+
 Type queries show callback dependencies through immutable record fields and literal immutable array indices on both immediate and returned arrows.
 For example, `(row (immutable-array/get 0 1))` selects the second callback of the first argument.
 The corresponding `dx effects` report includes `(index 1)` after the parameter name and any field names.
@@ -2341,13 +2345,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a helper to declare a literal immutable array dependency with `(call (immutable-array/get xs 1))`.
-Check that the bound covers only the selected slot and rejects computed indices, mutable arrays and duplicate grants.
-Compare declared and inferred results for immediate calls and returned closures across imports.
+Follow a literal index passed unchanged to an ordinary helper that immediately invokes an immutable array element.
+Keep two calls with different indices distinct during traversal and reuse the existing factory index tracking where possible.
+Check a forwarded parameter, a computed index, a recursive call and an unrelated scalar argument.
 
 ### Recent progress
 
-The `indexedInputs` model checks 64 programs against Wasm execution and detects a shifted array index.
+The `indexedInputs` model compares 64 pairs of annotated and inferred programs and detects a shifted array index.
+The `indexedGrants` model checks 48 programs and detects a grant extended to a neighboring slot.
 The `safeLookup` model compares 288 programs with 1,152 Wasm executions.
 The [compiler tests](compiler/program.test.dx) cover generic construction, different literal indices in one caller and mutable storage.
 

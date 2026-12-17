@@ -513,10 +513,16 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
-Run `node verify/effect.mjs --model indexedInputs --mutate` for 64 programs selecting closures and native references by literal index.
+Run `node verify/effect.mjs --model indexedInputs --mutate` for 128 programs selecting closures and native references by literal index.
 Each program checks the helper’s reported callback and inferred type against the imports and return value of a concrete caller.
 The model covers direct array parameters and immutable record fields with immediate and deferred calls.
+Inferred and explicitly annotated pairs must emit identical Wasm.
 The mutation shifts the selected index by one and must allow a forbidden host call to execute.
+
+Run `node verify/effect.mjs --model indexedGrants --mutate` for 48 combinations of single and multiple grants, positions and invocation times.
+Each program places a host import in the invoked slot and local callbacks everywhere else.
+Removing the permission bound lets the harness execute each rejected example and observe the call.
+The mutation extends a grant into the preceding gap and must admit a forbidden call.
 
 Run `node verify/effect.mjs --model safeLookup --mutate` for 288 programs that invoke callbacks returned by safe lookup.
 The model compares the standard library with a generic helper and an additional forwarding call.

@@ -2225,6 +2225,34 @@
       ((Some value) (variant _ Ok value))
       (_ (raise (signature/error ctx label (text/format (get field name) " is not a callback field")))))))
 
+; Split one unknown interval around the granted index without allocating intervening elements.
+; The final unknown interval keeps computed reads conservative even after several grants.
+(fn/private grant-index [(ctx signature/Context) (entry reader/Form) (type signature/Type)
+  (prior (option/T Known)) (i i32/T) (target Target)] (result/T Known signature/Error)
+  (let/* [
+    (unknown (single (variant Target Unknown)))
+    (runs (match prior
+      ((Some (Aggregate {content (Elements items)})) items)
+      (_ (array/literal Run (new Run 2147483647 unknown)))))
+    (at (array/lower-bound-by runs i (lambda [run] (get run last))))
+    (current (array/get runs at))
+    (_ (match (get current targets)
+      ((Link (Unknown) (Empty)) ())
+      (_ (raise (signature/error ctx entry (text/format "duplicate callback effect "
+        (field-label (get (signature/source ctx) text) entry)))))))
+    (start (if (= at 0) 0 (+ 1 (get (array/get runs (- at 1)) last))))
+    (before (if (< start i) 1 0))
+    (after (if (< i (get current last)) 1 0))
+    (extra (+ before after))
+    (items (array/init (+ (array/length runs) extra) (lambda [j]
+      (if (< j at) (array/get runs j)
+        (if (< j (+ at before)) (new Run (- i 1) unknown)
+          (if (= j (+ at before)) (new Run i (single target))
+            (array/get runs (- j extra))))))))]
+    (match (aggregate (signature/underlying type) (variant _ Elements items))
+      ((Some granted) (variant _ Ok granted))
+      (_ (trap)))))
+
 ; Insert exactly one path into the argument summary, preserving previously authorized siblings.
 (fn/private authorize [(sig function/T) (binder reader/Form) (type signature/Type)
   (steps (list/T Step)) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
@@ -2232,7 +2260,11 @@
   (result/T Known signature/Error)
   (match steps
     ((Empty) (trap))
-    ((Link (Index _) _) (trap))
+    ((Link (:as (Index i) step) _)
+      (let/* [
+        (target (variant Target Projected binder (list/prepend step path) ""))
+        (granted (try/result (grant-index (get sig body-context) written type prior i target)))]
+        (variant _ Ok (list/fold stack granted rebuild-grant))))
     ((Link (:as (Field field label) step) rest)
       (let/* [
         (fields (match prior
@@ -2340,9 +2372,9 @@
             (authorize-row sig site name calls))
           ((Group 40 (:as (:array {value (Symbol "call")} arg :rest) parts))
             :when (<= (array/length parts) 3)
-            (let dep (try/result (function/call-dependency index (get sig body-context) (get sig parameters) entry arg (list/empty)))
+            (let dep (try/result (function/call-dependency index (get sig body-context) (get sig parameters) entry arg))
               (grant-dependency sig dep calls)))
-          (_ (raise (signature/problem file entry "expected a host function name, (call parameter) or (call (get parameter field))"))))))))]
+          (_ (raise (signature/problem file entry "expected a host function name, (call parameter), (call (get parameter field)) or (call (immutable-array/get parameter index))"))))))))]
     (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
 (fn/private permits [(imports Imports) (item symbol/Definition)] bool/T

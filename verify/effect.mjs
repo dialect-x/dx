@@ -282,8 +282,26 @@ function* fields() {
   }
 }
 
-// A helper can permit both fields while invoking just one.
-// Its abstract proof must not cover a concrete caller that supplies a host callback.
+// Only the chosen position can call the host.
+// Replay without the helper bound to witness the effect even when the checker rejects the program.
+function* indexedGrants() {
+  for (const allowed of [[0], [1], [2], [0, 2], [2, 0], [2, 1, 0]]) {
+    const slot = allowed.map(i => `(call (immutable-array/get xs ${i}))`).join(' ')
+    for (const i of [0, 1, 2, 3]) for (const deferred of [false, true]) {
+      const items = [0, 1, 2, 3].map(j => j === i ? 'read' : 'local').join(' ')
+      const call = `(apply (immutable-array/get xs ${i}))`
+      const invoke = `(helper (immutable-array/literal (-> i32/T) ${items}))`
+      const program = grant => `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn helper [(xs (immutable-array/T (-> i32/T)))]
+  ${deferred ? `(-> i32/T${grant}) (lambda [] ${call})` : `i32/T${grant} ${call}`})
+(fn root [] i32/T ${deferred ? `(apply ${invoke})` : invoke})`
+      yield {text: program(` :effects [${slot}]`), expected: !allowed.includes(i), slot,
+        replay: program(''), calls: 1, result: 7}
+    }
+  }
+}
+
 // Check a symbolic slot against concrete callers, including a deferred invocation.
 function* indexedInputs() {
   for (const kind of ['->', 'FnRef']) for (const boxed of [false, true]) {
@@ -300,19 +318,23 @@ function* indexedInputs() {
       for (const left of ['read', 'local']) for (const right of targets) {
         const items = `(immutable-array/literal (${kind} i32/T) ${ref(left)} ${ref(right)})`
         const invoke = `(helper ${boxed ? `(new Box ${items})` : items})`
-        const text = `(import/fn read "env" "read" [] i32/T)
+        const program = grant => `(import/fn read "env" "read" [] i32/T)
 (struct Box [(items ${type})])
-(fn helper [(xs ${boxed ? 'Box' : type})] ${deferred ? `(-> i32/T) (lambda [] ${call})` : `i32/T ${call}`})
+(fn helper [(xs ${boxed ? 'Box' : type})] ${deferred ? `(-> i32/T${grant}) (lambda [] ${call})` : `i32/T${grant} ${call}`})
 (fn local [] i32/T 42)
 (fn root [] i32/T :effects [] ${deferred ? `(apply ${invoke})` : invoke})`
         const calls = Number([left, right][i] === 'read')
         const path = deferred ? ['root', 'read'] : ['root', 'helper', 'read']
-        yield {text, expected: !!calls, path: calls ? path : null, reports, helperType, calls, result: calls ? 7 : 42}
+        const example = {expected: !!calls, path: calls ? path : null, reports, helperType, calls, result: calls ? 7 : 42}
+        yield {...example, text: program('')}
+        yield {...example, text: program(` :effects [(call ${get('xs')})]`), sameAsPrevious: true}
       }
     }
   }
 }
 
+// A helper can permit both fields while invoking just one.
+// Its abstract proof must not cover a concrete caller that supplies a host callback.
 function* projections() {
   for (const native of [false, true]) for (const field of ['run', 'other']) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
@@ -5243,7 +5265,8 @@ const models = [
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(! (array/get early 0))', 'true'],
-  [indexedInputs, 64, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
+  [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
+  [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
   [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
@@ -5450,7 +5473,7 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields || source === resultWrites
-        if ((source === distinctRows || source === returnedCases || source === caseCalls) && !bound) {
+        if (source === indexedGrants || ((source === distinctRows || source === returnedCases || source === caseCalls) && !bound)) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === relayRows && slot === 'forwarder') {
           assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
@@ -5575,7 +5598,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

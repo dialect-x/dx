@@ -66,6 +66,9 @@ For reports use the querying namespace when inspecting record fields so an impor
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
 Use `demand/callback-array` to keep demand analysis and effect tracking aligned on immutable callback arrays.
 Only defer direct lambda bodies in immutable literals and repeats whose targets the checker can track.
+Keep unknown gaps on both sides of explicit array permissions.
+A missing concrete element traps, but an ungranted input slot can hold any callback.
+Use `node verify/effect.mjs --model indexedGrants --mutate` to check that permission for one slot leaves its neighbors unresolved.
 Store each repeat as a single inclusive range and merge branches by walking their sorted endpoints.
 Check both endpoints and callback identities when comparing cached arguments.
 Run `node verify/effect.mjs --model repeatedCallbacks --mutate` to check invocation separately from setup.

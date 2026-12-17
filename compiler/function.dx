@@ -352,13 +352,39 @@
           (variant _ Ok (new signature/RowBinding slot (if (propagation/callback-pair type) tag ""))))
         (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
 
-; Resolves the field identities once so a caller can replay the same reads on actual arguments.
+; Resolves a parameter, immutable field path and optional final array index for replay at each call.
 (fn call-dependency [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
-  (entry reader/Form) (token reader/Form) (labels (list/T (pair/T reader/Form text/T)))]
+  (entry reader/Form) (token reader/Form)] (result/T signature/Dependency signature/Error)
+  (match (get token value)
+    ((Group 40 (:array {value (Symbol "immutable-array/get")} receiver position))
+      (resolve-path index ctx params entry receiver (list/empty) (variant _ Some position)))
+    (_ (resolve-path index ctx params entry token (list/empty) (variant _ None)))))
+
+(fn/private array-dependency [(ctx signature/Context) (entry reader/Form) (position reader/Form)
+  (slot i32/T) (type signature/Type) (steps (list/T signature/Step))] (result/T signature/Dependency signature/Error)
+  (let/* [
+    (i (match (reader/maybe-i32-literal position)
+      ((Some i) :when (and (>= i 0) (< i 2147483647)) i)
+      (_ (raise (signature/error ctx position "expected a literal callback index from 0 to 2147483646")))))
+    (receiver (match steps
+      ((Link (Field field _) _) (get field type))
+      (_ type)))
+    (item (match (signature/underlying receiver)
+      ({head (Builtin) name "immutable-array/T" args (:array item)} (signature/underlying item))
+      (_ (raise (signature/error ctx entry "expected an immutable array of callbacks")))))
+    (_ (match item
+      ({head (Builtin) name (:or "->" "FnRef") permissions (None)} ())
+      (_ (raise (signature/error ctx entry "expected an immutable array of unbounded callbacks")))))
+    (_ (try/result (call-case ctx item entry "element")))]
+    (variant _ Ok (new signature/Dependency (new signature/RowBinding slot "") entry
+      (list/prepend (variant signature/Step Index i) steps)))))
+
+(fn/private resolve-path [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+  (entry reader/Form) (token reader/Form) (labels (list/T (pair/T reader/Form text/T))) (position (option/T reader/Form))]
   (result/T signature/Dependency signature/Error)
   (match (get token value)
     ((Group 40 (:array {value (Symbol "get")} parent (:as {value (Symbol key)} label)))
-      (call-dependency index ctx params entry parent (list/prepend (pair/make label key) labels)))
+      (resolve-path index ctx params entry parent (list/prepend (pair/make label key) labels) position))
     ((Symbol name)
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
@@ -375,6 +401,9 @@
                 (signature/report ctx label (get field type))
                 (if (get field mutable) (raise (signature/problem file label (text/format "mutable callback field " key))) ())
                 (variant _ Ok (list/prepend (variant signature/Step Field field label) steps))))))))
+        (_ (match position
+          ((Some site) (return (array-dependency ctx entry site slot type steps)))
+          (_ ())))
         (binding (match steps
           ((Empty) (try/result (call-binding ctx type slot token name entry)))
           ((Link (Index _) _) (trap))
@@ -386,7 +415,7 @@
                   ({head (Builtin) name (:or "->" "FnRef")} (new signature/RowBinding slot tag))
                   (_ (raise (signature/error ctx site (text/format (get field name) " is not a callback field"))))))))))]
         (variant _ Ok (new signature/Dependency binding entry steps))))
-    (_ (raise (signature/error ctx entry "expected a host function name, (call parameter) or (call (get parameter field))")))))
+    (_ (raise (signature/error ctx entry "expected a host function name, (call parameter), (call (get parameter field)) or (call (immutable-array/get parameter index))")))))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T signature/Dependency) signature/Error)
@@ -396,7 +425,7 @@
         (new signature/Dependency binding entry (list/empty))))))
     ((Group 40 (:as (:array {value (Symbol "call")} arg :rest) parts))
       :when (<= (array/length parts) 3)
-      (variant _ Ok (array/literal signature/Dependency (try/result (call-dependency index ctx params entry arg (list/empty))))))
+      (variant _ Ok (array/literal signature/Dependency (try/result (call-dependency index ctx params entry arg)))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
 
 (fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))

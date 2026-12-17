@@ -1896,11 +1896,14 @@ Mutable array reads can leave an indirect call unresolved.
 For an immutable array parameter, `dx effects` identifies the selected callback with its zero-based index.
 For example, `second` below reports `(callback "xs" (index 1) (path "second"))`.
 Its type shows `(row (immutable-array/get 0 1))`, where `0` identifies the first parameter and `1` selects the second element.
-This is inferred query output.
-A computed index into an unknown array leaves the call unresolved.
+Write `(call (immutable-array/get xs 1))` in the helper’s bound to permit exactly that slot.
+Use a literal index from `0` through `2147483646` and list each permitted slot once.
+A computed index into an unknown array leaves the call unresolved even if the bound names several positions.
+The permission covers invocation only and gives no guarantee about the array length.
 
 ```dx
 (fn second [(xs (immutable-array/T (-> i32/T)))] i32/T
+  :effects [(call (immutable-array/get xs 1))]
   (apply (immutable-array/get xs 1)))
 
 (test "only the second callback runs"
@@ -1910,6 +1913,17 @@ A computed index into an unknown array leaves the call unresolved.
 An immutable field can precede the index, as in `(row (immutable-array/get (get 0 items) 1))`.
 If a helper returns a closure that invokes this callback, the row appears on the returned arrow.
 Host calls made while constructing the closure belong to the helper itself.
+
+```dx
+(struct Box [(items (immutable-array/T (-> i32/T)))])
+(fn save [(box Box)] (-> i32/T :effects [(call (immutable-array/get (get box items) 1))])
+  :effects []
+  (lambda [] (apply (immutable-array/get (get box items) 1))))
+
+(test "a returned callback reads the selected slot"
+  (let items (immutable-array/literal (-> i32/T) (lambda [] (trap)) (lambda [] 42))
+    (= 42 (apply (save (new Box items))))))
+```
 
 A generic lookup can forward a literal index unchanged and return the selected callback inside `Some`.
 An out-of-range lookup contributes no callback invocation through the missing slot.

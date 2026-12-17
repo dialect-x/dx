@@ -4207,15 +4207,37 @@ ${annotation}
 (fn left [] i32/T (dep/pick (immutable-array/literal (-> i32/T) read tick)))
 (fn right [] i32/T (dep/pick (immutable-array/literal (-> i32/T) tick read)))`)
     for (const i of [0, 1, 0]) {
-      writeFileSync(dep, `(import std/immutable-array)
-(fn pick [(xs (immutable-array/T (-> i32/T)))] i32/T
+      for (const grant of ['', ` :effects [(call (immutable-array/get xs ${i}))]`]) {
+        writeFileSync(dep, `(import std/immutable-array)
+(fn pick [(xs (immutable-array/T (-> i32/T)))] i32/T${grant}
   (match (immutable-array/maybe-get xs ${i}) ((Some f) (f)) ((None) 0)))`)
-      const expected = `(-> (immutable-array/T (-> i32/T)) i32/T :effects [(row (immutable-array/get 0 ${i}))])`
-      assert.deepEqual(await request('type 4 20'), {ok: true, type: expected})
-      for (const [name, target] of [['left', i ? 'tick' : 'read'], ['right', i ? 'read' : 'tick']]) {
-        assert.deepEqual(await request('effects ' + name), {
-          ok: true, effects: `(effects\n  (import/fn "env" "${target}" (path "${name}" "dep/pick" "${target}")))`,
-        })
+        assert.deepEqual(await request('check'), {ok: true})
+        const expected = `(-> (immutable-array/T (-> i32/T)) i32/T :effects [(row (immutable-array/get 0 ${i}))])`
+        assert.deepEqual(await request('type 4 20'), {ok: true, type: expected})
+        for (const [name, target] of [['left', i ? 'tick' : 'read'], ['right', i ? 'read' : 'tick']]) {
+          assert.deepEqual(await request('effects ' + name), {
+            ok: true, effects: `(effects\n  (import/fn "env" "${target}" (path "${name}" "dep/pick" "${target}")))`,
+          })
+        }
+      }
+    }
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [] i32/T (apply (dep/save (immutable-array/literal (-> i32/T) local read))))`)
+    for (const i of [0, 1]) {
+      const save = grant => `(fn save [(xs (immutable-array/T (-> i32/T)))] (-> i32/T${grant}) :effects []
+  (lambda [] (apply (immutable-array/get xs ${i}))))`
+      const permit = j => ` :effects [(call (immutable-array/get xs ${j}))]`
+      writeFileSync(dep, save(permit(1 - i)))
+      assert.match((await request('check')).diagnostic, /returned callback exceeds its permitted effects/)
+      for (const grant of [permit(i), '']) {
+        writeFileSync(dep, save(grant))
+        assert.deepEqual(await request('check'), {ok: true})
+        const type = `(-> (immutable-array/T (-> i32/T)) (-> i32/T :effects [(row (immutable-array/get 0 ${i}))]))`
+        assert.deepEqual(await request('type 4 27'), {ok: true, type})
+        const effects = i ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
+        assert.deepEqual(await request('effects root'), {ok: true, effects})
       }
     }
     // Reordering the supplier's callbacks changes the caller without changing either signature.
