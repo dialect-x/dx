@@ -2,13 +2,13 @@ import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {Worker} from 'node:worker_threads'
 import {execute} from './eval-runtime.mjs'
-import {evaluationSession} from './standalone-session.mjs'
+import {evaluationSession, validEvaluationImport} from './standalone-session.mjs'
 import {takeCompiler} from './standalone.mjs'
 
 // Terminal input must stay responsive while Wasm is running.
 // Each worker handles one request at a time and can be discarded independently of the compiler.
-function evaluator(compiler, timeout, terminal, typeOnly) {
-  const session = evaluationSession(compiler)
+function evaluator(compiler, timeout, terminal, typeOnly, imports) {
+  const session = evaluationSession(compiler, imports)
   let worker, active, generation = 0
   function interrupt() {
     generation++
@@ -109,10 +109,26 @@ async function interact(session, lines, terminal) {
 
 async function main(args) {
   const compiler = takeCompiler(args)
-  let timeout
-  const typeOnly = args[0] === '--type'
-  if (typeOnly) args.shift()
-  else if (args[0] === '--timeout') {
+  const imports = []
+  let timeout, typeOnly = false
+  while (args.length) {
+    if (args[0] === '--import') {
+      args.shift()
+      const name = args.shift()
+      if (!validEvaluationImport(name)) {
+        console.error('--import expects a standard library namespace such as std/path')
+        return 2
+      }
+      imports.push(name)
+      continue
+    }
+    if (typeOnly || timeout) break
+    if (args[0] === '--type') {
+      args.shift()
+      typeOnly = true
+      continue
+    }
+    if (args[0] !== '--timeout') break
     args.shift()
     const ms = args.shift()
     if (!/^[1-9][0-9]*$/.test(ms) || Number(ms) > 2147483647) {
@@ -123,8 +139,9 @@ async function main(args) {
   }
   const help = ['--help', '-h'].includes(args[0])
   if (args.length > 1 || help || (args[0]?.startsWith('--') && args[0] !== '--stdio')) {
-    console.error('Usage: dx eval [--compiler FILE.wasm] [--type | --timeout MS] [EXPR | --stdio]')
+    console.error('Usage: dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]')
     if (help) {
+      console.error('Repeat --import std/NAME to use standard library functions in each expression.')
       console.error('Use --type to check the expression and print its type without running it.')
       console.error('Use --timeout to limit each expression to MS milliseconds of execution after compilation.')
     }
@@ -133,7 +150,7 @@ async function main(args) {
   if (!compiler) throw new Error('dx eval requires a standalone dX compiler')
   const machine = args[0] === '--stdio'
   const terminal = !args.length && process.stdin.isTTY && process.stdout.isTTY
-  const session = evaluator(compiler, timeout, terminal, typeOnly)
+  const session = evaluator(compiler, timeout, terminal, typeOnly, imports)
   try {
     if (args.length && !machine) {
       const reply = await session.evaluate(args[0])

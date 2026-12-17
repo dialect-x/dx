@@ -236,6 +236,18 @@ i32/T
 ```
 
 Omit the expression after `--type` to keep checking types interactively.
+Add one `--import` per standard namespace before the expression or `--stdio`.
+The selection applies to every expression in the session.
+
+```console
+$ ./dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'
+"src/main.dx" : text/T
+$ ./dx eval --type --import std/path '(path/maybe-relative "a" "b")'
+(std/option/T text/T)
+$ ./dx eval --import std/path --import std/option '(option/value-or (path/maybe-relative "a" "b") "bad")'
+"../b" : text/T
+```
+
 Use `./dx eval --type --stdio` for one JSON reply per input line.
 A successful type query returns only `ok` and `type`, for example `{"ok":true,"type":"i32/T"}`.
 
@@ -317,7 +329,9 @@ printf '%s\n' '(array/literal i32/T)' '(array/repeat 7 18)' '(array/repeat (arra
 Use builtins and local bindings within an expression.
 The session keeps the compiler alive and starts each expression with fresh bindings and a fresh Wasm instance.
 Syntax errors, type errors and Wasm traps leave the next request usable.
-The compiler opens no directories and the evaluator rejects Wasm imports.
+By default the compiler opens no directories.
+Explicit imports allow the compiler to read only the bundled standard library.
+Workspace imports and host calls are unavailable and the evaluator rejects Wasm imports.
 Run only trusted expressions because compilation, memory and output size remain unbounded.
 
 ### Execution deadlines

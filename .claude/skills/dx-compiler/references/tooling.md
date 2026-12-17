@@ -77,6 +77,12 @@ For repeated calls, compare [compiler snapshots](../../../../bench/README.md#rep
 ## Evaluator results
 
 Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../tools/eval-runtime.mjs).
+The session accepts `eval [--type] [--import std/path,std/option] JSON_STRING`.
+With imports the launcher preopens only the bundled standard library at descriptor 3.
+Validate transitive names before loading them and reuse the session document cache.
+Keep the default session free of directory grants.
+Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
+
 Infer the result type before generating accessors for text and array previews.
 For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
 Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.

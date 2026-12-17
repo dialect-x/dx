@@ -4,15 +4,21 @@ import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 
 const args = process.argv.slice(2)
-const typeOnly = args.length === 1 && args[0] === '--type'
-if (args.length && !typeOnly && (args.length !== 2 || args[0] !== '--timeout' || !/^[1-9][0-9]*$/.test(args[1]))) {
-  throw new Error('Usage: node bench/eval.mjs [--type | --timeout MS]')
+const imported = args[0] === '--import' && args[1] === 'std/path'
+const options = imported ? args.slice(2) : args
+const typeOnly = options.length === 1 && options[0] === '--type'
+if (options.length && !typeOnly && (options.length !== 2 || options[0] !== '--timeout' || !/^[1-9][0-9]*$/.test(options[1]))) {
+  throw new Error('Usage: node bench/eval.mjs [--import std/path] [--type | --timeout MS]')
 }
-const expressions = Array.from({length: 251}, (_, i) => '(let x ' + i + ' (+ 1 (* x x)))')
+const expressions = Array.from({length: 251}, (_, i) => imported
+  ? `(path/resolve "src/lib" "../main${i}.dx")`
+  : '(let x ' + i + ' (+ 1 (* x x)))')
+const type = imported ? 'text/T' : 'i32/T'
+const display = i => imported ? JSON.stringify(`src/main${i}.dx`) : String(1 + i * i)
 const samples = expressions.slice(0, 12)
 const start = performance.now()
 for (const [i, expression] of samples.entries()) {
-  const expected = typeOnly ? 'i32/T\n' : 1 + i * i + ' : i32/T\n'
+  const expected = (typeOnly ? type : display(i) + ' : ' + type) + '\n'
   assert.equal(execFileSync('./dx', ['eval', ...args, expression], {encoding: 'utf8'}), expected)
 }
 const fresh = (performance.now() - start) / samples.length
@@ -27,7 +33,7 @@ try {
     const sent = performance.now()
     child.stdin.write(expression + '\n')
     const {value} = await replies.next()
-    assert.deepEqual(JSON.parse(value), typeOnly ? {ok: true, type: 'i32/T'} : {ok: true, type: 'i32/T', value: String(1 + i * i)})
+    assert.deepEqual(JSON.parse(value), typeOnly ? {ok: true, type} : {ok: true, type, value: display(i)})
     const received = performance.now()
     if (i === 0) first = received
     else times.push(received - sent)

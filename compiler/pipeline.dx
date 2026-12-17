@@ -199,11 +199,32 @@
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
   (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
 
+; Supplies standard sources and a parsed document cache for a single evaluator session.
+(struct EvaluationImports [(names (array/T text/T)) (load source/Loader) (cache source/Cache)])
+
+; Each namespace must be a single standard module name before it enters generated source.
+(fn/private standard-name [(name text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length name)) (> i 4)
+    (match (text/code-unit-at name i)
+      ((:range 97 122) (standard-name name (+ i 1)))
+      ((:or 45 (:range 48 57)) :when (> i 4) (standard-name name (+ i 1)))
+      (_ false))))
+
+(fn/private import-header [(imports EvaluationImports)] (result/T text/T text/T)
+  (let lines (try/result (array/try-map (get imports names) (lambda [name] (result/T text/T text/T)
+    (if (and (text/starts-with name "std/") (standard-name name 4))
+      (variant _ Ok (text/format "(import " name ")\n"))
+      (raise "expected a standard library namespace such as std/path")))))
+    (variant _ Ok (text/join lines ""))))
+
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
-(fn evaluate [(expression text/T) (type-only bool/T :default false)] (result/T Evaluation text/T)
+(fn evaluate [(expression text/T) (type-only bool/T :default false)
+  (imports (option/T EvaluationImports) :default (variant _ None))] (result/T Evaluation text/T)
   (match (reader/read-one expression)
     ((Ok (None)) (variant _ Ok (variant _ Empty)))
-    ((Ok (Some _)) (compile-expression expression :type-only type-only))
+    ((Ok (Some _))
+      (let header (match imports ((Some sources) (try/result (import-header sources))) (_ ""))
+        (compile-expression expression imports header :type-only type-only)))
     ((Err (:as (Unclosed _ _) error))
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
@@ -271,19 +292,29 @@
       (array/of-vector out))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn/private compile-expression [(expression text/T) (helpers text/T :default "") (type-only bool/T :default false)] (result/T Evaluation text/T)
+(fn/private compile-expression [(expression text/T) (imports (option/T EvaluationImports)) (declarations text/T)
+  (helpers text/T :default "") (type-only bool/T :default false)] (result/T Evaluation text/T)
   (let/* [
     (prefix (fresh-prefix expression "dx-eval-"))
     (name (text/format prefix "value"))
-    (header (text/format "(fn/private " name " [] _ :effects []\n"))
+    (header (text/format declarations "(fn/private " name " [] _ :effects []\n"))
     (wrapper (text/format header expression "\n)\n" helpers))
     (report (lambda [(problem signature/Error)] text/T
       (let at (- (get (get problem token) start) (text/code-unit-length header))
         (text/format (reader/location "<eval>" expression (if (< at 0) 0 at)) ": " (get problem message)))))
-    (input (try/result (source/single (new source/Source "<eval>" wrapper)) :map-error source/format-error))
+    (input (try/result (match imports
+      ((None) (source/single (new source/Source "<eval>" wrapper)))
+      ((Some sources)
+        (source/load-entry "eval.dx" (lambda [file]
+          (if (text/= file "eval.dx") (variant _ Ok wrapper)
+            (if (text/starts-with file "std/") (apply (get sources load) file)
+              (raise "only standard library imports are available"))))
+          true (variant _ None) (variant _ None) :reuse (variant _ Some (get sources cache)))))
+      :map-error source/format-error))
+    (owner (get input entry))
     (prepared (try/result (prepare input "function" name)))
     (index (get prepared index))
-    (target (try/result (symbol/lookup index "" (variant _ Function) name)
+    (target (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))
     (sig (try/result (body/resolve index target) :map-error report))
     (type (signature/render-type (get sig result)))
@@ -306,18 +337,18 @@
     (_ (if (and (text/= helpers "") (> (array/length accessors) 0))
       (let functions (text/join (array/map accessors (lambda [entry]
         (text/format "(fn " prefix (get entry name) (get entry body) ")"))) "\n")
-        (return (compile-expression expression (if simd
+        (return (compile-expression expression imports declarations (if simd
           (text/format functions "\n(fn " preview " [] byte-array/T " (vector-bytes (text/format "(" name ")")) ")")
           functions)))) ()))
     (checked (try/result (graph/check (get prepared graph) index) :map-error report))
     (exports ((vector/create emit/Export)))]
     (do
-      (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index "" preview)) target) false))
+      (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index owner preview)) target) false))
       (try/result (array/try-for-each accessors (lambda [(entry Accessor)] (result/T unit/T text/T)
         (let label (get entry name)
           (variant _ Ok (vector/push exports (new emit/Export label
-            (try/result (export-target index "" (text/format prefix label))) false)))))))
-      (let bytes (try/result (emit/module "" index checked (array/of-vector exports)) :map-error report)
+            (try/result (export-target index owner (text/format prefix label))) false)))))))
+      (let bytes (try/result (emit/module owner index checked (array/of-vector exports)) :map-error report)
         (variant _ Ok (variant _ Compiled type leaf depth bytes))))))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.

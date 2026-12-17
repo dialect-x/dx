@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
+Repeat `--import` for more namespaces or add `--type` to inspect the inferred type.
+
 Use [`dx eval --type`](.claude/skills/dx/references/commands.md#evaluating-expressions) to inspect an expression without running it.
 The compiler checks the body and returns the inferred type before planning display accessors or emitting Wasm.
 Functions and opaque references can be inspected even when the evaluator cannot display their values.
@@ -425,8 +428,9 @@ The resulting directory can move independently of the source checkout.
 The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
-[`./dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) uses a standalone compiler session without directory grants.
-The launcher sends `eval` or `eval --type` followed by a JSON string containing the accumulated input.
+[`./dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) uses a standalone compiler session without directory grants by default.
+With explicit imports the compiler receives only the bundled standard library directory.
+The launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.
 The launcher keeps `--stdio` requests independent and treats an open group as a failed request.
 The compiler checks one form under `:effects []` with an inferred private result and returns its type.
@@ -2377,10 +2381,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Let `dx eval` and `dx eval --type` opt into a standard library namespace with `--import std/path`.
-Start with pure calls such as `(path/resolve "src/lib" "../main.dx")`.
-Keep the default session free of directory grants and restrict opt-in source loading to the bundled standard library.
-Reject workspace paths and host calls and test both the checkout and a moved installation.
+Reduce the cost of repeated `dx eval --import std/path` requests.
+Use [the evaluator benchmark](bench/README.md) to measure type queries and value requests separately.
+Look for repeated library checks across requests and during display accessor generation.
+Preserve source invalidation, diagnostic positions and restrictions on host access.
 
 ### Recent progress
 

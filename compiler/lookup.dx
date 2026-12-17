@@ -66,10 +66,10 @@
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
 
-(fn/private read [(separate bool/T) (path text/T)] (result/T text/T text/T)
+(fn/private read [(separate bool/T) (path text/T) (follow bool/T :default true)] (result/T text/T text/T)
   (match (if (and separate (text/starts-with path "std/"))
-    (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)))
-    (cli/read-file-text path))
+    (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)) :follow follow)
+    (cli/read-file-text path :follow follow))
     ((Ok source) (variant _ Ok source))
     ((Err (Io 44)) (raise "not found"))
     ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
@@ -434,9 +434,22 @@
     (let/* [
       (type-only (text/starts-with line "eval --type "))
       (start (if type-only (text/code-unit-length "eval --type ") 5))
-      (expression (try/result (json/read-string (text/slice line start (text/code-unit-length line)))
+      (payload (text/slice line start (text/code-unit-length line)))
+      (selection (if (text/starts-with payload "--import ")
+        (text/split-once (text/slice payload (text/code-unit-length "--import ") (text/code-unit-length payload)) " ")
+        (variant _ None)))
+      (imports (match selection
+        ((Some fields)
+          (if (and (get entry standard) (! (get entry separate)))
+            (variant (option/T pipeline/EvaluationImports) Some
+              (new pipeline/EvaluationImports (text/split (get fields first) ",")
+                (lambda [file] (read false (text/slice file 4 (text/code-unit-length file)) :follow false))
+                (get cache documents)))
+            (raise "evaluation imports require the standard library directory")))
+        (_ (variant _ None))))
+      (expression (try/result (json/read-string (match selection ((Some fields) (get fields second)) (_ payload)))
         :map-error (lambda [_] "expected a JSON string containing one expression")))
-      (value (try/result (pipeline/evaluate expression :type-only type-only)))]
+      (value (try/result (pipeline/evaluate expression :type-only type-only :imports imports)))]
       (variant _ Ok (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))

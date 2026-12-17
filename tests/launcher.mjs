@@ -239,6 +239,39 @@ async function checkArrayPreviews() {
     {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
 }
 
+function checkEvaluationImports() {
+  const resolve = '(path/resolve "src/lib" "../main.dx")'
+  const args = ['eval', '--import', 'std/path']
+  assert.match(invoke(['eval', resolve], {status: 1}), /unbound name 'path\/resolve'/)
+  for (const name of ['answer', '../answer', 'std/../answer', 'std/path.dx', 'std/a/b', 'std/path\ncheck']) {
+    assert.match(invoke(['eval', '--import', name, '42'], {status: 2}), /--import expects/)
+  }
+  assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
+  // A workspace directory with the same spelling cannot replace the installation's standard library.
+  const shadow = join(app, 'std')
+  mkdirSync(shadow)
+  try {
+    writeFileSync(join(shadow, 'path.dx'), 'invalid source', {flag: 'wx'})
+    assert.equal(invoke([...args, resolve], {selected: ''}), '"src/main.dx" : text/T\n')
+    assert.match(invoke([...args, '(answer/get)'], {status: 1}), /unbound name 'answer\/get'/)
+  } finally {
+    rmSync(shadow, {recursive: true})
+  }
+  const relative = '(path/maybe-relative "a" "b")'
+  assert.equal(invoke(['eval', '--type', '--import', 'std/path', relative]), '(std/option/T text/T)\n')
+  const input = [`(option/value-or ${relative} "missing")`, '(path/resolve 1 "x")', resolve].join('\n')
+  const output = invoke([...args, '--import', 'std/option', '--timeout', '100', '--stdio'], {input})
+  assert.deepEqual(output.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type: 'text/T', value: '"../b"'},
+    {ok: false, diagnostic: "<eval>:1:15: argument 1 of 'path/resolve' expects text/T, got i32/T"},
+    {ok: true, type: 'text/T', value: '"src/main.dx"'},
+  ])
+  for (const mode of [[], ['--type']]) {
+    assert.match(invoke(['eval', '--import', 'std/cli', ...mode, '(cli/args)'], {status: 1}),
+      /cannot verify :effects \[\]: .*cli\/args .*wasi_snapshot_preview1/)
+  }
+}
+
 function checkExpressionTypes() {
   const fn = '(lambda [(x i32/T)] (+ x 1))'
   const args = ['eval', '--type']
@@ -884,6 +917,7 @@ async function checkLauncher() {
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
   await checkExecutionLimits()
   checkEvaluation()
+  checkEvaluationImports()
   checkExpressionTypes()
   checkReferencePreviews()
   await checkArrayPreviews()

@@ -8,6 +8,7 @@
 (import std/list)
 (import std/wasm)
 (import std/option)
+(import std/result)
 (import std/text)
 
 (fn/private editor [(code text/T)] pipeline/Prepared
@@ -507,6 +508,34 @@
     (match (wasm/type-section bytes)
       ((Ok {groups (:array {explicit false count 1} {explicit true first 1 count 4} {explicit false count 1})}) true)
       (_ false))))
+
+(test "expression imports load standard dependencies and reject other paths before reading"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok "(import std/value) (fn answer [] i32/T (value/get))"))
+        ("std/value.dx" (variant _ Ok "(fn get [] i32/T 42)"))
+        ("std/local.dx" (variant _ Ok "(import neighbor) (fn answer [] i32/T 0)"))
+        (_ (trap)))))
+    (imports (lambda [(name text/T)]
+      (variant (option/T pipeline/EvaluationImports) Some
+        (new pipeline/EvaluationImports (array/literal _ name) load (source/cache)))))
+    (demo (imports "std/demo"))]
+    (and
+      (match (pipeline/evaluate "(demo/answer)" :imports demo)
+        ((Ok (Compiled "i32/T" "i32/T" 0 _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(+ 1\n false)" :imports demo :type-only true)
+        ((Err "<eval>:2:2: argument 2 of '+' expects i32/T, got bool/T") true)
+        (_ false))
+      (match (pipeline/evaluate "1" :imports (imports "std/local"))
+        ((Err reason) (text/contains reason "only standard library imports are available"))
+        (_ false))
+      (array/all (array/literal _ "neighbor" "std/" "std/../x" "std/a/b" "std/x) (import y")
+        (lambda [name]
+          (match (pipeline/evaluate "1" :imports (imports name))
+            ((Err "expected a standard library namespace such as std/path") true)
+            (_ false)))))))
 
 (test "expression type queries check the body without requiring a displayable result"
   (and

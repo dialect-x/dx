@@ -132,6 +132,9 @@ function help() {
   if (topic === 'eval') {
     console.log("Try dx eval '(i31/from-i32 -1)' or omit the expression for an interactive session.")
     console.log('Each expression starts with fresh bindings and can use builtins without imports.')
+    console.log(`Try dx eval --import std/path '(path/resolve "src/lib" "../main.dx")' to use a standard module.`)
+    console.log('Repeat --import for more standard modules.')
+    console.log('Workspace imports and host calls are unavailable.')
     console.log('Use --type to check an expression and print its inferred type without running it.')
     console.log('Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.')
     console.log('Array and SIMD previews share a 16-slot budget per result.')

@@ -77,12 +77,27 @@ export function standaloneSession(compiler, entry, workspace) {
   }
 }
 
-/** Runs an expression compiler with no filesystem preopens. */
-export function evaluationSession(compiler) {
-  const worker = start(['run', '-W', compilerFeatures, compiler, '--entry', 'eval.dx', 'session'])
+/** Checks a single standard namespace before serializing the session request. */
+export function validEvaluationImport(name) {
+  return /^std\/[a-z][a-z0-9-]*$/.test(name)
+}
+
+/** Opens only the bundled standard directory when the expression requests imports. */
+export function evaluationSession(compiler, imports = []) {
+  const args = ['run', '-W', compilerFeatures]
+  let selection = ''
+  if (imports.length) {
+    if (standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
+    if (!imports.every(validEvaluationImport)) throw new Error('Invalid evaluation import')
+    args.push('--dir', standard + '::std')
+    selection = '--import ' + imports.join(',') + ' '
+  }
+  args.push(compiler)
+  if (imports.length) args.push('--std')
+  const worker = start([...args, '--entry', 'eval.dx', 'session'])
   return {
     close: worker.close,
-    compile(expression) { return worker.request('eval ' + JSON.stringify(expression)) },
-    type(expression) { return worker.request('eval --type ' + JSON.stringify(expression)) },
+    compile(expression) { return worker.request('eval ' + selection + JSON.stringify(expression)) },
+    type(expression) { return worker.request('eval --type ' + selection + JSON.stringify(expression)) },
   }
 }
