@@ -68,7 +68,7 @@ export function standaloneSession(compiler, entry, workspace) {
       if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
       if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
       if (reply.definitions) reply.definitions = reply.definitions.map(path => path && definitionPath(path, layout))
-      if (reply.matches && !line.startsWith('type ')) reply.matches = definitionMatches(reply.matches, layout)
+      if (reply.matches) reply.matches = definitionMatches(reply.matches, layout)
       return reply
     } catch (error) {
       close()

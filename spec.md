@@ -15,11 +15,17 @@ Rename rechecks edited text against the original dependency snapshot.
 The external project checks pipe a rename into a check and verify that a rejected edit leaves stdout empty.
 Resident sessions require a file because requests use stdin.
 
+Use `dx type --with-definition FILE --offsets N ...` or `dx type --with-definition FILE --select QUERY` for paired answers in a single command.
+One checked snapshot supplies both fields, including for stdin and resident checker requests.
+The fields can be missing independently.
+Selector replies also preserve the original UTF-16 atom spans.
+
 ## Next small milestone
 
-Let a single batched query return both the type and definition at each requested position.
-Share preparation across both answers and compare the results with separate queries on files and stdin.
-Cover Unicode text, missing positions and references to imported declarations.
+Expose the same paired queries through the in-memory compiler adapter.
+Reuse the dX implementation and the snapshot cache.
+Compare the adapter with the command on selectors, duplicate offsets, inferred holes and imported definitions.
+Check that an invalid offset returns a diagnostic without poisoning subsequent queries.
 
 ## Implementation notes
 

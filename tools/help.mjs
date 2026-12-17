@@ -169,6 +169,7 @@ function help() {
   if (['check', 'type', 'definition', 'references', 'rename', 'effects', 'bindings', 'calls'].includes(topic)) {
     console.log('Use - to read dX from stdin. Use --workspace DIR for local imports.\n')
   }
+  if (topic === 'type') console.log('Use --with-definition to get type and definition together for each offset or selected atom.\n')
   if (topic === 'build') {
     console.log('Use --module - to read dX from stdin and write to stdout unless -o FILE is given.')
     console.log('Standard imports work directly. Use --workspace DIR before --module for local imports.\n')

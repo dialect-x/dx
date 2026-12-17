@@ -274,6 +274,15 @@ For example, the two `path` fields below have the same type but belong to differ
 ./dx definition tools/find-files.dx --offsets 292 353
 ```
 
+Use `--with-definition` to get both answers from the same check.
+Each JSON row includes `type` and `definition`, either of which can be `null`.
+A selector also returns the matching atom’s `start` and `end` offsets.
+
+```sh
+./dx type --with-definition tools/find-files.dx --offsets 292 353
+./dx type --with-definition tools/find-files.dx --select '(atom path)'
+```
+
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
 Use `./dx search -i STRASSE` to find spellings such as `Straße` and print the original lines.
 

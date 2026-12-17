@@ -1027,6 +1027,11 @@ async function checkLauncher() {
     const location = '<stdin>:1:12'
     assert.equal(invoke(['type', '-', '1', '5'], {input}), '(-> i32/T i32/T)\n')
     assert.deepEqual(JSON.parse(invoke(['definition', '-', '--offsets', '11', '30'], {input})), [location, location])
+    const details = {type: 'i32/T', definition: location}
+    assert.deepEqual(JSON.parse(invoke(['type', '--with-definition', '-', '--offsets', '30', '0', '11'], {input})),
+      [details, {type: null, definition: null}, details])
+    assert.deepEqual(JSON.parse(invoke(['type', '--with-definition', '-', '--select', '(atom x)'], {input})),
+      [{start: 11, end: 12, ...details}, {start: 30, end: 31, ...details}])
     assert.deepEqual(JSON.parse(invoke(['references', '-', '1', '31'], {input})), [
       {start: 11, end: 12, definition: location}, {start: 30, end: 31, definition: location}
     ])

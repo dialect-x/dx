@@ -518,6 +518,36 @@
         (match-json (get span start) (get span end) field (encode-answer (array/get answers i)))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
+; Each answer can be absent independently of the other.
+(fn/private details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)]
+  (result/T text/T text/T)
+  (let/* [
+    (input (get prepared graph))
+    (index (get prepared index))
+    (cache (match (get prepared positions)
+      ((Some state) (variant option/T Some state))
+      (_ (variant option/T Some (position/cache input index)))))
+    (types (try/result (position/query-offsets input index offsets false :cache cache)))
+    (definitions (try/result (position/query-offsets input index offsets true :cache cache)))
+    (rows (array/init (array/length offsets) (lambda [i]
+      (let prefix (match spans
+        ((Some matches)
+          (let span (array/get matches i)
+            (text/format "\"start\":" (get span start) ",\"end\":" (get span end) ",")))
+        (_ ""))
+        (text/format "{" prefix "\"type\":" (encode-answer (array/get types i))
+          ",\"definition\":" (encode-answer (array/get definitions i)) "}")))))]
+    (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
+; Resolves types and definitions against one recording of the checked bodies.
+(fn query-details [(prepared Prepared) (offsets (array/T i32/T))] (result/T text/T text/T)
+  (details prepared offsets))
+
+; Includes original atom spans alongside both semantic answers.
+(fn selector-details [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
+  (let spans (try/result (atoms prepared expression))
+    (details prepared (array/map spans (lambda [span] (get span start))) :spans spans)))
+
 ; Specifies the anchor for a reference search within one entry file.
 (enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))
 

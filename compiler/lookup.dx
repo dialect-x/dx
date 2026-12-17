@@ -195,11 +195,9 @@
     ("--offset" (variant _ Offset (option/value-or (text/parse-i32 col) -1)))
     (_ (variant _ Coordinates (option/value-or (text/parse-i32 row) 0) (option/value-or (text/parse-i32 col) 0)))))
 
-(fn/private positions [(prepared pipeline/Prepared) (parts (array/T text/T)) (start i32/T) (definition bool/T)]
-  (result/T text/T text/T)
-  (let offsets (array/init (- (array/length parts) start) (lambda [i]
-    (option/value-or (text/parse-i32 (array/get parts (+ start i))) -1)))
-    (pipeline/query-offsets prepared offsets definition)))
+(fn/private offsets [(parts (array/T text/T)) (start i32/T)] (array/T i32/T)
+  (array/init (- (array/length parts) start) (lambda [i]
+    (option/value-or (text/parse-i32 (array/get parts (+ start i))) -1))))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -283,11 +281,19 @@
           (_ (raise "references takes LINE COLUMN, --offset N or --select QUERY without --from"))))
       ((:or (TypeAt) (DefinitionAt))
         (match names
+          ((:array "--with-definition" "--select" expression)
+            :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
+            (let rows (try/result (pipeline/selector-details prepared expression))
+              (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
+          ((:array "--with-definition" "--offsets" _ :rest)
+            :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
+            (let rows (try/result (pipeline/query-details prepared (offsets names 2)))
+              (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
           ((:array "--select" expression) :when (match owner ((None) true) (_ false))
             (let rows (try/result (pipeline/query-selector prepared expression (match query ((DefinitionAt) true) (_ false))))
               (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
           ((:array "--offsets" _ :rest) :when (match owner ((None) true) (_ false))
-            (let answers (try/result (positions prepared names 1 (match query ((DefinitionAt) true) (_ false))))
+            (let answers (try/result (pipeline/query-offsets prepared (offsets names 1) (match query ((DefinitionAt) true) (_ false))))
               (variant _ Ok (variant _ Lines (array/literal text/T answers)))))
           ((:array row col) :when (match owner ((None) true) (_ false))
             (let answer (try/result (position-answer prepared row col (match query ((DefinitionAt) true) (_ false))))
@@ -506,6 +512,14 @@
             (lambda [prepared]
               (let rows (try/result (pipeline/references prepared (anchor row value)))
                 (variant _ Ok (text/format "{\"ok\":true,\"matches\":" rows "}")))))))
+      ((:as (:array "type" "--with-definition" (:or "--select" "--offsets") _ :rest) parts)
+        (inspect cache entry line (variant _ TypeAt) "--with-definition"
+          (lambda [prepared]
+            (let rows (try/result (if (text/= (array/get parts 2) "--select")
+              (pipeline/selector-details prepared
+                (text/slice line (text/code-unit-length "type --with-definition --select ") (text/code-unit-length line)))
+              (pipeline/query-details prepared (offsets parts 3))))
+              (variant _ Ok (text/format "{\"ok\":true,\"matches\":" rows "}"))))))
       ((:array mode "--select" _ :rest) :when (or (text/= mode "type") (text/= mode "definition"))
         (let/* [
           (definition (text/= mode "definition"))
@@ -518,7 +532,7 @@
         (let definition (text/= mode "definition")
           (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--offsets"
             (lambda [prepared]
-              (let answers (try/result (positions prepared parts 2 definition))
+              (let answers (try/result (pipeline/query-offsets prepared (offsets parts 2) definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
       ((:array "build") (build-reply cache entry false))
       ((:array "module") (build-reply cache entry true))

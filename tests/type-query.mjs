@@ -48,6 +48,7 @@ async function request(path, mode, line, column) {
   assert.equal(done, false, 'checker exited before replying')
   const reply = JSON.parse(value)
   assert.equal(reply.ok, true, value)
+  if (mode === 'type --with-definition') return reply.matches
   assert.ok(reply[mode] === null || typeof reply[mode] === 'string', value)
   return reply[mode] ?? ''
 }
@@ -228,6 +229,24 @@ try {
     assert.match(run(2, 'rename', ...args, calls, '4', '14').stderr, /Usage: dx rename/)
     assert.equal(readFileSync(calls, 'utf8'), saved)
     const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
+    const both = ['type', ...args, '--with-definition', calls]
+    const hole = readFileSync(join(cwd, file), 'utf8').indexOf('_')
+    assert.deepEqual(JSON.parse(run(0, 'type', ...args, '--with-definition', file, '--select', '(atom _)').stdout),
+      [{start: hole, end: hole + 1, type: 'i32/T', definition: null}])
+    for (const query of [
+      ['--offsets', String(hit.start), '0', String(spans[3].start), String(hit.start)],
+      ['--select', '(any (atom value) (atom h/value))'],
+    ]) {
+      const types = JSON.parse(run(0, 'type', ...args, calls, ...query).stdout)
+      const paths = JSON.parse(run(0, 'definition', ...args, calls, ...query).stdout)
+      const expected = types.map((type, i) => query[0] === '--offsets'
+        ? {type, definition: paths[i]} : {...type, ...paths[i]})
+      assert.deepEqual(JSON.parse(run(0, ...both, ...query).stdout), expected)
+      assert.deepEqual(await request(calls, 'type --with-definition', query[0], query.slice(1).join(' ')), expected)
+    }
+    assert.match(run(1, ...both, '--offsets', '0', String(split)).stderr, /splits a surrogate pair/)
+    assert.match(run(2, ...both, '1', '1').stderr, /--with-definition/)
+    assert.deepEqual(JSON.parse(run(0, ...both, '--select', '(atom missing)').stdout), [])
     assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
     assert.match(run(1, 'type', ...args, calls, '--offsets', String(hit.start), String(split)).stderr, /splits a surrogate pair/)
     assert.match(run(2, 'type', ...args, calls, '--offsets').stderr, /Usage: dx type/)

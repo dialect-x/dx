@@ -935,6 +935,11 @@ Pass at least one offset.
 The output is a JSON array in the original order, including repeated positions and `null` for misses.
 An invalid offset fails the whole request without partial output.
 
+Use `dx type --with-definition FILE --offsets N ...` for a JSON array of paired answers from one checked snapshot.
+Use `dx type --with-definition FILE --select QUERY` for the same answers with original atom spans.
+Both forms accept `-` for stdin.
+Read `type` and `definition` independently because an inferred type can have no declaration.
+
 With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
 It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
@@ -1098,6 +1103,7 @@ Try `./dx definition std/fold.dx 14 COLUMN` on the [array implementation](../../
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`.
 The self-hosted checker also accepts `type --offset N` and `definition --offset N`.
 Use `type --offsets N ...` or `definition --offsets N ...` to receive a `types` or `definitions` array in one reply.
+Use `type --with-definition --offsets N ...` or `type --with-definition --select QUERY` for paired answers in `matches`.
 Send `type --select (atom files)` or `definition --select (atom files)` without shell quotes to receive a `matches` array.
 Send `references --select (inside (form iter/filter) (atom files))` to restrict the matches to one binding.
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.

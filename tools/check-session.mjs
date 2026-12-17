@@ -11,7 +11,8 @@ try {
     let reply
     try {
       const parts = request.split(/\s+/)
-      const selection = /^(type|definition|references|effects)\s+--select\s+(.+)$/.exec(request)
+      const selection = /^(type(?: --with-definition)?|definition|references|effects)\s+--select\s+(.+)$/.exec(request)
+      if (parts[0] === 'type' && parts[1] === '--with-definition') parts.splice(0, 2, 'type --with-definition')
       const position = ['type', 'definition', 'references'].includes(parts[0])
       if (request === 'check') reply = await session.check()
       else if (request === 'bindings') reply = await session.bindings()
@@ -20,7 +21,7 @@ try {
       else if (selection) reply = await session.check({kind: selection[1], selector: selection[2]})
       else if (parts.length >= 2 && parts[0] === 'effects' && parts.every(Boolean)) {
         reply = await session.effects(parts.slice(1))
-      } else if (parts.length >= 3 && ['type', 'definition'].includes(parts[0]) &&
+      } else if (parts.length >= 3 && ['type', 'type --with-definition', 'definition'].includes(parts[0]) &&
         parts[1] === '--offsets' && parts.slice(2).every(n => coordinate(n, 0))) {
         reply = await session.check({kind: parts[0], offsets: parts.slice(2).map(Number)})
       } else if (parts.length === 3 && position &&
