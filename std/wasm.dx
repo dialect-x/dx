@@ -4913,6 +4913,22 @@
     ((Wide) (integer-operand (variant AddressType Address64) value position))
     ((Word) (integer-operand (variant AddressType Address32) value position))))
 
+; Scope the destructuring inside the return so a nested exit stays in tail position.
+(fn/private widen-results [(ctx Reconstructor) (actual ResultLayout) (value Expression) (position i32/T)]
+  (result/T Expression ExpressionError)
+  (let/* [
+    (out (text/builder))
+    (inner (with ctx {output out start 0}))
+    (stack (capture-results inner position value actual (list/empty)))
+    (target (variant BranchTarget Function (get ctx result)))
+    (args (try/result (transfer-arguments ctx target stack position)
+      :map-error (lambda [_] (variant ExpressionError UnsupportedSignature))))]
+    (do
+      (text/append out "] ")
+      (write-expression (list/prepend (result-expression args true) (list/empty)) out)
+      (text/append out ")")
+      (variant _ Ok (variant Expression Fragment (text/of-builder out))))))
+
 (fn/private tail-result [(ctx Reconstructor) (actual ResultLayout) (value Expression) (position i32/T)] (result/T Expression ExpressionError)
   (let/* [
     (expected (get ctx result))
@@ -4920,9 +4936,18 @@
     (if (!= (get expected count) (get actual count)) (variant result/T Err failure)
       (if (> (get actual count) 1)
         (if (same-results actual expected)
-          (variant result/T Ok value) (variant result/T Err failure))
+          (variant result/T Ok value) (widen-results ctx actual value position))
         (result/map-error (slot-operand ctx (get expected first) (slot-value (get actual first) value) position)
           (lambda [_] failure))))))
+
+; Statically trapping calls skip invocation but still need a valid tail result vector.
+(fn/private trapping-call [(ctx Reconstructor) (position i32/T) (args (list/T Expression))
+  (shape CallSignature) (tail bool/T) (failure Expression)] (result/T text/T ExpressionError)
+  (let/* [
+    (params (get shape parameters))
+    (_ (if tail (do (try/result (tail-result ctx (get shape result) failure position)) ()) ()))
+    (_ (try/result (take-arguments ctx position args (get params count) (variant _ Some params) (list/empty))))]
+    (finish-expression ctx failure args)))
 
 (fn/private take-arguments [(ctx Reconstructor) (position i32/T) (stack (list/T Expression)) (count i32/T)
   (params (option/T ParameterLayout)) (args (list/T Expression))]
@@ -5582,12 +5607,8 @@
                 (variant result/T Err (variant ExpressionError UnsupportedSignature)))))))
       ((Link (Reference (Null heap)) args) :when (match heap
         ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
-        ; A known null bypasses reconstruct-call but still has to satisfy the caller's result type.
-        (let/* [
-          (trap-expr (variant Expression Fragment "(do (ref/require-non-null (ref/null-func)) (trap))"))
-          (_ (if tail (do (try/result (tail-result ctx results trap-expr position)) ()) ()))
-          (_ (try/result (take-arguments ctx position args arity (variant option/T Some params) (list/empty))))]
-          (finish-expression ctx trap-expr args)))
+        (trapping-call ctx position args shape tail
+          (variant Expression Fragment "(do (ref/require-non-null (ref/null-func)) (trap))")))
       (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
 
 (fn/private indexed-heap-kind [(section TypeSection) (index i32/T)] (option/T HeapType)
@@ -6306,6 +6327,7 @@
             (results (get shape result))
             (_ (match (get ctx bindings)
               ((Some bindings) :when (> (get results count) 1) (require-pair bindings)) (_ ())))
+            (tail (match op ((ReturnCallIndirect _ _ _) true) (_ false)))
             (_ (try/result (i32-operands stack 1 position)))]
             (match stack
               ((Link slot args)
@@ -6313,11 +6335,10 @@
                   ; Wasm permits a different call signature.
                   ; Distinct final root signatures cannot match, but the index must still be read.
                   ((Callback cb) :when (! (same-signature shape (get cb shape)))
-                    (do (try/result (take-arguments ctx position args (get params count) (variant option/T Some params) (list/empty)))
-                      (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
-                      (finish-expression ctx (variant Expression Fragment "(trap)") args)))
+                    (do (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
+                      (trapping-call ctx position args shape tail (variant Expression Fragment "(trap)"))))
                   (_ (reconstruct-call offset (variant CallTarget TableSlot name slot shape) rest ctx position args (get params count)
-                    results (match op ((ReturnCallIndirect _ _ _) true) (_ false))
+                    results tail
                     (variant option/T Some params)))))
               (_ (trap)))))
         ((:or (CallRef offset target) (ReturnCallRef offset target))

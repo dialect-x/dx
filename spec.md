@@ -32,12 +32,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover tail calls with several results when each returned slot fits the corresponding caller slot.
-Start with `(result i32 eqref)` passed to `(result i32 anyref)` through `return_call_ref`.
-Keep the native tail instruction without unpacking and rebuilding result pairs.
-Compare direct and dynamic calls and reject the reverse conversion, wrong arity and mismatched intermediate slots.
+Recover a known `ref.func` whose declared function subtype narrows the result of its parent.
+Start with a child returning `eqref` and a parent returning `anyref` with no parameters.
+Check ordinary and tail calls through the parent and preserve the parent’s static result at subsequent instructions.
+Reject invalid subtype edges and unrelated signatures and compare the rebuilt tail opcode and runtime behavior.
 
 ## Implementation notes
+
+Multi-value tail calls check every result slot against its destination.
+The reader binds the call once and widens each reference independently.
+The native emitter forwards those results directly when the bindings stay in order and the conversions require no instructions.
+Reordered, repeated or computed fields keep the normal lowering path.
+A known null callback or incompatible table entry cannot hide an invalid tail result signature.
 
 Recovery checks a single `return_call_ref` result with the same assignment rules as a direct tail call.
 A known null still needs a compatible result even though invoking it traps.

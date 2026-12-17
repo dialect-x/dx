@@ -1058,6 +1058,27 @@ function checkFreshResults() {
 }
 
 function checkNativeBindings() {
+  for (const [output, expected] of [
+    ['x y', [7, 8]],
+    ['y x', [8, 7]],
+    ['x x', [7, 7]],
+    ['x (+ y 1)', [7, 9]],
+    ['(let x 3 x) y', [3, 8]],
+  ]) {
+    writeFileSync(entry, `(module/exports explicit)
+(import std/pair)
+(fn/private split [(n i32/T)] (pair/T i32/T i32/T) (new pair/T n (+ n 1)))
+(fn run [(n i32/T)] (pair/T i32/T i32/T)
+  (let/* [
+    ([x y] (split n))]
+    (new pair/T ${output})))
+(fn main [] unit/T ())
+(export/values "run" run)`)
+    const bytes = build(selected, 'forward.wasm')
+    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+    assert.equal(/\breturn_call /.test(wat), output === 'x y', output)
+    assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(7), expected)
+  }
   const callback = `(type $f (func (param i32) (result i32 i64 i32)))`
   const provider = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
     input: `(module ${callback}

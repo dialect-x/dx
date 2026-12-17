@@ -1145,6 +1145,26 @@
       ((Wildcard) (variant _ Ok (iter/for-each (iter/range 0 extra) (lambda [_] (vector/push (get state out) 26)))))
       (_ (pack-results state (concrete state (get last type)) (+ extra 1))))))
 
+; These reference conversions emit no instructions and preserve the original operand.
+(fn/private forwards-slot [(value body/Expr) (part pattern/T)] bool/T
+  (match (get value op)
+    ((Local token) (and (match (get part op) ((Bind) true) (_ false)) (ref/same token (get part form))))
+    ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref") (:array arg))
+      (forwards-slot arg part))
+    (_ false)))
+
+; Only reconstructing the exact right spine in binding order can forward a native call.
+(fn/private forwards-results [(value body/Expr) (parts (array/T pattern/T)) (i i32/T)] bool/T
+  (match (get value op)
+    ((Let (:array) body) (forwards-results body parts i))
+    (_ :when (= (+ i 1) (array/length parts)) (forwards-slot value (array/get parts i)))
+    ((New (:array {field {index 0} value first} {field {index 1} value rest}))
+      :when (match (signature/underlying (get value type))
+        ({head (Named {owner "std/pair" token {value (Symbol "T")}})} true)
+        (_ false))
+      (and (forwards-slot first (array/get parts i)) (forwards-results rest parts (+ i 1))))
+    (_ false)))
+
 ; The subject and the arm body can have different result vectors.
 (fn/private direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)
   (outputs Results)]
@@ -1164,6 +1184,14 @@
         (_ (return skip)))))
     (parts (array/of-vector parts))
     (count (array/length parts))
+    (_ (if (and tail (> count 1) (= count (array/length (get outputs slots)))
+      (match (get outputs split) ((None) true) (_ false))
+      (match (get subject op) ((:or (Call _ _) (Indirect _ _ _)) true) (_ false))
+      (= count (result-arity state subject)) (native-pattern state (get arm pattern))
+      ; Keep boundary normalization for untrusted boolean results.
+      (! (array/any parts (lambda [part] (marked (concrete state (get part type))))))
+      (forwards-results (get arm body) parts 0))
+      (do (try/result (emit-results state subject outputs :tail true)) (return (variant _ Ok true))) ()))
     (_ (try/result (emit-bindings state subject (get arm pattern) parts)))]
     (do
       (try/result (iter/try-for-each (iter/range 0 count) (lambda [(n i32/T)] (result/T unit/T signature/Error)

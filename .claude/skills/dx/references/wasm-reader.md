@@ -1779,10 +1779,38 @@ To test exception references, keep them inside Wasm.
 Catch a tagged payload with `catch_all_ref`, pass the exception through the recovered function, rethrow it and check the original tag and payload.
 See the `wasm-interface` tests.
 
-A `return_call_ref` can send a single reference result to a wider caller.
+A `return_call_ref` can send a reference result to a wider caller.
 Recovery widens the reference without adding a runtime cast after the call.
 A known function can become a direct `return_call` and a dynamic callback keeps `return_call_ref`.
 A known null still has to satisfy the caller’s result type even though execution will trap.
+
+With multiple results, each slot must fit the corresponding slot in the caller.
+The reader expresses a widening as a destructuring binding and an ordered pair construction.
+The native emitter forwards the original results when the bindings stay in order and all conversions are static.
+This also works for `return_call` and `return_call_indirect`.
+
+The following module widens the second result from `eqref` to `anyref`.
+Changing the caller’s first result from i32 to i64 makes the call invalid.
+
+```dx
+(import std/wasm)
+
+(test "multi-value tail calls check every result slot"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 11 2 96 0 2 127 109 96 0 2 127 110
+    3 3 2 0 1
+    7 7 1 3 114 117 110 0 1
+    9 5 1 3 0 1 0
+    10 17 2 8 0 65 1 65 12 251 28 11 6 0 210 0 21 0 11)
+    (and
+      (match (wasm/declaration data "run") ((Ok _) true) (_ false))
+      (do
+        (byte-array/set data 19 126)
+        (match (wasm/declaration data "run")
+          ((Err (Expression (UnsupportedSignature))) true)
+          (_ false))))))
+```
 
 The following module calls a function returning `eqref` from a function returning `anyref`.
 Changing `ref.func` to `ref.null` preserves the static result check.
@@ -1881,7 +1909,8 @@ The top operand supplies the callee, with the arguments beneath it.
 For a known `ref.func`, declaration recovery resolves the function and emits a direct ordinary or tail call with the original frequency hint.
 For a typed null it preserves argument effects before the null trap.
 Calls to a known function can return multiple values in declaration order.
-A tail call must match the enclosing result types in order.
+A tail call must supply the enclosing result count and each slot must fit its destination in order.
+The same check applies when a table’s declared callback type guarantees a trap.
 
 A `funcref` global can start at `(ref/null-func)`, a named function or an earlier immutable function global.
 A `non-null-funcref` global rejects nullable seeds.

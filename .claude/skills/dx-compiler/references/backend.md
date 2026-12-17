@@ -117,6 +117,9 @@ Compare a fresh constructor with an existing pair and verify that only the latte
 For a scalar-only fixture, also check that the type section omits the pair.
 Computing a layout before choosing the native entry can register an unused nominal type even when the body contains no allocation.
 Inspect the exported function body when checking for pair allocation.
+For a forwarded result vector, check the native tail opcode and slot order after both `let` and `let/*` destructuring.
+The latter can leave an empty binding list around the arm body.
+Check the forwarding function separately from its callee because the callee may legitimately spill its own operands.
 
 When lowering a multi-result block into locals, emit the stores in the enclosing frame, consuming the last result first.
 Test with a non-null reference read after the block.
