@@ -1779,6 +1779,38 @@ To test exception references, keep them inside Wasm.
 Catch a tagged payload with `catch_all_ref`, pass the exception through the recovered function, rethrow it and check the original tag and payload.
 See the `wasm-interface` tests.
 
+A `return_call_ref` can send a single reference result to a wider caller.
+Recovery widens the reference without adding a runtime cast after the call.
+A known function can become a direct `return_call` and a dynamic callback keeps `return_call_ref`.
+A known null still has to satisfy the caller’s result type even though execution will trap.
+
+The following module calls a function returning `eqref` from a function returning `anyref`.
+Changing `ref.func` to `ref.null` preserves the static result check.
+Changing the caller to return `externref` then makes the call invalid.
+
+```dx
+(import std/wasm)
+
+(test "tail callback widening checks the result even for a known null"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 9 2 96 0 1 109 96 0 1 110
+    3 3 2 0 1
+    7 7 1 3 114 117 110 0 1
+    9 5 1 3 0 1 0
+    10 15 2 6 0 65 12 251 28 11 6 0 210 0 21 0 11)
+    (and
+      (match (wasm/declaration data "run") ((Ok _) true) (_ false))
+      (do
+        (byte-array/set data 52 208)
+        (match (wasm/declaration data "run") ((Ok _) true) (_ false)))
+      (do
+        (byte-array/set data 18 111)
+        (match (wasm/declaration data "run")
+          ((Err (Expression (UnsupportedSignature))) true)
+          (_ false))))))
+```
+
 When extending recovery, check each parameter and result position against a separate provider.
 Include a mismatch with equal arity, a typed null and an invalid subtype with the same result but a different parameter width.
 Confirm the original fails validation and recovery rejects the signature even when the callee would trap.

@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkTailResults(compile, assemble, recover)
   checkGroupLimits(assemble, recover)
   checkSiblingBoundaries(compile, assemble, recover, recoverAll)
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
@@ -155,6 +156,58 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
       (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
     assert.equal(WebAssembly.validate(raw), true)
     assert.equal(recover(raw, 'run'), 'signature')
+  }
+}
+
+function checkTailResults(compile, assemble, recover) {
+  // A static conversion must not leave a cast after the tail call.
+  for (const [type, create, result] of [
+    ['(struct (field i32))', 'i32.const 12 struct.new $item', 'structref'],
+    ['(array (mut i32))', 'i32.const 2 array.new_default $item', 'arrayref'],
+  ]) {
+    const original = assemble(`(module
+      (type $item ${type})
+      (type $get (func (result (ref $item))))
+      (func $get (type $get) ${create})
+      (elem declare func $get)
+      (func (export "run") (result ${result}) ref.func $get return_call_ref $get))`)
+    const rebuilt = compile(recover(original, 'run'))
+    const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+    assert.match(wat, /\breturn_call /)
+    assert.doesNotMatch(wat, /ref\.cast/)
+    for (const binary of [original, rebuilt]) {
+      assert.notEqual(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.run(), null)
+    }
+  }
+  const module = (result, caller, callee) => assemble(`(module
+    (type $get (func (result ${result})))
+    (func $get (export "get") (type $get) i32.const 12 ref.i31)
+    (elem declare func $get)
+    (func (export "run") (param (ref null $get)) (result ${caller})
+      ${callee} return_call_ref $get))`)
+  for (const callee of ['ref.func $get', 'local.get 0', 'ref.null $get', 'ref.null nofunc']) {
+    const direct = callee === 'ref.func $get'
+    const dynamic = callee === 'local.get 0'
+    for (const [result, caller] of [['eqref', 'anyref'], ['(ref i31)', 'eqref'], ['(ref eq)', 'eqref']]) {
+      const original = module(result, caller, callee)
+      const provider = new WebAssembly.Instance(new WebAssembly.Module(original)).exports.get
+      const rebuilt = compile(recover(original, 'run'))
+      const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+      if (direct) assert.match(wat, /\breturn_call /)
+      if (dynamic) assert.match(wat, /\breturn_call_ref /)
+      for (const binary of [original, rebuilt]) {
+        const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+        if (direct || dynamic) assert.equal(run(provider), 12)
+        else assert.throws(() => run(provider), WebAssembly.RuntimeError)
+        if (direct) assert.equal(run(null), 12)
+        else assert.throws(() => run(null), WebAssembly.RuntimeError)
+      }
+    }
+    for (const [result, caller] of [['anyref', 'eqref'], ['eqref', '(ref eq)'], ['eqref', 'externref']]) {
+      const bad = module(result, caller, callee)
+      assert.equal(WebAssembly.validate(bad), false)
+      assert.equal(recover(bad, 'run'), 'signature', callee)
+    }
   }
 }
 

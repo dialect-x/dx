@@ -32,11 +32,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Recover `return_call_ref` when the callback returns a single reference that fits the caller’s wider result.
-Start with a callback returning `eqref` to an `anyref` caller and compare direct, dynamic and null callees.
-Verify that genuine tail calls survive recompilation and that a known null cannot mask incompatible result types.
+Recover tail calls with several results when each returned slot fits the corresponding caller slot.
+Start with `(result i32 eqref)` passed to `(result i32 anyref)` through `return_call_ref`.
+Keep the native tail instruction without unpacking and rebuilding result pairs.
+Compare direct and dynamic calls and reject the reverse conversion, wrong arity and mismatched intermediate slots.
 
 ## Implementation notes
+
+Recovery checks a single `return_call_ref` result with the same assignment rules as a direct tail call.
+A known null still needs a compatible result even though invoking it traps.
+Widening a concrete record or array to its abstract heap uses static type ascription so the call stays in tail position.
+The `callback-recovery` checks compare the rebuilt instructions, returned values and null traps with the original modules.
 
 Branch table recovery checks the original stack against each destination, including the default.
 Equal arity is required but reference slots may have different supertypes.

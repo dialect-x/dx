@@ -3804,7 +3804,7 @@
     (if (accepts-transfer bindings slot source)
       (do (need-global bindings index)
         (variant _ Ok (entry-text (match dest
-          ((Gc target label) (widen-slot ref target label read true))
+          ((Gc target label) (widen-slot ref target label read))
           (_ read)))))
       (variant _ Err fail))))
 
@@ -4830,15 +4830,11 @@
   (variant Expression Unary (variant Operator Numeric "(ref/null ")
     (variant Expression Fragment label)))
 
-(fn/private widen-gc [(ref RefType) (target RefType) (operand Expression) (constant bool/T :default false)] Expression
+(fn/private widen-gc [(ref RefType) (target RefType) (operand Expression)] Expression
   (if (and (match (get ref heap) ((TypeIndex _) true) (_ false))
     (match (get target heap) ((:or (Struct) (Array)) true) (_ false)))
-    ; A constant initializer cannot execute a cast.
-    (if constant
-      (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-type-name target) " ")) operand)
-      (variant Expression Unary
-        (variant Operator Numeric (text/format "(ref/cast " (gc-type-name target) " "))
-        (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") operand)))
+    ; Static widening also keeps a call in tail position.
+    (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-type-name target) " ")) operand)
     (let widened (match (get target heap)
       ((Any) :when (match (get ref heap) ((Any) false) (_ true))
         (variant Expression Unary (variant Operator Numeric "(any/of-ref ") operand))
@@ -4849,8 +4845,8 @@
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
 ; Ascribe the parent so its field labels resolve even when the child uses different names.
-(fn/private widen-slot [(ref RefType) (target RefType) (label text/T) (operand Expression) (constant bool/T)] Expression
-  (let widened (widen-gc ref target operand :constant constant)
+(fn/private widen-slot [(ref RefType) (target RefType) (label text/T) (operand Expression)] Expression
+  (let widened (widen-gc ref target operand)
     (match (get target heap)
       ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) (_ false))
         (let name (if (get target nullable) (text/format "(Nullable " label ")") label)
@@ -4886,7 +4882,7 @@
           ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((TypeIndex _) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
-            (variant _ Ok (widen-slot ref target label operand (get ctx constant))))
+            (variant _ Ok (widen-slot ref target label operand)))
           (_ (variant result/T Err failure)))))
     ; A block that exits through a tail call has no fallthrough value to annotate.
     ; Already erased operands also need no additional type assertion.
@@ -5564,32 +5560,35 @@
     (params (get shape parameters))
     (arity (get params count))
     (results (get shape result))]
-    (if (and tail (! (same-results results (get ctx result)))) (variant result/T Err (variant ExpressionError UnsupportedSignature))
-      (match stack
-        ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
-        ((Link (Reference (Dynamic {heap (NoFunc)} value)) args)
-          (let/* [
-            (annotation (variant Expression CallbackAnnotation (new RefType false (variant _ TypeIndex target)) shape))
-            (callee (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))]
-            (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant _ Some params))))
-        ((Link (Reference (Dynamic ref value)) args) :when (match (get ref heap)
-          ((TypeIndex ty) (function-subtype use types ty field-target shape)) (_ false))
-          (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
-            (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant option/T Some params))))
-        ((Link (Reference (Function index ref)) args) :when (match (get ref heap)
-          ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
-          (match (get ctx bindings)
-            ((None) (variant result/T Err failure))
-            ((Some bindings)
-              (let actual (try/result (call-signature bindings index))
-                (if (same-signature shape actual)
-                  (reconstruct-call offset (variant CallTarget Direct (source-function bindings index)) rest ctx position args arity results tail (variant option/T Some params))
-                  (variant result/T Err (variant ExpressionError UnsupportedSignature)))))))
-        ((Link (Reference (Null heap)) args) :when (match heap
-          ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
-          (do (try/result (take-arguments ctx position args arity (variant option/T Some params) (list/empty)))
-            (finish-expression ctx (variant Expression Fragment "(do (ref/require-non-null (ref/null-func)) (trap))") args)))
-        (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))))))
+    (match stack
+      ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
+      ((Link (Reference (Dynamic {heap (NoFunc)} value)) args)
+        (let/* [
+          (annotation (variant Expression CallbackAnnotation (new RefType false (variant _ TypeIndex target)) shape))
+          (callee (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))]
+          (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant _ Some params))))
+      ((Link (Reference (Dynamic ref value)) args) :when (match (get ref heap)
+        ((TypeIndex ty) (function-subtype use types ty field-target shape)) (_ false))
+        (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
+          (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant option/T Some params))))
+      ((Link (Reference (Function index ref)) args) :when (match (get ref heap)
+        ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
+        (match (get ctx bindings)
+          ((None) (variant result/T Err failure))
+          ((Some bindings)
+            (let actual (try/result (call-signature bindings index))
+              (if (same-signature shape actual)
+                (reconstruct-call offset (variant CallTarget Direct (source-function bindings index)) rest ctx position args arity results tail (variant option/T Some params))
+                (variant result/T Err (variant ExpressionError UnsupportedSignature)))))))
+      ((Link (Reference (Null heap)) args) :when (match heap
+        ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
+        ; A known null bypasses reconstruct-call but still has to satisfy the caller's result type.
+        (let/* [
+          (trap-expr (variant Expression Fragment "(do (ref/require-non-null (ref/null-func)) (trap))"))
+          (_ (if tail (do (try/result (tail-result ctx results trap-expr position)) ()) ()))
+          (_ (try/result (take-arguments ctx position args arity (variant option/T Some params) (list/empty))))]
+          (finish-expression ctx trap-expr args)))
+      (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
 
 (fn/private indexed-heap-kind [(section TypeSection) (index i32/T)] (option/T HeapType)
   (option/map (array/maybe-get (get section types) index)
@@ -7854,7 +7853,7 @@
           (let from (try/result (storage-slot bindings ty bad))
             (if (accepts-transfer bindings slot from)
               (match slot
-                ((Gc target label) (widen-slot ty target label (global-reference reader source) true))
+                ((Gc target label) (widen-slot ty target label (global-reference reader source)))
                 (_ (widen-gc ty ref (global-reference reader source))))
               (return (raise bad))))))
       (_ (return (raise bad)))))
@@ -7926,7 +7925,7 @@
                   (text/append out (gc-type-name ty)) (text/append out " ")
                   (write-expression (list/prepend (match value
                     ((ConvertedGlobal _ _ expr) expr)
-                    ((GcAlias _ _ index source) (widen-gc source ty (global-reference reader index) :constant true))
+                    ((GcAlias _ _ index source) (widen-gc source ty (global-reference reader index)))
                     ((GcNull _ _) (gc-null-expression (gc-heap-name (get ty heap))))
                     ((PackedGlobal _ _ init) (packed-value ty init))
                     (_ (trap))) (list/empty)) out)
