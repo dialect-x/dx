@@ -70,7 +70,7 @@
             (chain ctx origin base (list/prepend base seen) (+ depth 1))))))))
 
 ; Lists declared WasmGC ancestors from the immediate parent to the root.
-(fn ancestors [(ctx signature/Context) (type signature/Type)] (result/T (list/T signature/Type) signature/Error)
+(fn/private ancestors [(ctx signature/Context) (type signature/Type)] (result/T (list/T signature/Type) signature/Error)
   (chain ctx type type (list/empty) 0))
 
 ; Identifies a resolved record field.
@@ -146,6 +146,24 @@
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
 
+(fn/private field-heap [(type signature/Type)] signature/Type
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
+    ((:as _ resolved) resolved)))
+
+; Checks whether an explicit view or a read-only field can widen a record reference.
+(fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
+  (result/T bool/T signature/Error)
+  (let/* [
+    (source (field-heap actual))
+    (target (field-heap expected))
+    (nullable (lambda [(type signature/Type)]
+      (match (signature/underlying type) ({head (Builtin) name "Nullable"} true) (_ false))))]
+    (variant _ Ok (and (is-record source) (is-record target)
+      (or (nullable expected) (! (nullable actual)))
+      (or (signature/same source target)
+        (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))
+
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
   (slots (array/T Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
@@ -158,16 +176,18 @@
     (do
       (try/result (array/try-for-each prefix (lambda [expected]
         (let actual (array/get slots (get expected index))
-          (if (and (signature/same (get actual type) (get expected type))
-            (= (get actual width) (get expected width))
-            (bool/= (get actual mutable) (get expected mutable)))
+          (if (and (= (get actual width) (get expected width))
+            (bool/= (get actual mutable) (get expected mutable))
+            (or (signature/same (get actual type) (get expected type))
+              (and (! (get expected mutable)) (try/result (widens ctx (get expected type) (get actual type))))))
             (variant _ Ok ())
             (raise (signature/problem file (get actual token)
-              "inherited field must match its parent’s type, packed width and mutability")))))))
+              "inherited field requires a compatible type, matching packed width and matching mutability")))))))
       (array/try-for-each slots (lambda [slot]
         (match (signature/underlying (get slot type))
           ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
-          (_ (raise (signature/problem file (get slot token) "records with a WasmGC parent require numeric or vector fields")))))))))
+          (_ :when (is-record (field-heap (get slot type))) (variant _ Ok ()))
+          (_ (raise (signature/problem file (get slot token) "records with a WasmGC parent require numeric, vector or record fields")))))))))
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.

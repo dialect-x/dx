@@ -496,6 +496,18 @@
         {composite (Function _)})}) true)
       (_ false))))
 
+(test "a recursive parent precedes a shorter child name inside the group"
+  (let bytes (output (editor (text/format
+    "(struct A [(next (Nullable A))] :wasm/parent Parent) "
+    "(struct Parent [(next (Nullable A))] :wasm/open) "
+    "(fn keep [(x A)] A x)")) false)
+    (match (wasm/type-section bytes)
+      ((Ok {groups (:array {explicit true count 2} _)
+        types (:array
+          {final false supertype (None) composite (Struct (Link {storage (Value (Reference {heap (TypeIndex 1)}))} (Empty)))}
+          {final true supertype (Some 0) composite (Struct _)} _)}) true)
+      (_ false))))
+
 (test "deep record layouts assign every dependency before its user without recursive groups"
   (let/* [
     (depth 3000)

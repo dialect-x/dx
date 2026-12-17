@@ -1429,8 +1429,45 @@
         "(x i64/T) (mut y i32/T :packed 8)"
         "(x i32/T) (y i32/T :packed 8)"
         "(x i32/T) (mut y i32/T :packed 16)"
-        "(x i32/T) (mut y i32/T :packed 8) (z Base)")
+        "(x i32/T) (mut y i32/T :packed 8) (z (array/T i32/T))")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
+
+(test "WasmGC parent reference slots preserve type, mutability and nullability"
+  (let/* [
+    (dep (text/format
+      "(struct Cell [(n i32/T)]) (type/alias Alias Cell) "
+      "(struct Other [(n i32/T)]) "
+      "(struct Root [(mut slot (Nullable Cell))] :wasm/open) "))
+    (accepts (lambda [field]
+      (result/is-ok (check "(import dep)"
+        (text/format dep "(struct Leaf [" field "] :wasm/parent Root)")))))]
+    (and
+      (accepts "(mut next (Nullable Alias)) (owner Root)")
+      (! (accepts "(mut next Cell)"))
+      (! (accepts "(mut next (Nullable Other))"))
+      (! (accepts "(next (Nullable Cell))")))))
+
+(test "WasmGC parent fields allow read-only refinement but never a narrower writer"
+  (let/* [
+    (types (text/format
+      "(struct Item [(n i32/T)] :wasm/open) "
+      "(struct Detail [(n i32/T)] :wasm/parent Item) "))
+    (valid (lambda [parent child]
+      (result/is-ok (check (text/format types
+        "(struct Root [(" parent ")] :wasm/open) "
+        "(struct Leaf [(" child ")] :wasm/parent Root)") ""))))]
+    (and
+      (valid "x (Nullable Item)" "x Detail")
+      (valid "x (Nullable Item)" "x (Nullable Detail)")
+      (valid "x (Nullable Item)" "x Item")
+      (! (valid "x Item" "x (Nullable Detail)"))
+      (! (valid "x Detail" "x Item"))
+      (! (valid "mut x Item" "mut x Detail")))))
+
+(test "WasmGC parent fields can refer to the child without an inheritance cycle"
+  (result/is-ok (check (text/format
+    "(struct Leaf [(self (Nullable Leaf))] :wasm/parent Root) "
+    "(struct Root [(item (Nullable Leaf))] :wasm/open)") "")))
 
 (test "WasmGC parent chains resolve aliases and widen to a declared ancestor only"
   (let/* [

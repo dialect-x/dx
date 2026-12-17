@@ -2932,7 +2932,7 @@
 
 ; Parent indices decrease and the root has depth zero.
 (fn/private record-parent-chain [(types TypeSection) (child i32/T) (parent i32/T) (remaining i32/T)] bool/T
-  (and (> remaining 0) (i32/less-unsigned parent child) (singleton-group types parent)
+  (and (> remaining 0) (i32/less-unsigned parent child)
     (match (array/get (get types types) parent)
       ({final false supertype (None) composite (Struct _)} true)
       ({final false supertype (Some next) composite (Struct _)}
@@ -2944,10 +2944,13 @@
   (match (array/get (get types types) index)
     ({supertype (None) composite (Struct fields)} :when (! is-array) (variant _ Ok fields))
     ({supertype (Some parent) composite (Struct fields)}
-      :when (and (! is-array) (singleton-group types index)
-        (record-parent-chain types index parent 63)
+      :when (and (! is-array) (record-parent-chain types index parent 63)
         (list/all fields (lambda [field]
-          (match (get field storage) ((Value (Reference _)) false) (_ true)))))
+          (match (get field storage)
+            ((Value (Reference {heap (TypeIndex i)}))
+              (match (indexed-heap-kind types i) ((Some (Struct)) true) (_ false)))
+            ((Value (Reference _)) false)
+            (_ true)))))
       (variant _ Ok fields))
     ({final true supertype (None) composite (Array field)} :when is-array
       (variant _ Ok (list/prepend field (list/empty))))
@@ -3027,6 +3030,10 @@
         (let/* [
           (fields (try/result (member-fields types i (>= i array-start) fail)))
           (next (match (get (array/get (get types types) i) supertype)
+            ((Some parent) :when (in-group group parent)
+              (match graph
+                ((Some edges) (do (digraph/connect edges i parent) tasks))
+                (_ (return (raise fail)))))
             ((Some parent) (list/prepend (variant AggregateTask Visit parent false) tasks))
             (_ tasks)))]
           (aggregate-dependencies types group i graph fields next fail))))))]
@@ -3161,12 +3168,17 @@
   (let/* [
     (types (get (get bindings interface) types))
     (visibility (new Visibility false))
-    (indices (array/init count (lambda [i] (+ (get group first) i))))
-    (members (try/result (array/try-map indices
-      (lambda [(index i32/T)] (result/T AggregateLayout ExpressionError)
-        (let is-array (>= index array-start)
-          (resolve-aggregate bindings group visibility index is-array
-            (try/result (member-fields types index is-array fail)) fail))))))
+    ; Earlier members supply parent layouts before the whole group has a canonical identity.
+    (prior ((vector/create AggregateLayout)))
+    (_ (try/result (iter/try-for-each (iter/range 0 count)
+      (lambda [(i i32/T)] (result/T unit/T ExpressionError)
+        (let/* [
+          (index (+ (get group first) i))
+          (is-array (>= index array-start))
+          (fields (try/result (member-fields types index is-array fail)))
+          (layout (try/result (resolve-aggregate bindings group visibility index is-array fields prior fail)))]
+          (do (vector/push prior layout) (variant _ Ok ())))))))
+    (members (array/of-vector prior))
     ; The separator is outside the alphabet of generated field types.
     (key (text/join (array/map members (lambda [member] (get member shape))) "|"))
     (canonical (match (map/get (get bindings aggregate-shapes) key)
@@ -3177,7 +3189,7 @@
             (lambda [member] (set bindings layouts (list/prepend member (get bindings layouts)))))
           members))))]
     (do (iter/for-each (iter/range 0 count)
-      (lambda [i] (map/put (get bindings aggregates) (array/get indices i) (array/get canonical i))))
+      (lambda [i] (map/put (get bindings aggregates) (+ (get group first) i) (array/get canonical i))))
       (variant _ Ok ()))))
 
 ; Copy compatibility uses storage width while constructors and type keys also need mutability.
@@ -3197,19 +3209,35 @@
     (member (if required (if (text/= name "T") "Required" (text/format name "/required")) name))]
     (text/format namespace "/" member)))
 
+; A read-only field may refine the referenced record and remove nullability.
+(fn/private narrower-field [(bindings DeclarationBindings) (expected SlotType) (actual SlotType)] bool/T
+  (match expected
+    ((Gc {nullable accepts-null heap (TypeIndex parent)} _)
+      (match actual
+        ((Gc {nullable optional heap (TypeIndex child)} _)
+          (and (or accepts-null (! optional))
+            (or (indexed-subtype (get (get bindings interface) types) child parent)
+              (match (map/get (get bindings aggregates) child)
+                ((Some layout) (layout-fits layout parent))
+                (_ false)))))
+        (_ false)))
+    (_ false)))
+
 ; Packed fields have the same operand type as full i32 fields but different storage.
-(fn/private inherits-fields [(base AggregateLayout) (params ParameterLayout)
+(fn/private inherits-fields [(bindings DeclarationBindings) (base AggregateLayout) (params ParameterLayout)
   (writable (set/T i32/T)) (widths (map/T i32/T i32/T))] bool/T
   (let fields (get base fields)
     (and (<= (get fields count) (get params count))
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
-        (and (same-slot (parameter-type fields i) (parameter-type params i))
+        (and (or (same-slot (parameter-type fields i) (parameter-type params i))
+          (and (! (set/contains writable i))
+            (narrower-field bindings (parameter-type fields i) (parameter-type params i))))
           (bool/= (set/contains (get base writable) i) (set/contains writable i))
           (= (option/value-or (map/get (get base widths) i) 0) (option/value-or (map/get widths i) 0))))))))
 
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T)
-  (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
+  (fields (list/T FieldType)) (prior (vector/T AggregateLayout)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
   (let/* [
     (layouts (get bindings aggregates))
     ; Packed slots share i32 operands but have distinct heap types.
@@ -3224,13 +3252,16 @@
     (parent (match (get ty supertype)
       ((None) (variant (option/T AggregateLayout) None))
       ((Some i)
-        (let base (try/result (result/of-option (map/get layouts i) fail))
-          (if (inherits-fields base params writable widths) (variant _ Some base)
+        (let base (try/result (result/of-option (if (in-group group i)
+          (vector/maybe-get prior (- i (get group first))) (map/get layouts i)) fail))
+          (if (inherits-fields bindings base params writable widths) (variant _ Some base)
             (return (raise fail)))))))
     (key (text/builder))
-    ; Equivalent parent declarations share a canonical index.
+    ; Local parent positions are relative while external parents use canonical indices.
     (_ (if open (text/append key ":wasm/open ") ()))
     (_ (match parent
+      ((Some base) :when (in-group group (get base index))
+        (text/append key (text/format ":wasm/parent @" (- (get base index) (get group first)) " ")))
       ((Some base) (text/append key (text/format ":wasm/parent " (text/of-i32 (get base index)) " ")))
       (_ ())))
     (_ (if (and is-array (! (text/= storage "array"))) (text/append key (text/format (array-namespace storage (set/contains writable 0)) "/T"))

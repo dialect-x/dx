@@ -216,9 +216,15 @@ To declare a final child, place `:wasm/parent Base` after its complete field lis
 Use `:wasm/open :wasm/parent Base` if another record will extend this one.
 Every parent must be open and a chain can have at most 63 links.
 The root has depth zero.
-The inherited fields must come first in the same order, with matching types, mutability and packed widths.
+The inherited fields must come first in the same order, with matching mutability and packed widths.
 Labels can differ because Wasm addresses fields by position.
-All records in a chain must be non-generic and contain only numeric or vector fields, including packed integers.
+All records in a chain must be non-generic.
+Their fields can hold numbers, packed integers, vectors and required or nullable record references.
+A field may refer back to the child even though parent links must be acyclic.
+
+An inherited field keeps its type unless it holds a read-only record reference.
+A child can make that reference required or narrow it to a declared descendant.
+Mutable references must keep the exact type and nullability because a writer using the parent view can still replace the value.
 
 Use `(as Base child)` to view the same object through its parent or any earlier ancestor.
 A nullable child requires a nullable parent view.
@@ -236,6 +242,23 @@ The reverse conversion and conversions between unrelated records are rejected.
     (do
       (set counter value (+ (get counter value) 1))
       (and (= (get item count) 42) (= (get (as Tagged item) tag) 7)))))
+```
+
+Here the parent can describe a missing value, while the child always carries a detailed one.
+
+```dx
+(struct Item [(id i32/T)] :wasm/open)
+(struct Detail [(id i32/T) (score i32/T)] :wasm/parent Item)
+(struct Entry [(value (Nullable Item))] :wasm/open)
+(struct Rated [(value Detail)] :wasm/parent Entry)
+
+(test "a required detail fits a nullable read-only item field"
+  (let/* [
+    (rated (new Rated (new Detail 7 42)))
+    (entry (as Entry rated))]
+    (and
+      (= (get (get rated value) score) 42)
+      (= (get (ref/require-non-null (get entry value)) id) 7))))
 ```
 
 `(let p (new Point 2 5) (get p y))` evaluates the initializer once, infers its type, then evaluates the body with the new binding in scope.

@@ -754,9 +754,7 @@
   (result/T Expr signature/Error)
   (let actual (get value type)
     (if (signature/accepts pattern actual) (variant _ Ok (ascribed value pattern))
-      (if (and (or (reference/nullable pattern) (! (reference/nullable actual)))
-        (list/any (try/result (record/ancestors (get scope context) (reference/heap actual)))
-          (lambda [base] (signature/same base (reference/heap pattern)))))
+      (if (try/result (record/widens (get scope context) pattern actual))
         (variant _ Ok (new Expr (get value form) pattern (variant Op Primitive "ref/widen" (array/literal Expr value))))
         (raise (type-error scope pattern value label))))))
 

@@ -475,9 +475,11 @@ Fields may be mutable or immutable.
 They accept i32, i64, f32, f64, v128 and the reference types below.
 Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
-A singleton record can extend an earlier open singleton record.
+A record can extend an earlier open record, including a parent in the same recursion group.
 The reader follows up to 63 parent links and emits `:wasm/open :wasm/parent Base` for an open intermediate record.
-Both layouts must contain only scalar numbers, packed integers or vectors.
+The layouts can contain scalar numbers, packed integers, vectors and concrete record references.
+Mutable reference fields preserve the exact heap type and nullability.
+A read-only reference may become non-null or refer to a descendant.
 Recovery checks the field prefix including packed width and mutability and emits `:wasm/parent Base` with the recovered parent name.
 Selecting a leaf retains its entire chain even when no ancestor appears in a signature.
 A field access through the base uses `(as Base child)` so different field labels still resolve by position.
@@ -681,7 +683,8 @@ A multi-member recursion group can contain mutually recursive records.
 Keep the finality of every record in the group’s layout key.
 Changing only the second record from final to open also changes the Wasm type of the first record.
 Arrays must remain final.
-All members must be reachable from one another through fields or array elements within the group.
+All members must be reachable from one another through fields, array elements or parent links within the group.
+For example, a field in the parent can point to the child while the child’s parent declaration supplies the return edge.
 Include isolated members in the count.
 The compiler emits each strongly connected component as its own group, so accepting a disconnected group would change Wasm type identity.
 Resolve references to earlier groups first.
@@ -689,6 +692,7 @@ Compare the entire ordered group using relative positions for internal reference
 Exposing one member in a signature exposes the whole group.
 
 The [heap emitter](../../../../compiler/layout.dx) sorts a recursive component by expanded type name length and then by spelling.
+A parent in the same component moves ahead of its child if needed.
 Generated record names have equal width.
 Their fixed-width decimal indices preserve member order.
 A mixed group begins with records followed by one or more arrays.
@@ -1562,7 +1566,7 @@ A parameter or the result can also be a typed callback with zero or one result.
 For local function signatures and `call_ref` or `return_call_ref`, callback parameters and results can reference an earlier concrete record or mutable array.
 The aggregate can occupy a singleton group or belong to an earlier strongly connected group of records and arrays.
 The entire group must precede the callback even if only one member appears in its signature.
-Members of a multi-record group must have no parent.
+A record can inherit from an earlier member of its group.
 Records may be open and arrays must be final.
 A record grouped with its own visitor can also appear in a separate callback with a different signature.
 For example, a record with a field of type `(FnRef Node i32/T)` can pass through a callback of type `(FnRef Node Node)`.

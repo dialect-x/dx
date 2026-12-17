@@ -7,10 +7,15 @@ Ordinary records remain final.
 A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 The checker and reader support chains of up to 63 parent links.
-The [record rules](.claude/skills/dx/references/types.md) require a matching field prefix and non-generic numeric or vector layouts.
+The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
+Inherited fields support numbers, vectors and concrete record references.
+A read-only reference can narrow to a descendant or become non-null.
+A mutable field must preserve its exact type and nullability.
+A field can refer back to the child in the same recursion group even though the parent links must remain acyclic.
 Use `(as Base child)` to access the same object through any declared ancestor.
 The compiler retains all ancestors for a leaf-only export and recovery preserves the parent even when inherited fields have different labels.
-[Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
+[Recovery](.claude/skills/dx/references/wasm-reader.md) preserves record finality in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
+Within a group the parent precedes its child and parent links count toward connectivity.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
 A callback can accept or return a record or array from an earlier recursive group, including a record that holds its own visitor.
 A local function can also take or return the visitor itself, directly or through a callback factory.
@@ -2416,12 +2421,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support reference fields in WasmGC record parent chains.
-Start with an earlier record shared by the root and leaf, including nullable and mutable slots.
-Preserve field identity, nullability and mutability through construction, ancestor views and recovery.
-Reject a mutable field that narrows its parent’s reference type.
-Test a write through the root and a read through the leaf across independently built modules.
-Keep cycles involving field dependencies separate from inheritance cycles.
+Support array references in inherited record fields.
+Start with an earlier mutable i32 array shared by a root and a leaf through a nullable field.
+Write through a root view, read through the leaf and check the same array survives cross-module calls and recovery.
+Distinguish mutability of the field from mutability of the array elements.
+Test immutable arrays, packed arrays and recursive array dependencies while keeping mutable slots invariant.
 
 ### Recent progress
 

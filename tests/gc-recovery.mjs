@@ -1147,10 +1147,133 @@ function checkRecordAncestors(compile, recover, recoverAll) {
   }
 }
 
+function checkReadOnlyRefinement(compile, recoverAll) {
+  const raw = assemble(`(module
+    (type $item (sub (struct (field i32))))
+    (type $detail (sub final $item (struct (field i32) (field i64))))
+    (type $base (sub (struct (field (ref null $item)))))
+    (type $leaf (sub final $base (struct (field (ref $detail)))))
+    (func (export "make") (param i32 i64) (result (ref $leaf))
+      local.get 0 local.get 1 struct.new $detail struct.new $leaf)
+    (func (export "first") (param (ref $base)) (result (ref null $item))
+      local.get 0 struct.get $base 0)
+    (func (export "wide") (param (ref $leaf)) (result (ref null $item))
+      local.get 0 struct.get $leaf 0)
+    (func (export "detail") (param (ref $leaf)) (result (ref $detail))
+      local.get 0 struct.get $leaf 0))`)
+  const rebuilt = compile(recoverAll(raw))
+  const modules = [raw, rebuilt, compile(recoverAll(rebuilt))].map(bytes => {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  })
+  for (const maker of modules) {
+    const leaf = maker.make(42, 17n)
+    for (const reader of modules) {
+      assert.equal(reader.first(leaf), maker.detail(leaf))
+      assert.equal(reader.wide(leaf), maker.detail(leaf))
+    }
+  }
+}
+
+function checkRecursiveParents(compile, recover, recoverAll) {
+  // The only edge back to the root is the parent declaration.
+  const group = `(rec
+    (type $root (sub (struct (field (mut (ref null $leaf))))))
+    (type $leaf (sub final $root (struct (field (mut (ref null $leaf))) (field i32)))))`
+  const copy = group.replaceAll('$root', '$base').replaceAll('$leaf', '$copy')
+  const raw = assemble(`(module ${group} ${copy}
+    (func (export "make") (param i32) (result (ref $leaf))
+      ref.null $leaf local.get 0 struct.new $leaf)
+    (func (export "link") (param (ref $base) (ref $copy))
+      local.get 0 local.get 1 struct.set $base 0)
+    (func (export "next") (param (ref $leaf)) (result (ref null $leaf))
+      local.get 0 struct.get $leaf 0))`)
+  // Name order would put A before its parent without the explicit dependency.
+  const direct = compile(`
+    (struct A [(mut item (Nullable A)) (n i32/T)] :wasm/parent Parent)
+    (struct Parent [(mut next (Nullable A))] :wasm/open)
+    (fn make [(n i32/T)] A (new A (ref/null A) n))
+    (fn link [(p Parent) (x A)] unit/T (set p next (ref/nullable x)))
+    (fn next [(a A)] (Nullable A) (get a item))`)
+  const source = recoverAll(raw)
+  assert.equal(source.match(/\(struct /g)?.length, 2, source)
+  const rebuilt = compile(source)
+  const modules = [raw, direct, rebuilt, compile(recoverAll(rebuilt))].map(bytes => {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  })
+  for (const writer of modules) {
+    for (const reader of modules) {
+      const leaf = reader.make(42)
+      assert.equal(writer.next(leaf), null)
+      writer.link(leaf, leaf)
+      assert.equal(reader.next(leaf), leaf)
+    }
+  }
+}
+
+function checkInheritedReferences(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (type $cell (struct (field i32)))
+    (type $root (sub (struct (field (ref $cell)) (field (mut (ref null $cell))))))
+    (type $leaf (sub final $root (struct (field (ref $cell)) (field (mut (ref null $cell))) (field i32))))
+    (func (export "make") (param (ref $cell)) (result (ref $leaf))
+      local.get 0 ref.null $cell i32.const 7 struct.new $leaf)
+    (func (export "cell") (param i32) (result (ref $cell)) local.get 0 struct.new $cell)
+    (func (export "keep") (param (ref $leaf)) (result (ref $leaf)) local.get 0)
+    (func (export "first") (param (ref $root)) (result (ref $cell)) local.get 0 struct.get $root 0)
+    (func (export "write") (param (ref $root) (ref null $cell)) local.get 0 local.get 1 struct.set $root 1)
+    (func (export "read") (param (ref $leaf)) (result (ref null $cell)) local.get 0 struct.get $leaf 1))`)
+  const direct = compile(`
+    (struct Leaf [(original Cell) (mut current (Nullable Cell)) (tag i32/T)] :wasm/parent Root)
+    (struct Root [(initial Cell) (mut slot (Nullable Cell))] :wasm/open)
+    (struct Cell [(value i32/T)])
+    (fn make [(x Cell)] Leaf (new Leaf x (ref/null Cell) 7))
+    (fn cell [(x i32/T)] Cell (new Cell x))
+    (fn first [(r Root)] Cell (get r initial))
+    (fn write [(r Root) (v (Nullable Cell))] unit/T (set r slot v))
+    (fn read [(x Leaf)] (Nullable Cell) (get x current))`)
+  const load = bytes => {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  }
+  // Only the inherited fields refer to the cell in this selected export.
+  const selected = recover(raw, 'keep')
+  assert.equal(selected.match(/\(struct /g)?.length, 3, selected)
+  const {keep} = load(compile(selected))
+  const rebuilt = compile(recoverAll(raw))
+  const modules = [raw, direct, rebuilt, compile(recoverAll(rebuilt))].map(load)
+  for (const writer of modules) {
+    for (const reader of modules) {
+      const initial = reader.cell(11)
+      const replacement = writer.cell(42)
+      const leaf = keep(reader.make(initial))
+      assert.equal(writer.first(leaf), initial)
+      assert.equal(reader.read(leaf), null)
+      writer.write(leaf, replacement)
+      assert.equal(reader.read(leaf), replacement)
+      assert.equal(reader.first(leaf), initial)
+      writer.write(leaf, null)
+      assert.equal(reader.read(leaf), null)
+    }
+  }
+  // Narrowing the mutable slot would allow a root writer to store null in a required field.
+  const invalid = assemble(`(module
+    (type $cell (struct (field i32)))
+    (type $root (sub (struct (field (mut (ref null $cell))))))
+    (type $leaf (sub final $root (struct (field (mut (ref $cell))))))
+    (func (export "keep") (param (ref $leaf)) (result (ref $leaf)) local.get 0))`)
+  assert.equal(WebAssembly.validate(invalid), false)
+  assert.equal(recover(invalid, 'keep'), 'signature')
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkOpenRecords(compile, recover, recoverAll)
   checkRecordParents(compile, recover, recoverAll)
   checkRecordAncestors(compile, recover, recoverAll)
+  checkInheritedReferences(compile, recover, recoverAll)
+  checkRecursiveParents(compile, recover, recoverAll)
+  checkReadOnlyRefinement(compile, recoverAll)
   checkCallbackReferences(compile, recover, recoverAll)
   checkCallbackPositions(compile, recover, recoverAll)
   checkCallbackDependencies(compile, recover, recoverAll)
@@ -1726,7 +1849,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct))))',
-    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $a))))))',
+    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field exnref)))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -2337,7 +2460,7 @@ function checkCallbackRecordGroups(compile, recover, recoverAll) {
 
   for (const group of [
     '(rec (type $a (struct)) (type $b (struct (field (ref null $a)))))',
-    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $a))))))',
+    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field exnref)))))',
   ]) {
     const raw = assemble(`(module ${group} (type $id (func (result (ref $a))))
       (func (export "run") (param (ref $id)) (result i32) local.get 0 call_ref $id ref.is_null))`)

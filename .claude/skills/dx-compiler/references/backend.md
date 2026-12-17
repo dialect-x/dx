@@ -84,6 +84,7 @@ Keep the command checks at integration to cover the launcher and file handling.
 node tools/bootstrap.mjs --module "$work/adapter.wasm" "$compiler"
 tests/run-wasm.sh --adapter "$work/adapter.wasm" --list
 tests/run-wasm.sh --adapter "$work/adapter.wasm" gc-recovery
+tests/run-wasm.sh --runtime --adapter "$work/adapter.wasm"
 ```
 
 When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes.
@@ -167,6 +168,8 @@ Exchange values with the original module and test a subtype from a separate prov
 For `:wasm/parent`, check child-only reachability and two equal child field lists with different parents.
 Recover an inherited field whose child label differs from the parent label and rebuild the result.
 This exercises the parent view during field lookup even when both storage types match.
+For a recursive layout, let a field point to a child with a shorter name and leave the parent declaration as the only edge back.
+Check that emission still puts the parent first and that recovery keeps both members in one group.
 
 For recovered function references, read and rebuild the generated binary a second time.
 The compiler may introduce typed locals or block results absent from the original.

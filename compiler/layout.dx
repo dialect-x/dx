@@ -180,6 +180,18 @@
         (vector/push items node)
         (if (ref/same node root) (array/of-vector items) (pop-group state root items))))))
 
+; A field can point forward inside a recursion group, but a parent index must precede its child.
+; Preserve the usual name order except where an unassigned parent has to move first.
+(fn/private reserve-member [(state T) (members (vector/T Node)) (index i32/T) (node Node)] i32/T
+  (if (>= (get node index) 0) index
+    (let next (match (get node shape)
+      ((Fields _ (Some parent))
+        (match (known state parent)
+          ((Some base) (reserve-member state members index base))
+          (_ (trap))))
+      (_ index))
+      (do (vector/push members node) (reserve next node)))))
+
 (fn/private finish [(state T) (root Node)] unit/T
   (let/* [
     (heap (get state heap))
@@ -193,11 +205,14 @@
           ((Array element writable) (match (get root shape)
             ((Array type) (binary/array-type heap element (get type name) :writable writable))
             (_ (trap)))))))
-      (let ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type)))))
+      (let/* [
+        (ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type))))))
+        (members ((vector/create Node)))]
         (do
           (array/sort-with ordered (node-order))
-          (array/fold ordered (binary/next-index heap) (lambda [index entry] (reserve index (get entry node))))
-          (binary/group heap (array/map ordered (lambda [entry] (member state (get entry node))))))))))
+          (array/fold ordered (binary/next-index heap)
+            (lambda [index entry] (reserve-member state members index (get entry node))))
+          (binary/group heap (array/map (array/of-vector members) (lambda [node] (member state node)))))))))
 
 (struct/private Frame [(node Node) (path (list/T signature/Type)) (mut pending (list/T signature/Type))])
 
