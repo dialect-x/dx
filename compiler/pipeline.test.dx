@@ -569,6 +569,26 @@
         (array/set leaf 0 pure)
         (match (query "(demo/read)") ((Ok (Typed "text/T")) true) (_ false))))))
 
+(test "evaluation recognizes only the standard option and preserves transitive type names"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok "(import std/option) (fn get [] (option/T i32/T) (variant _ Some 42))"))
+        ((:or "std/option.dx" "std/lookalike.dx") (variant _ Ok "(enum (T A) (None) (Some A))"))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/lookalike") load (pipeline/evaluation-cache))))]
+    (and
+      (match (pipeline/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(std/option/T i32/T)" "i32/T" 1 _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
+        ((Ok (Compiled "(array/T (std/option/T i32/T))" "i32/T" 2 _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(variant (lookalike/T i32/T) None)" :imports imports)
+        ((Err "cannot display evaluation result of type (lookalike/T i32/T)") true)
+        (_ false)))))
+
 (test "expression type queries check the body without requiring a displayable result"
   (and
     (match (pipeline/evaluate "(let x 1 (lambda [(y i32/T)] (+ x y)))" :type-only true)

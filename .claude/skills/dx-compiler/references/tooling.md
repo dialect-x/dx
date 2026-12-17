@@ -89,7 +89,7 @@ Measure resident type and value costs separately with `node bench/eval.mjs --imp
 Keep the default session free of directory grants.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
 
-Infer the result type before generating accessors for text and array previews.
+Infer the result type before generating accessors for text, array and option previews.
 For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
 Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.
 Generate helpers only for supported concrete types and check them together with the expression before emission.
@@ -98,7 +98,11 @@ Validate the leaf even when the array is too deep to display it.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
 Check for null before reading lengths or text units and charge the containing slot even when a child is absent.
 Use a strict null comparison to preserve zero, false and the unit result.
-The compiler sends the leaf type, depth and shared slot limit for arrays and SIMD previews.
+The compiler sends the leaf type, depth and shared slot limit for arrays, options and SIMD previews.
+Recognize `std/option/T` by its defining namespace and declaration, independent of the visible alias.
+Keep any generated import alias private to preview helpers and report the original inferred type.
+At level `N`, `someN` checks the tag and `itemN` extracts a present payload only when a slot remains.
+Keep the tag accessor at the limit so the host can distinguish `(None)` from `(Some …)`.
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
 Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.

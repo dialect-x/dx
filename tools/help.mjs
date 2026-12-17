@@ -137,7 +137,7 @@ function help() {
     console.log('Workspace imports and host calls are unavailable.')
     console.log('Use --type to check an expression and print its inferred type without running it.')
     console.log('Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.')
-    console.log('Array and SIMD previews share a 16-slot budget per result.')
+    console.log('Array elements, option payloads and SIMD bytes share a 16-slot budget per result.')
     console.log('Nullable integers, text and arrays display null when absent.\n')
   }
   if (topic === 'run') {

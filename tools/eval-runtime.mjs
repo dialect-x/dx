@@ -31,18 +31,29 @@ function render(reply, api, value) {
   const {type, depth, leaf, limit} = reply
   if (value === null) return {ok: true, type, value: 'null'}
   if (depth === undefined) return {ok: true, type, value: display(type, api, value)}
-  const preview = {ok: true, type, length: api.size0(value), truncated: false}
+  const preview = {ok: true, type, truncated: false}
   let remaining = limit
-  function array(items, level, length) {
+  function visit(items, level) {
+    if (items === null) return 'null'
+    if (level === depth) return display(leaf, api, items, preview)
+    const some = api['some' + level]
+    if (some) {
+      if (!some(items)) return '(None)'
+      if (!remaining) {
+        preview.truncated = true
+        return '(Some …)'
+      }
+      remaining--
+      return '(Some ' + visit(api['item' + level](items), level + 1) + ')'
+    }
+    const length = api['size' + level](items)
+    if (level === 0) preview.length = length
     const parts = []
     let i = 0
     // Charge every slot before reading it, including empty child arrays.
     while (i < length && remaining > 0) {
       remaining--
-      const child = api['item' + level](items, i++)
-      if (child === null) parts.push('null')
-      else if (level + 1 === depth) parts.push(display(leaf, api, child, preview))
-      else parts.push(array(child, level + 1, api['size' + (level + 1)](child)))
+      parts.push(visit(api['item' + level](items, i++), level + 1))
     }
     if (i < length) {
       preview.truncated = true
@@ -50,7 +61,7 @@ function render(reply, api, value) {
     }
     return '[' + parts.join(' ') + ']'
   }
-  preview.value = array(value, 0, preview.length)
+  preview.value = visit(value, 0)
   return preview
 }
 

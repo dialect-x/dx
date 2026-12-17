@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+The evaluator displays standard options as `(Some value)` or `(None)`, including options nested in arrays.
+Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some "../b") : (std/option/T text/T)`.
+A present payload costs one preview slot and an absent option never reads its payload.
+
 A resident evaluator reuses the expanded standard library and checked function bodies for effect analysis while the imports and dependency contents stay unchanged.
 Each request checks the expression and its host effect bound afresh.
 Display accessors use the same source snapshot as type inference.
@@ -2385,10 +2389,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Display `std/option/T` results in `dx eval`, starting with `(path/maybe-relative "a" "b")` under `--import std/path`.
-Show both `(Some "../b")` and `(None)` without requiring an explicit import of the transitive option namespace.
-Use the nominal type identity and typed Wasm accessors so user-defined enums with the same constructor names stay distinct.
-Test absent values, bounded previews, unsupported payloads and single evaluation in both CLI and resident sessions.
+Display `std/result/T` in `dx eval` with distinct `(Ok value)` and `(Err error)` previews.
+Plan both payload types before execution and inspect only the selected branch at runtime.
+Use a bounded description of the result shape so nested arrays, options and results share the same budget.
+Test different payload types, transitive imports, single evaluation and unsupported branches.
 
 ### Recent progress
 

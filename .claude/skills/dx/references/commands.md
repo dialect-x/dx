@@ -244,6 +244,10 @@ $ ./dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'
 "src/main.dx" : text/T
 $ ./dx eval --type --import std/path '(path/maybe-relative "a" "b")'
 (std/option/T text/T)
+$ ./dx eval --import std/path '(path/maybe-relative "a" "b")'
+(Some "../b") : (std/option/T text/T)
+$ ./dx eval --import std/path '(path/maybe-relative "/" "b")'
+(None) : (std/option/T text/T)
 $ ./dx eval --import std/path --import std/option '(option/value-or (path/maybe-relative "a" "b") "bad")'
 "../b" : text/T
 ```
@@ -281,7 +285,7 @@ The `--stdio` input is one raw dX expression per line.
 Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
-Results can be `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.
+Results can be `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays and standard options of these types.
 An `i31/T` result displays the low 31 bits as a signed integer from -1073741824 through 1073741823.
 Nullable integer references, text and arrays show `null` for an absent value.
 Present values keep their usual display, so the text `"null"` remains distinct from `null`.
@@ -306,7 +310,11 @@ $ ./dx eval '(i32x4/splat 42)'
 Mutable and immutable packed arrays display each unsigned byte with two hexadecimal digits and each unsigned 16-bit element with four.
 For example, `./dx eval '(byte-array/literal 0 10 255)'` prints `[0x00 0x0a 0xff] : byte-array/T`.
 Each packed element costs one slot in the same budget as an ordinary array element.
-A preview reads up to 16 array slots in total, visiting children from left to right before advancing to the next sibling.
+A preview reads up to 16 slots in total, visiting children from left to right before advancing to the next sibling.
+A standard option shows `(Some value)` or `(None)`.
+Reading a present payload costs one slot and the constructor remains visible as `(Some …)` when the budget runs out.
+An absent option costs no payload slot and still requires a displayable payload type.
+An outer option includes `truncated` in its JSON reply and omits `length`.
 An array stored in a slot costs one slot even when empty or absent.
 The outermost array costs no slots.
 Each unfinished array reports its own omitted count and the next request gets a fresh budget.

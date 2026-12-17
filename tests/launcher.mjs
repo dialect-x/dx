@@ -239,6 +239,53 @@ async function checkArrayPreviews() {
     {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
 }
 
+function checkOptionPreviews() {
+  const args = ['eval', '--import', 'std/path']
+  assert.equal(invoke([...args, '(path/maybe-relative "a" "b")']), '(Some "../b") : (std/option/T text/T)\n')
+  assert.equal(invoke([...args, '(path/maybe-relative "/" "b")']), '(None) : (std/option/T text/T)\n')
+  const option = '(option/T i32/T)'
+  const some = '(variant ' + option + ' Some 7)'
+  const none = '(variant ' + option + ' None)'
+  const nest = expr => '(array/literal _ '.repeat(16) + expr + ')'.repeat(16)
+  const nestedType = '(array/T '.repeat(16) + option + ')'.repeat(16)
+  const nested = text => '['.repeat(16) + text + ']'.repeat(16)
+  const cases = [
+    [some, option, '(Some 7)'],
+    [none, option, '(None)'],
+    ['(variant (option/T (option/T text/T)) Some (variant _ None))', '(option/T (option/T text/T))', '(Some (None))'],
+    ['(variant (option/T (Nullable text/T)) Some (ref/null text/T))', '(option/T (Nullable text/T))', '(Some null)'],
+    ['(variant (option/T unit/T) Some ())', '(option/T unit/T)', '(Some ())'],
+    ['(variant (option/T (array/T i32/T)) Some (array/repeat 1 18))', '(option/T (array/T i32/T))',
+      '(Some [' + '1 '.repeat(15) + '… 3 more])', true],
+    ['(array/repeat ' + some + ' 10)', '(array/T (option/T i32/T))', '[' + '(Some 7) '.repeat(8) + '… 2 more]', true, 10],
+    [nest(some), nestedType, nested('(Some …)'), true, 1],
+    [nest(none), nestedType, nested('(None)'), false, 1],
+    ['(variant (option/T (-> i32/T i32/T)) None)', '(option/T (-> i32/T i32/T))'],
+    ['(variant (option/T v128/T) Some (i32x4/splat 1))', '(option/T v128/T)',
+      '(Some [' + '0x01 0x00 0x00 0x00 '.repeat(3) + '0x01 0x00 0x00 … 1 more])', true],
+  ]
+  const input = cases.map(([expression]) => expression).join('\n')
+  const output = invoke(['eval', '--import', 'std/option', '--timeout', '100', '--stdio'], {input})
+  assert.deepEqual(output.trimEnd().split('\n').map(line => JSON.parse(line)),
+    cases.map(([, type, value, truncated = false, length]) => {
+      if (value === undefined) return {ok: false, diagnostic: 'cannot display evaluation result of type ' + type}
+      return length === undefined ? {ok: true, type, value, truncated} : {ok: true, type, value, length, truncated}
+    }))
+
+  // A second evaluation traps and both accessors must receive the original value.
+  const path = join(work, 'optional.dx')
+  writeFileSync(path, `(import std/option)
+(global (mut evaluated) bool/T false)
+(fn value [] (option/T i32/T)
+  (if (global/get evaluated) (trap)
+    (do (global/set evaluated true) (variant _ Some 42))))
+(fn some0 [(a (option/T i32/T))] bool/T (match a ((Some _) true) ((None) false)))
+(fn item0 [(a (option/T i32/T))] i32/T (match a ((Some v) v) ((None) (trap))))`, {flag: 'wx'})
+  const wasm = compileStandalone(compiler, path, 'module').toString('base64')
+  assert.deepEqual(execute({wasm, type: option, depth: 1, leaf: 'i32/T', limit: 16}),
+    {ok: true, type: option, value: '(Some 42)', truncated: false})
+}
+
 async function checkEvaluationEdits() {
   const {evaluationSession} = await import(join(checkout, 'tools/standalone-session.mjs'))
   const entry = join(checkout, 'std/sample.dx')
@@ -961,6 +1008,7 @@ async function checkLauncher() {
   await checkExecutionLimits()
   checkEvaluation()
   checkEvaluationImports()
+  checkOptionPreviews()
   await checkEvaluationEdits()
   checkExpressionTypes()
   checkReferencePreviews()
