@@ -1966,40 +1966,44 @@
 ; Repeated calls through an immutable local or named native function share a saved reference.
 ; A counted loop shares one source location across its iterations.
 ; The outermost call remains separate to preserve tail position.
-(fn/private applications [(state State) (binder body/Expr) (arg body/Expr) (sites (list/T reader/Form))
-  (native bool/T) (local i32/T) (base i32/T) (chain body/Expr)]
-  (result/T unit/T signature/Error)
+(struct/private Repetition [(input body/Expr) (sites (list/T reader/Form)) (chain body/Expr)])
+
+(fn/private repetition [(binder body/Expr) (arg body/Expr) (sites (list/T reader/Form)) (chain body/Expr)] Repetition
   (match (get arg op)
     ((Call inner (:array next)) :when (same-reference binder inner)
-      (applications state binder (get next value) (list/prepend (get arg form) sites) native local base chain))
-    (_
-      (let/* [
-        (out (get state out))
-        (_ (try/result (expression state arg false)))
-        (slot (try/result (store state (get chain type))))
-        (step (lambda [(site reader/Form)] unit/T
-          (do (if native () (read-slot state local))
-            (load out slot)
-            (invoke-saved state site native local base false)
-            (vector/push out 33) (binary/unsigned out slot))))
-        (count (list/length sites))]
-        ; A shared loop instruction cannot represent separate call site hints.
-        (do (if (and (> count 8) (! (list/any sites (lambda [site]
-          (match (get site value)
-            ((Group 40 (:array {value (Symbol (:or "call/frequency" "call/targets"))} :rest)) true)
-            (_ false))))))
-          (do (constant out count)
-            (let remaining (save state (variant _ I32))
-              (do (vector/push out 3) (vector/push out 64)
-                (step (get chain form))
-                (load out remaining)
-                (constant out 1)
-                (vector/push out 107)
-                (vector/push out 34) (binary/unsigned out remaining)
-                (vector/push out 13) (vector/push out 0)
-                (vector/push out 11))))
-          (list/for-each sites step))
-          (variant _ Ok (load out slot)))))))
+      (repetition binder (get next value) (list/prepend (get arg form) sites) chain))
+    (_ (new Repetition arg sites chain))))
+
+(fn/private applications [(state State) (run Repetition) (native bool/T) (local i32/T) (base i32/T)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (sites (get run sites))
+    (chain (get run chain))
+    (out (get state out))
+    (slot (try/result (store state (get chain type))))
+    (step (lambda [(site reader/Form)] unit/T
+      (do (if native () (read-slot state local))
+        (load out slot)
+        (invoke-saved state site native local base false)
+        (vector/push out 33) (binary/unsigned out slot))))
+    (count (list/length sites))]
+    ; A shared loop instruction cannot represent separate call site hints.
+    (do (if (and (> count 8) (! (list/any sites (lambda [site]
+      (match (get site value)
+        ((Group 40 (:array {value (Symbol (:or "call/frequency" "call/targets"))} :rest)) true)
+        (_ false))))))
+      (do (constant out count)
+        (let remaining (save state (variant _ I32))
+          (do (vector/push out 3) (vector/push out 64)
+            (step (get chain form))
+            (load out remaining)
+            (constant out 1)
+            (vector/push out 107)
+            (vector/push out 34) (binary/unsigned out remaining)
+            (vector/push out 13) (vector/push out 0)
+            (vector/push out 11))))
+      (list/for-each sites step))
+      (variant _ Ok (load out slot)))))
 
 (fn/private invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
   (payload (option/T i32/T) :default (variant _ None)) (raw bool/T :default false)]
@@ -2019,7 +2023,9 @@
             ((:array {value (:as {op (Call inner (:array _))} arg)})
               :when (and (! multiple) (signature/same (array/get (get type args) 0) (array/get (get type args) 1))
                 (same-reference callee inner))
-              (try/result (applications state callee arg (list/empty) native local base arg)))
+              (let run (repetition callee arg (list/empty) arg)
+                (do (try/result (expression state (get run input) false))
+                  (try/result (applications state run native local base)))))
             (_ (try/result (arguments state (get type args) args))))))
       (invoke-saved state site native local base (and tail (bool/= multiple (native-body state))))
       (if (and multiple (! raw))
@@ -2373,22 +2379,98 @@
     (_ expr)))
 
 ; Resolve unary calls from the outside in and emit them in operand order.
-(struct/private DirectSite [(form reader/Form) (work Work) (tail bool/T)])
+(enum/private UnaryTarget (Named Work) (Saved bool/T i32/T i32/T (option/T Repetition)) (Lifted i32/T))
+(struct/private UnarySite [(form reader/Form) (target UnaryTarget) (tail bool/T)])
 
-(fn/private unary-calls [(state State) (expr body/Expr) (tail bool/T) (stack (list/T DirectSite))]
+; Prepare captured arguments before the operand and defer the actual call.
+(fn/private unary-local [(state State) (callee body/Expr) (arg body/Expr)]
+  (result/T (option/T UnaryTarget) signature/Error)
+  (let/* [
+    (direct (match (get state live) ((Some live) (demand/direct live callee)) (_ (variant _ None))))]
+    (match direct
+      ((Some item)
+        (match (get (get item target) op)
+          ((Lambda params body) :when (and (> (get item calls) 1)
+            (match (get (get (get item target) form) value)
+              ((Group 40 (:array {value (Symbol "variant/fn")} _ _)) false)
+              (_ true)))
+            (let index (try/result (lift state item params body))
+              (do
+                (try/result (array/try-for-each (get item captures) (lambda [value] (expression state value false))))
+                (variant _ Ok (variant _ Some (variant _ Lifted index))))))
+          (_ (variant _ Ok (variant _ None)))))
+      (_
+        (let/* [
+          (type (concrete state (get callee type)))
+          (native (text/= (get (signature/underlying type) name) "FnRef"))
+          (_ (if (and native (vector-result (get type args))) (return (variant _ Ok (variant _ None))) ()))
+          (base (try/result (callback-index state type)))
+          (local (try/result (callee-slot state callee base)))
+          (run (match (get arg op)
+            ((Call inner _) :when (and (same-reference callee inner)
+              (signature/same (array/get (get type args) 0) (array/get (get type args) 1)))
+              (variant (option/T Repetition) Some (repetition callee arg (list/empty) arg)))
+            (_ (variant _ None))))]
+          (do
+            (if native () (read-slot state local))
+            (variant _ Ok (variant _ Some (variant _ Saved native local base run)))))))))
+
+(fn/private finish-unary [(state State) (site UnarySite)] (result/T unit/T signature/Error)
+  (let/* [
+    (form (get site form))
+    (out (get state out))
+    (tail (get site tail))]
+    (match (get site target)
+      ((Saved native local base run)
+        (do (match run
+          ((Some group) (try/result (applications state group native local base)))
+          (_ ()))
+          (variant _ Ok (invoke-saved state form native local base (and tail (! (native-body state)))))))
+      (_ (do
+        (mark state out form)
+        (instruction-hints state form)
+        (match (get site target)
+          ((Named work) (try/result (named-call state work tail)))
+          ((Lifted index)
+            (do (vector/push out (if (and tail (! (native-body state))) 18 16))
+              (binary/function-index out index)))
+          (_ (trap)))
+        (variant _ Ok (restore state)))))))
+
+(fn/private unary-calls [(state State) (expr body/Expr) (tail bool/T) (stack (list/T UnarySite))]
   (result/T bool/T signature/Error)
-  (match (get expr op)
-    ((Call {op (Function target types)} (:array arg))
-      (let site (new DirectSite (get expr form) (try/result (instance state (get expr form) target types)) tail)
-        (unary-calls state (direct-call state (get arg value)) false (list/prepend site stack))))
-    (_
-      (if (try/result (strict state expr false)) (variant _ Ok true)
-        (do (try/result (list/try-for-each stack (lambda [(site DirectSite)] (result/T unit/T signature/Error)
-          (do (mark state (get state out) (get site form))
-            (instruction-hints state (get site form))
-            (try/result (named-call state (get site work) (get site tail)))
-            (variant _ Ok (restore state))))))
-          (variant _ Ok false))))))
+  (do
+    (match (get expr op)
+      ((Call {op (Function target types)} (:array arg))
+        (let work (try/result (instance state (get expr form) target types))
+          (return (unary-calls state (direct-call state (get arg value)) false
+            (list/prepend (new UnarySite (get expr form) (variant _ Named work) tail) stack)))))
+      ((Call (:as {op (Local _)} callee) (:as (:array {value (:as {op (Call _ (:array _))} arg)}) args))
+        (match (try/result (unary-local state callee arg))
+          ((Some target)
+            (let input (match target ((Saved _ _ _ (Some run)) (get run input)) (_ arg))
+              (return (unary-calls state (direct-call state input) false
+                (list/prepend (new UnarySite (get expr form) target tail) stack)))))
+          (_ (return (finish-chain state stack (try/result (ordinary-invoke state expr callee args tail)))))))
+      (_ ()))
+    (finish-chain state stack (try/result (strict state expr false)))))
+
+(fn/private finish-chain [(state State) (stack (list/T UnarySite)) (stopped bool/T)] (result/T bool/T signature/Error)
+  (if stopped (variant _ Ok true)
+    (do (try/result (list/try-for-each stack (lambda [site] (finish-unary state site))))
+      (variant _ Ok false))))
+
+(fn/private ordinary-invoke [(state State) (expr body/Expr) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)]
+  (result/T bool/T signature/Error)
+  (do
+    (match (get state live)
+      ((Some live)
+        (match (demand/direct live callee)
+          ((Some item) (return (local-call state expr item args tail)))
+          (_ ())))
+      (_ ()))
+    (try/result (invoke state (get expr form) callee args tail))
+    (variant _ Ok false)))
 
 ; Evaluate the receiver once and then load fields from the inside out.
 (fn/private reads [(state State) (expr body/Expr) (stack (list/T body/Expr))] (result/T unit/T signature/Error)
@@ -2933,13 +3015,9 @@
             (if (= i selected) () (vector/push out 26))
             (variant _ Ok (+ i 1))))))
           (variant _ Ok ())))
-      ((Call callee args)
-        (match (get state live)
-          ((Some live)
-            (match (demand/direct live callee)
-              ((Some item) (return (local-call state expr item args tail)))
-              (_ (invoke state (get expr form) callee args tail))))
-          (_ (invoke state (get expr form) callee args tail))))
+      ((Call {op (Local _)} (:array {value {op (Call _ (:array _))}}))
+        (return (unary-calls state expr tail (list/empty))))
+      ((Call callee args) (return (ordinary-invoke state expr callee args tail)))
       ((:or (Function _ _) (Lambda _ _)) (closure state expr))
       ((Default)
         (match (get (get expr form) value)

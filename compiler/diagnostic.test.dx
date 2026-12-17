@@ -65,6 +65,12 @@
         4118 "split pipelines longer than 1024 stages with let/*")
       (apply check "(|> true inc inc inc)" 20 "argument 1 of 'inc' expects i32/T, got bool/T"))))
 
+(test "mixed unary stages check the result of the preceding call"
+  (reports (text/format
+    "(fn inc [(x i32/T)] i32/T (+ x 1)) (fn yes [(x i32/T)] bool/T true)\n"
+    "(fn run [] i32/T (|> 1 inc yes inc))")
+    "main.dx:2:22: argument 1 of 'inc' expects i32/T, got bool/T"))
+
 (test "pipeline reads check the receiver, index and arity without accepting type or binding positions"
   (and
     (rejects "(|> 4 array/length)" 5 "expected an array, got i32/T")

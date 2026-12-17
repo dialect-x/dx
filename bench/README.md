@@ -281,9 +281,12 @@ When Node provides thread CPU timing, compare its median with elapsed time to id
 
 Run `node bench/pipeline.mjs COMMAND.wasm ADAPTER.wasm [BASELINE.wasm]` from the checkout.
 Build the adapters from `compiler/adapter.dx` and use the candidate command for the first adapter.
-The first adapter and CLI must handle 128, 129 and 1,024 identical unary stages.
+The first adapter and CLI must handle 128, 129 and 1,024 unary stages.
+The cases include repeated functions, alternating integer and boolean signatures, pairs of callback calls and lifted closures with captures.
+Alternating a declared function with a callback tests the transition between direct and indirect emission.
+Pairs such as `f f g g` also test whether the emitter can suspend a run of repeated calls before emitting its input.
 The benchmark executes each CLI module and checks the final value.
-With a baseline it also compares diagnostics, selected symbol details and compilation results across 72 programs within the old limit.
+With a baseline it also compares diagnostics, selected symbol details and compilation results across 168 programs within the old limit.
 
 Each timing uses a fresh in-memory snapshot and excludes fixture generation and CLI startup.
 Each row reports the median of 15 checks after nine warmups, alternating adapter order.

@@ -19,6 +19,15 @@
   (let (value (option/T i32/T)) (|> (variant _ None) id (id) id)
     (match value ((None) true) (_ false))))
 
+(fn/private value-present [(item (option/T i32/T))] bool/T
+  (match item ((Some _) true) (_ false)))
+
+(test "a mixed pipeline supplies an initial constructor hint and preserves captured values"
+  (let/* [
+    (otherwise 42)
+    (choose (lambda [(present bool/T)] (if present 1 otherwise)))]
+    (= (|> (variant _ None) value-present choose) 42)))
+
 (test "explicit stages supply a phantom type and preserve the input through specialization"
   (= (|> 42 ((mark bool/T)) ((id i32/T))) ((id i32/T) ((mark bool/T) 42))))
 

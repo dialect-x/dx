@@ -153,6 +153,20 @@
           (text/contains tree "(call 129 41 45 (indirect 44 45) (arg 0 41 43))")))
         (_ false)))))
 
+(test "mixed unary prefixes keep the stage signature and invocation spans"
+  (let prepared (editor (text/format
+    "(fn f [(n i32/T)] bool/T (= n 42))\n"
+    "(fn run [(g (-> bool/T i32/T))] i32/T (|> 42 f g f g))"))
+    (and
+      (match (pipeline/query prepared 2 46 false) ((Ok "(-> i32/T bool/T)") true) (_ false))
+      (match (pipeline/query prepared 2 48 false) ((Ok "(-> bool/T i32/T)") true) (_ false))
+      (match (pipeline/query prepared 2 52 true) ((Ok "sample.dx:2:11") true) (_ false))
+      (match (pipeline/calls prepared true)
+        ((Ok report) (text/contains report (text/format
+          "(call 0 73 88 (indirect 86 87) (arg 0 77 85)) (call 1 77 85 (direct 0) (arg 0 77 83)) "
+          "(call 2 77 83 (indirect 82 83) (arg 0 77 81)) (call 3 77 81 (direct 0) (arg 0 77 79))")))
+        (_ false)))))
+
 (test "apply stages report the incoming function separately from written arguments"
   (let prepared (editor "(fn run [(f (-> i32/T i32/T))] i32/T (|> f (apply 42)))")
     (and

@@ -26,12 +26,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend iterative pipeline checking to mixed unary functions with known parameter and result types.
-Use a chain alternating two different types so repeated use of a single signature cannot pass by accident.
-Preserve source ranges, argument diagnostics, callback effects and downstream inference.
-Compare the general checker and the iterative path on the same small programs before extending the depth limit.
+Extend `dx eval` previews to [persistent ordered trees](std/rb-tree.dx).
+Use `size` and `maybe-at` to read only the displayed prefix in key order, including repeated keys.
+Share the existing slot budget with nested keys and values and keep internal nodes opaque.
+Test empty trees, repeated entries, namespace aliases, a large multiplicity and JSON truncation metadata.
 
 ## Implementation notes
+
+Mixed unary pipelines with fixed signatures support up to 1,024 stages.
+The checker resolves functions from the outside in and checks each argument in evaluation order.
+The emitter saves pending direct calls, callback references, counted repetitions and lifted closures on an explicit stack.
+The [depth benchmark](bench/README.md#pipeline-depth) checks 21 boundary modules and compares 168 smaller programs with a baseline.
 
 Pipelines repeating one eligible unary name reuse the [iterative call checkers](.claude/skills/dx-compiler/references/lookup.md#checking-pipeline-stages).
 The [depth benchmark](bench/README.md#pipeline-depth) checks both compiler entry points and executes the generated modules.
@@ -114,7 +119,8 @@ Resolve namespace aliases before selecting an intrinsic so a local namespace can
 The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.
 The [runtime tests](tests/pipeline.test.dx) cover input evaluation, early return, callbacks, parameter defaults and nested generic inference.
 General pipelines accept up to 128 stages.
-A repeated unary function with a reusable signature accepts up to 1,024 stages, counting both bare and parenthesized names.
+Chains of fixed unary functions and repetitions of an unconstrained generic identity signature accept up to 1,024 stages.
+Both bare and parenthesized unary names qualify.
 Keep the compiler and standard library buildable with the pinned seed before using new syntax in their sources.
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](README.md#compile-dx-in-memory).

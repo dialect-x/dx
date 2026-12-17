@@ -731,7 +731,10 @@ Report the final result only on the written `|>` token inside that span.
 Synthetic prefixes start after the shared operator and must never overwrite its answer.
 Use `tests/pipeline.test.dx` for runtime order and the compiler’s diagnostic, position and pipeline suites for invalid stages, navigation and effects.
 For repeated unary names, `repeated-pipe` builds ordinary call prefixes for the iterative generic and local application checkers.
+For mixed fixed signatures, `fixed-stages` resolves from the outside in and `fixed-pipe` checks each argument in evaluation order.
 Check both spellings of the stage and keep intrinsics, extra arguments and unresolved callbacks on the general path.
+Exercise module emission as well as checking when increasing depth.
+Alternate declarations with callback parameters and include pairs of repeated calls because the emitter must suspend counted loops as well as individual calls.
 Run the [pipeline benchmark](../../../../bench/README.md#pipeline-depth) after changing this dispatch.
 Exercise long flat forms on both the CLI and the in-memory adapter when lowering them into recursive checker calls.
 
