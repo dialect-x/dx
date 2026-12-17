@@ -259,6 +259,14 @@ Reusing a diagnostic saves work on identical inputs only.
 At this stage changed payment expressions still exceeded the 50 ms goal.
 Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
 
+### In-memory document edits
+
+Run `node bench/snapshot-edit.mjs BEFORE.wasm AFTER.wasm` with one or more compiler adapters built from `compiler/adapter.dx`.
+Each adapter checks [json-total](../app/json-total.dx) with the standard library before timing starts.
+Each round edits one digit in the payment accumulator and checks the resulting snapshot.
+The timer covers `withChanges` and `check`, including import resolution and type checking.
+The benchmark reverses adapter order between rounds and reports nine samples after four warmups.
+
 ### Batched definition locations
 
 Run `node bench/definition-batch.mjs BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.

@@ -162,6 +162,9 @@ Test with a loader that counts reads and refuses access to files outside the inv
 
 Use `snapshot.withChanges(path, changes)` to branch a workspace from sequential editor changes.
 Compare both diagnostics and emitted bytes with a fresh snapshot in `tests/editor.mjs`.
+Use `source/parse-count` after a load to distinguish parsing from import resolution in `compiler/pipeline.test.dx`.
+The count includes a failed parse even when the cache keeps the last complete graph.
+Use `node bench/snapshot-edit.mjs BEFORE.wasm AFTER.wasm` to measure an edit followed by a check with standard imports.
 Query the original snapshot again after a rejected batch and after a successful edit to an import.
 Use the pinned seed without `--candidate` for bootstrap checks if compiler dependencies changed since the command was built.
 

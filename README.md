@@ -993,6 +993,8 @@ Each change supplies `text` and an optional half-open `range` with `start` and `
 Both positions use zero-based `line` and `character` values measured in UTF-16 code units within the line.
 Omitting the range replaces the entire document.
 Each range refers to the result of the preceding change.
+Related snapshots share the parsed documents of the last successfully loaded project.
+Opening a different entry can evict those documents without affecting the results of earlier snapshots.
 An unknown file or an invalid range throws a `RangeError` and leaves the original snapshot intact.
 
 ```js

@@ -26,17 +26,21 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Reuse parsed documents between related in-memory snapshots.
-Keep the cache bounded across long editing sessions and avoid retaining previous snapshots.
-Count parser calls for edits to an entry and an import, including recovery from a malformed dependency.
-Compare diagnostics, definitions and emitted bytes with a fresh workspace.
+Reuse checked function bodies across in-memory edits with the existing `pipeline/prepare-edit` path.
+Start with an isolated edit to a function body that leaves its declaration and imports unchanged.
+Prove reuse by identity in an unaffected namespace and compare diagnostics and cursor answers with a fresh check.
+Cover sibling revisions, changed signatures and recovery from type errors.
+Measure the [snapshot edit benchmark](bench/README.md#in-memory-document-edits) with and without body reuse.
 
 ## Implementation notes
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](README.md#compile-dx-in-memory).
 The pure [text change API](std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.
 Whole replacements reset the document and invalid ranges fail the batch without affecting the previous snapshot.
-The adapter shares unchanged texts and starts a new checker for the derived snapshot.
+A snapshot and its descendants share one syntax cache for the last successfully loaded source graph.
+Checks and builds reuse parsed documents only when both the path and text agree.
+A failed load leaves the last complete graph available for recovery.
+Each revision still resolves imports, builds its own declaration index and checks bodies independently.
 Each ranged edit currently rebuilds the line index for its input.
 
 Each compiler source builds its [line index](std/line-index.dx) on demand.

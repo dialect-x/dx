@@ -73,7 +73,7 @@ function checkSymbols(compiler, host) {
   symbolCases((entry, inputs, queries, expected = 'ok') => {
     const files = host.files()
     for (const [name, text] of Object.entries(inputs)) host.put(files, pack(name), pack(text))
-    const result = collect(program(pack(entry), host.loader(files, host.files())))
+    const result = collect(program(pack(entry), host['read-files'](files, host.files())))
     assert.equal(unpack(status(result)), expected, entry)
     for (const [owner, kind, name, pattern] of queries) {
       const found = lookup(unwrap(result), pack(owner), category(kind), pack(name))

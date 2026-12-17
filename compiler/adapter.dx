@@ -10,13 +10,20 @@
 (import std/vector)
 (import std/result)
 
-(fn/private prepare [(entry text/T) (loader source/Loader) (standard bool/T) (name text/T) (editor bool/T :default false)]
+; Holds one revision of the workspace and the syntax cache shared by its branches.
+(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache)])
+
+; Pairs a file lookup function with its workspace syntax cache.
+(struct Workspace [(read source/Loader) (cache source/Cache)])
+
+(fn/private prepare [(entry text/T) (loader Workspace) (standard bool/T) (name text/T) (editor bool/T :default false)]
   (result/T pipeline/Prepared text/T)
-  (let input (try/result (source/load entry loader standard) :map-error source/format-error)
+  (let input (try/result (source/load-entry entry (get loader read) standard
+    (variant _ None) (variant _ None) :reuse (variant _ Some (get loader cache))) :map-error source/format-error)
     (pipeline/prepare input "function" name :editor editor)))
 
 ; Loads an entry and resolves declarations once for a sequence of editor requests.
-(fn open [(entry text/T) (loader source/Loader) (standard bool/T)] (result/T pipeline/Prepared text/T)
+(fn open [(entry text/T) (loader Workspace) (standard bool/T)] (result/T pipeline/Prepared text/T)
   (prepare entry loader standard "" :editor true))
 
 ; Checks the entry and its dependencies without generating Wasm.
@@ -98,7 +105,7 @@
 
 ; Compiles public functions from an in-memory source graph.
 ; @returns WasmGC bytes or a diagnostic for the requested functions.
-(fn compile [(entry text/T) (loader source/Loader) (names (array/T text/T)) (standard bool/T :default false)]
+(fn compile [(entry text/T) (loader Workspace) (names (array/T text/T)) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
     (_ (if (= (array/length names) 0) (raise "expected at least one name") ()))
@@ -107,24 +114,24 @@
     (pipeline/emit-entry input (get prepared index) (get input entry) names)))
 
 ; Compiles a plain module with the exports declared in its source.
-(fn compile-module [(entry text/T) (loader source/Loader) (standard bool/T :default false)]
+(fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let prepared (try/result (prepare entry loader standard ""))
     (pipeline/plain-module (get prepared graph) (get prepared index))))
 
 ; Builds a WASI command without executing it or granting it host access.
-(fn build-command [(entry text/T) (loader source/Loader) (standard bool/T :default false)]
+(fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let prepared (try/result (prepare entry loader standard ""))
     (pipeline/command (get prepared graph) (get prepared index))))
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
-(fn files [] (map/T text/T text/T) (map/create))
+(fn files [] Files (new Files (map/create) (source/cache)))
 
 ; Supplies a file to the loader.
 ; Stores the source under its relative path.
-(fn put [(files (map/T text/T text/T)) (path text/T) (source text/T)] unit/T (map/put files path source))
+(fn put [(files Files) (path text/T) (source text/T)] unit/T (map/put (get files texts) path source))
 
 ; Collects an ordered batch of document changes.
 (fn changes [] (vector/T text-change/T) (vector/create))
@@ -139,25 +146,29 @@
   (vector/push batch (variant _ Edit (new line-index/Position line column) (new line-index/Position end-line end-column) value)))
 
 ; Applies a batch to an existing workspace file without changing its source table.
-(fn apply-changes [(files (map/T text/T text/T)) (path text/T) (batch (vector/T text-change/T))] (result/T text/T text/T)
-  (let input (try/result (result/of-option (map/get files path) "unknown document"))
+(fn apply-changes [(files Files) (path text/T) (batch (vector/T text-change/T))] (result/T text/T text/T)
+  (let input (try/result (result/of-option (map/get (get files texts) path) "unknown document"))
     (result/map-error (text-change/try-apply input (array/of-vector batch))
       (lambda [i] (text/format "invalid range at change " i)))))
 
-; Copies a workspace while sharing its immutable texts.
-(fn copy-files [(files (map/T text/T text/T))] (map/T text/T text/T)
-  (map/of-iter (iter/of-array (map/entries-unsorted files))))
+; Shares immutable texts and the last loaded syntax without keeping the parent workspace.
+(fn copy-files [(files Files)] Files
+  (new Files (map/of-iter (iter/of-array (map/entries-unsorted (get files texts)))) (get files cache)))
 
 ; Resolves imports from a snapshot.
 ; Looks up request files before the shared library.
-(fn loader [(files (map/T text/T text/T)) (library (map/T text/T text/T))] (-> text/T (result/T text/T text/T))
+(fn read-files [(files Files) (library Files)] source/Loader
   (lambda [path]
-    (match (map/get files path)
+    (match (map/get (get files texts) path)
       ((Some source) (variant _ Ok source))
       ((None)
-        (match (map/get library path)
+        (match (map/get (get library texts) path)
           ((Some source) (variant _ Ok source))
           ((None) (variant _ Err "not found")))))))
+
+; Opens a workspace that can reuse unchanged syntax during checks and builds.
+(fn loader [(files Files) (library Files)] Workspace
+  (new Workspace (read-files files library) (get files cache)))
 
 ; Requests multiple exports from a host.
 ; Allocates an array of empty names.

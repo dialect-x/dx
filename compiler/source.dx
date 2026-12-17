@@ -64,10 +64,13 @@
 
 ; Retains parsed documents from one successfully loaded graph.
 ; Namespace bindings and declaration indexes are rebuilt on every load.
-(struct/opaque Cache [(mut documents (map/T text/T Parsed))])
+(struct/opaque Cache [(mut documents (map/T text/T Parsed)) (mut reads i32/T)])
 
 ; Starts a separate document cache for one source loader.
-(fn cache [] Cache (new Cache (map/create)))
+(fn cache [] Cache (new Cache (map/create) 0))
+
+; Counts parser calls during the most recent graph load, including failed reads.
+(fn parse-count [(cache Cache)] i32/T (get cache reads))
 
 (struct/private Revision [(cache Cache) (next (map/T text/T Parsed))])
 
@@ -84,9 +87,12 @@
       (let/* [
         (path (get source path))
         (input (get source text))
-        (parsed (match (map/get (get (get revision cache) documents) path)
+        (cache (get revision cache))
+        (parsed (match (map/get (get cache documents) path)
           ((Some old) :when (text/= (get (get old source) text) input) old)
-          (_ (new Parsed source (try/result (reader/read input))))))]
+          (_ (do
+            (set cache reads (+ 1 (get cache reads)))
+            (new Parsed source (try/result (reader/read input)))))))]
         (do
           (map/put (get revision next) path parsed)
           (variant _ Ok parsed))))))
@@ -210,35 +216,37 @@
 (fn load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
   (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))]
   (result/T Program Error)
-  (if (! (module/valid-path entry))
-    (raise (variant Error InvalidEntry entry))
-    (let/* [
-      (leaf (option/value-or (path/file-name entry) ""))
-      (module-file (text/ends-with leaf ".dx"))
-      (_ (match block
-        ((None) :when (and (! module-file) (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)))
-        (_ ())))
-      (id (if (and standard (text/starts-with entry "std/")) entry leaf))
-      (owner (match resolver
-        ((Some _) "")
+  (do
+    (match reuse ((Some cache) (set cache reads 0)) (_ ()))
+    (if (! (module/valid-path entry))
+      (raise (variant Error InvalidEntry entry))
+      (let/* [
+        (leaf (option/value-or (path/file-name entry) ""))
+        (module-file (text/ends-with leaf ".dx"))
         (_ (match block
-          ((None) :when module-file (text/slice id 0 (- (text/code-unit-length id) 3)))
-          (_ "")))))
-      (file (match resolver ((Some _) (local-path entry)) (_ entry)))
-      (parent (path/parent entry))
-      (root (if (text/= parent ".") "" parent))
-      (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
-      (state (new-state standard resolver revision))
-      (content (match block
-        ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
-        ((Some text) (if (reader/has-test text) text ""))))
-      (_ (match block
-        ((None) :when (and (! module-file) (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)))
-        (_ ())))
-      (first (try/result (register state (create file content) owner)))]
-      (do
-        (try/result (dependencies state root read owner first))
-        (match revision
-          ((Some current) (set (get current cache) documents (get current next)))
-          (_ ()))
-        (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document)))))))
+          ((None) :when (and (! module-file) (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)))
+          (_ ())))
+        (id (if (and standard (text/starts-with entry "std/")) entry leaf))
+        (owner (match resolver
+          ((Some _) "")
+          (_ (match block
+            ((None) :when module-file (text/slice id 0 (- (text/code-unit-length id) 3)))
+            (_ "")))))
+        (file (match resolver ((Some _) (local-path entry)) (_ entry)))
+        (parent (path/parent entry))
+        (root (if (text/= parent ".") "" parent))
+        (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
+        (state (new-state standard resolver revision))
+        (content (match block
+          ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
+          ((Some text) (if (reader/has-test text) text ""))))
+        (_ (match block
+          ((None) :when (and (! module-file) (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)))
+          (_ ())))
+        (first (try/result (register state (create file content) owner)))]
+        (do
+          (try/result (dependencies state root read owner first))
+          (match revision
+            ((Some current) (set (get current cache) documents (get current next)))
+            (_ ()))
+          (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document))))))))

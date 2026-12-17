@@ -37,9 +37,45 @@
         (_ false))
       (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
 
+(test "workspace branches parse only changes since the last complete load"
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (entry "(import dep) (fn read [] i32/T (dep/value))")
+    (body "(fn value [] i32/T 1)")
+    (_ (adapter/put files "app.dx" entry))
+    (_ (adapter/put files "dep.dx" body))
+    (load (lambda [(revision adapter/Files) (ok bool/T) (reads i32/T)]
+      (let/* [
+        (workspace (adapter/loader revision library))
+        (answer (adapter/check (adapter/open "app.dx" workspace false)))]
+        (and (equal/same (result/is-ok answer) ok) (= (source/parse-count (get workspace cache)) reads)))))
+    (change (lambda [(parent adapter/Files) (path text/T) (value text/T)]
+      (let child (adapter/copy-files parent)
+        (do (adapter/put child path value) child))))
+    (edited (change files "app.dx" (text/format "; edit\n" entry)))
+    (broken (change edited "dep.dx" "("))
+    (fixed (change broken "dep.dx" body))
+    (updated (change fixed "dep.dx" "(fn value [] i32/T 2)"))
+    (short (change updated "app.dx" "(fn read [] i32/T 0)"))
+    (workspace (adapter/loader updated library))]
+    (and
+      (load files true 2)
+      (load edited true 1)
+      (load broken false 1)
+      (load fixed true 0)
+      (load updated true 1)
+      (result/is-ok (adapter/compile "app.dx" workspace (array/literal text/T "read")))
+      (= (source/parse-count (get workspace cache)) 0)
+      (load short true 1)
+      (load updated true 2)
+      (load files true 2)
+      (load files true 0))))
+
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
-    (input (adapter/open "sample.dx" (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)")) false))
+    (input (adapter/open "sample.dx"
+      (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)")) (source/cache)) false))
     (prepared (match input ((Ok value) value) (_ (trap))))
     (hits (adapter/selector-details input "(atom x)"))
     (initial (match (saved prepared) ((Some pass) pass) (_ (trap))))
