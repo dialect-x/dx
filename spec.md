@@ -4,7 +4,7 @@
 
 Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root.
 Ordinary records remain final.
-[Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton recursion groups.
+[Recovery](.claude/skills/dx/references/wasm-reader.md) preserves finality for parentless records in singleton groups and strongly connected groups with other records, arrays or a recursive callback.
 The [interoperability checks](tests/gc-recovery.mjs) exchange records with the original module and distinguish otherwise identical final and open layouts.
 
 The evaluator displays `std/pair/T` as `(Pair first second)`.
@@ -2403,10 +2403,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover non-final parentless records inside strongly connected WasmGC recursion groups.
-Start with two mutually recursive records and vary the finality of one member at a time.
-Preserve declaration order and distinguish groups that differ only in a later member’s finality.
-Exchange values with the original module in both directions and keep rejecting disconnected groups and unsupported parent relationships.
+Recover standalone callbacks whose parameters or results refer to members of an earlier recursive record group.
+Start with a callback that accepts and returns the first of two mutually recursive records where the second record is open.
+Share the group with direct parameters and exercise the recovered callback across modules.
+Keep rejecting disconnected groups and unsupported parent relationships.
 
 ### Recent progress
 

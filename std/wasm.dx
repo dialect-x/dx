@@ -2853,11 +2853,16 @@
 (fn/private root-type [(ty Subtype)] bool/T
   (and (get ty final) (match (get ty supertype) ((None) true) (_ false))))
 
-; Only singleton records can preserve an open root outside an explicit subtype hierarchy.
-(fn/private open-record-root [(types TypeSection) (index i32/T)] bool/T
-  (match (array/get (get types types) index)
-    ({final false supertype (None) composite (Struct _)} (singleton-group types index))
+; Both open and final records can participate in a supported recursive layout.
+(fn/private record-root [(ty Subtype)] bool/T
+  (match ty
+    ({supertype (None) composite (Struct _)} true)
     (_ false)))
+
+; A dependency outside a recursive callback group still needs a standalone declaration.
+(fn/private standalone-root [(types TypeSection) (index i32/T)] bool/T
+  (let ty (array/get (get types types) index)
+    (and (singleton-group types index) (or (root-type ty) (record-root ty)))))
 
 (fn/private final-root-type [(types TypeSection) (index i32/T)] bool/T
   (and (singleton-group types index) (root-type (array/get (get types types) index))))
@@ -2924,14 +2929,11 @@
 
 (fn/private member-fields [(types TypeSection) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T (list/T FieldType) ExpressionError)
-  (let ty (array/get (get types types) index)
-    (if (or (root-type ty) (open-record-root types index))
-      (match (get ty composite)
-        ((Struct fields) :when (! is-array) (variant _ Ok fields))
-        ((Array field) :when is-array
-          (variant _ Ok (list/prepend field (list/empty))))
-        (_ (variant _ Err fail)))
-      (variant _ Err fail))))
+  (match (array/get (get types types) index)
+    ({supertype (None) composite (Struct fields)} :when (! is-array) (variant _ Ok fields))
+    ({final true supertype (None) composite (Array field)} :when is-array
+      (variant _ Ok (list/prepend field (list/empty))))
+    (_ (variant _ Err fail))))
 
 (fn/private first-array [(types TypeSection) (index i32/T) (end i32/T)] i32/T
   (if (= index end) end
@@ -3027,7 +3029,7 @@
   (match value
     ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
     ((Reference {heap (TypeIndex i)})
-      (or (= i index) (and (i32/less-unsigned i index) (or (final-root-type types i) (open-record-root types i))
+      (or (= i index) (and (i32/less-unsigned i index) (standalone-root types i)
         (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func) (Cont))) true) (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
@@ -3037,8 +3039,7 @@
       (first (get group first))
       (node (array/get (get types types) first))
       (callback (array/get (get types types) (+ first 1)))]
-      (if (and (root-type node) (root-type callback)
-        (match (get node composite) ((Struct _) true) (_ false)))
+      (if (and (record-root node) (root-type callback))
         (match (get callback composite)
           ((Function sig)
             (let/* [
@@ -4287,7 +4288,7 @@
                 (match (indexed-heap-kind types i)
                   ((Some (Cont))
                     (return (continuation-slot scope types i ref fail)))
-                  ((Some (:as (:or (Struct) (Array)) kind)) :when (or (final-root-type types i) (open-record-root types i))
+                  ((Some (:as (:or (Struct) (Array)) kind)) :when (standalone-root types i)
                     (return (signature-aggregate use i kind (get ref nullable))))
                   (_ scope)))
               (_ scope)))

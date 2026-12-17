@@ -476,10 +476,8 @@ They accept i32, i64, f32, f64, v128 and the reference types below.
 Default construction requires every reference field to be nullable.
 Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures.
 Records must have no supertype.
-A singleton record may be non-final, including when a field refers to the same record.
-Recovery emits `:wasm/open` after the field list for these records.
-Keep finality in the layout key so otherwise identical records retain distinct Wasm types.
-Records in multi-member groups must still be final.
+A record may be non-final in a singleton group or a supported recursive group.
+Recovery emits `:wasm/open` after the field list of each non-final record.
 Unsupported aggregate operations report the mnemonic and instruction position.
 
 A record in a singleton recursion group can keep its unqualified ASCII type name, including for a self-reference.
@@ -547,7 +545,8 @@ Selecting an export that exposes only `Node` also exposes `Point` through the co
 The [continuation tests](../../../../tests/continuation-recovery.mjs) resume the returned continuation with a record and check its field value.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
-Both types must be final and have no parent.
+Neither type may have a parent.
+The callback must be final and the record may be open.
 At least one field must refer to the callback.
 The field can be nullable or mutable, and the record can have other supported fields.
 Here is the corresponding dX shape.
@@ -666,6 +665,9 @@ The [linking tests](../../../../tests/gc-recovery.mjs) pass records between inde
 ### Mutually recursive records and arrays
 
 A multi-member recursion group can contain mutually recursive records.
+Keep the finality of every record in the group’s layout key.
+Changing only the second record from final to open also changes the Wasm type of the first record.
+Arrays must remain final.
 All members must be reachable from one another through fields or array elements within the group.
 Include isolated members in the count.
 The compiler emits each strongly connected component as its own group, so accepting a disconnected group would change Wasm type identity.
@@ -1545,7 +1547,8 @@ A function returning only an i64 with no parameters has type `(FnRef i64/T)`.
 A parameter or the result can also be a typed callback with zero or one result.
 
 For local function signatures and `call_ref` or `return_call_ref`, callback parameters and results can reference an earlier concrete record or mutable array.
-The aggregate must be a supported final root in its own recursion group.
+The aggregate must occupy an earlier singleton group and have no parent.
+Records may be open and arrays must be final.
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.
 The reader also follows these references through nested callbacks.
 Types used only by callback locals remain private.

@@ -1581,7 +1581,8 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct)) (type (struct (field (ref null 0)))))',
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
-    '(rec (type (struct (field (ref null 1)))) (type (sub (struct (field (ref null 0))))))',
+    '(rec (type (struct (field (ref null 1)))) (type (sub (struct))))',
+    '(rec (type $a (sub (struct (field (ref null $b))))) (type $b (sub final $a (struct (field (ref null $b)) (field (ref null $a))))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -1728,6 +1729,19 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
     for (const bytes of [raw, rebuilt, compile(recoverAll(rebuilt))]) {
       assert.equal(link(bytes).run(), 1)
     }
+  }
+  const openGroup = `(rec (type $node (sub (struct (field (ref $callback))))) ${callback})`
+  const openProvider = assemble(`(module ${openGroup} ${identity})`)
+  const openConsumer = new WebAssembly.Module(assemble(`(module ${openGroup}
+    (import "lib" "identity" (func $identity (type $callback)))
+    (elem declare func $identity)
+    (func (export "run") (result i32) (local $item (ref $node))
+      ref.func $identity struct.new $node local.tee $item
+      local.get $item call $identity ref.eq))`))
+  for (const bytes of [openProvider, compile(recoverAll(openProvider))]) {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(openConsumer, {lib}).exports.run(), 1)
+    assert.throws(() => link(bytes), WebAssembly.LinkError)
   }
   // Field mutability, nullability and position all contribute to the type.
   const rich = `(rec (type $node (struct (field i32)
@@ -2397,6 +2411,21 @@ function checkMixedGroups(compile, recover, recoverAll) {
     assert.throws(() => optional.get(strict.edges(strict.new())), TypeError)
   }
 
+  const open = assemble(`(module
+    (rec (type $node (sub (struct (field (ref null $edges)))))
+         (type $edges (array (mut (ref $node)))))
+    (func (export "new") (result (ref $node)) struct.new_default $node)
+    (func (export "wrap") (param (ref $node)) (result (ref $edges))
+      local.get 0 i32.const 1 array.new $edges)
+    (func (export "get") (param (ref $edges)) (result (ref $node))
+      local.get 0 i32.const 0 array.get $edges))`)
+  const before = instance(open)
+  const after = instance(compile(recoverAll(open)))
+  for (const [a, b] of [[before, after], [after, before]]) {
+    const item = a.new()
+    assert.equal(a.get(b.wrap(item)), item)
+  }
+
   // Start from the array member, crossing a decimal boundary among records.
   const larger = assemble(`(module
     ${'(type (struct)) '.repeat(9)}
@@ -2449,7 +2478,52 @@ function checkMixedGroups(compile, recover, recoverAll) {
   }
 }
 
+function checkOpenRecordGroups(compile, recover, recoverAll) {
+  // All four groups have identical fields, including the reference to the second member.
+  const masks = [0, 1, 2, 3]
+  const member = (fields, open) => open ? `(sub (struct ${fields}))` : `(struct ${fields})`
+  const group = (name, mask) => `(rec
+    (type $a${name} ${member(`(field (ref null $b${name}))`, mask & 1)})
+    (type $b${name} ${member(`(field (ref null $a${name}))`, mask & 2)}))`
+  const raw = assemble(`(module
+    ${'(type (struct)) '.repeat(9)}
+    ${masks.map(mask => group(mask, mask)).join('\n')}
+    ${group('copy', 2)}
+    ${masks.map(mask => `
+      (func (export "make${mask}") (result (ref $a${mask})) struct.new_default $a${mask})
+      (func (export "wrap${mask}") (param (ref $a${mask})) (result (ref $b${mask}))
+        local.get 0 struct.new $b${mask})
+      (func (export "get${mask}") (param (ref $b${mask})) (result (ref null $a${mask}))
+        local.get 0 struct.get $b${mask} 0)`).join('\n')}
+    (func (export "copy") (param (ref $acopy)) (result (ref $acopy)) local.get 0))`)
+  const source = recoverAll(raw)
+  assert.equal(source.match(/\(struct /g)?.length, 8, source)
+  assert.equal(source.match(/:wasm\/open/g)?.length, 4, source)
+  const rebuilt = compile(source)
+  execFileSync('wasm-tools', ['validate'], {input: rebuilt})
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const original = load(raw)
+  const restored = load(rebuilt)
+  for (const [a, b] of [[original, restored], [restored, original]]) {
+    assert.doesNotThrow(() => a.copy(b.make2()))
+    for (const mask of masks) {
+      const item = a['make' + mask]()
+      const wrapped = b['wrap' + mask](item)
+      assert.equal(a['get' + mask](wrapped), item)
+      for (const other of masks) {
+        if (other === mask) continue
+        assert.throws(() => b['wrap' + other](item), TypeError)
+        assert.throws(() => a['get' + other](wrapped), TypeError)
+      }
+    }
+  }
+  const selected = load(compile(recover(raw, 'wrap2')))
+  const item = original.make2()
+  assert.equal(original.get2(selected.wrap2(item)), item)
+}
+
 function checkRecordGroups(compile, recover, recoverAll) {
+  checkOpenRecordGroups(compile, recover, recoverAll)
   // Lexicographic order must agree with Wasm member order at indices 9 and 10.
   const pair = (a, b) => `(rec
     (type ${a} (struct (field i32) (field (mut (ref null ${b})))))

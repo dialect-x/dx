@@ -42,6 +42,20 @@
             (match (wasm/exported-function view "g") ((Err (UnknownExport "g")) true) (_ false))))
         (_ false)))))
 
+; The first record points to the second and only the second is open.
+(test "recursive record recovery attaches finality to the correct group member"
+  (let bytes (binary (byte-array/literal
+    1 20 2 78 2 95 1 99 1 0 80 0 95 1 99 0 0 96 0 1 100 0
+    3 2 1 2
+    7 5 1 1 102 0 0
+    10 7 1 5 0 251 1 0 11))
+    (match (wasm/all-declarations bytes)
+      ((Ok source)
+        (and
+          (text/contains source "(struct R0000000000 [(field0 (Nullable R0000000001))])")
+          (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
+      (_ false))))
+
 (test "body and local offsets address the original module bytes"
   (let bytes (identity-module)
     (match (wasm/code-bodies bytes)
