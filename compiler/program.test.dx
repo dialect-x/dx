@@ -3661,6 +3661,24 @@
       (text/= (report-effects absent "root") "(effects)")
       (text/= (report-effects mutable "root") "(effects\n  (unresolved \"indirect call\" (path \"root\")))"))))
 
+(test "symbolic array inputs retain distinct positions through a generic factory"
+  (let/* [
+    (code (text/format
+      "(fn (find A) [(xs (immutable-array/T A)) (i i32/T)] A (immutable-array/get xs i)) "
+      "(fn root [(items (immutable-array/T (-> i32/T)))] i32/T "
+      "(do (apply (find items 1)) (apply (find items 0)) (apply (find items 1))))"))
+    (mixed (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(items (immutable-array/T (-> i32/T))) (b bool/T)] i32/T "
+      "(apply (immutable-array/get (if b items (immutable-array/repeat read 2)) 1)))"))]
+    (and
+      (text/= (report-effects code "root") (text/format "(effects"
+        "\n  (callback \"items\" (index 0) (path \"root\"))"
+        "\n  (callback \"items\" (index 1) (path \"root\")))"))
+      (text/= (report-effects mixed "root") (text/format "(effects"
+        "\n  (callback \"items\" (index 1) (path \"root\"))"
+        "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")))))
+
 (test "immutable callback arrays survive generic constructors before safe lookup"
   (let/* [
     (code (text/format

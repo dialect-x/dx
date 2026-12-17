@@ -106,12 +106,17 @@
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute bindings type)))
 
+(fn/private same-step [(a Step) (b Step)] bool/T
+  (match a
+    ((Field field _) (match b ((Field other _) (same-field field other)) (_ false)))
+    ((Index i) (match b ((Index j) (= i j)) (_ false)))))
+
 ; Paths grow at the head and reverse only for display.
 (fn/private same-path [(left (list/T Step)) (right (list/T Step))] bool/T
   (match left
     ((Empty) (match right ((Empty) true) (_ false)))
     ((Link a rest) (match right
-      ((Link b more) :when (same-field (get a field) (get b field)) (same-path rest more))
+      ((Link b more) :when (same-step a b) (same-path rest more))
       (_ false)))))
 
 (fn/private same-input [(a InputPath) (b InputPath)] bool/T
@@ -641,7 +646,7 @@
 ; Keep ordinary factory summaries independent of unrelated scalar arguments.
 (fn/private index-arguments [(scope Scope) (call Invocation) (args Callbacks)] Indices
   (if (list/any args (lambda [arg]
-    (match (get arg value) ((Aggregate {content (Elements _)}) true) (_ false))))
+    (match (get arg value) ((Aggregate {type type}) (demand/callback-array type)) (_ false))))
     (array/fold (get call args) ((list/empty Index)) (lambda [out arg]
       (match (known-index scope (get arg value))
         ((Some i)
@@ -785,7 +790,7 @@
         (paths (match right ((Inputs _ _ more _) (union roots more)) (_ roots)))
         (other (match right
           ((Inputs _ _ _ value) value)
-          ((Record _) (aggregate type right))
+          ((:or (Record _) (Elements _)) (aggregate type right))
           (_ (return (variant _ None)))))]
         (match concrete
           ((Some a) (match other
@@ -811,6 +816,7 @@
     ; A shorter alternative traps on a missing slot, so only present elements contribute.
     ((Elements items)
       (match right
+        ((Inputs _ _ _ _) (merge-content type right left seen))
         ((Elements other)
           (aggregate type (variant _ Elements (merge-runs items 0 other 0 (vector/create)))))
         (_ (variant _ None))))
@@ -870,14 +876,51 @@
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
     (merge-result (variant _ Some normal) (aggregate type (variant _ Choices cases)))))
 
+; Only literal positions have a stable identity on an unknown array.
+; Concrete elements still contribute all possible targets for a computed position.
+(fn/private element [(shape Shape) (index (option/T i32/T))] Known
+  (let choices (match (get shape content)
+    ((Elements items)
+      (match index
+        ((Some i)
+          (let position (array/lower-bound-by items (if (< i 0) 2147483647 i) (lambda [run] (get run last)))
+            (match (array/maybe-get items position)
+              ((Some run) (get run targets))
+              (_ (list/empty)))))
+        (_ (array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets)))))))
+    ((Inputs _ _ roots concrete)
+      (let projected (match index
+        ((Some i) :when (>= i 0)
+          (list/map roots (lambda [root]
+            (match root
+              ((Projected token path "") (variant Target Projected token (list/prepend (variant Step Index i) path) ""))
+              (_ (variant _ Unknown))))))
+        ((Some _) (list/empty))
+        (_ (single (variant _ Unknown))))
+        (match concrete
+          ((Some (Aggregate other))
+            (match (element other index)
+              ((Direct items) (union projected items))
+              (_ (single (variant _ Unknown)))))
+          (_ projected))))
+    ((Argument input)
+      (match index
+        ((Some i) :when (>= i 0)
+          (single (variant _ FromInput (with input {steps (list/prepend (variant Step Index i) (get input steps))}))))
+        ((Some _) (list/empty))
+        (_ (single (variant _ Unknown)))))
+    (_ (single (variant _ Unknown))))
+    (with-unknown (variant _ Direct choices) (get shape partial))))
+
 ; A lambda stores projections in reverse order, just like a delegated effect path.
 ; Replay them against this invocation only, using the same field identities as ordinary reads.
 (fn/private read-input [(value (option/T Known)) (steps (list/T Step))] (option/T Known)
   (list/fold (list/reverse steps) value (lambda [current step]
     (match current
       ((Some (Aggregate shape))
-        (let key (get step field)
-          (select-field shape key (get step site) (lambda [item] (same-field (get item field) key)))))
+        (match step
+          ((Field key site) (select-field shape key site (lambda [item] (same-field (get item field) key))))
+          ((Index i) (variant _ Some (element shape (variant _ Some i))))))
       (_ (variant _ None))))))
 
 (fn/private input-targets [(value (option/T Known)) (steps (list/T Step))] Targets
@@ -1030,15 +1073,7 @@
     ((Link (Element index) rest)
       (let selected (match value
         ((Some (Excluded)) value)
-        ((Some (Aggregate {content (Elements items) partial partial}))
-          (let choices (match (known-index scope index)
-            ((Some i)
-              (let position (array/lower-bound-by items (if (< i 0) 2147483647 i) (lambda [run] (get run last)))
-                (match (array/maybe-get items position)
-                  ((Some run) (get run targets))
-                  (_ (list/empty)))))
-            (_ (array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))))
-            (variant _ Some (with-unknown (variant _ Direct choices) partial))))
+        ((Some (Aggregate shape)) (variant _ Some (element shape (known-index scope index))))
         (_ (variant _ Some (variant _ Direct (single (variant _ Unknown))))))
         (resume-value bindings scope rest selected)))
     ((Link (Read label field) rest)
@@ -1291,7 +1326,7 @@
 (fn/private symbolic-input [(input InputPath) (type signature/Type)] (option/T Known)
   (match type
     (_ :when (callback-parameter type) (variant _ Some (variant _ Direct (single (variant _ FromInput input)))))
-    (_ :when (or (record/is-record type) (variant/is-enum type)) (aggregate type (variant _ Argument input)))
+    (_ :when (or (record/is-record type) (variant/is-enum type) (demand/callback-array type)) (aggregate type (variant _ Argument input)))
     (_ (variant _ None))))
 
 ; Learn aliases on the way to the final expression without losing setup effects from the ordinary walk.
@@ -1544,8 +1579,8 @@
 ; The breadth-first queue supplies a shortest path for each external operation.
 ; Keep distinct unresolved paths even when the reasons coincide.
 (fn/private record-finding [(report Report) (work Work) (tag text/T) (fields (array/T text/T))
-  (result-case text/T :default "")] unit/T
-  (let head (text/format "(" tag " " (text/join (array/map fields json/quote) " ")
+  (result-case text/T :default "") (suffix text/T :default "")] unit/T
+  (let head (text/format "(" tag " " (text/join (array/map fields json/quote) " ") suffix
     (if (text/= result-case "") "" (text/format " (case " (json/quote result-case) ")")))
     (if (or (text/= tag "unresolved") (set/insert (get report found) head))
       (let chain (names (get report index) (get report owner) work)
@@ -1603,7 +1638,7 @@
                 (variant _ Inspect next body bindings (with inner {outer (variant _ Some scope)}) (or again (! producer))))))))
         (_ (trap))))))
 
-; Deduplicate by the enclosing binder and resolved fields, independently of the read site.
+; Deduplicate by binder and projection path independently of the read site.
 (fn/private infer-field [(out Inference) (token reader/Form) (path (list/T Step)) (tag text/T)] unit/T
   (match (get out fields)
     ((Some fields)
@@ -1650,8 +1685,11 @@
           ((Collect report)
             (match (get token value)
               ((Symbol name)
-                (let fields (list/map (list/reverse path) (lambda [step] (get (get step field) name)))
-                  (record-finding report work "callback" (array/of-list (list/prepend name fields)) tag)))
+                (let suffix (text/join (array/of-list (list/map (list/reverse path) (lambda [step]
+                  (match step
+                    ((Field field _) (text/format " " (json/quote (get field name))))
+                    ((Index i) (text/format " (index " i ")")))))) "")
+                  (record-finding report work "callback" (array/literal _ name) tag suffix)))
               (_ (trap))))
           (_ ())))
       ((Delegated token)
@@ -2113,11 +2151,13 @@
             (match root
               ((Projected token path "")
                 (if (list/any path (lambda [step]
-                  (and (ref/same (get step site) site) (signature/same (get (get step field) type) child))))
+                  (match step
+                    ((Field prior at) (and (ref/same at site) (signature/same (get prior type) child)))
+                    (_ false))))
                   (variant Target Unknown)
-                  (variant _ Projected token (list/prepend (new Step field site) path) "")))
+                  (variant _ Projected token (list/prepend (variant Step Field field site) path) "")))
               (_ (variant _ Unknown))))))]
-          (if (and (record/is-record child) (! (contains paths (variant _ Unknown))))
+          (if (and (or (record/is-record child) (demand/callback-array child)) (! (contains paths (variant _ Unknown))))
             (aggregate child (variant _ Inputs sig owner paths (variant _ None)))
             (field-callback sig child paths))))
       (_ (variant _ None)))))
@@ -2129,11 +2169,11 @@
       (let/* [
         (type (signature/underlying (get key type)))
         (steps (get input steps))
-        (next (with input {steps (list/prepend (new Step key site) steps)}))]
+        (next (with input {steps (list/prepend (variant Step Field key site) steps)}))]
         (match type
-          (_ :when (list/any steps (lambda [step] (ref/same (get step site) site))) (variant _ None))
+          (_ :when (list/any steps (lambda [step] (match step ((Field _ at) (ref/same at site)) (_ false)))) (variant _ None))
           (_ :when (callback-parameter type) (variant _ Some (variant _ Direct (single (variant _ FromInput next)))))
-          (_ :when (or (record/is-record type) (variant/is-enum type)) (aggregate type (variant _ Argument next)))
+          (_ :when (or (record/is-record type) (variant/is-enum type) (demand/callback-array type)) (aggregate type (variant _ Argument next)))
           (_ (variant _ None)))))
     ((Record entries) (option/map (list/find entries matches) (lambda [item] (get item value))))
     ((Inputs sig owner roots concrete)
@@ -2192,7 +2232,8 @@
   (result/T Known signature/Error)
   (match steps
     ((Empty) (trap))
-    ((Link (:as {field field site label} step) rest)
+    ((Link (Index _) _) (trap))
+    ((Link (:as (Field field label) step) rest)
       (let/* [
         (fields (match prior
           ((Some (Aggregate {content (Record entries)})) entries)
@@ -2763,6 +2804,12 @@
           (closure (new body/Expr (get body form) (get expr type) (variant _ Lambda params body)))]
           (with arm {body (forwarding-body uses closure params body)}))))
         (restore-result uses (with expr {op (variant _ Match subject choices)}) parents)))
+    ; A literal read through captured immutable fields has no setup calls.
+    ; Keep computed indices inside the closure because evaluating them may invoke a host function.
+    ((Call (:as {op (Primitive "array/get" (:array receiver {op (Int _)}))} target) args)
+      :when (and (demand/callback-array (get receiver type)) (captured-path params receiver)
+        (forwards-inputs params args 0))
+      (restore-result uses target parents))
     ; Preserve the receiver’s local aliases when the invocation reads a captured field.
     ((Call (:as {op (Get _ _ _)} target) args)
       :when (and (captured-path params target) (forwards-inputs params args 0))
@@ -3154,7 +3201,7 @@
             (variant Target CaseInput (new signature/RowBinding slot (result-callback-case type))))
           (_ (variant _ Delegated token)))
           (variant _ Some (variant _ Direct (single target)))))
-      (_ :when (record/is-record type)
+      (_ :when (or (record/is-record type) (demand/callback-array type))
         (aggregate type (variant _ Inputs sig owner (single (variant _ Projected token (list/empty) "")) (variant _ None))))
       (_ (variant _ None)))))
 
@@ -3301,10 +3348,9 @@
     (sig (get (get view checked) signature))
     (params (get sig parameters))
     (bindings (substitutions sig types))
-    ; Only the displayed result row can carry a path through an enclosing record.
-    (fields (match invocation
-      ((Some _) :when compose (variant (option/T (vector/T signature/Dependency)) Some (vector/create)))
-      (_ (variant _ None))))
+    ; Display rows retain projections while reusable schemes only support whole slots.
+    (fields (if compose (variant (option/T (vector/T signature/Dependency)) Some (vector/create))
+      (variant _ None)))
     (out (new Inference params (vector/create) (set/create) (vector/create) fields compose true))
     ; A reusable scheme must conservatively account for the entire argument.
     (calls (inputs sig owner (if compose (variant _ DisplayRows) (variant _ WholeSlots))))

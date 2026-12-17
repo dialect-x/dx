@@ -1873,7 +1873,7 @@ Querying `change` at this call shows the same `(row 1)` on the callback and the 
 If a record contains a function, the checker must still account for invoking that function separately.
 
 Required native references and closures can contribute separate rows in the same signature.
-An unresolved call or dependence on an optional higher-order callback or a record field can leave the arrow unannotated.
+A call through an unresolved callback or a mutable field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.
@@ -1892,6 +1892,24 @@ When you read a callback from an immutable array literal, a literal index select
 A computed index includes all possible targets, even when you know the runtime value.
 Calls made while building the array or evaluating the index always count.
 Mutable array reads can leave an indirect call unresolved.
+
+For an immutable array parameter, `dx effects` identifies the selected callback with its zero-based index.
+For example, `second` below reports `(callback "xs" (index 1) (path "second"))`.
+Its type shows `(row (immutable-array/get 0 1))`, where `0` identifies the first parameter and `1` selects the second element.
+This is inferred query output.
+A computed index into an unknown array leaves the call unresolved.
+
+```dx
+(fn second [(xs (immutable-array/T (-> i32/T)))] i32/T
+  (apply (immutable-array/get xs 1)))
+
+(test "only the second callback runs"
+  (= 42 (second (immutable-array/literal (-> i32/T) (lambda [] (trap)) (lambda [] 42)))))
+```
+
+An immutable field can precede the index, as in `(row (immutable-array/get (get 0 items) 1))`.
+If a helper returns a closure that invokes this callback, the row appears on the returned arrow.
+Host calls made while constructing the closure belong to the helper itself.
 
 A generic lookup can forward a literal index unchanged and return the selected callback inside `Some`.
 An out-of-range lookup contributes no callback invocation through the missing slot.

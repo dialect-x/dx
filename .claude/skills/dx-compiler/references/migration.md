@@ -56,7 +56,7 @@ The traversal follows the growing queue with a lazy cursor because vector folds 
 Resolve bare entries to visible host function declarations in the root’s namespace.
 Resolve `(call f)` to a named parameter and seed its slot with `Delegated` only when checking that declaration as a root.
 For `(call (get h run))`, use `record/lookup` in the declaring namespace and combine authorized fields into a single record argument for the parameter slot.
-Identify a projected callback by binder and the complete sequence of field identities.
+Identify a projected callback by binder and the complete sequence of field identities and literal array indices.
 Keep report inputs symbolic until `effect/select-field` sees a read or pattern.
 When a branch contributes a concrete record, keep it beside the symbolic input and combine only the selected children.
 Expanding both sides eagerly enumerates exponentially many paths through a shared tree.
@@ -69,6 +69,9 @@ Only defer direct lambda bodies in immutable literals and repeats whose targets 
 Store each repeat as a single inclusive range and merge branches by walking their sorted endpoints.
 Check both endpoints and callback identities when comparing cached arguments.
 Run `node verify/effect.mjs --model repeatedCallbacks --mutate` to check invocation separately from setup.
+For an array read from a captured record, check the report on the factory, the type of its result and the report on the invoking caller.
+A correct set of imports can still be charged to the wrong phase.
+Run `node verify/effect.mjs --model indexedInputs --mutate` to compare immediate and deferred calls on direct and nested arrays.
 Keep positions distinct in `Elements` when comparing cached inputs and merging branches.
 A missing position on one branch traps on that branch.
 Represent a callback read from mutable storage as an explicit `Unknown` target so a result merge retains both known imports and unresolved calls.

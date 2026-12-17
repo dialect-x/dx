@@ -368,16 +368,17 @@
           (lambda [steps pair]
             (let/* [
               ([label key] pair)
-              (parent (match steps ((Empty) type) ((Link previous _) (get (get previous field) type))))
+              (parent (match steps ((Empty) type) ((Link (Field previous _) _) (get previous type)) (_ (trap))))
               (field (try/result (record/lookup ctx (signature/owner ctx) parent file label key false)))]
               (do
                 (symbol/refer index file label (get (get field record) source) (get field token))
                 (signature/report ctx label (get field type))
                 (if (get field mutable) (raise (signature/problem file label (text/format "mutable callback field " key))) ())
-                (variant _ Ok (list/prepend (new signature/Step field label) steps))))))))
+                (variant _ Ok (list/prepend (variant signature/Step Field field label) steps))))))))
         (binding (match steps
           ((Empty) (try/result (call-binding ctx type slot token name entry)))
-          ((Link {field field site site} _)
+          ((Link (Index _) _) (trap))
+          ((Link (Field field site) _)
             (do
               (if (get field checked) (raise (signature/error ctx site "a bounded callback field needs no call permission")) ())
               (let tag (try/result (call-case ctx (get field type) entry "field"))

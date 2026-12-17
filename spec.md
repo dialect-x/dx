@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Type queries show callback dependencies through immutable record fields and literal immutable array indices on both immediate and returned arrows.
+For example, `(row (immutable-array/get 0 1))` selects the second callback of the first argument.
+The corresponding `dx effects` report includes `(index 1)` after the parameter name and any field names.
+Computed indices on unknown arrays remain unresolved.
+
 [`std/selector`](std/selector.dx) resolves `rows`, `where` and `column` against the same indexed document as other selectors.
 Use `selector/try-select` for spans and `selector/try-select-forms` for parsed forms.
 Both report schema and row errors before returning matches.
@@ -2336,12 +2341,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend inferred callback dependencies from immutable record fields to literal slots of immutable array parameters.
-Start with a helper that invokes one callback and check that independent callers can supply different host imports in the same slot.
-Keep computed indices conservative and check setup effects separately from invocation.
+Allow a helper to declare a literal immutable array dependency with `(call (immutable-array/get xs 1))`.
+Check that the bound covers only the selected slot and rejects computed indices, mutable arrays and duplicate grants.
+Compare declared and inferred results for immediate calls and returned closures across imports.
 
 ### Recent progress
 
+The `indexedInputs` model checks 64 programs against Wasm execution and detects a shifted array index.
 The `safeLookup` model compares 288 programs with 1,152 Wasm executions.
 The [compiler tests](compiler/program.test.dx) cover generic construction, different literal indices in one caller and mutable storage.
 

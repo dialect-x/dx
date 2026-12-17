@@ -3621,7 +3621,7 @@ async function checkAnnotations() {
 (fn missing [(f (-> i32/T)) (g (-> (-> i32/T)))] i32/T
   (+ (f) (apply (g))))`)
     for (const [line, type] of [
-      [2, '(-> (-> i32/T) Hooks i32/T)'],
+      [2, '(-> (-> i32/T :effects [(row 0)]) Hooks i32/T :effects [(row (get 1 method)) (row 0)])'],
       [4, '(-> (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])'],
       [6, '(-> (-> i32/T) i32/T)'],
       [7, '(-> (-> i32/T) (-> (-> i32/T)) i32/T)'],
@@ -4197,6 +4197,24 @@ ${annotation}
         }
         assert.deepEqual(await request('effects read'), {
           ok: true, effects: '(effects\n  (callback "box" "inner" "run" (path "read" "api/invoke")))'
+        })
+      }
+    }
+    // Editing only the selected index changes the abstract row and each caller independently.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn left [] i32/T (dep/pick (immutable-array/literal (-> i32/T) read tick)))
+(fn right [] i32/T (dep/pick (immutable-array/literal (-> i32/T) tick read)))`)
+    for (const i of [0, 1, 0]) {
+      writeFileSync(dep, `(import std/immutable-array)
+(fn pick [(xs (immutable-array/T (-> i32/T)))] i32/T
+  (match (immutable-array/maybe-get xs ${i}) ((Some f) (f)) ((None) 0)))`)
+      const expected = `(-> (immutable-array/T (-> i32/T)) i32/T :effects [(row (immutable-array/get 0 ${i}))])`
+      assert.deepEqual(await request('type 4 20'), {ok: true, type: expected})
+      for (const [name, target] of [['left', i ? 'tick' : 'read'], ['right', i ? 'read' : 'tick']]) {
+        assert.deepEqual(await request('effects ' + name), {
+          ok: true, effects: `(effects\n  (import/fn "env" "${target}" (path "${name}" "dep/pick" "${target}")))`,
         })
       }
     }

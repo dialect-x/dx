@@ -284,6 +284,35 @@ function* fields() {
 
 // A helper can permit both fields while invoking just one.
 // Its abstract proof must not cover a concrete caller that supplies a host callback.
+// Check a symbolic slot against concrete callers, including a deferred invocation.
+function* indexedInputs() {
+  for (const kind of ['->', 'FnRef']) for (const boxed of [false, true]) {
+    const type = `(immutable-array/T (${kind} i32/T))`
+    const ref = name => kind === '->' ? name : `(ref/func ${name})`
+    for (const i of [0, 1]) for (const deferred of [false, true]) {
+      const get = input => `(immutable-array/get ${boxed ? `(get ${input} items)` : input} ${i})`
+      const call = `(apply ${get('xs')})`
+      const row = `:effects [(row ${get('0')})]`
+      const output = deferred ? `(-> i32/T ${row})` : `i32/T ${row}`
+      const helperType = `(-> ${boxed ? 'Box' : type} ${output})`
+      const reports = {helper: deferred ? '(effects)' :
+        `(effects\n  (callback "xs"${boxed ? ' "items"' : ''} (index ${i}) (path "helper")))`}
+      for (const left of ['read', 'local']) for (const right of targets) {
+        const items = `(immutable-array/literal (${kind} i32/T) ${ref(left)} ${ref(right)})`
+        const invoke = `(helper ${boxed ? `(new Box ${items})` : items})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Box [(items ${type})])
+(fn helper [(xs ${boxed ? 'Box' : type})] ${deferred ? `(-> i32/T) (lambda [] ${call})` : `i32/T ${call}`})
+(fn local [] i32/T 42)
+(fn root [] i32/T :effects [] ${deferred ? `(apply ${invoke})` : invoke})`
+        const calls = Number([left, right][i] === 'read')
+        const path = deferred ? ['root', 'read'] : ['root', 'helper', 'read']
+        yield {text, expected: !!calls, path: calls ? path : null, reports, helperType, calls, result: calls ? 7 : 42}
+      }
+    }
+  }
+}
+
 function* projections() {
   for (const native of [false, true]) for (const field of ['run', 'other']) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
@@ -5059,8 +5088,8 @@ const models = [
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
   [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
-  [projectedInputs, 48, '(select-field shape key (get step site) (lambda [item] (same-field (get item field) key)))',
-    '(select-field shape key (get step site) (lambda [item] (= (get (get item field) index) 0)))'],
+  [projectedInputs, 48, '(select-field shape key site (lambda [item] (same-field (get item field) key)))',
+    '(select-field shape key site (lambda [item] (= (get (get item field) index) 0)))'],
   [aggregateInputs, 128, '(list/find actual (lambda [arg] (= (get arg slot) (get input slot))))',
     '(list/find actual (lambda [arg] (= (get arg slot) 0)))'],
   [nestedResults, 98, '(ref/same (get entry source) shape)',
@@ -5214,6 +5243,7 @@ const models = [
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(! (array/get early 0))', 'true'],
+  [indexedInputs, 64, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
   [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
@@ -5545,7 +5575,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

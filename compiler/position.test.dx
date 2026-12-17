@@ -1594,6 +1594,27 @@
       (see "(let y x (do (read) y))" left)
       (see "(if flag read x)" mix))))
 
+(test "inferred array rows distinguish literal positions from computed and mutable reads"
+  (let/* [
+    (header "(fn pick [(xs (immutable-array/T (-> i32/T))) (i i32/T)] i32/T ")
+    (arrow "(-> (immutable-array/T (-> i32/T)) i32/T i32/T")
+    (read "(apply (immutable-array/get xs 1))")
+    (dynamic (text/replace read "xs 1" "xs i"))]
+    (and
+      (at (text/format header "(do " read " " read "))") 1 5
+        (text/format arrow " :effects [(row (immutable-array/get 0 1))])") false)
+      (at (text/format header "(do " read " " dynamic "))") 1 5 (text/format arrow ")") false)
+      (at (text/replace (text/format header read ")") "immutable-array/" "array/") 1 5
+        "(-> (array/T (-> i32/T)) i32/T i32/T)" false))))
+
+(test "array rows separate setup imports from calls through a captured record"
+  (at (text/format
+    "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(struct Box [(xs (immutable-array/T (-> i32/T)))])\n"
+    "(fn save [(box Box)] (-> i32/T) "
+    "(do (tick) (lambda [] (apply (immutable-array/get (get box xs) 1)))))")
+    3 5 "(-> Box (-> i32/T :effects [(row (immutable-array/get (get 0 xs) 1))]) :effects [tick])" false))
+
 (test "inferred field rows combine with callback slots and hide incomplete choices"
   (let/* [
     (box "(struct Box [(run (-> i32/T)) (mut edit (-> i32/T))])\n")

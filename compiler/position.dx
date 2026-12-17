@@ -1,4 +1,5 @@
 (import body)
+(import demand)
 (import effect)
 (import std/map)
 (import std/set)
@@ -210,9 +211,9 @@
       (_ false)))
     (row-input (lambda [(input signature/Type)] bool/T
       (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
-    (field-result (and (apply candidate (row-type result))
-      (array/any inputs (lambda [input] (record/is-record (signature/underlying input))))))
-    (_ (if (or dual field-result (array/any inputs row-input)) ()
+    (projected (array/any inputs (lambda [input]
+      (or (record/is-record (signature/underlying input)) (demand/callback-array input)))))
+    (_ (if (or dual projected (array/any inputs row-input)) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
@@ -240,7 +241,9 @@
     (distinct (array/map inputs function/distinct-rows))
     (call (option/filter (get rows call) (lambda [row]
       (and (or (array/any distinct (lambda [split] split)) (match cases ((Some _) true) (_ false))
-        (> (array/length slots) 0) (> (array/length (get row slots)) 0))
+        (> (array/length slots) 0) (> (array/length (get row slots)) 0)
+        (> (array/length (get row calls)) 0)
+        (and (> (array/length (get row imports)) 0) (match inferred ((Some _) true) (_ false))))
         (supported row)))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
@@ -259,7 +262,8 @@
           (labels ((set/create text/T)))
           (_ (array/for-each (get row imports) (lambda [decl]
             (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
-          (effects (signature/effect-labels (set/values labels) (get row slots) (get row projections)))]
+          (paths (signature/projection-labels (set/values labels) (get row calls)))
+          (effects (signature/effect-labels paths (get row slots) (get row projections)))]
           (text/format "(-> " (text/join (array/map marked (lambda [input] (render q input))) " ") " "
             (render q output) " :effects [" effects "])")))
       (_ (arrow q marked output)))))

@@ -19,9 +19,9 @@
 ; Distinguishes builtins, binders, declarations, expansions and early exits.
 (enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
-; Identifies a field by declaration and preserves its use site.
-(struct Step [(field record/Field) (site reader/Form)])
-; Links a returned callback to its enclosing parameter, reversed field path and optional case.
+; Tracks a resolved record field or a literal immutable array position.
+(enum Step (Field record/Field reader/Form) (Index i32/T))
+; Links a callback to its enclosing parameter, reversed projection path and optional case.
 (struct Dependency [(binding RowBinding) (entry reader/Form) (steps (list/T Step))])
 ; Identifies a whole callback parameter or one case of a result parameter.
 (struct RowBinding [(slot i32/T) (tag text/T)])
@@ -956,12 +956,19 @@
     (text/join (array/init (+ count (array/length slots)) (lambda [i]
       (if (< i count) (array/get names i) (row-label (array/get slots (- i count)) projections)))) " ")))
 
-(fn/private field-row [(dep Dependency)] text/T
+; Appends projected callback paths to the fixed imports in an effect row.
+(fn projection-labels [(names (array/T text/T)) (paths (array/T Dependency))] (array/T text/T)
+  (if (= (array/length paths) 0) names
+    (array/of-list (list/append (list/of-array names) (list/of-array (array/map paths projection-row))))))
+
+(fn/private projection-row [(dep Dependency)] text/T
   (let/* [
     (binding (get dep binding))
     (tag (get binding tag))
     (path (list/fold (list/reverse (get dep steps)) (text/of-i32 (get binding slot)) (lambda [parent step]
-      (text/format "(get " parent " " (get (get step field) name) ")"))))]
+      (match step
+        ((Field field _) (text/format "(get " parent " " (get field name) ")"))
+        ((Index i) (text/format "(immutable-array/get " parent " " i ")"))))))]
     (text/format "(row " path (if (text/= tag "") "" (text/format " " tag)) ")")))
 
 (fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
@@ -977,12 +984,12 @@
           (let/* [
             (direct (lambda [(dep Dependency)] bool/T (match (get dep steps) ((Empty) true) (_ false))))
             (fields (array/filter calls (lambda [dep] (! (direct dep)))))
-            (labels (array/of-list (list/append (list/of-array names) (list/of-array (array/map fields field-row)))))
+            (labels (projection-labels names fields))
             (bindings (array/map (array/filter calls direct) (lambda [dep] (get dep binding))))
             (seen ((set/create i32/T)))
             (rows (array/filter (array/map bindings (lambda [binding] (get binding slot)))
               (lambda [slot] (set/insert seen slot))))]
-            ; Inferred rows keep direct inputs in slots and only field paths in calls.
+            ; Inferred rows keep direct inputs in slots and only projection paths in calls.
             (text/format " :effects [" (if (= (array/length bindings) 0)
               (effect-labels labels slots projections)
               (effect-labels labels rows bindings)) "])")))))))
