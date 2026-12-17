@@ -5,6 +5,8 @@
 [Path resolution](.claude/skills/dx/references/standard-library.md#posix-paths) combines a directory and a child path with `path/resolve`.
 The compiler uses it for manifests, dependency snapshots and library sources.
 Use `path/join` when the original spelling of dot components matters.
+Use `path/maybe-relative` for one target or `path/relative-from` to prepare a base directory once.
+Dependency reports reuse that base for every manifest, source directory, command and component world.
 
 The effect checker uses callback source locations to narrow the search for a previous invocation of a local helper.
 It still compares the defining scope, callback slots and literal indices before reusing a result.
@@ -2362,14 +2364,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extract the relative path calculation in [compiler/library.dx](compiler/library.dx) into `std/path`.
-Handle absolute and relative roots explicitly and report when an unknown parent prevents a lexical answer.
-For each successful result, check that resolving it against the base gives the normalized target.
-Preserve dependency reports across workspace moves and avoid repeated normalization of a shared base.
+Extend `dx eval` to display a top-level `v128/T` such as `(i32x4/splat 42)`.
+Show its 16 bytes in lane order because the result type does not identify the original lane shape.
+Evaluate the expression once and keep vector values inside Wasm.
+Check CLI and resident replies, traps and recovery after an error.
 
 ### Recent progress
 
-The [path model](verify/README.md#lexical-paths) checks 15,624 normalization cases and 7,810 resolution cases.
+The [path model](verify/README.md#lexical-paths) checks 15,624 normalization cases, 7,810 resolution cases and 5,625 relative path pairs.
 It distinguishes unresolved relative parents from parents clamped at the absolute root.
 
 The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.

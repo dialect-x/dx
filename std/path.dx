@@ -1,4 +1,5 @@
 (import std/array)
+(import std/bool)
 (import std/list)
 (import std/option)
 (import std/text)
@@ -54,24 +55,55 @@
       (text/join (array/literal text/T base child)
         (if (text/ends-with base "/") "" "/")))))
 
+(fn/private components [(path text/T) (absolute bool/T)] (array/T text/T)
+  (let parts (array/fold (text/split path "/") ((list/empty text/T)) (lambda [stack part]
+    (match part
+      ((:or "" ".") stack)
+      (".." (match stack
+        ((Link last rest) :when (! (text/= last "..")) rest)
+        (_ (if absolute stack (list/prepend part stack)))))
+      (_ (list/prepend part stack)))))
+    (array/of-list (list/reverse parts))))
+
 ; Simplifies a path without filesystem access.
 ; Collapses repeated slashes and dot components while preserving unresolved relative parents.
 (fn normalize [(path text/T)] text/T
   (let/* [
     (absolute (text/starts-with path "/"))
-    (parts (array/fold (text/split path "/") ((list/empty text/T)) (lambda [stack part]
-      (match part
-        ((:or "" ".") stack)
-        (".." (match stack
-          ((Link last rest) :when (! (text/= last "..")) rest)
-          (_ (if absolute stack (list/prepend part stack)))))
-        (_ (list/prepend part stack))))))]
-    (match parts
-      ((Empty) (if absolute "/" "."))
-      (_ (let relative (text/join (array/of-list (list/reverse parts)) "/")
-        (if absolute (join "/" relative) relative))))))
+    (parts (components path absolute))]
+    (if (= (array/length parts) 0) (if absolute "/" ".")
+      (let relative (text/join parts "/")
+        (if absolute (join "/" relative) relative)))))
 
 ; Resolves a child against a base directory and normalizes the resulting path.
 ; An absolute child replaces the base and a relative base stays relative for relative children.
 (fn resolve [(base text/T) (child text/T)] text/T
   (normalize (join base child)))
+
+; Walking up cannot recover a directory name hidden by an unresolved parent.
+(fn/private difference [(base (array/T text/T)) (target (array/T text/T)) (i i32/T)] (option/T text/T)
+  (if (and (< i (array/length base)) (< i (array/length target)) (text/= (array/get base i) (array/get target i)))
+    (difference base target (+ i 1))
+    (if (and (< i (array/length base)) (text/= (array/get base i) "..")) (variant _ None)
+      (let/* [
+        (up (- (array/length base) i))
+        (size (+ up (- (array/length target) i)))]
+        (variant _ Some (if (= size 0) "."
+          (text/join (array/init size (lambda [n]
+            (if (< n up) ".." (array/get target (+ i (- n up)))))) "/")))))))
+
+; Prepares a relative path calculation for many targets sharing one base directory.
+; @returns A function with the same result as `maybe-relative` for each target.
+(fn relative-from [(base text/T)] (-> text/T (option/T text/T))
+  (let/* [
+    (absolute (text/starts-with base "/"))
+    (parts (components base absolute))]
+    (lambda [target]
+      (if (bool/= absolute (text/starts-with target "/"))
+        (difference parts (components target absolute) 0)
+        (variant _ None)))))
+
+; Computes a lexical path from a base directory to a target, yielding `.` for equal paths.
+; @returns `None` for mixed roots or when the base has more unresolved parents than the target.
+(fn maybe-relative [(base text/T) (target text/T)] (option/T text/T)
+  (apply (relative-from base) target))

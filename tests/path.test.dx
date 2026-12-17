@@ -74,3 +74,52 @@
     (text/= (path/resolve "/a//b/.." "") "/a")
     (text/= (path/resolve "" "") ".")
     (text/= (path/join "src/lib" "../main.dx") "src/lib/../main.dx")))
+
+(fn/private relative [(base text/T) (target text/T) (wanted text/T)] bool/T
+  (match (path/maybe-relative base target)
+    ((Some result)
+      (and (text/= result wanted) (text/= (path/resolve base result) (path/normalize target))))
+    (_ false)))
+
+(test "relative paths use the common directory prefix and retain unresolved parents"
+  (and
+    (relative "/a/δ//x/.." "/a/δ/./" ".")
+    (relative "/a/b" "/" "../..")
+    (relative "/" "/../a" "a")
+    (relative "src" "src2/lib" "../src2/lib")
+    (relative "" "a/b" "a/b")
+    (relative "a/./b" "" "../..")
+    (relative "../a" "../b" "../b")
+    (relative "../a" "../../b" "../../b")
+    (relative "../.." "../../a" "a")
+    (relative "a/b" "../a/b" "../../../a/b")))
+
+; Generate a root and a known number of unresolved parents before adding ordinary names.
+; A negative count denotes the absolute root.
+(fn/private descendants [(path text/T) (parents i32/T) (depth i32/T) (check (-> text/T i32/T bool/T))] bool/T
+  (and (check path parents)
+    (or (= depth 0)
+      (and
+        (descendants (text/format path "a//") parents (- depth 1) check)
+        (descendants (text/format path "δ🙂/./") parents (- depth 1) check)))))
+
+(fn/private paths [(check (-> text/T i32/T bool/T))] bool/T
+  (and
+    (descendants "//" -1 3 check)
+    (descendants "" 0 3 check)
+    (descendants "../" 1 3 check)
+    (descendants "../../" 2 3 check)
+    (descendants "x/../../../../" 3 3 check)))
+
+(test "relative paths exist exactly when roots agree and no unknown directory must be named"
+  (paths (lambda [base from]
+    (let lookup (path/relative-from base)
+      (paths (lambda [target to]
+        (let possible (if (< from 0) (< to 0) (>= to from))
+          (match (lookup target)
+            ((None) (! possible))
+            ((Some result)
+              (and possible
+                (! (text/starts-with result "/"))
+                (text/= result (path/normalize result))
+                (text/= (path/resolve base result) (path/normalize target))))))))))))

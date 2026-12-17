@@ -106,19 +106,6 @@
     (start (try/result (register graph active root)))]
     (visit graph load active (list/prepend start (list/empty)))))
 
-(fn/private parts [(path text/T)] (array/T text/T)
-  (if (text/= path ".") (array/literal text/T) (text/split path "/")))
-
-(fn/private relative [(base (array/T text/T)) (target (array/T text/T)) (i i32/T)] text/T
-  (if (and (< i (array/length base)) (< i (array/length target)) (text/= (array/get base i) (array/get target i)))
-    (relative base target (+ i 1))
-    (let/* [
-      (up (- (array/length base) i))
-      (size (+ up (- (array/length target) i)))]
-      (if (= size 0) "."
-        (text/join (array/init size (lambda [n]
-          (if (< n up) ".." (array/get target (+ i (- n up)))))) "/")))))
-
 (fn/private lookup [(items (map/T text/T T)) (key text/T)] T
   (match (map/get items key) ((Some item) item) (_ (trap))))
 
@@ -181,14 +168,14 @@
         (if json (text/format ",\"git\":{\"repository\":" repo ",\"commit\":" commit ",\"digest\":" digest "}")
           (text/format "\n    (git " repo " " commit " " digest ")"))))))
 
-(fn/private target-info [(lib T) (base (array/T text/T)) (json bool/T)] text/T
+(fn/private target-info [(lib T) (quote-path (-> text/T text/T)) (json bool/T)] text/T
   (let/* [
     (targets (array/sorted-by (get (get lib manifest) targets) (lambda [item] (get item name))))
     (rows (array/map targets (lambda [item]
       (let/* [
         (name (json/quote (get item name)))
-        (file (path/resolve (get lib directory) (get item entry)))
-        (source (json/quote (relative base (parts file) 0)))]
+        (file (path/join (get lib directory) (get item entry)))
+        (source (quote-path file))]
         (match (get item world)
           ((None)
             (if json (text/format "{\"name\":" name ",\"command\":" source "}")
@@ -196,21 +183,21 @@
           ((Some world)
             (let/* [
               (id (json/quote (get world id)))
-              (path (path/resolve (get lib directory) (get world directory)))
-              (dir (json/quote (relative base (parts path) 0)))]
+              (path (path/join (get lib directory) (get world directory)))
+              (dir (quote-path path))]
               (if json (text/format "{\"name\":" name ",\"component\":" source ",\"world\":" id ",\"path\":" dir "}")
                 (text/format "\n    (target " name " (component " source ") (world " id " (path " dir ")))")))))))))]
     (if (= (array/length rows) 0) ""
       (if json (text/format ",\"targets\":[" (text/join rows ",") "]") (text/join rows "")))))
 
-(fn/private entry [(graph Graph) (base (array/T text/T)) (name text/T) (json bool/T)] text/T
+(fn/private entry [(graph Graph) (quote-path (-> text/T text/T)) (name text/T) (json bool/T)] text/T
   (let/* [
     (lib (lookup (get graph names) name))
     (data (get lib manifest))
-    (file (json/quote (relative base (parts (get lib file)) 0)))
-    (source (json/quote (relative base (parts (path/resolve (get lib directory) (get data source))) 0)))
+    (file (quote-path (get lib file)))
+    (source (quote-path (path/join (get lib directory) (get data source))))
     (pin (pin-info graph (get lib directory) json))
-    (targets (target-info lib base json))
+    (targets (target-info lib quote-path json))
     (exports (array/map (get data exposed) json/quote))
     (edges (array/sorted-by (get data dependencies) (lambda [edge] (get edge nickname))))
     (dependencies (array/map edges (lambda [edge]
@@ -231,7 +218,12 @@
   (let/* [
     (root (get graph root))
     (name (json/quote (get (get root manifest) name)))
-    (base (parts (get root directory)))
-    (entries (array/map (map/keys (get graph names)) (lambda [key] (entry graph base key json))))]
+    (relative (path/relative-from (get root directory)))
+    ; The root lies inside the workspace and every manifest path is relative.
+    (quote-path (lambda [(file text/T)]
+      (match (relative file)
+        ((Some name) (json/quote name))
+        (_ (trap)))))
+    (entries (array/map (map/keys (get graph names)) (lambda [key] (entry graph quote-path key json))))]
     (if json (text/format "{\"root\":" name ",\"libraries\":[" (text/join entries ",") "]}")
       (text/format "(dependencies " name (text/join entries "") ")"))))

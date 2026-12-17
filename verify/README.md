@@ -31,6 +31,13 @@ Replacing the guarded `Link` arm of `normalize` with `((Link _ rest) rest)` coll
 Restore the original and replace `(if absolute stack (list/prepend part stack))` with `(list/prepend part stack)`.
 The absolute check must fail because `/..` no longer normalizes to `/`.
 
+The relative path test pairs 75 bases with 75 targets.
+Each path starts at the absolute root or with zero through three unresolved parents and adds up to three names.
+The generator tracks the number of unresolved parents independently of the library.
+It checks that every successful answer is normalized, is relative and resolves back to the normalized target.
+Removing the root comparison or allowing an unmatched `..` in the base must fail the existence check.
+The [library tests](../compiler/library.test.dx) also compare dependency reports across workspace moves.
+
 ## Host access through callbacks
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
