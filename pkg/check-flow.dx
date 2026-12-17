@@ -23,7 +23,11 @@
 (fn/private describe [(step call/Step)] text/T
   (match step
     ((Read use) (via "" (get use span)))
-    ((Applied _ head slot) (via (text/format "lambda slot " slot " at ") head))
+    ((Applied invocation head slot)
+      (let label (via (text/format "lambda slot " slot " at ") head)
+        (if (<= (get head end) (get invocation start))
+          (text/format label " called at " (location invocation))
+          label)))
     ((Returned span slot) (via (text/format "returned slot " slot " at ") span))
     ((Then span) (via "then " span))
     ((Else span) (via "else " span))

@@ -106,13 +106,14 @@ Breadth-first traversal visits each distinct form once per argument and retains 
 On equal-length paths the first arm wins.
 Flow paths share immutable list tails.
 A known origin in one arm can coexist with an unsupported expression in the other.
-An indirect call remains an explicit producer unless a summary proves that its inline lambda returns an argument unchanged.
+An indirect call remains an explicit producer unless a summary proves that its lambda returns an argument unchanged.
 An edge describes a checked expression and makes no claim about runtime reachability.
 
-To follow results through direct helpers and immediately applied lambdas, pass `:returns (variant _ Some summaries)` to `call/origins`.
+To follow results through direct helpers, inline lambdas and local callbacks, pass `:returns (variant _ Some summaries)` to `call/origins`.
 Each value identifies the zero-based parameter slot returned unchanged.
 Named helpers use their nonnegative declaration ID as the key.
-Inline lambdas use `-1 - site.id` so their application keys cannot collide with declaration IDs.
+Lambdas use `-1 - lambda.start` so calls to one definition share a summary without colliding with declaration IDs.
+The start is the UTF-16 offset of the opening parenthesis in the entry file.
 Build it from the same checked snapshot as the calls.
 Build the map with `(call/returned-slots index)` for helpers returning a parameter unchanged, including helpers with a written host effect bound.
 Pass `:include` with a predicate on declarations to stop inference at results labeled by your rule.
@@ -121,7 +122,10 @@ A caller can follow a direct helper through a nested call or pipeline only when 
 An unresolved call, an omitted selected argument or a cycle in the return dependencies leaves the caller without a summary.
 An explicit stack lets each helper suspend while its callee is checked, independent of source order.
 In a named helper a bare parameter needs no binding rows.
-In an inline lambda even a bare parameter requires a checked read of its exact binding.
+In a lambda even a bare parameter requires a checked read of its exact binding.
+A callback read can follow an immutable `let` or `let/*` binding and earlier aliases to a lambda initializer.
+Ordinary calls, `apply` and pipeline stages share that lookup.
+A function parameter with no initializer stays unresolved even if a local lambda has the same name.
 For example, `(apply (lambda [a b] b) 2 (clock))` forwards slot 1 and `(|> (clock) (lambda [x] x) wait)` forwards slot 0.
 A lambda may inspect a capture to choose a branch, but returning the capture cannot prove an argument unchanged.
 More complex bodies require entry-file bindings and follow each read back to the exact parameter token.
@@ -134,6 +138,9 @@ A missing link, a transformation or an explicit `return` keeps the summary unkno
 Each flow rule computes its slots once per declaration after validating all annotations.
 Each `Returned` step records the invocation span and slot.
 An `Applied` step also retains the written lambda span for explanations.
+For local callbacks the definition precedes the invocation and `--explain` prints both locations.
+The diagnostic reader checks span shapes and ordering.
+Only the checked binding report establishes which local definition a name denotes.
 These applications still count as indirect calls.
 The search follows only the argument supplied by that invocation, using checked slots even when named arguments appear out of order.
 A missing argument leaves the origin unknown.

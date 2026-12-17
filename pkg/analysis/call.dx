@@ -133,9 +133,7 @@
         (value (try/result (form-at entry lo hi)))
         (valid (match (snapshot/applied-head (get entry tokens) form)
           ((Some callee) (ref/same value callee))
-          (_ (match (get value value)
-            ((Group 40 (:array {value (Symbol "lambda")} :rest)) false)
-            (_ (and (> (get value start) (get form start)) (< (get value end) (get form end))))))))]
+          (_ false)))]
         (if valid (variant _ Ok (variant _ Indirect value)) (raise "expression outside call"))))
     (_ (raise "invalid call target"))))
 
@@ -251,7 +249,7 @@
     (_ (variant _ None))))
 
 (struct/private Pending [(value reader/Form) (steps (list/T Step))])
-(struct/private Search [(results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
+(struct/private Search [(index Index)
   (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
 (struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T snapshot/Range))
   (mut pending (queue/T Pending)) (mut unknown (option/T Gap))])
@@ -317,29 +315,43 @@
       ((Body body) (enqueue work body (list/prepend (variant Step Body span) steps)))
       ((Other) (record-gap work value (variant Stop Expression) steps)))))
 
-; Compiler IDs are nonnegative, leaving negative keys for individual indirect applications.
-(fn/private summary-key [(site Site)] i32/T
+; Only checked immutable aliases with earlier initializers can lead to a local lambda.
+(fn/private callback [(aliases (map/T i32/T Link)) (value reader/Form)] reader/Form
+  (match (get value value)
+    ((Symbol _)
+      (match (resolve aliases value)
+        ((Some {local {initial (Some init)}}) (callback aliases init))
+        (_ value)))
+    (_ value)))
+
+(fn/private definition [(index Index) (site Site) (head reader/Form)] reader/Form
+  (option/value-or (map/get (get index callbacks) (get site id)) head))
+
+; Negative keys share a lambda summary across invocations without overlapping declaration IDs.
+(fn/private summary-key [(index Index) (site Site)] i32/T
   (match (get site target)
     ((Direct item) (get item id))
-    (_ (- -1 (get site id)))))
+    ((Indirect head) (- -1 (get (definition index site head) start)))))
 
-(fn/private returned [(site Site) (slot i32/T)] Step
+(fn/private returned [(index Index) (site Site) (slot i32/T)] Step
   (let span (new binding/Span (get (get site form) start) (get (get site form) end))
     (match (get site target)
-      ((Indirect head) (variant _ Applied span (new binding/Span (get head start) (get head end)) slot))
+      ((Indirect callee)
+        (let head (definition index site callee)
+          (variant _ Applied span (new binding/Span (get head start) (get head end)) slot)))
       (_ (variant _ Returned span slot)))))
 
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
-  (match (map/get (get search results) (snapshot/range value))
+  (match (map/get (get (get search index) results) (snapshot/range value))
     ((Some producer) :when (ref/same value (get producer form))
-      (match (map/get (get search returns) (summary-key producer))
+      (match (map/get (get search returns) (summary-key (get search index) producer))
         ((Some slot)
           (match (array/find (get producer inputs) (lambda [input] (= slot (get input slot))))
             ((Some {value (Some argument)})
-              (enqueue work argument (list/prepend (returned producer slot) steps)))
+              (enqueue work argument (list/prepend (returned (get search index) producer slot) steps)))
             (_ (record-gap work value (variant Stop Omitted slot) steps))))
         (_ (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))))
-    (_ (match (resolve (get search aliases) value)
+    (_ (match (resolve (get (get search index) aliases) value)
       ((Some {read use local {initial (Some init)}})
         (enqueue work init (list/prepend (variant Step Read use) steps)))
       (_ (forward work value steps))))))
@@ -359,17 +371,24 @@
 (fn default-budget [] i32/T 65536)
 
 ; Stores the result sites, source order and immutable bindings shared by rules on one snapshot.
-(struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))])
+(struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
+  (callbacks (map/T i32/T reader/Form))])
 
 ; Indexes the checked snapshot once before any rule spends its traversal budget.
 (fn index [(facts T)] Index
   (let/* [
     (results ((map/create snapshot/Range Site)))
+    (aliases (links facts))
+    (callbacks ((map/create i32/T reader/Form)))
     (ordered (array/sorted-by (get facts sites) (lambda [item] (snapshot/range (get item form)))))]
     (do
       (array/for-each ordered (lambda [item]
-        (map/put results (snapshot/range (get item form)) item)))
-      (new Index ordered results (links facts)))))
+        (do
+          (map/put results (snapshot/range (get item form)) item)
+          (match (get item target)
+            ((Indirect head) (map/put callbacks (get item id) (callback aliases head)))
+            (_ ())))))
+      (new Index ordered results aliases callbacks))))
 
 ; An initializer can return before the final expression even when its binding is unused.
 (fn/private contains-return [(form reader/Form)] bool/T
@@ -425,12 +444,16 @@
 (fn/private schedule [(state Summaries) (site Site) (stack (list/T Frame))] (list/T Frame)
   (match (get site target)
     ((Direct item) (schedule-direct state item stack))
-    ((Indirect {value (Group 40 (:array {value (Symbol "lambda")} {value (Group 91 params)} body))})
-      (let id (summary-key site)
-        (if (and (set/insert (get state started) id) (! (contains-return body)))
-          (list/prepend (new Frame id params (list/prepend body (list/empty)) (set/create) (variant _ None)) stack)
-          stack)))
-    (_ stack)))
+    ((Indirect head)
+      (let id (summary-key (get state index) site)
+        (if (set/insert (get state started) id)
+          (match (get (definition (get state index) site head) value)
+            ((:or (Group 40 (:array {value (Symbol "lambda")} {value (Group 91 params)} body))
+              (Group 40 (:array {value (Symbol "lambda")} {value (Group 91 params)} _ body)))
+              (if (contains-return body) stack
+                (list/prepend (new Frame id params (list/prepend body (list/empty)) (set/create) (variant _ None)) stack)))
+            (_ stack))
+          stack)))))
 
 (fn/private finish [(state Summaries) (frame Frame)] unit/T
   (match (get frame origin)
@@ -442,7 +465,7 @@
 (fn/private follow-call [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
   (match (map/get (get (get state index) results) (snapshot/range value))
     ((Some site) :when (ref/same value (get site form))
-      (let id (summary-key site)
+      (let id (summary-key (get state index) site)
         (match (map/get (get state slots) id)
           ((Some slot)
             (match (array/find (get site inputs) (lambda [arg] (= slot (get arg slot))))
@@ -486,7 +509,7 @@
         ((Empty) (do (finish state frame) (solve state rest)))
         ((Link value pending) (solve state (advance state value (with frame {:pending}) rest)))))))
 
-; Maps declaration IDs and inline lambda keys (-1 minus site ID) to unchanged parameter slots.
+; Maps declaration IDs and lambda keys (-1 minus lambda start) to unchanged parameter slots.
 ; @param include Selects declarations whose results the rule allows forwarding through.
 (fn returned-slots [(index Index) (include (option/T (-> Declaration bool/T)) :optional)] (map/T i32/T i32/T)
   (let state (new Summaries index (set/create) (map/create) include)
@@ -504,7 +527,7 @@
   (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
   (let/* [
     (summary (match returns ((Some table) table) (_ ((map/create i32/T i32/T)))))
-    (search (new Search (get index results) (get index aliases) summary budget))
+    (search (new Search index summary budget))
     (out ((vector/create Origins)))]
     (do
       (array/for-each (get index ordered) (lambda [consumer]

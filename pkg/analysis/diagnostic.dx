@@ -169,6 +169,19 @@
         (variant _ Ok (new binding/Span start end)))
       (_ (raise (text/format "invalid diagnostic span " start ".." end))))))
 
+; The wire format carries spans, not a second copy of the compiler binding table.
+(fn/private valid-application [(tokens snapshot/Index) (s binding/Span) (head binding/Span)] bool/T
+  (match (snapshot/find tokens (get head start) (get head end))
+    ((Some (:as {value (Group 40 (:array {value (Symbol "lambda")} :rest))} lambda))
+      (match (snapshot/find tokens (get s start) (get s end))
+        ((Some form)
+          (match (snapshot/applied-head tokens form)
+            ((Some {value (Symbol _)}) (<= (get head end) (get s start)))
+            ((Some callee) (ref/same callee lambda))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
 (fn/private read-step [(tokens snapshot/Index) (form reader/Form)] (result/T call/Step text/T)
   (match (get form value)
     ((Group 40 (:array {value (Symbol "read")} lo hi key))
@@ -178,13 +191,9 @@
       (let/* [
         (s (try/result (range tokens lo hi (variant _ Call))))
         (head (try/result (range tokens first last (variant _ Call))))]
-        (match (snapshot/find tokens (get s start) (get s end))
-          ((Some form)
-            (match (snapshot/applied-head tokens form)
-              ((Some (:as {value (Group 40 (:array {value (Symbol "lambda")} :rest))} callee)) :when (and (= (get callee start) (get head start)) (= (get callee end) (get head end)))
-                (variant _ Ok (variant _ Applied s head (try/result (snapshot/number slot)))))
-              (_ (raise "invalid applied lambda"))))
-          (_ (raise "invalid application")))))
+        (if (valid-application tokens s head)
+          (variant _ Ok (variant _ Applied s head (try/result (snapshot/number slot))))
+          (raise "invalid applied lambda"))))
     ((Group 40 (:array {value (Symbol "returned")} lo hi slot))
       (variant _ Ok (variant _ Returned (try/result (range tokens lo hi (variant _ Call))) (try/result (snapshot/number slot)))))
     ((Group 40 (:array {value (Symbol tag)} lo hi))

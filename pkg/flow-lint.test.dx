@@ -1042,3 +1042,84 @@
         ((Err "invalid applied lambda") true)
         (_ false)))
     (_ false)))
+
+(fn/private callback-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "c.dx" (text/format
+        "; @returns-unit ms\n"
+        "(fn clock [] i32/T 1)\n"
+        "; @param-unit t s\n"
+        "(fn wait [(t i32/T)] i32/T t)\n"
+        "(fn run [(f (-> i32/T i32/T))] i32/T\n"
+        "  (do\n"
+        "    (wait (f (clock)))\n"
+        "    (let/* [\n"
+        "      (f (lambda [(x i32/T)] i32/T x))\n"
+        "      (alias f)]\n"
+        "      (do\n"
+        "        (wait (f (clock)))\n"
+        "        (let f (lambda [(x i32/T)] i32/T (+ x 1))\n"
+        "          (wait (f (clock))))\n"
+        "        (wait (apply alias (clock)))\n"
+        "        (|> (clock) f wait)))))\n"))
+      files)))
+
+(fn/private callback-report [] text/T
+  (text/format
+    "(calls 1 (file 0 \"c.dx\" \"sha256:6a03ca54f720af216affab4ebdb440b66a7b49cb61760183d65a3445fa3ee00e\")"
+    " (decl 0 0 59 88 63 67)"
+    " (decl 1 0 19 40 23 28)"
+    " (call 0 386 405 (direct 0) (arg 0 390 399))"
+    " (call 1 390 399 (indirect 398 399) (arg 0 390 397))"
+    " (call 2 390 397 (direct 1))"
+    " (call 3 349 377 (direct 0) (arg 0 355 376))"
+    " (call 4 355 376 (indirect 362 367) (arg 0 368 375))"
+    " (call 5 368 375 (direct 1))"
+    " (call 6 321 339 (direct 0) (arg 0 327 338))"
+    " (call 7 327 338 (indirect 328 329) (arg 0 330 337))"
+    " (call 8 330 337 (direct 1))"
+    " (call 9 242 260 (direct 0) (arg 0 248 259))"
+    " (call 10 248 259 (indirect 249 250) (arg 0 251 258))"
+    " (call 11 251 258 (direct 1))"
+    " (call 12 136 154 (direct 0) (arg 0 142 153))"
+    " (call 13 142 153 (indirect 143 144) (arg 0 145 152))"
+    " (call 14 145 152 (direct 1))"
+    " (bindings 1 (file \"c.dx\" \"sha256:6a03ca54f720af216affab4ebdb440b66a7b49cb61760183d65a3445fa3ee00e\")"
+    " (bind 0 \"t\" 70 71) (read 0 86 87)"
+    " (bind 1 \"f\" 99 100)"
+    " (bind 2 \"f\" 175 176)"
+    " (bind 3 \"alias\" 214 219) (read 2 398 399) (read 3 362 367)"
+    " (bind 4 \"f\" 274 275) (read 4 328 329)"
+    " (bind 5 \"x\" 286 287) (read 5 305 306) (read 2 249 250) (read 2 220 221)"
+    " (bind 6 \"x\" 187 188) (read 6 203 204) (read 1 143 144)))"))
+
+(fn/private callback-diagnostics [(report text/T)] (result/T diagnostic/T text/T)
+  (let/* [
+    (files (callback-files))
+    (facts (try/result (call/try-parse files report)))
+    (state (try/result (flow/try-prepare facts flow-tag/try-read)))]
+    (diagnostic/try-parse files (diagnostic/write (diagnostic/collect state 100)))))
+
+(test "local callbacks share a definition across direct syntax, apply and pipelines"
+  (match (callback-diagnostics (callback-report))
+    ((Ok {groups (:array {rule (Unit) checked 3 unknown 2 indirect 5 findings (:array
+      {kind (UnitMismatch "ms" "s") primary {start 251}
+        steps (:array (Applied {start 248 end 259} {start 177 end 205} 0))}
+      {kind (UnitMismatch "ms" "s") primary {start 368}
+        steps (:array (Applied {start 355 end 376} {start 177 end 205} 0))}
+      {kind (UnitMismatch "ms" "s") primary {start 390}
+        steps (:array (Applied {start 390 end 399} {start 177 end 205} 0))}
+      {kind (Unlabeled) primary {start 142}}
+      {kind (Unlabeled) primary {start 327}})} _)}) true)
+    (_ false)))
+
+(test "missing alias evidence leaves only its own invocation unresolved"
+  (match (callback-diagnostics (text/replace (callback-report) " (read 2 220 221)" ""))
+    ((Ok {groups (:array {checked 2 unknown 3} _)}) true)
+    (_ false)))
+
+(test "a nested argument cannot stand in for a local call head"
+  (match (callback-diagnostics (text/replace (callback-report) "(indirect 249 250)" "(indirect 251 258)"))
+    ((Err "expression outside call") true)
+    (_ false)))
