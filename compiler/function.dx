@@ -1,4 +1,5 @@
 (import default)
+(import inference)
 (import pattern)
 (import propagation)
 (import record)
@@ -90,7 +91,9 @@
     ((Group 40 (:array {value (Symbol "row")} :rest)) true)
     (_ false)))
 
-; A repeated specialization is safe only after all its children have passed.
+; The visited set belongs to one all-or-nothing proof.
+; An exact back edge adds no new fields, but the first visit must still check every sibling.
+; Only active ancestors can witness expanding recursion.
 (struct/private DataCheck [(type signature/Type) (mut complete bool/T)])
 
 (fn/private check-data [(ctx signature/Context) (type signature/Type) (seen (vector/T DataCheck))] bool/T
@@ -101,9 +104,12 @@
       (_ :when (signature/row-value base) true)
       (_ :when (or (record/is-record base) (variant/is-enum base))
         (match (vector/find seen (lambda [entry] (signature/same (get entry type) base)))
-          ((Some entry) (get entry complete))
-          ; Bound expanding specializations even if no exact type repeats.
+          ((Some _) true)
           (_ :when (>= (vector/length seen) 128) false)
+          (_ :when (vector/any seen (lambda [entry]
+            (let parent (get entry type)
+              (and (! (get entry complete)) (signature/same-head parent base)
+                (inference/grows (get parent args) (get base args)))))) false)
           (_
             (let/* [
               (entry (new DataCheck base false))

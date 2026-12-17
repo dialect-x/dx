@@ -164,6 +164,9 @@ Use a private receiver and a public scalar entry point for Wasm replays because 
 Allow type variables in value positions when validating a written helper row in `function/row-slots`.
 Use `signature/row-value` for the built-in types permitted in callback rows.
 Use `function/row-data` with the declaring context to check concrete records and enums in written and inferred rows.
+Keep the visited set local to one data proof.
+An exact back edge discharges only that child and the enclosing proof still has to check every sibling.
+Exercise both case orders, including a callback after the recursive edge and a different specialization of the same declaration.
 When inspecting fields or case payloads for this proof, pass `:data-only true` so an alias stored inside its own input type cannot re-enter contract validation.
 Exercise recursive aliases with the aggregate contract tests and run `aggregateRows` with `--mutate` for calls through imported and inline helpers.
 Check the resolved built-in identity because a name alone cannot prove that a value excludes callbacks.

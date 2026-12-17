@@ -577,7 +577,7 @@ Writing `(variant _ Err (try/result choice))` sends both callbacks to the error 
 For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
-The same rule excludes recursive enums and cases that are opaque to the factory.
+Recursive enums can qualify when all payloads are visible to the factory and carry only data.
 For a generic factory returning `(result/T (-> i32/T) (Error A))`, query the factory at a call site to see the specialized row.
 If `Error` stores an `A`, an `i32/T` argument can permit inference while a function argument keeps the conservative construction check.
 The declaration alone leaves `A` unresolved.
@@ -1510,7 +1510,7 @@ The value inputs, helper result and each callback’s inputs and results can use
 
 Value positions can also contain immutable records, enums and typed arrays built from these types.
 The checker follows all type arguments, fields and case payloads in the namespace declaring the contract.
-A hidden representation, mutable field, recursive type or nested function prevents this proof.
+A hidden representation, mutable field, expanding specialization or nested function prevents this proof.
 
 ```dx
 (struct Point [(x i32/T)])
@@ -1832,7 +1832,10 @@ A mutable field or an opaque representation outside its defining namespace preve
 The checker examines up to 128 distinct record or enum specializations per input, result, error type or generic argument.
 Repeated uses of the same specialization count once.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
-A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
+A recursive link to the same specialization adds no new fields.
+For example, `(list/T i32/T)` qualifies because the tail returns to the same list type and the head carries an integer.
+A single closure-bearing case prevents this inference even if the caller uses another case.
+The checker also declines the proof if recursion keeps wrapping a type argument in a new constructor.
 The option can be required, marked `:optional` or defaulted to `(variant _ None)`.
 
 ```dx

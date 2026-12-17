@@ -6924,7 +6924,7 @@
           (text/contains message "run -> read -> env.read")))
         (_ false)))))
 
-(test "host effects reject unsafe or recursive aggregate helper contracts"
+(test "host effects accept recursive data contracts only after checking all payloads"
   (let/* [
     (alias "(type/alias Helper (-> Job (-> Job Job) Job :effects [(row 1)])) ")
     (bad (lambda [(decl text/T)]
@@ -6937,8 +6937,16 @@
       (bad "(enum Job (Wait) (Run (-> i32/T)))")
       (bad "(struct Job [(action Helper)])")
       (bad "(enum Job (Run Helper))")
-      (bad "(enum Job (End) (Next Job))")
+      (result/is-ok (check (text/format alias "(enum Job (End) (Next Job))") ""))
+      (bad "(enum Job (End) (Next Job) (Hidden (-> i32/T)))")
       (bad "(struct Job [(data (array/T any/T))])"))))
+
+(test "host rows stop expanding generic data before validating a helper contract"
+  (match (check (text/format
+    "(enum (Job A) (End) (Next (Job (array/T A)))) "
+    "(type/alias Helper (-> (Job i32/T) (-> i32/T) i32/T :effects [(row 1)]))") "")
+    ((Err {message message}) (text/contains message "a callback row requires"))
+    (_ false)))
 
 (test "host effects reject invalid contract aliases and unchecked storage"
   (let/* [
@@ -8771,7 +8779,10 @@
       (text/= (report-effects code "run") "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
       (conservative (text/replace code "(Error i32/T)" "(Error (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
-      (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
+      (let recursive (text/replace code "(Status A)" "(Status A) (Again (Error A))")
+        (and (result/is-ok (check recursive ""))
+          (text/= (report-effects recursive "run") (report-effects code "run"))
+          (conservative (text/replace recursive "(Status A)" "(Status A) (Retry (-> i32/T))")))))))
 
 (test "an imported helper distinguishes match payloads from other lambda inputs"
   (let/* [

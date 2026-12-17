@@ -3487,20 +3487,24 @@ async function checkAnnotations() {
       ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "delta" "read")))',
     })
 
-    // Only the error declaration changes. A hidden callback invalidates the success-only summary.
+    // Only the error declaration changes.
+    // A hidden callback invalidates the success-only summary.
     writeFileSync(file, `(import dep :as api)
 (import std/result :as r)
 (import/fn read "env" "read" [] i32/T)
 (fn make [(flag bool/T) (f (-> i32/T))] (r/T (-> i32/T) (api/Error i32/T))
   (if flag (variant _ Ok (lambda [] (f))) (variant _ Err (variant _ Missing))))
 (fn discard [(flag bool/T)] i32/T (let _ (make flag read) 0))`)
-    for (const extra of ['', ' (Retry (-> i32/T))', ' (Again (Error A))', '']) {
+    for (const [extra, hidden] of [
+      ['', false], [' (Retry (-> i32/T))', true], [' (Again (Error A))', false],
+      [' (Again (Error A)) (Retry (-> i32/T))', true], ['', false],
+    ]) {
       writeFileSync(dep, `(enum (Error A) (Missing) (Status A)${extra})`)
       const callback = '(-> i32/T :effects [(row 1)])'
-      const output = extra ? '(-> i32/T)' : callback
-      const type = `(-> bool/T ${callback} (r/T ${output} (api/Error i32/T)) :effects [${extra ? '(row 1)' : ''}])`
+      const output = hidden ? '(-> i32/T)' : callback
+      const type = `(-> bool/T ${callback} (r/T ${output} (api/Error i32/T)) :effects [${hidden ? '(row 1)' : ''}])`
       assert.deepEqual(await request('type 4 5'), {ok: true, type})
-      const effects = extra ? '(effects\n  (import/fn "env" "read" (path "discard" "make" "read")))' : '(effects)'
+      const effects = hidden ? '(effects\n  (import/fn "env" "read" (path "discard" "make" "read")))' : '(effects)'
       assert.deepEqual(await request('effects discard'), {ok: true, effects})
     }
 
@@ -3580,6 +3584,40 @@ async function checkAnnotations() {
       assert.match((await request()).diagnostic, /alias -> api\/read -> env.read/)
       writeFileSync(file, source.replace('[api/open]', '[]'))
       assert.match((await request()).diagnostic, /discard -> api\/make -> api\/open -> env.open/)
+    }
+
+    // Resolve list helpers at each use and check that recursive calls retain the selected import.
+    {
+      const source = `(import std/list)
+(import/fn read "env" "read" [i32/T] i32/T)
+(import/fn write "env" "write" [i32/T] bool/T)
+(fn values [] (list/T i32/T) (list/prepend 3 (list/prepend 7 (list/empty))))
+(fn mapped [] i32/T :effects [read] (list/length (list/map (values) read)))
+(fn filtered [] i32/T :effects [write] (list/length (list/filter (values) write)))
+(fn local [] i32/T :effects [] (list/length (list/map (values) (lambda [x] (+ x 1)))))`
+      writeFileSync(file, source)
+      for (const [line, name, result] of [[5, 'map', 'i32/T'], [6, 'filter', 'bool/T'], [7, 'map', 'i32/T']]) {
+        const column = source.split('\n')[line - 1].indexOf('list/' + name) + 1
+        const type = `(-> (list/T i32/T) (-> i32/T ${result} :effects [(row 1)]) (list/T i32/T) :effects [(row 1)])`
+        assert.deepEqual(await request(`type ${line} ${column}`), {ok: true, type})
+      }
+      assert.deepEqual(await request('effects local'), {ok: true, effects: '(effects)'})
+      const output = join(dir, 'lists.wasm')
+      const built = spawnSync(dx, ['build', ...selected, '--module', file, '-o', output])
+      assert.equal(built.status, 0, built.stderr.toString())
+      const trace = []
+      const {exports} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output)), {env: {
+        read(n) { trace.push(['read', n]); return n },
+        write(n) { trace.push(['write', n]); return n === 3 },
+      }})
+      assert.equal(exports.local(), 2)
+      assert.deepEqual(trace, [])
+      assert.equal(exports.mapped(), 2)
+      assert.deepEqual(trace.splice(0), [['read', 3], ['read', 7]])
+      assert.equal(exports.filtered(), 1)
+      assert.deepEqual(trace, [['write', 3], ['write', 7]])
+      writeFileSync(file, source.replace('[write]', '[read]'))
+      assert.match((await request()).diagnostic, /filtered -> list\/filter -> list\/filter-into -> write -> env.write/)
     }
 
     // Each use of the same imported helper instantiates its callback row independently.

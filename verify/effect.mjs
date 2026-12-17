@@ -1401,6 +1401,8 @@ function* eventRows() {
   const shapes = [
     ['(struct (Event A) [(value A)])', '(get e value)', n => `(new ${event} ${n})`],
     ['(enum (Event A) (Item A))', '(match e ((Item n) n))', n => `(variant ${event} Item ${n})`],
+    ['(enum (Event A) (Empty) (Link A (Event A)))', '(match e ((Empty) 0) ((Link n _) n))',
+      n => `(variant ${event} Link ${n} (variant _ Empty))`],
     ['(struct (Event A) [(value (o/T A))])', '(match (get e value) ((Some n) n) ((None) 0))',
       n => `(new ${event} (variant _ Some ${n}))`],
     ['(struct (Box A) [(value A)]) (enum (Event A) (Item (Box A)))', '(match e ((Item box) (get box value)))',
@@ -5428,7 +5430,7 @@ const models = [
   [mutable, 80, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
-  [eventRows, 288, '(join out extra)', '()'],
+  [eventRows, 360, '(join out extra)', '()'],
   [nestedOptions, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',

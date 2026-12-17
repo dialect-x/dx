@@ -2,6 +2,12 @@
 
 ## Current bootstrap
 
+[Callback rows](.claude/skills/dx/references/language.md#values-in-callback-rows) support immutable recursive data such as `(list/T i32/T)`.
+Optional callbacks can infer a row over these values and written helper contracts can carry them between calls.
+The [effect model](verify/README.md#host-access-through-callbacks) checks closures and native references over a recursive enum.
+The [editor checks](tests/check-session.mjs) change a dependency from plain recursive data to a type carrying a callback and back.
+They also compare inferred types, runtime host calls and missing permissions for `list/map` and `list/filter`.
+
 Packaged offline help reads standard library sources with [a dX Wasm module](pkg/catalog.dx) built alongside the distribution.
 The module imports no host functions.
 A fresh checkout uses the source reader in JavaScript so help works before the first compiler download.
@@ -2560,10 +2566,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [host effect inference](#row-polymorphic-host-effects) to helpers that carry recursive immutable data.
-Start with a callback over `list/T` of plain values and inspect the inferred row and two independent call sites.
-Check that a callback hidden in a recursive payload, a mutable field or an expanding type argument still prevents an unsound proof.
-Retain a bounded fallback when the checker cannot establish the data contract.
+Separate constructing a list of closures from invoking its head in the host effect checker.
+Start with a factory returning `(variant _ Link (lambda [] (k 3)) (list/empty))` and compare discarding its result with calling the head in a match.
+Keep setup effects at construction and charge the captured callback to the invocation.
+Preserve conservative handling of unknown tails and recursive calls that create new captures.
 
 ### Recent progress
 
@@ -4352,9 +4358,9 @@ The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
 The same data check applies to generic arguments after substitution.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
-Within one proof, reuse a completed check only for the same declaration and resolved arguments.
-A visit to an unfinished specialization indicates recursion.
-Fall back to concrete traversal on recursion, a mutable field, an inaccessible or unresolved type or an unsupported leaf.
+Within one proof, visit each declaration with the same resolved arguments once.
+An exact recursive edge introduces no new obligations, but the first visit still checks every other field and case.
+Fall back to concrete traversal on expanding recursion, a mutable field, an inaccessible or unresolved type or an unsupported leaf.
 Limit each proof to 128 distinct record or enum specializations and fall back if it needs more.
 For a generic helper, check the inputs and results after substitution at each call.
 Only a callback declared inside the option supplies a row, even when a bare payload variable resolves to a callback.

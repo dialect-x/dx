@@ -1077,6 +1077,7 @@
         ("app.dx" (variant _ Ok code))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
+        ("std/list.dx" (variant _ Ok "(enum (T A) (Empty) (Link A (T A))) (fn (empty A) [] (T A) (variant _ Empty))"))
         (_ (variant _ Err path)))) :standard true))
     (input (match loaded ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
@@ -1327,7 +1328,20 @@
     (query (wrapper-query code))]
     (text/= (query 3 5) expected)))
 
-(test "optional host rows inspect all enum cases without traversing recursive payloads"
+(test "optional callback rows over immutable lists specialize independently"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/list)\n"
+      "(import std/option)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn write \"env\" \"write\" [] i32/T)\n"
+      "(fn relay [(xs (list/T i32/T)) (k (option/T (-> (list/T i32/T) i32/T)) :optional)] i32/T (match k ((Some f) (f xs)) ((None) 0)))\n"
+      "(fn left [] i32/T :effects [read] (relay (list/empty) :k (lambda [_] (read))))\n"
+      "(fn right [] i32/T :effects [write] (relay (list/empty) :k (lambda [_] (write))))")))
+    (row "(-> (list/T i32/T) (option/T (-> (list/T i32/T) i32/T :effects [(row 1)])) i32/T :effects [(row 1)])")]
+    (and (text/= (query 5 5) row) (text/= (query 6 36) row) (text/= (query 7 38) row))))
+
+(test "optional host rows inspect all cases even after a recursive payload"
   (let/* [
     (row "(-> Event (o/T (-> Event unit/T :effects [(row 1)])) unit/T :effects [(row 1)])")
     (plain "(-> Event (o/T (-> Event unit/T)) unit/T)")]
@@ -1337,7 +1351,8 @@
       (enum-row "(Maybe (o/T i32/T)) (Later (o/T (-> unit/T)))" plain)
       (enum-row "(Count i32/T bool/T) (Delay i64/T)" row)
       (enum-row "(Count i32/T) (Work (-> unit/T))" plain)
-      (enum-row "(More Event)" plain)
+      (enum-row "(More Event)" row)
+      (enum-row "(More Event) (Work (-> unit/T))" plain)
       (enum-row "(Later (o/T (-> unit/T)))" plain))))
 
 (test "optional host rows specialize enum inputs separately at each call"
@@ -1381,7 +1396,8 @@
       (accepts "i32/T" "(value A) (extra any/T)" false)
       (accepts "i32/T" "(next (o/T A))" true)
       (accepts "i32/T" "(next (array/T (o/T A)))" true)
-      (accepts "i32/T" "(next (o/T (Event A)))" false)
+      (accepts "i32/T" "(next (o/T (Event A)))" true)
+      (accepts "i32/T" "(next (o/T (Event A))) (mut n i32/T)" false)
       (accepts "i32/T" "(next (o/T (array/T (-> A A))))" false)
       (accepts "(o/T (o/T i32/T))" "(value A)" true)
       (accepts "(o/T (-> unit/T))" "(value i32/T)" false)
@@ -1398,14 +1414,15 @@
     (row (if eligible " :effects [(row 1)]" ""))]
     (text/= (query 3 5) (text/format "(-> Event (o/T (-> Event unit/T" row ")) unit/T" row ")"))))
 
-(test "optional host rows check every nested specialization and reject mutual recursion"
+(test "optional host rows check all nested specializations through mutual recursion"
   (let wrap (lambda [(field text/T)]
     (text/format "(struct (Box A) [(value A)]) (enum Event (First (Box i32/T)) (Second (Box " field ")))"))
     (and
       (nested-row (wrap "(o/T i32/T)") true)
       (nested-row (wrap "(o/T (-> i32/T))") false)
       (nested-row "(struct Cell [(mut value i32/T)]) (enum Event (Item Cell))" false)
-      (nested-row "(struct Cell [(value Event)]) (enum Event (End) (Item Cell))" false))))
+      (nested-row "(struct Cell [(value Event)]) (enum Event (End) (Item Cell))" true)
+      (nested-row "(struct Cell [(value Event) (run (-> i32/T))]) (enum Event (End) (Item Cell))" false))))
 
 (test "optional host rows charge a shared specialization once and stop at the traversal limit"
   (let chain (lambda [(count i32/T)]
@@ -1426,9 +1443,9 @@
     (query (wrapper-query code))]
     (text/= (query 3 5) (text/format "(-> (o/T (-> " event " unit/T)) unit/T)"))))
 
-(test "optional host rows reject recursive cases, hidden callbacks and non-scalar phantom arguments"
+(test "optional host rows reject hidden callbacks through recursive specializations and phantom arguments"
   (and
-    (restricted-enum "i32/T" "(Next (Event A))")
+    (restricted-enum "i32/T" "(Next (Event (-> unit/T)))")
     (restricted-enum "i32/T" "(Later (-> A unit/T))")
     (restricted-enum "(-> unit/T)" "")))
 
