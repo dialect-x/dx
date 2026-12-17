@@ -65,8 +65,9 @@ export function sourceDiagnostic(message, layout) {
 export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
 
 const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
-// Limit the initial footprint of parallel tests and long-lived sessions.
+// Keep parallel workers small and leave room for a live editor snapshot.
 const workerHeap = heapSize(32)
+const checkerHeap = heapSize(64)
 const projectHeap = heapSize(128)
 /** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */
 export const bootstrapHeap = heapSize(512)
@@ -87,7 +88,8 @@ export function compilerArgs(compiler, layout, query, names = [], {block, heap} 
     (query === 'check' || query === 'check-source' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const large = bootstrap || (tests && !block && compilerSuite(entry))
-  const initial = large ? bootstrapHeap : tests || query === 'session' ? workerHeap : projectHeap
+  const sessionHeap = names[0] === 'check' ? checkerHeap : workerHeap
+  const initial = large ? bootstrapHeap : tests ? workerHeap : query === 'session' ? sessionHeap : projectHeap
   return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]

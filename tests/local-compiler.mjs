@@ -12,8 +12,8 @@ if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 // A matching basename in a user project must not change its compiler heap.
-function checkHeap(dir, file, query, mib, options) {
-  const args = compilerArgs(seed, {root: join(repo, dir), file}, query, [], options)
+function checkHeap(dir, file, query, mib, options, names = []) {
+  const args = compilerArgs(seed, {root: join(repo, dir), file}, query, names, options)
   assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + mib * 2 ** 20])
 }
 checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
@@ -28,6 +28,9 @@ for (const query of ['check', 'session']) {
 }
 checkHeap('app', 'lookup.dx', 'build-inputs', 128)
 checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap})
+checkHeap('app', 'lookup.dx', 'session', 64, {}, ['check'])
+checkHeap('compiler', 'lookup.dx', 'session', 512, {}, ['check'])
+checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
 for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, 512)
   checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
