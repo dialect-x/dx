@@ -2751,6 +2751,21 @@ Use ordinary expression syntax for special forms and constructors such as `let` 
     (i32/* 2)) 6))
 ```
 
+Use `(get field)` to read a field and `(with {field value})` to update a copy of the incoming record.
+Shorthand such as `{:count}` uses the local variable with the same name.
+The receiver runs once before the replacement expressions.
+
+```dx
+(struct Counter [(count i32/T)])
+
+(test "read a field from an updated copy"
+  (let/* [
+    (original (new Counter 1))
+    (count 42)
+    (updated (|> original (with {:count}) (get count)))]
+    (and (= updated 42) (= (get original count) 1))))
+```
+
 A pipeline needs an input and at least one stage.
 Split pipelines longer than 128 stages with `let/*` so the nested argument checker stays within its stack budget.
 

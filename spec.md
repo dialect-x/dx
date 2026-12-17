@@ -26,9 +26,9 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support record field reads such as `(|> point (get x))` and chained projections.
-Reuse ordinary field lookup, preserve private field diagnostics and check definition queries on the written label.
-Keep type positions and binding forms out of the pipeline argument plan.
+Support `try/result` and `try/option` as pipeline stages with the same early returns as ordinary calls.
+Check propagation through named functions and callbacks, including a failure before a later effectful argument.
+Compare mismatched error types and return contexts with ordinary propagation.
 
 ## Implementation notes
 
@@ -36,6 +36,8 @@ Keep type positions and binding forms out of the pipeline argument plan.
 An explicit stage such as `(|> value ((id i32/T)))` checks like `((id i32/T) value)`.
 Type holes, labeled arguments and editor queries use the ordinary generic call rules.
 Pipelines accept indexed array reads, array lengths, text slices, UTF-16 code unit reads and qualified binary arithmetic.
+Use `(get field)` to project a record field and `(with {field value})` to update a copy.
+The reader recognizes shorthand fields in an update stage while leaving map arguments in other stages unchanged.
 Resolve namespace aliases before selecting an intrinsic so a local namespace can still define its own `array/length`.
 The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.
 The [runtime tests](tests/pipeline.test.dx) cover input evaluation, early return, callbacks, parameter defaults and nested generic inference.

@@ -5859,8 +5859,9 @@
       (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
     (call (with form {value (variant _ Group 40 args)}))]
     (match (get head value)
+      ((:or (Symbol (:or "get" "with")) (Group _ _)) (infer scope call expected :guide guide))
       ((Symbol name) (invoke scope call args name expected guide :stage true))
-      (_ (infer scope call expected :guide guide)))))
+      (_ (trap)))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))

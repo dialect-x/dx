@@ -64,6 +64,14 @@
     (rejects "(|> 1 (let 2 3))" 8 "unbound name 'let'")
     (rejects "(|> i32/T (array/literal 1))" 12 "unbound name 'array/literal'")))
 
+(test "record pipeline stages check visibility and field types at their written labels"
+  (let prefix "(struct Row [(n i32/T)]) (fn f [(r Row)] i32/T (|> r "
+    (and
+      (marked prefix "(get |missing)))" "record 'Row' has no field 'missing'")
+      (marked prefix "(with {|n true}) (get n)))" "field 'n' of record 'Row' expects i32/T, got bool/T")
+      (reports "(import dep :as d) (fn f [(p d/T)] i32/T (|> p (get x)))"
+        "main.dx:1:53: opaque record 'd/T'" "(struct/opaque T [(x i32/T)])"))))
+
 (test "explicit pipeline stages locate errors on the written input, function and type"
   (let check (lambda [(expr text/T) (at i32/T) (message text/T)]
     (reports (text/format "(fn (id T) [(x T)] T x)\n(fn f [] i32/T " expr ")")

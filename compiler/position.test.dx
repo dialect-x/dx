@@ -42,6 +42,17 @@
       (at code 2 23 "sample.dx:1:33")
       (at code 2 23 "(-> i32/T i32/T)" false))))
 
+(test "record pipeline labels navigate to the generic field with its specialized type"
+  (let code (text/format
+    "(struct (Box A) [(value A)])\n"
+    "(fn f [(b (Box (Box i32/T)))] i32/T (|> b (get value) (with {value 42}) (get value)))")
+    (and
+      (at code 2 48 "sample.dx:1:19")
+      (at code 2 48 "(Box i32/T)" false)
+      (at code 2 62 "sample.dx:1:19")
+      (at code 2 78 "sample.dx:1:19")
+      (at code 2 78 "i32/T" false))))
+
 (test "explicit generic stages resolve the same function and type alias as nested calls"
   (let code (text/format
     "(type/alias Count i32/T)\n"

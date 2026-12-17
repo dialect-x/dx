@@ -54,6 +54,20 @@
     ((Ok {written (:array {start 1 end 2} {start 4 end 5} {start 3 end 6} {start 12 end 16} {start 0 end 17})}) true)
     (_ false)))
 
+(test "only a with stage treats its first brace group as update fields"
+  (match (reader/read "(|> (with {:x} {}) (with {:x}) (consume {:x}))")
+    ((Ok {written (:array _ _ _ base _ _ _ _ fields _ _ _ arg _ _)})
+      (match (get base value)
+        ((Group 123 (:array {value (Symbol "map")} {value (Keyword "x")}))
+          (match (get fields value)
+            ((Group 123 (:array {value (Keyword "fields")} {value (Symbol "x")} {value (Symbol "x")}))
+              (match (get arg value)
+                ((Group 123 (:array {value (Symbol "map")} {value (Keyword "x")})) true)
+                (_ false)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
 (test "field shorthand keeps one written keyword and two distinct symbol occurrences"
   (match (reader/read "(new Pair {:left})")
     ((Ok {roots (:array root) written (:array _ _ keyword fields call)})

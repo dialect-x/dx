@@ -188,23 +188,32 @@
       (if (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at))
         (variant _ Ok (new Form at end (atom (text/slice s at end))))))))
 
-(fn/private field-context [(items (vector/T Form))] bool/T
+; A pipeline supplies the receiver before the first written update argument.
+(fn/private pipeline-stage [(parents (list/T Frame))] bool/T
+  (match parents
+    ((Link {items parts} _) :when (>= (vector/length parts) 2)
+      (match (vector/maybe-get parts 0)
+        ((Some {value (Symbol "|>")}) true)
+        (_ false)))
+    (_ false)))
+
+(fn/private field-context [(items (vector/T Form)) (parents (list/T Frame))] bool/T
   (match (vector/maybe-get items 0)
     ((Some head)
       (match (get head value)
         ((Symbol name)
           (match (vector/length items)
-            (1 (text/= name "new"))
+            (1 (or (text/= name "new") (and (text/= name "with") (pipeline-stage parents))))
             (2 (or (text/= name "new") (text/= name "with")))
             (_ false)))
         (_ false)))
     ((None) false)))
 
 ; Synthetic heads are anchored to the opener and absent from written ranges.
-(fn/private open-group [(parent Frame) (at i32/T) (c i32/T)] Frame
+(fn/private open-group [(parent Frame) (parents (list/T Frame)) (at i32/T) (c i32/T)] Frame
   (let/* [
     (items ((vector/create Form)))
-    (fields (and (= c 123) (field-context (get parent items))))
+    (fields (and (= c 123) (field-context (get parent items) parents)))
     (close (match c (40 41) (91 93) (_ 125)))]
     (do
       (if (= c 40) ()
@@ -240,7 +249,7 @@
         (_ :when (and single (= (get frame close) 0) (> (vector/length (get frame items)) 0))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
-          (scan s (+ at 1) (open-group frame at c) (list/prepend frame parents) out single))
+          (scan s (+ at 1) (open-group frame parents at c) (list/prepend frame parents) out single))
         ((:or 41 93 125)
           (match parents
             ((Link parent rest)
