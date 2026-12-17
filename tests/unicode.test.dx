@@ -1,6 +1,25 @@
 (import std/ascii)
 (import std/unicode)
 
+(test "uppercase expands ligatures and preserves combining marks"
+  (and (text/= (unicode/uppercase "Straße ﬃ 𐐨 🙂") "STRASSE FFI 𐐀 🙂")
+    (text/= (unicode/uppercase "ıi é e\u0301") "II É E\u0301")
+    (text/= (unicode/uppercase "ᾷ") "Α\u0342Ι")
+    (text/= (unicode/uppercase "") "")
+    (text/= (ascii/uppercase "Straße") "STRAßE")))
+
+(test "lowercase handles expansion before a contextual sigma"
+  (and (text/= (unicode/lowercase "İΣ Σ ΣΣΣ ΟΣΑ ΟΣ") "i\u0307ς σ σσς οσα ος")
+    (text/= (unicode/lowercase "𐐀Σ🙂Σ𐐀") "𐐨ς🙂σ𐐨")
+    (text/= (unicode/lowercase "AΣ\u0301B AΣ\u0301") "aσ\u0301b aς\u0301")
+    (text/= (unicode/lowercase "") "")
+    (text/= (unicode/fold-case "ΟΣ") "οσ")))
+
+(test "case ignorable scalars take precedence over cased scalars around sigma"
+  (and (text/= (unicode/lowercase "\u0345Σ A\u0345Σ AΣ\u0345A") "\u0345σ a\u0345ς aσ\u0345a")
+    (text/= (unicode/lowercase "A'Σ AΣ'B AΣ-B") "a'ς aσ'b aς-b")
+    (text/= (unicode/lowercase "A🏽Σ AΣ🏽B") "a🏽ς aσ🏽b")))
+
 (test "full folding expands ligatures and keeps ASCII comparisons separate"
   (and (unicode/equal-ignore-case "Straße" "STRASSE")
     (text/= (unicode/fold-case "ﬃẞ") "ffiss")

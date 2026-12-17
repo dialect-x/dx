@@ -32,10 +32,11 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `std/unicode` with locale-independent uppercase conversion.
-Reuse the pinned Unicode version and the compact table generator used for case folding.
-Check expansions and supplementary characters against independent data and measure the cost of unused imports.
-Follow with lowercase conversion and its contextual final sigma rule.
+Add canonical decomposition to `std/unicode` as `unicode/nfd`.
+Use the pinned Unicode data for recursive decompositions and canonical combining classes, with algorithmic Hangul decomposition.
+Preserve the order of marks with equal combining classes and check the official normalization vectors.
+Keep normalization independent of casing and measure the impact on programs using only case folding.
+Follow with canonical composition as `unicode/nfc`.
 
 ## Implementation notes
 
@@ -3042,9 +3043,15 @@ The tokenizer uses an explicit element stack and persistent namespace scopes.
 [XML checks](tests/xml.test.dx) cover every truncated prefix of a mixed document, reserved bindings, reference decoding, duplicate expanded names and deep nesting.
 DTDs and undeclared entities are rejected.
 
-[Unicode case folding](std/unicode.dx) uses the common and full mappings from [Unicode 17.0.0](https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt) under the [Unicode License v3](unicode-license.txt).
-Run `node tools/unicode.mjs --write CaseFolding.txt` to regenerate the tables from the pinned input or omit the path to fetch it.
-Run `node verify/unicode.mjs COMPILER.wasm CaseFolding.txt` to check reproducibility, every scalar, idempotence and removal of unused tables.
+[Unicode casing](std/unicode.dx) uses the [Unicode 17.0.0 Character Database](https://www.unicode.org/Public/17.0.0/ucd/) under the [Unicode License v3](unicode-license.txt).
+Use `unicode/uppercase` and `unicode/lowercase` for default full case conversion, including contextual Greek final sigma.
+Use `unicode/fold-case` for comparison keys.
+All three preserve unpaired UTF-16 units and omit normalization and locale tailoring.
+
+Run `node tools/unicode.mjs --write UCD_DIRECTORY` to regenerate the tables or omit the directory to fetch the pinned data.
+The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt` and `CaseFolding.txt`.
+Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` with a Unicode 17.0 Node runtime to check reproducibility, every scalar, sigma contexts, idempotence and tree shaking.
+The verification bridge passes raw UTF-16 units so malformed input reaches the implementation.
 The [search tests](tests/search.mjs) exercise full folding across line endings and paths.
 
 [Structural queries](.claude/skills/dx/references/commands.md#structural-editing) accept `any` at one step, including the scope of an enclosing query.

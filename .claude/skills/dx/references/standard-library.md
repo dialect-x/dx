@@ -2736,13 +2736,23 @@ Adjacent ASCII whitespace produces no empty tokens.
 For example, `"🙂  x"` yields spans [0, 1) and [3, 4).
 `text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.
 
-Use [std/unicode](../../../../std/unicode.dx) for locale-independent full case folding with Unicode 17.0.0.
+Use [std/unicode](../../../../std/unicode.dx) for locale-independent full case conversion and folding with Unicode 17.0.0.
+Use `unicode/uppercase` and `unicode/lowercase` for display.
+Both preserve unpaired UTF-16 units and can change the length of valid text.
+Lowercasing looks through case-ignorable characters to decide whether a Greek sigma ends a word.
+Use [std/ascii](../../../../std/ascii.dx) when a protocol restricts case conversion to ASCII.
+
 `unicode/fold-case` produces a comparison key and `unicode/equal-ignore-case` compares two keys computed from the inputs.
 Folding can expand a scalar into several characters, so offsets in a key need not correspond to source offsets.
 Canonically equivalent inputs can still differ because folding does no normalization.
 
 ```dx
 (import std/unicode)
+
+(test "case conversion preserves the distinction between lowercase and case folds"
+  (and (text/= (unicode/uppercase "Straße") "STRASSE")
+    (text/= (unicode/lowercase "ΟΣ") "ος")
+    (text/= (unicode/fold-case "ΟΣ") "οσ")))
 
 (test "full case folding expands sharp s"
   (unicode/equal-ignore-case "Straße" "STRASSE"))
