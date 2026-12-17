@@ -2756,6 +2756,20 @@
             (vector/push out (with read {op (variant _ Local token)}))
             (row-elements aliases read index rest pending out))))))))
 
+; Receiver calls were collected by row-calls and must stay on invocation.
+; Rebuild only the field path rooted in a capture, following local copies by binder identity.
+(fn/private row-field [(aliases RowAliases) (expr body/Expr)] (option/T body/Expr)
+  (let tail (result-tail expr)
+    (match (get tail op)
+      ((Local token)
+        (match (row-alias aliases token)
+          ((Some {binding {value source}}) (row-field aliases source))
+          (_ (variant _ Some tail))))
+      ((Get receiver label field)
+        (option/map (row-field aliases receiver) (lambda [base]
+          (with tail {op (variant _ Get base label field)}))))
+      (_ (variant _ None)))))
+
 ; Resolve only called aliases after collecting all bindings, independent of traversal order.
 ; One visit per binder keeps repeated choices from expanding the same suffix again.
 (fn/private row-targets [(aliases RowAliases) (pending (list/T body/Expr))
@@ -2773,6 +2787,10 @@
                 (row-targets aliases (list/prepend (get (get entry binding) value) rest) out)))
             (_ (do (vector/push out expr) (row-targets aliases rest out)))))
         ((:or (Function _ _) (Native _ _)) (do (vector/push out expr) (row-targets aliases rest out)))
+        ((Get _ _ _)
+          (match (row-field aliases expr)
+            ((Some field) (do (vector/push out field) (row-targets aliases rest out)))
+            (_ false)))
         ; Inspect a stored closure only when its element can be selected.
         ((Lambda params value) :when (and (signature/row-value (get value type))
           (array/all params (lambda [param] (signature/row-value (get param type)))))
@@ -2810,7 +2828,7 @@
           ((Let entries _)
             (array/for-each entries (lambda [entry]
               (let type (get (get entry value) type)
-                (if (or (callable type) (demand/callback-array type)
+                (if (or (callable type) (demand/callback-array type) (record/is-record (signature/underlying type))
                   (match (get (get entry value) op) ((:or (Int _) (Local _)) true) (_ false)))
                   (let/* [
                     (start (get (get entry token) start))
@@ -2824,7 +2842,7 @@
               (array/all args (lambda [arg] (signature/row-value (get (get arg value) type)))))
             (vector/push calls target))
           ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Text _) (Vector128 _)
-            (Simd _ _ _) (Function _ _) (Native _ _) (Lambda _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
+            (Simd _ _ _) (Function _ _) (Native _ _) (Lambda _ _) (Local _) (Get _ _ _) (Do _) (If _ _ _) (Primitive _ _)) ())
           (_ (array/set complete 0 false)))) :nested false)
       (and (array/get complete 0) (row-targets aliases (list/of-array (array/of-vector calls)) targets)))))
 

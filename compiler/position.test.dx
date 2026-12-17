@@ -1643,6 +1643,20 @@
       (at code 5 5 "(-> (FnRef i32/T :effects [read]) :effects [])" false)
       (at code 6 5 "(-> (-> (-> i32/T) :effects [(row 0)]) (-> i32/T) :effects [(row 0)])" false))))
 
+(test "a computed receiver keeps its invocation effects through shadowed locals"
+  (let/* [
+    (prefix (text/format
+      "(import/fn mark \"env\" \"mark\" [] i32/T)\n"
+      "(struct Box [(run (-> i32/T))])\n"
+      "(fn make [(h Box) (other Box)] (-> i32/T) "))
+    (see (lambda [(body text/T) (expected text/T)]
+      (at (text/format prefix body ")") 3 5 expected false)))
+    (later "(-> Box Box (-> i32/T :effects [mark (row (get 0 run))]) :effects [])")]
+    (and
+      (see "(lambda [] (apply (get (do (mark) h) run)))" later)
+      (see "(lambda [] (let saved (do (mark) h) (let h other (apply (get saved run)))))" later)
+      (see "(get (do (mark) h) run)" "(-> Box Box (-> i32/T :effects [(row (get 0 run))]) :effects [mark])"))))
+
 (test "inferred field rows combine with callback slots and hide incomplete choices"
   (let/* [
     (box "(struct Box [(run (-> i32/T)) (mut edit (-> i32/T))])\n")

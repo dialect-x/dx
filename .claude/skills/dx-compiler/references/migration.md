@@ -105,6 +105,9 @@ For returned lambdas, `effect/row-elements` resolves array bindings inside the l
 Deduplicate by binder and projected index so a first read cannot hide a different slot.
 Keep the index expression's calls in `row-calls` and carry only the literal index or a placeholder for a computed index into the factory.
 Check both `effects make` and the caller's report because an eager fallback can charge the correct import to the wrong operation.
+For computed record receivers, `row-field` follows local copies and keeps only the selected path after `row-calls` has collected receiver effects.
+Run the `computedReceivers` model with `--mutate` to check discards and repeated invocations.
+Keep a harmless call in the mutation witness so removing the selected field cannot empty the target union and trigger conservative traversal.
 
 Use `effect/field-callback` for both field grants and report inputs.
 Keep a result field’s two alternatives separate when joining it with a concrete record and include its case when comparing projected targets.

@@ -666,6 +666,37 @@ ${helper}
   }
 }
 
+// Distinct arguments reveal exactly when the receiver and its selected callback run.
+function* computedReceivers() {
+  for (const kind of ['->', 'FnRef']) for (const mode of ['inside', 'saved', 'outside']) {
+    for (const setup of [false, true]) for (const host of [true, false]) for (const count of [0, 1, 2]) {
+      // Keep a known call in the union so dropping the field cannot trigger the conservative fallback.
+      const receiver = setup ? '(do (read 1 2) box)' : '(do (local 1 2) box)'
+      const outside = mode === 'outside'
+      const field = `(get ${receiver} run)`
+      const body = outside ? field : mode === 'inside'
+        ? `(lambda [] (apply ${field} 3 4))`
+        : `(lambda [] (let saved ${receiver} (apply (get saved run) 3 4)))`
+      const callback = host ? 'read' : 'local'
+      const value = kind === '->' ? callback : `(ref/func ${callback})`
+      const invoke = outside ? '(apply job 3 4)' : '(job)'
+      const text = `(import/fn read "env" "read" [i32/T i32/T] i32/T)
+(struct Box [(run (${kind} i32/T i32/T i32/T))])
+(fn local [(x i32/T) (y i32/T)] i32/T (+ x y))
+(fn make [(box Box)] ${outside ? `(${kind} i32/T i32/T i32/T)` : '(-> i32/T)'} ${body})
+(fn root [] i32/T :effects []
+  (let job (make (new Box ${value})) ${count === 0 ? '0' : count === 1 ? invoke : `(do ${invoke} ${invoke})`}))`
+      const steps = outside && setup ? [[1, 2]] : []
+      for (let i = 0; i < count; i++) {
+        if (!outside && setup) steps.push([1, 2])
+        if (host) steps.push([3, 4])
+      }
+      const path = !steps.length ? null : outside && !(host && count) ? ['root', 'make', 'read'] : ['root', 'read']
+      yield {text, path, expected: !!path, runs: [{steps, calls: steps.length, result: !count ? 0 : host ? 8 : 7}]}
+    }
+  }
+}
+
 // Replace either the record or its callback through an alias before invoking the original.
 function* mutable() {
   for (const native of [false, true]) for (const outer of [false, true]) {
@@ -5393,6 +5424,7 @@ const models = [
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
+  [computedReceivers, 72, '(do (vector/push out field) (row-targets aliases rest out))', '(row-targets aliases rest out)'],
   [mutable, 80, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
@@ -5721,7 +5753,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

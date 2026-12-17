@@ -637,6 +637,11 @@ The checker must report the shortest path to a host call, including the second v
 Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations with each callback inside its own record.
 The field reader alone reports the selected parent field followed by `run`.
 Compare the two visits even when only a nested field changes.
+Run `node verify/effect.mjs --model computedReceivers --mutate` for 72 programs that compute a callback field’s receiver inside or outside a returned lambda.
+Distinct host arguments identify receiver evaluation and callback invocation.
+Compare the trace for zero, one and two invocations with the report and bound check.
+Dropping the selected field from the inferred targets must allow a forbidden callback to run.
+
 Run `node verify/effect.mjs --model mutable --mutate` for 80 programs that replace the callback or its enclosing record through an alias.
 Every call through a mutable link without a declared field bound must stay unresolved.
 A direct call and a closure capturing the receiver observe the replacement.

@@ -2409,6 +2409,11 @@ Neither form invokes the callback during construction.
 A checked field bound applies to every replacement.
 Without one, the checker leaves invocation through a mutable field unresolved.
 
+A field receiver can also perform host calls.
+In `(lambda [] (apply (get (do (mark) box) run)))`, each invocation calls `mark` before the selected callback.
+Discarding the closure calls neither.
+Returning `(get (do (mark) box) run)` instead calls `mark` once during construction, even if the caller discards the callback.
+
 A lambda can also return its record or enum argument unchanged or wrap it in a new value.
 For example, `(visit (new Pair read local) (lambda [p] (new Box p)))` preserves both callbacks in the boxed pair.
 Selecting a field inside the lambda works too.

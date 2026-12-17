@@ -3652,19 +3652,24 @@
       (reject "(row 0 Ok)" "(row 0 Bad)" "expected (row position)")
       (reject "Task i32/T" "(-> i32/T) i32/T" "a case row requires callbacks in both result cases"))))
 
-(test "inferred field rows keep receiver setup and mutable reads conservative"
+(test "computed receivers charge host calls to the expression that evaluates them"
   (let/* [
     (code (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T) (struct Box [(run (-> i32/T))]) "
-      "(fn make [(h Box)] (-> i32/T) :effects [] (lambda [] (apply (get h run))))"))
+      "(import/fn mark \"env\" \"mark\" [] i32/T) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(run (-> i32/T))]) "
+      "(fn make [(h Box)] (-> i32/T) :effects [] (lambda [] (apply (get (do (mark) h) run)))) "
+      "(fn discard [] i32/T :effects [] (let job (make (new Box read)) 0)) "
+      "(fn run [] i32/T :effects [mark read] (apply (make (new Box read))))"))
     (reject (lambda [(before text/T) (after text/T) (why text/T)] bool/T
       (match (check (text/replace code before after) "")
         ((Err {message message}) (text/contains message why))
         (_ false))))]
     (and
       (result/is-ok (check code ""))
-      (reject "get h run" "get (do (read) h) run" "make -> read -> env.read")
-      (result/is-ok (check (text/replace code "[(run" "[(mut run") "")))))
+      (reject "[mark read]" "[read]" "run -> mark -> env.mark")
+      (reject "[mark read]" "[mark]" "run -> read -> env.read")
+      (reject "(lambda [] (apply (get (do (mark) h) run)))" "(get (do (mark) h) run)" "make -> mark -> env.mark")
+      (reject "[(run" "[(mut run" "run -> indirect call"))))
 
 (test "a captured mutable callback remains unresolved at invocation after reassignment"
   (let/* [

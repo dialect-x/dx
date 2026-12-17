@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+For a returned lambda that calls a field on a captured record, the checker keeps calls in a receiver sequence on the invocation row.
+A local copy can preserve the receiver even when another binding shadows its name.
+The [computed receiver checks](verify/README.md) compare the call trace with an equivalent field lookup performed during construction.
+
 A returned closure that forwards its arguments to a callback field on a captured record can be created without invoking the callback, even through mutable fields.
 It observes later writes through aliases.
 An invocation needs the field’s checked host bound or remains unresolved when the field is mutable and unbounded.
@@ -2450,11 +2454,12 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Keep host calls in a computed field receiver on the correct side of a returned lambda.
-For `(lambda [] (apply (get (do (mark) h) run)))`, charge both `mark` and the field invocation only when the closure runs.
-Contrast that with evaluating the same receiver outside the lambda, where discarding the closure still calls `mark`.
-Check both inferred rows, explicit bounds and runtime order without moving any executable code.
-See [row-polymorphic host effects](#row-polymorphic-host-effects).
+Accept WebAssembly text as input to `dx recover`.
+Use the existing `wasm-tools` dependency for explicit `.wat` files and pass the assembled bytes through the same dX reader as binary modules.
+Keep binary recovery independent of external tools.
+Compare whole modules and selected exports, then rebuild the recovered dX and run it.
+Exercise malformed text, unavailable tooling and paths containing spaces.
+Document the dependency and the fact that source comments do not survive assembly.
 
 ### Recent progress
 
