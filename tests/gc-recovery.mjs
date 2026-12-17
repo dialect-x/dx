@@ -1217,6 +1217,81 @@ function loadInherited(bytes) {
   return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
 }
 
+function checkRecordGlobalAliases(compile, recover, recoverAll) {
+  const types = `
+    (type $base (sub (struct (field (mut i32)))))
+    (type $mid (sub $base (struct (field (mut i32)) (field i64))))
+    (type $leaf (sub final $mid (struct (field (mut i32)) (field i64) (field i32))))`
+  const item = '(struct.new $leaf (i32.const 7) (i64.const 0) (i32.const 1))'
+  const raw = assemble(`(module ${types}
+    (global $seed (export "seed") (ref $leaf) ${item})
+    (global $midpoint (ref $mid) (global.get $seed))
+    (global $alias (export "alias") (ref null $base) (global.get $midpoint))
+    (global (export "fresh") (ref $base) ${item})
+    (global (export "missing") (ref null $base) (ref.null $leaf))
+    (global (export "slot") (mut (ref null $base)) (global.get $seed))
+    (global (export "exact") (mut (ref null $leaf)) (global.get $seed))
+    (func (export "write") (param i32) global.get $alias local.get 0 struct.set $base 0)
+    (func (export "read") (result i32) global.get $seed struct.get $leaf 0))`)
+  const direct = compile(`
+    (struct Base [(mut n i32/T)] :wasm/open)
+    (struct Mid [(mut n i32/T) (m i64/T)] :wasm/open :wasm/parent Base)
+    (struct Leaf [(mut n i32/T) (m i64/T) (tag i32/T)] :wasm/parent Mid)
+    (global seed Leaf (new Leaf 7 (i64/literal "0") 1))
+    (global midpoint Mid (as Mid (global/get seed)))
+    (global alias (Nullable Base) (as (Nullable Base) (global/get midpoint)))
+    (global fresh Base (as Base (new Leaf 7 (i64/literal "0") 1)))
+    (global missing (Nullable Base) (ref/null Base))
+    (global (mut slot) (Nullable Base) (as (Nullable Base) (global/get seed)))
+    (global (mut exact) (Nullable Leaf) (ref/nullable (global/get seed)))
+    (export "seed" (global seed))
+    (export "alias" (global alias))
+    (export "fresh" (global fresh))
+    (export "missing" (global missing))
+    (export "slot" (global slot))
+    (export "exact" (global exact))
+    (fn write [(n i32/T)] unit/T (set (ref/require-non-null (global/get alias)) n n))
+    (fn read [] i32/T (get (global/get seed) n))`)
+  const client = assemble(`(module ${types}
+    (import "env" "seed" (global $seed (ref $leaf)))
+    (import "env" "slot" (global $slot (mut (ref null $base))))
+    (global (export "view") (ref $base) (global.get $seed))
+    (func (export "clear") ref.null $base global.set $slot))`)
+  const clients = [client, compile(recoverAll(client))].map(bytes => new WebAssembly.Module(bytes))
+  const rebuilt = compile(recoverAll(raw))
+  for (const bytes of [raw, direct, rebuilt, compile(recoverAll(rebuilt))]) {
+    for (const consumer of clients) {
+      const env = loadInherited(bytes)
+      const {seed, alias, fresh, missing, slot, exact} = env
+      assert.equal(alias.value, seed.value)
+      assert.equal(slot.value, seed.value)
+      assert.notEqual(fresh.value, seed.value)
+      assert.equal(missing.value, null)
+      const api = new WebAssembly.Instance(consumer, {env}).exports
+      assert.equal(api.view.value, seed.value)
+      assert.throws(() => new WebAssembly.Instance(consumer, {env: {seed, slot: exact}}), WebAssembly.LinkError)
+      api.clear()
+      assert.equal(slot.value, null)
+      env.write(42)
+      assert.equal(env.read(), 42)
+    }
+  }
+  const selected = loadInherited(compile(recover(raw, 'alias')))
+  assert.deepEqual(Object.keys(selected), ['alias'])
+  assert.notEqual(selected.alias.value, null)
+
+  for (const [source, init] of [
+    ['(global $g (ref $base) (struct.new_default $base))', '(ref $leaf) (global.get $g)'],
+    ['(global $g (ref null $leaf) (ref.null $leaf))', '(ref $base) (global.get $g)'],
+    ['(global $g (mut (ref $leaf)) ' + item + ')', '(ref $base) (global.get $g)'],
+    ['', '(ref null $leaf) (ref.null $base)'],
+  ]) {
+    const bad = assemble(`(module ${types} ${source} (global (export "bad") ${init}))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'bad'), 'unsupported global type')
+  }
+}
+
 function checkRecordTransfers(compile, recover, recoverAll) {
   const types = `
     (type $base (sub (struct (field (mut i32)))))
@@ -1697,6 +1772,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkOpenRecords(compile, recover, recoverAll)
   checkRecordParents(compile, recover, recoverAll)
   checkRecordAncestors(compile, recover, recoverAll)
+  checkRecordGlobalAliases(compile, recover, recoverAll)
   checkRecordTransfers(compile, recover, recoverAll)
   checkInheritedReferences(compile, recover, recoverAll)
   checkInheritedCallbacks(compile, recover, recoverAll)

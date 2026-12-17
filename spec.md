@@ -19,6 +19,9 @@ A read-only array field can still hold writable elements.
 A mutable field must preserve its exact type and nullability.
 Bulk table and array operations can copy a child reference into a slot of any declared ancestor.
 Recovery preserves object identity across active and passive element segments.
+A global initializer can widen an earlier immutable child global to a declared ancestor.
+Selecting the alias keeps the source global and its allocation, even through intermediate aliases.
+Mutable global imports still require an exact type match.
 A nullable source requires a nullable destination even when the transfer count is zero.
 A field can refer back to the child in the same recursion group even though the parent links must remain acyclic.
 Use `(as Base child)` to access the same object through any declared ancestor.
@@ -2430,10 +2433,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a global that widens an earlier immutable child global to a declared ancestor.
-Compare a nullable parent alias with the already supported direct allocation of a child in a parent global.
-Check object identity, nullability and transitive ancestry across direct source and repeated recovery.
-Reject narrowing and preserve exact import types for mutable globals.
+Format recovered dX source with the same two-space indentation and multiline `let/*` bindings as handwritten code.
+Start with `dx recover` on a typed select, a conditional branch and a record local.
+Cover nested blocks, loop inputs and multiple results without reordering expressions or changing strings and names.
+Check recovered output with the repository formatter, rebuild it and compare behavior with the original Wasm.
 
 ### Recent progress
 

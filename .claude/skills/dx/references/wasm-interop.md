@@ -737,6 +737,26 @@ Copying the reference into a second global preserves identity.
 Successive calls return 42 and 44.
 A fresh instance starts again at 42.
 
+An immutable global keeps the same reference even when the record has mutable fields.
+Use `as` to expose a second view through a declared ancestor.
+The ancestor can use different field names.
+
+```dx
+(struct Count [(mut value i32/T)] :wasm/open)
+(struct Batch [(mut total i32/T) (size i32/T)] :wasm/parent Count)
+
+(global batch Batch (new Batch 40 2))
+(global count (Nullable Count) (as (Nullable Count) (global/get batch)))
+
+(test "a parent global shares the child record"
+  (let/* [
+    (parent (ref/require-non-null (global/get count)))
+    (child (global/get batch))]
+    (do
+      (set parent value (+ 40 (get child size)))
+      (= (get child total) 42))))
+```
+
 Use `array/literal`, `array/repeat` or `array/new-default` to allocate an array in a global initializer.
 The values and length must be constant expressions.
 The same rules apply to immutable arrays and packed byte and 16-bit arrays where the operation exists.

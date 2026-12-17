@@ -1279,6 +1279,10 @@ Changing byte 19 from `externref` to `funcref` makes the input incompatible at t
 
 Recovery retains the type of a [record or array global](wasm-interop.md#module-globals) across imports, exports, reads and writes.
 Initializers support a compatible null or a read of an earlier immutable global.
+A child global can supply a reference to any declared ancestor, including through intermediate aliases.
+Recovery emits an explicit `as` view and retains the original allocation when selecting only the alias.
+A nullable source requires a nullable destination.
+Mutable global imports still require the exact declared reference type.
 A read of a mutable global captures the reference at the instruction, even if a later write replaces the global before the reference is used.
 The standalone `gc-recovery` checks compare sharing through table defaults, global aliases and selected exports.
 [Table defaults and segment entries](wasm-interop.md#allocating-table-entries) use the same constructor checks as globals.

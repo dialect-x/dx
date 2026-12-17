@@ -7586,21 +7586,23 @@
 (fn/private write-indexed-global [(bindings DeclarationBindings) (reader GlobalReader)
   (i i32/T) (ref RefType) (mutable bool/T) (init CallbackInitializer)] (result/T unit/T ExpressionError)
   (let/* [
-    (types (get (get bindings interface) types))
     (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (slot (try/result (storage-slot bindings ref bad)))
     (expr (match init
       ((Null heap)
         (let source (try/result (storage-slot bindings (new RefType true heap) bad))
-          (if (accepts-entry types slot source) (local-default slot) (return (raise bad)))))
+          (if (accepts-transfer bindings slot source) (local-default slot) (return (raise bad)))))
       ((Seed source) :when (i32/less-unsigned source i)
         (let ty (match (vector/maybe-get (get reader values) source)
           ((Some (:or (ImportedCallback entry ty) (ImportedGc entry ty))) :when (! (mutable-import entry)) ty)
           ((Some (:or (Allocation ty false _) (Callback ty false _) (GcAlias ty false _ _) (GcNull ty false))) ty)
           (_ (return (raise bad))))
-          (if (accepts-entry types slot (try/result (storage-slot bindings ty bad)))
-            (widen-gc ty ref (global-reference reader source))
-            (return (raise bad)))))
+          (let from (try/result (storage-slot bindings ty bad))
+            (if (accepts-transfer bindings slot from)
+              (match slot
+                ((Gc target label) (widen-slot ty target label (global-reference reader source) true))
+                (_ (widen-gc ty ref (global-reference reader source))))
+              (return (raise bad))))))
       (_ (return (raise bad)))))
     (out (get bindings source))]
     (do (write-global-head out "(global " (source-global bindings i) mutable)
