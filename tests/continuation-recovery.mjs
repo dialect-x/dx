@@ -40,6 +40,98 @@ export function checkContinuations(path, reverse, compile) {
     assert.equal(execFileSync(process.execPath,
       ['--experimental-wasm-wasmfx', '-e', invoke, path, name], {encoding: 'utf8'}), expected)
   }
+  {
+    // Store through a parent and consume through the child or its parent view.
+    const modules = []
+    function save(name) {
+      validate()
+      const file = path + '.' + name + '.wasm'
+      copyFileSync(path, file)
+      modules.push(file)
+    }
+    assemble(`(module
+      (type $step (func (param i32) (result i32)))
+      (type $k (cont $step))
+      (type $root (sub (struct (field (mut (ref null $k))) (field contref) (field (ref null $k)))))
+      (type $leaf (sub final $root (struct (field (mut (ref null $k))) (field (ref $k)) (field nullcontref))))
+      (func $inc (type $step) local.get 0 i32.const 1 i32.add)
+      (elem declare func $inc)
+      (func (export "make") (result (ref $leaf))
+        ref.null $k ref.func $inc cont.new $k ref.null nocont struct.new $leaf)
+      (func (export "store") (param (ref $root))
+        local.get 0 ref.func $inc cont.new $k struct.set $root 0)
+      (func (export "parent") (param (ref $root)) (result i32)
+        i32.const 20 local.get 0 struct.get $root 0 resume $k)
+      (func (export "child") (param (ref $leaf)) (result i32)
+        i32.const 41 local.get 0 struct.get $leaf 0 resume $k)
+      (func (export "first") (param (ref $leaf)) (result i32)
+        i32.const 6 local.get 0 struct.get $leaf 1 resume $k)
+      (func (export "empty") (param (ref $root)) (result i32)
+        local.get 0 struct.get $root 2 ref.is_null))`)
+    save('original')
+    for (const name of ['rebuilt', 'repeated']) {
+      const result = reverse()
+      assert.equal(result.status, 0, result.stderr)
+      assemble(compile(result.stdout))
+      save(name)
+    }
+    assemble(compile(`
+      (type/alias Job (cont/T i32/T i32/T))
+      (struct Root [(mut job (Nullable Job)) (first (Nullable contref/T)) (empty (Nullable Job))] :wasm/open)
+      (struct Leaf [(mut job (Nullable Job)) (first Job) (empty (Nullable nocont/T))] :wasm/parent Root)
+      (fn/private inc [(n i32/T)] i32/T (+ n 1))
+      (fn make [] Leaf (new Leaf (ref/null Job) (cont/new (ref/func inc)) (ref/null nocont/T)))
+      (fn store [(r Root)] unit/T (set r job (cont/new (ref/func inc))))
+      (fn parent [(r Root)] i32/T (cont/resume (get r job) 20))
+      (fn child [(l Leaf)] i32/T (cont/resume (get l job) 41))
+      (fn first [(l Leaf)] i32/T (cont/resume (get l first) 6))
+      (fn empty [(r Root)] bool/T (ref/is-null (get r empty)))`))
+    save('direct')
+    if (wasmfx) {
+      const exchange = `
+        const assert = require('node:assert/strict')
+        const modules = process.argv.slice(1).map(file =>
+          new WebAssembly.Instance(new WebAssembly.Module(require('node:fs').readFileSync(file))).exports)
+        for (const writer of modules) {
+          for (const reader of modules) {
+            const leaf = reader.make()
+            assert.equal(writer.empty(leaf), 1)
+            assert.equal(writer.first(leaf), 7)
+            assert.throws(() => reader.child(leaf), WebAssembly.RuntimeError)
+            writer.store(leaf)
+            assert.equal(reader.child(leaf), 42)
+            assert.throws(() => writer.parent(leaf), WebAssembly.RuntimeError)
+            reader.store(leaf)
+            assert.equal(writer.parent(leaf), 21)
+            assert.throws(() => reader.child(leaf), WebAssembly.RuntimeError)
+          }
+        }`
+      execFileSync(process.execPath, ['--experimental-wasm-wasmfx', '-e', exchange, ...modules])
+    } else console.warn('Validated inherited continuations without execution (V8 lacks WasmFX)')
+  }
+  for (const [parent, child] of [
+    ['(mut contref)', '(mut (ref null $k))'],
+    ['(mut (ref null $k))', '(mut (ref $k))'],
+    ['(ref $k)', '(ref null $k)'],
+    ['(ref $k)', '(ref $other)'],
+    ['(ref null $k)', 'funcref'],
+    ['contref', 'anyref'],
+  ]) {
+    assemble(`(module
+      (type $step (func (param i32) (result i32)))
+      (type $wide (func (param i64) (result i32)))
+      (type $k (cont $step))
+      (type $other (cont $wide))
+      (type $root (sub (struct (field ${parent}))))
+      (type $leaf (sub final $root (struct (field ${child}))))
+      (func (export "run") (param (ref $leaf))))`)
+    const invalid = spawnSync('wasm-tools', ['validate', '--features', 'stack-switching', path], {encoding: 'utf8'})
+    assert.equal(invalid.status, 1, invalid.stderr)
+    const result = reverse('run')
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /unsupported function signature/)
+  }
   // The continuation is outside the recursion group and has a distinct argument width.
   for (const nullable of [false, true]) {
     const slot = nullable ? '(ref null $k)' : '(ref $k)'

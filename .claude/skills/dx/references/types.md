@@ -219,7 +219,7 @@ The root has depth zero.
 The inherited fields must come first in the same order, with matching mutability and packed widths.
 Labels can differ because Wasm addresses fields by position.
 All records in a chain must be non-generic.
-Their fields can hold numbers, packed integers, vectors and required or nullable references to GC data, functions, host values or exceptions.
+Their fields can hold numbers, packed integers, vectors and required or nullable references to GC data, functions, continuations, host values or exceptions.
 External references and exception references belong to separate heaps.
 A read-only `(Nullable extern/T)` field can narrow to a required `extern/T` or to a null-only `(Nullable noextern/T)`.
 The same rule applies to `exception` and `noexn/T` within the exception heap.
@@ -230,6 +230,9 @@ For example, a record reference can narrow to a declared descendant and an `arra
 A concrete array keeps its element type, packing and element mutability.
 A read-only `funcref` can narrow to a typed `FnRef` or to a null-only `(Nullable nofunc/T)`.
 A typed callback must keep its parameter and result types when it becomes required.
+With stack switching enabled, a read-only `(Nullable contref/T)` field can narrow to a typed continuation such as `(cont/T i32/T i32/T)`.
+Resuming through either view consumes the same continuation.
+Store a fresh continuation in a writable slot before resuming again.
 Mutable fields must keep the exact type and nullability because a writer using the parent view can still replace the value.
 
 A read-only field can still point to an array with writable elements.

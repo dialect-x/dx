@@ -2938,14 +2938,7 @@
   (match (array/get (get types types) index)
     ({supertype (None) composite (Struct fields)} :when (! is-array) (variant _ Ok fields))
     ({supertype (Some parent) composite (Struct fields)}
-      :when (and (! is-array) (record-parent-chain types index parent 63)
-        (list/all fields (lambda [field]
-          (match (get field storage)
-            ((Value (Reference {heap (TypeIndex i)}))
-              (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func))) true) (_ false)))
-            ((Value (Reference {heap (:or (Extern) (NoExtern) (Exn) (NoExn) (Func) (NoFunc))})) true)
-            ((Value (Reference ref)) (internal-slot-type ref))
-            (_ true)))))
+      :when (and (! is-array) (record-parent-chain types index parent 63))
       (variant _ Ok fields))
     ({final true supertype (None) composite (Array field)} :when is-array
       (variant _ Ok (list/prepend field (list/empty))))
@@ -3214,28 +3207,19 @@
 
 ; Read-only references can narrow within a heap hierarchy and remove nullability.
 (fn/private narrower-field [(bindings DeclarationBindings) (expected SlotType) (actual SlotType)] bool/T
-  (match expected
-    ((:or (Callback _) (Erased _)) (accepts-entry (get (get bindings interface) types) expected actual))
-    ((Gc target _)
-      (match actual
-        ((Gc source _) :when (or (get target nullable) (! (get source nullable)))
-          (let types (get (get bindings interface) types)
-            (match (get target heap)
-              ((TypeIndex parent)
-                (match (get source heap)
-                  ((TypeIndex child)
-                    (or (indexed-subtype types child parent)
-                      (match (map/get (get bindings aggregates) child)
-                        ((Some layout) (layout-fits layout parent))
-                        (_ false))))
-                  ((None) true)
-                  (_ false)))
-              (_ (let kind (match (get source heap)
-                ((TypeIndex child) (match (indexed-heap-kind types child) ((Some k) k) (_ (return false))))
-                ((:as _ heap) heap))
-                (abstract-heap-subtype kind (get target heap)))))))
-        (_ false)))
-    (_ false)))
+  (let types (get (get bindings interface) types)
+    (or (accepts-entry types expected actual)
+      (match expected
+        ((Gc {heap (TypeIndex parent) nullable optional} _)
+          (match actual
+            ((Gc {heap (TypeIndex child) nullable source-nullable} _)
+              (and (or optional (! source-nullable))
+                (or (indexed-subtype types child parent)
+                  (match (map/get (get bindings aggregates) child)
+                    ((Some layout) (layout-fits layout parent))
+                    (_ false)))))
+            (_ false)))
+        (_ false)))))
 
 ; Packed fields have the same operand type as full i32 fields but different storage.
 (fn/private inherits-fields [(bindings DeclarationBindings) (base AggregateLayout) (params ParameterLayout)

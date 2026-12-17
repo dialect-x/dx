@@ -1432,6 +1432,25 @@
         "(x i32/T) (mut y i32/T :packed 8) (z (-> i32/T))")
         (lambda [fields] (! (result/is-ok (validate fields))))))))
 
+(test "WasmGC parent continuation fields preserve signatures and heap boundaries"
+  (let/* [
+    (accepts (lambda [parent child]
+      (result/is-ok (check (text/format
+        "(struct Root [(" parent ")] :wasm/open) "
+        "(struct Leaf [(" child ")] :wasm/parent Root)") ""))))]
+    (and
+      (accepts "mut k (Nullable (cont/T i32/T))" "mut k (Nullable (cont/T i32/T))")
+      (accepts "k (Nullable contref/T)" "k (Nullable (cont/T i32/T))")
+      (accepts "k contref/T" "k (cont/T i32/T)")
+      (accepts "k (Nullable (cont/T i32/T))" "k (Nullable nocont/T)")
+      (accepts "k (Nullable (cont/T i32/T))" "k (cont/T i32/T)")
+      (! (accepts "mut k (Nullable contref/T)" "mut k (Nullable (cont/T i32/T))"))
+      (! (accepts "mut k (Nullable (cont/T i32/T))" "mut k (cont/T i32/T)"))
+      (! (accepts "k (cont/T i32/T)" "k (cont/T i64/T)"))
+      (! (accepts "k (cont/T i32/T)" "k (Nullable nocont/T)"))
+      (! (accepts "k (cont/T i32/T)" "k (FnRef i32/T)"))
+      (! (accepts "k any/T" "k contref/T")))))
+
 (test "WasmGC parent callback fields respect signatures and nullability"
   (let/* [
     (accepts (lambda [parent child]

@@ -164,7 +164,7 @@
 (fn/private field-reference [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "extern/T" "noextern/T" "exception" "noexn/T"
-      "FnRef" "funcref" "non-null-funcref" "nofunc/T")} true)
+      "FnRef" "funcref" "non-null-funcref" "nofunc/T" "cont/T" "contref/T" "nocont/T")} true)
     (_ (data-reference type))))
 
 (fn/private nullable [(type signature/Type)] bool/T
@@ -222,7 +222,7 @@
           (_ (let heap (field-heap (get slot type))
             (if (field-reference heap) (variant _ Ok ())
               (raise (signature/problem file (get slot token)
-                "records with a WasmGC parent require numeric, vector, GC data, function, external or exception fields")))))))))))
+                "records with a WasmGC parent require numeric, vector, GC data, function, continuation, external or exception fields")))))))))))
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.

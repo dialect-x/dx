@@ -8,7 +8,8 @@ A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 The checker and reader support chains of up to 63 parent links.
 The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
-Inherited fields support numbers, vectors and references to GC data, functions, host values or exceptions.
+Inherited fields support numbers, vectors and references to GC data, functions, continuations, host values or exceptions.
+A typed continuation stored through a parent and resumed through its child remains single-use across both views.
 A read-only function field can narrow from an erased reference to a typed callback.
 A mutable callback can take the child as an argument even when a parent stores it.
 A parent view preserves the identity of a host object or caught exception stored through the child.
@@ -2426,10 +2427,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support continuation references in inherited record fields.
-Start with a nullable typed continuation stored through a parent view and resumed through a child.
-Verify that recovery preserves the continuation signature and single-use behavior.
-Cover erased and null-only references and reject incompatible changes to writable fields.
+Support transferring child references into ancestor slots with `table/copy`, `table/init` and `array/copy`.
+Check a nullable child, a required child and a grandchild through direct source and repeated Wasm recovery.
+Rebuild the recovered array copy because the reader already accepts transfers that the source checker rejects.
+Verify object identity and null handling without relaxing storage identity for imports or allowing copies in the reverse direction.
 
 ### Recent progress
 
