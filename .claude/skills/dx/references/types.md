@@ -40,7 +40,28 @@ The compiler resolves the parent in the declaring namespace and rejects cycles, 
 
 Use `array/length` and `array/get` on a declared array received from another module.
 Mutable arrays also support `array/set`, `array/fill` and `array/copy`.
+Pass the declared type first to `array/type/new-default`, `array/type/repeat` or `array/type/literal`.
+Default allocation requires a numeric, vector, boolean, unit or nullable element even for length zero.
+Repeated initialization evaluates the value once before the length.
+A literal evaluates its elements from left to right.
 Structural constructors still allocate ordinary arrays.
+
+```dx
+(array/type Numbers (array/T i32/T) :wasm/open)
+(array/type Samples (array/T i32/T) :wasm/parent Numbers)
+
+(test "declared constructors preserve the child through a parent view"
+  (let/* [
+    (zeros (array/type/new-default Samples 3))
+    (copies (array/type/repeat Samples 7 2))
+    (values (array/type/literal Samples 11 13))
+    (parent (as Numbers values))]
+    (do
+      (array/set parent 1 17)
+      (and (= (array/get zeros 2) 0)
+        (= (array/get copies 1) 7)
+        (= (array/get values 1) 17)))))
+```
 
 ## Callback requirements
 

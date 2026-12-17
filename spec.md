@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+Allocate a declared array with `(array/type/new-default Child n)`, `(array/type/repeat Child value n)` or `(array/type/literal Child first second)`.
+The constructors preserve the declared layout and check the element type before emission.
+Recovery retains operand order and evaluates repeated values once.
+
 Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) to exchange non-final WasmGC arrays and their children across modules.
 Recovery preserves non-recursive unpacked array hierarchies, including read-only element narrowing and invariant mutable storage.
 The [module tests](tests/cli-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
@@ -2479,11 +2483,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allocate declared WasmGC arrays directly in dX and recover their constructors.
-Start with `array.new_default` for a child with nullable elements and reject non-defaultable elements.
-Then cover repeated and fixed initializers with their original evaluation order.
-Check that an independent module accepts the new child through both child and parent signatures.
-Keep ordinary structural constructors unchanged and reject allocation that would erase a declared parent.
+Extend declared array construction and initialization to passive Wasm segments.
+Begin with `array.new_data` and `array.init_data` for unpacked numeric slots and verify byte offsets, bounds traps and immutable destinations.
+Then cover `array.new_elem` and `array.init_elem` with reference compatibility checks.
+Keep the declared child identity across independent modules and reject unsupported storage before emission.
 
 ### Recent progress
 

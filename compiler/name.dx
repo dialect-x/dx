@@ -110,6 +110,7 @@
     ((:or "immutable-array/literal" "immutable-array/new-default" "immutable-array/repeat"
       "immutable-array/from-data" "immutable-array/from-elements" "immutable-array/get" "immutable-array/length"
       "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
+      "array/type/new-default" "array/type/repeat" "array/type/literal"
       "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
       "immutable-byte-array/literal" "immutable-byte-array/repeat" "immutable-byte-array/length"
       "immutable-byte-array/get" "immutable-byte-array/get-signed"

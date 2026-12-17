@@ -5804,10 +5804,10 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedAggregate position name))
     (layout (try/result (aggregate-layout ctx index true fail)))
-    ; Structural constructors cannot allocate a declared heap type.
+    ; Segment operations still require a structural array.
     (_ (if (named-array layout)
       (match op
-        ((:or (ArrayGet _) (ArraySet _) (ArrayFill _) (ArrayCopy _ _)) ())
+        ((:or (ArrayNew _) (ArrayNewDefault _) (ArrayNewFixed _ _) (ArrayGet _) (ArraySet _) (ArrayFill _) (ArrayCopy _ _)) ())
         (_ (return (raise fail)))) ()))
     (_ (if (get ctx constant) (set (get layout visibility) exposed true) ()))
     (storage (get layout storage))
@@ -5856,6 +5856,9 @@
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
       ((ArrayNewElem _ segment) :when recursive
         (text/format "(" (self-array-member layout "from-elements") " " (element-label ctx segment)))
+      ((ArrayNew _) :when (named-array layout) (text/format "(array/type/repeat " (get layout label)))
+      ((ArrayNewDefault _) :when (named-array layout) (text/format "(array/type/new-default " (get layout label)))
+      ((ArrayNewFixed _ _) :when (named-array layout) (text/format "(array/type/literal " (get layout label)))
       ((ArrayNew _) :when recursive (text/format "(" (self-array-member layout "repeat")))
       ((ArrayNewDefault _) :when recursive (text/format "(" (self-array-member layout "new-default")))
       ((ArrayNewFixed _ _) :when recursive (text/format "(" (self-array-member layout "literal")))

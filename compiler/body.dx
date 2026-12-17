@@ -3600,24 +3600,42 @@
     (do (try/result (check-argument scope written 1 int count))
       (variant _ Ok (array-value scope form "array/repeat" (get value type) (array/literal Expr value count) immutable)))))
 
-; Recursive arrays have a fixed slot type, even when a literal is empty.
-(fn/private recursive-array [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+(fn/private check-default-element [(scope Scope) (annotation reader/Form) (element signature/Type)]
+  (result/T unit/T signature/Error)
+  (match (signature/underlying element)
+    ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "Nullable" "funcref")}
+      (variant _ Ok ()))
+    (_ (raise (error scope annotation (text/format "expected a defaultable element type, got "
+      (signature/render-in (get scope index) (get scope owner) element)))))))
+
+; Recursive and declared arrays have a fixed slot type even when a literal is empty.
+(fn/private fixed-array [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (written text/T) (op text/T) (start i32/T) (type signature/Type) (element signature/Type) (immutable bool/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (int (builtin scope form "i32/T"))
+    (count (- (array/length items) start))
+    ([primitive args] (match op
+      ((:or "recursive-array/new-default" "immutable-recursive-array/new-default" "array/type/new-default")
+        (do (try/result (check-default-element scope (array/get items (- start 1)) element))
+          (pair/make "array/new-default" (try/result (arguments scope items start written 1 (lambda [_] int))))))
+      (_ :when (text/contains op "/repeat")
+        (pair/make "array/repeat" (try/result (arguments scope items start written 2 (lambda [i] (if (= i 0) element int))))))
+      (_ :when (and (> count 10000) immutable)
+        (raise (error scope form "immutable array literal exceeds 10000 elements")))
+      (_ (pair/make "array/literal" (try/result (arguments scope items start written count (lambda [_] element)))))))]
+    (variant _ Ok (strict form type primitive args))))
+
+(fn/private declared-array [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (written text/T) (op text/T)] (result/T Expr signature/Error)
   (let/* [
-    (label (name/recursive-constructor op))
-    (type (builtin scope form label))
-    (element (array-type/recursive-element type))
-    (int (builtin scope form "i32/T"))
-    (count (- (array/length items) 1))
-    (_ (if (and (> count 10000) (array-type/immutable label))
-      (raise (error scope form "immutable array literal exceeds 10000 elements")) ()))
-    ([primitive args] (match op
-      ((:or "recursive-array/new-default" "immutable-recursive-array/new-default")
-        (pair/make "array/new-default" (try/result (arguments scope items 1 written 1 (lambda [_] int)))))
-      (_ :when (text/contains op "/repeat")
-        (pair/make "array/repeat" (try/result (arguments scope items 1 written 2 (lambda [i] (if (= i 0) element int))))))
-      (_ (pair/make "array/literal" (try/result (arguments scope items 1 written count (lambda [_] element)))))))]
-    (variant _ Ok (strict form type primitive args))))
+    (token (if (> (array/length items) 1) (array/get items 1)
+      (raise (error scope form "expected a declared array type"))))
+    (type (signature/underlying (try/result (signature/annotation (get scope context) token))))
+    (_ (if (signature/named-array type) () (raise (error scope token "expected a declared array type"))))
+    (slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
+      type (get scope source) token)) 0))]
+    (fixed-array scope form items written op 2 type (get slot type) (! (get slot mutable)))))
 
 ; Reads a declared array slot in its defining namespace.
 (fn/private operation-element [(scope Scope) (input Expr) (read bool/T)] (result/T signature/Type signature/Error)
@@ -5369,7 +5387,12 @@
         "immutable-u16-array/get" "immutable-u16-array/get-signed")
         (packed-operation scope form items name))
       (_ :when (! (text/= (name/recursive-constructor name) ""))
-        (recursive-array scope form items written name))
+        (let/* [
+          (label (name/recursive-constructor name))
+          (type (builtin scope form label))]
+          (fixed-array scope form items written name 1 type (array-type/recursive-element type) (array-type/immutable label))))
+      ((:or "array/type/new-default" "array/type/repeat" "array/type/literal")
+        (declared-array scope form items written name))
       ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
       ((:or "array/new-default" "immutable-array/new-default")
@@ -5377,10 +5400,7 @@
           (_ (try/result (check-count scope items 1 written 2)))
           (annotation (array/get items 1))
           (element (try/result (allocation-element scope items expected guide)))
-          (_ (match (signature/underlying element)
-            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "Nullable" "funcref")} ())
-            (_ (raise (error scope annotation (text/format "expected a defaultable element type, got "
-              (signature/render-in (get scope index) (get scope owner) element)))))))
+          (_ (try/result (check-default-element scope annotation element)))
           (int (builtin scope form "i32/T"))
           (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
           (do (try/result (check-argument scope written 1 int count))

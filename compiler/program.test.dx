@@ -1615,6 +1615,28 @@
       (! (accepts broad narrow "(fn bad [(x Child)] (Nullable eq/T) (get x element))"))
       (! (accepts broad narrow "(fn bad [(x dep/Base)] Child (as Child x))")))))
 
+(test "declared array constructors check the storage type and preserve the declared result"
+  (let/* [
+    (accepts (lambda [body]
+      (result/is-ok (check (text/format
+        "(import dep) (type/alias Items dep/Items) (fn make [] Items " body ")")
+        "(array/type Items (immutable-array/T i32/T) :wasm/open)"))))]
+    (and
+      (accepts "(array/type/new-default Items 3)")
+      (accepts "(array/type/literal dep/Items)")
+      (accepts "(array/type/literal Items 1 2)")
+      (accepts "(array/type/repeat Items 7 3)")
+      (! (accepts "(array/new-default i32/T 3)"))
+      (! (accepts "(array/type/literal Items true)"))
+      (! (accepts "(array/type/repeat Items 1 false)"))
+      (! (accepts "(array/type/new-default Items)"))
+      (! (accepts "(array/type/new-default (array/T i32/T) 1)"))
+      (match (check (text/format
+        "(array/type Required (array/T eq/T) :wasm/open) "
+        "(fn make [] Required (array/type/new-default Required 0))") "")
+        ((Err {message message}) (text/contains message "defaultable element"))
+        (_ false)))))
+
 (test "declared arrays and records cannot inherit across heap kinds"
   (and
     (! (result/is-ok (check "(struct R [] :wasm/open) (array/type A (array/T i32/T) :wasm/parent R)" "")))

@@ -477,7 +477,8 @@ Type and segment lookup belong to later validation.
 For a non-recursive unpacked array with an open layout or declared parent, recovery emits a [declared array](types.md#declared-wasmgc-arrays).
 It preserves the parent chain and emits explicit widening when a function returns a child through its parent type.
 Recovery supports length, indexed reads, writes, fills and copies on these arrays.
-It rejects allocation instructions for declared arrays because a structural constructor would change Wasm type identity.
+It emits `array/type/new-default`, `array/type/repeat` and `array/type/literal` with the declared type to preserve the Wasm heap identity.
+Segment allocation and initialization still require structural arrays.
 Standalone final arrays still use structural aliases.
 
 Module recovery emits dX records for `struct.new`, `struct.new_default`, `struct.get` and `struct.set`.
@@ -771,7 +772,7 @@ Internal round trips can hide a permutation.
 See [mixed group tests](../../../../tests/gc-recovery.mjs) for nested arrays, a single selected export, a body-only cycle and cross-module mutations.
 
 Use `array/T` for mutable arrays and `immutable-array/T` for immutable arrays with unpacked elements.
-Both use a generated alias for typed references.
+Final roots of either kind use a generated alias for typed references.
 Recovery handles `array.new`, `array.new_default`, `array.new_fixed`, `array.get`, `array.set`, `array.fill` and `array.copy` inside functions.
 A fixed literal consumes the available operands before allocating output for them.
 Keep the count bounded by the actual input stack when handling malformed binaries.

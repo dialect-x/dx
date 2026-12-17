@@ -3811,13 +3811,18 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
       assert.equal(recover(invalid, 'bad'), 'invalid', edit)
     }
   }
-  for (const type of ['(type (sub (array (mut exnref))))',
-    '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
-    const unsupported = assemble(`(module ${type}
+  for (const type of ['(type (sub (array (mut exnref))))', '(type (sub (array (mut i32))))']) {
+    const input = assemble(`(module ${type}
       (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
-    assert.ok(WebAssembly.validate(unsupported))
-    assert.equal(recover(unsupported, 'run'), 'invalid', type)
+    const source = recover(input, 'run')
+    assert.match(source, /\(array\/type\/private /)
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(compile(source)))
+    assert.equal(instance.exports.run(), 1)
   }
+  const disconnected = assemble(`(module (rec (type (array (mut i32))) (type (struct)))
+    (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
+  assert.ok(WebAssembly.validate(disconnected))
+  assert.equal(recover(disconnected, 'run'), 'invalid')
   const data = assemble(`(module
     (type $words (array (mut i32)))
     (type $vectors (array (mut v128)))
