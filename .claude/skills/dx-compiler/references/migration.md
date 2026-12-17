@@ -81,6 +81,10 @@ Represent a callback read from mutable storage as an explicit `Unknown` target s
 Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
 Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
 
+Keep `effect/capture-key` independent of argument order and use the full equality checks for collisions.
+For a collision test, pass the host import directly so an eager check of a lambda body cannot mask an incorrect cache hit.
+Run `node verify/effect.mjs --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.
+
 For generic array helpers, keep potential callback elements eligible before specialization and check the concrete type when following the read.
 Include literal arguments in the factory, named call and local capture cache keys when a known callback array is present.
 For a local lambda that captures the array, match the index parameter by binder identity in `demand/indexed-helper`.

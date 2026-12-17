@@ -204,6 +204,11 @@ Compare a direct call with reversed named arguments, a local alias and three cho
 Exercise both branches with and without a host call during argument preparation.
 The mutation skips a callback body even when the named function invokes it.
 
+Run `node verify/effect.mjs --model captureCollisions --mutate` for 108 programs that permute three callback arguments across two calls to a local helper.
+Every pair of permutations shares the same lookup key and each helper invokes one slot.
+Passing the host import directly makes the invocation responsible for exposing it.
+The mutation ignores argument identity and must admit a reachable read on the second call.
+
 Run `node verify/effect.mjs --model ignoredInputs --mutate` for 96 programs with a host callback and a pure callback.
 Swap their positions and vary whether the first local helper uses the host callback.
 The second helper always uses the pure callback.

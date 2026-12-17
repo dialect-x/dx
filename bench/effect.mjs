@@ -11,7 +11,14 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-effects-'))
 const entry = join(work, 'cycle.dx')
 const size = 500
-const modes = ['none', 'one', 'all', 'choices', 'ignored', 'indexed', 'fields', 'nested']
+const ignoredCases = {
+  shallow: [1, size, true],
+  short: [size, 1, true],
+  shared: [size, size, false],
+  half: [size, size / 2, true],
+  ignored: [size, size, true],
+}
+const modes = process.argv.includes('--ignored') ? Object.keys(ignoredCases) : ['none', 'one', 'all', 'choices', 'ignored', 'indexed', 'fields', 'nested']
 
 // Each alias doubles the number of paths while the set of targets stays fixed.
 function choices(value, host) {
@@ -56,9 +63,10 @@ function fields(value, host, nested) {
 }
 
 // All calls share the same proof about the final helper's callback slot.
-function ignored(value, host) {
-  const steps = Array.from({length: size}, (_, i) => `    (g${i + 1} (if flag g${i} g${i}))`)
-  const calls = Array(size).fill(`      (g${size} (lambda [] (read)))`)
+function ignored(value, host, depth, count, distinct) {
+  const steps = Array.from({length: depth}, (_, i) => `    (g${i + 1} (if flag g${i} g${i}))`)
+  if (!distinct) steps.push('    (callback (lambda [] (read)))')
+  const calls = Array(count).fill(`      (g${depth} ${distinct ? '(lambda [] (read))' : 'callback'})`)
   return `(import/fn read "host" "read" [] i32/T)
 (fn root [(flag bool/T)] i32/T :effects []
   (let/* [
@@ -86,7 +94,7 @@ ${calls.join('\n')})))`
 
 // Change a literal on every request to force a fresh check of the same graph.
 function program(mode, value, host) {
-  if (mode === 'ignored') return ignored(value, host)
+  if (Object.hasOwn(ignoredCases, mode)) return ignored(value, host, ...ignoredCases[mode])
   if (mode === 'indexed') return indexed(value, host)
   if (mode === 'choices') return choices(value, host)
   if (mode === 'fields' || mode === 'nested') return fields(value, host, mode === 'nested')
@@ -114,7 +122,7 @@ async function check(mode, value, host = false) {
   const reply = JSON.parse(line)
   if (host && mode !== 'none') {
     assert.equal(reply.ok, false)
-    if (mode === 'ignored' || mode === 'indexed') assert.match(reply.diagnostic, /cannot verify :effects \[\]: root -> read -> host\.read$/)
+    if (Object.hasOwn(ignoredCases, mode) || mode === 'indexed') assert.match(reply.diagnostic, /cannot verify :effects \[\]: root -> read -> host\.read$/)
     else assert.match(reply.diagnostic, ['choices', 'fields', 'nested'].includes(mode)
       ? /cannot verify :effects \[\]: root -> invoke -> read -> host\.read$/
       : /cannot verify :effects \[\]: f0 -> f1 .* -> read -> host\.read$/)
@@ -151,7 +159,11 @@ try {
   }
   const plain = build('', 'plain.wasm')
   assert.deepEqual(build(':effects []', 'bound.wasm'), plain)
-  console.log(JSON.stringify({functions: size, aliases: size, command_bytes: plain.length, median_ms: median, samples_ms: samples}, null, 2))
+  const workload = process.argv.includes('--ignored')
+    ? {cases: Object.fromEntries(Object.entries(ignoredCases).map(([name, [aliases, calls, distinct]]) =>
+      [name, {aliases, calls, callbacks: distinct ? calls : 1}]))}
+    : {functions: size, aliases: size}
+  console.log(JSON.stringify({...workload, command_bytes: plain.length, median_ms: median, samples_ms: samples}, null, 2))
 } finally {
   proc.kill()
   rmSync(work, {recursive: true, force: true})

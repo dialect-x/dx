@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+The effect checker uses callback source locations to narrow the search for a previous invocation of a local helper.
+It still compares the defining scope, callback slots and literal indices before reusing a result.
+
 The checker follows literal indices passed alongside immutable callback arrays to named helpers and local lambdas.
 A local lambda can capture the array and take the index as its only argument.
 Each call selects its own slot while setup calls and escaping reads still contribute their effects.
@@ -2355,12 +2358,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Investigate the remaining cost of the `ignored` workload in `node bench/effect.mjs`.
-Vary the alias depth and number of distinct callback arguments independently to isolate the cause.
-Preserve the diagnostic when the helper starts invoking its input and rerun both workloads after any change.
+Extend the [path normalization checks](tests/commands/paths.sh) with generated dX tests for the lexical rules in `std/path`.
+Compare the output with an independent model and check idempotence for both absolute and relative paths.
+Keep the command test for argument transport and verify that a changed parent cancellation rule produces a counterexample.
 
 ### Recent progress
 
+The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.
+The `captureCollisions` model checks all pairs of three-argument permutations and detects reuse across different slot assignments.
 The `indexed` benchmark checks 500 calls through 500 conditional aliases and now reuses one helper proof per local binding.
 Only the proof is shared across calls and each invocation still carries its own index.
 The `indexAliases` model checks 144 programs against 288 Wasm executions and detects a substituted index.

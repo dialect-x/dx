@@ -1634,12 +1634,20 @@
     (with factory {recursive true results (map/create)})
     factory))
 
+; Distinct inline callbacks would otherwise scan all earlier invocations of the helper.
+; Sum singleton capture sites independently of argument order and compare full identities on collision.
+(fn/private capture-key [(expr body/Expr) (actual Callbacks)] i32/T
+  (list/fold actual (get (get expr form) start) (lambda [key arg]
+    (match (get arg value)
+      ((Direct (Link (Captured callback _ _) (Empty))) (+ key (get (get callback form) start)))
+      (_ key)))))
+
 ; A chain of closures may call the same inner lambda from many different sites.
 ; Distinguish invocations by both the defining environment and the supplied callbacks.
 (fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
   (scope Scope) (actual Callbacks) (producer bool/T :default false) (indices Indices :default (variant _ Empty))] unit/T
   (let/* [
-    (at (get (get expr form) start))
+    (at (capture-key expr actual))
     (seen (get search captures))
     (prior (option/value-or (map/get seen at) (list/empty)))]
     (if (list/any prior (lambda [entry]

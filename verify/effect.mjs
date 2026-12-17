@@ -3227,6 +3227,27 @@ function* unusedData() {
   }
 }
 
+// All permutations have the same sum of callback locations.
+function* captureCollisions() {
+  const orders = ['abc', 'acb', 'bac', 'bca', 'cab', 'cba']
+  const call = order => `(pick ${[...order].join(' ')})`
+  for (const first of orders) for (const second of orders) {
+    for (const slot of [0, 1, 2]) {
+      const text = `(import/fn read "env" "read" [] i32/T)
+(fn root [] i32/T :effects []
+  (let/* [
+    (a (lambda [] 42))
+    (b (lambda [] 23))
+    (c read)
+    (pick (lambda [(x (-> i32/T)) (y (-> i32/T)) (z (-> i32/T))] (${'xyz'[slot]})))]
+    (do ${call(first)} ${call(second)})))`
+      const calls = Number(first[slot] === 'c') + Number(second[slot] === 'c')
+      const result = {a: 42, b: 23, c: 7}[second[slot]]
+      yield {text, expected: calls > 0, path: calls ? ['root', 'read'] : null, runs: [{calls, result}]}
+    }
+  }
+}
+
 function* ignoredInputs() {
   yield* unusedSlots(false, ['if', 'select', 'match'])
 }
@@ -5277,6 +5298,7 @@ const models = [
     '(optional-callback (get expr type)) (list/empty)'],
   [unusedData, 128, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [namedInputs, 160, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
+  [captureCollisions, 108, '(same-callbacks (get entry args) actual)', 'true'],
   [ignoredInputs, 96, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [directChoices, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [helperChoices, 72, '(invoke search work choices (list/empty))', '()'],
@@ -5688,7 +5710,7 @@ try {
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
   const rowModels = new Set([nestedPulls, savedPulls, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
   const substituted = new Map()

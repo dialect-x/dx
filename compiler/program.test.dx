@@ -4515,6 +4515,17 @@
       (text/= (report-effects computed "make") "(effects)")
       (text/= (report-effects computed "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))"))))
 
+(test "swapping captured arguments keeps colliding helper calls distinct"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn root [] i32/T "
+    "(let a (lambda [] 42) (let b read "
+    "(let pick (lambda [(f (-> i32/T)) (g (-> i32/T))] (f)) "
+    "(do (pick a b) (pick b a))))))")
+    (and
+      (text/= (report-effects code "root") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
+      (text/= (report-effects (text/replace code "(pick b a)" "(pick a b)") "root") "(effects)"))))
+
 (test "local aliases select captured callbacks without dropping setup calls"
   (let/* [
     (code (text/format
