@@ -199,6 +199,8 @@ Import `std/pair` for the native wide-arithmetic instructions.
 `i64/mul-wide` takes two signed words and `i64/mul-wide-unsigned` takes two unsigned words.
 For `i64/add128` and `i64/sub128`, pass each operand’s low and high i64 words in order.
 All four return a low-word/high-word pair.
+For example, `(|> a (i64/mul-wide b) (get second))` extracts the high word of a signed product.
+With `(import std/pair :as p)`, selecting `i64/mul-wide` reports `(-> i64/T i64/T (p/T i64/T i64/T))`.
 For example, `(get (i64/mul-wide-unsigned a b) second)` gives the high 64 bits of the unsigned product.
 Importing `std/i64` as `n` also makes these operations available through `n/mul-wide` and its siblings.
 `./dx run` enables the proposal.

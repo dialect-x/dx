@@ -26,11 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Expose the packed result type of wide integer arithmetic in `dx type`.
-Check signed and unsigned products, addition and subtraction with imported aliases and projections of the low and high words.
-Compare the reported result with the type inferred for a local binding of the same expression.
+Add a stack-safe strongly connected component index to `std/digraph`.
+Compare component membership with mutual reachability on generated graphs and cover isolated nodes, self-loops and long chains.
+Measure the index against repeated searches in [generic layout checking](compiler/growth.dx) and preserve the first offending source location when adopting it.
 
 ## Implementation notes
+
+Use `dx type --select` with an `(atom |>)` selector to inspect each written pipeline’s result.
+Wide integer arithmetic accepts pipeline inputs and reports its low and high words as a pair using the visible namespace alias.
+Memory instruction signatures include the checked runtime operands with their address widths.
+The memory name, offset, alignment and any lane index are compile-time inputs.
 
 [SIMD operations](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) accept the incoming pipeline value as their first operand.
 Type queries show the checked runtime inputs and result.

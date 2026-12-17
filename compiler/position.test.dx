@@ -34,6 +34,52 @@
       (at code 4 32 "sample.dx:1:5")
       (at code 5 5 "sample.dx:4:8"))))
 
+(test "each written pipeline reports its final result across cached queries"
+  (let/* [
+    (code "(fn size [(xs (array/T text/T))] i32/T (|> (|> xs (array/get 0)) text/code-unit-length (+ 1)))")
+    (outer (match (text/index-of code "|> (") ((Some n) n) (_ (trap))))
+    (inner (match (text/index-of code "|> xs") ((Some n) n) (_ (trap))))
+    (sites (array/literal _ inner (+ outer 1) outer inner))]
+    (and
+      (compare-positions code sites false (array/literal _ "text/T" "i32/T" "i32/T" "text/T"))
+      (compare-positions code sites true (array/literal _ "" "" "" "")))))
+
+(test "wide arithmetic signatures agree with the packed local and projected words"
+  (let check (lambda [(op text/T) (extra text/T) (inputs text/T) (field text/T)]
+    (let/* [
+      (line (text/format "  (let words (|> a (n/" op " b" extra ")) (get words " field ")))"))
+      (query (wrapper-query (text/format
+        "(import std/pair :as p)\n(import std/i64 :as n)\n"
+        "(fn word [(a n/T) (b n/T)] n/T\n" line)))
+      (inspect (lambda [token]
+        (match (text/index-of line token) ((Some offset) (query 4 (+ offset 1))) (_ (trap)))))
+      (pair (inspect "words"))]
+      (and
+        (text/= pair "(p/T i64/T i64/T)")
+        (text/= (inspect "|>") pair)
+        (text/= (inspect "n/") (text/format "(-> " inputs " " pair ")"))
+        (text/= (inspect field) "i64/T"))))
+    (and
+      (check "mul-wide" "" "i64/T i64/T" "first")
+      (check "mul-wide-unsigned" "" "i64/T i64/T" "second")
+      (check "add128" " a b" "i64/T i64/T i64/T i64/T" "second")
+      (check "sub128" " a b" "i64/T i64/T i64/T i64/T" "first"))))
+
+(test "memory signatures report only runtime operands with the declared address width"
+  (let code (text/format
+    "(memory narrow 1 2 :shared) (memory wide i64/T 1)\n"
+    "(fn pages [] i64/T (memory/size wide))\n"
+    "(fn load [(p i64/T)] i32/T (memory/load-byte wide :offset 8 p))\n"
+    "(fn store [(p i32/T) (v v128/T)] unit/T (memory/store16-lane narrow p v 3))\n"
+    "(fn copy [(p i64/T)] unit/T (memory/copy wide narrow p 0 4))\n"
+    "(fn wait [(t i64/T)] i32/T (memory/atomic-wait-i32 narrow 0 1 t))")
+    (let sites (array/map (array/literal _ "memory/size" "memory/load-byte" "memory/store16-lane"
+      "memory/copy" "memory/atomic-wait-i32" "8 p" "3))")
+      (lambda [anchor] (match (text/index-of code anchor) ((Some n) n) (_ (trap)))))
+      (compare-positions code sites false
+        (array/literal _ "(-> i64/T)" "(-> i64/T i32/T)" "(-> i32/T v128/T unit/T)"
+          "(-> i64/T i32/T i32/T unit/T)" "(-> i32/T i32/T i64/T i32/T)" "" "")))))
+
 (test "SIMD signatures exclude lane and shuffle immediates and preserve operand navigation"
   (let code (text/format
     "(fn read [(v v128/T) (n i32/T)] i32/T\n"
@@ -1196,7 +1242,8 @@
     (loaded (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok code))
-        ("std/array.dx" (variant _ Ok ""))
+        ((:or "std/array.dx" "std/i64.dx") (variant _ Ok ""))
+        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
         ("std/list.dx" (variant _ Ok "(enum (T A) (Empty) (Link A (T A))) (fn (empty A) [] (T A) (variant _ Empty))"))

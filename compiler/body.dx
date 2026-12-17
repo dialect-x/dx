@@ -5251,6 +5251,7 @@
 (fn/private pipeline-intrinsic [(name text/T)] bool/T
   (match name
     ((:or "with" "try/result" "try/option"
+      "i64/add128" "i64/sub128" "i64/mul-wide" "i64/mul-wide-unsigned"
       "array/get" "array/length" "immutable-array/get" "immutable-array/length"
       "byte-array/get" "byte-array/get-signed" "byte-array/length"
       "immutable-byte-array/get" "immutable-byte-array/get-signed" "immutable-byte-array/length"
@@ -5860,11 +5861,17 @@
     (head (array/get parts 0))
     (args (array/init (+ (array/length parts) 1) (lambda [i]
       (match i (0 head) (1 input) (_ (array/get parts (- i 1)))))))
-    (call (with form {value (variant _ Group 40 args)}))]
-    (match (get head value)
+    (call (with form {value (variant _ Group 40 args)}))
+    (value (try/result (match (get head value)
       ((:or (Symbol "get") (Group _ _)) (infer scope call expected :guide guide))
       ((Symbol name) (invoke scope call args name expected guide :stage true))
       (_ (trap)))))
+    (token (array/get items 0))]
+    ; Synthetic prefixes reuse the outer operator but begin after its written span.
+    (do
+      (if (and (< (get form start) (get token start)) (! (signature/exits (get value type))))
+        (signature/report (get scope context) token (get value type)) ())
+      (variant _ Ok value))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))

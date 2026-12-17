@@ -423,8 +423,9 @@
         (match (array/find steps (lambda [step] (contains q (get step form))))
           ((Some step) (visit q step))
           ((None) ())))
-      ; SIMD immediates are stored separately from the checked runtime arguments.
-      ((Simd _ _ args) :when (operation-hit q form)
+      ; Memory names, offsets and lane immediates are separate from the runtime arguments.
+      ((:or (Simd _ _ args) (WideArithmetic _ args) (Memory _ _ args) (Bulk _ args))
+        :when (operation-hit q form)
         (set q answer (arrow q (array/map args (lambda [arg] (get arg type))) type)))
       ((Primitive op args) :when (and (operation-hit q form) (typed-primitive op))
         (set q answer (arrow q (array/map args (lambda [arg] (get arg type))) type)))

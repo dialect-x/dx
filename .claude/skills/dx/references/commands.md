@@ -960,6 +960,10 @@ Both forms accept `-` for stdin.
 Read `type` and `definition` independently because an inferred type can have no declaration.
 For example, selecting `array/get` in `(|> flags (array/get 0))` with `flags` of type `(array/T bool/T)` gives `(-> (array/T bool/T) i32/T bool/T)` and a null definition.
 The same rule applies to ordinary calls, packed array reads and writes, text indexing and scalar arithmetic.
+Wide integer operations show a pair result with the low word first.
+Memory operations show the runtime arguments and result, excluding memory names, offsets, alignment and literal lane indices.
+Use `dx type FILE --select '(atom |>)'` to inspect the result of each written pipeline.
+An unconditional early exit leaves the pipeline without a result type.
 A function in a local namespace still points to its own declaration.
 
 With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.

@@ -725,6 +725,8 @@ Fall back to `ordinary-call` for other names so special forms cannot consume the
 Keep a specialized head intact and pass the reconstructed call to `infer` for ordinary generic argument checking.
 Retain the written stage token and arguments so symbol lookup, rename and diagnostic locations refer to the original text.
 Preserve the complete pipeline span for the final expression so a binding can find cursors in its initializer.
+Report the final result only on the written `|>` token inside that span.
+Synthetic prefixes start after the shared operator and must never overwrite its answer.
 Use `tests/pipeline.test.dx` for runtime order and the compiler’s diagnostic, position and pipeline suites for invalid stages, navigation and effects.
 Exercise long flat forms on both the CLI and the in-memory adapter when lowering them into recursive checker calls.
 

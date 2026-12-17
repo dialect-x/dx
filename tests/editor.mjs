@@ -128,6 +128,10 @@ async function checkArraySignatures() {
     const get = {type: `(-> (array/T ${item}) i32/T ${item})`, definition: null}
     const nested = {type: `(-> (array/T (array/T ${item})) i32/T (array/T ${item}))`, definition: null}
     const size = {type: `(-> (array/T ${item}) i32/T)`, definition: null}
+    const pipe = code.indexOf('|>')
+    assert.deepEqual(await request('type --with-definition --select (atom |>)'), {
+      ok: true, matches: [{start: pipe, end: pipe + 2, type: 'i32/T', definition: null}],
+    })
     assert.deepEqual(await request('type --with-definition --offsets ' + [length, second + 6, first, length].join(' ')),
       {ok: true, matches: [size, nested, get, size]})
     assert.deepEqual(await request('type --with-definition --select (atom array/get)'), {
