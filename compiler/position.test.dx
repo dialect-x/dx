@@ -10,7 +10,7 @@
 (import std/text)
 
 (fn/private at [(code text/T) (line i32/T) (column i32/T) (expected text/T) (definition bool/T :default true)] bool/T
-  (match (source/single (new source/Source "sample.dx" code))
+  (match (source/single (source/create "sample.dx" code))
     ((Err _) false)
     ((Ok input)
       (match (symbol/collect input)
@@ -38,7 +38,7 @@
 (test "selector offsets resolve the same binding across CRLF and supplementary characters"
   (let/* [
     (code "; 🙂\r\n(fn f [(x i32/T)] i32/T (do \"🙂\" x))")
-    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
     (doc (selector/of-document "sample.dx" code (get input document)))
     (query (match (selector/try-parse "(atom x)") ((Ok plan) plan) (_ (trap))))]
@@ -55,7 +55,7 @@
 (test "combined queries preserve misses and repeated positions in one checked snapshot"
   (let/* [
     (code "(fn f [(x i32/T)] i32/T x)")
-    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (prepared (match (pipeline/prepare input "function" "" :editor true) ((Ok value) value) (_ (trap))))
     (hit "{\"type\":\"i32/T\",\"definition\":\"sample.dx:1:9\"}")
     (expected (text/format "[" hit ",{\"type\":null,\"definition\":null}," hit "," hit "]"))
@@ -70,7 +70,7 @@
 (fn/private compare-positions [(code text/T) (offsets (array/T i32/T)) (definition bool/T)
   (expected (array/T text/T))] bool/T
   (let/* [
-    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
     (cache (variant option/T Some (position/cache input index)))
     (individual (array/try-map offsets (lambda [at] (position/query-offset input index at definition))))]
@@ -85,7 +85,7 @@
   (let/* [
     (code (text/format "(fn/private boot [] unit/T ())\n(start boot)\n"
       "(export \"boot\" boot)\n(export/values \"raw\" boot)"))
-    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
     (sites (array/literal i32/T 86 38 53 59 12))
     (location "sample.dx:1:13")
@@ -100,7 +100,7 @@
 (test "editor queries share checked bodies across type and definition requests but never across graphs"
   (let/* [
     (load (lambda [(code text/T)]
-      (match (source/single (new source/Source "sample.dx" code)) ((Ok input) input) (_ (trap)))))
+      (match (source/single (source/create "sample.dx" code)) ((Ok input) input) (_ (trap)))))
     (input (load "(fn (id A) [(x A)] A x) (fn f [] i32/T (let alias id (alias 42)))"))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
     (cache (variant option/T Some (position/cache input index)))
@@ -153,7 +153,7 @@
       "  (let use (lambda [(n i32/T)] i32/T (+ item n))\n"
       "    (let item (use item)\n"
       "      (let get-item (lambda [] i32/T item) (get-item)))))"))
-    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
     (and
       (match (position/references-at input index 69)

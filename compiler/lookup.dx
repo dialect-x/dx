@@ -129,7 +129,7 @@
             ((Err _) (raise "cannot read source"))
             ((Ok "") :when (get input separate) (raise "<stdin>: empty source stream"))
             ((Ok code)
-              (let entry (new source/Source "<stdin>" code)
+              (let entry (source/create "<stdin>" code)
                 (result/map-error (if (get input separate)
                   (source/single entry :read (lambda [file] (read true file)))
                   (source/single entry)) source/format-error)))))))))

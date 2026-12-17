@@ -64,7 +64,7 @@
         ((Some content) (variant _ Ok content))
         (_ (raise "dependency outside rename snapshot")))))
     (revised (try/result (if stream
-      (let source (new source/Source entry code)
+      (let source (source/create entry code)
         (if standard (source/single source :read load) (source/single source)))
       (source/load-entry entry load standard (variant _ None) resolver)) :map-error source/format-error))
     (after (try/result (pipeline/prepare revised "function" "")))

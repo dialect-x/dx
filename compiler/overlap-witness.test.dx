@@ -55,7 +55,7 @@
     (code (text/format "(struct (Row A B C D) []) (struct (Left A B) []) (struct (Right A B) []) "
       "(enum (Maybe A) (Some A) (None)) "
       "(fn (left X Y) [" args "] unit/T ()) (fn (right X Y) [" args "] unit/T ())"))
-    (input (match (source/single (new source/Source "case.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (input (match (source/single (source/create "case.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
     (sig (declaration index "left"))
     (left (parameters sig))

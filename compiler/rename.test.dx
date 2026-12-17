@@ -11,7 +11,7 @@
 (test "stream rename rechecks against the original import snapshot"
   (let/* [
     (code "(import base) (fn f [(x i32/T)] i32/T (base/id x))")
-    (input (source/single (new source/Source "<stdin>" code)
+    (input (source/single (source/create "<stdin>" code)
       :read (lambda [_] (variant _ Ok "(fn id [(n i32/T)] i32/T n)"))))]
     (match input
       ((Ok graph)

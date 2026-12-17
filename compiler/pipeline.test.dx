@@ -13,7 +13,7 @@
 (import std/text)
 
 (fn/private editor [(code text/T)] pipeline/Prepared
-  (let input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
+  (let input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
     (match (pipeline/prepare input "function" "" :editor true)
       ((Ok prepared) prepared)
       (_ (trap)))))

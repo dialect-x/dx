@@ -545,7 +545,7 @@ function checkSource(pack, read) {
                   (text/append out (text/format " " (get form start) "-" (get form end)))))))))
           (text/of-builder out))))))
 (fn failure [(which i32/T) (path text/T) (input text/T)] Error
-  (let s (new Source path input)
+  (let s (create path input)
     (match which
       (0 (variant _ Read s (variant reader/Error InvalidKeyword 3)))
       (1 (variant _ Module s (variant module/Error Duplicate 3 "name")))

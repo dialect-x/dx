@@ -1,5 +1,6 @@
 (import binary)
 (import line-map)
+(import source)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -362,7 +363,7 @@
 (test "source offsets follow expanded function indices and exclude local declarations"
   (let/* [
     (table (line-map/create))
-    (site (line-map/marker table "main.dx" "x\r\n🙂 (trap)" 6))
+    (site (line-map/marker table (source/create "main.dx" "x\r\n🙂 (trap)") 6))
     (call (array/literal i32/T 16 -129 site 0))
     (items (array/init 129 (lambda [i]
       (if (= i 0) (scalar 0 2 call) (scalar 0 0 (array/literal i32/T 65 1))))))
@@ -378,7 +379,7 @@
     ; The local group uses four bytes and the call to index 128 uses three.
     (_ (vector/push words 16))
     (_ (vector/push words -128))
-    (_ (vector/push words (line-map/marker table "test.dx" "x" 0)))
+    (_ (vector/push words (line-map/marker table (source/create "test.dx" "x") 0)))
     (_ (binary/branch-hint words true))
     (_ (array/for-each (array/literal i32/T 4 127 65 1 5 65 2 11) (lambda [b] (vector/push words b))))
     (items (array/init 128 (lambda [i]

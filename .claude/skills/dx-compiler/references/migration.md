@@ -821,6 +821,9 @@ Run `tests/commands.sh --compiler FILE.wasm forms-emission` for the reader, sour
 Check both the written sequence and the expanded tree because one shorthand keyword yields two distinct symbols with the same span.
 Compare references directly when an operation must return an existing form or group array.
 Use `source-emission` for graph loading, symbol lookup and the generated checker.
+Keep compiler and standard library sources fixed during this comparison, including with `--source --quick`.
+It compares a captured graph with per-file signatures read later from disk.
+If an edit overlapped a mismatch, rerun against one revision before changing expected signatures.
 Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks.
 Compare both views of the [dX reader](../../../../std/reader.dx).
 Use `form_ranges` for child-first written spans and check whole top-level forms for expanded trees.

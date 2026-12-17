@@ -259,6 +259,14 @@ Reusing a diagnostic saves work on identical inputs only.
 At this stage changed payment expressions still exceeded the 50 ms goal.
 Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
 
+### Batched definition locations
+
+Run `node bench/definition-batch.mjs BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.
+A single adapter works for a baseline.
+The benchmark checks 128 reads of the same binding in a short function and again after 10,000 comment lines containing CRLF and a supplementary character.
+Each sample uses a newly checked snapshot and times the definition batch, including the first index build.
+The runner checks every location, reverses case order between rounds and reports nine samples after four warmup rounds.
+
 ### Analysis snapshots
 
 Run `node bench/query-session.mjs FILE` with `DX_COMPILER` pointing to a standalone compiler.

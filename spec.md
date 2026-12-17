@@ -26,14 +26,18 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Avoid rescanning the source prefix for each definition in a batch.
-Build a reusable line index lazily for repeated lookups in one immutable source snapshot.
-Preserve one-based Unicode scalar columns in diagnostics and zero-based UTF-16 offsets in selectors and source maps.
-Compare against the existing reader on CRLF, lone CR, supplementary characters, empty lines and the end of the file.
-Measure 128 reads of a single binding in a checked snapshot before and after adding 10,000 comment lines.
-Verify that editing either the entry or an imported declaration invalidates the relevant positions.
+Support incremental text edits for editor clients using zero-based UTF-16 ranges.
+Start with a pure dX API that applies a sequence of changes to an immutable document.
+Resolve each range against the result of the preceding change and reject invalid ranges without publishing a partial update.
+Cover CRLF, supplementary characters, overlapping changes across revisions and full replacements.
+Exercise the edited text through the existing in-memory checker and compare it with a fresh snapshot.
 
 ## Implementation notes
+
+Each compiler source builds its [line index](std/line-index.dx) on demand.
+A resident checker reuses the index with the parsed document while the path and text are unchanged.
+The same index supplies one-based Unicode scalar positions for diagnostics and zero-based UTF-16 positions for source maps.
+The [definition benchmark](bench/README.md#batched-definition-locations) checks repeated lookups after a long comment prefix.
 
 When an aggregate result depends on a predicate call, the [host effect checker](#row-polymorphic-host-effects) can select a branch if every known target returns the same boolean literal.
 This includes named functions, inline lambdas and predicates ending in a literal after setup.

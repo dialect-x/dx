@@ -9,7 +9,7 @@
 (import std/text)
 
 (fn/private index-of [(input text/T)] symbol/T
-  (match (source/single (new source/Source "input.dx" input))
+  (match (source/single (source/create "input.dx" input))
     ((Err _) (trap))
     ((Ok program)
       (match (symbol/collect program)

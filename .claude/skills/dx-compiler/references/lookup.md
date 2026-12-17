@@ -39,6 +39,9 @@ The public build session accepts only `build` and sends the internal `module` re
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
 For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
+Use `source/create` for new text and `source/lines` for repeated conversions in a checked snapshot.
+The parsed document cache retains the original source and its lazy index only while the path and contents match.
+Compare the results with `reader/location` at every offset in `tests/line-index.test.dx` and exercise edited imports with `tests/editor.mjs`.
 When invoking the compiler binary directly, pass `type-at -- --offset N` or `definition-at -- --offset N` so the option parser leaves the coordinate marker intact.
 Use `--offsets N ...` in place of `--offset N` to share one pass across a batch.
 A successful internal build reply carries Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.

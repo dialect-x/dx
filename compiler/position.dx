@@ -1,6 +1,7 @@
 (import body)
 (import demand)
 (import effect)
+(import std/line-index)
 (import std/map)
 (import std/set)
 (import function)
@@ -28,18 +29,8 @@
 (struct/private Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
   (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))])
 
-; Skip both halves of a surrogate pair and both code units of a CRLF together.
-(fn/private offset [(s text/T) (at i32/T) (row i32/T) (column i32/T)] i32/T
-  (if (and (= row 1) (= column 1)) at
-    (if (>= at (text/code-unit-length s)) -1
-      (let/* [
-        (c (text/code-unit-at s at))
-        (next (if (< (+ at 1) (text/code-unit-length s)) (text/code-unit-at s (+ at 1)) -1))]
-        (if (or (= c 10) (= c 13))
-          (if (= row 1) -1
-            (offset s (+ at (if (and (= c 13) (= next 10)) 2 1)) (- row 1) column))
-          (offset s (+ at (if (and (>= c 55296) (<= c 56319) (>= next 56320) (<= next 57343)) 2 1))
-            row (if (= row 1) (- column 1) column)))))))
+(fn/private offset [(file source/Source) (line i32/T) (column i32/T)] i32/T
+  (option/value-or (line-index/maybe-offset (source/lines file) line column) -1))
 
 (fn/private contains [(q Query) (token reader/Form)] bool/T
   (and (<= (get token start) (get q at)) (< (get q at) (get token end))))
@@ -497,7 +488,7 @@
 (fn query [(input source/Program) (index symbol/T)
   (line i32/T) (column i32/T) (definition bool/T) (cache (option/T Cache) :default (variant _ None))] (result/T text/T signature/Error)
   (let file (get (array/get (get input units) 0) source)
-    (let at (offset (get file text) 0 line column)
+    (let at (offset file line column)
       (variant _ Ok (array/get (try/result (lookup input index file (array/literal i32/T at) definition cache)) 0)))))
 
 ; Resolves a zero-based UTF-16 position in the entry source.
@@ -529,7 +520,7 @@
 (fn anchor-offset [(input source/Program) (line i32/T) (column i32/T)] (result/T i32/T text/T)
   (let file (get (array/get (get input units) 0) source)
     (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
-      (variant _ Ok (offset (get file text) 0 line column)))))
+      (variant _ Ok (offset file line column)))))
 
 ; Returns the spelling of the written symbol under a validated anchor.
 (fn spelling-at [(input source/Program) (at i32/T)] (result/T text/T text/T)

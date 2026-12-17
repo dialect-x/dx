@@ -256,7 +256,7 @@
   (let/* [
     (graph (get prior graph))
     (units (get graph units))
-    (root (try/result (source/single (new source/Source "eval.dx" wrapper) :owner (get graph entry))
+    (root (try/result (source/single (source/create "eval.dx" wrapper) :owner (get graph entry))
       :map-error source/format-error))
     (updated (with root {units (array/init (array/length units) (lambda [i]
       (if (= i 0) (array/get (get root units) 0) (array/get units i))))}))
@@ -298,7 +298,7 @@
       (let at (- (get (get problem token) start) (text/code-unit-length header))
         (text/format (reader/location "<eval>" expression (if (< at 0) 0 at)) ": " (get problem message)))))
     (prepared (try/result (match imports
-      ((None) (prepare (try/result (source/single (new source/Source "<eval>" wrapper))
+      ((None) (prepare (try/result (source/single (source/create "<eval>" wrapper))
         :map-error source/format-error) "function" name))
       ((Some sources) (evaluation-input sources declarations wrapper name (! (text/= helpers "")))))))
     (owner (get (get prepared graph) entry))

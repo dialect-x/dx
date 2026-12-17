@@ -1,0 +1,39 @@
+(import std/array)
+(import std/iter)
+(import std/line-index)
+(import std/reader)
+(import std/text)
+
+(fn/private agrees [(s text/T)] bool/T
+  (let index (line-index/create s)
+    (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [at]
+      (let/* [
+        (point (line-index/position index at))
+        (line (get point line))
+        (column (get point column))
+        (next (if (< at (text/code-unit-length s)) (text/code-unit-at s at) -1))
+        (inside (or (and (>= next 56320) (<= next 57343))
+          (and (= next 10) (> at 0) (= (text/code-unit-at s (- at 1)) 13))))]
+        (and
+          (text/= (text/format "test:" line ":" column) (reader/location "test" s at))
+          (match (line-index/maybe-offset index line column)
+            ((Some actual) (= actual (if inside (+ at 1) at)))
+            (_ false))))))))
+
+(test "indexed locations agree with the reader at every UTF-16 boundary"
+  (array/all (array/literal text/T "" "🙂" "a🙂🙂b" "🙂\r🙂\n🙂\r\n🙂" "\r\r\n\n" "🙂\r\n\r\n" "a\u0301\nβ\r末") agrees))
+
+(test "source map columns count both halves of a supplementary character"
+  (let index (line-index/create "🙂\r\n🙂🙂x")
+    (and
+      (match (line-index/utf16-position index 3) ({line 0 column 3} true) (_ false))
+      (match (line-index/utf16-position index 8) ({line 1 column 4} true) (_ false))
+      (match (line-index/position index 8) ({line 2 column 3} true) (_ false)))))
+
+(test "out of range scalar columns do not spill into the next line"
+  (let/* [
+    (index (line-index/create "🙂\r\n\rX\n"))
+    (absent (lambda [(line i32/T) (column i32/T)]
+      (match (line-index/maybe-offset index line column) ((None) true) (_ false))))]
+    (and (absent 0 1) (absent 1 0) (absent 1 3) (absent 2 2) (absent 3 3)
+      (absent 4 2) (absent 5 1) (absent 3 2147483647) (absent 2147483647 1))))

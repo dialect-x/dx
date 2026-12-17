@@ -8,7 +8,7 @@
 
 (test "a source stream resolves local and standard imports without reading an entry file"
   (let/* [
-    (entry (new source/Source "<stdin>" "(import dep) (import std/text)"))
+    (entry (source/create "<stdin>" "(import dep) (import std/text)"))
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("dep.dx" (variant _ Ok "(import std/text)"))
@@ -114,6 +114,25 @@
       (variant _ Ok (if (text/= path "main.dx") "(import dep)" body))))]
     (source/load-entry "main.dx" load false (variant _ None) (variant _ Some resolver)
       :reuse (variant _ Some cache))))
+
+(test "source indexes are lazy and follow unchanged documents across edits"
+  (let/* [
+    (cache (source/cache))
+    (load (lambda [(code text/T)]
+      (match (revision cache "dep" code)
+        ((Ok {units (:array _ {source file})}) file)
+        (_ (trap)))))
+    (first (load " (fn value [] i32/T 1)"))
+    (fresh (match (get first lines) ((None) true) (_ false)))
+    (before (source/location first 5))
+    (same (load " (fn value [] i32/T 1)"))
+    (edited (load "\n(fn value [] i32/T 1)"))]
+    (and fresh
+      (text/= before "dep.dx:1:6")
+      (ref/same (source/lines first) (source/lines same))
+      (! (ref/same (source/lines first) (source/lines edited)))
+      (text/= (source/location edited 5) "dep.dx:2:5")
+      (text/= (source/location first 5) before))))
 
 (test "reused syntax follows the new resolver and forgets files dropped from the graph"
   (let/* [

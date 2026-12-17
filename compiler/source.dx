@@ -1,6 +1,7 @@
 (import module)
 (import std/reader)
 (import std/array)
+(import std/line-index)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -15,7 +16,7 @@
 (type/alias Loader (-> text/T (result/T text/T text/T)))
 ; Retains a source file for diagnostics.
 ; Associates the original text with its path.
-(struct Source [(path text/T) (text text/T)])
+(struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T))])
 ; Inspects a loaded namespace.
 ; Keeps its declarations with the file that supplied them.
 (struct Unit [(source Source) (body module/T)])
@@ -27,10 +28,23 @@
 (enum Error (Read Source reader/Error) (Module Source module/Error)
   (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
 
+; Creates a source snapshot without scanning its text for line boundaries.
+(fn create [(path text/T) (input text/T)] Source
+  (new Source path input (variant _ None)))
+
+; Shares the line index across diagnostics, editor queries and source maps for this snapshot.
+(fn lines [(source Source)] line-index/T
+  (match (get source lines)
+    ((Some index) index)
+    ((None)
+      (let index (line-index/create (get source text))
+        (do (set source lines (variant _ Some index)) index)))))
+
 ; Displays an offset in a loaded source.
 ; Renders its path, line and Unicode scalar column.
 (fn location [(source Source) (at i32/T)] text/T
-  (reader/location (get source path) (get source text) at))
+  (let point (line-index/position (lines source) at)
+    (text/format (get source path) ":" (get point line) ":" (get point column))))
 
 ; Explains a failed load.
 ; Formats the error with the relevant path and available source location.
@@ -46,7 +60,7 @@
 (struct Resolver [(target module/Resolver) (file (-> text/T text/T))
   (read (-> text/T text/T Loader (result/T text/T text/T)))])
 
-(struct/private Parsed [(text text/T) (doc reader/Document)])
+(struct/private Parsed [(source Source) (doc reader/Document)])
 
 ; Retains parsed documents from one successfully loaded graph.
 ; Namespace bindings and declaration indexes are rebuilt on every load.
@@ -60,22 +74,22 @@
 (struct/private State [(resolver (option/T Resolver)) (standard bool/T) (by-name (map/T text/T Unit))
   (units (vector/T Unit)) (revision (option/T Revision))])
 
-(fn/private create [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
+(fn/private new-state [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
   (new State resolver standard (map/create) (vector/create) revision))
 
-(fn/private document [(state State) (source Source)] (result/T reader/Document reader/Error)
+(fn/private document [(state State) (source Source)] (result/T Parsed reader/Error)
   (match (get state revision)
-    ((None) (reader/read (get source text)))
+    ((None) (variant _ Ok (new Parsed source (try/result (reader/read (get source text))))))
     ((Some revision)
       (let/* [
         (path (get source path))
         (input (get source text))
         (parsed (match (map/get (get (get revision cache) documents) path)
-          ((Some old) :when (text/= (get old text) input) old)
-          (_ (new Parsed input (try/result (reader/read input))))))]
+          ((Some old) :when (text/= (get (get old source) text) input) old)
+          (_ (new Parsed source (try/result (reader/read input))))))]
         (do
           (map/put (get revision next) path parsed)
-          (variant _ Ok (get parsed doc)))))))
+          (variant _ Ok parsed))))))
 
 (fn/private add [(state State) (source Source) (body module/T)] Unit
   (let item (new Unit source body)
@@ -86,10 +100,12 @@
 (struct/private Registered [(unit Unit) (document reader/Document)])
 
 ; Publish every namespace in a file before following its first import.
-(fn/private register [(state State) (source Source) (owner text/T)] (result/T Registered Error)
+(fn/private register [(state State) (input Source) (owner text/T)] (result/T Registered Error)
   (let/* [
-    (doc (try/result (document state source)
-      :map-error (lambda [e] (variant Error Read source e))))
+    (parsed (try/result (document state input)
+      :map-error (lambda [e] (variant Error Read input e))))
+    (source (get parsed source))
+    (doc (get parsed doc))
     (file (try/result (module/collect owner doc (option/map (get state resolver) (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
     (entry (add state source (get file entry)))]
@@ -108,7 +124,7 @@
 ; A supplied loader resolves imports from the workspace root and standard library.
 (fn single [(source Source) (owner text/T :default "") (read (option/T Loader) :optional)] (result/T Program Error)
   (let/* [
-    (state (create (match read ((Some _) true) (_ false)) (variant _ None) (variant _ None)))
+    (state (new-state (match read ((Some _) true) (_ false)) (variant _ None) (variant _ None)))
     (entry (try/result (register state source owner)))
     (_ (match read
       ((Some load) (try/result (dependencies state "" load owner entry)))
@@ -137,7 +153,7 @@
               (apply (get resolver read) target file load))
             (_ (apply load file)))
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
-          (variant _ Ok (get (try/result (register state (new Source file content) target)) unit)))))))
+          (variant _ Ok (get (try/result (register state (create file content) target)) unit)))))))
 
 ; Identifies standard namespaces whose members are supplied entirely by the compiler.
 (fn intrinsic [(target text/T)] bool/T
@@ -212,14 +228,14 @@
       (parent (path/parent entry))
       (root (if (text/= parent ".") "" parent))
       (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
-      (state (create standard resolver revision))
+      (state (new-state standard resolver revision))
       (content (match block
         ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
         ((Some text) (if (reader/has-test text) text ""))))
       (_ (match block
         ((None) :when (and (! module-file) (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)))
         (_ ())))
-      (first (try/result (register state (new Source file content) owner)))]
+      (first (try/result (register state (create file content) owner)))]
       (do
         (try/result (dependencies state root read owner first))
         (match revision

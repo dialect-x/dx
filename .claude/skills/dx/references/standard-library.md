@@ -2484,6 +2484,15 @@ Use `reader/diagnostic` with the original source to display a file name, line an
 Pass `:strict false` for partial documentation examples that can contain unmatched delimiters.
 Formatting checks delimiter balance and quote termination but leaves escape validation and typing to the compiler.
 
+## Source positions
+
+For repeated queries on one text, build an index with `line-index/create` from [`std/line-index`](../../../../std/line-index.dx).
+Use `line-index/position` to convert a UTF-16 offset to a one-based line and Unicode scalar column.
+Use `line-index/maybe-offset` for the reverse operation.
+Use `line-index/utf16-position` for source maps, where lines and columns start at zero and columns count UTF-16 code units.
+For example, the offset after a single emoji on the second line of `"a\r\n🙂"` is 5.
+The diagnostic position is line 2, column 2 and the source map position is line 1, column 2.
+
 ## Module comments
 
 Use `comment/maybe-header` from `std/comment` to read a detached [module overview](language.md#documentation-comments).

@@ -1720,7 +1720,7 @@
   (match (get (get state plan) mapping)
     ((Some table)
       (let file (get state source)
-        (vector/push out (line-map/marker table (get file path) (get file text) (get form start)))))
+        (vector/push out (line-map/marker table file (get form start)))))
     ((None) ())))
 
 (fn/private predicted-local [(plan Plan) (item symbol/Prediction) (i i32/T)] (option/T binary/Weighted)

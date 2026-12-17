@@ -1,0 +1,83 @@
+(import std/array)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Indexes a text snapshot for repeated lookups by UTF-16 offset or Unicode scalar position.
+; Stores one start per line and one extra offset per supplementary character.
+(struct/opaque T [(input text/T) (starts (array/T i32/T)) (low (array/T i32/T))])
+
+; Identifies a line and column in the coordinate system of the producing function.
+(struct Position [(line i32/T) (column i32/T)])
+
+(fn/private scan [(s text/T) (i i32/T) (starts (vector/T i32/T)) (low (vector/T i32/T))] unit/T
+  (if (>= i (text/code-unit-length s)) ()
+    (let next (+ i 1)
+      (match (text/code-unit-at s i)
+        ((:or 10 13)
+          (let end (if (and (= (text/code-unit-at s i) 13) (< next (text/code-unit-length s))
+            (= (text/code-unit-at s next) 10)) (+ next 1) next)
+            (do (vector/push starts end) (scan s end starts low))))
+        ((:range 56320 57343) (do (vector/push low i) (scan s next starts low)))
+        (_ (scan s next starts low))))))
+
+; Builds the index in one pass, counting CRLF, CR and LF as single line breaks.
+; A final break starts an empty line at the end of the text.
+(fn create [(input text/T)] T
+  (let/* [
+    (starts ((vector/create i32/T)))
+    (low ((vector/create i32/T)))
+    (_ (vector/push starts 0))
+    (_ (scan input 0 starts low))]
+    (new T input (array/of-vector starts) (array/of-vector low))))
+
+; Returns the zero-based line and UTF-16 column used by source maps.
+; @param at UTF-16 offset from zero through the length of the text.
+(fn utf16-position [(index T) (at i32/T)] Position
+  (let/* [
+    (starts (get index starts))
+    (line (- (array/upper-bound starts at) 1))]
+    (new Position line (- at (array/get starts line)))))
+
+; Returns the one-based line and Unicode scalar column used by dX diagnostics.
+; The offset between CR and LF belongs to the start of the following line.
+; @param at UTF-16 offset from zero through the length of the text.
+(fn position [(index T) (at i32/T)] Position
+  (let/* [
+    (s (get index input))
+    (end (if (and (> at 0) (< at (text/code-unit-length s))
+      (= (text/code-unit-at s at) 10) (= (text/code-unit-at s (- at 1)) 13)) (+ at 1) at))
+    (point (utf16-position index end))
+    (width (get point column))
+    (low (get index low))
+    (extra (- (array/lower-bound low end) (array/lower-bound low (- end width))))]
+    (new Position (+ 1 (get point line)) (+ 1 (- width extra)))))
+
+; Subtracting the number of earlier low surrogates yields a scalar boundary.
+(fn/private extra-units [(low (array/T i32/T)) (scalar i32/T) (lo i32/T) (hi i32/T)] i32/T
+  (if (= lo hi) lo
+    (let mid (+ lo (i32// (- hi lo) 2))
+      (if (<= (- (array/get low mid) mid) scalar)
+        (extra-units low scalar (+ mid 1) hi)
+        (extra-units low scalar lo mid)))))
+
+; Converts a one-based line and Unicode scalar column to a UTF-16 offset.
+; Accepts the position just after the last character on a line and rejects larger columns.
+(fn maybe-offset [(index T) (line i32/T) (column i32/T)] (option/T i32/T)
+  (let/* [
+    (starts (get index starts))
+    (s (get index input))
+    (_ (if (or (< line 1) (> line (array/length starts)) (< column 1)) (return (variant _ None)) ()))
+    (start (array/get starts (- line 1)))
+    (end (match (array/maybe-get starts line)
+      ((None) (text/code-unit-length s))
+      ((Some next)
+        (if (and (>= next 2) (= (text/code-unit-at s (- next 2)) 13) (= (text/code-unit-at s (- next 1)) 10))
+          (- next 2) (- next 1)))))
+    (low (get index low))
+    (before (array/lower-bound low start))
+    (after (array/lower-bound low end))
+    (delta (- column 1))]
+    (if (> delta (- (- end start) (- after before))) (variant _ None)
+      (let scalar (+ (- start before) delta)
+        (variant _ Some (+ scalar (extra-units low scalar before after)))))))
