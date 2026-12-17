@@ -59,8 +59,11 @@
       (apply check "(|> 1 (lambda [x y] x))" 30 "a pipeline lambda expects one parameter")
       (apply check "(|> 1 (lambda [x]))" 22 "expected a lambda body with an optional result type")
       (apply check "(|> 1 (lambda [(x bool/T)] x))" 20 "argument 1 of 'pipeline lambda' expects bool/T, got i32/T")
-      (apply check (text/format "(|> 1 " (text/join (array/repeat "inc" 129) " ") ")")
-        534 "split pipelines longer than 128 stages with let/*"))))
+      (apply check (text/format "(|> 1 (+ 1) " (text/join (array/repeat "inc" 128) " ") ")")
+        536 "split pipelines longer than 128 stages with let/*")
+      (apply check (text/format "(|> 1 " (text/join (array/repeat "inc" 1025) " ") ")")
+        4118 "split pipelines longer than 1024 stages with let/*")
+      (apply check "(|> true inc inc inc)" 20 "argument 1 of 'inc' expects i32/T, got bool/T"))))
 
 (test "pipeline reads check the receiver, index and arity without accepting type or binding positions"
   (and

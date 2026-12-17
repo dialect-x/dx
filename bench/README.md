@@ -277,6 +277,25 @@ The timer covers `withChanges` and `check`, including import resolution and type
 The benchmark reverses adapter order between rounds and reports nine samples after four warmups.
 When Node provides thread CPU timing, compare its median with elapsed time to identify scheduling noise.
 
+### Pipeline depth
+
+Run `node bench/pipeline.mjs COMMAND.wasm ADAPTER.wasm [BASELINE.wasm]` from the checkout.
+Build the adapters from `compiler/adapter.dx` and use the candidate command for the first adapter.
+The first adapter and CLI must handle 128, 129 and 1,024 identical unary stages.
+The benchmark executes each CLI module and checks the final value.
+With a baseline it also compares diagnostics, selected symbol details and compilation results across 72 programs within the old limit.
+
+Each timing uses a fresh in-memory snapshot and excludes fixture generation and CLI startup.
+Each row reports the median of 15 checks after nine warmups, alternating adapter order.
+Run `node --stack-size=256 bench/pipeline.mjs COMMAND.wasm ADAPTER.wasm` to exercise the candidate under a smaller Node stack.
+This is a stack budget check, not a measurement of exact frame sizes.
+
+Two local runs on an Intel Core i9-9980HK with Node 26.15.0 compared the iterative checker with `6ece5315`.
+At 128 repeated generic identity stages the candidate took 0.27–0.97 ms and the baseline took 1.37–5.72 ms.
+The corresponding speedups were 5.1× and 5.9×.
+Repeated named functions took 0.49–0.56 ms against 0.75–0.88 ms and local callbacks took 0.64–0.65 ms against 0.78 ms.
+The absolute times vary with host load and Wasm compilation.
+
 ### Generic layouts
 
 Run `node bench/generic-layout.mjs BEFORE.wasm AFTER.wasm` with compiler adapters built from `compiler/adapter.dx`.

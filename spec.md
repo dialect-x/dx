@@ -26,12 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Measure the cost and stack depth of long first-argument pipelines against equivalent nested calls.
-Start with named unary functions, generic identity functions and local callbacks.
-Check the CLI and in-memory adapter at the 128-stage boundary and preserve downstream inference, source ranges and the first invalid-stage diagnostic.
-Use the results to replace avoidable recursive checks before raising the limit.
+Extend iterative pipeline checking to mixed unary functions with known parameter and result types.
+Use a chain alternating two different types so repeated use of a single signature cannot pass by accident.
+Preserve source ranges, argument diagnostics, callback effects and downstream inference.
+Compare the general checker and the iterative path on the same small programs before extending the depth limit.
 
 ## Implementation notes
+
+Pipelines repeating one eligible unary name reuse the [iterative call checkers](.claude/skills/dx-compiler/references/lookup.md#checking-pipeline-stages).
+The [depth benchmark](bench/README.md#pipeline-depth) checks both compiler entry points and executes the generated modules.
 
 An [`apply` stage](.claude/skills/dx/references/language.md#first-argument-pipelines) invokes the incoming function with only the written arguments.
 The bare stage supplies no arguments.
@@ -110,7 +113,8 @@ The reader recognizes shorthand fields in an update stage while leaving map argu
 Resolve namespace aliases before selecting an intrinsic so a local namespace can still define its own `array/length`.
 The checker handles `(|> input f (g x))` as `(g (f input) x)` using ordinary call inference and effect checking.
 The [runtime tests](tests/pipeline.test.dx) cover input evaluation, early return, callbacks, parameter defaults and nested generic inference.
-A pipeline currently accepts up to 128 stages because the checker processes them as nested calls.
+General pipelines accept up to 128 stages.
+A repeated unary function with a reusable signature accepts up to 1,024 stages, counting both bare and parenthesized names.
 Keep the compiler and standard library buildable with the pinned seed before using new syntax in their sources.
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](README.md#compile-dx-in-memory).

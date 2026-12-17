@@ -5006,13 +5006,17 @@
   (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
   (native bool/T :default false)]
   (result/T Expr signature/Error)
+  (if (identity-shape sig)
+    (repeated-generic scope form items name start sig expected guide native (list/empty))
+    (named-call scope form items name start sig expected guide native)))
+
+(fn/private identity-shape [(sig function/T)] bool/T
   (match sig
     ({variables (:array binder) bounds (:array) parameters (:array {presence (Required) type input})
-      result output} :when (match (signature/underlying input)
+      result output} (match (signature/underlying input)
         ({head (Variable id _)} (and (ref/same id binder) (signature/same input output)))
-        (_ false))
-      (repeated-generic scope form items name start sig expected guide native (list/empty)))
-    (_ (named-call scope form items name start sig expected guide native))))
+        (_ false)))
+    (_ false)))
 
 ; Preserve the calling convention and the name resolution rules of the outer invocation.
 (fn/private repeated-target [(items (array/T reader/Form)) (native bool/T)] (option/T reader/Form)
@@ -5849,35 +5853,88 @@
       (do (vector/push steps step)
         (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide stack recipient)))))
 
+; A bare unary stage and its parenthesized spelling use the same function token.
+(fn/private unary-head [(stage reader/Form)] reader/Form
+  (match (get stage value)
+    ((Group 40 (:array head)) head)
+    (_ stage)))
+
 ; Build nested binary pipelines so each stage can receive the next call's expected input type.
 ; Keep the original tokens for binding, diagnostics and source queries.
-(fn/private pipe-input [(items (array/T reader/Form)) (i i32/T) (value reader/Form)] reader/Form
+(fn/private pipe-input [(items (array/T reader/Form)) (i i32/T) (value reader/Form) (unary bool/T)] reader/Form
   (if (= i (- (array/length items) 1)) value
     (let/* [
       (head (array/get items 0))
       (stage (array/get items i))
-      (parts (array/literal reader/Form head value stage))]
-      (pipe-input items (+ i 1) (new reader/Form (get value start) (get stage end) (variant _ Group 40 parts))))))
+      (parts (if unary (array/literal reader/Form (unary-head stage) value) (array/literal reader/Form head value stage)))]
+      (pipe-input items (+ i 1) (new reader/Form (get value start) (get stage end) (variant _ Group 40 parts)) unary))))
+
+; Reuse the argument type only when every call resolves to one function with matching input and result types.
+; Feed the ordinary iterative call checkers the original tokens and prefix ranges.
+(fn/private repeated-pipe [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (option/T (result/T Expr signature/Error))
+  (let/* [
+    (last (- (array/length items) 1))
+    (token (unary-head (array/get items last)))
+    (name (match (get token value) ((Symbol id) id) (_ (return (variant _ None)))))
+    (_ (if (iter/all (iter/range 2 last) (lambda [i]
+      (match (get (unary-head (array/get items i)) value) ((Symbol id) (text/= id name)) (_ false)))) () (return (variant _ None))))
+    (_ (match (symbol/scalar (get scope index) (get scope owner) name)
+      ((Some op) :when (or (text/= op "get") (pipeline-intrinsic op)
+        (match (maybe-binary-type (scalar-name op)) ((Some _) true) (_ false))
+        (match (simd/maybe-find op) ((Some _) true) (_ false))) (return (variant _ None)))
+      (_ ())))
+    (args (lambda [] (array/literal reader/Form token (pipe-input items 2 (array/get items 1) true))))]
+    (match (target scope token name)
+      ((Ok (Declared sig)) :when (or (identity-shape sig)
+        (match sig
+          ({variables (:array) parameters (:array {presence (Required) type input}) result output}
+            (and (signature/same input output) (! (signature/bounded input)) (! (function/restricted sig))))
+          (_ false)))
+        (variant _ Some (repeated-generic scope form (apply args) name 1 sig expected guide false (list/empty))))
+      ((Ok (Bound (:as {op (Local _)} callee))) :when (match (signature/underlying (get callee type))
+        ({head (Builtin) name (:or "->" "FnRef") args (:array input output)} (signature/same input output))
+        (_ false))
+        (variant _ Some (call scope form (apply args) name 1 callee)))
+      (_ (variant _ None)))))
 
 (fn/private pipe-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
     (count (array/length items))
     (_ (if (< count 3) (raise (error scope (array/get items 0) "|> expects an input and at least one stage")) ()))
-    ; Each stage uses the ordinary nested argument checker on the host stack.
+    (initial (array/get items 1))
+    (_ (match (get initial value)
+      ((Keyword _) (raise (error scope initial "expected a pipeline input expression")))
+      (_ ())))
+    (_ (if (> (- count 2) 1024)
+      (raise (error scope (array/get items 1026) "split pipelines longer than 1024 stages with let/*")) ()))
+    (fast (if (> count 3) (repeated-pipe scope form items expected guide) (variant _ None)))
+    (value (try/result (match fast
+      ((Some checked) checked)
+      (_ (pipe-stage scope form items expected guide)))))
+    (token (array/get items 0))]
+    ; Synthetic prefixes start after the written operator.
+    (do
+      (if (and (< (get form start) (get token start)) (! (signature/exits (get value type))))
+        (signature/report (get scope context) token (get value type)) ())
+      (variant _ Ok value))))
+
+(fn/private pipe-stage [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (let/* [
+    (count (array/length items))
     (_ (if (> (- count 2) 128)
       (raise (error scope (array/get items 130) "split pipelines longer than 128 stages with let/*")) ()))
-    (input (pipe-input items 2 (array/get items 1)))
-    (_ (match (get input value)
-      ((Keyword _) (raise (error scope input "expected a pipeline input expression")))
-      (_ ())))
+    (input (pipe-input items 2 (array/get items 1) false))
     (stage (array/get items (- count 1)))
     (parts (match (get stage value)
       ((Symbol _) (array/literal reader/Form stage))
       ((Group 40 (:as (:array {value (:or (Symbol _) (Group 40 (:array {value (Symbol _)} _ :rest)))} :rest) args)) args)
       (_ (raise (error scope stage "expected a function name or a call as a pipeline stage")))))
-    (head (array/get parts 0))
-    (value (try/result (match (get stage value)
+    (head (array/get parts 0))]
+    (match (get stage value)
       ((Group 40 (:array {value (Symbol "lambda")} :rest))
         (match (lambda-type/parse stage)
           ((Some shape)
@@ -5894,12 +5951,6 @@
           ((:or (Symbol "get") (Group _ _)) (infer scope call expected :guide guide))
           ((Symbol name) (invoke scope call args name expected guide :stage true))
           (_ (trap))))))))
-    (token (array/get items 0))]
-    ; Synthetic prefixes reuse the outer operator but begin after its written span.
-    (do
-      (if (and (< (get form start) (get token start)) (! (signature/exits (get value type))))
-        (signature/report (get scope context) token (get value type)) ())
-      (variant _ Ok value))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))

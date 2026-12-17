@@ -2817,7 +2817,11 @@ Only the failing stage evaluates its error expression.
 ```
 
 A pipeline needs an input and at least one stage.
-Split pipelines longer than 128 stages with `let/*` so the nested argument checker stays within its stack budget.
+The general limit is 128 stages.
+A pipeline repeating one unary name with matching input and output types can use up to 1,024 stages when the checker can reuse its signature.
+This covers ordinary required parameters without callback restrictions, unconstrained generic functions of type `A -> A` and known local callbacks.
+Both `f` and `(f)` count as the same unary stage.
+Split longer pipelines with `let/*`.
 
 ### Expressions
 

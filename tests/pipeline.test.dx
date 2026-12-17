@@ -15,6 +15,10 @@
 
 (fn/private (mark Phantom) [(value i32/T)] i32/T value)
 
+(test "repeated generic stages preserve a downstream constructor hint"
+  (let (value (option/T i32/T)) (|> (variant _ None) id (id) id)
+    (match value ((None) true) (_ false))))
+
 (test "explicit stages supply a phantom type and preserve the input through specialization"
   (= (|> 42 ((mark bool/T)) ((id i32/T))) ((id i32/T) ((mark bool/T) 42))))
 
