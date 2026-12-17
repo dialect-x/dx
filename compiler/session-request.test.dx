@@ -1,0 +1,27 @@
+(import session-request)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(test "unsaved requests split at the end of the JSON string"
+  (let/* [
+    (code "; 🙂 \"type --select\"\r\n(fn value [] i32/T 42)")
+    (query "type --with-definition --select (inside (form fn value) (atom value))")
+    (line (text/format "check-source  " (json/quote code)))]
+    (and
+      (match (session-request/try-parse line)
+        ((Ok {source source query "check"}) (text/= source code))
+        (_ false))
+      (match (session-request/try-parse (text/format line "  " query))
+        ((Ok {source source query actual}) (and (text/= source code) (text/= actual query)))
+        (_ false)))))
+
+(test "unsaved requests reject malformed framing and noninspection commands"
+  (array/all (array/literal text/T
+    "other-source \"test\"" "check-source null" "check-source \"unfinished"
+    "check-source \"\"type 1 1" "check-source \"\" build" "check-source \"\" module"
+    "check-source \"\" eval 1" "check-source \"\" check-source \"\"")
+    (lambda [line]
+      (match (session-request/try-parse line)
+        ((Err _) true)
+        (_ false)))))

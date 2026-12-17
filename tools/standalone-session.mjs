@@ -42,9 +42,9 @@ export function standaloneSession(compiler, entry, workspace) {
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
     // Keep the JSON payload intact for the compiler's string decoder.
-    checkSource(json) {
-      if (/[\r\n]/.test(json)) throw new Error('Expected a single line of JSON')
-      return request('check-source ' + json)
+    checkSource(payload) {
+      if (/[\r\n]/.test(payload)) throw new Error('Expected a single request line')
+      return request('check-source ' + payload)
     },
     bindings() { return request('bindings') },
     calls(locals) { return request(locals ? 'calls --bindings' : 'calls') },

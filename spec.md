@@ -15,7 +15,9 @@ Rename rechecks edited text against the original dependency snapshot.
 The external project checks pipe a rename into a check and verify that a rejected edit leaves stdout empty.
 Resident sessions use a file path to resolve imports.
 Send `check-source` followed by a JSON string to `dx check --stdio FILE` to check one unsaved revision.
-The next plain `check` reads the saved file.
+Append a checker query after the JSON string to inspect the same revision, for example `type --with-definition --select (atom total)`.
+The next plain request reads the saved file.
+Use `node bench/query-session.mjs --unsaved` to time mixed queries on the same unsaved source.
 Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.
 Use `node bench/check-session.mjs --unsaved` to measure repeated edits against `dx check -`.
 
@@ -30,10 +32,11 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Support position and selector queries against unsaved entry text in a resident session.
-Let a client request types and definitions together without saving a file or changing what a subsequent plain query sees.
-Compare offsets, spans, diagnostics and import changes against a fresh check of the same revision.
-Reuse the prepared revision across checks and queries for identical text.
+Preview a local rename in a resident checker session against saved or unsaved source.
+Reuse the prepared entry and its dependency snapshot to check binding identity before and after the edit.
+Support coordinates, offsets and a selector identifying one symbol.
+Reject capture and ambiguous selectors without changing the file or losing the original revision.
+Compare the resulting source and diagnostics with one-shot renames.
 
 ## Implementation notes
 

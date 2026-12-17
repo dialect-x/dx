@@ -17,6 +17,9 @@ Run the `local-compiler` command group to verify that `dx fix` can restore an un
 
 For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.
 For entry edits, send `check-source ` followed by `JSON.stringify(source)` and a newline without writing the file.
+For an inspection, append a space and the query before the newline.
+Decode the source string before tokenizing the query so spaces and escapes inside the source cannot move the query boundary.
+Key cached answers by the query within the validated snapshot, excluding the source payload.
 For dependency edits, update the dependency on disk and resend the entry or use `check` for the saved entry.
 Read one JSON reply before the next edit.
 Run `node tests/check-session.mjs --compiler FILE.wasm --overlay` to check cache invalidation across these transitions.

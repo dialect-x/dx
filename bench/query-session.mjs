@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
+import {readFileSync} from 'node:fs'
 import {createInterface} from 'node:readline'
 
 // Measure a cold check, the first visit to each query and ten mixed revisits.
-const file = process.argv[2]
-const queries = file ? ['calls --bindings'] : ['check', 'type 11 14', 'definition 11 14', 'effects main']
+const unsaved = process.argv[2] === '--unsaved'
+const file = unsaved ? undefined : process.argv[2]
+const entry = file ?? 'app/json-total.dx'
+const source = unsaved ? '; unsaved\n' + readFileSync(entry, 'utf8') : null
+const line = unsaved ? 12 : 11
+const queries = file ? ['calls --bindings'] : ['check', 'type ' + line + ' 14', 'definition ' + line + ' 14', 'effects main']
+if (unsaved) queries.push('type --with-definition --select (atom total)')
 const start = performance.now()
-const proc = spawn('./dx', ['check', '--stdio', file ?? 'app/json-total.dx'], {stdio: ['pipe', 'pipe', 'inherit']})
+const proc = spawn('./dx', ['check', '--stdio', entry], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
 const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
 const answers = new Map()
@@ -16,14 +22,22 @@ try {
   for (let round = 0; round <= 10; round++) {
     for (const query of queries) {
       const before = answers.size ? performance.now() : start
-      proc.stdin.write(query + '\n')
+      const prefix = unsaved ? 'check-source ' + JSON.stringify(source) + ' ' : ''
+      proc.stdin.write(prefix + query + '\n')
       const {value} = await replies.next()
       const elapsed = performance.now() - before
       if (round === 0) {
         const answer = JSON.parse(value)
         assert.ok(answer.ok, value)
-        if (query.startsWith('type ')) assert.equal(answer.type, '(-> Batch i64/T)')
-        if (query.startsWith('definition ')) assert.match(answer.definition, /json-total\.dx:11:13$/)
+        if (query.startsWith('type --with-definition')) {
+          assert.equal(answer.matches.length, 2)
+          for (const hit of answer.matches) {
+            assert.equal(source.slice(hit.start, hit.end), 'total')
+            assert.equal(hit.type, '(-> Batch i64/T)')
+            assert.ok(hit.definition.endsWith(entry + ':' + line + ':13'))
+          }
+        } else if (query.startsWith('type ')) assert.equal(answer.type, '(-> Batch i64/T)')
+        if (query.startsWith('definition ')) assert.ok(answer.definition.endsWith(entry + ':' + line + ':13'))
         if (query.startsWith('effects ')) assert.match(answer.effects, /fd_read/)
         answers.set(query, value)
       } else assert.equal(value, answers.get(query))

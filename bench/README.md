@@ -223,6 +223,10 @@ In one local comparison, median check, type, definition and effects times fell f
 The first effects request still checked the program and took 167 ms with reuse enabled.
 Every revisit verified file contents including standard library sources.
 
+Run `node bench/query-session.mjs --unsaved` to repeat the mixed requests with an extra line at the start of the entry.
+Each request includes the full JSON string and the benchmark checks that definition lines move with the edit.
+A paired selector also checks that both written occurrences of `total` resolve to the same function and that the returned ranges select its name.
+
 Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
 It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.
 Set `DX_COMPILER` to the candidate command and optionally set `DX_BASELINE` to a previous command to measure both sessions on identical revisions.

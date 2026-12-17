@@ -471,6 +471,15 @@ Each output line gives a source path, line and column or `unmapped` for a frame 
 For repeated checks from an editor, start `./dx check --stdio FILE`, send a line containing `check` after each save and read one JSON reply.
 For unsaved edits, send `check-source` followed by a JSON string with the complete source on the same line.
 Each revision uses the file’s import paths and applies only to that request.
+Append a query to inspect the revision without saving it.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check-source "(fn answer [] i32/T 42)" type --with-definition --select (atom answer)
+check
+EOF
+```
+
 The process exits on EOF.
 [Command reference](.claude/skills/dx/references/commands.md)
 

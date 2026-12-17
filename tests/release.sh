@@ -69,8 +69,9 @@ expect 'two words' ./greet 'two words'
 expect --help ./greet --help
 dx check main.dx
 # Check an unsaved revision under the original entry name and return to disk.
-expect $'{"ok":true}\n{"ok":true}' dx check --stdio main.dx <<'DX'
+expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx <<'DX'
 check-source "(import answer)\n(fn other [] i32/T (answer/value))"
+check-source "(import answer)\n(fn other [] i32/T (answer/value))" type 2 5
 check
 DX
 # Check a generated program without writing source to the project.

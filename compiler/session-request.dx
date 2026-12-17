@@ -1,0 +1,33 @@
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Carries a single unsaved entry and the inspection to run against it.
+(struct T [(source text/T) (query text/T)])
+
+(fn/private skip-space [(line text/T) (at i32/T)] i32/T
+  (if (and (< at (text/code-unit-length line))
+    (match (text/code-unit-at line at) ((:or 9 32) true) (_ false)))
+    (skip-space line (+ at 1)) at))
+
+; Decodes the JSON string after `check-source` and preserves the query's selector text.
+; Only inspections can run against an unsaved revision.
+(fn try-parse [(line text/T)] (result/T T text/T)
+  (let/* [
+    (prefix "check-source ")
+    (_ (if (text/starts-with line prefix) () (raise "expected check-source followed by a JSON string")))
+    (start (skip-space line (text/code-unit-length prefix)))
+    (token (try/result (json/try-read-string-at line start)
+      :map-error (lambda [_] "expected a JSON string containing the entry source")))
+    (end (get token second))
+    (next (skip-space line end))
+    (length (text/code-unit-length line))
+    (query (if (= next length) "check" (text/slice line next length)))
+    (verb (match (text/split-once query " ")
+      ((Some parts) (get parts first))
+      (_ query)))]
+    (if (and (= next end) (< next length)) (raise "expected a space after the entry source")
+      (match verb
+        ((:or "check" "type" "definition" "references" "effects" "calls" "bindings")
+          (variant _ Ok (new T (get token first) query)))
+        (_ (raise "expected a checker query after the entry source"))))))

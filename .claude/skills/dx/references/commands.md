@@ -526,12 +526,17 @@ To check an unsaved revision, send `check-source`, a space and a JSON string con
 Escape line breaks inside the string as `\n`.
 The checker resolves imports from the original entry location and validates the current contents of all dependencies.
 It never writes the revision to disk.
-The following session checks two unsaved revisions and then returns to the saved file.
+Append a space and a `type`, `definition`, `references`, `effects`, `bindings` or `calls` query to inspect that revision.
+Use the same arguments as a saved query, including `--with-definition` and `--select` where supported.
+Offsets and spans refer to the decoded source in UTF-16 code units.
+Repeat the source string for each request that needs it.
+The following session checks an invalid revision, inspects the corrected version and returns to the saved file.
 
 ```sh
 ./dx check --stdio app/hello.dx <<'EOF'
 check-source "(fn answer [] i32/T\n  true)"
-check-source "(fn answer [] i32/T\n  42)"
+check-source "(fn answer [] i32/T\n  42)" type --with-definition --select (atom answer)
+check-source "(fn answer [] i32/T\n  42)" definition --offset 4
 check
 EOF
 ```

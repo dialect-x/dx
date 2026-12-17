@@ -1,4 +1,5 @@
 (import body)
+(import session-request)
 (import binary)
 (import function)
 (import library)
@@ -440,9 +441,8 @@
     (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared paths (map/create)))]
     (do (set cache current (variant _ Some next)) (variant _ Ok next))))
 
-(fn/private inspect [(cache SessionCache) (entry Input) (line text/T) (kind Query) (name text/T)
-  (run (-> pipeline/Prepared (result/T text/T text/T)))
-  (overlay (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
+(fn/private inspect [(cache SessionCache) (entry Input) (overlay (option/T text/T)) (line text/T)
+  (kind Query) (name text/T) (run (-> pipeline/Prepared (result/T text/T text/T)))] (result/T text/T text/T)
   (let/* [
     (state (try/result (snapshot cache entry kind name :overlay overlay)))
     (_ (match (map/get (get state answers) line)
@@ -492,20 +492,14 @@
             (map/put current path item)
             (variant _ Ok (get item content))))))))
 
-(fn/private check-reply [(cache SessionCache) (entry Input) (overlay (option/T text/T))] (result/T text/T text/T)
-  (inspect cache entry "check" (variant _ Check) ""
-    (lambda [prepared]
-      (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))
-    :overlay overlay))
-
 (fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
   (if (text/starts-with line "check-source ")
-    (let code (try/result (json/read-string (text/slice line (text/code-unit-length "check-source ") (text/code-unit-length line)))
-      :map-error (lambda [_] "expected a JSON string containing the entry source"))
-      (check-reply cache entry (variant _ Some code)))
-    (query-reply cache entry line)))
+    (let request (try/result (session-request/try-parse line))
+      (query-reply cache entry (get request query) (variant _ Some (get request source))))
+    (query-reply cache entry line (variant _ None))))
 
-(fn/private query-reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
+(fn/private query-reply [(cache SessionCache) (entry Input) (line text/T) (overlay (option/T text/T))]
+  (result/T text/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
       (type-only (text/starts-with line "eval --type "))
@@ -539,12 +533,12 @@
         (= (array/length parts) 3))
         (let value (if (text/= row "--select")
           (text/slice line (text/code-unit-length "references --select ") (text/code-unit-length line)) col)
-          (inspect cache entry line (variant _ References) row
+          (inspect cache entry overlay line (variant _ References) row
             (lambda [prepared]
               (let rows (try/result (pipeline/references prepared (anchor row value)))
                 (variant _ Ok (text/format "{\"ok\":true,\"matches\":" rows "}")))))))
       ((:as (:array "type" "--with-definition" (:or "--select" "--offsets") _ :rest) parts)
-        (inspect cache entry line (variant _ TypeAt) "--with-definition"
+        (inspect cache entry overlay line (variant _ TypeAt) "--with-definition"
           (lambda [prepared]
             (let rows (try/result (if (text/= (array/get parts 2) "--select")
               (pipeline/selector-details prepared
@@ -555,32 +549,35 @@
         (let/* [
           (definition (text/= mode "definition"))
           (expression (text/slice line (text/code-unit-length (text/format mode " --select ")) (text/code-unit-length line)))]
-          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--select"
+          (inspect cache entry overlay line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--select"
             (lambda [prepared]
               (let rows (try/result (pipeline/query-selector prepared expression definition))
                 (variant _ Ok (text/format "{\"ok\":true,\"matches\":" rows "}")))))))
       ((:as (:array mode "--offsets" _ :rest) parts) :when (or (text/= mode "type") (text/= mode "definition"))
         (let definition (text/= mode "definition")
-          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--offsets"
+          (inspect cache entry overlay line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--offsets"
             (lambda [prepared]
               (let answers (try/result (pipeline/query-offsets prepared (offsets parts 2) definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
       ((:array "build") (build-reply cache entry false))
       ((:array "module") (build-reply cache entry true))
-      ((:array "check") (check-reply cache entry (variant _ None)))
+      ((:array "check")
+        (inspect cache entry overlay line (variant _ Check) ""
+          (lambda [prepared]
+            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
       ((:array "bindings")
-        (inspect cache entry line (variant _ Bindings) ""
+        (inspect cache entry overlay line (variant _ Bindings) ""
           (lambda [prepared]
             (let answer (try/result (pipeline/bindings prepared))
               (variant _ Ok (text/format "{\"ok\":true,\"bindings\":" (json/quote answer) "}"))))))
       ((:or (:array "calls") (:array "calls" "--bindings"))
         (let locals (text/= line "calls --bindings")
-          (inspect cache entry line (if locals (variant _ CallsWithBindings) (variant _ Calls)) ""
+          (inspect cache entry overlay line (if locals (variant _ CallsWithBindings) (variant _ Calls)) ""
             (lambda [prepared]
               (let answer (try/result (pipeline/calls prepared locals))
                 (variant _ Ok (text/format "{\"ok\":true,\"calls\":" (json/quote answer) "}")))))))
       ((:as (:array "effects" name :rest) parts)
-        (inspect cache entry line (variant _ Effects) name
+        (inspect cache entry overlay line (variant _ Effects) name
           (lambda [prepared]
             (let/* [
               (answer (try/result (if (text/= name "--select")
@@ -592,7 +589,7 @@
               (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
       ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
         (let definition (text/= mode "definition")
-          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
+          (inspect cache entry overlay line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
             (lambda [prepared]
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
