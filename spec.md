@@ -1753,7 +1753,7 @@ A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls 
 Entries resolve in the declaring namespace and must be unique by declaration identity.
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
 A named row on one callback payload of a required `result/T` grants only that case when the other payload binds a different name.
-For these parameters `dx type` distinguishes `(row 0 Ok)` from `(row 0 Err)` in the first slot.
+For a result carrying two callbacks, `dx type` distinguishes `(row 0 Ok)` from `(row 0 Err)` in the first slot even when neither callback binds a row.
 A shared name keeps the whole-slot display `(row 0)`.
 A returned closure can defer a captured callback through a chain of named helpers that ends by invoking the callback.
 Each call must preserve the data arguments by slot, even when labels change their written order.
@@ -2226,14 +2226,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer case-specific rows for a result parameter with two unannotated callbacks.
-For `(fn invoke [(t (result/T (-> i32/T) (-> i32/T)))] i32/T (match t ((Ok f) (f)) ((Err _) 0)))`, `dx type` currently reports `(row 0)` on both inputs and the call.
-Show the independent input cases and only `(row 0 Ok)` on the call.
-Retain a shared row when the programmer binds the same name on both callbacks.
-Check aliases, returned closures and a call through a helper with a case-specific contract.
-Compare declaration and call-site queries with row substitution disabled and replay both outcomes.
+Recognize immutable local aliases in a forwarding helper.
+In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), replace `(f)` in `forward` with `(let run f (run))`.
+This works with the written return contract.
+Change the return type to `(-> i32/T)` and keep the construction bound `:effects []`.
+The checker currently rejects construction with `delay -> relay -> forward -> indirect call`.
+Preserve the dependency on the error callback through aliases of the callback and its arguments.
+Reject hidden setup calls, swapped arguments and shadowed targets.
+Check declaration and call-site queries, then compare host calls and emitted bytes with the direct version.
 
 ### Recent progress
+
+[Type queries](compiler/position.test.dx) infer independent result cases through aliases, deferred calls and higher-order helpers.
+The [effect verifier](verify/README.md#host-access-through-callbacks) compares the inferred and written forms at declarations and uses.
 
 [Higher-order helper contracts](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) support independent permissions for result callbacks.
 The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) compares named and positional contracts across 128 programs.
@@ -2242,7 +2247,7 @@ The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) co
 The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
 
 [Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
-The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 576 programs and replays both paths.
+The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 576 pairs of programs and replays both paths.
 
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.
@@ -3823,6 +3828,8 @@ The callback may be a required input, the payload of one standard option or eith
 If just one case binds a row, the opposite payload must contain only data.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 A shared name or `(call task)` covers both payloads.
+Only a shared name ties the two inputs together for inference.
+Without annotations the checker infers separate dependencies for the two cases.
 Returned callback contracts can grant either or both case names independently.
 Higher-order helper types can select one callback by name or by position and case.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.

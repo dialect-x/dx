@@ -1083,16 +1083,31 @@
     (lambda [(line i32/T) (column i32/T)] text/T
       (match (position/query input index line column false) ((Ok answer) answer) (_ (trap))))))
 
-(test "shared result rows display one slot on both callbacks and the enclosing call"
+(test "an explicit shared result row keeps one slot on both callbacks and the call"
+  (let query (wrapper-query (text/format
+    "(import std/result :as r)\n"
+    "(fn invoke [(task (r/T (-> i32/T :effects [(row E)]) (FnRef i32/T :effects [(row E)])))]\n"
+    "  i32/T :effects [(row E)] (match task ((Ok f) (f)) ((Err g) (apply g))))"))
+    (text/= (query 2 5)
+      "(-> (r/T (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 0)])) i32/T :effects [(row 0)])")))
+
+(test "unannotated result callbacks keep independent rows through a type alias"
   (let/* [
-    (matches (lambda [(mark text/T)] bool/T
-      (let query (wrapper-query (text/format
-        "(import std/result :as r)\n"
-        "(fn invoke [(task (r/T (-> i32/T" mark ") (FnRef i32/T" mark ")))] i32/T" mark "\n"
-        "  (match task ((Ok f) (f)) ((Err g) (apply g))))"))
-        (text/= (query 2 5)
-          "(-> (r/T (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 0)])) i32/T :effects [(row 0)])"))))]
-    (and (matches "") (matches " :effects [(row E)]"))))
+    (shown "(r/T (-> i32/T :effects [(row 0 Ok)]) (FnRef i32/T :effects [(row 0 Err)]))")
+    (matches (lambda [(arms text/T) (effects text/T)] bool/T
+      (let/* [
+        (query (wrapper-query (text/format
+          "(import std/result :as r)\n"
+          "(type/alias Task (r/T (-> i32/T) (FnRef i32/T)))\n"
+          "(fn invoke [(task Task)] i32/T (let copy task (match copy " arms ")))\n"
+          "(fn run [] i32/T (invoke (variant _ Ok (lambda [] 7))))")))
+        (expected (text/format "(-> " shown " i32/T :effects [" effects "])"))]
+        (and (text/= (query 3 5) expected) (text/= (query 4 19) expected)))))]
+    (and
+      (matches "((Ok f) (f)) ((Err _) 0)" "(row 0 Ok)")
+      (matches "((Ok _) 0) ((Err g) (apply g))" "(row 0 Err)")
+      (matches "((Err g) (apply g)) ((Ok f) (f))" "(row 0 Ok) (row 0 Err)")
+      (matches "((Ok _) 1) ((Err _) 0)" ""))))
 
 (test "distinct result row queries retain cases across calls and aliases"
   (let/* [

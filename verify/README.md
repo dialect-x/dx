@@ -148,6 +148,7 @@ Discarding the callback target during row substitution must expose a forbidden h
 
 Run `node verify/effect.mjs --model caseHelperRows --mutate` for 128 programs and 256 executions.
 Compare named and positional permissions on a helper whose input carries two callbacks.
+Check that omitting the receiver’s own row annotations still infers the selected case at both the declaration and the call.
 Exercise inline and named helpers, type aliases and all combinations of closures and native references.
 Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.
 Dropping a selected callback during invocation must expose a forbidden host read.
@@ -374,7 +375,9 @@ Save both the payload before wrapping and the entire option after wrapping.
 Count initializer calls separately from unconditional setup when only the present branch saves a closure.
 The mutation ignores a present callback and must expose an undeclared host call.
 
-Run `node verify/effect.mjs --model deferredHelpers --mutate` for 576 programs and 1,152 executions.
+Run `node verify/effect.mjs --model deferredHelpers --mutate` for 576 pairs of programs and 2,304 executions.
+Compare unannotated callback payloads with independently named rows at the declaration and call site.
+Require identical emitted bytes for each pair.
 Check both result cases with a closure or a native callback forwarded through one or two helpers.
 The second helper uses labeled arguments in a different source order for the two-input cases.
 Compare setup calls with zero, one and two invocations and use subtraction to expose swapped arguments.
@@ -716,7 +719,8 @@ A contract that grants both cases retains both in the displayed return type even
 Check an invalid grant with an unrestricted caller, then check the caller against a valid grant.
 Dropping a selected case during substitution must allow an executable forbidden import.
 
-Run `node verify/effect.mjs --model pairedRows --mutate` for 288 pairs of named and positional permissions.
+Run `node verify/effect.mjs --model pairedRows --mutate` for 288 pairs of shared names and whole-parameter permissions.
+Only the shared name should collapse the two input rows in type queries.
 Check closures and native references in both cases of a result input.
 Compare type queries, host bounds and Wasm bytes for immediate and delayed invocation.
 Run both outcomes and verify that dropping the success callback from the returned bound permits a forbidden host call.

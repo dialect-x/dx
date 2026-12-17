@@ -302,16 +302,13 @@
         (pair-tag success failure name))
       (_ (if (binder-matches arrow name) (variant _ Some "") (variant _ None))))))
 
-; Distinguishes independently named callback payloads from a shared parameter row.
+; Keeps callback cases independent unless both payloads explicitly bind the same row.
 (fn distinct-rows [(type signature/Type)] bool/T
   (match (propagation/parts type)
     ((Some {success success failure failure}) :when (propagation/callback-pair type)
       (match (row-binder (get success token))
-        ((Some {value (Symbol name)})
-          (match (row-binder (get failure token))
-            ((Some {value (Symbol other)}) (! (text/= name other)))
-            (_ false)))
-        (_ false)))
+        ((Some {value (Symbol name)}) (! (binder-matches (get failure token) name)))
+        (_ true)))
     (_ false)))
 
 ; Resolves a named effect row without granting access to a differently named payload.

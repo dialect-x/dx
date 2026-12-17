@@ -1501,7 +1501,7 @@ function* casePermissions(delayed) {
   }
 }
 
-// Both callbacks bind the same row, including when only one is a native reference.
+// Compare an explicit shared binder with a whole-parameter permission on independent cases.
 function* pairedRows() {
   const imports = ['read', 'tick']
   const names = ['local', ...imports]
@@ -1509,9 +1509,8 @@ function* pairedRows() {
   const row = ' :effects [(row 0)]'
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
   for (const yes of kinds) for (const no of kinds) for (const delayed of [false, true]) {
-    const pair = mark => `(r/T (${yes} i32/T${mark}) (${no} i32/T${mark}))`
-    const result = delayed ? `(-> i32/T${row}) :effects []` : `i32/T${row}`
-    const queries = [['5 5', `(-> ${pair(row)} ${result})`]]
+    const pair = (ok, err = ok) => `(r/T (${yes} i32/T${ok}) (${no} i32/T${err}))`
+    const split = pair(' :effects [(row 0 Ok)]', ' :effects [(row 0 Err)]')
     for (const ok of names) for (const err of names) for (let mask = 0; mask < 4; mask++) {
       const bound = imports.filter((_, i) => mask & (1 << i))
       const denied = imports.filter(name => [ok, err].includes(name) && !bound.includes(name))
@@ -1524,6 +1523,9 @@ function* pairedRows() {
       for (const named of [false, true]) {
         const mark = named ? ' :effects [(row E)]' : ''
         const permission = named ? mark : ' :effects [(call task)]'
+        const result = delayed ? `(-> i32/T${row}) :effects []` : named ? `i32/T${row}` : 'i32/T :effects [(row 0 Ok) (row 0 Err)]'
+        const type = `(-> ${named ? pair(row) : split} ${result})`
+        const queries = [['5 5', type], [delayed ? '7 40' : '7 33', type]]
         const output = delayed ? `(-> i32/T${permission}) :effects []` : `i32/T${permission}`
         const replay = `(import std/result :as r)
 (import/fn read "env" "read" [] i32/T)
@@ -1942,15 +1944,17 @@ function* caseHelperRows() {
       for (const named of [true, false]) {
         const contract = named ? `(-> ${pair('E', 'F')} i32/T :effects [(row ${ok ? 'E' : 'F'})])` : normalized
         const target = inline ? `(lambda [t] ${body})` : 'invoke'
+        const argument = named ? pair('X', 'Y') : task
+        const bound = named ? ` :effects [(row ${ok ? 'X' : 'Y'})]` : ''
         const replay = `(import std/result)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 ${alias ? `(type/alias Handler ${contract})` : ''}
 (fn/private invoke [(t ${task})] i32/T ${body})
-(fn/private use [(k ${alias ? 'Handler' : contract}) (t ${pair('X', 'Y')})] i32/T :effects [(row ${ok ? 'X' : 'Y'})] (k t))
+(fn/private use [(k ${alias ? 'Handler' : contract}) (t ${argument})] i32/T${bound} (k t))
 (fn root [(flag bool/T)] i32/T (use ${target} ${call}))`
         const text = replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${allow ? 'read' : ''}]`)
-        yield {text, replay, runs, input, expected: !allow, queries: [['6 13', type]], sameAsPrevious: !named}
+        yield {text, replay, runs, input, expected: !allow, queries: [['6 13', type], ['7 33', type]], sameAsPrevious: !named}
       }
     }
   }
@@ -3436,7 +3440,8 @@ function* forwardedPayloads(data, relay) {
     const inputs = `[(f (${kind} ${types}))${data ? ' ' + params : ''}]`
     const helper = relay ? `
 (fn relay ${inputs} i32/T (forward ${data ? ':x x :y y :f f' : 'f'}))` : ''
-    const queries = [[relay ? '7 5' : '6 5', `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`]]
+    const type = `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`
+    const queries = [[relay ? '7 5' : '6 5', type], [relay ? '9 42' : '8 42', type]]
     const closure = `(lambda [${data ? 'x y' : ''}] (match task ((${active} f) ${call}) ((${inactive} _) 5)))`
     const body = setup ? `(do (tick) ${closure})` : closure
     for (const name of ['local', 'read']) for (const mode of ['active', 'inactive', 'choice']) {
@@ -3445,21 +3450,25 @@ function* forwardedPayloads(data, relay) {
       const arg = mode === 'active' ? yes : mode === 'inactive' ? no : `(if flag ${yes} ${no})`
       for (const count of [0, 1, 2]) {
         const use = ['0', run, `(+ ${run} ${run})`][count]
-        const replay = `(import std/result)
+        const program = task => `(import std/result)
 (import/fn read "env" "read" [${data ? "i32/T i32/T" : ""}] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [${params}] i32/T ${data ? '(- x y)' : '3'})
 (fn forward ${inputs} i32/T (apply f${args}))${helper}
-(fn save [(task (result/T (${kind} ${types} :effects [(row E)]) (${kind} ${types} :effects [(row F)])))]
+(fn save [(task ${task})]
   (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body})
 (fn root [(flag bool/T)] i32/T (let run (save ${arg}) ${use}))`
-        const text = replay.replace('i32/T (let run', 'i32/T :effects [tick] (let run')
         const runs = [0, 1].map(input => {
           const selected = mode === 'active' || (mode === 'choice' && input === 1)
           const calls = selected && name === 'read' ? count : 0
           return {input, calls, ticks: Number(setup), result: count * (selected ? 3 : 5) + 4 * calls}
         })
-        yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0)}
+        for (const named of [false, true]) {
+          const callbackType = row => `(${kind} ${types}${named ? ` :effects [(row ${row})]` : ''})`
+          const replay = program(`(result/T ${callbackType('E')} ${callbackType('F')})`)
+          const text = replay.replace('i32/T (let run', 'i32/T :effects [tick] (let run')
+          yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0), sameAsPrevious: named}
+        }
       }
     }
   }
@@ -3900,7 +3909,7 @@ const models = [
     '(variant _ Direct (list/empty))'],
   [enumParameters, 256, '(same-callbacks (get entry args) actual)', 'true'],
   [capturedEnums, 256, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [deferredHelpers, 576, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
+  [deferredHelpers, 1152, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
   [capturedResults, 288, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
   [savedFallbacks, 24, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
   [raisedErrors, 72, '(array/of-vector early)', '(array/literal body/Arm (new body/Arm fallback (variant _ None) next))'],

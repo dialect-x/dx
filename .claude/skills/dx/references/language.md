@@ -1115,6 +1115,9 @@ For the example above, `dx type` shows the following inferred signature.
 
 The number selects the parameter and the tag selects its callback.
 The outer row lists only `Ok` because the body discards the error callback.
+Omitting all three `:effects` clauses gives the same inferred signature.
+Use the same row name on both callbacks to tie their permissions together.
+An explicit `(call task)` permits both callbacks while leaving their inferred input rows independent.
 A function that invokes both callbacks on different paths shows `[(row 0 Ok) (row 0 Err)]` in its outer bound.
 On a named function, use the row names bound by its parameters.
 

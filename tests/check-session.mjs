@@ -2656,14 +2656,18 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /use -> indirect call/)
     }
 
-    // Query an unchanged reference after switching the grant between equally sized binders.
-    for (const [ok, err, active] of [['E', 'F', 'Ok'], ['F', 'E', 'Err'], ['E', 'E', 'Ok'], ['E', 'F', 'Ok']]) {
+    // Recheck an unchanged reference after binder edits, body-only edits and removing a shared row.
+    for (const [ok, err, active] of [
+      ['E', 'F', 'Ok'], ['F', 'E', 'Err'], ['E', 'E', 'Ok'], ['E', 'F', 'Ok'],
+      ['', '', 'Ok'], ['', '', 'Err'], ['E', 'E', 'Err'], ['', '', 'Err'],
+    ]) {
+      const mark = name => name ? ` :effects [(row ${name})]` : ''
       const body = active === 'Ok' ? '((Ok f) (f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (g))'
       writeFileSync(dep, `(import std/result)
-(fn use [(task (result/T (-> i32/T :effects [(row ${ok})]) (-> i32/T :effects [(row ${err})])))]
-  i32/T :effects [(row E)]
+(fn use [(task (result/T (-> i32/T${mark(ok)}) (-> i32/T${mark(err)})))]
+  i32/T${mark(ok && 'E')}
   (match task ${body}))`)
-      const row = tag => ok === err ? '(row 0)' : `(row 0 ${tag})`
+      const row = tag => ok && ok === err ? '(row 0)' : `(row 0 ${tag})`
       const type = `(-> (result/T (-> i32/T :effects [${row('Ok')}]) (-> i32/T :effects [${row('Err')}])) i32/T :effects [${row(active)}])`
       assert.deepEqual(await request('type 2 32'), {ok: true, type})
     }

@@ -280,7 +280,8 @@ Test a known, unknown and absent payload separately.
 Compare inferred and explicitly bounded versions for identical emitted bytes.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
-For independent result binders, query inference uses a separate `CaseInput` per payload and records the cases actually invoked.
+For a result with two callbacks, query inference uses a separate `CaseInput` per payload unless both bind the same explicit name.
+Test unannotated inputs separately from a shared name and a whole-slot permission with `pairedRows`.
 Keep the case tags in display rows and leave reusable schemes conservative at the whole-parameter level.
 Check that removing row substitution preserves type replies as well as host-access decisions with `node verify/effect.mjs --model distinctRows --mutate`.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.
