@@ -3664,7 +3664,25 @@
     (and
       (result/is-ok (check code ""))
       (reject "get h run" "get (do (read) h) run" "make -> read -> env.read")
-      (reject "[(run" "[(mut run" "make -> indirect call"))))
+      (result/is-ok (check (text/replace code "[(run" "[(mut run") "")))))
+
+(test "a captured mutable callback remains unresolved at invocation after reassignment"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(mut run (-> i32/T))]) "
+      "(struct Holder [(mut box Box)]) "
+      "(fn local [] i32/T 0) "
+      "(fn make [(h Holder)] (-> i32/T) :effects [] "
+      "  (lambda [] (apply (get (get h box) run)))) "
+      "(fn root [] i32/T :effects [] "
+      "  (let h (new Holder (new Box local)) "
+      "    (let f (make h) (do (set h box (new Box read)) 0))))"))
+    (invoke (text/replace code "read)) 0" "read)) (f)"))]
+    (and (result/is-ok (check code ""))
+      (match (check invoke "")
+        ((Err {message message}) (text/contains message "root -> indirect call"))
+        (_ false)))))
 
 (test "returned field grants follow nested imports and exclude siblings"
   (let/* [

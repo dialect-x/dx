@@ -675,18 +675,29 @@ function* mutable() {
       const update = outer
         ? `(set alias hooks (new Hooks ${ref(replacement)}))`
         : `(set (get alias hooks) run ${ref(replacement)})`
-      const text = `(import/fn read "env" "read" [] i32/T)
+      const field = '(get (get w hooks) run)'
+      const program = (resultType, body, saved, use) => `(import/fn read "env" "read" [] i32/T)
 (struct Hooks [(${outer ? '' : 'mut '}run ${type})])
 (struct Wrapper [(${outer ? 'mut ' : ''}hooks Hooks)])
 (fn local [] i32/T 42)
-(fn invoke [(w Wrapper)] i32/T (apply (get (get w hooks) run)))
+(fn invoke [(w Wrapper)] ${resultType} ${body})
 (fn root [] i32/T :effects []
   (let/* [
     (w (new Wrapper (new Hooks ${ref(initial)})))
-    (alias w)]
-    (do ${update} (invoke w))))`
+    (alias w)${saved ? '\n    (saved (invoke w))' : ''}]
+    (do ${update} ${use})))`
+      const text = program('i32/T', `(apply ${field})`, false, '(invoke w)')
       yield {text, expected: true, unresolved: true, path: ['root', 'invoke'],
         calls: Number(replacement === 'read'), result: replacement === 'read' ? 7 : 42}
+      // Copying the field saves the old callback while capturing the receiver observes the write.
+      for (const copy of [false, true]) for (const invoke of [false, true]) {
+        const resultType = copy ? type : '(-> i32/T)'
+        const factory = copy ? field : `(lambda [] (apply ${field}))`
+        const text = program(resultType, factory, true, invoke ? '(apply saved)' : '0')
+        const calls = Number(invoke && (copy ? initial : replacement) === 'read')
+        yield {text, expected: invoke, unresolved: invoke, path: invoke ? ['root'] : null,
+          reports: {invoke: '(effects)'}, calls, result: !invoke ? 0 : calls ? 7 : 42}
+      }
     }
   }
 }
@@ -5382,7 +5393,7 @@ const models = [
   [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
   [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
-  [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
+  [mutable, 80, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [eventRows, 288, '(join out extra)', '()'],

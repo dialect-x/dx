@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+A returned closure that forwards its arguments to a callback field on a captured record can be created without invoking the callback, even through mutable fields.
+It observes later writes through aliases.
+An invocation needs the field’s checked host bound or remains unresolved when the field is mutable and unbounded.
+
 For factories, `dx type` shows complete host rows on the returned callback separately from the construction row.
 For example, `(-> (-> i32/T :effects [read]) :effects [])` creates a callback without host calls and allows it to call `read` when invoked.
 An unresolved target keeps its callback arrow unannotated.
@@ -2364,7 +2368,7 @@ The returns model compares 48 programs that call returned functions directly or 
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
 Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
-Another 128 programs swap nested records and 16 replace a mutable link through an alias.
+Another 128 programs swap nested records and 80 replace a mutable link through an alias before invoking or discarding a callback.
 The enum model compares 128 pairs of calls that vary case selection, callback representation, guard placement and record wrapping.
 Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay each unsound checker change against a Wasm host.
 
@@ -2446,10 +2450,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check deferred calls through mutable callback fields.
-A closure that reads a mutable field when invoked should be constructible without charging the unknown call to its creator.
-Compare a captured receiver with a callback copied out before a field update.
-Keep invocation conservative after mutation and check the actual call order across an imported factory.
+Keep host calls in a computed field receiver on the correct side of a returned lambda.
+For `(lambda [] (apply (get (do (mark) h) run)))`, charge both `mark` and the field invocation only when the closure runs.
+Contrast that with evaluating the same receiver outside the lambda, where discarding the closure still calls `mark`.
+Check both inferred rows, explicit bounds and runtime order without moving any executable code.
 See [row-polymorphic host effects](#row-polymorphic-host-effects).
 
 ### Recent progress

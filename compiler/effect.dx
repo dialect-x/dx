@@ -2663,10 +2663,12 @@
     (if known (list/for-each path (lambda [entry] (set entry forwards (variant _ Some true)))) ())
     known))
 
-; Reading an immutable path from a capture has no setup effects and preserves callback identity.
-(fn/private captured-path [(params (array/T function/Parameter)) (expr body/Expr)] bool/T
+; A chain of field reads from a capture has no setup calls.
+; Only callback lookup can tolerate mutation because it discards mutable identities and retains checked bounds.
+(fn/private captured-path [(params (array/T function/Parameter)) (expr body/Expr)
+  (callback bool/T :default false)] bool/T
   (match (get expr op)
-    ((Get parent _ {mutable false}) (captured-path params parent))
+    ((Get parent _ field) (and (or callback (! (get field mutable))) (captured-path params parent callback)))
     (_ (captured-local params expr))))
 
 ; Keep effectful receivers and invocation parameters inside the lambda.
@@ -2888,7 +2890,7 @@
       (restore-result uses target parents))
     ; Preserve the receiver’s local aliases when the invocation reads a captured field.
     ((Call (:as {op (Get _ _ _)} target) args)
-      :when (and (captured-path params target) (forwards-inputs params args 0))
+      :when (and (captured-path params target :callback true) (forwards-inputs params args 0))
       (restore-result uses target parents))
     (_ (forwarding-body uses expr params original))))
 

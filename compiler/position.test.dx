@@ -1654,7 +1654,7 @@
     (and
       (see "(if x (get h run) (get h run))" one)
       (see "(if x (get h run) (get h edit))" unknown)
-      (see "(lambda [] (apply (get h edit)))" "(-> Box bool/T (-> i32/T))")
+      (see "(lambda [] (apply (get h edit)))" unknown)
       (at (text/format box
         "(fn both [(h Box) (g (-> i32/T)) (x bool/T)] (-> i32/T) "
         "(if x (lambda [] (apply (get h run))) g))") 2 5

@@ -637,9 +637,11 @@ The checker must report the shortest path to a host call, including the second v
 Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations with each callback inside its own record.
 The field reader alone reports the selected parent field followed by `run`.
 Compare the two visits even when only a nested field changes.
-Run `node verify/effect.mjs --model mutable --mutate` for 16 updates that replace the callback or its enclosing record through an alias.
+Run `node verify/effect.mjs --model mutable --mutate` for 80 programs that replace the callback or its enclosing record through an alias.
 Every call through a mutable link without a declared field bound must stay unresolved.
-The Wasm result and host call count depend on the replacement.
+A direct call and a closure capturing the receiver observe the replacement.
+A callback copied before the write observes the original value.
+Check the return value and host call count for both representations and verify that discarding either callback runs neither host function.
 
 Run `node verify/effect.mjs --model payloads --mutate` for 128 programs that select callbacks from an enum.
 Each case has the same two callbacks separated by an integer.

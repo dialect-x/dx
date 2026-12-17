@@ -2402,6 +2402,13 @@ Named initializers preserve the same targets when written in a different order.
 A mutable field can change through an alias, so the checker keeps an unbounded call through it unresolved.
 The immutable sibling keeps its own target.
 
+Returning `(get box task)` copies the current callback.
+Returning `(lambda [] (apply (get box task)))` captures the box and reads its field when the closure runs.
+If the caller replaces `task`, the copy still calls the old function and the closure calls the replacement.
+Neither form invokes the callback during construction.
+A checked field bound applies to every replacement.
+Without one, the checker leaves invocation through a mutable field unresolved.
+
 A lambda can also return its record or enum argument unchanged or wrap it in a new value.
 For example, `(visit (new Pair read local) (lambda [p] (new Box p)))` preserves both callbacks in the boxed pair.
 Selecting a field inside the lambda works too.

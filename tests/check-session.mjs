@@ -3764,6 +3764,45 @@ async function checkAnnotations() {
       }
     }
 
+    // A saved callback and a saved receiver observe opposite sides of the same write.
+    for (const checked of [false, true, false]) {
+      const bound = checked ? ' :effects [read tick]' : ''
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Box [(mut task (-> i32/T${bound}))])
+(fn defer [(h Box)] (-> i32/T) :effects [] (lambda [] (apply (get h task))))
+(fn copy [(h Box)] (-> i32/T) :effects [] (get h task))`)
+      const source = `(import dep)
+(fn discard [] i32/T :effects []
+  (let job (dep/defer (new dep/Box dep/read)) 0))
+(fn run [] i32/T${checked ? ' :effects [dep/read dep/tick]' : ''}
+  (let/* [
+    (h (new dep/Box dep/read))
+    (later (dep/defer h))
+    (before (dep/copy h))]
+    (do (set h task dep/tick) (+ (before) (later)))))`
+      writeFileSync(file, source)
+      assert.deepEqual(await request('effects discard'), {ok: true, effects: '(effects)'})
+      const effects = checked
+        ? '(effects\n  (import/fn "env" "read" (path "run" "dep/read"))\n  (import/fn "env" "tick" (path "run" "dep/tick")))'
+        : '(effects\n  (unresolved "indirect call" (path "run")))'
+      assert.deepEqual(await request('effects run'), {ok: true, effects})
+      const output = join(dir, 'mutable-capture.wasm')
+      const built = spawnSync(dx, ['build', ...selected, '--module', file, '-o', output])
+      assert.equal(built.status, 0, built.stderr.toString())
+      const trace = []
+      const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output)), {env: {
+        read() { trace.push('read'); return 12 },
+        tick() { trace.push('tick'); return 30 },
+      }})
+      assert.equal(instance.exports.discard(), 0)
+      assert.deepEqual(trace, [])
+      assert.equal(instance.exports.run(), 42)
+      assert.deepEqual(trace, ['read', 'tick'])
+      writeFileSync(file, source.replace(/\(fn run \[\] i32\/T.*/, '(fn run [] i32/T :effects [dep/read]'))
+      assert.match((await request()).diagnostic, checked ? /run -> dep\/tick -> env.tick/ : /run -> indirect call/)
+    }
+
     // Recheck assignments in a dependent file even when the changed field is never read.
     writeFileSync(file, `(import dep :as api)
 (fn/private install [(h api/Hooks)] unit/T :effects []
