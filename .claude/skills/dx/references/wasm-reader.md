@@ -474,7 +474,7 @@ Type and segment lookup belong to later validation.
 | Destination type, source type | `ArrayCopy` |
 | None | `ArrayLen` |
 
-For a non-recursive array with an open layout or declared parent, recovery emits a [declared array](types.md#declared-wasmgc-arrays).
+For an array with an open layout or declared parent, recovery emits a [declared array](types.md#declared-wasmgc-arrays).
 It preserves the parent chain and emits explicit widening when a function returns a child through its parent type.
 Recovery supports length, indexed reads, writes, fills and copies on these arrays.
 It emits `array/type/new-default`, `array/type/repeat` and `array/type/literal` with the declared type to preserve the Wasm heap identity.
@@ -740,10 +740,9 @@ The [linking tests](../../../../tests/gc-recovery.mjs) pass records between inde
 
 ### Mutually recursive records and arrays
 
-A multi-member recursion group can contain mutually recursive records.
-Keep the finality of every record in the group’s layout key.
-Changing only the second record from final to open also changes the Wasm type of the first record.
-Arrays must remain final.
+A multi-member recursion group can contain mutually recursive records and declared arrays in either order.
+Keep the finality and parent of every member in the group’s layout key.
+Changing only the second member from final to open also changes the Wasm type of the first member.
 All members must be reachable from one another through fields, array elements or parent links within the group.
 For example, a field in the parent can point to the child while the child’s parent declaration supplies the return edge.
 Include isolated members in the count.
@@ -754,15 +753,15 @@ Exposing one member in a signature exposes the whole group.
 
 The [heap emitter](../../../../compiler/layout.dx) sorts a recursive component by expanded type name length and then by spelling.
 A parent in the same component moves ahead of its child if needed.
-Generated record names have equal width.
-Their fixed-width decimal indices preserve member order.
-A mixed group begins with records followed by one or more arrays.
-Each array refers to an earlier member of the group, possibly another array, with either nullability.
+Generated names for records and declared arrays have equal width.
+Their fixed-width decimal indices preserve member order even for references to later members.
+Structural arrays must follow these declarations because their expanded names are longer.
+Each structural array refers to an earlier member of the group, possibly another array, with either nullability.
 
 Check the order without expanding nested names.
-Track the width added by each array and nullable wrapper.
+Track the width added by each structural array and nullable wrapper.
 At equal width compare the outer array spelling first, then the nullable wrapper and finally the element positions whose order has already been checked.
-Reject duplicate layouts within one group and a separate singleton array with the same element and mutability as a recursive array.
+Reject duplicate structural array layouts within one group and a separate singleton array with the same element and mutability as a structural array in a recursive group.
 dX interns arrays by element and mutability and would merge the distinct Wasm types.
 
 Check both whole-module and selected-export recovery.
@@ -784,6 +783,8 @@ Use `array/length` directly on a concrete array or an abstract array reference.
 An immutable array can supply the source of a copy.
 Reject set, fill, copy destinations and segment initializations that write to immutable slots.
 
+A singleton `(type $node (sub (array (mut (ref null $node)))))` recovers as `(array/type node (array/T (Nullable node)) :wasm/open)`.
+The [declared array checks](../../../../tests/cli-array-recovery.mjs) link independent modules to check cyclic values, required references and the ordering of mixed groups.
 A singleton `(type $tree (array (mut (ref null $tree))))` recovers as an alias of [`recursive-array/T`](standard-library.md#arrays).
 The reader preserves its self-reference across imports, exports and repeated equivalent type declarations.
 An outer array with the same element type retains its own heap identity.
@@ -1635,7 +1636,7 @@ For local function signatures and `call_ref` or `return_call_ref`, callback para
 The aggregate can occupy a singleton group or belong to an earlier strongly connected group of records and arrays.
 The entire group must precede the callback even if only one member appears in its signature.
 A record can inherit from an earlier member of its group.
-Records and non-recursive arrays may be open.
+Records and arrays may be open.
 A record grouped with its own visitor can also appear in a separate callback with a different signature.
 For example, a record with a field of type `(FnRef Node i32/T)` can pass through a callback of type `(FnRef Node Node)`.
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.

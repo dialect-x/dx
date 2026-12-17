@@ -2881,7 +2881,7 @@
 
 ; Resolve earlier groups first.
 ; References inside a group use relative positions until the entire ordered group has been compared.
-(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T i32/T))
+(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T))
 
 (fn/private dependency [(types TypeSection) (index i32/T) (pending (list/T AggregateTask))] (list/T AggregateTask)
   (match (indexed-heap-kind types index)
@@ -2946,14 +2946,19 @@
         (_ (variant _ Err fail)))
       (variant _ Err fail))))
 
-(fn/private first-array [(types TypeSection) (index i32/T) (end i32/T)] i32/T
-  (if (= index end) end
-    (match (get (array/get (get types types) index) composite)
-      ((Struct _) (first-array types (+ index 1) end))
-      (_ index))))
+(fn/private array-at [(types TypeSection) (index i32/T)] bool/T
+  (match (get (array/get (get types types) index) composite)
+    ((Array _) true)
+    (_ false)))
+
+; Records and declared arrays share the generated positional names.
+; Structural arrays follow them because their expanded names are longer.
+(fn/private first-structural-array [(types TypeSection) (index i32/T) (end i32/T)] i32/T
+  (if (or (= index end) (and (array-at types index) (root-type (array/get (get types types) index)))) index
+    (first-structural-array types (+ index 1) end)))
 
 ; Heap names sort by length, then spelling.
-; Generated record names have equal width.
+; Generated declaration names have equal width.
 ; Store just the extra width of each expanded array name.
 ; At equal width compare the array wrapper first, then the optional nullable wrapper.
 ; Within one spelling the already checked element positions give the remaining order.
@@ -2962,8 +2967,9 @@
   (if (= at (array/length widths)) true
     (let/* [
       (index (+ start at))
-      (field (match (get (array/get (get types types) index) composite)
-        ((Array field) field)
+      (ty (array/get (get types types) index))
+      (field (match (get ty composite)
+        ((Array field) :when (root-type ty) field)
         (_ (return false))))
       (writable (get field mutable))
       (ref (match (get field storage)
@@ -2998,8 +3004,8 @@
     (has-callback (match callback ((Some _) true) (_ false)))
     (members (if has-callback (- count 1) count))
     (end (+ first members))
-    (array-start (first-array types first end))
-    (_ (if (and (< index end) (bool/= is-array (>= index array-start))) () (return (variant _ Err fail))))
+    (array-start (first-structural-array types first end))
+    (_ (if (and (< index end) (bool/= is-array (array-at types index))) () (return (variant _ Err fail))))
     (arrays (- end array-start))
     (_ (if (and (> arrays 1)
       (! (ordered-arrays types group array-start (array/repeat 0 arrays) 0 -1 false false)))
@@ -3009,7 +3015,7 @@
     (_ (match graph
       ((Some edges) :when has-callback (digraph/connect edges end (- end 1)))
       (_ false)))
-    (emit (list/prepend (variant AggregateTask Emit group array-start members) rest))
+    (emit (list/prepend (variant AggregateTask Emit group members) rest))
     ; Resolve earlier aggregates mentioned only by callback slots before constructing the record.
     (dependencies (match callback
       ((Some sig) (signature-dependencies types first sig emit))
@@ -3018,13 +3024,14 @@
       dependencies
       (lambda [(tasks (list/T AggregateTask)) (i i32/T)] (result/T (list/T AggregateTask) ExpressionError)
         (let/* [
-          (fields (try/result (member-fields types i (>= i array-start) fail)))
+          (array-member (array-at types i))
+          (fields (try/result (member-fields types i array-member fail)))
           (next (match (get (array/get (get types types) i) supertype)
             ((Some parent) :when (in-group group parent)
               (match graph
                 ((Some edges) (do (digraph/connect edges i parent) tasks))
                 (_ (return (raise fail)))))
-            ((Some parent) (list/prepend (variant AggregateTask Visit parent (>= i array-start)) tasks))
+            ((Some parent) (list/prepend (variant AggregateTask Visit parent array-member) tasks))
             (_ tasks)))]
           (aggregate-dependencies types group i graph fields next fail))))))]
     ; A group that would split into multiple compiler components would silently change its Wasm identity.
@@ -3135,8 +3142,8 @@
     ((Empty) (variant _ Ok ()))
     ((Link task rest)
       (let next (match task
-        ((Emit group array-start members)
-          (do (try/result (resolve-group bindings group array-start members fail)) rest))
+        ((Emit group members)
+          (do (try/result (resolve-group bindings group members fail)) rest))
         ((Inspect index)
           (if (set/insert seen index)
             (let types (get (get bindings interface) types)
@@ -3161,7 +3168,7 @@
       (do (try/result (resolve-aggregates bindings (list/prepend (variant AggregateTask Visit index is-array) (list/empty)) (set/create) fail))
         (result/of-option (map/get (get bindings aggregates) index) fail)))))
 
-(fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup) (array-start i32/T)
+(fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup)
   (count i32/T) (fail ExpressionError)] (result/T unit/T ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
@@ -3172,7 +3179,7 @@
       (lambda [(i i32/T)] (result/T unit/T ExpressionError)
         (let/* [
           (index (+ (get group first) i))
-          (is-array (>= index array-start))
+          (is-array (array-at types index))
           (fields (try/result (member-fields types index is-array fail)))
           (layout (try/result (resolve-aggregate bindings group visibility index is-array fields prior fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
@@ -3250,10 +3257,6 @@
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
     (ty (array/get (get (get (get bindings interface) types) types) index))
     (open (! (get ty final)))
-    ; Declared arrays currently require a non-recursive singleton group.
-    (_ (if (and is-array (! (root-type ty))
-      (or (!= (get group count) 1) (self-array index params)))
-      (return (raise fail)) ()))
     (parent (match (get ty supertype)
       ((None) (variant (option/T AggregateLayout) None))
       ((Some i)
@@ -3352,7 +3355,7 @@
               (text/append out (if is-array " " " ["))
               (if is-array
                 (match (get layout storage)
-                  ("array" :when (self-array (get layout index) (get layout fields))
+                  ("array" :when (and (! (named-array layout)) (self-array (get layout index) (get layout fields)))
                     (text/append out (self-array-member layout "T")))
                   ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                   (_ (text/append out (text/format (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/T"))))
@@ -5807,7 +5810,7 @@
     (_ (if (get ctx constant) (set (get layout visibility) exposed true) ()))
     (storage (get layout storage))
     (packed (! (text/= storage "array")))
-    (recursive (self-array (get layout index) (get layout fields)))
+    (recursive (and (! (named-array layout)) (self-array (get layout index) (get layout fields))))
     (element (parameter-type (get layout fields) 0))
     (invalid (variant ExpressionError UnsupportedOperandType position))
     (writable (set/contains (get layout writable) 0))

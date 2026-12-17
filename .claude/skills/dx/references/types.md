@@ -33,6 +33,10 @@ Keep ordinary array types and aliases for final roots.
 (fn widen [(items Comparable)] Values (as Values items))
 ```
 
+A declared array can refer to itself, as in `(array/type Node (array/T (Nullable Node)) :wasm/open)`.
+A nullable slot can start empty and later point back to the array itself.
+A required slot must receive an explicit value for every element, even though an empty literal needs no values.
+
 An open intermediate array uses `:wasm/open :wasm/parent Values`.
 A child can narrow an immutable element type.
 A mutable child must preserve its parent's element type and every child must preserve mutability.

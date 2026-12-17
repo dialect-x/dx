@@ -43,6 +43,16 @@
         (_ false)))))
 
 ; The first record points to the second and only the second is open.
+(test "an open recursive array keeps its own element type"
+  (let bytes (binary (byte-array/literal
+    1 14 2 80 0 94 99 0 1 96 1 100 0 1 100 0
+    3 2 1 1
+    7 5 1 1 102 0 0
+    10 6 1 4 0 32 0 11))
+    (match (wasm/all-declarations bytes)
+      ((Ok source) (text/contains source "(array/type R0000000000 (array/T (Nullable R0000000000)) :wasm/open)"))
+      (_ false))))
+
 (test "recursive record recovery attaches finality to the correct group member"
   (let bytes (binary (byte-array/literal
     1 20 2 78 2 95 1 99 1 0 80 0 95 1 99 0 0 96 0 1 100 0

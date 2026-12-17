@@ -151,6 +151,104 @@ for (const [slot, segment, kind] of [
   assert.equal(result.status, 1, result.stdout)
   assert.equal(result.stdout, '')
 }
+for (const mutable of [true, false]) {
+  for (const nullable of [true, false]) {
+    const ref = `(ref ${nullable ? 'null ' : ''}$node)`
+    const type = `(type $node (sub (array ${mutable ? `(mut ${ref})` : ref})))`
+    const input = execFileSync('wasm-tools', ['parse'], {input: `(module ${type}
+      (func (export "empty") (result (ref $node)) array.new_fixed $node 0)
+      (func (export "wrap") (param (ref $node)) (result (ref $node))
+        local.get 0 i32.const 1 array.new $node)
+      (func (export "head") (param (ref $node)) (result ${ref})
+        local.get 0 i32.const 0 array.get $node)
+      ${nullable ? `(func (export "blank") (result (ref $node))
+        i32.const 1 array.new_default $node)` : ''}
+      ${mutable ? `(func (export "link") (param (ref $node) (ref $node))
+        local.get 0 i32.const 0 local.get 1 array.set $node)` : ''})`})
+    const consumer = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${type}
+      (import "api" "head" (func $head (param (ref $node)) (result ${ref})))
+      (import "api" "wrap" (func $wrap (param (ref $node)) (result (ref $node))))
+      (func (export "roundtrip") (param (ref $node)) (result ${ref})
+        local.get 0 call $wrap call $head)
+      (func (export "read") (param (ref $node)) (result ${ref})
+        local.get 0 i32.const 0 array.get $node))`}))
+    writeFileSync(binaryPath, input)
+    const result = reverse()
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\(array\/type node .* :wasm\/open\)/)
+    assert.doesNotMatch(result.stdout, /recursive-array\//)
+    const rebuilt = compile(result.stdout)
+    execFileSync('wasm-tools', ['validate'], {input: rebuilt})
+    const original = new WebAssembly.Instance(new WebAssembly.Module(input)).exports
+    for (const api of [original, new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports]) {
+      const {roundtrip, read} = new WebAssembly.Instance(consumer, {api}).exports
+      const leaf = original.empty()
+      assert.equal(roundtrip(leaf), leaf)
+      const node = api.wrap(leaf)
+      assert.equal(read(node), leaf)
+      if (nullable) assert.equal(read(api.blank()), null)
+      if (mutable) {
+        api.link(node, node)
+        assert.equal(read(node), node)
+        assert.equal(original.head(node), node)
+      }
+    }
+    if (!nullable) {
+      const invalid = execFileSync('wasm-tools', ['parse'], {input: `(module ${type}
+        (func (export "bad") (result (ref $node)) i32.const 0 array.new_default $node))`})
+      assert.equal(WebAssembly.validate(invalid), false)
+      writeFileSync(binaryPath, invalid)
+      assert.equal(reverse('bad').status, 1)
+    }
+  }
+}
+{
+  // The parent's element and the child's parent link form one recursive component.
+  const types = `(rec (type $base (sub (array (ref null $child))))
+    (type $child (sub final $base (array (ref null $child)))))`
+  const input = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (func (export "up") (param (ref $child)) (result (ref $base)) local.get 0))`})
+  const consumer = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "api" "up" (func $up (param (ref $child)) (result (ref $base))))
+    (func (export "size") (result i32)
+      i32.const 7 array.new_default $child call $up array.len))`}))
+  writeFileSync(binaryPath, input)
+  const result = reverse('up')
+  assert.equal(result.status, 0, result.stderr)
+  for (const bytes of [input, compile(result.stdout)]) {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(consumer, {api}).exports.size(), 7)
+  }
+}
+// Reverse the record and array to catch any sorting that changes the recursion group.
+for (const form of ['record-first', 'array-first', 'two-arrays', 'structural-tail']) {
+  const node = '(type $node (sub (array (mut (ref null $link)))))'
+  const record = '(type $link (struct (field (ref $node))))'
+  const array = form === 'two-arrays' || form === 'structural-tail'
+  const link = form === 'two-arrays' ? '(type $link (sub (array (ref $node))))'
+    : form === 'structural-tail' ? '(type $link (array (ref $node)))' : record
+  const types = form === 'record-first' ? `(rec ${link} ${node})` : `(rec ${node} ${link})`
+  const input = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (func (export "make") (result (ref $node)) (local (ref $node))
+      i32.const 1 array.new_default $node local.tee 0
+      i32.const 0 local.get 0 ${array ? 'array.new_fixed $link 1' : 'struct.new $link'}
+      array.set $node local.get 0))`})
+  const consumer = new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (import "api" "make" (func $make (result (ref $node))))
+    (func (export "cycle") (result i32) (local (ref $node))
+      call $make local.tee 0 i32.const 0 array.get $node
+      ${array ? 'i32.const 0 array.get $link' : 'struct.get $link 0'}
+      local.get 0 ref.eq))`}))
+  writeFileSync(binaryPath, input)
+  const result = reverse('make')
+  assert.equal(result.status, 0, form + ' ' + result.stderr)
+  for (const bytes of [input, compile(result.stdout)]) {
+    execFileSync('wasm-tools', ['validate'], {input: bytes})
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(consumer, {api}).exports.cycle(), 1, form)
+  }
+}
 for (const bits of [8, 16]) {
   const types = `
     (type $base (sub (array (mut i${bits}))))

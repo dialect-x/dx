@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+Recovery preserves self-references in open arrays and the order of records and declared arrays in a shared recursion group.
+For example, `(array/type Node (array/T (Nullable Node)) :wasm/open)` can hold a reference to itself.
+The [cross-module tests](tests/cli-array-recovery.mjs) verify cycles, required slots and a parent whose element refers to its child.
+Final singleton arrays without parents retain their structural recursive types.
+
 Declared arrays support packed 8-bit and 16-bit integer storage.
 For example, `(array/type Bytes byte-array/T :wasm/open)` uses byte storage and accepts `i32/T` operands.
 Use `byte-array/get-signed` for sign extension or `byte-array/get` for zero extension.
@@ -16,7 +21,7 @@ The constructors preserve the declared layout and check the element type before 
 Recovery retains operand order and evaluates repeated values once.
 
 Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) to exchange non-final WasmGC arrays and their children across modules.
-Recovery preserves non-recursive array hierarchies, including read-only element narrowing and invariant mutable storage.
+Recovery preserves declared array hierarchies, including read-only element narrowing and invariant mutable storage.
 The [module tests](tests/cli-array-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
 
 Use `dx build --module -` to compile a single dX module from stdin.
@@ -2492,10 +2497,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover open arrays with a self-reference in a singleton recursion group.
-Start with a mutable array of nullable references to itself and exchange a cyclic value with an independently assembled module.
-Check immutable slots and required references, including the prohibition on default construction for required slots.
-Keep ordinary final self-referential arrays on their structural recursive array types.
+Preserve recursion groups where a final array without a parent precedes a record.
+The compiler currently sorts expanded structural array names after named declarations, so recovery rejects this order.
+Use positional declarations when needed to keep the original order and check identity by linking an independent consumer.
+Preserve structural aliases where their existing ordering works and continue to reject disconnected groups.
 
 ### Recent progress
 
