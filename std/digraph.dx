@@ -52,6 +52,13 @@
         true)
       false)))
 
+; Counts distinct outgoing edges without copying the neighbors.
+; @returns Zero for a missing key or a node with no successors.
+(fn (out-degree (Key hash/Hash)) [(graph (T Key)) (key Key)] i32/T
+  (match (map/get (get graph nodes) key)
+    ((None) 0)
+    ((Some links) (vector/length (get links out)))))
+
 ; Inspects outgoing edges.
 ; @returns destination keys in insertion order or an empty array for a missing node.
 (fn (neighbors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)

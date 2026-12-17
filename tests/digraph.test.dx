@@ -19,6 +19,17 @@
 (fn/private reaches [(graph (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T
   (iter/any (digraph/breadth-first graph a) (lambda [key] (= key b))))
 
+(test "out-degree counts unique destinations including a self-loop"
+  (let graph ((digraph/create i32/T))
+    (do
+      (digraph/connect graph 1 2)
+      (digraph/connect graph 1 2)
+      (digraph/connect graph 1 1)
+      (and (= 2 (digraph/out-degree graph 1))
+        (= 0 (digraph/out-degree graph 2))
+        (= 0 (digraph/out-degree graph 3))
+        (= 2 (digraph/size graph))))))
+
 (test "components agree with mutual reachability on every three-node graph"
   (iter/all (iter/range 0 512) (lambda [mask]
     (let/* [

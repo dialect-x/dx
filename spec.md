@@ -26,13 +26,15 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Measure generic layout checks with many independent wrappers and shared leaf targets alongside long chains.
-Skip return-path queries for targets with no outgoing parameter flow if this recovers the shallow case without slowing common checks.
-Keep the first expanding edge in declaration order and include an invalid cycle after a large safe prefix.
+Extend `dx eval` previews to public record values, starting with a standard library record such as `diagnostic/Counts`.
+Preserve field names in declaration order and share the existing nested display budget.
+Check ordinary and resident replies and keep opaque representations hidden.
 
 ## Implementation notes
 
-[Generic layout checking](compiler/growth.dx) searches directly for a single wrapping edge and shares one strongly connected component index across multiple edges.
+[Generic layout checking](compiler/growth.dx) skips cycle detection when every wrapping edge ends at a node without successors.
+The [layout benchmark](bench/generic-layout.mjs) compares shared and independent leaves with chains and cycles.
+For other graphs the checker searches directly for a single wrapping edge and shares one strongly connected component index across multiple edges.
 Checking the original edges in order preserves the first diagnostic even when the index visits nodes in a different order.
 The [graph tests](tests/digraph.test.dx) compare mutual reachability on all 512 directed three-node graphs and exercise a 20,001-node chain and cycle.
 

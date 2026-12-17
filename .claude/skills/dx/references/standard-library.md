@@ -4491,6 +4491,7 @@ Keep node records separately when they carry mutable data.
   Self-links are allowed.
 - `digraph/size` counts nodes.
   `digraph/contains` checks membership.
+  `digraph/out-degree` counts distinct destinations without copying the neighbors and returns zero for missing keys.
   `digraph/neighbors` and `digraph/predecessors` return fresh arrays of outgoing and incoming neighbors in insertion order.
   A missing key has no neighbors.
 - `digraph/breadth-first` and `digraph/reverse-breadth-first` return iterators starting at the supplied node.

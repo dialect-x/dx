@@ -277,6 +277,14 @@ The timer covers `withChanges` and `check`, including import resolution and type
 The benchmark reverses adapter order between rounds and reports nine samples after four warmups.
 When Node provides thread CPU timing, compare its median with elapsed time to identify scheduling noise.
 
+### Generic layouts
+
+Run `node bench/generic-layout.mjs BEFORE.wasm AFTER.wasm` with compiler adapters built from `compiler/adapter.dx`.
+Each check starts with a fresh snapshot and includes parsing, resolution and layout checks.
+The fixtures cover shared and independent leaf targets, chains with zero, one or many wrapped edges and a cycle that must report its first expanding edge.
+The benchmark rotates adapter order and reports the median of 15 checks after nine warmups per fixture.
+Repeat with the adapters reversed and use `node --no-liftoff` to isolate optimized Wasm execution when compilation during warmup obscures small differences.
+
 ### Batched definition locations
 
 Run `node bench/definition-batch.mjs BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.

@@ -57,6 +57,10 @@
   (let/* [
     (graph (get state graph))
     (wrapped (get state wrapped))
+    ; A return path must leave its target by at least one edge.
+    (_ (if (vector/all wrapped (lambda [edge]
+      (= 0 (digraph/out-degree graph (get (get edge to) slot)))))
+      (return (variant _ Ok ())) ()))
     (groups (if (> (vector/length wrapped) 1)
       (variant option/T Some (digraph/strongly-connected-components graph))
       (variant option/T None)))]

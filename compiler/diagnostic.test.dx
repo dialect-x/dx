@@ -337,6 +337,15 @@
       (rejects (text/format prefix "(enum (Safe T) (X (End (Option T)))) (enum (End T) (Z T)) (enum (First T) (X (Second (Option T)))) (enum (Second T) (Y (First (Option T))))")
         113 "expanding generic layout for 'Second'"))))
 
+(test "leaf wrappers before expanding layouts preserve the first cycle location"
+  (let prefix (text/format
+    "(enum (Wrap A) (Box A)) (enum (Leaf A) (End A)) "
+    (text/join (array/init 512 (lambda [i]
+      (text/format "(enum (Safe" i " A) (Item (Leaf (Wrap A))))"))) "\n"))
+    (marked prefix
+      "(enum (First A) (Item (|Second (Wrap A)))) (enum (Second A) (Item (First (Wrap A))))"
+      "expanding generic layout for 'Second'")))
+
 (test "generic function inference and recursive specialization"
   (let prefix (text/format
     "(enum (Option T) (None) (Some T)) "
