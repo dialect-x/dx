@@ -1393,6 +1393,32 @@ Case tags require a standard result with two callbacks.
 The checker verifies the handler even if the caller always supplies a known case.
 A handler that invokes the error callback fails the check even when that callback is pure.
 
+A helper can also take a result with one fixed callback bound and one named row.
+Here the fallback must be pure and the handler may invoke either callback.
+
+```dx
+(import std/result)
+
+(type/alias Handler
+  (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects []))
+    i32/T :effects [(row E)]))
+
+(fn/private run [(handle Handler) (task (result/T (-> i32/T :effects [(row X)]) (-> i32/T :effects [])))] i32/T
+  :effects [(row X)]
+  (handle task))
+
+(test "a mixed helper can invoke its pure fallback"
+  (= (run (lambda [task]
+    (match task
+      ((Ok f) (f))
+      ((Err fallback) (fallback))))
+    (variant _ Err (lambda [] 7))) 7))
+```
+
+The positional spelling of `Handler` is `(-> (result/T (-> i32/T) (-> i32/T :effects [])) i32/T :effects [(row 0 Ok)])`.
+Only the open case can supply a row.
+If the fallback permits a host import, the handler needs its own permission to invoke that fallback.
+
 #### Sharing a host row with a result parameter
 
 A required result parameter can share its callback’s row with other callbacks.

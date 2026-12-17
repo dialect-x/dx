@@ -58,7 +58,7 @@
   (match type
     ({head (Builtin) name "->" token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} args parts}
       (array/any parts signature/bounded))
-    ({head (Builtin) name "->" :token} (written-receiver token))
+    ({head (Builtin) name "->" :token :args} (or (written-receiver token) (array/any args signature/bounded)))
     (_ false)))
 
 (fn/private restricted-input [(type signature/Type)] bool/T
@@ -174,6 +174,11 @@
         (and (safe success) (safe failure)))
       (_ (safe (row-input ctx type))))))
 
+; A helper can delegate the open case while requiring data-only signatures on both callbacks.
+(fn/private helper-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+  (if (text/= (open-case type) "") (row-callback ctx type accept)
+    (array/all (get type args) (lambda [arg] (callback-data (get (signature/underlying arg) args) accept)))))
+
 ; Recognizes a closure passed directly or through standard options.
 (fn closure-input [(type signature/Type)] bool/T
   (match (signature/underlying (default/row-leaf type))
@@ -196,7 +201,7 @@
 (fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (let callback (lambda [(arg signature/Type)] (row-callback ctx arg accept))
+      (let callback (lambda [(arg signature/Type)] (helper-callback ctx arg accept))
         (and (> (array/length args) 1)
           (apply accept (array/get args (- (array/length args) 1)))
           (array/any args callback)
@@ -242,10 +247,13 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
-            (if (row-callback ctx (array/get args slot) accept) ()
+            (if (helper-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
             (if (or (text/= tag "") (propagation/callback-pair (array/get args slot))) ()
               (raise (signature/error ctx entry "a case row requires callbacks in both result cases")))
+            (let open (open-case (array/get args slot))
+              (if (or (text/= open "") (text/= open tag)) ()
+                (raise (signature/error ctx entry "a mixed result row must select the unbounded callback case"))))
             (if (claim-row success failure binding) ()
               (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))
             (set/insert seen slot)
@@ -289,14 +297,14 @@
     (if (binder-matches failure name) (variant _ Some (if first "" "Err"))
       (if first (variant _ Some "Ok") (variant _ None)))))
 
-; Only a result with two named payloads can grant less than the whole position.
-(fn/private helper-binding [(ctx signature/Context) (input reader/Form) (name text/T)] (option/T text/T)
+; A fixed sibling never contributes to a named grant.
+(fn/private helper-binding [(ctx signature/Context) (input reader/Form) (type signature/Type) (name text/T)] (option/T text/T)
   (let arrow (helper-input ctx input)
     (match (get input value)
       ((Group 40 (:array _ success failure))
         :when (and (ref/same arrow success) (match (row-binder failure) ((Some _) true) (_ false)))
         (pair-tag success failure name))
-      (_ (if (binder-matches arrow name) (variant _ Some "") (variant _ None))))))
+      (_ (if (binder-matches arrow name) (variant _ Some (open-case type)) (variant _ None))))))
 
 ; Identifies the open case when the other callback has a fixed bound.
 (fn open-case [(type signature/Type)] text/T
@@ -368,7 +376,8 @@
 
 ; Resolves a callback and its host permissions while preserving native result slots.
 (fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
-  (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
+  (parameters (option/T (array/T Parameter)) :default (variant _ None))
+  (resolved (option/T signature/Type) :default (variant _ None))] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
       (match (get written value)
@@ -377,7 +386,9 @@
             ((Group 91 entries)
               (let/* [
                 (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
-                (type (try/result (signature/annotation ctx plain)))
+                (type (match resolved
+                  ((Some value) value)
+                  (_ (try/result (signature/annotation ctx plain)))))
                 ; Input rows index the helper’s own arguments while result rows refer to the enclosing parameters.
                 (projections ((vector/create signature/RowBinding)))
                 (slots (match parameters
@@ -424,18 +435,32 @@
         (_ (if (> (signature/callback-bound failure) 0) failure success))))
     (_ input)))
 
-; A bound on the helper belongs to its own inputs when they introduce row names.
+(fn/private result-input [(ctx signature/Context) (input reader/Form)] bool/T
+  (match (get input value)
+    ((Group 40 (:array {value (Symbol kind)} _ _))
+      (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
+    (_ false)))
+
+; Resolve named binders and positional result rows before checking the outer arrow.
 (fn/private local-rows [(ctx signature/Context) (written reader/Form)] bool/T
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
-      (and (> (signature/callback-bound written) 0)
-        (array/any parts (lambda [part] (match (row-binder (helper-input ctx part)) ((Some _) true) (_ false))))))
+      (let end (signature/callback-bound written)
+        (and (> end 2)
+          (iter/any (iter/range 1 (- end 1)) (lambda [i]
+            (let input (array/get parts i)
+              (match (row-binder (helper-input ctx input))
+                ((Some _) true)
+                (_ (and (result-input ctx input)
+                  (match (get (array/get parts (+ end 1)) value)
+                    ((Group 91 entries) (array/any entries row-entry))
+                    (_ false)))))))))))
     (_ false)))
 
 ; Canonicalize names before checking the ordinary numeric helper contract.
 ; Only input arrows bind names and each spelling can cover several positions.
 (fn/private helper-contract [(ctx signature/Context) (written reader/Form) (parts (array/T reader/Form))]
-  (result/T reader/Form signature/Error)
+  (result/T signature/Type signature/Error)
   (let/* [
     (end (signature/callback-bound written))
     (bound (array/get parts (+ end 1)))
@@ -444,18 +469,21 @@
       (_ (raise (signature/error ctx bound "expected a list of host functions for callback effects")))))
     (positions (array/init (if (> end 2) (- end 2) 0) (lambda [i] i)))
     (plain (array/clone parts))
-    (_ (try/result (array/try-for-each positions (lambda [(slot i32/T)] (result/T unit/T signature/Error)
+    (args (try/result (array/try-init (- end 1) (lambda [(slot i32/T)] (result/T signature/Type signature/Error)
       (let/* [
         (i (+ slot 1))
         (input (array/get parts i))
         (arrow (helper-input ctx input))]
-        (match (row-binder arrow)
-          ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
-          ((Some _) :when (ref/same input arrow) (variant _ Ok (array/set plain i (unbound-arrow arrow))))
-          ((Some _)
-            (let [stripped _] (try/result (unbound-wrapper ctx input arrow))
-              (variant _ Ok (array/set plain i stripped))))
-          (_ (variant _ Ok ()))))))))
+        (if (= i (- end 1)) (signature/annotation ctx input)
+          (match (row-binder arrow)
+            ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
+            ((Some _) :when (ref/same input arrow)
+              (do (array/set plain i (unbound-arrow arrow)) (signature/annotation ctx (array/get plain i))))
+            ((Some _)
+              (let [stripped type] (try/result (unbound-wrapper ctx input arrow))
+                (do (array/set plain i stripped) (variant _ Ok type))))
+            (_ :when (result-input ctx input) (checked-alias ctx input :mixed true))
+            (_ (signature/annotation ctx input)))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)
@@ -463,7 +491,7 @@
           (let start (vector/length out)
             (do
               (array/for-each positions (lambda [slot]
-                (match (helper-binding ctx (array/get parts (+ slot 1)) name)
+                (match (helper-binding ctx (array/get parts (+ slot 1)) (array/get args slot) name)
                   ((Some tag)
                     (let/* [
                       (number (with site {value (variant reader/Value Number (text/of-i32 slot) (f64/from-i32 slot))}))
@@ -477,7 +505,8 @@
         (_ (variant _ Ok (vector/push out entry))))))))]
     (do
       (array/set plain (+ end 1) (with bound {value (variant _ Group 91 (array/of-vector out))}))
-      (variant _ Ok (with written {value (variant _ Group 40 plain)})))))
+      (callback-type (signature/index ctx) ctx (with written {value (variant _ Group 40 plain)}) true
+        :resolved (variant _ Some (signature/make (signature/source ctx) written "->" (variant _ Builtin) args))))))
 
 ; Checks an alias where its host names are defined.
 (fn alias-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
@@ -507,17 +536,20 @@
 ; A checked boundary can enforce a result case or a chain of standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
-  (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
+  (parameters (option/T (array/T Parameter)) :default (variant _ None))
+  (mixed bool/T :default false)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
       (let/* [
         (ok (try/result (result-payload ctx success holes parameters)))
-        (err (try/result (result-payload ctx failure holes parameters)))]
-        (if (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))
-          (and (signature/bounded err) (! (signature/bounded ok)) (! (row-data ctx ok))))
+        (err (try/result (result-payload ctx failure holes parameters)))
+        (type (try/result (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err))))]
+        (if (and (or (! mixed) (text/= (open-case type) ""))
+          (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))
+            (and (signature/bounded err) (! (signature/bounded ok)) (! (row-data ctx ok)))))
           (raise (signature/error ctx written "the opposite result case must carry data or a bounded callback"))
-          (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err)))))
+          (variant _ Ok type))))
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
       (let payload (if (> (signature/callback-bound child) 0)
@@ -547,7 +579,7 @@
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 parts) :when (local-rows ctx written)
-      (contract-type index ctx (try/result (helper-contract ctx written parts)) true))
+      (helper-contract ctx written parts))
     ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
       (let/* [
         (count (- (array/length parts) 1))
@@ -675,8 +707,7 @@
       (_ (trap)))))
 
 ; Resolve a named wrapper once and retain the plain form for higher-order contracts.
-(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)
-  (parameter bool/T :default false)]
+(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
   (let/* [
     (children (match (get input value) ((Group 40 children) children) (_ (trap))))
@@ -693,7 +724,7 @@
       (_ false)))
     (plain (with input {value (variant _ Group 40 updated)}))
     (type (match children
-      ((:array (:as {value (Symbol kind)} head) ok err) :when (and parameter (! paired))
+      ((:array (:as {value (Symbol kind)} head) ok err) :when (! paired)
         (let/* [
           (open (try/result (signature/annotation ctx (array/get updated (+ slot 1)))))
           (other (try/result (result-payload ctx (if (= slot 0) err ok) (variant _ None) (variant _ None))))]
@@ -722,7 +753,7 @@
     (match (row-binder arrow)
       ((Some name) :when (! (ref/same arrow written))
         (let/* [
-          ([_ type] (try/result (unbound-wrapper ctx written arrow :parameter true)))
+          ([_ type] (try/result (unbound-wrapper ctx written arrow)))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
           (slot (payload-index written arrow))

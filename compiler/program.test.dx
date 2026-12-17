@@ -3436,6 +3436,33 @@
       (reject input (text/replace dep body (text/format "(do (tick) " body ")")) "tick -> env.tick")
       (reject input (text/replace dep "((Ok _) 0)" "((Ok f) (f))") "returned callback exceeds its permitted effects"))))
 
+(test "mixed helper rows preserve the fixed case across aliases and indirect calls"
+  (let/* [
+    (code (text/format
+      "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (type/alias Fixed (-> i32/T :effects [tick])) "
+      "(type/alias Handler (-> (r/T (-> i32/T :effects [(row E)]) Fixed) i32/T :effects [tick (row E)])) "
+      "(fn invoke [(t (r/T (-> i32/T) (-> i32/T)))] i32/T (match t ((Ok f) (f)) ((Err g) (g)))) "
+      "(fn use [(k Handler)] i32/T :effects [tick] (k (variant _ Err tick))) "
+      "(fn root [] i32/T :effects [tick] (use invoke))"))
+    (pos (text/replace (text/replace code " :effects [(row E)]" "") "(row E)" "(row 0 Ok)"))
+    (fixed (text/replace code "tick (row E)" "tick"))
+    (reject (lambda [(input text/T) (reason text/T)] bool/T
+      (match (check input "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check pos ""))
+      (result/is-ok (check (text/replace fixed "((Ok f) (f))" "((Ok f) 0)") ""))
+      (reject fixed "indirect call")
+      (reject (text/replace pos "0 Ok" "0 Err") "must select the unbounded callback case")
+      (reject (text/replace pos "0 Ok" "0") "must select the unbounded callback case")
+      (reject (text/replace code "Err tick" "Err read") "use -> read -> env.read")
+      (reject (text/replace code "tick (row E)" "(row E)") "invoke -> tick -> env.tick")
+      (reject (text/replace code "(r/T (-> i32/T) (-> i32/T))"
+        "(r/T (-> i32/T :effects []) (-> i32/T :effects []))") "matching helper parameter"))))
+
 (test "shared result rows bind both cases in a higher-order helper"
   (let/* [
     (code (text/format

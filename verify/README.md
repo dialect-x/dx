@@ -148,6 +148,11 @@ Compare closure and native signatures with callbacks in either result payload fo
 Check that the data case skips invocation while setup calls remain visible in every case.
 Discarding the callback target during row substitution must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 256 programs and 512 executions.
+Compare the inferred types and emitted Wasm of equivalent named and positional helper contracts.
+Exercise both callback orders, a pure or host-calling fallback, inline and named implementations and aliased signatures.
+Removing the projected call from the checker must expose an unauthorized read at runtime.
+
 Run `node verify/effect.mjs --model caseHelperRows --mutate` for 128 programs and 256 executions.
 Compare named and positional permissions on a helper whose input carries two callbacks.
 Check that omitting the receiver’s own row annotations still infers the selected case at both the declaration and the call.

@@ -18,7 +18,7 @@ Construction needs its own permissions and propagation preserves the callback’
 Each case of a standard result can carry its own fixed host bound on a closure or native reference.
 Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
-A required result parameter can combine a fixed bound in one case with a named row in the other.
+A required result parameter can combine a fixed bound in one case with a named row in the other, including inside a higher-order helper signature.
 The caller must satisfy the fixed bound even when the callee ignores that case.
 
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
@@ -2292,10 +2292,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support the same mix of fixed and named callback effects in higher-order helper signatures.
-Check both case orders and reject helpers that widen a fixed permission or move the named row to the other case.
+Check mixed callback contracts through a receiver passed to a forwarding function.
+Exercise local receiver aliases and reject changes that move a row or widen a fixed bound at the wrong level of the call chain.
 
 ### Recent progress
+
+The [session tests](tests/check-session.mjs) compare resident type queries and diagnostics with a fresh compiler after moving a row, tightening a fixed bound and restoring an imported helper alias.
+
+The [mixedHelperRows model](verify/README.md#host-access-through-callbacks) compares named and positional helper signatures with one fixed callback and one open row.
+The [compiler tests](compiler/program.test.dx) check indirect calls and preserve the fixed case even when the helper omits the named grant.
 
 The [mixedResultInputs model](verify/README.md#host-access-through-callbacks) checks direct and forwarded result arguments with a named row in one case and a fixed callback bound in the other.
 It checks both case orders, including helpers that discard the argument.
@@ -4058,6 +4063,8 @@ A helper can mix closures, native function references and value inputs.
 A closure or native reference input may be wrapped in consecutive standard options or in either case of one standard result.
 The opposite result payload must pass the data check in the declaring namespace or be a second callback.
 In the latter case check both callback signatures and preserve the known case during substitution.
+When one callback has a fixed bound, a positional grant must select the other case explicitly.
+The helper needs its own permission for any imports it may invoke through the fixed callback.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire wrapper.
 A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.

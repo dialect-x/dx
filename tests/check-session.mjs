@@ -2698,6 +2698,27 @@ async function checkAnnotations() {
       else assert.deepEqual(reply, {ok: true})
     }
 
+    // Change only the imported handler and query the call site before rechecking the file.
+    writeFileSync(file, `(import dep)
+(fn root [] i32/T :effects [dep/tick]
+  (dep/use (lambda [t] (match t ((Ok f) (f)) ((Err g) (g))))))`)
+    for (const [tag, grant] of [['Ok', 'tick'], ['Err', 'tick'], ['Ok', ''], ['Ok', 'tick']]) {
+      const open = '(-> i32/T :effects [(row E)])'
+      const fixed = `(-> i32/T :effects [${grant}])`
+      const pair = tag === 'Ok' ? `${open} ${fixed}` : `${fixed} ${open}`
+      writeFileSync(dep, `(import std/result)
+(import/fn tick "env" "tick" [] i32/T)
+(type/alias Handler (-> (result/T ${pair}) i32/T :effects [tick (row E)]))
+(fn use [(k Handler)] i32/T :effects [tick] (k (variant _ Err tick)))`)
+      const queries = ['type 3 5', 'check']
+      const replies = freshReplies(queries)
+      if (grant) {
+        assert.deepEqual(replies[1], {ok: true})
+        assert.ok(replies[0].type?.includes(`(row 0 ${tag})`), JSON.stringify(replies))
+      } else assert.match(replies[1].diagnostic, /must be host-independent.*tick -> env.tick/)
+      for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+    }
+
     // Change just the dependency in the returned contract, leaving the implementation pure.
     writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)
@@ -5116,18 +5137,19 @@ async function checkProjectEdits() {
   for await (const line of lines) remaining.push(JSON.parse(line))
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
+function freshReplies(queries) {
+  const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
+    input: queries.join('\n') + '\n', encoding: 'utf8',
+  })
+  assert.equal(fresh.status, 0, fresh.stderr)
+  const expected = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(expected.length, queries.length)
+  return expected
+}
+
 // Compare mixed resident requests with an independent process for each revision.
 async function checkReuse() {
   const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run', 'bindings', 'calls', 'calls --bindings']
-  function freshReplies(queries) {
-    const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
-      input: queries.join('\n') + '\n', encoding: 'utf8',
-    })
-    assert.equal(fresh.status, 0, fresh.stderr)
-    const expected = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
-    assert.equal(expected.length, queries.length)
-    return expected
-  }
   async function revision(ok, first = 'check') {
     const expected = freshReplies(queries)
     assert.equal(expected[0].ok, ok)

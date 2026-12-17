@@ -3245,6 +3245,26 @@
     (vector/push pending (new Obligation value (get field type)
       (text/format "callback field '" (get field name) "'"))) ()))
 
+; Only delegated cases are free and a fixed sibling keeps its bound even without a grant.
+(fn/private proof-inputs [(ctx signature/Context) (contract signature/Type) (permissions signature/Effects)]
+  (result/T Callbacks signature/Error)
+  (let/* [
+    (args (get (callback-type contract) args))
+    (slots (get permissions slots))
+    (positions (if (function/helper contract) (iter/range 0 (- (array/length args) 1)) (iter/of-array slots)))
+    (inputs ((vector/create Callback)))
+    (_ (try/result (iter/try-for-each positions (lambda [(slot i32/T)] (result/T unit/T signature/Error)
+      (let/* [
+        (type (array/get args slot))
+        (granted (array/any slots (lambda [i] (= i slot))))
+        (tag (if granted (signature/row-case permissions slot) (function/open-case type)))]
+        (if (and (! granted) (text/= tag "")) (variant _ Ok ())
+          (let/* [
+            (target (variant Known Direct (single (if granted (variant _ Closure) (variant _ Unknown)))))
+            (value (if (text/= tag "") target (try/result (case-grant ctx type tag target))))]
+            (variant _ Ok (vector/push inputs (new Callback slot value))))))))))]
+    (variant _ Ok (list/of-array (array/of-vector inputs)))))
+
 ; Prove only the selected payload so one case cannot authorize its sibling.
 (fn/private prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
   (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)
@@ -3277,13 +3297,7 @@
               (resume-value bindings scope stack (aggregate contract (variant _ Choices (list/empty)))))))
           tag)
         (targets bindings scope value))
-        (list/of-array (try/result (array/try-map slots (lambda [(slot i32/T)] (result/T Callback signature/Error)
-          (let/* [
-            (tag (signature/row-case permissions slot))
-            (free (variant Known Direct (single (variant _ Closure))))
-            (value (if (text/= tag "") free
-              (try/result (case-grant (get scope context) (array/get (get (callback-type contract) args) slot) tag free))))]
-            (variant _ Ok (new Callback slot value))))))))
+        (try/result (proof-inputs (get scope context) contract permissions)))
       (result/map-error (finish index cache root search resolve) (lambda [issue]
         (signature/problem (get root source) site
           (text/format label
