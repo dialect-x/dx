@@ -58,6 +58,15 @@ async function checkOverlay() {
   assert.deepEqual(await request(), ok)
   assert.deepEqual(await overlay(code), ok)
   assert.deepEqual(await overlay(code), ok)
+  const names = '; 🙂\r\n(fn a [] i32/T 7) (fn (keep A) [(x A)] A x)'
+  const inspect = 'type --with-definition --select (name (form fn))'
+  assert.deepEqual(await overlay(names, inspect), {ok: true, matches: [
+    {start: 10, end: 11, type: '(-> i32/T)', definition: file + ':2:5'},
+    {start: 29, end: 33, type: '(-> A A)', definition: file + ':2:24'},
+  ]})
+  assert.deepEqual(await request(inspect), {ok: true, matches: [
+    {start: 4, end: 9, type: '(-> i32/T)', definition: file + ':1:5'},
+  ]})
   const bad = await overlay(code.replace('i32/T', 'i64/T'))
   assert.equal(bad.ok, false)
   assert.ok(bad.diagnostic.startsWith(file + ':3:'), bad.diagnostic)
@@ -143,6 +152,7 @@ async function checkOverlay() {
   for (const [clauses, status] of [
     ['(replace (atom x) amount) (replace (atom y) x)', 0],
     [changeImport, 0],
+    ['(replace (name (form fn f)) compute)', 0],
     ['(replace (atom dep/value) missing)', 2],
     ['(replace (form +) true)', 2],
     ['(replace (form +) 0) (replace (atom x) amount)', 2],

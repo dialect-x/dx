@@ -2354,6 +2354,7 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(text "name")` | Strings whose decoded value equals `name` |
 | `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
 | `(any (form fn) (form fn/private))` | Public and private function declarations |
+| `(name (form fn))` | Public function name atoms, including generic names |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
 | `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
@@ -2377,7 +2378,7 @@ Use `inside` or `child` around the alternatives to constrain the relationship.
 ```
 
 An enclosing scope requires only form alternatives.
-Semantic queries require only atom alternatives at the final step.
+Semantic queries that require atoms accept atom alternatives at the final step or a `name` projection over groups.
 A replacement applies once per span even if several patterns match it.
 Distinct overlapping spans still reject the patch.
 
@@ -2392,9 +2393,22 @@ Semantic commands that require an atom selector accept `--offset N` for a cursor
 Use `(enclosing (form ...) SELECTOR)` to return an enclosing group once even when several descendants match.
 The matched node itself never counts as its own ancestor.
 The inner selector can combine `at`, `path`, `atom`, `form`, `any`, `child` and `inside`.
-Place `enclosing` at the outer level of a source query or immediately under a file filter.
+Place `enclosing` at the outer level of a source query or wrap it in `name`.
+A file filter goes outside both operations.
 For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
 An enclosing patch replaces whole groups and rejects overlapping edits.
+
+Use `(name SELECTOR)` around a query that always selects groups.
+For each parenthesized form with a bare head, it selects the atom after the head or the first written atom of a grouped name.
+For example, `(fn (keep A) ...)` contributes only `keep`.
+It skips strings, missing names and names that would require another level of unwrapping.
+This is a structural operation, so restrict the inner query to the declaration kinds you want.
+A replacement changes the selected names only and leaves references untouched.
+
+```sh
+./dx type --with-definition std/option.dx --select '(name (form fn))'
+./dx select --forms '(name (enclosing (form fn) (atom text/format)))' pkg/catalog.dx
+```
 
 Chain two or more selectors in `child` or `inside`.
 Nest them to mix relationships.

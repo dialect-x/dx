@@ -32,11 +32,17 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Let a structural query select the name atom of each matching declaration.
-Support ordinary and generic functions so a single `dx type --with-definition` query can inspect a file’s functions without computing offsets by hand.
-Keep whole-form matches distinct from atom matches and exercise the same selector in edits and unsaved checker queries.
+Make checked signatures convenient to inspect in dX pipelines.
+Add structured S-expression output to `dx type` selector queries with the written name, original span and inferred type.
+Keep missing answers explicit and support optional definition locations.
+Verify that a downstream selector can find functions with a particular result type from file and stdin.
 
 ## Implementation notes
+
+Use `(name (form fn))` to query public function name atoms in one pass, including generic declarations.
+The outer `name` selector accepts queries that return groups, including enclosing scopes.
+It shares name extraction with named form matches and the CLI’s structural metadata.
+[Unsaved checker queries](tests/check-session.mjs) preserve the original atom offsets and checked patches change only the selected tokens.
 
 The [callback field tests](tests/callback-recovery.mjs) exercise standalone open and derived functions stored in records and arrays.
 Recovery preserves the declared type across construction, nullable reads and updates by an independent client.

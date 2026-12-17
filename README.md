@@ -230,6 +230,9 @@ Run `./dx test std/comment.dx` separately to check its examples.
 
 ## Finding and editing code
 
+Use `./dx type --with-definition std/option.dx --select '(name (form fn))'` to inspect public functions in one check.
+The selector picks the name of each function, including generic functions, without matching calls in its body.
+
 Run [`./dx effects app/hello.dx main`](.claude/skills/dx/references/commands.md#querying-host-access) to trace a function’s host imports without running it.
 Try `./dx effects app/serve.dx main respond` to compare the server with its host-independent request handler in one check.
 

@@ -63,11 +63,9 @@
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
 (fn/private describe [(form reader/Form) (rule i32/T)] unit/T
   (match (get form value)
-    ((Group 40 (:as (:array head :rest) items)) :when (bare head)
-      (match items
-        ((:array _ second :rest) :when (bare second) (named form head second rule))
-        ((:array _ {value (Group 40 (:array first :rest))} :rest) (named form head first rule))
-        ((:array _ {value (Group _ (:array _ first :rest))} :rest) (named form head first rule))
+    ((Group 40 (:array head :rest)) :when (bare head)
+      (match (selector/maybe-name form)
+        ((Some name) (named form head name rule))
         (_ (hit (get form start) (get form end) (get head start) (get head end) 0 0 rule))))
     (_ (hit (get form start) (get form end) 0 0 0 0 rule))))
 

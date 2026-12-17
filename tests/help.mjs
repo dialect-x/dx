@@ -181,8 +181,10 @@ function checkExamples() {
       '(location 2 8 12)\n(location 2 26 50)\n')
     assert.equal(select('(child (form member) (form doc))', unsaved), '(doc "🦊")\n(doc "")\n')
     const query = args => execFileSync(join(root, 'dx'), args, {...options, input: buffer, encoding: 'utf8'})
-    const spans = query(['select', '--spans', '(form fn)', '-'])
-    assert.deepEqual([...spans.matchAll(/\(span ".*?" (\d+) /g)].map(m => Number(m[1])), locations.map(x => x[1]))
+    for (const [selector, field] of [['(form fn)', 1], ['(name (form fn))', 2]]) {
+      const spans = query(['select', '--spans', selector, '-'])
+      assert.deepEqual([...spans.matchAll(/\(span ".*?" (\d+) /g)].map(m => Number(m[1])), locations.map(x => x[field]))
+    }
     const offsets = locations.map(x => String(x[2]))
     assert.deepEqual(JSON.parse(query(['type', '--with-definition', '-', '--offsets', ...offsets])), [
       {type: '(-> i32/T)', definition: '<stdin>:2:7'},

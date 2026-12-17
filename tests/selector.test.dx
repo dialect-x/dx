@@ -177,6 +177,27 @@
       (= 2 (count doc "(form fn \"f\")"))
       (= 0 (count doc "(form fn A)")))))
 
+(test "name selects only written name atoms in source order"
+  (let/* [
+    (doc (read "(fn a) (fn (b A) b) (fn \"a\") (fn) (fn []) (fn ((c))) (fn [d T]) (fn {e T})"))
+    (query (parse "(name (form fn))"))]
+    (and (selector/selects-atoms query)
+      (text/= (selector/required-token query) "fn")
+      (match (forms-of query doc)
+        ((:array {value (Symbol "a")} {value (Symbol "b")} {value (Symbol "d")} {value (Symbol "e")}) true)
+        (_ false))
+      (match (selector/try-replace (parse "(name (form fn b))") doc "keep")
+        ((Ok patch) (text/= (get patch source)
+          "(fn a) (fn (keep A) b) (fn \"a\") (fn) (fn []) (fn ((c))) (fn [d T]) (fn {e T})"))
+        (_ false)))))
+
+(test "name composes with ancestor and enclosing selectors"
+  (let doc (read "(namespace n (fn f (call x x)) (fn/private g)) (fn outside)")
+    (and (= (count doc "(name (inside (form namespace) (any (form fn) (form fn/private))))") 2)
+      (match (forms-of (parse "(name (enclosing (form fn) (atom x)))") doc)
+        ((:array {value (Symbol "f")}) true)
+        (_ false)))))
+
 (test "text selectors compare decoded strings while keeping their written spans"
   (let/* [
     (doc (read "(member \"f\" (doc \"(fn hidden)\") f) (member \"\\u0066\" \"\") ; \"f\""))
@@ -239,6 +260,8 @@
   (and
     (array/fold (array/literal _ "" "(form) (form)" "(atom \"x\")" "(inside (form))"
       "(text name)" "(text \"a\" \"b\")" "(enclosing (text) (form))"
+      "(name)" "(name (atom x))" "(name (rows T))" "(name (any (atom x) (form fn)))"
+      "(name (form fn) (form struct))" "(name (name (form fn)))"
       "(clause key [])" "(clause :key)" "(clause :key x y)"
       "(child (form) x)" "(form (x))" "(enclosing (atom x) (form))" "(replace (form) y)" "(")
       true (lambda [ok expr] (and ok (match (selector/try-parse expr) ((Err _) true) (_ false)))))
