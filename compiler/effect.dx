@@ -304,11 +304,20 @@
 
 ; Learn bindings before inspecting guards or collecting callbacks returned by the match.
 (fn/private unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
+  (do (unpack-value bindings scope subject arms) ()))
+
+; Use one subject summary for both payload projection and arm selection.
+(fn/private unpack-value [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))]
+  (option/T Known)
   (match (get (signature/underlying (get subject type)) head)
     ((Named _)
-      (let value (option/value-or (known-value bindings scope subject) (variant _ Direct (single (variant _ Unknown))))
-        (array/for-each arms (lambda [arm] (project scope (get arm pattern) value)))))
-    (_ ())))
+      (let/* [
+        (known (known-value bindings scope subject))
+        (value (option/value-or known (variant _ Direct (single (variant _ Unknown)))))]
+        (do
+          (array/for-each arms (lambda [arm] (project scope (get arm pattern) value)))
+          known)))
+    (_ (variant _ None))))
 
 ; A declared bound supplies a conservative set of targets even when the body has multiple exits.
 (fn/private permitted-targets [(bound signature/Effects)] Known
@@ -1469,15 +1478,29 @@
         (_ false)))
     (_ false)))
 
-(fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
-  (and (mapper-argument bindings arg)
-    (match (get target op)
-      ((Function item types)
-        (let actual (array/map types (lambda [type] (specialize bindings type)))
-          (match (option/and-then (apply (get (get scope factory) lookup) item actual) factory-body)
-            ((Some view) (direct-only view (get arg slot)))
-            (_ false))))
+(fn/private data-mapper [(view View) (actual (array/T signature/Type))] bool/T
+  (let checked (get view checked)
+    (match (get checked body)
+      ((Some {op (Match {op (Local _)} arms)})
+        (and (array/all arms by-tag) (simple (get checked signature) actual)))
       (_ false))))
+
+; A mapper used only as a callee cannot escape into the result or a nested lambda.
+; Delay its body so the invocation sees the actual case of the data argument.
+(fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
+  (match arg
+    ({contract (None) value {op (:or (Local _) (Lambda _ _)) type type}}
+      :when (callable type)
+      (match (get target op)
+        ((Function item types)
+          (let actual (array/map types (lambda [type] (specialize bindings type)))
+            (match (option/and-then (apply (get (get scope factory) lookup) item actual) factory-body)
+              ((Some view)
+                (and (or (mapper-argument bindings arg) (data-mapper view actual))
+                  (direct-only view (get arg slot))))
+              (_ false))))
+        (_ false)))
+    (_ false)))
 
 (fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
   (target body/Expr) (args (array/T body/Argument)) (delay (-> body/Expr body/Argument bool/T))] unit/T
@@ -1549,6 +1572,24 @@
             (array/literal signature/Type) (list/empty)))))))
     (_ (trap))))
 
+; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
+; Retain the subject so its setup and the selected payload bindings are still inspected.
+(fn/private reachable-match [(bindings inference/T) (scope Scope) (expr body/Expr)] body/Expr
+  (match (get expr op)
+    ((Match subject arms)
+      (match (unpack-value bindings scope subject arms)
+        ((Some (Aggregate {partial false content (Choices (Link {tag tag} (Empty)))}))
+          :when (array/all arms by-tag)
+          (match (array/find arms (lambda [arm]
+            (match (get (get arm pattern) op)
+              ((Case _ item _ _) (same-case tag item))
+              ((Wildcard) true)
+              (_ false))))
+            ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
+            (_ expr)))
+        (_ expr)))
+    (_ expr)))
+
 ; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
@@ -1558,6 +1599,7 @@
     (fresh (and nested (! (reentered (get work origin) (get (get work origin) target)))))
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
+      :refine-match (variant _ Some (lambda [node] (reachable-match bindings scope node)))
       :nested nested :defer-fields true :fallback fallback :forwarders (and helpers fresh) :delay (variant _ Some delay)
       :helpers (if helpers
         (variant _ Some (new demand/Helpers (get scope context)
@@ -1580,7 +1622,6 @@
   (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
-    ((Match subject arms) (unpack bindings scope subject arms))
     ((Call target args) (call search work bindings scope target args delay))
     ((TryResult _ operand (Some target))
       (let args (match (known-value bindings scope operand)
@@ -2906,6 +2947,11 @@
     (_ (match mode
       ((Collect _) (return false))
       ((Infer {compose false}) (return false))
+      ; A general row joins all arms and cannot specialize a known enum input.
+      ((Infer _) :when (list/any (get work callbacks) (lambda [arg]
+        (match (get arg value)
+          ((Aggregate {partial false content (Choices (Link _ (Empty)))}) true)
+          (_ false)))) (return false))
       (_ ())))
     (item (match (get work origin)
       ({parent (Some _) target decl} decl)

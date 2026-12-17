@@ -938,6 +938,27 @@ It checks `twice` against that promise at both calls in `run`.
 Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
 
+#### Mapping a known case
+
+Passing a host callback to `result/map` needs no host permission when the input is definitely `Err`.
+The same rule applies to `result/map-error` on `Ok` and `option/map` on `None`.
+
+```dx
+(import std/result)
+(import/fn read "env" "read" [i32/T] i32/T)
+
+(fn skipped [] (result/T i32/T i32/T) :effects []
+  (result/map (variant _ Err 5) read))
+
+(fn possible [(input (result/T i32/T i32/T))] (result/T i32/T i32/T) :effects [read]
+  (result/map input read))
+```
+
+The helper’s general type still includes the callback row.
+At a call the checker can select one arm when the tag is known and no guard or payload pattern can reject the case.
+It still checks explicit callback contracts and the effects of evaluating both arguments.
+For example, replacing `read` in `skipped` with `(do (read 0) read)` requires permission for the immediate call.
+
 #### Forwarding a captured callback
 
 A returned closure can pass a captured callback through a chain of named helpers.

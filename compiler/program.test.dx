@@ -6598,6 +6598,44 @@
         ((Err {message message}) (text/contains message "run -> save -> tick -> env.tick"))
         (_ false)))))
 
+(test "known tags refine imported callback calls without suppressing setup or contracts"
+  (let/* [
+    (dependency (text/format
+      "(enum Event (Go i32/T) (Stop i32/T)) "
+      "(fn choose [(task Event) (f (-> i32/T))] i32/T (match task ((Go _) (f)) (_ 5)))"))
+    (input (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn run [(unknown dep/Event)] i32/T :effects [] (dep/choose (variant _ Stop 0) read))"))
+    (reject (lambda [(code text/T) (dep text/T) (reason text/T)]
+      (match (check code dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (path "run -> dep/choose -> read -> env.read")]
+    (and
+      (result/is-ok (check input dependency))
+      (reject (text/replace input "(variant _ Stop 0)" "unknown") dependency path)
+      (reject (text/replace input "(dep/choose (variant _ Stop 0) read)"
+        "(do (dep/choose (variant _ Stop 0) read) (dep/choose (variant _ Go 0) read))") dependency path)
+      (reject (text/replace input "(variant _ Stop 0)" "(do (read) (variant _ Stop 0))") dependency "run -> read -> env.read")
+      (reject input (text/replace dependency "(f (-> i32/T))" "(f (-> i32/T :effects []))")
+        "callback argument 'f' must be host-independent")
+      (reject input (text/replace dependency "((Go _) (f)) (_ 5)" "((Stop 1) 5) (_ (f))") path)
+      (reject input (text/replace dependency "((Go _) (f)) (_ 5)" "((Stop _) :when false 5) (_ (f))") path))))
+
+(test "selecting a match arm keeps the subject and guard effects"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (enum Event (Go) (Stop)) "
+      "(fn run [] i32/T :effects [] (match (variant Event Stop) ((Go) (read)) (_ 5)))"))
+    (reject (lambda [(before text/T) (after text/T)]
+      (match (check (text/replace input before after) "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (reject "(variant Event Stop)" "(do (read) (variant Event Stop))")
+      (reject "((Go) (read))" "((Stop) :when (= (read) 0) 4)"))))
+
 (test "a copied captured result preserves the selected callback and the scope of its arm"
   (let/* [
     (input (text/format

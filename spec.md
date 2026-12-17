@@ -1766,6 +1766,9 @@ A closure or helper can copy local inputs through `let` and `let/*` before the c
 The checker follows the original bindings through shadowing and checks setup calls even in unused bindings.
 A closure can match a copy of a captured enum and retain the dependency on the selected payload.
 A closed dispatcher matching a copy of its own input selects the case separately at each call.
+For an ordinary match with a known tag, the invocation check can select the first matching arm when every arm has an irrefutable payload and no guard.
+The checker retains evaluation of the subject and arguments and checks written callback contracts independently.
+This lets a pure caller pass a host callback to `result/map` for a known `Err` while the general helper type still includes the callback row.
 A cycle alone cannot establish a callback dependency.
 A returned callback can declare a dependency on either named result case or both.
 The checker verifies this promise separately from construction and substitutes only the permitted cases when the callback runs.
@@ -2235,15 +2238,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use known input cases to refine callback effects in ordinary higher-order library calls.
-For `(import/fn read "env" "read" [i32/T] i32/T)`, a pure function returning `(result/T i32/T i32/T)` currently rejects `(result/map (variant _ Err 1) read)`.
-The callback only runs for `Ok`.
-Check `option/map` with `None` and `result/map-error` with `Ok` through the same generic rule.
-Keep the general signature conservative and honor explicit contracts.
-Preserve setup effects and reject a host callback when its branch remains possible.
-Compare direct calls and wrappers against runtime traces without special casing library names.
+Follow inline mappers through wrappers that only forward them to a checked callee.
+In the [known case example](.claude/skills/dx/references/language.md#mapping-a-known-case), introduce `(fn adjust [(task (result/T i32/T i32/T)) (f (-> i32/T i32/T))] (result/T i32/T i32/T) (result/map task f))`.
+Calling `(adjust (variant _ Err 5) read)` works but replacing `read` with `(lambda [x] (read x))` reports an eager host call.
+Keep the actual captured environment until invocation when every use of the callback is accounted for.
+Cover active and unknown cases, returned callbacks, repeated use and recursive forwarding.
+Compare reports, type queries and host traces with the direct call.
 
 ### Recent progress
+
+[Known cases](.claude/skills/dx/references/language.md#mapping-a-known-case) refine callback effects through ordinary enum matches.
+The [caseMappers model](verify/README.md#host-access-through-callbacks) compares 144 programs against the standard library.
 
 [Deferred matches](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) distinguish a captured value from a same-named argument through local copies.
 The [effect verifier](verify/README.md#host-access-through-callbacks) checks both paths and accepts repeated `--model` selections.

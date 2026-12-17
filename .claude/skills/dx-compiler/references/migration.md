@@ -191,6 +191,10 @@ Compare the resulting command bytes and the executable counterexample when chang
 
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
 For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.
+For ordinary calls, use the same complete case summary for payload projection and arm selection.
+Keep the subject in the invocation walk and check written callback contracts on all arms.
+A cached row can overstate the requirements of a known case, so compare specialized queries with substitution disabled using `node verify/effect.mjs --model caseMappers --mutate`.
+
 For a deferred match, preserve each pattern around its target and check the subject against the lambda parameters by token identity.
 Preserve captured copies around the match in the effect view and leave copies of invocation arguments inside the lambda.
 Run `node verify/effect.mjs --model capturedEnums --model enumParameters` to test both paths with identical payload types.

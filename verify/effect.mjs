@@ -3426,6 +3426,52 @@ function* enumClosures(dispatch) {
   }
 }
 
+// A data argument can rule out invocation without suppressing setup of either argument.
+function* caseMappers() {
+  for (const name of ['result/map', 'result/map-error', 'option/map']) {
+    const optional = name === 'option/map'
+    const type = optional ? '(option/T i32/T)' : '(result/T i32/T i32/T)'
+    const yes = optional ? 'Some 3' : name === 'result/map' ? 'Ok 3' : 'Err 3'
+    const no = optional ? 'None' : name === 'result/map' ? 'Err 5' : 'Ok 5'
+    const active = `(variant ${type} ${yes})`
+    const inactive = `(variant ${type} ${no})`
+    const arms = optional ? '((Some n) n) ((None) 5)' : '((Ok n) n) ((Err n) n)'
+    const queries = [
+      ['3 5', `(-> ${type} (-> i32/T i32/T :effects [(row 1)]) ${type} :effects [(row 1)])`],
+      ['4 5', `(-> (-> i32/T i32/T) ${type})`],
+      ['5 5', `(-> (-> i32/T i32/T :effects [(row 0)]) ${type} :effects [(row 0)])`],
+    ]
+    for (const style of ['direct', 'wrapper', 'inline']) for (const mode of ['active', 'inactive', 'choice']) {
+      for (const host of [false, true]) for (const setup of ['none', 'value', 'callback']) {
+        if (style === 'inline' && setup === 'callback') continue
+        const value = mode === 'active' ? active : mode === 'inactive' ? inactive : `(if flag ${active} ${inactive})`
+        const mapper = host ? 'read' : 'local'
+        const callback = style === 'inline' ? `(lambda [n] (${mapper} n))` : mapper
+        const target = style === 'wrapper' ? 'wrap' : name
+        const arg = setup === 'value' ? `(do (read 0) ${value})` : value
+        const fn = setup === 'callback' ? `(do (read 0) ${callback})` : callback
+        const text = `(import std/${optional ? 'option' : 'result'})
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn wrap [(task ${type}) (f (-> i32/T i32/T))] ${type} (let saved task (${name} saved f)))
+(fn skip [(f (-> i32/T i32/T))] ${type} (wrap ${inactive} f))
+(fn take [(f (-> i32/T i32/T))] ${type} (wrap ${active} f))
+(fn local [(n i32/T)] i32/T (+ n 1))
+(fn root [(flag bool/T)] i32/T :effects []
+  (match (${target} ${arg} ${fn}) ${arms}))`
+        const runs = [0, 1].map(input => {
+          const selected = mode === 'choice' ? !!input : mode === 'active'
+          return {input, calls: Number(selected && host) + Number(setup !== 'none'),
+            result: selected ? host ? 7 : 4 : 5}
+        })
+        const expected = runs.some(run => run.calls)
+        const via = style === 'wrapper' ? ['wrap', name] : [name]
+        const path = setup !== 'none' ? ['root', 'read'] : expected ? ['root', ...via, 'read'] : null
+        yield {text, replay: text.replace(' :effects []', ''), runs, expected, path, input: 1, queries}
+      }
+    }
+  }
+}
+
 // Vary both the callback representation and the data forwarded unchanged through a helper.
 function* deferredHelpers() {
   for (const data of [false, true]) for (const relay of [false, true]) yield* forwardedPayloads(data, relay)
@@ -3892,6 +3938,7 @@ ${wrap}
 }
 
 const models = [
+  [caseMappers, 144, '(same-case tag item)', '(! (same-case tag item))'],
   [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
   [projectedInputs, 48, '(select-field shape key (get step site) (lambda [item] (same-field (get item field) key)))',
     '(select-field shape key (get step site) (lambda [item] (= (get (get item field) index) 0)))'],
@@ -4317,7 +4364,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([caseMappers, optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, returnedCases, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
