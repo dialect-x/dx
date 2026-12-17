@@ -2,6 +2,8 @@
 
 ## Current bootstrap
 
+[XML tokenization](.claude/skills/dx/references/standard-library.md#xml) preserves original source spans and resolves namespaces without host access.
+
 `./dx search -i` matches Unicode case folds while reporting original lines.
 The default scanner still matches literal bytes.
 
@@ -2243,12 +2245,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Start the XML work with a pure tokenizer for elements, attributes and text.
-Preserve source spans and distinguish quoted delimiters from markup.
-Report malformed input at the first offending offset and reject external resources.
-Check mixed content, non-ASCII names and truncated inputs before adding namespace resolution.
+Extend `dx eval` previews to packed byte arrays.
+Use a bounded hexadecimal display with length and truncation metadata in the resident protocol.
+Share the existing slot budget inside nested arrays and cover empty, clipped and consecutive replies.
+Keep the preview implementation shared between the command and resident evaluation paths.
 
 ### Recent progress
+
+[XML tokens](std/xml.dx) preserve ordered mixed content, names, attributes and original UTF-16 spans.
+The tokenizer uses an explicit element stack and persistent namespace scopes.
+[XML checks](tests/xml.test.dx) cover every truncated prefix of a mixed document, reserved bindings, reference decoding, duplicate expanded names and deep nesting.
+DTDs and undeclared entities are rejected.
 
 [Unicode case folding](std/unicode.dx) uses the common and full mappings from [Unicode 17.0.0](https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt) under the [Unicode License v3](unicode-license.txt).
 Run `node tools/unicode.mjs --write CaseFolding.txt` to regenerate the tables from the pinned input or omit the path to fetch it.
@@ -3837,7 +3844,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 1. **Collections and text.**
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
 2. **Parsing and validation.**
-   Add namespace-aware XML with ordered mixed content and no external resources.
+   Use the namespace-aware XML tokenizer for document consumers and keep external resources disabled.
 3. **Testing and tools.**
    Extend bounded interactive previews to additional value types.
 4. **Concurrency and services.**

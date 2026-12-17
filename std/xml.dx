@@ -1,0 +1,387 @@
+(import std/array)
+(import std/ascii)
+(import std/bool)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/rb-tree)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Preserves the spelling of a resolved name.
+; Empty prefix and URI fields indicate an unprefixed name and no namespace respectively.
+(struct Name [(written text/T) (prefix text/T) (local text/T) (uri text/T)])
+
+; Pairs a written name with its decoded value and the span from the name through the closing quote.
+(struct Attribute [(name Name) (value text/T) (start i32/T) (end i32/T)])
+
+; Preserves ordered content and distinguishes empty tags from explicit start and end tags.
+; The last field of Start is true for an empty tag.
+(enum Kind
+  (Start Name (array/T Attribute) bool/T)
+  (End Name)
+  (Text text/T)
+  (Cdata text/T)
+  (Comment text/T)
+  (Instruction text/T text/T)
+  (Declaration (array/T Attribute)))
+
+; Marks a complete token with a half-open UTF-16 span in the original input.
+(struct Token [(kind Kind) (start i32/T) (end i32/T)])
+
+; Identifies the first malformed field or unsupported construct.
+(enum Problem
+  (InvalidCharacter) (ExpectedName) (ExpectedSpace) (ExpectedEquals) (ExpectedQuote)
+  (DuplicateAttribute) (InvalidReference) (InvalidMarkup) (InvalidDeclaration)
+  (InvalidName) (InvalidNamespace) (UnboundPrefix)
+  (UnsupportedDeclaration) (UnexpectedContent) (MismatchedTag) (UnexpectedEnd))
+
+; Locates a problem by zero-based UTF-16 offset, including the end of truncated input.
+(struct Error [(problem Problem) (offset i32/T)])
+
+(struct/private Cursor [(source text/T) (mut at i32/T)])
+
+(fn/private peek [(c Cursor)] i32/T
+  (if (= (get c at) (text/code-unit-length (get c source))) -1
+    (text/code-unit-at (get c source) (get c at))))
+
+(fn/private scalar [(c Cursor)] i32/T
+  (match (peek c)
+    ((:range 55296 56319) (option/value-or (text/scalar-at (get c source) (get c at)) -2))
+    (_ (peek c))))
+
+(fn/private advance [(c Cursor) (n i32/T)] unit/T
+  (set c at (+ (get c at) n)))
+
+(fn/private take [(c Cursor) (unit i32/T)] bool/T
+  (if (= (peek c) unit) (do (advance c 1) true) false))
+
+(fn/private here [(c Cursor) (problem Problem)] Error
+  (new Error (if (= (peek c) -1) (variant Problem UnexpectedEnd) problem) (get c at)))
+
+(fn/private matches [(c Cursor) (literal text/T) (i i32/T)] bool/T
+  (or (= i (text/code-unit-length literal))
+    (and (< i (- (text/code-unit-length (get c source)) (get c at)))
+      (= (text/code-unit-at (get c source) (+ (get c at) i)) (text/code-unit-at literal i))
+      (matches c literal (+ i 1)))))
+
+(fn/private space [(unit i32/T)] bool/T
+  (match unit ((:or 9 10 13 32) true) (_ false)))
+
+(fn/private skip [(c Cursor)] unit/T
+  (while (space (peek c)) (advance c 1)))
+
+(fn/private valid [(code i32/T)] bool/T
+  (match code
+    ((:or 9 10 13 (:range 32 55295) (:range 57344 65533) (:range 65536 1114111)) true)
+    (_ false)))
+
+; XML 1.0 Fifth Edition permits a smaller supplementary range in names than in content.
+(fn/private initial [(code i32/T)] bool/T
+  (match code
+    ((:or 95 (:range 65 90) (:range 97 122) (:range 192 214) (:range 216 246)
+      (:range 248 767) (:range 880 893) (:range 895 8191) (:range 8204 8205)
+      (:range 8304 8591) (:range 11264 12271) (:range 12289 55295)
+      (:range 63744 64975) (:range 65008 65533) (:range 65536 983039)) true)
+    (_ false)))
+
+(fn/private continuation [(code i32/T)] bool/T
+  (match code
+    ((:or 45 46 183 (:range 48 57) (:range 768 879) (:range 8255 8256)) true)
+    (_ (initial code))))
+
+(fn/private name [(c Cursor)] (result/T text/T Error)
+  (let start (get c at)
+    (if (! (initial (scalar c))) (raise (here c (variant _ ExpectedName)))
+      (do
+        (while (continuation (scalar c)) (advance c (if (> (scalar c) 65535) 2 1)))
+        (variant _ Ok (text/slice (get c source) start (get c at)))))))
+
+(fn/private plain [(key text/T)] Name
+  (new Name key "" key ""))
+
+(fn/private qualified [(c Cursor)] (result/T Name Error)
+  (let/* [
+    (start (get c at))
+    (first (try/result (name c)))]
+    (if (take c 58)
+      (let local (try/result (name c))
+        (if (= (peek c) 58) (raise (here c (variant _ InvalidName)))
+          (variant _ Ok (new Name (text/slice (get c source) start (get c at)) first local ""))))
+      (variant _ Ok (plain first)))))
+
+(fn/private encoded [(code i32/T)] text/T
+  (if (< code 65536) (text/from-code-units (array/literal i32/T code) 0 1)
+    (let n (- code 65536)
+      (text/from-code-units (array/literal i32/T
+        (+ 55296 (i32/>>> n 10)) (+ 56320 (i32/& n 1023))) 0 2))))
+
+(fn/private number [(c Cursor) (start i32/T) (base i32/T) (value i32/T)] (result/T text/T Error)
+  (if (take c 59)
+    (if (valid value) (variant _ Ok (encoded value))
+      (raise (new Error (variant _ InvalidReference) start)))
+    (let/* [
+      (unit (peek c))
+      (digit (match unit
+        ((:range 48 57) (- unit 48))
+        ((:range 65 70) (- unit 55))
+        ((:range 97 102) (- unit 87))
+        (_ 16)))
+      (next (+ (* value base) digit))]
+      (if (or (>= digit base) (> next 1114111)) (raise (here c (variant _ InvalidReference)))
+        (do (advance c 1) (number c start base next))))))
+
+(fn/private reference [(c Cursor)] (result/T text/T Error)
+  (let/* [
+    (start (get c at))
+    (_ (advance c 1))]
+    (if (take c 35) (number c start (if (take c 120) 16 10) 0)
+      (let key (try/result (name c))
+        (if (! (take c 59)) (raise (here c (variant _ InvalidReference)))
+          (match key
+            ("amp" (variant _ Ok "&"))
+            ("lt" (variant _ Ok "<"))
+            ("gt" (variant _ Ok ">"))
+            ("quot" (variant _ Ok "\""))
+            ("apos" (variant _ Ok "'"))
+            (_ (raise (new Error (variant _ InvalidReference) start)))))))))
+
+; Keep offsets in the original source while normalizing literal whitespace alone.
+(fn/private content [(c Cursor) (out text/Builder) (start i32/T) (quote i32/T) (stop text/T)] (result/T text/T Error)
+  (let/* [
+    (code (scalar c))
+    (raw (!= (text/code-unit-length stop) 0))
+    (attribute (!= quote 0))
+    (done (if raw (matches c stop 0)
+      (if attribute (= code quote) (or (= code -1) (= code 60)))))]
+    (if (or done (= code 13) (and attribute (or (= code 9) (= code 10))) (and (! raw) (= code 38)))
+      (do
+        (text/append out (text/slice (get c source) start (get c at)))
+        (if done
+          (do (advance c (if attribute 1 (text/code-unit-length stop)))
+            (variant _ Ok (text/of-builder out)))
+          (do
+            (if (= code 38) (text/append out (try/result (reference c)))
+              (do
+                (advance c 1)
+                (if (and (= code 13) (= (peek c) 10)) (advance c 1) ())
+                (text/append out (if attribute " " "\n"))))
+            (content c out (get c at) quote stop))))
+      (if (! (valid code)) (raise (here c (variant _ InvalidCharacter)))
+        (if (or (and attribute (= code 60))
+          (and (! raw) (! attribute) (= code 93) (matches c "]]>" 0))
+          (and (= code 45) (text/= stop "-->") (matches c "--" 0)
+            (> (- (text/code-unit-length (get c source)) (get c at)) 2)))
+          (raise (here c (variant _ InvalidMarkup)))
+          (do (advance c (if (> code 65535) 2 1)) (content c out start quote stop)))))))
+
+(fn/private body [(c Cursor) (stop text/T)] (result/T text/T Error)
+  (content c (text/builder) (get c at) 0 stop))
+
+(fn/private attribute [(c Cursor) (seen (set/T text/T)) (declaration bool/T)] (result/T Attribute Error)
+  (let/* [
+    (start (get c at))
+    (key (try/result (qualified c)))
+    (_ (if (set/insert seen (get key written)) () (raise (new Error (variant _ DuplicateAttribute) start))))
+    (_ (skip c))
+    (_ (if (take c 61) () (raise (here c (variant _ ExpectedEquals)))))
+    (_ (skip c))
+    (quote (peek c))
+    (_ (if (or (take c 34) (take c 39)) () (raise (here c (variant _ ExpectedQuote)))))
+    (first (get c at))
+    (value (try/result (content c (text/builder) first quote "")))]
+    (if (and declaration (! (text/= value (text/slice (get c source) first (- (get c at) 1)))))
+      (raise (new Error (variant _ InvalidDeclaration) first))
+      (variant _ Ok (new Attribute key value start (get c at))))))
+
+(fn/private encoding [(value text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length value)) (> i 0)
+    (match (text/code-unit-at value i)
+      ((:or (:range 65 90) (:range 97 122)) (encoding value (+ i 1)))
+      ((:or 45 46 95 (:range 48 57)) (and (> i 0) (encoding value (+ i 1))))
+      (_ false))))
+
+(fn/private digits [(value text/T) (i i32/T)] bool/T
+  (or (= i (text/code-unit-length value))
+    (and (ascii/is-digit (text/code-unit-at value i)) (digits value (+ i 1)))))
+
+(fn/private allowed [(attrs (vector/T Attribute)) (item Attribute)] bool/T
+  (let/* [
+    (index (vector/length attrs))
+    (value (get item value))]
+    (match (get (get item name) written)
+      ("version" (and (= index 0) (> (text/code-unit-length value) 2)
+        (text/starts-with value "1.") (digits value 2)))
+      ("encoding" (and (= index 1) (encoding value 0)))
+      ("standalone" (and (> index 0) (or (text/= value "yes") (text/= value "no"))))
+      (_ false))))
+
+(fn/private attributes [(c Cursor) (tag Name) (attrs (vector/T Attribute)) (seen (set/T text/T))] (result/T Kind Error)
+  (let/* [
+    (declaration (text/= (get tag written) ""))
+    (separated (space (peek c)))
+    (_ (skip c))]
+    (if (if declaration (take c 63) (or (= (peek c) 62) (= (peek c) 47)))
+      (let empty (and (! declaration) (take c 47))
+        (if (! (take c 62)) (raise (here c (variant _ InvalidMarkup)))
+          (if declaration
+            (if (= (vector/length attrs) 0) (raise (new Error (variant _ InvalidDeclaration) (- (get c at) 2)))
+              (variant _ Ok (variant Kind Declaration (array/of-vector attrs))))
+            (variant _ Ok (variant Kind Start tag (array/of-vector attrs) empty)))))
+      (if (! separated) (raise (here c (variant _ ExpectedSpace)))
+        (let item (try/result (attribute c seen declaration))
+          (if (and declaration (! (allowed attrs item)))
+            (raise (new Error (variant _ InvalidDeclaration) (get item start)))
+            (do (vector/push attrs item) (attributes c tag attrs seen))))))))
+
+(fn/private instruction [(c Cursor) (first bool/T)] (result/T Kind Error)
+  (let/* [
+    (start (get c at))
+    (target (try/result (name c)))]
+    (if (ascii/equal-ignore-case target "xml")
+      (if (and first (text/= target "xml")) (attributes c (plain "") (vector/create) (set/create))
+        (raise (new Error (variant _ InvalidDeclaration) start)))
+      (if (or (space (peek c)) (matches c "?>" 0)
+        (and (= (peek c) 63) (= (+ (get c at) 1) (text/code-unit-length (get c source)))))
+        (do
+          (skip c)
+          (variant _ Ok (variant Kind Instruction target (try/result (body c "?>")))))
+        (raise (here c (variant _ ExpectedSpace)))))))
+
+(fn/private expect [(c Cursor) (literal text/T) (i i32/T)] (result/T unit/T Error)
+  (if (= i (text/code-unit-length literal)) (variant _ Ok ())
+    (if (take c (text/code-unit-at literal i)) (expect c literal (+ i 1))
+      (raise (here c (variant _ InvalidMarkup))))))
+
+(fn/private special [(c Cursor) (inside bool/T)] (result/T Kind Error)
+  (if (take c 45)
+    (if (take c 45) (variant _ Ok (variant Kind Comment (try/result (body c "-->"))))
+      (raise (here c (variant _ InvalidMarkup))))
+    (if (take c 91)
+      (if (! inside) (raise (new Error (variant _ UnexpectedContent) (- (get c at) 1)))
+        (do
+          (try/result (expect c "CDATA[" 0))
+          (variant _ Ok (variant Kind Cdata (try/result (body c "]]>"))))))
+      (raise (here c (variant _ UnsupportedDeclaration))))))
+
+(type/alias/private Scope (rb-tree/T text/T text/T))
+(struct/private Frame [(tag Name) (scope Scope)])
+(struct/private Document [(mut stack (list/T Frame)) (mut root bool/T)])
+
+(fn/private xml-uri [] text/T "http://www.w3.org/XML/1998/namespace")
+(fn/private xmlns-uri [] text/T "http://www.w3.org/2000/xmlns/")
+
+(fn/private binding [(key Name)] bool/T
+  (or (text/= (get key written) "xmlns") (text/= (get key prefix) "xmlns")))
+
+(fn/private declare [(scope Scope) (attr Attribute)] (result/T Scope Error)
+  (let key (get attr name)
+    (if (! (binding key)) (variant _ Ok scope)
+      (let/* [
+        (prefix (if (text/= (get key written) "xmlns") "" (get key local)))
+        (uri (get attr value))]
+        (if (or (text/= prefix "xmlns") (text/= uri (xmlns-uri))
+          (bool/!= (text/= prefix "xml") (text/= uri (xml-uri)))
+          (and (! (text/= prefix "")) (text/= uri "")))
+          (raise (new Error (variant _ InvalidNamespace) (get attr start)))
+          (variant _ Ok (rb-tree/put scope prefix uri)))))))
+
+(fn/private resolve [(scope Scope) (key Name) (at i32/T) (attr bool/T)] (result/T Name Error)
+  (let/* [
+    (prefix (get key prefix))
+    (uri (if (and attr (binding key)) (xmlns-uri)
+      (if (text/= prefix "")
+        (if attr "" (option/value-or (rb-tree/get scope "") ""))
+        (if (text/= prefix "xml") (xml-uri)
+          (match (rb-tree/get scope prefix)
+            ((Some value) value)
+            ((None) (raise (new Error (variant _ UnboundPrefix) at))))))))]
+    (variant _ Ok (new Name (get key written) prefix (get key local) uri))))
+
+; Group local names by URI so a long binding is never copied into each attribute key.
+(fn/private expanded [(scope Scope) (seen (map/T text/T (set/T text/T))) (attr Attribute)] (result/T Attribute Error)
+  (let/* [
+    (at (get attr start))
+    (key (try/result (resolve scope (get attr name) at true)))
+    (names (match (map/get seen (get key uri))
+      ((Some found) found)
+      ((None)
+        (let fresh ((set/create text/T))
+          (do (map/put seen (get key uri) fresh) fresh)))))]
+    (if (set/insert names (get key local))
+      (variant _ Ok (new Attribute key (get attr value) at (get attr end)))
+      (raise (new Error (variant _ DuplicateAttribute) at)))))
+
+; Declarations apply throughout the same tag even when written after a use.
+(fn/private open [(doc Document) (at i32/T) (kind Kind)] (result/T Kind Error)
+  (match kind
+    ((Start tag attrs empty)
+      (let/* [
+        (parent (match (get doc stack)
+          ((Empty) ((rb-tree/empty text/T text/T)))
+          ((Link frame _) (get frame scope))))
+        (scope (try/result (array/try-fold attrs parent declare)))
+        (key (try/result (resolve scope tag at false)))
+        (seen ((map/create text/T (set/T text/T))))
+        (items (try/result (array/try-map attrs (lambda [item] (expanded scope seen item)))))
+        (_ (set doc root true))
+        (_ (if empty () (set doc stack (list/prepend (new Frame key scope) (get doc stack)))))]
+        (variant _ Ok (variant Kind Start key items empty))))
+    (_ (trap))))
+
+(fn/private close [(c Cursor) (doc Document)] (result/T Kind Error)
+  (let/* [
+    (start (get c at))
+    (tag (try/result (qualified c)))
+    (key (match (get doc stack)
+      ((Link parent rest)
+        (if (text/= (get (get parent tag) written) (get tag written))
+          (do (set doc stack rest) (get parent tag))
+          (raise (new Error (variant _ MismatchedTag) start))))
+      ((Empty) (raise (new Error (variant _ MismatchedTag) start)))))
+    (_ (skip c))]
+    (if (take c 62) (variant _ Ok (variant Kind End key))
+      (raise (here c (variant _ InvalidMarkup))))))
+
+(fn/private next [(c Cursor) (doc Document) (first bool/T)] (result/T Kind Error)
+  (let/* [
+    (start (get c at))
+    (inside (match (get doc stack) ((Empty) false) (_ true)))]
+    (if (take c 60)
+      (match (peek c)
+        (33 (do (advance c 1) (special c inside)))
+        (63 (do (advance c 1) (instruction c first)))
+        (47 (do (advance c 1) (close c doc)))
+        (_ (if (and (! inside) (get doc root)) (raise (new Error (variant _ UnexpectedContent) start))
+          (let/* [
+            (tag (try/result (qualified c)))
+            (kind (try/result (attributes c tag (vector/create) (set/create))))]
+            (open doc (+ start 1) kind)))))
+      (if inside (variant _ Ok (variant Kind Text (try/result (body c ""))))
+        (if (space (peek c))
+          (do
+            (skip c)
+            (variant _ Ok (variant Kind Text
+              (text/replace (text/replace (text/slice (get c source) start (get c at)) "\r\n" "\n") "\r" "\n"))))
+          (raise (here c (variant _ UnexpectedContent))))))))
+
+; Reads one XML 1.0 document with resolved names and ordered attributes.
+; Decodes predefined and numeric references and rejects DTDs without consulting external resources.
+; Skips an initial byte order mark and preserves whitespace around the root as text tokens.
+(fn tokenize [(source text/T)] (result/T (array/T Token) Error)
+  (let/* [
+    (c (new Cursor source 0))
+    (doc (new Document (list/empty) false))
+    (out ((vector/create Token)))
+    (_ (take c 65279))]
+    (do
+      (while (!= (peek c) -1)
+        (let/* [
+          (start (get c at))
+          (kind (try/result (next c doc (= (vector/length out) 0))))]
+          (vector/push out (new Token kind start (get c at)))))
+      (if (and (get doc root) (match (get doc stack) ((Empty) true) (_ false)))
+        (variant _ Ok (array/of-vector out))
+        (raise (here c (variant _ UnexpectedEnd)))))))

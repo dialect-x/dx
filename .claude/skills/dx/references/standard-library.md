@@ -3293,6 +3293,40 @@ The first malformed record yields one `Err` with the zero-based UTF-16 offset ac
 An unterminated quote reports the end offset.
 Previously yielded rows remain available and later pulls return `None`.
 
+## XML
+
+Use [std/xml](../../../../std/xml.dx) to read one complete document from decoded text.
+`xml/tokenize` returns `(result/T (array/T xml/Token) xml/Error)`.
+It checks matching tags, a single root, namespace bindings and uniqueness of attributes by expanded name.
+It uses [XML 1.0](https://www.w3.org/TR/xml/) character rules for all `1.x` declarations.
+The encoding field is metadata because the caller already supplied text.
+DTDs and undeclared entities fail without any file or network access.
+
+```dx
+(import std/xml)
+
+(test "XML preserves mixed content and resolves the default namespace"
+  (match (xml/tokenize "<p xmlns='urn:note'>a &amp; b<br/>c</p>")
+    ((Ok (:array {kind (Start {local "p" uri "urn:note"} _ false)}
+      {kind (Text "a & b")} {kind (Start {local "br" uri "urn:note"} _ true)}
+      {kind (Text "c")} {kind (End {local "p"})})) true)
+    (_ false)))
+```
+
+A `Start` carries a name, an ordered array of attributes and a flag for the empty tag syntax.
+An empty tag has no separate `End`.
+Names expose `written`, `prefix`, `local` and `uri`.
+Compare `uri` and `local` to match a name regardless of the chosen prefix.
+The [default namespace](https://www.w3.org/TR/xml-names/#defaulting) applies to elements and leaves unprefixed ordinary attributes without a namespace.
+Namespace declarations remain in the attribute array.
+
+`Text`, `Cdata`, `Comment`, `Instruction` and `Declaration` retain their places in the document.
+The tokenizer skips an initial byte order mark.
+Text and attribute values decode the five predefined entities and numeric character references.
+Literal CRLF and CR become LF and literal whitespace in attributes becomes spaces.
+Use `text/slice` with a token or attribute's `start` and exclusive `end` to recover its exact spelling.
+These offsets and the error's `offset` count UTF-16 code units from zero in the original input.
+
 ## JSON
 
 Use `(json/quote value)` from `std/json` to encode text as a complete JSON string literal, including the surrounding quotes.

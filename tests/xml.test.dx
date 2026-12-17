@@ -1,0 +1,124 @@
+(import std/array)
+(import std/result)
+(import std/text)
+(import std/xml)
+
+(fn/private rejected [(s text/T) (at i32/T)] bool/T
+  (match (xml/tokenize s)
+    ((Err error) (= at (get error offset)))
+    (_ false)))
+
+(test "written spans survive decoding and supplementary names"
+  (let source "<𐐀 π='> &amp;' b = \"x/y\">a\r\nb&#x1F642;<字/>after</𐐀>"
+    (match (xml/tokenize source)
+      ((Ok (:array open before empty after close))
+        (and (= (get open start) 0) (= (get open end) 26)
+          (match (get open kind)
+            ((Start {written "𐐀"} (:array a b) false)
+              (and (text/= (get (get a name) written) "π") (text/= (get a value) "> &")
+                (text/= (text/slice source (get a start) (get a end)) "π='> &amp;'")
+                (text/= (get b value) "x/y")))
+            (_ false))
+          (text/= (text/slice source (get before start) (get before end)) "a\r\nb&#x1F642;")
+          (match (get before kind) ((Text "a\nb🙂") true) (_ false))
+          (match (get empty kind) ((Start {written "字"} (:array) true) true) (_ false))
+          (match (get after kind) ((Text "after") true) (_ false))
+          (match (get close kind) ((End {written "𐐀"}) (= (get close end) (text/code-unit-length source))) (_ false))))
+      (_ false))))
+
+(test "attribute normalization leaves referenced whitespace intact"
+  (match (xml/tokenize "<p q='A\t\r\nB&#9;&#10;&#13;&lt;&gt;&apos;&quot;&amp;'/>")
+    ((Ok (:array {kind (Start {written "p"} (:array {value "A  B\t\n\r<>'\"&"}) true)})) true)
+    (_ false)))
+
+(test "declarations instructions comments and CDATA preserve order"
+  (match (xml/tokenize "\ufeff<?xml version='1.0' encoding='UTF-8' standalone='no'?>\r\n<?go now?><p><!--x\r--><![CDATA[<&amp;]]></p> ")
+    ((Ok (:array {kind (Declaration fields) start 1} {kind (Text "\n")}
+      {kind (Instruction "go" "now")} {kind (Start {written "p"} _ false)}
+      {kind (Comment "x\n")} {kind (Cdata "<&amp;")} {kind (End {written "p"})} {kind (Text " ")}))
+      (= (array/length fields) 3))
+    (_ false)))
+
+(test "invalid attributes fail at the original field"
+  (and (rejected "<a x='1' x='2'/>" 9)
+    (rejected "<a x='1'y='2'/>" 8)
+    (rejected "<a x=1/>" 5)
+    (rejected "<a x 'y'/>" 5)
+    (rejected "<a x='<'/>" 6)
+    (rejected "<a / >" 4)))
+
+(test "document shape and illegal markup fail at the first offending offset"
+  (and (rejected "" 0) (rejected " <a/>x" 5)
+    (rejected "<a/><b/>" 4) (rejected "<a></b>" 5)
+    (rejected "<a>\r\n🙂]]></a>" 7)
+    (rejected "<a><!--bad--x--></a>" 10)
+    (rejected "<a>\u0000</a>" 3)
+    (rejected "<1/>" 1) (rejected "<\u0301/>" 1)
+    (rejected " <?xml version='1.0'?><a/>" 3)))
+
+(test "external declarations and invalid references cannot expand"
+  (and (rejected "<!DOCTYPE r SYSTEM 'outside'><r/>" 2)
+    (rejected "<!DOCTYPE r [<!ENTITY e 'x'>]><r/>" 2)
+    (rejected "<a>&other;</a>" 3) (rejected "<a>&#xD800;</a>" 3)
+    (rejected "<a>&#0;</a>" 3) (rejected "<a>&#x110000;</a>" 11)
+    (rejected "<a>&#9999999999;</a>" 11) (rejected "<a>&amp</a>" 7)))
+
+(fn/private prefixes [(s text/T) (at i32/T)] bool/T
+  (or (= at (text/code-unit-length s))
+    (and (rejected (text/slice s 0 at) at) (prefixes s (+ at 1)))))
+
+(test "every unfinished prefix reports its end"
+  (prefixes "<?xml version='1.0'?><a key='&quot;'><b/><!--c--><![CDATA[x]]><?go?>&#32;</a>" 0))
+
+(test "long runs and deeply nested elements do not consume the call stack"
+  (let/* [
+    (opens (text/join (array/init 10000 (lambda [i] "<a>")) ""))
+    (closes (text/join (array/init 10000 (lambda [i] "</a>")) ""))
+    (body (text/join (array/init 10000 (lambda [i] "0123456789")) ""))]
+    (match (xml/tokenize (text/format opens body closes))
+      ((Ok tokens) (= (array/length tokens) 20001))
+      (_ false))))
+
+(test "namespace declarations apply before use and default only element names"
+  (match (xml/tokenize "<p:r p:key='x' key='y' xml:lang='de' xmlns='urn:d' xmlns:p='urn:p'><leaf/></p:r>")
+    ((Ok (:array
+      {kind (Start {prefix "p" local "r" uri "urn:p"}
+        (:array {name {local "key" uri "urn:p"}} {name {local "key" uri ""}}
+          {name {uri "http://www.w3.org/XML/1998/namespace"}}
+          {name {uri "http://www.w3.org/2000/xmlns/"}} {name {local "p"}}) false)}
+      {kind (Start {uri "urn:d"} _ true)} {kind (End {uri "urn:p"})})) true)
+    (_ false)))
+
+(test "child scopes restore the parent after empty and paired elements"
+  (match (xml/tokenize "<a xmlns='d' xmlns:k='outer'><k:b xmlns:k='inner'><x xmlns=''/><y/></k:b><k:c/></a>")
+    ((Ok (:array _ {kind (Start {uri "inner"} _ false)}
+      {kind (Start {uri ""} _ true)} {kind (Start {uri "d"} _ true)}
+      {kind (End {uri "inner"})} {kind (Start {uri "outer"} _ true)} _)) true)
+    (_ false)))
+
+(test "qualified names require one bound prefix and one local part"
+  (and (rejected "<p:r/>" 1) (rejected "<r p:x='1'/>" 3)
+    (rejected "<:r/>" 1) (rejected "<p:/>" 3) (rejected "<p:r:s/>" 4)
+    (rejected "<a xmlns:p='urn:t' xmlns:q='urn:t' p:x='1' q:x='2'/>" 43)
+    (rejected "<p:a xmlns:p='t' xmlns:q='t'></q:a>" 31)))
+
+(test "reserved namespace bindings cannot be reassigned"
+  (and (rejected "<a xmlns:xml='urn:t'/>" 3)
+    (rejected "<a xmlns:xmlns='x'/>" 3)
+    (rejected "<a xmlns:p=''/>" 3)
+    (rejected "<a xmlns='http://www.w3.org/2000/xmlns/'/>" 3)
+    (rejected "<a xmlns:x='http://www.w3.org/XML/1998/namespace'/>" 3)
+    (result/is-ok (xml/tokenize "<a xmlns:xml='http://www.w3.org/XML/1998/namespace'/>"))))
+
+(test "version declarations accept decimal 1.x under XML 1.0 character rules"
+  (and (result/is-ok (xml/tokenize "<?xml version='1.00'?><r/>"))
+    (result/is-ok (xml/tokenize "<?xml version='1.1'?><r/>"))
+    (rejected "<?xml version='1.'?><r/>" 6)
+    (rejected "<?xml version='1.a'?><r/>" 6)
+    (rejected "<?xml version='2.0'?><r/>" 6)
+    (rejected "<?xml version='1.1'?><r>&#1;</r>" 24)))
+
+(test "diagnostics distinguish namespace failures and unsupported declarations"
+  (and (match (xml/tokenize "<x:a/>") ((Err {problem (UnboundPrefix) offset 1}) true) (_ false))
+    (match (xml/tokenize "<!DOCTYPE r><r/>") ((Err {problem (UnsupportedDeclaration) offset 2}) true) (_ false))
+    (match (xml/tokenize "<a>") ((Err {problem (UnexpectedEnd) offset 3}) true) (_ false))))
