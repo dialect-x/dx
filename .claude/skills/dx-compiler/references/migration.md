@@ -176,6 +176,8 @@ Run the `helperRows` and `genericHelperRows` models to compare named and numeric
 
 For named host rows, follow `function/named-slots` from the written input tokens to `effect/authorize-row` on the enclosing bound or `result-slots` on a returned callback.
 Keep every slot for checking but render each written row only once in diagnostics.
+Preserve the case tag on `signature/Dependency` through both `effect/grant-binding` and `effect/result-targets`.
+Run `returnedCases` alongside `distinctRows` and generate valid replay permissions at the output position because the input binder can have identical text.
 Use the `resultRows` model to compare named and individual result dependencies through construction and invocation.
 Keep a row parameter unrestricted so an unknown callback never gains a proof of host independence.
 Resolve the name to all matching callback slots within the declaration and substitute the actual arguments separately at each call.

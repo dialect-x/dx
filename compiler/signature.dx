@@ -18,8 +18,8 @@
 ; Distinguishes builtins, binders, declarations, expansions and early exits.
 (enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
-; Links a returned callback’s effect to a parameter of its enclosing function.
-(struct Dependency [(slot i32/T) (entry reader/Form)])
+; Links a returned callback’s effect to an enclosing parameter or one of its result cases.
+(struct Dependency [(binding RowBinding) (entry reader/Form)])
 ; Identifies a whole callback parameter or one case of a result parameter.
 (struct RowBinding [(slot i32/T) (tag text/T)])
 
@@ -926,8 +926,14 @@
         (match display
           ((Some show) (apply show item))
           (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
-        (let rows (if (= (array/length calls) 0) slots (array/map calls (lambda [dep] (get dep slot))))
-          (text/format " :effects [" (effect-labels names rows projections) "])"))))))
+        (if (= (array/length calls) 0)
+          (text/format " :effects [" (effect-labels names slots projections) "])")
+          (let/* [
+            (bindings (array/map calls (lambda [dep] (get dep binding))))
+            (seen ((set/create i32/T)))
+            (rows (array/filter (array/map bindings (lambda [binding] (get binding slot)))
+              (lambda [slot] (set/insert seen slot))))]
+            (text/format " :effects [" (effect-labels names rows bindings) "])")))))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.

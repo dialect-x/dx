@@ -528,10 +528,13 @@
   (let fixed (list/of-array (array/map (get bound imports) (lambda [item]
     (variant Target Named item (array/literal signature/Type)))))
     (variant _ Direct (array/fold (get bound calls) fixed (lambda [items dep]
-      (match (list/find args (lambda [arg] (= (get arg slot) (get dep slot))))
+      (match (list/find args (lambda [arg] (= (get arg slot) (get (get dep binding) slot))))
         ((Some {value (Direct actual)}) (union items (list/map actual dependency)))
-        ((Some {value (Aggregate shape)}) :when (propagation/is-result (get shape type))
-          (union items (list/map (result-input-targets shape) dependency)))
+        ((Some {value (:as (Aggregate shape) actual)}) :when (propagation/is-result (get shape type))
+          (let tag (get (get dep binding) tag)
+            (if (text/= tag "")
+              (union items (list/map (result-input-targets shape) dependency))
+              (union items (list/map (case-targets (variant _ Some actual) tag) dependency)))))
         (_ (union items (single (variant _ Unknown))))))))))
 
 ; Only a written or synthesized None proves that a callback is absent.
@@ -1808,27 +1811,35 @@
 (fn/private authorize-row [(sig function/T) (site reader/Form) (name text/T) (calls Callbacks)]
   (result/T Callbacks signature/Error)
   (let/* [
-    (file (get (get sig definition) source))
     (params (get sig parameters))
     (matching (try/result (function/named-slots (get sig body-context) params site name)))]
-    (array/try-fold matching calls (lambda [(acc Callbacks) (binding signature/RowBinding)] (result/T Callbacks signature/Error)
-      (let/* [
-        (slot (get binding slot))
-        (tag (get binding tag))
-        (param (array/get params slot))
-        (allowed (variant Known Direct (single (variant _ Delegated (get param token)))))
-        (prior (list/find acc (lambda [arg] (= (get arg slot) slot))))]
-        (match prior
-          ((None)
-            (let value (if (text/= tag "") allowed (try/result (case-grant sig (get param type) tag allowed)))
-              (variant _ Ok (list/prepend (new Callback slot value) acc))))
-          ((Some {value (:as (Aggregate {content (Choices _)}) previous)}) :when (! (text/= tag ""))
-            (match (case-targets (variant _ Some previous) tag)
-              ((Link (Unknown) (Empty))
-                (variant _ Ok (list/prepend (new Callback slot allowed)
-                  (list/filter acc (lambda [arg] (!= (get arg slot) slot))))))
-              (_ (raise (signature/problem file site (text/format "duplicate callback row " name))))))
-          (_ (raise (signature/problem file site (text/format "duplicate callback row " name))))))))))
+    (array/try-fold matching calls (lambda [acc binding]
+      (grant-binding sig binding acc site)))))
+
+(fn/private grant-binding [(sig function/T) (binding signature/RowBinding) (acc Callbacks)
+  (site reader/Form)] (result/T Callbacks signature/Error)
+  (let/* [
+    (file (get (get sig definition) source))
+    (name (match (get site value)
+      ((:or (Symbol label) (Group 40 (:array _ {value (Symbol label)}))) label)
+      (_ (trap))))
+    (params (get sig parameters))
+    (slot (get binding slot))
+    (tag (get binding tag))
+    (param (array/get params slot))
+    (allowed (variant Known Direct (single (variant _ Delegated (get param token)))))
+    (prior (list/find acc (lambda [arg] (= (get arg slot) slot))))]
+    (match prior
+      ((None)
+        (let value (if (text/= tag "") allowed (try/result (case-grant sig (get param type) tag allowed)))
+          (variant _ Ok (list/prepend (new Callback slot value) acc))))
+      ((Some {value (:as (Aggregate {content (Choices _)}) previous)}) :when (! (text/= tag ""))
+        (match (case-targets (variant _ Some previous) tag)
+          ((Link (Unknown) (Empty))
+            (variant _ Ok (list/prepend (new Callback slot allowed)
+              (list/filter acc (lambda [arg] (!= (get arg slot) slot))))))
+          (_ (raise (signature/problem file site (text/format "duplicate callback row " name))))))
+      (_ (raise (signature/problem file site (text/format "duplicate callback row " name)))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -2961,9 +2972,8 @@
             ((Some allowed)
               (let/* [
                 ; Grants for a returned value must never discharge an argument or field obligation.
-                (calls (list/of-array (array/map (get allowed calls) (lambda [dep]
-                  (let token (get (array/get (get sig parameters) (get dep slot)) token)
-                    (new Callback (get dep slot) (variant _ Direct (single (variant _ Delegated token)))))))))
+                (calls (try/result (array/try-fold (get allowed calls) ((list/empty Callback)) (lambda [acc dep]
+                  (grant-binding sig (get dep binding) acc (get dep entry))))))
                 (scope (match calls
                   ((Empty) scope)
                   (_ (environment (get sig body-context) factory (get sig parameters) calls))))]

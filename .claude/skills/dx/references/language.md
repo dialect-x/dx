@@ -951,7 +951,7 @@ Labels may change the written order as long as each argument still reaches its o
 (fn relay [(f (-> i32/T))] i32/T (forward f))
 
 (fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
-  (-> i32/T) :effects []
+  (-> i32/T :effects [(row F)]) :effects []
   (lambda []
     (match task
       ((Ok _) x)
@@ -963,6 +963,8 @@ Labels may change the written order as long as each argument still reaches its o
 ```
 
 Here `delay` constructs the closure without host access and the returned arrow depends only on `(row 1 Err)`.
+Omit the inner `:effects [(row F)]` to infer the same dependency.
+A written contract is an upper bound, so callers must allow the promised case even if the current implementation ignores it.
 Setup before the lambda still counts toward construction.
 The checker stops tracking the chain if it loops, performs extra work or receives computed arguments.
 
@@ -1102,7 +1104,10 @@ Grant both with `:effects [(row E) (row F)]` or use `:effects [(call task)]` for
 A pure caller may pass a host function in a discarded case.
 Computing the argument must still respect the caller’s bound.
 
-Higher-order helper types and returned callback contracts currently require whole-parameter dependencies.
+A [returned callback](#forwarding-a-captured-callback) can also depend on either case or both.
+Each permission may appear once, so `(call task)` overlaps either case.
+Higher-order helper types still require whole-parameter dependencies.
+
 For the example above, `dx type` shows the following inferred signature.
 
 ```text

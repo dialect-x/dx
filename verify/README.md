@@ -705,6 +705,11 @@ Check that each declaration and call site report the same case even when both ca
 Replay both inputs after correcting invalid grants and compare the two host counters with the selected branch.
 Granting the opposite case must expose an executable forbidden call.
 
+Run `node verify/effect.mjs --model returnedCases --mutate` for the corresponding 56 returned callback contracts.
+A contract that grants both cases retains both in the displayed return type even if the body invokes only one.
+Check an invalid grant with an unrestricted caller, then check the caller against a valid grant.
+Dropping a selected case during substitution must allow an executable forbidden import.
+
 Run `node verify/effect.mjs --model pairedRows --mutate` for 288 pairs of named and positional permissions.
 Check closures and native references in both cases of a result input.
 Compare type queries, host bounds and Wasm bytes for immediate and delayed invocation.

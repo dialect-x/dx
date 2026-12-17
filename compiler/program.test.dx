@@ -3342,16 +3342,41 @@
       (invalid "[(row E)] (let" "[(call task) (row E)] (let" "duplicate callback row E")
       (invalid "[(row F)]" "[(row _)]" "expected a callback row name"))))
 
-(test "distinct result rows cannot widen a higher-order or returned callback contract"
+(test "distinct result rows cannot widen a higher-order helper contract"
   (let input "(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))"
+    (match (check (text/format "(import std/result) (fn use [(k (-> " input " i32/T :effects [(row E)]))] i32/T 0)") "")
+      ((Err {message message}) (text/contains message "must bind the same row"))
+      (_ false))))
+
+(test "a returned callback grants only its declared result case across imports"
+  (let/* [
+    (body "(lambda [] (match task ((Ok _) 0) ((Err f) (forward f))))")
+    (dep (text/format
+      "(import std/result) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn forward [(f (-> i32/T))] i32/T (f)) "
+      "(fn delay [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))] "
+      "(-> i32/T :effects [(row F)]) :effects [] "
+      body ")"))
+    (input (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (apply (dep/delay (variant _ Ok read))))"))
+    (change (lambda [(permission text/T)] text/T
+      (text/replace dep "[(row F)]) :effects" (text/format permission ") :effects"))))
+    (reject (lambda [(code text/T) (library text/T) (reason text/T)] bool/T
+      (match (check code library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
     (and
-      (match (check (text/format "(import std/result) (fn use [(k (-> " input " i32/T :effects [(row E)]))] i32/T 0)") "")
-        ((Err {message message}) (text/contains message "must bind the same row"))
-        (_ false))
-      (match (check (text/format "(import std/result) (fn save [(task " input ")] "
-        "(-> i32/T :effects [(row F)]) :effects [] (lambda [] 0))") "")
-        ((Err {message message}) (text/contains message "cannot depend on a single result case"))
-        (_ false)))))
+      (result/is-ok (check input dep))
+      (result/is-ok (check (text/replace input "(apply (dep/delay (variant _ Ok read)))" "(let saved (dep/delay (variant _ Err read)) 0)") dep))
+      (reject (text/replace input "Ok read" "Err read") dep "root -> read -> env.read")
+      (reject input (change "[(row E)]") "returned callback exceeds its permitted effects")
+      (reject input (change "[(row E) (row F)]") "root -> read -> env.read")
+      (reject input (change "[(row F) (row F)]") "duplicate callback effect F")
+      (reject input (change "[(row F) (call task)]") "duplicate callback effect task")
+      (reject input (change "[(call task) (row F)]") "duplicate callback effect F")
+      (reject input (text/replace dep body (text/format "(do (tick) " body ")")) "tick -> env.tick")
+      (reject input (text/replace dep "((Ok _) 0)" "((Ok f) (f))") "returned callback exceeds its permitted effects"))))
 
 (test "shared result rows bind both cases in a higher-order helper"
   (let/* [

@@ -1758,6 +1758,8 @@ A shared name keeps the whole-slot display `(row 0)`.
 A returned closure can defer a captured callback through a chain of named helpers that ends by invoking the callback.
 Each call must preserve the data arguments by slot, even when labels change their written order.
 A cycle alone cannot establish a callback dependency.
+A returned callback can declare a dependency on either named result case or both.
+The checker verifies this promise separately from construction and substitutes only the permitted cases when the callback runs.
 
 A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
 The guarantee belongs to invocation of the supplied callback.
@@ -2222,13 +2224,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a returned callback contract to depend on a single result case.
-In the [forwarding example](.claude/skills/dx/references/language.md#forwarding-a-captured-callback), change the result of `delay` to `(-> i32/T :effects [(row F)])`.
-The checker already infers the dependency on `Err` but rejects the explicit promise.
-Prove the promise for the matching case and reject the opposite case, including when the helper is imported.
-Check that construction effects remain separate and replay both cases with a host callback.
+Support separate result cases in the contract of a higher-order helper parameter.
+Start with `(-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])) i32/T :effects [(row E)])`.
+The checker currently requires both callbacks to bind the same row in this position.
+Accept a helper that calls only the success callback and reject one that can also call the error callback.
+Check a named function and a lambda, repeat through a type alias and verify that a host function in the unselected case stays unreachable.
 
 ### Recent progress
+
+[Returned callback contracts](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
+The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
 
 [Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
 The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 576 programs and replays both paths.
@@ -3789,7 +3794,7 @@ Function types can carry concrete upper bounds on host access.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
 A result bound may combine fixed host imports with `(call f)` for an individual callback or `(row E)` for a group of direct, optional or result-wrapped callbacks.
-Each slot may occur only once in the bound, including when a named row overlaps an individual dependency.
+Each slot or result case may occur only once in the bound, including when a named row overlaps an individual dependency.
 Each reference resolves to the enclosing parameter and uses that input’s effect row at the call site.
 The dependency says nothing about the arguments passed to that input or the value it returns.
 Only the proof of a returned callback can use these permissions.
@@ -3812,7 +3817,8 @@ The callback may be a required input, the payload of one standard option or eith
 If just one case binds a row, the opposite payload must contain only data.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 A shared name or `(call task)` covers both payloads.
-Returned callback contracts and higher-order helper types still express dependencies on whole positions.
+Returned callback contracts can grant either or both case names independently.
+Higher-order helper types still express dependencies on whole positions.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.

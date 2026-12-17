@@ -202,7 +202,7 @@
   (types (array/T signature/Type) :default (array/literal _))] text/T
   (let/* [
     (written (match (signature/permissions result)
-      ((Some bound) (array/map (get bound calls) (lambda [dep] (get dep slot))))
+      ((Some bound) (array/map (get bound calls) (lambda [dep] (get (get dep binding) slot))))
       (_ (array/literal i32/T))))
     (candidate (lambda [(input signature/Type)] bool/T
       (match (signature/underlying input)

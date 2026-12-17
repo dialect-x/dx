@@ -307,37 +307,39 @@
         (variant _ Ok (array/of-vector matches))))))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
-  (result/T (array/T i32/T) signature/Error)
+  (result/T (array/T signature/RowBinding) signature/Error)
   (match (get entry value)
     ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
-      (let bindings (try/result (named-slots ctx params token name))
-        (if (array/any bindings (lambda [binding] (! (text/= (get binding tag) ""))))
-          (raise (signature/error ctx token "a returned callback cannot depend on a single result case"))
-          (variant _ Ok (array/map bindings (lambda [binding] (get binding slot)))))))
+      (named-slots ctx params token name))
     ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
         (param (array/get params slot))]
         (match (signature/underlying (row-input ctx (get param type)))
-          ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal i32/T slot)))
+          ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal signature/RowBinding (new signature/RowBinding slot ""))))
           (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
 
 (fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
   (entries (array/T reader/Form))] (result/T (array/T signature/Dependency) signature/Error)
   (let/* [
-    (seen ((set/create i32/T)))
+    (success ((set/create i32/T)))
+    (failure ((set/create i32/T)))
     (calls ((vector/create signature/Dependency)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (let slots (try/result (result-slots index ctx params entry))
-        (array/try-for-each slots (lambda [(slot i32/T)] (result/T unit/T signature/Error)
-          (if (set/insert seen slot)
-            (variant _ Ok (vector/push calls (new signature/Dependency slot entry)))
+        (array/try-for-each slots (lambda [(binding signature/RowBinding)] (result/T unit/T signature/Error)
+          ; A whole-parameter permission overlaps either individual case.
+          (if (match binding
+            ({slot slot tag "Ok"} (set/insert success slot))
+            ({slot slot tag "Err"} (set/insert failure slot))
+            ({slot slot} (and (set/insert success slot) (set/insert failure slot))))
+            (variant _ Ok (vector/push calls (new signature/Dependency binding entry)))
             (match (get entry value)
               ((Group 40 (:array _ (:as {value (Symbol name)} token)))
                 (raise (signature/error ctx token (text/format "duplicate callback effect " name))))
               (_ (trap)))))))))))]
-    (variant _ Ok (array/sorted-by (array/of-vector calls) (lambda [dep] (get dep slot))))))
+    (variant _ Ok (array/sorted-by (array/of-vector calls) (lambda [dep] (get (get dep binding) slot))))))
 
 ; Resolves a callback and its host permissions while preserving native result slots.
 (fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
