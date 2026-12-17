@@ -773,6 +773,27 @@
         ((Ok (Compiled _ (Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf "i32/T"))})) _)) true)
         (_ false)))))
 
+(test "ordered tree previews resolve an aliased transitive namespace through public operations"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/rb-tree :as index) "
+          "(fn get [] (index/T i32/T bool/T) ((index/empty i32/T bool/T)))")))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/rb-tree.dx" (variant _ Ok (text/format
+          "(import std/option) (struct (Entry K V) [(first K) (second V)]) "
+          "(enum/opaque (T K V) (Empty) (Full (Entry K V))) "
+          "(fn (empty K V) [] (T K V) (variant _ Empty)) "
+          "(fn (size K V) [(a (T K V))] i32/T 0) "
+          "(fn (maybe-at K V) [(a (T K V)) (i i32/T)] (option/T (Entry K V)) (variant _ None))")))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
+    (match (pipeline/evaluate "(demo/get)" :imports imports)
+      ((Ok (Compiled "(std/rb-tree/T i32/T bool/T)" (Tree 0 (Leaf "i32/T") (Leaf "bool/T")) _)) true)
+      (_ false))))
+
 (test "vector previews call public accessors through transitive imports"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

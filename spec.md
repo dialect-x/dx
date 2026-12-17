@@ -26,12 +26,16 @@ An invalid offset leaves the last successful checking pass intact.
 
 ## Next small milestone
 
-Extend `dx eval` previews to [persistent ordered trees](std/rb-tree.dx).
-Use `size` and `maybe-at` to read only the displayed prefix in key order, including repeated keys.
-Share the existing slot budget with nested keys and values and keep internal nodes opaque.
-Test empty trees, repeated entries, namespace aliases, a large multiplicity and JSON truncation metadata.
+Add indexed access to normalized intervals in [range sets](std/range-set.dx).
+Use `range-set/maybe-at` to return one half-open interval in constant time without copying the entire set.
+Exercise negative and out-of-bounds indices, merged endpoints and unchanged snapshots.
+Use the operation for bounded `dx eval` previews with a shared budget for endpoints.
 
 ## Implementation notes
+
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) shows persistent ordered trees in ascending key order.
+The preview uses `rb-tree/size` and `rb-tree/maybe-at` so repeated keys contribute to the total without expanding the tree.
+Keys and values each consume one of the 16 shared slots before their nested contents.
 
 Mixed unary pipelines with fixed signatures support up to 1,024 stages.
 The checker resolves functions from the outside in and checks each argument in evaluation order.

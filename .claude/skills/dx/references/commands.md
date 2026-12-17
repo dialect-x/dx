@@ -353,6 +353,16 @@ $ ./dx eval --import std/vector --import std/iter '(vector/of-iter (iter/range 0
 (vector 0 1 2) : (vector/T i32/T)
 ```
 
+An ordered tree shows one `[key value]` per occurrence in ascending key order.
+The key and value each cost one slot before the evaluator visits their contents.
+When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
+An empty tree displays as `(rb-tree)`.
+
+```console
+$ ./dx eval --import std/rb-tree '(rb-tree/put ((rb-tree/empty i32/T text/T)) 2 "two")'
+(rb-tree [2 "two"]) : (rb-tree/T i32/T text/T)
+```
+
 A standard list shows `(list)` when empty and `(list 3 1 2)` for three items in that order.
 Each item uses one slot before the evaluator visits its contents.
 A remaining tail appears as `…` without a count.
@@ -405,7 +415,8 @@ Each text element shows up to 128 UTF-16 code units without splitting a surrogat
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present array and vector replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+Present array, vector and ordered tree replies include the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+For an ordered tree, `length` counts occurrences including repeated keys.
 
 ```sh
 printf '%s\n' '(array/literal i32/T)' '(array/repeat 7 18)' '(array/repeat (array/repeat 7 8) 3)' | ./dx eval --stdio

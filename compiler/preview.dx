@@ -17,6 +17,7 @@
 (enum Shape
   (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Linked i32/T Shape)
   (Optional i32/T Shape) (Result i32/T Shape Shape) (Pair i32/T Shape Shape)
+  (Tree i32/T Shape Shape)
   (Record i32/T (array/T Member)) (Enum i32/T (array/T Constructor)) (Ancestor i32/T) (Cut))
 
 ; Associates a public constructor with its positional payload shapes.
@@ -35,6 +36,7 @@
     ((Optional id child) (text/format "[\"option\"," id "," (encode child) "]"))
     ((Result id ok err) (text/format "[\"result\"," id "," (encode ok) "," (encode err) "]"))
     ((Pair id first second) (text/format "[\"pair\"," id "," (encode first) "," (encode second) "]"))
+    ((Tree id first second) (text/format "[\"rb-tree\"," id "," (encode first) "," (encode second) "]"))
     ((Record id fields)
       (let parts (array/map fields (lambda [field]
         (text/format "[" (json/quote (get field name)) "," (encode (get field shape)) "]")))
@@ -160,6 +162,25 @@
                   (add state (text/format "some" id) (text/format arg "bool/T (match a ((Some _) true) ((None) false))"))
                   (if (< depth (limit)) (extract state (text/format "item" id) arg "Some" item) ()))) ())
             (variant _ Ok (variant _ Optional id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/rb-tree" token {value (Symbol "T")}}) name name args (:array key value)}
+        (let/* [
+          (id (group state))
+          (left (try/result (visit state key next)))
+          (right (try/result (visit state value (+ next 1))))
+          (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))
+          (arg (text/format "[(a " (signature/render-type layer) ")"))
+          (read (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v "))]
+          (do
+            (if visible (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "size a)")) ())
+            (if (< depth (limit))
+              (add state (text/format "key" id) (text/format arg " (i i32/T)] "
+                (payload (signature/render-type key) (text/format read "first)) ((None) (trap)))")))) ())
+            (if (< next (limit))
+              (add state (text/format "value" id) (text/format arg " (i i32/T)] "
+                (payload (signature/render-type value) (text/format read "second)) ((None) (trap)))")))) ())
+            (variant _ Ok (variant _ Tree id
+              (if (< depth (limit)) left (variant _ Cut))
+              (if (< next (limit)) right (variant _ Cut)))))))
       ({head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array first second)}
         (let/* [
           (id (group state))

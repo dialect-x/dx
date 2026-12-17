@@ -101,11 +101,13 @@ Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends a finite shape tree with references to enclosing shapes and a shared slot limit.
 Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
 A cut child is encoded as JSON `null` and has no accessor.
-Recognize `std/vector/T`, `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
+Recognize `std/rb-tree/T`, `std/vector/T`, `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
 Keep any generated import alias private to preview helpers and report the original inferred type.
 For growable vectors, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
 Qualify both generated calls and types when the vector namespace is a transitive dependency.
 Keep the `vector` shape distinct from the packed byte array used for SIMD values.
+For ordered trees, use `size` and `maybe-at` to read a bounded prefix without materializing repeated entries.
+Generate separate key and value accessors because rendering a nested key can exhaust the budget before its value.
 For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN` and advancing through `tailN`.
 At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
 Resolve public record fields with `record/fields` in the evaluation context and retain their labels in declaration order.

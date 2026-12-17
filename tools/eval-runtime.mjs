@@ -34,13 +34,13 @@ function render(reply, api, value) {
   const preview = {ok: true, type, truncated: false}
   const aggregates = new Map()
   let remaining = limit
-  function field(items, name, shape) {
+  function field(items, name, shape, ...args) {
     if (!remaining) {
       preview.truncated = true
       return '…'
     }
     remaining--
-    return visit(api[name](items), shape)
+    return visit(api[name](items, ...args), shape)
   }
   function visit(items, node) {
     if (items === null) return 'null'
@@ -104,14 +104,20 @@ function render(reply, api, value) {
     let i = 0
     // Charge every slot before reading it, including empty child arrays.
     while (i < length && remaining > 0) {
-      remaining--
-      parts.push(visit(api['item' + id](items, i++), child))
+      if (kind === 'rb-tree') {
+        const key = field(items, 'key' + id, child, i)
+        const value = field(items, 'value' + id, other, i)
+        parts.push('[' + key + ' ' + value + ']')
+      } else {
+        parts.push(field(items, 'item' + id, child, i))
+      }
+      i++
     }
     if (i < length) {
       preview.truncated = true
       parts.push('… ' + (length - i) + ' more')
     }
-    if (kind === 'vector') return ['(vector', ...parts].join(' ') + ')'
+    if (kind === 'vector' || kind === 'rb-tree') return ['(' + kind, ...parts].join(' ') + ')'
     return '[' + parts.join(' ') + ']'
   }
   preview.value = visit(value, shape)

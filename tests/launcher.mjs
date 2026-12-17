@@ -83,6 +83,7 @@ async function checkPreviews() {
   await checkEnumPreviews()
   checkRecordPreviews()
   await checkVectorPreviews()
+  checkTreePreviews()
   await checkListPreviews()
   await checkPairPreviews()
   await checkResultPreviews()
@@ -368,6 +369,31 @@ function checkRecordPreviews() {
     value: '[{:start 11 :end 32 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
   assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (map/T i32/T i32/T)'})
   assert.deepEqual(replies[5], replies[0])
+}
+
+function checkTreePreviews() {
+  const empty = '((rb-tree/empty i32/T text/T))'
+  const copies = n => '(match (rb-tree/maybe-put-count ' + empty + ' 2 "b" ' + n + ') ((Some t) t) ((None) (trap)))'
+  const ordered = '(rb-tree/put ' + copies(2) + ' 1 "a")'
+  const nested = '(rb-tree/put ((rb-tree/empty i32/T (array/T bool/T))) 4 (array/repeat true 15))'
+  const wrap = n => '(array/literal _ '.repeat(n) + ordered + ')'.repeat(n)
+  const longKey = '(rb-tree/put ((rb-tree/empty (list/T i32/T) bool/T)) (list/of-array (array/repeat 1 15)) true)'
+  const input = [empty, ordered, copies(1000000), nested, wrap(15), wrap(16), copies(8), longKey].join('\n')
+  const output = invoke(['eval', '--import', 'std/rb-tree', '--import', 'std/list', '--stdio'], {input})
+  const replies = output.trimEnd().split('\n').map(line => JSON.parse(line))
+  const tree = (length, value, truncated = false) => ({ok: true, type: '(rb-tree/T i32/T text/T)', length, value, truncated})
+  const prefix = '(rb-tree' + ' [2 "b"]'.repeat(8)
+  assert.deepEqual(replies.slice(0, 3), [
+    tree(0, '(rb-tree)'), tree(3, '(rb-tree [1 "a"] [2 "b"] [2 "b"])'),
+    tree(1000000, prefix + ' … 999992 more)', true),
+  ])
+  assert.deepEqual(replies[3], {ok: true, type: '(rb-tree/T i32/T (array/T bool/T))', length: 1,
+    value: '(rb-tree [4 [' + 'true '.repeat(14) + '… 1 more]])', truncated: true})
+  assert.equal(replies[4].value, '['.repeat(15) + '(rb-tree [1 …] … 2 more)' + ']'.repeat(15))
+  assert.equal(replies[5].value, '['.repeat(16) + '(rb-tree … 3 more)' + ']'.repeat(16))
+  assert.deepEqual(replies[6], tree(8, prefix + ')'))
+  assert.deepEqual(replies[7], {ok: true, type: '(rb-tree/T (list/T i32/T) bool/T)', length: 1,
+    value: '(rb-tree [(list' + ' 1'.repeat(15) + ') …])', truncated: true})
 }
 
 async function checkVectorPreviews() {
