@@ -13,7 +13,8 @@ export function fixture(work) {
   if (args.length && !optimized) {
     throw new Error(`Usage: node verify/${basename(process.argv[1])} [--compiler FILE.wasm ] [--optimized]`)
   }
-  const build = moduleCompiler(work, selected, {precompile: Boolean(optimized)})
+  // Share compiled code while giving every producer and consumer its own WASI instance and files.
+  const build = moduleCompiler(work, selected, {precompile: true})
   const peer = optimized ? (...args) => optimize(build(...args)) : null
 
   // A provider may also occur in a cross-link matrix or as an independent cast fixture.

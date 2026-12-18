@@ -17,15 +17,24 @@ export async function runFixtures(work, groups, compiler, requested) {
   const driver = join(work, 'cli-driver.wasm')
   copyFileSync(compiler, driver, constants.COPYFILE_EXCL)
 
-  const fixtures = groups.flatMap(group => group === 'cli-diagnostics'
-    ? [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
-    : [group])
+  const fixtures = groups.flatMap(group => {
+    if (group === 'cli-diagnostics') return [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
+    // Function interface recovery takes about as long as all other runtime checks together.
+    if (group === 'runtime' && jobs > 1) return ['runtime-core', 'runtime-interface']
+    return [group]
+  })
   const checks = fixtures.map(group => {
     const entry = join(work, group)
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
-    const args = group === 'runtime' ? [entry, '--compiler', driver] : [entry, driver]
-    const flags = group === 'runtime' || group === 'cli-recovery' ? ['--disable-warning=ExperimentalWarning'] : []
-    return [group, process.execPath, ...flags, `tests/${group}.mjs`, ...args]
+    if (group === 'runtime-interface') {
+      return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs', '--compiler', driver, 'wasm-interface']
+    }
+    if (group === 'runtime' || group === 'runtime-core') {
+      const part = group === 'runtime-core' ? ['--core'] : []
+      return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/runtime.mjs', entry, '--compiler', driver, ...part]
+    }
+    const flags = group === 'cli-recovery' ? ['--disable-warning=ExperimentalWarning'] : []
+    return [group, process.execPath, ...flags, `tests/${group}.mjs`, entry, driver]
   })
   const cwd = fileURLToPath(new URL('../', import.meta.url))
   await runChecks(checks, jobs, {work, cwd, env: process.env, timings: true})

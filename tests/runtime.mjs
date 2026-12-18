@@ -17,7 +17,9 @@ import {checkElementSegments} from './wasm-elements.mjs'
 const [work, ...args] = process.argv.slice(2)
 const command = takeCompiler(args)
 const adapter = !command && args[0] === '--adapter' && args[1] ? args.splice(0, 2)[1] : null
-if (!work || (!command && !adapter) || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm | --adapter FILE.wasm]')
+const core = command && args[0] === '--core'
+if (core) args.shift()
+if (!work || (!command && !adapter) || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm [--core] | --adapter FILE.wasm]')
 const memory = adapter && memoryFixtures(adapter)
 const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
 for (const [name, check] of Object.entries(moduleGroups)) {
@@ -4448,7 +4450,7 @@ ${types}
 checkFunctionSections(compile)
 checkTypeSection(compile)
 checkWasmSections(compile, work)
-checkFunctionInterface(compile, work)
+if (!core) checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
 checkWide(compile)

@@ -46,7 +46,7 @@ export DX_CACHE_DIR="$work/cache"
 verify_abi() {
   local suite
   for suite in nominal-records nominal-enums generic-records native-callbacks scalar-arrays; do
-    node "verify/$suite.mjs" "$@"
+    node --disable-warning=ExperimentalWarning "verify/$suite.mjs" "$@"
   done
 }
 case $mode in

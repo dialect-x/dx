@@ -780,6 +780,7 @@ tests/run-wasm.sh --compiler dx.wasm packed-refs text
 Use `--compiler dx.wasm --list` to list supported module and diagnostic groups.
 Omit group names to exercise the complete module, CLI, runtime and ABI suites with that compiler.
 The runtime, ABI and CLI checks share the bootstrap worker limit and use separate temporary directories.
+With multiple workers the full run schedules `wasm-interface` separately from the rest of the runtime checks.
 Use `tests/run-wasm.sh --compiler dx.wasm --jobs 1` for a serial full run or `--check-jobs 1` on the clean bootstrap.
 The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
@@ -1159,7 +1160,7 @@ First compare the standalone WASI command with its own rebuild.
 Give each check its own fixtures outside the checkout so recursive discovery sees only the project’s suites.
 Wait for every started check before removing the compiler, including on failure.
 Run `tests/commands.sh command-runner` after changing phase ordering or failure handling.
-The full runtime suite and large recovery groups load the selected command once in each worker.
+The runtime, ABI and large recovery groups load the selected command once per process.
 Keep a fresh WASI instance and private import tree per query.
 Use Wasmtime for depth checks and for the launcher and direct CLI assertions.
 Use the rebuilt command to emit the in-memory seed so that a successful rebuild also has to compile a different entry.

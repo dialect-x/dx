@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {spawn, spawnSync} from 'node:child_process'
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
@@ -93,6 +93,20 @@ try {
     console.log(JSON.stringify([...process.argv.slice(3)]))
   `, {flag: 'wx'})
   assert.deepEqual(JSON.parse(wasm('--runtime').stdout), ['--compiler', compiler])
+  // The parallel runtime checks split the interface suite once and share the private compiler copy.
+  copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
+  writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler() {}', {flag: 'wx'})
+  for (const [jobs, parts] of [['1', [[]]], ['2', [['--core'], ['wasm-interface']]]]) {
+    const work = join(cwd, 'runtime ' + jobs)
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import {runFixtures} from './tests/cli-files.mjs'
+      const [work, compiler, jobs] = process.argv.slice(1)
+      await runFixtures(work, ['runtime'], compiler, jobs)
+    `, work, compiler, jobs], {cwd, env, encoding: 'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    const calls = result.stdout.split('\n').filter(line => line.startsWith('[')).map(line => JSON.parse(line))
+    assert.deepEqual(calls, parts.map(part => ['--compiler', join(work, 'cli-driver.wasm'), ...part]))
+  }
   const adapterArgs = ['--adapter', compiler]
   env.NO_SEED = '1'
   assert.deepEqual(JSON.parse(wasm('--runtime', ...adapterArgs).stdout), [...adapterArgs])

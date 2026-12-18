@@ -45,7 +45,8 @@ Large test modules materialize single-use text literals on demand.
 Repeated references and global initializers still share direct reads.
 Ordinary modules and commands keep their original literal layout.
 
-The [test host](tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, signature and emission query.
+The [test host](tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, ABI, signature and emission query.
+Parallel Wasm runs schedule the function interface checks separately from the other runtime checks.
 Depth checks still exercise Wasmtime's default stack.
 [Checker edit tests](tests/check-session.mjs) compare the resident CLI with fresh compiler instances and keep separate launcher checks for filesystem errors, library roots and overlays.
 The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
