@@ -242,3 +242,21 @@
   (match (json/decode-parsed (variant json/T Bool true) unreachable-parser)
     ((Err (UnexpectedKind (String) (Bool))) true)
     (_ false)))
+
+(test "JSON strings keep pairs across decoded buffer growth in keys and values"
+  (let/* [
+    (token "\"raw🙂\\n123456789\\uD83D\\uDE42tail\"")
+    (expected "raw🙂\n123456789🙂tail")]
+    (and
+      (match (json/try-read-string-at (text/format "  " token ",") 2)
+        ((Ok [value end]) (and (text/= value expected) (= end (+ 2 (text/code-unit-length token)))))
+        (_ false))
+      (match (json/read (text/format "{" token ":" token "}"))
+        ((Ok (Object (:array {key name value (String value)})))
+          (and (text/= name expected) (text/= value expected)))
+        (_ false)))))
+
+(test "a pending high surrogate takes priority over later escape failures"
+  (and
+    (match (json/read "{\"0123456789abcdef🙂\\uD800\\q\":0}") ((Err 20) true) (_ false))
+    (match (json/read "[\"0123456789abcdef🙂\\uD800\\q\"]") ((Err 20) true) (_ false))))

@@ -151,9 +151,13 @@ export function checkJson(compile, work) {
       }
       const input = makeText(encoded)
       const offset = api.error(input)
+      assert.equal(api['value-error'](input), offset)
       if (typeof expected === 'string' && expected.isWellFormed()) {
         assert.equal(offset, -1)
         assert.equal(unpack(api.read(input)), expected)
+        const member = api.member(api.value(makeText('{' + encoded + ':' + encoded + '}')), 0)
+        assert.equal(unpack(api.key(member)), expected)
+        assert.equal(unpack(api.payload(api.field(member))), expected)
       } else {
         assert.ok(offset >= 0 && offset <= encoded.length, JSON.stringify(encoded))
       }

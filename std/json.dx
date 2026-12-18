@@ -66,71 +66,93 @@
       ((:or 9 10 13 32) (skip-space s (+ at 1)))
       (_ at))))
 
-(fn/private read-hex [(s text/T) (at i32/T) (left i32/T) (value i32/T)] (result/T i32/T i32/T)
-  (if (= left 0) (variant result/T Ok value)
-    (if (= at (text/code-unit-length s)) (variant result/T Err at)
+; A failing escape always has a positive source offset after the opening quote.
+; Negate that offset to distinguish it from a decoded UTF-16 unit without boxing every escape.
+(fn/private read-hex [(s text/T) (at i32/T) (left i32/T) (value i32/T)] i32/T
+  (if (= left 0) value
+    (if (= at (text/code-unit-length s)) (- 0 at)
       (let/* [
         (c (text/code-unit-at s at))
         (digit (match c
           ((:range 48 57) (- c 48))
           ((:range 65 70) (- c 55))
           ((:range 97 102) (- c 87))
-          (_ (return (variant result/T Err at)))))]
+          (_ (return (- 0 at)))))]
         (read-hex s (+ at 1) (- left 1) (+ (* value 16) digit))))))
 
-(fn/private read-escape [(s text/T) (at i32/T)] (result/T i32/T i32/T)
-  (if (= at (text/code-unit-length s)) (variant result/T Err at)
+(fn/private read-escape [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) (- 0 at)
     (let code (text/code-unit-at s at)
       (match code
-        ((:or 34 47 92) (variant result/T Ok code))
-        (98 (variant result/T Ok 8))
-        (102 (variant result/T Ok 12))
-        (110 (variant result/T Ok 10))
-        (114 (variant result/T Ok 13))
-        (116 (variant result/T Ok 9))
+        ((:or 34 47 92) code)
+        (98 8)
+        (102 12)
+        (110 10)
+        (114 13)
+        (116 9)
         (117 (read-hex s (+ at 1) 4 0))
-        (_ (variant result/T Err at))))))
+        (_ (- 0 at))))))
 
 ; An unmatched high surrogate precedes any later syntax failure.
 (fn/private error-offset [(pending-high i32/T) (at i32/T)] i32/T
   (if (< pending-high 0) at pending-high))
 
-(fn/private read-body [(s text/T) (at i32/T) (units (vector/T i32/T)) (pending-high i32/T)] (result/T i32/T i32/T)
-  (if (= at (text/code-unit-length s)) (variant result/T Err (error-offset pending-high at))
+; The decoded string fits in the source length.
+; Cap large buffers before doubling can overflow.
+(fn/private next-capacity [(s text/T) (size i32/T)] i32/T
+  (let limit (text/code-unit-length s)
+    (if (< size 8) 16 (if (> size (- limit size)) limit (* 2 size)))))
+
+(fn/private copy-units [(units u16-array/T) (start i32/T) (size i32/T) (capacity i32/T)] u16-array/T
+  (let next (u16-array/repeat 0 capacity)
+    (do (u16-array/copy next 0 units start size) next)))
+
+(fn/private read-body [(s text/T) (at i32/T) (units u16-array/T) (size i32/T) (pending-high i32/T)]
+  (result/T (pair/T text/T i32/T) i32/T)
+  (if (= at (text/code-unit-length s)) (raise (error-offset pending-high at))
     (let c (text/code-unit-at s at)
       (match c
         (34
-          (if (>= pending-high 0) (variant result/T Err pending-high)
-            (variant result/T Ok (+ at 1))))
-        ((:range 0 31) (variant result/T Err (error-offset pending-high at)))
+          (if (>= pending-high 0) (raise pending-high)
+            (let out (if (= size (u16-array/length units)) units (copy-units units 0 size size))
+              (variant _ Ok (pair/make (ref/cast text/T out) (+ at 1))))))
+        ((:range 0 31) (raise (error-offset pending-high at)))
         (_
           (let/* [
             (escaped (= c 92))
-            (unit (if escaped
-              (match (read-escape s (+ at 1))
-                ((Ok n) n)
-                ((Err offset) (return (variant result/T Err (error-offset pending-high offset)))))
-              c))
-            (next (if escaped
-              (+ at (if (= (text/code-unit-at s (+ at 1)) 117) 6 2))
-              (+ at 1)))
-            (low (match unit ((:range 56320 57343) true) (_ false)))]
-            (if (bool/!= (>= pending-high 0) low)
-              (variant result/T Err (error-offset pending-high at))
-              (do (vector/push units unit)
-                (read-body s next units (match unit ((:range 55296 56319) at) (_ -1)))))))))))
+            (unit (if escaped (read-escape s (+ at 1)) c))
+            (_ (if (< unit 0) (raise (error-offset pending-high (- 0 unit))) ()))
+            (low (match unit ((:range 56320 57343) true) (_ false)))
+            (_ (if (bool/!= (>= pending-high 0) low) (raise (error-offset pending-high at)) ()))
+            (next (if escaped (+ at (if (= (text/code-unit-at s (+ at 1)) 117) 6 2)) (+ at 1)))
+            (out (if (= size (u16-array/length units)) (copy-units units 0 size (next-capacity s size)) units))]
+            (do
+              (u16-array/set out size unit)
+              (read-body s next out (+ size 1) (match unit ((:range 55296 56319) at) (_ -1))))))))))
 
-(fn/private decoded [(units (vector/T i32/T))] text/T
-  (text/from-code-units (array/of-vector units) 0 (vector/length units)))
+; Copy the plain prefix once up to the first escape or unmatched surrogate.
+; An escaped high surrogate and a raw low surrogate can form a pair and vice versa.
+(fn/private string-prefix [(s text/T) (start i32/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+  (if (= at (text/code-unit-length s)) (raise at)
+    (match (text/code-unit-at s at)
+      (34
+        (let/* [
+          (size (- at start))
+          (value (copy-units (ref/cast u16-array/T s) start size size))]
+          (variant _ Ok (pair/make (ref/cast text/T value) (+ at 1)))))
+      ((:range 0 31) (raise at))
+      ((:range 55296 56319) :when (i32/less-unsigned (- (peek-unit s (+ at 1)) 56320) 1024)
+        (string-prefix s start (+ at 2)))
+      ((:or 92 (:range 55296 57343))
+        (let size (- at start)
+          (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1)))
+      (_ (string-prefix s start (+ at 1))))))
 
 ; Reads a JSON string starting at the opening quote and returns its value and next UTF-16 offset.
 ; Reports the failing offset without skipping whitespace or consuming following tokens.
 (fn try-read-string-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (if (or (< at 0) (>= at (text/code-unit-length s)) (!= (text/code-unit-at s at) 34)) (raise at)
-    (let/* [
-      (units ((vector/create i32/T)))
-      (end (try/result (read-body s (+ at 1) units -1)))]
-      (variant _ Ok (pair/make (decoded units) end)))))
+    (string-prefix s (+ at 1) (+ at 1))))
 
 ; Parses a complete JSON string literal.
 ; Decodes escapes and reports the UTF-16 offset of a syntax error.
@@ -264,13 +286,11 @@
   (Members (vector/T Member) text/T Frames))
 
 (fn/private read-member [(s text/T) (at i32/T) (items (vector/T Member)) (parent Frames)] (result/T T i32/T)
-  (if (!= (peek-unit s at) 34) (raise at)
-    (let/* [
-      (units ((vector/create i32/T)))
-      (end (try/result (read-body s (+ at 1) units -1)))
-      (colon (skip-space s end))]
-      (if (!= (peek-unit s colon) 58) (raise colon)
-        (read-value s (skip-space s (+ colon 1)) (variant Frames Members items (decoded units) parent))))))
+  (let/* [
+    (key (try/result (try-read-string-at s at)))
+    (colon (skip-space s (get key second)))]
+    (if (!= (peek-unit s colon) 58) (raise colon)
+      (read-value s (skip-space s (+ colon 1)) (variant Frames Members items (get key first) parent)))))
 
 (fn/private word-end [(s text/T) (at i32/T) (word text/T) (index i32/T)] (result/T i32/T i32/T)
   (if (= index (text/code-unit-length word)) (variant result/T Ok at)
@@ -301,10 +321,8 @@
     (116 (accept s (try/result (word-end s at "true" 0)) (variant T Bool true) frames))
     (102 (accept s (try/result (word-end s at "false" 0)) (variant T Bool false) frames))
     (34
-      (let/* [
-        (units ((vector/create i32/T)))
-        (end (try/result (read-body s (+ at 1) units -1)))]
-        (accept s end (variant T String (decoded units)) frames)))
+      (let token (try/result (try-read-string-at s at))
+        (accept s (get token second) (variant T String (get token first)) frames)))
     ((:or 45 (:range 48 57))
       (let end (try/result (number-end s at))
         (accept s end (variant T Number (text/slice s at end)) frames)))

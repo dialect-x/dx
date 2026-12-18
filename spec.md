@@ -249,6 +249,10 @@ Standard options can enclose a result with independent fixed callback permission
 The [effect checker](compiler/effect.dx) verifies the present payloads at calls, returns and storage boundaries even when discarded.
 The [snapshot tests](compiler/pipeline.test.dx) change a single case in an imported alias and recheck the same caller.
 
+The [JSON decoder](std/json.dx) shares one string scanner across standalone tokens, values and object keys.
+It validates a plain prefix before copying it and decodes escapes into a packed UTF-16 buffer.
+The [decoder tests](tests/json-decode.test.dx) cover a surrogate pair across buffer growth and the offset of an earlier unmatched surrogate.
+
 ## Next small milestone
 
 Allow a returned standard result beneath consecutive standard options to delegate each callback’s permissions to the producing function’s inputs.

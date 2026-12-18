@@ -3591,7 +3591,22 @@ Surrounding space, tab, CR and LF are allowed.
 The reader decodes escaped punctuation, controls and four-digit Unicode escapes.
 It requires decoded surrogates to pair.
 Errors identify the zero-based UTF-16 offset.
-A truncated escape points to the end of the input, and an unmatched high surrogate points to its start.
+A truncated escape points to the end of the input and an unmatched high surrogate points to its start.
+
+Use `json/try-read-string-at` to scan one token starting at its opening quote.
+It returns the decoded text and the UTF-16 offset immediately after the closing quote.
+An error offset is relative to the original input.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "a JSON string scanner leaves the separator for its caller"
+  (let input "  \"λ\\n🙂\",next"
+    (match (json/try-read-string-at input 2)
+      ((Ok [value end]) (and (text/= value "λ\n🙂") (= end 9) (= (text/code-unit-at input end) 44)))
+      (_ false))))
+```
 
 `(json/read-number source)` returns `(result/T text/T i32/T)`.
 For example, reading `" -0.0500E+03 "` yields `Ok` with `"-0.0500E+03"`.
