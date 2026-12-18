@@ -201,6 +201,10 @@ Test a callback as the only path to the concrete type so a direct parameter cann
 For indirect calls, test an empty erased table where the call alone names the child type.
 Resolve the declaration before checking cached ancestor signatures so a segment or initializer cannot mask a missing dependency.
 
+When adding a Wasm instruction that can transfer control or trap, check `needs-bindings` in `std/wasm.dx`.
+Pass its operands as parameters so a neighboring call or global read cannot mask a missing binding.
+Test an unused result and a folded consumer such as `ref.is_null` against the original module.
+
 For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-bodies`.
 When changing callback signatures, include `wasm-interface` and test both a named target and an imported global.
 For zero results, leave a live value below the call and observe a side effect to detect both a stray value and a missing call.

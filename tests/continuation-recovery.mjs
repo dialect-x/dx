@@ -1460,6 +1460,21 @@ export function checkContinuations(path, reverse, compile) {
     (func (export "run") (type $base)
       ref.func $work cont.new $start resume $start (on $move switch)))`
   for (const input of [
+    // A switch with no reply still transfers control.
+    // Pass the target in a parameter so no other instruction in the relay needs a binding.
+    `(module
+      (type $entry (func (result i32)))
+      (type $back (cont $entry))
+      (type $step (func (param (ref $back)) (result i32)))
+      (type $target (cont $step))
+      (tag $move (result i32))
+      (func $done (type $step) i32.const 42)
+      (func $relay (param (ref $target)) (result i32)
+        local.get 0 switch $target $move i32.const -1)
+      (func $begin (type $entry) ref.func $done cont.new $target call $relay)
+      (elem declare func $begin $done)
+      (func (export "run") (result i32)
+        ref.func $begin cont.new $back resume $back (on $move switch)))`,
     handoff('', 'local.get 0 i32.wrap_i64 local.get 1 i32.add', 'unreachable'),
     handoff('', 'local.get 2 resume $back', 'i32.const 42', 'ref null'),
     handoff('(param i64)', 'local.get 0 local.get 2 resume $back', 'i32.wrap_i64 i32.const 2 i32.add'),

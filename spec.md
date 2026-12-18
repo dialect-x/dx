@@ -380,10 +380,16 @@ It evaluates changed arguments in source order before replacing any parameters.
 [Recursive tests](tests/tail-recursion.test.dx) cover named arguments, captured values, early returns, reference identity and handler scope.
 [Emission tests](compiler/pipeline.test.dx) check the loop and call site positions and retain calls with explicit hints.
 
+Wasm recovery preserves a [continuation switch](tests/continuation-recovery.mjs) even when its reply is empty.
+Folding a null test keeps the producer of the reference and any traps from computing it.
+Dropping an operand above a live reference preserves its type and the order of evaluation.
+[Round trips](tests/cli-recovery.mjs) compare these results, traps and reference identities with the original module.
+
 ## Next small milestone
 
-Preserve continuation switches and traps when recovering Wasm into dX.
-Execute the original and rebuilt modules with the same inputs and compare results, side effects and traps.
+Support Wasm tables with 64-bit indices in declarations, imports and exports.
+Preserve the address type and limits through recovery.
+Check width mismatches at link time and validate large bounds without allocating a large table.
 
 ## Implementation notes
 

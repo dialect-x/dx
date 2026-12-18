@@ -1891,6 +1891,9 @@ The decoded `ArrayLen` instruction recovers as `array/length`, checking a nullab
 [Executable cases](../../../../tests/gc-recovery.mjs)
 
 On a known null, `ref.is_null` recovers as `1`.
+On a known non-null reference it recovers as `0` after evaluating the expression that produced the reference.
+For example, a preceding `ref.as_non_null` can still trap.
+A `drop` above a live reference retains its type and any traps from evaluating the discarded operand.
 For `ref.test`, source and target must resolve within the same supported heap hierarchy.
 The result is `1` for a nullable target and `0` for a non-null target.
 A nullable `ref.cast` retypes a known null.

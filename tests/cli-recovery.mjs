@@ -692,6 +692,14 @@ for (const [result, produce, consume] of [
     (func (export "isEq") (param anyref) (result i32) local.get 0 ref.test (ref eq))
     (func (export "narrow") (param anyref) (result eqref) local.get 0 ref.cast (ref null eq))
     (func (export "isNull") (param anyref) (result i32) local.get 0 ref.is_null)
+    (func (export "checked") (param anyref) (result i32)
+      local.get 0 ref.as_non_null ref.is_null)
+    (func (export "held") (param (ref any) i32) (result (ref any))
+      local.get 0 i32.const 1 local.get 1 i32.div_s drop)
+    (func (export "discard") (param (ref any) i32) (result i32)
+      local.get 0 i32.const 1 local.get 1 i32.div_s drop ref.is_null)
+    (func (export "chosen") (param (ref any) i32) (result i32)
+      local.get 0 local.get 0 i32.const 1 local.get 1 i32.div_s select (result (ref any)) ref.is_null)
     (func (export "empty") (result anyref) global.get $empty)
     (func (export "number") (result anyref) global.get $number)
     (func (export "widen") (param eqref) (result anyref) local.get 0)
@@ -732,6 +740,15 @@ for (const [result, produce, consume] of [
         } else assert.throws(() => use.narrow(x), WebAssembly.RuntimeError)
       }
       assert.throws(() => use.nonNull(null), TypeError)
+      // A known non-null result still requires evaluation of its producer.
+      assert.equal(use.checked(xs), 0)
+      assert.throws(() => use.checked(null), WebAssembly.RuntimeError)
+      assert.equal(use.held(xs, 1), xs)
+      assert.throws(() => use.held(xs, 0), WebAssembly.RuntimeError)
+      assert.equal(use.discard(xs, 1), 0)
+      assert.throws(() => use.discard(xs, 0), WebAssembly.RuntimeError)
+      assert.equal(use.chosen(xs, 1), 0)
+      assert.throws(() => use.chosen(xs, 0), WebAssembly.RuntimeError)
     }
   }
 }
