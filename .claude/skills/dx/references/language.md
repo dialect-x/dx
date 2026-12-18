@@ -578,7 +578,8 @@ A factory can also return `(result/T (-> i32/T) (-> i32/T))` with a different in
 For example, `(do (setup) (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] (tick)))))` requires only `setup` when the caller discards the result.
 Calling only the `Ok` callback adds `read` and calling only the `Err` callback adds `tick`.
 A lambda that forwards its arguments to a callback parameter carries that parameter’s row.
-This inference requires two unbounded callback types and direct result constructors with identifiable targets on every final path.
+This inference requires two unbounded callback types and identifiable targets on every final path.
+A function can construct the result directly or forward it from another factory.
 Either case can carry a closure or a native `FnRef`.
 A closure can name a function or callback parameter directly or wrap it in a forwarding lambda.
 Use `ref/func` for a named native target or `ref/values` for one returning several values.
@@ -593,6 +594,9 @@ If a matched callback escapes into unchecked storage, the checker keeps the cons
 
 You can wrap the result in consecutive standard options.
 Each `Some` keeps the two invocation effects separate.
+Forward the inner result with `try/option` to remove exactly one layer.
+An outer `None` returns immediately and skips later setup.
+With `Some None`, the first unwrap succeeds and the inner `None` remains a value.
 
 ```dx
 (import std/option :as o)
@@ -604,10 +608,14 @@ Each `Some` keeps the two invocation effects separate.
     (variant _ Some (variant _ Some
       (if (= n 1) (variant _ Ok run) (variant _ Err (lambda [] (recover))))))))
 
+(fn/private forward [(n i32/T) (run (-> i32/T)) (recover (-> i32/T))]
+  (o/T (r/T (-> i32/T) (-> i32/T)))
+  (try/option (choose n run recover)))
+
 (fn/private resolve [(n i32/T)] i32/T :effects []
-  (match (choose n (lambda [] 42) (lambda [] 7))
-    ((Some (Some (Ok task))) (task))
-    ((Some (Some (Err fallback))) (fallback))
+  (match (forward n (lambda [] 42) (lambda [] 7))
+    ((Some (Ok task)) (task))
+    ((Some (Err fallback)) (fallback))
     (_ 0)))
 
 (test "an optional result keeps the two inferred callbacks independent"

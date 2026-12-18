@@ -305,10 +305,14 @@ A call through a matched local before the return contributes to construction as 
 The [position tests](compiler/position.test.dx) compare inferred effects on declarations and calls.
 The [program tests](compiler/program.test.dx) keep setup effects on absent paths and check incomplete branches conservatively.
 
+[Forwarding a result](.claude/skills/dx/references/language.md) with `try/option` removes one option layer and preserves the inferred invocation effects of both callbacks.
+The [checker](compiler/effect.dx) includes an early `None` in the caller’s choices unless the operand is known to be present.
+The [forwardedOptions model](verify/README.md) counts setup before and after each unwrap and exercises host calls in the caller’s absent arm.
+
 ## Next small milestone
 
-Infer case-specific effects when a factory forwards another factory’s optional result through `try/option`.
-Verify one-layer removal, skipped setup on absence, immutable aliases and incomplete targets.
+Exclude impossible match arms when a factory returns a known outer case with more than one possible inner case.
+Check guarded and reordered arms, incomplete targets and callback effects in the remaining alternatives.
 
 ## Implementation notes
 
@@ -2953,7 +2957,10 @@ A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
 
-For `result/T` with two unbounded closure types, infer a row per case when each final path constructs a variant with a named callback or forwarding lambda.
+For `result/T` with two unbounded callback types, infer a row per case when each final path constructs or forwards a result with identifiable callbacks.
+Each `try/option` unwraps one layer of a forwarded result.
+An early absence produces `None` at the outermost layer of the enclosing function.
+A known `Some` excludes that exit even when its payload is itself `None`.
 Include guarded returns in sequences and bindings when the checker can follow both the return and the continuation.
 Keep setup in the call row and charge the caller for each callback it may invoke.
 Include propagated failures and option fallbacks in the error row.

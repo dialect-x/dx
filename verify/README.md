@@ -407,6 +407,11 @@ The factory and caller choose independently which payload to invoke.
 The 1,152 executions count calls through the shared value and setup skipped after an early return.
 Hiding the success payload must admit a forbidden call even when the caller discards the result.
 
+Run `node verify/effect.mjs --model forwardedOptions --mutate` for 480 factories that forward another factory’s result with `try/option`.
+The 1,360 executions distinguish an outer `None` from `Some None` by counting setup after one or two unwraps.
+Check the inferred types, direct and aliased calls, native references and both callback cases.
+Dropping the early `None` must admit a forbidden host call in the caller’s absent arm.
+
 Run `node verify/effect.mjs --model nativeSplit --mutate` for 1,344 programs with native references on one or both sides of a standard result.
 Check `ref/func`, native parameters and forwarding closures in direct, optional and propagated results.
 The 3,456 executions compare both cases, each absent layer and setup on early exits.
@@ -1130,7 +1135,8 @@ For each pair of choices the model checks all four subsets of default methods th
 A host call is reachable only through a required field without a written case.
 
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
-Even without `--mutate`, the verifier checks that each selected mutation still identifies exactly one location in the checker.
+Even without `--mutate`, the verifier checks that each mutation identifies exactly one location in the checker.
+A focused run reports all missing and ambiguous sites together before compiling any test programs.
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 

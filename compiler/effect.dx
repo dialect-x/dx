@@ -28,12 +28,12 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
-(enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
+(enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr) (Absence body/Expr))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
+  (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
@@ -827,9 +827,9 @@
             (local (environment (get sig body-context) active (get sig parameters) args
               :project (fallback-view (get call view)) :indices indices))]
             (descend inner local expr
-              (match (get (get call view) errors)
+              (match (get (get call view) propagated)
                 ((Empty) next)
-                (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
+                (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) propagated)) next))))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
@@ -1034,6 +1034,7 @@
   (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
   (Exits signature/Type (list/T Exit))
+  (Missing signature/Type Known)
   (Failure signature/Type (option/T body/Expr) Known)
   (Mapped Scope signature/Type variant/Case Known)
   (Restore inference/T Scope Key Summary)
@@ -1051,7 +1052,12 @@
 (fn/private error-case [(cases Cases)] (option/T Payload)
   (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Err"))))
 
-(fn/private merge-error [(type signature/Type) (normal Known) (tag variant/Case) (args Callbacks)] (option/T Known)
+(fn/private case-named [(scope Scope) (type signature/Type) (name text/T)] (option/T variant/Case)
+  (match (variant/cases (get scope context) type (get type source) (get type token))
+    ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) name))))
+    (_ (variant _ None))))
+
+(fn/private merge-exit [(type signature/Type) (normal Known) (tag variant/Case) (args Callbacks)] (option/T Known)
   (let/* [
     (slots (list/filter args (lambda [slot] (! (repeats (get slot value) type)))))
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
@@ -1195,14 +1201,16 @@
         ((Link (Fallback _ reason) more)
           (match value
             ((Some normal)
-              (let tag (match (variant/cases (get scope context) type (get type source) (get type token))
-                ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) "Err"))))
-                (_ (variant _ None)))
-                (match tag
-                  ((Some item)
-                    (descend bindings scope reason
-                      (list/prepend (variant _ Mapped scope type item normal) (list/prepend (variant _ Exits type more) rest))))
-                  (_ (resume-value bindings scope rest (variant _ None))))))
+              (match (case-named scope type "Err")
+                ((Some item)
+                  (descend bindings scope reason
+                    (list/prepend (variant _ Mapped scope type item normal) (list/prepend (variant _ Exits type more) rest))))
+                (_ (resume-value bindings scope rest (variant _ None)))))
+            (_ (resume-value bindings scope rest value))))
+        ((Link (Absence operand) more)
+          (match value
+            ((Some normal) (descend bindings scope operand
+              (list/prepend (variant _ Missing type normal) (list/prepend (variant _ Exits type more) rest))))
             (_ (resume-value bindings scope rest value))))
         ((Link (Propagate _ operand mapper) more)
           (match value
@@ -1210,6 +1218,16 @@
               (list/prepend (variant _ Failure type mapper normal) (list/prepend (variant _ Exits type more) rest))))
             (_ (resume-value bindings scope rest value))))
         (_ (resume-value bindings scope rest value))))
+    ; An early None belongs to the outermost result even if the operand has more option layers.
+    ; Only a complete summary of present values rules out the caller's None arm.
+    ((Link (Missing type normal) rest)
+      (let present (match value
+        ((Some (Aggregate {partial false content (Choices cases)}))
+          (list/all cases (lambda [item] (text/= (get (get item tag) name) "Some"))))
+        (_ false))
+        (resume-value bindings scope rest (if present (variant _ Some normal)
+          (option/and-then (case-named scope type "None") (lambda [tag]
+            (merge-exit type normal tag (list/empty))))))))
     ; The operand's success never reaches the caller through this exit.
     ((Link (Failure type mapper normal) rest)
       (match value
@@ -1218,7 +1236,7 @@
             ((None) (resume-value bindings scope rest (variant _ Some normal)))
             ((Some {tag tag slots slots})
               (match mapper
-                ((None) (resume-value bindings scope rest (merge-error type normal tag slots)))
+                ((None) (resume-value bindings scope rest (merge-exit type normal tag slots)))
                 ((Some target)
                   (mapped-result bindings scope target slots
                     (list/prepend (variant _ Mapped scope type tag normal) rest)))))))
@@ -1231,7 +1249,7 @@
           ((Some {failure error}) :when (callable error)
             (list/prepend (new Callback 0 (variant _ Direct (single (variant _ Unknown)))) (list/empty)))
           (_ (list/empty)))))
-        (resume-value bindings caller rest (merge-error type normal tag slots))))
+        (resume-value bindings caller rest (merge-exit type normal tag slots))))
     ((Link (Restore outer caller key inputs) rest)
       (let/* [
         (factory (get caller factory))
@@ -1415,9 +1433,7 @@
   (args (array/T body/Expr)) (stack (list/T Parent))] (option/T Known)
   (let/* [
     (type (signature/underlying (specialize bindings (get value type))))
-    (tag (match (variant/cases (get scope context) type (get type source) (get type token))
-      ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) name))))
-      (_ (variant _ None))))]
+    (tag (case-named scope type name))]
     (match tag
       ((Some item) (payloads bindings scope type item args 0 (list/empty) stack))
       (_ (resume-value bindings scope stack (variant _ None))))))
@@ -3411,7 +3427,9 @@
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (or (optional-callback (get expr type)) (function/option-result (get expr type)))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
-    ((TryOption _ operand _) :when (and (optional-callback (get operand type)) (single-exit operand))
+    ((TryOption _ operand _)
+      :when (and (or (optional-callback (get operand type)) (function/option-result (get operand type)))
+        (single-exit operand))
       (forwarding-result uses operand (list/prepend (variant _ Setup expr operand) parents)))
     ((TryResult _ operand _) :when (and (callable (get expr type)) (single-exit operand))
       (forwarding-result uses operand (list/prepend (variant _ Setup expr operand) parents)))
@@ -3443,6 +3461,11 @@
         ((:or (Present value) (Variant _ {name "Some"} (:array value)))
           :when (function/option-result (get expr type))
           (direct-result aliases (list/prepend value rest)))
+        ((TryOption _ operand (None)) :when (function/option-result (get operand type))
+          (direct-result aliases (list/prepend operand rest)))
+        ; The factory walk resolves each producer and keeps an unknown target when it cannot.
+        ((Call {op (:or (Function _ _) (Local _))} _) :when (split-candidate (get expr type))
+          (direct-result aliases rest))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Native _ _) (Local _))}))
           (direct-result aliases rest))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (TryResult _ operand _)}))
@@ -3565,6 +3588,7 @@
   (match (get (result-tail expr) op)
     ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
+    ((TryOption _ _ (None)) (function/option-result (get (result-tail expr) type)))
     ; A scalar operation can consume a traversal without exposing its step.
     ((Primitive _ _) :when (signature/row-value (get (result-tail expr) type)) true)
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
@@ -3607,18 +3631,22 @@
         (match (get node op)
           ; Neither absence nor a checked data error can contribute a successful callback.
           ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
+          ((TryOption type operand (None)) :when (function/option-result type)
+            (match collect
+              ((Some view) (set view propagated (list/prepend (variant _ Absence operand) (get view propagated))))
+              (_ (array/set early 0 true))))
           ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
             (match collect
               ((Some view)
                 (let target (if (deferred-error view)
                   (forwarding-result (new ResultUses (demand/result-uses reason) (get view forwards)) reason (list/empty)) reason)
-                  (set view errors (list/prepend (variant _ Fallback reason target) (get view errors)))))
+                  (set view propagated (list/prepend (variant _ Fallback reason target) (get view propagated)))))
               (_ (array/set early 0 true))))
           ((TryResult _ operand mapper)
             (match collect
               ((Some view)
                 (let target (if (deferred-error view) (forwarded-error view operand) operand)
-                  (set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))))
+                  (set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))))
               (_ (array/set early 0 true))))
           ((:or (Return _) (TryOption _ _ _)) (array/set early 0 true))
           (_ ()))) :nested false)
@@ -3630,10 +3658,10 @@
     (item (get view checked))
     (eligible (option/value-or-else (get view eligible) (lambda []
       (let ok (match (get item body)
-        ((Some expr) (or (signature/bounded (get (get item signature) result))
-          (single-exit expr :allow-error (and (callable (get view output))
-            (! (propagation/error-callback (get (get item signature) result))))
-            :collect (if (propagation/is-result (get (get item signature) result)) (variant _ Some view) (variant _ None)))))
+        ((Some expr) (let result (get (get item signature) result)
+          (or (signature/bounded result)
+            (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
+              :collect (if (or (get view split) (propagation/is-result result)) (variant _ Some view) (variant _ None))))))
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))
@@ -3647,8 +3675,8 @@
 (fn/private fallback-view [(view View)] (option/T (-> body/Expr body/Expr))
   (if (projects-errors view)
     (variant _ Some (lambda [reason]
-      (match (list/find (get view errors) (lambda [exit]
-        (match exit ((:or (Fallback original _) (Propagate original _ _)) (ref/same original reason)))))
+      (match (list/find (get view propagated) (lambda [exit]
+        (match exit ((:or (Fallback original _) (Propagate original _ _)) (ref/same original reason)) (_ false))))
         ((Some (:or (Fallback _ target) (Propagate _ target _))) target)
         (_ reason))))
     (variant _ None)))
@@ -3908,7 +3936,7 @@
         (failures (match errors
           ((Some out) (list/of-array (array/of-vector out)))
           ; The factory prepends exits as it visits them.
-          (_ (if deferred (list/reverse (get view errors)) (list/empty)))))
+          (_ (if deferred (list/reverse (get view propagated)) (list/empty)))))
         (parents (match failures
           ((Empty) (list/empty))
           (_ (list/prepend (variant Parent Exits (specialize bindings result) failures) (list/empty)))))]
@@ -4251,7 +4279,7 @@
                   allowed "returned callback" failure tag)))
               (_ (match errors
                 ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
-                  (let site (match exit ((:or (Propagate value _ _) (Fallback value _)) value))
+                  (let site (match exit ((:or (Propagate value _ _) (Fallback value _) (Absence value)) value))
                     (apply verify site (variant _ Some exit)))))))
                 (_ ())))]
               (array/try-for-each values (lambda [value] (apply verify value (variant _ None))))))))))

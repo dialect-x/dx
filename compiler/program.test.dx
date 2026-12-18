@@ -9444,6 +9444,53 @@
       (rejects (text/replace code "via n read tick" "via n tick read") "run -> tick -> env.tick")
       (rejects (text/replace drop "[dep/setup]" "[]") "dep/setup -> env.setup"))))
 
+(test "forwarded optional results preserve callback rows and the caller's absent arm"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(type/alias A (-> i32/T)) (type/alias Maybe (o/T (r/T A A))) "
+      "(fn raw [(n i32/T) (x A) (y A)] (o/T Maybe) "
+      "  (if (= n 0) (do (setup) (return (variant _ None))) "
+      "    (variant _ Some (variant _ Some (if (= n 1) (variant _ Ok (lambda [] (x))) (variant _ Err y)))))) "
+      "(fn make [(n i32/T) (x A) (y A)] Maybe "
+      "  (let/* [(via raw) (saved (via n x y)) (alias saved)] (try/option alias)))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn run [(n i32/T)] i32/T :effects [dep/setup read] "
+      "  (match (dep/make n read tick) ((Some (Ok f)) (f)) (_ 0)))"))
+    (empty (text/replace code "((Some (Ok f)) (f))" "((None) (tick))"))
+    (rejects (lambda [(input text/T) (path text/T)] bool/T
+      (match (check input dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (rejects (text/replace code "Ok f" "Err f") "run -> tick -> env.tick")
+      (rejects (text/replace code "[dep/setup read]" "[read]") "dep/setup -> env.setup")
+      (rejects empty "run -> tick -> env.tick")
+      (result/is-ok (check empty (text/replace dep "(return (variant _ None))"
+        "(return (variant _ Some (variant _ Some (variant _ Err y))))"))))))
+
+(test "forwarded optional results keep a known callback alongside an unresolved alternative"
+  (let code (text/format
+    "(import std/option :as o) (import std/result :as r) "
+    "(type/alias A (-> i32/T)) (type/alias Maybe (o/T (r/T A A))) "
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn raw [(flag bool/T) (x A) (xs (array/T A))] Maybe "
+    "  (if flag (variant _ Some (variant _ Ok x)) (variant _ Some (variant _ Ok (array/get xs 0))))) "
+    "(fn make [(flag bool/T) (f A) (xs (array/T A))] Maybe "
+    "  (variant _ Some (try/option (raw flag f xs)))) "
+    "(fn run [(flag bool/T) (xs (array/T A))] i32/T "
+    "  (match (make flag read xs) ((Some (Ok f)) (f)) (_ 0)))")
+    (and
+      (text/= (report-effects code "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))"))
+      (match (check (text/replace code "(match (make" ":effects [read] (match (make") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))
+
 (test "split result callbacks keep native multi-value targets separate from closures"
   (let/* [
     (source (text/format "(import std/pair) (import std/result) "

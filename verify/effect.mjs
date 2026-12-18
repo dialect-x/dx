@@ -4716,6 +4716,62 @@ function* savedSplit() {
   }
 }
 
+// Each try/option removes one outer layer and skips the remaining setup on absence.
+function* forwardedOptions() {
+  for (const kind of ['->', 'FnRef']) for (const ok of targets) for (const err of targets) {
+    const sig = `[(n i32/T) (x (${kind} i32/T)) (y (-> i32/T))]`
+    const pair = `(result/T (${kind} i32/T) (-> i32/T))`
+    const slots = `(${kind} i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])`
+    const output = `(option/T (result/T ${slots}))`
+    const argument = kind === 'FnRef' ? `(ref/func ${ok})` : ok
+    const good = kind === 'FnRef' ? 'x' : '(lambda [] (x))'
+    const choice = `(if (= n 1) (variant _ Ok ${good}) (variant _ Err (lambda [] (y))))`
+    for (const [depth, unwrap] of [[1, 1], [2, 1], [2, 2]]) for (const absent of [true, false]) {
+      let body = wrapResult('variant _ Some', depth, choice)
+      if (absent) for (let i = 0; i < depth; i++) {
+        const none = wrapResult('variant _ Some', i, '(variant _ None)')
+        body = `(if (= n ${i + 2}) ${none} ${body})`
+      }
+      for (const saved of [false, true]) {
+        const value = wrapResult('try/option', unwrap, saved ? 'alias' : '(raw n x y)')
+        const wrap = result => depth === unwrap ? `(variant _ Some ${result})` : result
+        const relay = saved
+          ? `(let/* [(via raw) (a (via n x y)) (alias a) (b ${value}) (last b)] (do (tick) ${wrap('last')}))`
+          : wrap(value)
+        for (const use of ['Ok', 'Err', 'both', 'discard', 'None']) {
+          const used = tag => tag === use || (use === 'both' && tag !== 'None')
+          const yes = kind === 'FnRef' ? '(apply f)' : '(f)'
+          const arms = use === 'None' ? '((None) (read)) (_ 0)'
+            : `((Some (Ok f)) ${used('Ok') ? yes : '0'}) ((Some (Err f)) ${used('Err') ? '(f)' : '0'}) (_ 0)`
+          const text = `(import std/result) (import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn raw ${sig} ${wrapResult('option/T', depth, pair)}
+  (do (tick) ${body}))
+(fn make ${sig} (option/T ${pair})
+  ${relay})
+(fn root [(n i32/T)] i32/T :effects [tick]
+  (match (make n ${argument} ${err}) ${arms}))`
+          const runs = [err, ok].map((target, input) => {
+            const called = used(input ? 'Ok' : 'Err')
+            const calls = Number(called && target === 'read')
+            return {input, calls, ticks: 1 + Number(saved), result: called ? (calls ? 7 : 3) : 0}
+          })
+          if (absent) for (let i = 0; i < depth; i++) {
+            const calls = Number(used('None'))
+            runs.push({input: 2 + i, calls, ticks: 1 + Number(saved && i >= unwrap), result: calls * 7})
+          }
+          const witness = runs.find(run => run.calls)
+          const type = `(-> i32/T ${slots} ${output} :effects [tick])`
+          yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: '',
+            queries: [['7 5', type]], replay: text.replace(' :effects [tick]', '')}
+        }
+      }
+    }
+  }
+}
+
 function* nativeSplit() {
   for (const [success, failure] of [['FnRef', 'FnRef'], ['FnRef', '->'], ['->', 'FnRef']]) {
     yield* splitCases(false, 0, success, failure)
@@ -6242,17 +6298,18 @@ const models = [
   [libraryMappers, 48, '((Empty) (targets bindings scope (get arg value)))', '((Empty) (list/empty))'],
   [forwardedErrors, 48, '(variant _ Propagate operand target mapper)', '(variant _ Propagate operand target (variant _ None))'],
   [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args producer)', '()'],
-  [mappedResults, 48, '(list/prepend (variant _ Propagate operand target mapper) (get view errors))',
-    '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view errors))'],
+  [mappedResults, 48, '(list/prepend (variant _ Propagate operand target mapper) (get view propagated))',
+    '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view propagated))'],
   [intermediateResults, 384, '(variant _ Direct (success-targets value))', '(variant _ Direct (list/empty))'],
-  [splitPropagation, 192, '(list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next)', 'next'],
+  [splitPropagation, 192, '(list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) propagated)) next)', 'next'],
   [splitResults, 320, ...excludePayload('Err')],
   [optionalSplit, 640, ...excludePayload('Some')],
   [savedSplit, 384, ...excludePayload('Ok')],
+  [forwardedOptions, 480, '(set view propagated (list/prepend (variant _ Absence operand) (get view propagated)))', '()'],
   [nativeSplit, 1344, '((:or (Function item types) (Native item types))',
     '((Native _ _) (list/empty)) ((Function item types)'],
-  [nestedPropagation, 256, '(get (get call view) errors)) next)', '(list/take (get (get call view) errors) 1)) next)'],
-  [failureResults, 24, '(set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))', '()'],
+  [nestedPropagation, 256, '(get (get call view) propagated)) next)', '(list/take (get (get call view) propagated) 1)) next)'],
+  [failureResults, 24, '(set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
   [enumResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
@@ -6462,10 +6519,14 @@ const effectFile = 'compiler/effect.dx'
 const originals = new Map([effectFile, 'compiler/demand.dx'].map(file => [file, readFileSync(file, 'utf8')]))
 const original = originals.get(effectFile)
 const reporting = '(record-finding report work kind (array/literal _ module field))'
-for (const [source, , before, , file = effectFile] of models) {
-  assert.equal(originals.get(file).split(before).length - 1, 1, `Expected one ${source.name} mutation site for ${before}`)
+const staleSites = []
+function checkSite(name, file, before) {
+  const count = originals.get(file).split(before).length - 1
+  if (count !== 1) staleSites.push(`${name} in ${file} matched ${count} sites for ${before}`)
 }
-assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mutation site')
+for (const [source, , before, , file = effectFile] of models) checkSite(source.name, file, before)
+checkSite('reporting', effectFile, reporting)
+if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
 
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 // A model keeps its own source path across checks, replays and mutation comparisons.
@@ -6725,7 +6786,7 @@ try {
   if (build) build(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
