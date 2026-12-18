@@ -589,6 +589,9 @@ Missing, private and duplicate names fail the whole request.
 Exported functions share one queue of reachable helpers and one table of literals.
 Reachable generic helpers specialize at concrete calls, including nested arrays and named types.
 Check `inference/grows` for the expanding recursion guard shared by function specialization and heap layout.
+It uses reference identity to recognize a previous argument inside a wrapper.
+When optimizing `inference/substitute`, keep freshly constructed types distinct even if they have no arguments.
+Check both recursive resets and the three-slot specialization model in `compiler/program.test.dx`.
 Follow `instance/check` for the local graph and `instance/expanding` for the ancestry check shared with emission.
 Keep the checked signature and optional expression together in `body/Function`.
 Both `program` and `instance` consume it so the specialization checker can inspect a function without importing the program checker.

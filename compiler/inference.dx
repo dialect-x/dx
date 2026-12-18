@@ -154,7 +154,9 @@
           ((Alias item value) (variant signature/Head Alias item (substitute state value)))
           ((Substitution value) (variant signature/Head Substitution (substitute state value)))
           (_ (get type head))))
-        (args (array/map (get type args) (lambda [arg] (substitute state arg))))]
+        ; Growth checks compare type identities, so share only the empty argument array.
+        (args (if (= (array/length (get type args)) 0) (get type args)
+          (array/map (get type args) (lambda [arg] (substitute state arg)))))]
         (with type {head head args args})))))
 
 (fn/private known [(state T) (pattern signature/Type)] bool/T

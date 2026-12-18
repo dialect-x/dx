@@ -227,10 +227,13 @@ The [vector tests](tests/vector.test.dx) cover self-appends across growth and pr
 [Array maps](std/array.dx) apply the callback directly in ascending index order.
 The [traversal tests](tests/array-traversal.test.dx) exercise changes to later elements, empty inputs and failure on the first or a subsequent call.
 
+[Type substitution](compiler/inference.dx) reuses empty argument arrays without merging type identities.
+The [recursion checks](compiler/program.test.dx) distinguish growing specializations from recursive calls that reset a type to a fixed value or an array of that value.
+
 ## Next small milestone
 
-Avoid allocating argument lists when substituting types without arguments.
-Preserve the distinction between a recursive specialization that grows and one that resets its type to a fixed value.
+Skip unnecessary work on normalized Unicode text and bound the cost of long runs of disordered combining marks.
+Check all four forms against Unicode 17 and measure startup, steady-state execution and standalone size.
 
 ## Implementation notes
 

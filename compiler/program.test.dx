@@ -1261,6 +1261,15 @@
     (result/is-ok (check "(fn (f A) [(x A)] i32/T (f (array/literal i32/T 42))) (fn run [] i32/T (f 0))" ""))
     (result/is-ok (check "(fn (swap A B) [(a A) (b B)] i32/T (swap b a)) (fn run [] i32/T (swap true 42))" ""))))
 
+(test "two recursive calls can reset a type to a fixed value and its array"
+  (let stable (lambda [(value text/T)]
+    (result/is-ok (check (text/format
+      "(struct Row [(n i32/T)]) "
+      "(fn (step A) [(x A) (n i32/T)] i32/T "
+      "  (if (= n 0) 1 (let y " value " (+ (step y (- n 1)) (step (array/literal _ y) (- n 1)))))) "
+      "(fn run [] i32/T (step true 3))") "")))
+    (and (stable "0") (stable "(new Row 0)"))))
+
 ; Each slot forwards an argument, wraps it once or resets to a scalar.
 ; With three slots, a dependency path longer than three edges must revisit a slot.
 ; Starting from equal scalar depths, only a cycle with a wrapper can still increase a depth on step four.
