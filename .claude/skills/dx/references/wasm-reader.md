@@ -254,7 +254,7 @@ A reachable `suspend` becomes [`cont/suspend`](wasm-interop.md#suspending-at-a-t
 Declaration recovery resolves local and imported tags, checks the payload operands in declaration order and places the replies on the stack in declaration order.
 The payload and replies may themselves contain typed continuations.
 A tag such as `(tag spawn [(cont/T [])] (Nullable (cont/T [])))` sends a non-null job to the handler and accepts a nullable job on resumption.
-The tag signature must be a final root in a singleton recursion group.
+A tag can use a standalone function signature or the selected member of a [function group](#groups-of-function-types).
 A tag may refer to a continuation in a singleton group or in a [recursive pair](#recursive-functions-and-continuations).
 Multiple replies use one nested pair binding so the suspension executes once.
 Execute the suspension even when the tag has no reply or the next instruction drops it.
@@ -1179,7 +1179,10 @@ Use `(wasm/declarations bytes (array/literal text/T "increment" "read"))` to rec
 Select functions, globals (numeric, vector or supported reference types), linear memories, reference tables and tags.
 Each can be local or imported.
 Tag aliases preserve exception identity and payload order.
-The tag reader accepts an ordinary final function signature in a singleton recursion group, including suspension tags with multiple reply values.
+The reader writes ordinary final signatures inline, including suspension tags with multiple reply values.
+For an open, derived, self-recursive or grouped function it preserves the [named tag signature](wasm-interop.md#named-tag-signatures) with `:wasm/type`.
+Two functions with the same parameters and results occupy distinct positions within a group.
+The [link tests](../../../../tests/cli-recovery.mjs) verify that selecting the wrong position still fails to link.
 `TagSection` reports a malformed descriptor at a byte offset and `UnsupportedTag` identifies an unsupported tag index or type.
 Any of these can be selected on its own.
 An exported table retains its supported initializer, active elements and limits.

@@ -793,6 +793,26 @@
         (_ false))
       (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))))
 
+(test "a tag refers to the selected function inside a recursion group"
+  (let bytes (binary (byte-array/literal
+    1 9 1 78 2 96 0 0 96 0 0
+    13 3 1 0 1
+    7 9 1 5 101 118 101 110 116 4 0))
+    (match (wasm/declaration bytes "event")
+      ((Ok source) (and
+        (text/contains source "(wasm/rec [R0000000000 R0000000001])")
+        (text/contains source "(tag tag0 :wasm/type R0000000001)")))
+      (_ false))))
+
+(test "a tag signature cannot expose a sibling with a hidden record"
+  (let bytes (binary (byte-array/literal
+    1 15 2 95 1 127 0 78 2 96 1 100 0 0 96 0 0
+    13 3 1 0 2
+    7 9 1 5 101 118 101 110 116 4 0))
+    (match (wasm/declaration bytes "event")
+      ((Err (UnsupportedTag 0)) true)
+      (_ false))))
+
 (test "a tag export retains its name and multi-byte index"
   (match (wasm/exports (binary (byte-array/literal 7 6 1 1 101 4 130 1)))
     ((Ok (Link {name "e" kind (Tag) index 130} (Empty))) true)

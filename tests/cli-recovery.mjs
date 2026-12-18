@@ -1539,6 +1539,25 @@ for (const module of recoveredModules(importedExports, ['record', 'alias', 'samp
   assert.match(failed.stderr, /unsupported function signature/)
 }
 
+// Equal payloads in different group positions still have distinct tag signatures.
+{
+  const group = '(rec (type $a (func (param i32))) (type $b (func (param i32))))'
+  const providers = recoveredModules(`(module ${group}
+    (tag (export "first") (type $a)) (tag (export "second") (type $b)))`, ['first', 'second'])
+  const clients = recoveredModules(`(module ${group}
+    (import "host" "event" (tag $event (type $b)))
+    (func (export "fire") i32.const 42 throw $event))`)
+  for (const provider of providers) {
+    const {first, second} = new WebAssembly.Instance(provider).exports
+    for (const client of clients) {
+      assert.throws(() => new WebAssembly.Instance(client, {host: {event: first}}), WebAssembly.LinkError)
+      const linked = new WebAssembly.Instance(client, {host: {event: second}})
+      assert.throws(() => linked.exports.fire(), error => error instanceof WebAssembly.Exception &&
+        error.is(second) && !error.is(first) && error.getArg(second, 0) === 42)
+    }
+  }
+}
+
 const tagsWat = `(module
   (import "unused" "func" (func))
   (import "events" "notify" (tag $host (param i64)))

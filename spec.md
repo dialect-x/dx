@@ -670,11 +670,14 @@ A local or imported [Wasm tag](.claude/skills/dx/references/wasm-interop.md#name
 Two positions in a recursion group keep distinct identities even if their signatures have equal slots.
 The [link tests](tests/signatures.mjs) exchange exceptions between dX and independent Wasm modules and check native suspension replies.
 
+[Tag recovery](.claude/skills/dx/references/wasm-reader.md#recovering-a-function) preserves the selected function type of an exception or suspension tag.
+The [link tests](tests/cli-recovery.mjs) exchange original and rebuilt providers and clients in both directions.
+A [suspension test](tests/continuation-recovery.mjs) resumes the handler’s reply with the same named tag signature.
+
 ## Next small milestone
 
-Recover Wasm tags whose signature occupies a slot in a group of function types.
-Retain that position in declarations and imports and rebuild the selected exports with the same link behavior.
-Reject incompatible group members and cover tags with suspension replies.
+Reduce repeated UTF-8 decoding in `dx select --stdio` while checking the complete input on every request.
+Measure short interactive queries and sustained batches with real edits, invalid bytes and bounded cache sizes.
 
 ## Implementation notes
 
