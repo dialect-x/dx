@@ -33,15 +33,15 @@
         (set out units (+ (get out units) n))))))
 
 ; Reads the text assembled so far.
-; Joins the fragments without clearing the builder.
+; Joins the fragments without clearing the builder and preserves unpaired UTF-16 units.
 (fn of-builder [(out Builder)] text/T
   (let fragments (get out fragments)
     (match (vector/length fragments)
       (0 "")
       (1 (match (vector/maybe-get fragments 0) ((Some value) value) ((None) (trap))))
-      (_ (let units (array/new-default i32/T (get out units))
-        (do (vector/fold fragments 0 (lambda [at value] (copy-units value units at 0)))
-          (text/from-code-units units 0 (get out units))))))))
+      (_ (let units (u16-array/repeat 0 (get out units))
+        (do (vector/fold fragments 0 (lambda [at value] (copy-units value units at)))
+          (ref/cast text/T units)))))))
 
 ; Inspects a Unicode character at a UTF-16 offset.
 ; Decodes a single scalar or returns None for an invalid position or surrogate sequence.
@@ -152,7 +152,7 @@
   (let/* [
     (length (- end start))
     (out (u16-array/repeat 0 length))]
-    (do (u16-array/copy out 0 (ref/cast u16-array/T s) start length)
+    (do (if (= length 0) () (u16-array/copy out 0 (ref/cast u16-array/T s) start length))
       (ref/cast text/T out))))
 
 (fn/private trim-sides [(s text/T) (leading bool/T) (trailing bool/T)] text/T
@@ -261,8 +261,8 @@
 ; @returns the text on either side of the first separator or `None` if absent.
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
   (let at (try/option (index-of source separator))
-    (variant option/T Some (pair/make (text/slice source 0 at)
-      (text/slice source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
+    (variant option/T Some (pair/make (copy-range source 0 at)
+      (copy-range source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
 
 ; Tests for a literal substring.
 ; Accepts any matching position including an empty needle.
@@ -271,20 +271,19 @@
 
 (fn/private split-fields [(source text/T) (separator text/T) (prefixes (array/T i32/T)) (start i32/T) (out (vector/T text/T))] unit/T
   (match (find-prefix source separator prefixes start 0)
-    ((None) (vector/push out (text/slice source start (text/code-unit-length source))))
+    ((None) (vector/push out (copy-range source start (text/code-unit-length source))))
     ((Some at)
-      (do (vector/push out (text/slice source start at))
+      (do (vector/push out (copy-range source start at))
         (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
 
 (fn/private split-scalars [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
   (if (= start (text/code-unit-length source)) ()
-    (let/* [
-      (code-unit (text/code-unit-at source start))
-      (end (+ start (if (and (>= code-unit 55296) (<= code-unit 56319)) 2 1)))]
-      (do (vector/push out (text/slice source start end)) (split-scalars source end out)))))
+    (let end (next-symbol source start)
+      (do (vector/push out (copy-range source start end)) (split-scalars source end out)))))
 
 ; Breaks text into fields.
-; Splits on nonoverlapping occurrences or returns individual Unicode scalars for an empty separator.
+; Matches nonoverlapping sequences of UTF-16 units.
+; An empty separator returns one field per Unicode scalar or unpaired surrogate.
 (fn split [(source text/T) (separator text/T)] (array/T text/T)
   (let/* [
     (n (text/code-unit-length separator))
@@ -312,7 +311,7 @@
   (let length (text/code-unit-length source)
     (if (>= start length) ()
       (let end (line-end source start)
-        (do (vector/push out (text/slice source start end))
+        (do (vector/push out (copy-range source start end))
           (if (= end length) ()
             (let crlf (and (= (text/code-unit-at source end) 13)
               (< (+ end 1) length) (= (text/code-unit-at source (+ end 1)) 10))
@@ -320,6 +319,7 @@
 
 ; Reads complete lines from a string.
 ; Strips CR, LF and CRLF terminators without adding an extra line after a final terminator.
+; Preserves every other UTF-16 unit, including unpaired surrogates.
 (fn lines [(source text/T)] (array/T text/T)
   (let out ((vector/create text/T))
     (do (collect-lines source 0 out) (array/of-vector out))))
@@ -355,14 +355,14 @@
     (let next (following s start)
       (do
         (append out prefix)
-        (append out (text/slice s (+ start remove) next))
+        (append out (copy-range s (+ start remove) next))
         (rewrite-margin s next remove prefix out)))))
 
 (fn/private change-margin [(s text/T) (first i32/T) (remove i32/T) (prefix text/T)] text/T
   (if (or (= first (text/code-unit-length s)) (and (= remove 0) (text/= prefix ""))) s
     (let out (builder)
       (do
-        (append out (text/slice s 0 first))
+        (append out (copy-range s 0 first))
         (rewrite-margin s first remove prefix out)))))
 
 ; Adds a literal prefix to every nonblank line while preserving CR, LF and CRLF.
@@ -409,7 +409,7 @@
           (skip (and (get c after-cr) (= (text/code-unit-at s at) 10)))
           (start (if skip (+ at 1) at))
           (end (line-end s start))
-          (part (if (and (= start 0) (= end length)) s (text/slice s start end)))]
+          (part (if (and (= start 0) (= end length)) s (copy-range s start end)))]
           (if (= end length)
             (do (set c after-cr false) (set c at end)
               (append (get c prefix) part)
@@ -421,7 +421,7 @@
 (impl iter/Cursor LineCursor :params [E] (type Item (result/T text/T E)) (next pull-line))
 
 ; Reads lines from fallible text chunks.
-; Joins fragments across chunk boundaries and recognizes CRLF even when split across chunks.
+; Preserves all content units and recognizes CRLF and surrogate pairs even across chunk boundaries.
 (fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
   (iter/of-cursor (new (LineCursor E) chunks "" 0 false (builder) false)))
 
@@ -433,28 +433,29 @@
       (if (> gap (- (- 2147483647 total) n)) (trap)
         (joined-length fields separator-size (+ index 1) (+ (+ total gap) n))))))
 
-(fn/private copy-units [(source text/T) (out (array/T i32/T)) (at i32/T) (i i32/T)] i32/T
-  (if (= i (text/code-unit-length source)) at
-    (do (array/set out at (text/code-unit-at source i))
-      (copy-units source out (+ at 1) (+ i 1)))))
+; The caller checks the total length before allocating the destination.
+(fn/private copy-units [(source text/T) (out u16-array/T) (at i32/T)] i32/T
+  (let length (text/code-unit-length source)
+    (do (u16-array/copy out at (ref/cast u16-array/T source) 0 length)
+      (+ at length))))
 
-(fn/private join-fields [(fields (array/T text/T)) (separator text/T) (out (array/T i32/T)) (index i32/T) (at i32/T)] unit/T
+(fn/private join-fields [(fields (array/T text/T)) (separator text/T) (out u16-array/T) (index i32/T) (at i32/T)] unit/T
   (if (= index (array/length fields)) ()
     (let/* [
-      (start (if (= index 0) at (copy-units separator out at 0)))
-      (end (copy-units (array/get fields index) out start 0))]
+      (start (if (= index 0) at (copy-units separator out at)))
+      (end (copy-units (array/get fields index) out start))]
       (join-fields fields separator out (+ index 1) end))))
 
 ; Combines text fields into one string.
-; Inserts the separator between consecutive fields.
+; Inserts the separator between consecutive fields and preserves every UTF-16 unit.
 (fn join [(fields (array/T text/T)) (separator text/T)] text/T
   (match (array/length fields)
     (0 "")
     (1 (array/get fields 0))
-    (_ (let/* [
-      (n (joined-length fields (text/code-unit-length separator) 0 0))
-      (units (array/new-default i32/T n))]
-      (do (join-fields fields separator units 0 0) (text/from-code-units units 0 n))))))
+    (_ (let n (joined-length fields (text/code-unit-length separator) 0 0)
+      (if (= n 0) ""
+        (let units (u16-array/repeat 0 n)
+          (do (join-fields fields separator units 0 0) (ref/cast text/T units))))))))
 
 ; Keep the dividend nonpositive so the minimum i32/T fits throughout.
 (fn/private write-decimal-digits [(units (array/T i32/T)) (at i32/T) (value i32/T)] i32/T

@@ -184,10 +184,16 @@ Only the other case can supply a row, including when the caller supplies the pay
 [Word iteration](std/text.dx) consumes both units of a valid surrogate pair and counts an isolated surrogate as one position.
 The [word tests](tests/text.test.dx) cover every surrogate value next to a separator, another surrogate or the end of the input.
 
+[Text joins and builder snapshots](std/text.dx) copy fragments directly into packed UTF-16 storage.
+Splits, replacements, line readers and indentation preserve unpaired units from host text.
+An empty separator keeps each valid surrogate pair together.
+The [text tests](tests/text.test.dx) exercise isolated units and surrogate pairs formed across chunk boundaries.
+The checked primitives `text/slice` and `text/from-code-units` still require valid UTF-16.
+
 ## Next small milestone
 
-Preserve arbitrary UTF-16 units in split fields, joins and builder snapshots.
-Measure packed copies on representative strings and check that the strict slicing and construction primitives still reject malformed inputs.
+Avoid unnecessary callback inference on inaccessible record fields and prevent display queries from adding answers to an already completed editor check.
+Compare repeated positions and mixed queries across imports, aliases and opaque records.
 
 ## Implementation notes
 

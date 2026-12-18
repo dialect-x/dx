@@ -1,5 +1,6 @@
 (import std/array)
 (import std/iter)
+(import std/result)
 (import std/text)
 (import std/u16-array :as units)
 
@@ -22,6 +23,65 @@
     (match (array/of-iter (text/words source))
       ((:array {value value start 0 end 1}) (text/= source value))
       (_ false))))
+
+(test "splitting on an empty separator keeps isolated units and valid pairs"
+  (let/* [
+    (source (ref/cast text/T (units/literal 56320 55296 56319 57343 55296)))
+    (fields (text/split source ""))]
+    (match fields
+      ((:array a b c d)
+        (and (text/= a (ref/cast text/T (units/literal 56320)))
+          (text/= b (ref/cast text/T (units/literal 55296)))
+          (text/= c (ref/cast text/T (units/literal 56319 57343)))
+          (text/= d b)
+          (text/= (text/join fields "") source)))
+      (_ false))))
+
+(test "literal separators match raw units and preserve both sides"
+  (let/* [
+    (high (ref/cast text/T (units/literal 55357)))
+    (low (ref/cast text/T (units/literal 56898)))
+    (source (ref/cast text/T (units/literal 55357 58 56898)))]
+    (and
+      (match (text/split-once source ":")
+        ((Some {first first second second}) (and (text/= first high) (text/= second low)))
+        (_ false))
+      (text/= (text/replace source ":" "") "🙂")
+      (text/= (text/join (text/split source ":") ":") source)
+      (text/= (text/replace "🙂" high "") low)
+      (text/= (text/replace "🙂" low "") high)
+      (text/= (text/join (array/literal text/T "" low) high) "🙂"))))
+
+(test "builder snapshots preserve a trailing high surrogate across later appends"
+  (let/* [
+    (b (text/builder))
+    (_ (text/append b "a"))
+    (_ (text/append b (ref/cast text/T (units/literal 55357))))
+    (before (text/of-builder b))
+    (_ (text/append b (ref/cast text/T (units/literal 56898))))]
+    (and (= (text/builder-length b) 3)
+      (text/= before (ref/cast text/T (units/literal 97 55357)))
+      (text/= (text/of-builder b) "a🙂"))))
+
+(test "line operations preserve unpaired units and join pairs across chunks"
+  (let/* [
+    (high (ref/cast text/T (units/literal 55357)))
+    (low (ref/cast text/T (units/literal 56898)))
+    (source (ref/cast text/T (units/literal 55357 13 10 56898 10 55357 56898)))
+    (chunks (iter/of-array (array/literal (result/T text/T i32/T)
+      (variant _ Ok (ref/cast text/T (units/literal 55357 13)))
+      (variant _ Ok (ref/cast text/T (units/literal 10 56898 10 55357)))
+      (variant _ Ok low))))
+    (same (lambda [(a text/T) (b text/T) (c text/T)]
+      (and (text/= a high) (text/= b low) (text/= c "🙂"))))]
+    (and
+      (match (text/lines source)
+        ((:array a b c) (same a b c))
+        (_ false))
+      (match (array/of-iter (text/try-lines chunks))
+        ((:array (Ok a) (Ok b) (Ok c)) (same a b c))
+        (_ false))
+      (text/= (text/dedent (text/indent source "  ")) source))))
 
 (test "literal replacements consume nonoverlapping matches and preserve line endings"
   (and

@@ -2579,6 +2579,8 @@ Its worst-case running time grows with the product of the input lengths.
 Import `std/text` for `text/Builder`.
 Create one with `(text/builder)`, append fragments with `(text/append out fragment)` and call `(text/of-builder out)` for the accumulated immutable text.
 Use `(text/builder-length out)` for the UTF-16 code-unit count without taking a snapshot.
+A snapshot preserves every UTF-16 unit, including an unpaired surrogate at a fragment boundary.
+Later appends leave previous snapshots unchanged.
 An append that would exceed 2,147,483,647 code units traps before modifying the builder.
 Appending empty text has no effect.
 Snapshots preserve UTF-16 code units in insertion order and remain valid after further appends.
@@ -2624,6 +2626,7 @@ When no remaining code needs the text, the command omits its data and initializa
 `(text/try-lines chunks)` transforms an `(iter/T (result/T text/T E))` into a lazy cursor of lines with the same error type.
 Empty chunks are ignored.
 LF, CR and CRLF terminate lines, including when an empty chunk separates CR from LF.
+Line readers preserve every other UTF-16 unit, including surrogate pairs split between chunks.
 Input errors discard any partial line and terminate the cursor after yielding the original error once.
 For stdin, `(cli/stdin-lines)` composes this operation with `cli/stdin-chunks`.
 
@@ -2655,10 +2658,11 @@ An absent separator gives `None`.
 
 Use `(text/split source separator)` for a fresh `(array/T text/T)` of fields.
 Nonempty separators preserve empty fields and match without overlap.
-An empty separator splits by Unicode scalar value.
+An empty separator splits by Unicode scalar value and keeps each unpaired surrogate in a separate field.
 For example, splitting `"A🙂"` on `""` gives two fields.
 Use `(text/join fields separator)` to put a separator between successive fields.
 Joining the split fields with the original separator reconstructs the input.
+Literal splitting, replacement and joining preserve the UTF-16 units outside each match, even if a host supplies only half of a surrogate pair as the separator.
 
 Use `(text/replace source search replacement)` to substitute nonoverlapping literal matches from left to right.
 An empty search returns the original text and an empty replacement deletes each match.
