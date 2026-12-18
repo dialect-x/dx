@@ -51,7 +51,8 @@
     (let/* [
       (y (+ 120 (* i 2)))
       (drift (wave (+ (* i 29) (i32// tick 2)) 12))
-      (half (+ (- 38 i) (i32// drift 2)))]
+      (spread (+ (- 38 i) (i32// drift 2)))
+      (half (if (< spread 0) 0 spread))]
       (do
         (box c 0 y 320 2 (rectangle/rgba (- 136 (* 3 i)) (- 71 i) (- 123 i) 255))
         (box c (- (+ 198 drift) half) y (* half 2) 1

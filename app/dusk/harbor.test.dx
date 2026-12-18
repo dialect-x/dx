@@ -1,6 +1,7 @@
 (import harbor)
 (import frame/rectangle)
 (import std/array)
+(import std/iter)
 
 (fn/private same [(a rectangle/T) (b rectangle/T)] bool/T
   (and (= (get a x) (get b x)) (= (get a y) (get b y))
@@ -19,8 +20,8 @@
       (! (matches first (harbor/draw 320 200 48) 0))
       (matches (harbor/draw 320 200 -1) (harbor/draw 320 200 (i32/rem-unsigned -1 1440)) 0))))
 
-(fn/private fits [(w i32/T) (h i32/T)] bool/T
-  (let items (harbor/draw w h 999)
+(fn/private fits [(w i32/T) (h i32/T) (tick i32/T)] bool/T
+  (let items (harbor/draw w h tick)
     (and (> (array/length items) 0) (<= (array/length items) 3276)
       (array/all items (lambda [r]
         (and (>= (get r x) 0) (>= (get r y) 0)
@@ -29,4 +30,7 @@
           (<= (+ (get r y) (get r height)) h)))))))
 
 (test "scaled fills fit tiny, odd and large viewports"
-  (and (fits 1 1) (fits 317 201) (fits 16384 16384)))
+  (and (fits 1 1 999) (fits 317 201 999) (fits 16384 16384 999)))
+
+(test "the last water reflection keeps a nonnegative width throughout its cycle"
+  (iter/all (iter/range 0 48) (lambda [tick] (fits 320 200 tick))))

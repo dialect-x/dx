@@ -46,6 +46,11 @@ fn lifts_frames_in_paint_order_and_reuses_the_instance() {
   assert!(player.render(0, 1, 0).is_err());
   assert!(player.render(1, 16_385, 0).is_err());
   assert_ne!(words(&player.render(320, 200, 48).unwrap()), expected);
+  for tick in 0..1440 {
+    player
+      .render(320, 200, tick)
+      .unwrap_or_else(|error| panic!("tick {tick}: {error:#}"));
+  }
   assert_eq!(words(&player.render(320, 200, 1440).unwrap()), expected);
 }
 
