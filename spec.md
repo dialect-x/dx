@@ -436,11 +436,14 @@ The [launcher checks](tests/launcher.mjs) cover nested bags and the exact omissi
 A labeled block passes them to a call outside the handlers.
 The [recovery tests](tests/cli-recovery.mjs) check exception identity, ordinary returns and 100,000 recursive calls.
 
+The [Wasm reader](std/wasm.dx) recovers `br_on_non_null` with external, GC, function, exception and continuation references.
+A known null still requires every preceding branch operand to match the destination.
+The [execution checks](tests/cli-recovery.mjs) compare host object identity, reference widening and exception propagation.
+
 ## Next small milestone
 
-Recover `br_on_non_null` across reference families, including external and exception references.
-Check all label operands even when the tested reference is statically null.
-Preserve object identity, reference widening and continuation signatures.
+Shorten the compiler edit, check and focused test cycle by sharing Wasmtime’s compiled code across those commands.
+Measure the memory cost on large queries and retain smaller settings for constrained hosts and ordinary projects.
 
 ## Implementation notes
 

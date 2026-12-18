@@ -6180,6 +6180,9 @@
     ((Loop _ layout) (if (= remaining 0) (variant SlotType Word)
       (array/get (get layout slots) (- (input-count layout) remaining))))))
 
+(fn/private nullable-callback [(cb CallbackType)] CallbackType
+  (with cb {type (with (get cb type) {nullable true})}))
+
 (fn/private transfer-arguments [(ctx Reconstructor) (target BranchTarget) (stack (list/T Expression)) (position i32/T)]
   (result/T (list/T Expression) ExpressionError)
   (stack-arguments ctx target (branch-arity target) stack position (list/empty)))
@@ -6528,16 +6531,20 @@
         ((BrOnNonNull offset depth)
           (let/* [
             (target (try/result (branch-target ctx depth depth)))
-            (slot (branch-slot target (branch-arity target)))]
+            (arity (branch-arity target))
+            (slot (branch-slot target arity))]
             (match slot
-              ((:or (Callback _) (Erased _)) (match stack
+              ((:or (Callback _) (Continuation _) (Erased _) (Gc _ _)) (match stack
                 ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
-                ((Link (Reference (Null heap)) remaining)
+                ; A known null falls through but the whole branch payload must still match its label.
+                ((Link (:as (Reference (Null _)) value) remaining)
                   (let nullable (match slot
-                    ((Callback cb) (variant SlotType Callback (new CallbackType (new RefType true (get (get cb type) heap)) (get cb shape))))
+                    ((Callback cb) (variant SlotType Callback (nullable-callback cb)))
+                    ((Continuation cb) (variant SlotType Continuation (nullable-callback cb)))
+                    ((Gc ref label) (variant SlotType Gc (with ref {nullable true}) label))
                     (_ (variant SlotType Erased true)))
-                    (do (try/result (slot-operand ctx nullable
-                      (variant Expression Reference (variant ReferenceValue Null heap)) position))
+                    (do (try/result (slot-operand ctx nullable value position))
+                      (try/result (stack-arguments ctx target (- arity 1) remaining position (list/empty)))
                       (reconstruct rest ctx (+ position 1) remaining))))
                 ((Link (Reference (Dynamic ty value)) remaining) :when (get ty nullable)
                   (let/* [

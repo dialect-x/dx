@@ -815,6 +815,14 @@ export function checkContinuations(path, reverse, compile) {
       ref.func $digits cont.new $two local.set $k
       i32.const 4 i32.const 2
       block (result (ref $two)) local.get $k end resume $two)
+    (type $same (cont $binary))
+    (func (export "present") (type $empty) (local $k (ref null $two))
+      ref.func $digits cont.new $two local.set $k
+      i32.const 4 i32.const 2
+      block (result (ref $two))
+        ref.null $same br_on_non_null 0
+        local.get $k br_on_non_null 0 unreachable
+      end resume $two)
     (func (export "choice") (type $empty) (local $k (ref $two))
       ref.func $digits cont.new $two local.set $k
       i32.const 4 i32.const 2 local.get $k ref.null $two i32.const 1
@@ -833,7 +841,7 @@ export function checkContinuations(path, reverse, compile) {
       ref.null nocont resume $zero))`
   function checkLocals() {
     validate()
-    for (const name of ['saved', 'branch', 'choice']) assert.equal(run(name), '42')
+    for (const name of ['saved', 'branch', 'present', 'choice']) assert.equal(run(name), '42')
     assert.equal(run('default'), '1')
     checkTrap('alias', /continuation already consumed/)
     for (const name of ['unset', 'reset', 'directnull']) checkTrap(name, /wasm trap: null reference/)

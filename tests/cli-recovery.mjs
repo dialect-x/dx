@@ -1586,6 +1586,8 @@ for (const [tag, body, diagnostic] of [
   ['', 'throw 0', /invalid exception tag for throw at index 0/],
   ['', 'throw_ref', /missing operand/],
   ['', 'ref.null eq throw_ref', /unsupported operand type/],
+  ['', '(result i32 (ref func)) ref.null func br_on_non_null 0 unreachable', /missing operand/],
+  ['', '(result (ref extern)) ref.null func br_on_non_null 0 unreachable', /unsupported operand type/],
   ['(tag $event (param i32))', '(block (result exnref i32) (try_table (catch_ref $event 0) unreachable) unreachable) unreachable', /branch values do not match/],
   ['(tag (result i32))', 'throw 0', /invalid exception tag for throw at index 0/],
 ]) {
@@ -1597,6 +1599,57 @@ for (const [tag, body, diagnostic] of [
   assert.equal(failed.stdout, '')
   assert.match(failed.stderr, diagnostic)
 }
+
+const nonNullBranches = `(module
+  (type $base (sub (struct (field i32))))
+  (type $leaf (sub final $base (struct (field i32) (field i32))))
+  (import "host" "read" (func $read (result externref)))
+  (func (export "pick") (param externref) (result i32 (ref extern))
+    i32.const 40 call $read br_on_non_null 0
+    i32.const 2 i32.add local.get 0 ref.as_non_null)
+  (func (export "widen") (param i32) (result i32)
+    block (result (ref $base))
+      i32.const 13 i32.const 7 struct.new $leaf ref.null $leaf
+      local.get 0 select (result (ref null $leaf))
+      br_on_non_null 0
+      ref.null $leaf br_on_non_null 0
+      i32.const 42 struct.new $base
+    end struct.get $base 0)
+  (func (export "propagate") (result i32)
+    block $rethrow (result (ref exn))
+      block $caught (result exnref)
+        try_table (catch_all_ref $caught) call $read drop end
+        ref.null exn
+      end
+      br_on_non_null $rethrow
+      i32.const 42 return
+    end
+    throw_ref))`
+for (const module of recoveredModules(nonNullBranches)) {
+  const first = {}, fallback = {}, stop = new Error('read')
+  const values = [first, null, undefined, null, null, stop]
+  const {pick, widen, propagate} = new WebAssembly.Instance(module, {host: {
+    read() {
+      const value = values.shift()
+      if (value === stop) throw stop
+      return value
+    },
+  }}).exports
+  const [taken, result] = pick(fallback)
+  assert.equal(taken, 40)
+  assert.equal(result, first)
+  const [missed, other] = pick(fallback)
+  assert.equal(missed, 42)
+  assert.equal(other, fallback)
+  assert.deepEqual(pick(null), [40, undefined])
+  assert.throws(() => pick(null), WebAssembly.RuntimeError)
+  assert.equal(widen(0), 42)
+  assert.equal(widen(1), 13)
+  assert.equal(propagate(), 42)
+  assert.throws(propagate, error => error === stop)
+  assert.deepEqual(values, [])
+}
+
 // A branch carries the same ordered slots as ordinary fallthrough.
 const wideBlock = `(module
   (func (export "digits") (param i32) (result i32)

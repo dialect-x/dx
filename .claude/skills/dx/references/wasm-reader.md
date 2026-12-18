@@ -1246,8 +1246,11 @@ Recovery resolves a known null or known function directly.
 A nullable callback global produces a run-time null test with any original branch hint.
 A mutable global read uses its value at the original instruction.
 
-For `br_on_non_null`, the taken edge supplies the narrowed callback to the target label.
-A null falls through with the reference removed.
+For `br_on_non_null`, the taken edge supplies a non-null reference after any other label arguments.
+The target can accept a function, external, GC, exception or continuation reference.
+A null falls through with the reference removed and the earlier arguments still on the stack.
+Even a literal null must match the target heap and all preceding arguments must have the expected types.
+
 Declaration recovery accepts a single callback result on a block, including an indexed block signature.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 The recovered block has result type `(FnRef ...)` or `(Nullable (FnRef ...))` according to the Wasm declaration.
