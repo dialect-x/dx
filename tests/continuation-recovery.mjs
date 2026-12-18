@@ -1166,17 +1166,22 @@ export function checkContinuations(path, reverse, compile) {
     assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
   }
 
-  // Nested writes need a GC cell in the recovered module.
+  // Recovery represents nested writes as a singleton whose only accesses use index zero.
   assemble(`(module ${types}
     (func (export "nested") (type $empty) (local $k (ref null $two))
       i32.const 1 if ref.func $digits cont.new $two local.set $k end
       i32.const 4 i32.const 2 local.get $k resume $two))`)
-  checkWithGC('nested', '42')
-  const nested = reverse('nested')
-  assert.equal(nested.status, 0, nested.stderr)
-  assert.match(nested.stdout, /array\/literal \(Nullable \(cont\/T /)
-  assemble(compile(nested.stdout))
-  checkWithGC('nested', '42')
+  for (let round = 0; round <= 2; round++) {
+    validate()
+    assert.equal(run('nested'), '42')
+    if (round === 2) break
+    const nested = reverse('nested')
+    assert.equal(nested.status, 0, nested.stderr)
+    assert.match(nested.stdout, /array\/literal \(Nullable \(cont\/T /)
+    const rebuilt = compile(nested.stdout)
+    assert.doesNotMatch(inspect(rebuilt), /\(array\s|\barray\./)
+    assemble(rebuilt)
+  }
 
   // Keep the handler independent of the reader.
   // It consumes payloads in stack order and supplies a reply to the captured continuation.

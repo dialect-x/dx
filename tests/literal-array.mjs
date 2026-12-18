@@ -137,6 +137,18 @@ async function checkReads(build) {
   (+ (byte-array/get (byte-array/literal -1 (observe 3)) 0)
     (byte-array/get-signed (byte-array/literal (observe 4) 511) 1)))
 (fn bounds [(n i32/T)] i32/T (array/get (array/literal i32/T (observe 5)) n))
+(fn singleton [(i i32/T)] i32/T
+  (let slot (array/literal i32/T (observe 11))
+    (do (array/set slot i (observe 12)) (array/get slot 0))))
+(fn invalid-singleton [] i32/T
+  (let slot (array/literal i32/T (observe 13))
+    (do (array/get slot 1) 42)))
+(fn overwritten [(n i32/T)] i32/T
+  (let slot (array/literal i32/T (i32/div (observe 14) n))
+    (do (array/set slot 0 (observe 15)) (array/get slot 0))))
+(export "singleton" singleton)
+(export "invalidSingleton" invalid-singleton)
+(export "overwritten" overwritten)
 (fn invalid [] i32/T (byte-array/get (byte-array/literal (observe 6)) 1))
 (fn trapped [(n i32/T)] i32/T
   (array/get (array/literal i32/T (observe 7) (i32/div 42 n) (observe 8)) 0))
@@ -168,7 +180,13 @@ async function checkReads(build) {
     assert.deepEqual(trace.splice(0), [1, 2, 1, 2, 3, 4, 5, 5, 6, 7, 7, 8])
     assert.throws(() => read.length(0), WebAssembly.RuntimeError)
     assert.equal(read.length(1), 3)
-    assert.deepEqual(trace, [9, 9, 10])
+    assert.deepEqual(trace.splice(0), [9, 9, 10])
+    assert.equal(read.singleton(0), 12)
+    assert.throws(() => read.singleton(-1), WebAssembly.RuntimeError)
+    assert.throws(() => read.invalidSingleton(), WebAssembly.RuntimeError)
+    assert.throws(() => read.overwritten(0), WebAssembly.RuntimeError)
+    assert.equal(read.overwritten(1), 15)
+    assert.deepEqual(trace, [11, 12, 11, 12, 13, 14, 14, 15])
     const live = await build(`(passive-data seed [1 2 3 4])
 (fn check [] bool/T
   (let/* [

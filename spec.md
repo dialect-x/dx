@@ -537,11 +537,16 @@ The callback and its position contribute to group identity even when no field re
 Repeated references inside a group share one resolved callback signature.
 The [linker](tests/cli-recovery.mjs) and [runtime tests](tests/gc-recovery.mjs) check mismatched groups at import and indirect call boundaries.
 
+The [emitter](compiler/emit.dx) stores an ordinary single-element array literal in a Wasm local when every live use directly reads or writes index zero in the same function.
+The slot takes the declared element type so later writes can store null after a non-null initializer.
+[Singleton tests](tests/array-literals.test.dx) and [trap checks](tests/literal-array.mjs) cover evaluation order, shared captures and bounds.
+[Recovered continuation code](tests/continuation-recovery.mjs) can update a local through a branch and still run where stack switching cannot use GC.
+
 ## Next small milestone
 
-Keep a single-element array in a Wasm local when every use is a direct read or write at index zero.
-Retain array storage when the reference escapes, a closure captures it or another access can trap.
-Check evaluation order and recovered continuation code on a runtime that cannot combine stack switching with GC.
+Reuse unchanged dependencies across resident checks of unsaved edits.
+Keep body checks sensitive to changes in imported signatures, lookup and cycles.
+Measure warm body and header edits and compare diagnostics with fresh graphs.
 
 ## Implementation notes
 

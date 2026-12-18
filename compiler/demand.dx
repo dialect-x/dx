@@ -16,7 +16,7 @@
 ; Describes a local lambda whose free variables can be passed as ordinary arguments.
 (struct Direct [(target body/Expr) (captures (array/T body/Expr)) (mut calls i32/T)])
 (struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)
-  (direct (option/T Direct))])
+  (direct (option/T Direct)) (mut cell i32/T)])
 
 ; Tracks local declarations whose values are read by the emitted program.
 (struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T) (command bool/T)])
@@ -28,12 +28,12 @@
     (_ (variant _ None))))
 
 (fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)
-  (direct (option/T Direct) :default (variant _ None))] unit/T
+  (direct (option/T Direct) :default (variant _ None)) (cell i32/T :default 0)] unit/T
   (let/* [
     (table (get live entries))
     (start (get token start))
     (prior (option/value-or (map/get table start) (list/empty)))]
-    (map/put table start (list/prepend (new Entry token target read forward direct) prior))))
+    (map/put table start (list/prepend (new Entry token target read forward direct cell) prior))))
 
 ; Tests whether the binding needs a runtime value.
 (fn reads [(live T) (token reader/Form)] bool/T
@@ -41,9 +41,17 @@
     ((Some item) (get item read))
     (_ false)))
 
-(fn/private record [(live T) (token reader/Form)] unit/T
+; Tests whether a singleton array binding can use a local slot for its element.
+(fn local-cell [(live T) (token reader/Form)] bool/T
   (match (lookup live token)
-    ((Some item) (set item read true))
+    ((Some item) (!= (get item cell) 0))
+    (_ false)))
+
+; A positive cell depth permits direct reads and writes within the declaring function.
+; Any reference use or capture permanently clears that permission.
+(fn/private record [(live T) (token reader/Form) (depth i32/T :default 0)] unit/T
+  (match (lookup live token)
+    ((Some item) (do (set item read true) (if (= depth (get item cell)) () (set item cell 0))))
     (_ (insert live token (variant _ None) true))))
 
 ; Resolves a call through immutable aliases of a named function.
@@ -95,7 +103,7 @@
     (_ (variant _ None))))
 
 ; Learn targets in source order before scanning reads in reverse.
-(fn/private define [(live T) (binding body/Binding) (depth i32/T :default 16)] unit/T
+(fn/private define [(live T) (binding body/Binding) (depth i32/T :default 16) (frame i32/T :default 0)] unit/T
   (match (lookup live (get binding token))
     ((Some _) ())
     ((None)
@@ -103,6 +111,10 @@
         (value (get binding value))
         (target (named live value depth))]
         (match (get target op)
+          ((Primitive "array/literal" (:array _))
+            :when (and (!= frame 0) (ref/same target value)
+              (match (get value type) ({head (Builtin) name "array/T" args (:array _)} true) (_ false)))
+            (insert live (get binding token) (variant _ None) false :cell frame))
           ((Function _ _) (insert live (get binding token) (variant _ Some target) false))
           ((Lambda params body) :when (ref/same target value)
             (let captures ((vector/create body/Expr))
@@ -201,7 +213,8 @@
 
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
-(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step)) (all bool/T)]
+(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step))
+  (all bool/T) (frame i32/T :default 0)]
   (list/T Step)
   (match (fold/control (get expr op) (get live command))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
@@ -209,9 +222,14 @@
     ((Let bindings value)
       (list/prepend (variant _ Visit value needed)
         (array/fold bindings rest (lambda [stack binding]
-          (do (if all () (define live binding))
+          (do (if all () (define live binding :frame frame))
             (list/prepend (variant _ Define binding) stack))))))
     ((Do values) (sequence values 0 needed rest))
+    ; Index zero cannot trap on a singleton and the reference is never passed on.
+    ((Primitive "array/get" (:array {op (Local token)} {op (Int 0)})) :when (! all)
+      (do (record live token frame) rest))
+    ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (! all)
+      (do (record live token frame) (need value rest)))
     ((Primitive name args) :when (and (! needed) (apply total name))
       (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit arg false) stack))))
     ((If {op (Bool flag)} yes no) :when (! all)
@@ -266,13 +284,21 @@
       (Native _ _) (Function _ _) (GlobalGet _) (DropElements _) (Default) (Absent) (Trap)
       (Break _) (Continue _)) rest)))
 
-(fn/private scan [(live T) (total (-> text/T bool/T)) (steps (list/T Step))] T
+; Suspend the outer work list while visiting a closure so even direct reads count as captures.
+(fn/private scan [(live T) (total (-> text/T bool/T)) (steps (list/T Step))
+  (parents (list/T (list/T Step))) (frame i32/T)] T
   (match steps
-    ((Empty) live)
+    ((Empty)
+      (match parents
+        ((Empty) live)
+        ((Link outer rest) (scan live total outer rest (- frame 1)))))
     ((Link (Define binding) rest)
-      (scan live total (list/prepend (variant _ Visit (get binding value) (reads live (get binding token))) rest)))
+      (let step (variant Step Visit (get binding value) (reads live (get binding token)))
+        (scan live total (list/prepend step rest) parents frame)))
+    ((Link (Visit {op (Lambda _ body)} true) rest)
+      (scan live total (need body (list/empty)) (list/prepend rest parents) (+ frame 1)))
     ((Link (Visit expr needed) rest)
-      (scan live total (children live expr needed total rest false)))))
+      (scan live total (children live expr needed total rest false frame) parents frame))))
 
 ; Collects generic references and method calls before dead branches and unused closures disappear.
 (fn references [(expr body/Expr)] (list/T body/Expr)
@@ -769,4 +795,4 @@
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
 (fn analyze [(expr body/Expr) (total (-> text/T bool/T)) (command bool/T :default false)] T
-  (scan (new T (map/create) false command) total (need expr (list/empty))))
+  (scan (new T (map/create) false command) total (need expr (list/empty)) (list/empty) 1))

@@ -1231,6 +1231,35 @@
     (reports "(fn f [(flag bool/T)] i32/T (match flag (_ :when true 3) (_ \"bad\")))"
       "match arm 2 expects i32/T, got text/T")))
 
+(fn/private local-cell [(access text/T)] bool/T
+  (let index (index-of (text/format
+    "(fn f [(i i32/T)] i32/T (let x (array/literal i32/T 7) " access "))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token token}) _)} expr))
+        (let live (demand/analyze expr (lambda [_] false))
+          (and (demand/reads live token) (demand/local-cell live token))))
+      (_ (trap)))))
+
+(test "only singleton reads and writes at index zero can share a scalar local"
+  (and
+    (local-cell "(do (array/set x 0 (+ (array/get x 0) i)) (array/get x 0))")
+    (local-cell "(do (array/set x 0 i) 42)")
+    (! (local-cell "(array/get x i)"))
+    (! (local-cell "(do (array/set x 1 i) (array/get x 0))"))
+    (! (local-cell "(let alias x (array/get alias 0))"))
+    (! (local-cell "(do (array/set x 0 (array/length x)) (array/get x 0))"))
+    (! (local-cell "(let read (lambda [] i32/T (array/get x 0)) (do (array/set x 0 i) (read)))"))))
+
+(test "a closure can replace its own singleton while capturing the outer array"
+  (let index (index-of (text/format
+    "(fn f [] (-> i32/T) (let x (array/literal i32/T 7) "
+    "  (lambda [] i32/T (let y (array/literal i32/T (array/get x 0)) (array/get y 0)))))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token x}) {op (Lambda _ {op (Let (:array {token y}) _)})})} expr))
+        (let live (demand/analyze expr (lambda [_] false))
+          (and (demand/reads live x) (! (demand/local-cell live x)) (demand/local-cell live y))))
+      (_ false))))
+
 (test "command matches ignore dead guards and retain subject and live arm reads"
   (let/* [
     (source (text/format

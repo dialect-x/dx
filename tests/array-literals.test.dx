@@ -91,6 +91,27 @@
   (let table (array/literal _ (array/literal _) (array/repeat 42 2))
     (= (array/get (array/get table 1) 0) 42)))
 
+(test "a singleton evaluates each write before replacing the previous element"
+  (let cell (array/literal i32/T (mark 1))
+    (do
+      (array/set cell 0 (+ (array/get cell 0) (do (array/set cell 0 (mark 2)) (mark 3))))
+      (and (= (array/get cell 0) 4) (= (global/get trace) 123)))))
+
+(test "a closure sees later writes to its captured singleton on every call"
+  (let/* [
+    (cell (array/literal i32/T 7))
+    (read (lambda [] i32/T (array/get cell 0)))]
+    (do
+      (array/set cell 0 41)
+      (array/set cell 0 (+ (read) 1))
+      (= (read) 42))))
+
+(test "a singleton with a non-null initializer can store a null callback"
+  (let slot (array/literal (Nullable (FnRef i32/T i32/T)) (ref/func increment))
+    (do
+      (array/set slot 0 (ref/null (FnRef i32/T i32/T)))
+      (ref/is-null (array/get slot 0)))))
+
 (test "a literal read saves the selected value before later writes"
   (let cell (array/literal i32/T 42)
     (and (= (array/get (array/literal i32/T (array/get cell 0)
