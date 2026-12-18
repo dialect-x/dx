@@ -25,11 +25,15 @@
 ; Identifies a half-open range in UTF-16 code units.
 (struct Span [(start i32/T) (end i32/T)])
 
+; A written string can pair a raw surrogate with an escaped one.
+(fn/private spelling [(source text/T) (form reader/Form)] text/T
+  (text/slice-code-units source (get form start) (get form end)))
+
 (fn/private token [(source text/T) (form reader/Form)] text/T
   (match (get form value)
     ((:or (Group _ _) (Text _)) "")
     ((:or (Symbol name) (Number name _)) name)
-    (_ (text/slice source (get form start) (get form end)))))
+    (_ (spelling source form))))
 
 (fn/private required [(source text/T) (form reader/Form)] (result/T text/T text/T)
   (let name (token source form)
@@ -82,7 +86,7 @@
         (match (get name value)
           ((Text literal) (variant _ Ok (variant _ Quoted key literal)))
           (_ (variant _ Ok (variant _ Named key (try/result (required source name))))))))
-    (_ (raise (text/format "Invalid selector: " (text/slice source (get expr start) (get expr end)))))))
+    (_ (raise (text/join (array/literal text/T "Invalid selector: " (spelling source expr)) "")))))
 
 (fn/private visit [(source text/T) (expr reader/Form) (direct bool/T) (steps (vector/T Step))]
   (result/T unit/T text/T)
@@ -240,8 +244,7 @@
           (and (= opener other) (= (array/length items) (array/length values))
             (compare-next source query (list/prepend (new Compare items values (if (= opener 40) 0 1)) pending))))
         (_ false)))
-    (_ (and (text/= (text/slice source (get left start) (get left end))
-      (text/slice query (get right start) (get right end)))
+    (_ (and (text/= (spelling source left) (spelling query right))
       (compare-next source query pending)))))
 
 (fn/private compare-next [(source text/T) (query text/T) (pending (list/T Compare))] bool/T
@@ -517,7 +520,7 @@
   (let parsed (try/result (parse "<replacement>" replacement))
     (match (get parsed roots)
       ((:array form)
-        (variant _ Ok (text/slice replacement (get form start) (get form end))))
+        (variant _ Ok (spelling replacement form)))
       (_ (raise "Expected one replacement form")))))
 
 ; Pairs a compiled selector with one replacement form or `None` to remove each match.
@@ -528,7 +531,7 @@
 (fn/private patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol "replace")} query value))
-      (variant _ Ok (new PatchClause query (variant _ Some (text/slice source (get value start) (get value end))))))
+      (variant _ Ok (new PatchClause query (variant _ Some (spelling source value)))))
     ((Group 40 (:array {value (Symbol "remove")} query))
       (variant _ Ok (new PatchClause query (variant _ None))))
     (_ (raise "Expected (replace SELECTOR FORM) or (remove SELECTOR)"))))
@@ -644,7 +647,7 @@
               (start (+ (get pos after) gap))
               (end (+ start width))]
               (do
-                (vector/push pieces (text/slice source (get pos before) (get form start)))
+                (vector/push pieces (text/slice-code-units source (get pos before) (get form start)))
                 (vector/push pieces (get edit replacement))
                 (vector/push spans (new Span start end))
                 (variant _ Ok (new Cursor (get form end) end)))))))))))
@@ -652,7 +655,7 @@
     (if (> (- end (get cursor before)) (- limit (get cursor after)))
       (raise "Replacement result too large")
       (do
-        (vector/push pieces (text/slice source (get cursor before) end))
+        (vector/push pieces (text/slice-code-units source (get cursor before) end))
         (variant _ Ok (text/join (array/of-vector pieces) ""))))))
 
 ; A removal must not join two atoms or expose a new script header at the start of the file.

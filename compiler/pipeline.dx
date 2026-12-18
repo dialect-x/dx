@@ -519,7 +519,8 @@
   (standard bool/T) (documents source/Cache)]
   (result/T text/T text/T)
   (let/* [
-    (rules (try/result (selector/try-parse-patch (text/format "(patch " clauses ")"))))
+    (patch (text/join (array/literal text/T "(patch " clauses ")") ""))
+    (rules (try/result (selector/try-parse-patch patch)))
     (batch (try/result (selector/try-replace-many rules (entry-document prepared))))
     (_ (if (= (array/length (get batch edits)) 0) (raise "patch matched no forms") ()))
     (code (get batch source))

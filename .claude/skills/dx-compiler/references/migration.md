@@ -1169,6 +1169,8 @@ After changing the transfer interface, use the command seed to rebuild the adapt
 Keep signed offsets at 32 bits when packing UTF-16 input.
 Test an odd final page, a surrogate pair across pages and attempted writes through both the input handle and the returned text.
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
+An optional second path receives a new command built from `app/hello.dx`.
+Compare that file with a separate `./dx build --compiler COMMAND.wasm app/hello.dx -o REFERENCE.wasm` using `cmp`.
 When replacing a wrapper with a Wasm re-export, migrate dX callers to the defining module and run `./dx test compiler/pipeline.test.dx`.
 The exported Wasm name alone does not define a dX binding.
 Use `compiler.snapshot(files)` for repeated builds from fixed sources.

@@ -39,6 +39,16 @@
       (check "(fn x [] i32/T (do \"\\uD83D" 56898 "\" missing))" "app.dx:1:30: unbound name 'missing'")
       (check "(fn x [] i32/T (do \"" 55357 "\\uDE42\" missing))" "app.dx:1:30: unbound name 'missing'"))))
 
+(test "patch previews preserve mixed escaped and raw UTF-16 units in replacement strings"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (before (editor "(fn f [] text/T \"x\")"))
+    (clauses (text/join (array/literal text/T "(replace (text) \"" "\\uDE42\")") high))
+    (expected (text/join (array/literal text/T "(fn f [] text/T \"" "\\uDE42\")") high))]
+    (match (pipeline/preview-patch before clauses "sample.dx" (lambda [_] (raise "unexpected load")) false (source/cache))
+      ((Ok edited) (text/= edited expected))
+      (_ false))))
+
 (test "test locations count scalar columns and mixed line endings like diagnostics"
   (let prepared (editor "(test \"a🙂\" true)\r(test \"b\"\r\n  false)")
     (match (suite/list (get prepared graph) (get prepared index))

@@ -290,6 +290,9 @@ It reports an unpaired surrogate in an atom at its original offset and shares th
 An unfinished string still takes precedence over invalid escapes until its closing quote arrives.
 The [reader tests](tests/reader.test.dx) preserve the original UTF-16 spans around decoded strings.
 The [pipeline tests](compiler/pipeline.test.dx) check that an escaped surrogate paired with a raw unit in foreign text leaves later error locations intact.
+[Position queries](compiler/position.dx) reject the boundary inside a surrogate pair and allow either side of an isolated unit.
+[Local renames](compiler/rename.dx) and [structural edits](std/selector.dx) preserve the original UTF-16 units in comments and string spellings.
+Clause selectors compare the written strings, so different escapes for the same scalar can match different queries.
 
 A function returning a standard result under consecutive standard options can delegate each callback’s permissions to its inputs.
 The [checker](compiler/effect.dx) removes one option at each `try/option` while preserving the result cases through forwarding and explicit returns.

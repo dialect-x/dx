@@ -252,6 +252,43 @@
       (= (count doc "(clause :fields field)") 0)
       (= (count doc "(any (clause :x 0) (clause :x 1))") 1))))
 
+(test "isolated UTF-16 units in mixed string escapes are matched by spelling"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (value (text/join (array/literal text/T "\"" high "\\uDE42\"") ""))
+    (doc (read (text/join (array/literal text/T "(f :x " value ")") "")))]
+    (and (= (count doc (text/join (array/literal text/T "(clause :x " value ")") "")) 1)
+      (= (count doc "(clause :x \"🙂\")") 0))))
+
+(test "isolated UTF-16 units in comments survive structural edits"
+  (let/* [
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (doc (read (text/join (array/literal text/T "; " low "\nx ; " low) "")))]
+    (match (selector/try-replace (parse "(atom x)") doc "y")
+      ((Ok {source edited}) (text/= edited (text/join (array/literal text/T "; " low "\ny ; " low) "")))
+      (_ false))))
+
+(test "replacement forms retain mixed escaped and raw UTF-16 units"
+  (let/* [
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (value (text/join (array/literal text/T "\"\\uD83D" "\"") low))
+    (patch (text/join (array/literal text/T "(patch (replace (atom x) " "))") value))]
+    (and
+      (match (selector/try-replace (parse "(atom x)") (read "x") value)
+        ((Ok {source edited}) (text/= edited value))
+        (_ false))
+      (match (selector/try-parse-patch patch)
+        ((Ok (:array {replacement (Some actual)})) (text/= actual value))
+        (_ false)))))
+
+(test "invalid selectors report original mixed string spellings"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (expr (text/join (array/literal text/T "(missing \"" "\\uDE42\")") high))]
+    (match (selector/try-parse expr)
+      ((Err diagnostic) (text/= diagnostic (text/join (array/literal text/T "Invalid selector: " expr) "")))
+      (_ false))))
+
 (test "deep clause values use bounded call stack space"
   (let value (text/format (text/join (array/repeat "[" 2048) "") "x" (text/join (array/repeat "]" 2048) ""))
     (= (count (read (text/format "(a :data " value ")")) (text/format "(clause :data " value ")")) 1)))

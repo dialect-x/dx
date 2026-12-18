@@ -203,6 +203,26 @@
           (match (position/query-offset input index -1 false) ((Err "UTF-16 offset outside source") true) (_ false))))
       (_ false))))
 
+(test "isolated UTF-16 units occupy one position in comments and mixed string escapes"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (before (text/join (array/literal text/T "; " low high "🙂\r\n(fn f [(x i32/T)] i32/T (do \"") ""))
+    (between "\\uDE42\" \"\\uD83D")
+    (code (text/join (array/literal text/T before high between low "\" x))") ""))
+    (first (text/code-unit-length before))
+    (second (+ (+ first 1) (text/code-unit-length between)))
+    (use (- (text/code-unit-length code) 3))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+    (and
+      (match (position/anchor-offset input 1 6) ((Ok 6) true) (_ false))
+      (match (position/query-offsets input index (array/literal i32/T 2 3 4 6 first second use) false)
+        ((Ok (:array "" "" "" "" "" "" "i32/T")) true) (_ false))
+      (match (position/spelling-at input second) ((Err "expected a written symbol at this position") true) (_ false))
+      (match (position/query-offsets input index (array/literal i32/T first 5) true)
+        ((Err "UTF-16 offset splits a surrogate pair") true) (_ false)))))
+
 (test "type facts keep the outer result before an inferred effect row"
   (let/* [
     (code "(fn apply-it [(f (-> i32/T i32/T))] i32/T (f 1))")

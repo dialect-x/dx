@@ -29,6 +29,16 @@
     ((Ok "(fn f [(amount i32/T)] i32/T\r\n  (let x (+ amount 1) (do \"🙂 x\" x))) ; x") true)
     (_ false)))
 
+(test "local rename preserves isolated UTF-16 units in mixed string escapes and comments"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (code (lambda [(name text/T)]
+      (text/join (array/literal text/T "(fn f [(" name " i32/T)] i32/T (do \"" high "\\uDE42\" " name ")) ; " low) "")))]
+    (match (preview (apply code "x") 9 "value")
+      ((Ok edited) (text/= edited (apply code "value")))
+      (_ false))))
+
 (test "local rename rejects capture of a renamed use even when types agree"
   (match (preview "(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))" 9 "y")
     ((Err why) (text/contains why "would change the binding"))

@@ -13,7 +13,7 @@
     (let/* [
       (start (if (= i 0) 0 (get (array/get forms (- i 1)) end)))
       (end (if (= i (array/length forms)) (text/code-unit-length code) (get (array/get forms i) start)))]
-      (text/slice code start end))))
+      (text/slice-code-units code start end))))
     (text/join pieces name)))
 
 ; Replays the entry against the original dependencies and checks both directions of capture.

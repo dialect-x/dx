@@ -578,11 +578,11 @@
   (variant _ Ok (array/get (try/result (query-offsets input index (array/literal i32/T at) definition :cache cache)) 0)))
 
 (fn/private validate-offset [(s text/T) (at i32/T)] (result/T unit/T text/T)
-  (let size (text/code-unit-length s)
-    (if (or (< at 0) (> at size)) (raise "UTF-16 offset outside source")
-      (if (and (< at size) (match (text/scalar-at s at) ((None) true) (_ false)))
-        (raise "UTF-16 offset splits a surrogate pair")
-        (variant _ Ok ())))))
+  (if (i32/greater-unsigned at (text/code-unit-length s)) (raise "UTF-16 offset outside source")
+    ; Only a supplementary scalar starting one unit earlier straddles this offset.
+    (match (text/scalar-at s (- at 1))
+      ((Some scalar) :when (> scalar 65535) (raise "UTF-16 offset splits a surrogate pair"))
+      (_ (variant _ Ok ())))))
 
 ; Resolves positions in request order after validating the entire batch.
 (fn query-offsets [(input source/Program) (index symbol/T) (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
