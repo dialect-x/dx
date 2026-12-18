@@ -36,6 +36,22 @@
       "references --offsets 1 2" "type --with-definition 1 1")
       (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
 
+(test "one-shot inspections share decimal positions but keep each argument intact"
+  (let check session-request/valid-inspection
+    (and
+      (check (array/literal _ "calls-with-bindings"))
+      (check (array/literal _ "rename" "--select" "(inside (form +) (atom x))" "new"))
+      (check (array/literal _ "type" "--with-definition" "--offsets" "0" "2147483647"))
+      (check (array/literal _ "effects" "--select" "(form fn)"))
+      (! (check (array/literal _ "type" "--offsets" "0 1")))
+      (! (check (array/literal _ "rename" "--offset" "-0" "new")))
+      (! (check (array/literal _ "rename" "1" "4" "")))
+      (! (check (array/literal _ "effects" "--select" "(form fn)" "extra")))
+      (! (check (array/literal _ "effects" "--select")))
+      (! (check (array/literal _ "bindings" "extra")))
+      (! (check (array/literal _ "references" "--offsets" "1")))
+      (! (check (array/literal _ "build"))))))
+
 (test "checker commands keep quoted text and selectors intact"
   (let/* [
     (selector "(inside (form fn) (text \"a  b\"))")

@@ -1,9 +1,10 @@
 import {dirname} from 'node:path'
 import {localCompiler} from './local-compiler.mjs'
-import {coordinate} from './coordinate.mjs'
-import {compileStandalone, sourceDiagnostic, standard, takeCompiler, withSourceLayout} from './standalone.mjs'
+import {readFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {compilerArgs, sourceDiagnostic, standard, takeCompiler, withSourceLayout} from './standalone.mjs'
 
-const [mode, ...args] = process.argv.slice(2)
+const [status, mode, ...args] = process.argv.slice(2)
 const snapshot = mode === 'bindings' || mode === 'calls'
 const effects = mode === 'effects'
 const rename = mode === 'rename'
@@ -34,7 +35,7 @@ while (mode === 'type' && ['--sexp', '--with-definition'].includes(args[0])) {
   if (structured) sexp = true
   else combined = true
 }
-const [file, value, column] = args
+const [file, value] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
   if (mode === 'type') {
@@ -67,51 +68,43 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
       : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
   process.exit(0)
 }
-const offset = value === '--offset' && !effects
-const batch = value === '--offsets' && !effects
-const select = value === '--select'
-function validRequest() {
-  if (sexp && !select) return false
-  if (combined && !batch && !select) return false
-  if (snapshot) return args.length === 1
-  if (effects) return select ? args.length === 3 && Boolean(column) : args.length >= 2 && args.slice(1).every(Boolean)
-  if (batch) return !references && args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
-  if (rename ? args.length !== 4 || !args[3] : args.length !== 3) return false
-  if (select) return Boolean(column)
-  return offset ? coordinate(column, 0) : coordinate(value) && coordinate(column)
-}
-if (workspace === '' || !file || !validRequest()) {
+function invalid() {
   console.error(sexp ? sexpUsage : combined ? combinedUsage : usage)
   process.exit(2)
 }
+
+if (workspace === '' || !file ||
+    (mode === 'type' && ['--with-definition', '--sexp'].includes(value))) invalid()
+
+const names = args.slice(1)
+if (combined) names.unshift('--with-definition')
+if (sexp) names.unshift('--sexp')
+names.unshift(withBindings ? 'calls-with-bindings' : mode)
+
 function query(layout) {
-  try {
-    if (snapshot) return compileStandalone(standalone, file, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
-    if (effects) return compileStandalone(standalone, file, mode, {names: ['--', ...args.slice(1)], layout}).toString().trimEnd()
-    const names = args.slice(1)
-    if (combined) names.unshift('--with-definition')
-    if (sexp) names.unshift('--sexp')
-    if (definition || combined || mode === 'references') names.unshift('--locations', layout.root, dirname(standard))
-    const kind = references ? mode : mode + '-at'
-    const answer = compileStandalone(standalone, file, kind, {names: ['--', ...names], layout}).toString().trimEnd()
-    return rename ? JSON.parse(answer) : answer
-  } catch (error) {
-    throw new Error(sourceDiagnostic(error.message, layout))
-  }
+  const parameters = ['--', layout.root, dirname(standard), layout.stdin ? '<stdin>' : file, ...names]
+  const result = status === '0'
+    ? spawnSync('wasmtime', compilerArgs(standalone, layout, 'inspect', parameters),
+      {stdio: [layout.stdin ? 'inherit' : 'ignore', 'inherit', 'pipe'], maxBuffer: 256 * 1024 * 1024})
+    : {status: Number(status), stderr: readFileSync(0)}
+  if (result.error) throw result.error
+  if (result.status === 0) return
+  const message = result.stderr.toString().trimEnd()
+  if (result.status === 2 && !message) invalid()
+  const diagnostic = result.status === 3 ? message : sourceDiagnostic(message, layout)
+  // Wasmtime can reject a preopen before the compiler starts.
+  if (diagnostic.startsWith('Error: ')) throw new Error(diagnostic)
+  console.error(diagnostic || 'Standalone compiler exited with ' + (result.signal ?? result.status))
+  process.exitCode = 1
 }
 
 try {
   standalone ??= localCompiler()
-  const result = withSourceLayout(file, workspace, query)
-  if (rename || (sexp && !result)) process.stdout.write(result)
-  else if (result) console.log(result)
-  else {
-    const label = file === '-' ? '<stdin>' : file
-    const location = offset ? `${label} at UTF-16 offset ${column}` : `${label}:${value}:${column}`
-    console.error(effects ? `No effect report for ${value}` : `${location}: no ${mode} at this position`)
-    process.exitCode = 1
-  }
+  withSourceLayout(file, workspace, query)
 } catch (error) {
+  // Usage errors take precedence over a missing or inaccessible workspace.
+  if (standalone && status === '0' &&
+      spawnSync('wasmtime', compilerArgs(standalone, null, 'inspect', names), {stdio: 'ignore'}).status === 2) invalid()
   console.error(error.message)
   process.exitCode = 1
 }

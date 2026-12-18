@@ -38,11 +38,15 @@ The [release checks](tests/help.mjs) compile the examples and exercise the gener
 The [binary writer](compiler/binary.dx) combines a local store and its immediate read into `local.tee` after comparing the complete encoded index.
 A [source marker](compiler/binary.test.dx) or [branch hint](tests/branch-hint.mjs) between them keeps the read separate.
 
+Single source inspections now use the [dX request validator](compiler/session-request.dx) and [command renderer](compiler/lookup.dx).
+For a loose file with an explicit or packaged compiler the [launcher](dx) can return a successful query without starting Node.
+The [launcher tests](tests/local-compiler.mjs) compare this path with explicit workspace selection.
+
 ## Next small milestone
 
-Share dX request handling between single source inspections and resident queries.
-Measure common type and call lookups with automatic and explicit compiler selection.
-Preserve diagnostics, dependency lookup and the set of files each inspection can read.
+Reduce emitted code for pattern alternatives that introduce no bindings.
+Keep left-to-right short circuiting, guard evaluation and source positions intact.
+Measure standalone modules and a self-built compiler.
 
 ## Bootstrap details
 

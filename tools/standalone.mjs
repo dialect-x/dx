@@ -100,7 +100,7 @@ export function testHeap(entry, list, block, lowMemory) {
   return block || list || lowMemory ? workerHeap : projectHeap
 }
 
-const inspections = new Set(['check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
+const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
   'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects'])
 
 // Match compiler test workers so Wasmtime can reuse the same machine code after a check.
@@ -125,6 +125,9 @@ function checkGrants(root) {
 
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
 export function compilerArgs(compiler, layout, query, names = [], options = {}) {
+  if (!layout && query === 'inspect') {
+    return ['run', '-W', compilerFeatures, '-O', projectHeap, resolve(compiler), query, '--', '--validate', ...names]
+  }
   const {block, heap, lowMemory} = options
   const {root, file, library} = layout
   checkGrants(root)

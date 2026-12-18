@@ -131,7 +131,29 @@ if [[ $mode == deps ]]; then
 fi
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
 if [[ $mode == search ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
-if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then exec node "$repo/tools/type.mjs" "$mode" "$@"; fi
+if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
+  # A plain source file with a supplied compiler needs no checkout selection.
+  # Keep noncanonical paths, libraries, workspaces and special heap sizes in the layout helper.
+  if [[ ${1-} == --compiler && ${2-} == /* && -f $2 && ${3-} == *.dx && $3 != -* &&
+        ${4-} != --sexp && ${4-} != --with-definition ]]; then
+    entry=$3
+    case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
+    dir=${entry%/*}
+    if [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
+          ! $dir -ef $repo/std && ! $dir -ef $repo/compiler &&
+          ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
+          $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]]; then
+      # Successful replies go directly to stdout.
+      # Render failures once with the same usage and source paths as other layouts.
+      if { message=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728 \
+        --dir "$dir::." --dir "$repo/std::std" "$2" --std-preopen --entry "${entry##*/}" inspect -- \
+        "$dir" "$repo" "$3" "$mode" "${@:4}" </dev/null 2>&1 >&3 3>&-); } 3>&1; then exit 0; else status=$?; fi
+      if [[ $status == 3 ]]; then printf '%s\n' "$message" >&2; exit 1; fi
+      exec node "$repo/tools/type.mjs" "$status" "$mode" "$@" <<< "$message"
+    fi
+  fi
+  exec node "$repo/tools/type.mjs" 0 "$mode" "$@"
+fi
 if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
 if [[ $mode == select ]]; then exec node "$repo/tools/select.mjs" "$@"; fi
 if [[ $mode == fmt ]]; then

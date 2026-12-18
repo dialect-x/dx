@@ -295,7 +295,10 @@ Return the same [S-expression](../../dx/references/commands.md#querying-host-acc
 Exercise dependency edits with `node tests/check-session.mjs --compiler FILE.wasm --annotations`.
 
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
-The launcher passes `-- --locations ROOT STANDARD` before position arguments for definition, reference and paired queries.
+For a one-shot inspection the launcher passes `inspect -- ROOT STANDARD LABEL COMMAND ...` to a rebuilt compiler.
+The command shares coordinate and selector validation with the resident checker in `session-request.dx`.
+Use `tests/commands.sh --compiler dx.wasm type-query local-compiler` to compare direct loose files with workspace queries, including malformed requests and missing answers.
+For raw definition, reference and paired queries pass `-- --locations ROOT STANDARD` before position arguments.
 For the resident checker it supplies both roots after `session check` at startup.
 Apply the display function only to nonempty definitions in `pipeline/Prepared` so raw positions remain reusable with relative paths.
 For `dx type --sexp`, the compiler renders each form in `pipeline/selector-forms`.

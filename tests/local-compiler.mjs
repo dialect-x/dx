@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -38,7 +38,7 @@ checkHeap('compiler', 'program.test.dx', 'session', 32)
 checkHeap('app/compiler', 'body.dx', 'session', 64, {}, ['check'])
 checkHeap('app/compiler', 'program.test.dx', 'session', 64, {}, ['check'])
 checkHeap('compiler', 'body.dx', 'session', 32)
-for (const query of ['check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
+for (const query of ['check', 'check-inputs', 'check-source', 'inspect', 'type-at', 'definition-at',
   'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects']) {
   checkHeap('compiler', 'pipeline.dx', query, 512, {lowMemory: false})
   checkHeap('compiler', 'pipeline.dx', query, 128, {lowMemory: true})
@@ -88,7 +88,8 @@ try {
   copyForEdits(join(repo, 'std'), join(root, 'std'))
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
-  shim('wasmtime', `if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
+  shim('wasmtime', `if [[ -n $STOP_COMPILER ]]; then kill -TERM $$; fi
+if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
 if [[ -n $NO_HELP && $* == *' --help' ]]; then
   echo "unrecognized compiler option" >&2
   exit 2
@@ -275,6 +276,29 @@ exec "$ENGINE" "$@"`)
   env.NODE = process.execPath
   env.LAUNCHES = launches
   shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
+  // A successful loose inspection with an explicit compiler starts no Node process.
+  writeFileSync(launches, '', {flag: 'wx'})
+  const inspect = args => spawnSync(realpathSync(dx), ['type', '--compiler', local, ...args], {cwd: app, env, encoding: 'utf8'})
+  const answer = inspect(['app.dx', '1', '5'])
+  assert.equal(answer.status, 0, answer.stderr)
+  assert.equal(answer.stdout, '(-> unit/T)\n')
+  assert.equal(readFileSync(launches, 'utf8'), '')
+  // Workspace selection and malformed requests must report the same positions and usage.
+  for (const [status, args] of [[0, ['1', '5']], [1, ['1', '1']], [2, ['--offset', '-0']]]) {
+    const plain = inspect(['app.dx', ...args])
+    const granted = inspect(['--workspace', '.', 'app.dx', ...args])
+    assert.equal(plain.status, status, plain.stderr)
+    assert.equal(granted.status, status, granted.stderr)
+    assert.equal(plain.stdout, granted.stdout)
+    assert.equal(plain.stderr, granted.stderr)
+  }
+  assert.equal(inspect(['--workspace', 'missing', 'app.dx', '0', '1']).status, 2)
+  assert.equal(inspect(['--workspace', 'missing', 'app.dx', '1', '5']).status, 1)
+  const interrupted = spawnSync(dx, ['type', '--compiler', local, '--workspace', '.', 'app.dx', '1', '5'],
+    {cwd: app, env: {...env, STOP_COMPILER: '1'}, encoding: 'utf8'})
+  assert.equal(interrupted.status, 1)
+  assert.match(interrupted.stderr, /SIGTERM/)
+  writeFileSync(launches, '')
   check(1, /^first\n$/)
   assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   check(0, /^$/, {DX_COMPILER: local})

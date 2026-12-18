@@ -63,6 +63,17 @@
     ((:array (:or "type" "definition" "references") row col) (and (coordinate row 1) (coordinate col 1)))
     (_ false)))
 
+; Checks command arguments as distinct words, including selectors that contain spaces.
+; The launcher supplies the command name first and selects the source separately.
+(fn valid-inspection [(parts (array/T text/T))] bool/T
+  (match parts
+    ((:array (:or "bindings" "calls" "calls-with-bindings")) true)
+    ((:array "rename" row col name)
+      (and (! (text/= name "")) (valid (array/literal _ "references" row col))))
+    ((:array "effects" "--select" expression) (! (text/= expression "")))
+    ((:array "effects" "--select" :rest) false)
+    (_ (valid parts))))
+
 ; Selects an exact entry name declared when a batch session started.
 ; Other lines still go through the ordinary request validator.
 (fn batch-entry [(files (array/T text/T)) (line text/T)] (option/T text/T)
