@@ -13,6 +13,11 @@ export function checkIterators(compile) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair)
 (import std/vector)
+(fn vector [] (vector/T i32/T) (vector/create))
+(fn append-range [(xs (vector/T i32/T)) (start i32/T) (end i32/T)] i32/T
+  (do
+    (vector/append-range xs (array/literal i32/T 1 2 3) start end)
+    (vector/fold xs 0 (lambda [acc item] (+ (* 10 acc) item)))))
 (fn grow-during-fold [(count i32/T)] i32/T
   (let xs (vector/of-iter (iter/range 1 (+ count 1)))
     (let digits (vector/fold xs 0 (lambda [acc item]
@@ -167,6 +172,12 @@ export function checkIterators(compile) {
   }
   checkQueueModel(api)
   checkSelections(api)
+  const vector = api.vector()
+  assert.equal(api['append-range'](vector, 1, 3), 23)
+  for (const [start, end] of [[-1, 2], [2, 1], [0, 4], [4, 4], [-2147483648, 0], [1, 2147483647]]) {
+    assert.throws(() => api['append-range'](vector, start, end), WebAssembly.RuntimeError)
+    assert.equal(api['append-range'](vector, 3, 3), 23)
+  }
   assert.equal(api['grow-during-fold'](0), 0)
   assert.equal(api['grow-during-fold'](4), 12348)
   for (const length of [0, 4]) {

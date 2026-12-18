@@ -564,35 +564,49 @@
 (fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
   (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)
   (hints (option/T Hints) :default (variant _ None))] unit/T
-  (let start (vector/length out)
-    (array/for-each words (lambda [word]
-      (if (< word 0)
-        (unsigned out (if (<= word -1073741824)
-          (array/get hosts (- -1073741824 word))
-          (+ (array/length hosts) (- -1 word))))
-        (if (< word 256) (vector/push out word)
-          ; Hints count local declarations while source maps start at the first instruction.
-          (match word
-            (_ :when (>= word 1073741824)
-              (match hints
-                ((Some tables) (target-hint tables (- word 1073741824) hosts ordinal (vector/length out)))
-                (_ (trap))))
-            (_ :when (>= word 536870912)
-              (match hints
-                ((Some tables)
-                  (instructions out (array/get (get tables loads) (- word 536870912)) hosts))
-                (_ (trap))))
-            (_ :when (and (>= word 257) (< word 515))
-              (match hints
-                ((Some tables)
-                  (let index (+ (array/length hosts) ordinal)
-                    (if (< word 259)
-                      (record-hint (get tables branches) index (vector/length out) (variant _ Byte (- word 257)))
-                      (record-hint (get tables frequencies) index (vector/length out) (variant _ Byte (- word 259))))))
-                ((None) (trap))))
-            (_ (match mapping
-              ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
-              ((None) (trap)))))))))))
+  (write-words out words hosts mapping ordinal hints (vector/length out) 0))
+
+; Negative words encode function slots and values above 255 encode metadata or delayed loads.
+(fn/private byte-end [(words (array/T i32/T)) (at i32/T)] i32/T
+  (if (and (< at (array/length words)) (i32/less-unsigned (array/get words at) 256))
+    (byte-end words (+ at 1)) at))
+
+; Copy each run of finished bytes before resolving the next instruction at its actual offset.
+(fn/private write-words [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
+  (mapping (option/T line-map/T)) (ordinal i32/T) (hints (option/T Hints)) (start i32/T) (at i32/T)] unit/T
+  (let/* [
+    (stop (byte-end words at))
+    (_ (if (> stop at) (vector/append-range out words at stop) ()))
+    (_ (if (= stop (array/length words)) (return ()) ()))
+    (word (array/get words stop))]
+    (do
+      (match word
+        (_ :when (< word 0)
+          (unsigned out (if (<= word -1073741824)
+            (array/get hosts (- -1073741824 word))
+            (+ (array/length hosts) (- -1 word)))))
+        ; Hints count local declarations while source maps start at the first instruction.
+        (_ :when (>= word 1073741824)
+          (match hints
+            ((Some tables) (target-hint tables (- word 1073741824) hosts ordinal (vector/length out)))
+            (_ (trap))))
+        (_ :when (>= word 536870912)
+          (match hints
+            ((Some tables)
+              (instructions out (array/get (get tables loads) (- word 536870912)) hosts))
+            (_ (trap))))
+        (_ :when (and (>= word 257) (< word 515))
+          (match hints
+            ((Some tables)
+              (let index (+ (array/length hosts) ordinal)
+                (if (< word 259)
+                  (record-hint (get tables branches) index (vector/length out) (variant _ Byte (- word 257)))
+                  (record-hint (get tables frequencies) index (vector/length out) (variant _ Byte (- word 259))))))
+            ((None) (trap))))
+        (_ (match mapping
+          ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
+          ((None) (trap)))))
+      (write-words out words hosts mapping ordinal hints start (+ stop 1)))))
 
 ; Carries a table offset and the constant expression for each initial entry.
 (struct Elements [(index i32/T) (type Value) (offset (array/T i32/T)) (entries (array/T (array/T i32/T)))])
@@ -1057,7 +1071,7 @@
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
       (unsigned types (- (vector/length entries) (get heap grouped)))
       (vector/fold entries () (lambda [_ entry]
-        (array/for-each entry (lambda [b] (vector/push types b)))))
+        (vector/append-range types entry 0 (array/length entry))))
       (section out 1 types)
       (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)

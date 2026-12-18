@@ -49,19 +49,28 @@
 ; Appends the original elements of another vector in order.
 ; Appending a vector to itself duplicates its contents once.
 (fn (append Item) [(xs (T Item)) (other (T Item))] unit/T
+  (append-items xs (get other items) 0 (get other size)))
+
+; Appends the array elements from start up to but excluding end in order.
+; Traps before changing the vector if the range is invalid or the new size exceeds the signed i32 range.
+(fn (append-range Item) [(xs (T Item)) (data (array/T Item)) (start i32/T) (end i32/T)] unit/T
+  (if (or (< start 0) (< end start) (> end (array/length data))) (trap)
+    (append-items xs data start (- end start))))
+
+(fn/private (append-items Item) [(xs (T Item)) (data (array/T Item)) (start i32/T) (count i32/T)] unit/T
   (let/* [
     (items (get xs items))
     (size (get xs size))
-    (total (+ size (get other size)))
+    (total (+ size count))
     (capacity (array/length items))]
     (do
       (if (< total 0) (trap) ())
       (if (> total capacity)
         (let/* [
           (next (next-capacity capacity))
-          (grown (array/repeat (array/get (get other items) 0) (if (> total next) total next)))]
+          (grown (array/repeat (array/get data start) (if (> total next) total next)))]
           (do (array/copy grown 0 items 0 size) (set xs items grown))) ())
-      (copy-into other (get xs items) size)
+      (array/copy (get xs items) size data start count)
       (set xs size total))))
 
 ; Reads an index that might be invalid.

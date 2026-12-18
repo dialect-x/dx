@@ -74,6 +74,24 @@
         (= (v/length last) 1)
         (equal/same xs (v/of-iter (cursor/chain (cursor/range 1 10) (cursor/range 9 10))))))))
 
+(test "appending an array range copies the slots and shares the elements"
+  (let/* [
+    (xs ((v/create Cell)))
+    (a (new Cell 1))
+    (b (new Cell 2))
+    (data (array/literal Cell b a b))]
+    (do
+      (v/append-range xs data 3 3)
+      (v/append-range xs data 1 3)
+      (array/set data 1 b)
+      (set a value 42)
+      (v/append-range xs data 0 1)
+      (and
+        (= (v/length xs) 3)
+        (match (v/maybe-get xs 0) ((Some item) (and (ref/same item a) (= (get item value) 42))) (_ false))
+        (match (v/maybe-get xs 1) ((Some item) (ref/same item b)) (_ false))
+        (match (v/maybe-get xs 2) ((Some item) (ref/same item b)) (_ false))))))
+
 (test "appending to the same vector once preserves reference identity and cursor bounds"
   (let/* [
     (xs ((v/create Cell)))

@@ -259,6 +259,9 @@ Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COM
 [Vector append](std/vector.dx) copies the occupied part of another vector in order.
 The compiler uses it to assemble Wasm sections, callback bodies and declaration lists.
 The [vector tests](tests/vector.test.dx) cover self-appends across growth and preserve the length seen by existing cursors.
+`vector/append-range` copies an array range into a vector and checks the bounds before changing it.
+The [Wasm encoder](compiler/binary.dx) copies runs of finished bytes between function references, source markers, delayed loads and hints.
+The [encoder tests](compiler/binary.test.dx) check exact bytes and source offsets at the boundaries.
 
 [Array maps](std/array.dx) apply the callback directly in ascending index order.
 The [traversal tests](tests/array-traversal.test.dx) exercise changes to later elements, empty inputs and failure on the first or a subsequent call.

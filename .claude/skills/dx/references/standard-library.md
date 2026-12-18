@@ -281,6 +281,8 @@ Import `std/vector` for an opaque growable `(vector/T Item)`.
 Start with `(vector/create)` and append in place with `(vector/push xs item)`.
 Use `(vector/append xs ys)` to append the elements of `ys` in order.
 Appending `xs` to itself duplicates its original elements once.
+Use `(vector/append-range xs items start end)` to copy the array slots in `[start, end)` while sharing the elements.
+Invalid bounds or an overflowing size trap before the vector changes.
 Capacity grows geometrically.
 `vector/length` counts appended items, and `vector/maybe-get` returns `None` for a negative index or one beyond the last item.
 Import `std/array` to collect a snapshot.

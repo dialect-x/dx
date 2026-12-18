@@ -361,6 +361,24 @@
       (= (binary/array-type heap text "text/T") 6)
       (= (binary/next-index heap) 7))))
 
+(test "instruction runs keep all byte values and map calls between boundary markers"
+  (let/* [
+    (table (line-map/create))
+    (file (source/create "run.dx" "xy"))
+    (start (line-map/marker table file 0))
+    (end (line-map/marker table file 1))
+    (words (array/literal i32/T start 65 255 0 26 16 -2 end))
+    (target (scalar 0 0 (array/literal i32/T 65 42)))
+    (items (array/literal binary/Function (scalar 0 0 words) target))
+    (bytes (binary/module (array/literal text/T "f") items (binary/heap) :mapping (variant _ Some table)))]
+    (and (text/= (line-map/json table) "[[0,0,\"run.dx\",0,0],[0,6,\"run.dx\",0,1]]")
+      (equal/same (octets bytes)
+        (array/literal i32/T 0 97 115 109 1 0 0 0
+          1 5 1 96 0 1 127
+          3 3 2 0 0
+          7 5 1 1 102 0 0
+          10 15 2 8 0 65 255 0 26 16 1 11 4 0 65 42 11)))))
+
 (test "source offsets follow expanded function indices and exclude local declarations"
   (let/* [
     (table (line-map/create))
