@@ -4,7 +4,7 @@ import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, sourceLayout, testHeap} from './standalone.mjs'
+import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, entryPath, sourceLayout, testHeap} from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
@@ -158,8 +158,8 @@ function groups(queue, jobs) {
   const pending = []
   let previous
   for (const job of queue) {
-    const {root, file, library} = job.layout
-    const shared = !library && !compilerSuite(join(root, file))
+    const {root, library} = job.layout
+    const shared = !library && !compilerSuite(job.entry)
     const group = pending.at(-1)
     if (shared && root === previous && !!job.block === !!group[0].block && group.length < limit) group.push(job)
     else pending.push([job])
@@ -205,12 +205,12 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
     for (const item of batch) {
       if (item.error !== undefined) continue
       const {file, block} = item
-      const entry = resolve(file)
       try {
-        const layout = sourceLayout(entry, standalone.workspace)
+        const layout = sourceLayout(file, standalone.workspace)
+        const entry = entryPath(layout)
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
-        const heap = testHeap(join(layout.root, layout.file), list, block, standalone.lowMemory)
+        const heap = testHeap(entry, list, block, standalone.lowMemory)
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && (record.bytes.length === 0) === list) ready.add(heap)

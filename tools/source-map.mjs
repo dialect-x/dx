@@ -1,5 +1,5 @@
-import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
-import {basename, dirname, join, relative, resolve, sep} from 'node:path'
+import {mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {basename, dirname, join, relative, sep} from 'node:path'
 import {transfer} from './transfer.mjs'
 
 /** Writes a paired module and source map or resolves a trapped command's frames. */
@@ -8,7 +8,8 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
   const mapImports = {source: sourceIndex, path: i => sources[sourceIndex(i)]}
   const api = new WebAssembly.Instance(reader, {map: mapImports}).exports
   const {input, readText, readBytes} = transfer(api)
-  const directory = frames ? process.cwd() : dirname(resolve(output))
+  // Resolve the output directory under the same physical paths as the compiler's source grants.
+  const directory = frames ? process.cwd() : realpathSync.native(dirname(output))
   const sourceIndices = new Map()
   function sourceIndex(i) {
     // Cache compiler spellings while coalescing names that resolve to the same file.

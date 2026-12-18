@@ -25,6 +25,9 @@ Use a new private `DX_CACHE_DIR` to time a miss and repeat the command in the sa
 Give each compiler its own cache for paired timings.
 Two explicit compilers can otherwise replace each other’s source map helper on alternating runs.
 For mapped builds, use matching output names and compare both Wasm and map bytes.
+When changing path handling, test both a linked source directory and a linked output directory.
+Use the resolved directory for cache keys and relative map URLs while checking the final file separately.
+Run `tests/commands.sh --compiler FILE.wasm local-compiler source-map dx-test doc-test` with a symlink to a private temporary directory as `TMPDIR`.
 Run `tests/commands.sh --compiler FILE.wasm local-compiler dx-test` to check invalidation on same-size edits, changed grants and a newly created lockfile.
 When measuring checkout startup, compare a seed that reproduces itself with one that builds a different compiler.
 Keep a verified digest with the bytes it describes and check for changes again before publishing results compiled from a file path.

@@ -66,6 +66,11 @@ export function definitionPath(answer, layout) {
   return resolve(answer.startsWith('std/') ? dirname(standard) : layout.root, answer)
 }
 
+/** Locates the entry under its resolved directory grant while leaving the final path component intact. */
+export function entryPath(layout) {
+  return layout.library ? join(layout.root, layout.file) : definitionPath(layout.file, layout)
+}
+
 /** Resolves the file in a source diagnostic without rewriting any quoted message text. */
 export function sourceDiagnostic(message, layout) {
   if (layout.stdin && message.startsWith('<stdin>:')) return message
@@ -131,7 +136,7 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
   const {block, heap, lowMemory} = options
   const {root, file, library} = layout
   checkGrants(root)
-  const entry = join(root, file)
+  const entry = entryPath(layout)
   const bootstrap = bootstrapEntries.has(entry) &&
     (query === 'check-source' || query === 'session' || query === 'mapped-build' ||
       /^(?:build|check|module)(?:-inputs)?$/.test(query))

@@ -108,6 +108,10 @@ Method dispatch still uses the receiver and the current graph.
 The [callback tests](tests/callback-impl.test.dx) select a named implementation beside a generic `FnRef` implementation.
 [Overlap checks](compiler/overlap.test.dx) cover both declaration orders and [visibility checks](compiler/program.test.dx) keep private associated types out of public implementations.
 
+The [test compiler](tools/test-compiler.mjs) keys a suite by its resolved source directory and the supplied file name.
+A directory link shares the suite with its physical path.
+The [source map writer](tools/source-map.mjs) computes relative URLs from the physical output directory, including when a link names that directory.
+
 ## Next small milestone
 
 Reduce one-shot check, inspection and build times for large projects outside the compiler checkout.

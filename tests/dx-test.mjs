@@ -6,13 +6,14 @@ import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
-const cwd = mkdtempSync(join(tmpdir(), 'dx tests '))
+// Test cache entries use the physical source directory even if TMPDIR names a link.
+const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx tests ')))
 function cache(file) {
   const key = createHash('sha256').update('standalone\0' + join(cwd, file)).digest('hex')
   return join(cacheDir, 'dx-tests-v3', key + '.bin')

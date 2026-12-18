@@ -68,7 +68,8 @@ for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, 512, {lowMemory: true})
 }
 
-const work = mkdtempSync(join(tmpdir(), 'dx development '))
+// The launcher's warm path requires physical checkout and workspace names.
+const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx development ')))
 const root = join(work, 'source')
 const bin = join(work, 'bin')
 const app = join(work, 'app')
@@ -215,11 +216,13 @@ exec "$ENGINE" "$@"`)
       const title = index ? 'user@example.org' : 'source @example\\n'
       writeFileSync(join(app, file), '(import input) (test "' + title + '" (input/ready))', {flag: 'wx'})
     }
-    // Compiler suites use a second heap and stay in separate processes.
+    // A linked directory must preserve both the compiler suite heap and cache hits.
+    const linked = join(work, 'linked suites')
+    symlinkSync(join(root, 'compiler'), linked, 'dir')
     for (const file of ['a.test.dx', 'b.test.dx']) {
       const path = join(root, 'compiler', file)
       writeFileSync(path, '(test "compiler" true)', {flag: 'wx'})
-      files.push(path)
+      files.push(join(linked, file))
     }
     // A compiler that supports tests but rejects --help still runs normally.
     const run = () => {
@@ -322,7 +325,9 @@ exec "$ENGINE" "$@"`)
     assert.equal(result.status, 2, result.stderr)
     assert.match(result.stderr, /Invalid output path/)
   }
-  const mapped = join(app, 'mapped.wasm')
+  const linkedApp = join(work, 'linked app')
+  symlinkSync(app, linkedApp, 'dir')
+  const mapped = join(linkedApp, 'mapped.wasm')
   linkSync(initial, mapped + '.map')
   const alias = spawnSync(dx, ['build', '--source-map', 'app.dx', '-o', mapped], {cwd: app, env, encoding: 'utf8'})
   assert.equal(alias.status, 2, alias.stderr)

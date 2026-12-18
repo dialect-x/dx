@@ -6,13 +6,13 @@ import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
-const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
+const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx docs ')))
 const file = 'guide/notes.md'
 const entry = join(cwd, file)
 function cache(index, path = entry) {
