@@ -2491,6 +2491,8 @@ When the pattern itself cannot match, its guard never runs.
 The checker keeps earlier uncertain arms and stops at the first arm that must run if reached.
 If the input can only be `Left` or `Right`, separate unconditional arms for those cases exclude a later fallback.
 A pattern that can reject the payload keeps the fallback possible for that case.
+An alias or `:or` pattern in a later arm sees only cases that can reach it.
+For example, after `((Left _) :when true local)`, only `Right` supplies `f` in `((:or (Left f) (Right f)) (f))`.
 A computed guard can still reject a matching pattern.
 Calls used to construct the message still count.
 

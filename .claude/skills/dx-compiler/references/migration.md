@@ -448,6 +448,8 @@ Keep payload slots separate from ordinary parameters and populate each arm in it
 Test a guard that can reject a known tag and isolate a setup effect by making every returned callback pure.
 In the effect view, use the original arm order to select both returns and continuing values.
 Keep sequential calls distinct from ordinary alternatives so a wildcard cannot hide a later call.
+When testing narrowed bindings, start with three possible constructors and handle one before an overlapping alternative.
+Run `node verify/effect.mjs --model remainingCases --mutate` to catch a dropped callback even when the remaining set is smaller than the original.
 When trimming unreachable arms, run `node verify/effect.mjs --model armPrefixes --model splitArms --model catchAllGuards --model resultSequences --mutate` to check both cases.
 
 When a lambda forwards part of an argument, identify the parameter by its binder and slot and replay the selected fields at the call site.

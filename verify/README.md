@@ -630,6 +630,11 @@ Reverse the arms covering two possible constructors and vary payloads, guards an
 Compare setup, guard and fallback calls when a callback runs immediately, returns early or gets discarded.
 Omitting one constructor must expose a forbidden call.
 
+Run `node verify/effect.mjs --model remainingCases --mutate` for 320 programs and 1,600 executions.
+Handle one of three constructors first and vary the guard that can remove a second constructor.
+Exercise both orders of overlapping alternatives, aliases of the remaining subject and early returns.
+Retaining only the first remaining constructor must expose a forbidden call through the second.
+
 Run `node verify/effect.mjs --model orderedAlternatives --mutate` for 270 programs and 720 executions.
 An unknown constructor can precede a guaranteed match, a mismatch or both.
 Count setup and guard calls and compare the first selected callback with a direct call or a call through an alias.

@@ -347,11 +347,15 @@ When the subject can have several known constructors, [effect analysis](compiler
 Separate arms can cover every possible case and exclude the fallback.
 The [coveredCases model](verify/README.md) checks that an unknown nested pattern, a guard that can fail or an additional constructor can still reach the fallback.
 
+An overlapping `:or` pattern or an alias of the subject sees just the constructors that can reach that arm.
+The [remainingCases model](verify/README.md) checks that a guard which can fail leaves its constructor available to later bindings.
+The [checker](compiler/effect.dx) shares identical lists of cases across arms and retains each arm’s source position across early returns.
+
 ## Next small milestone
 
-Use the cases that can still reach an arm to infer the callbacks bound by its pattern.
-After an earlier arm handles one constructor, an overlapping `:or` pattern must retain just the callbacks still available.
-Check literal and computed guards, aliases and early returns against emitted Wasm.
+Recognize a guard that performs setup and then returns a known true value.
+Retain the setup effects, exclude an unreachable fallback and check the result against emitted Wasm.
+Keep guards with an unresolved result conservative.
 
 ## Implementation notes
 

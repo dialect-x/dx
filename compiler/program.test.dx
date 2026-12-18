@@ -5281,6 +5281,33 @@
       (denied on right ":when allow")
       (denied on right ":when (do (read) true)"))))
 
+(test "an earlier case narrows the callbacks in a later alternative or subject alias"
+  (let/* [
+    (run (lambda [(guard text/T) (value text/T) (suffix text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(enum Event (Left (-> i32/T)) (Right (-> i32/T)) (Other)) "
+        "(fn pick [(flag bool/T) (pass bool/T)] (-> i32/T) "
+        "  (let item (if flag (variant Event Left read) (variant Event Right local)) "
+        "    (let h (match item ((Left _) :when " guard " " value ") " suffix ") "
+        "      (lambda [] (h))))) "
+        "(fn root [(x bool/T) (y bool/T)] i32/T :effects [] (apply (pick x y)))") "")))
+    (arms (array/literal text/T
+      "((:or (Left f) (Right f)) f) (_ read)"
+      "((:or (Right f) (Left f)) (return f)) (_ read)"
+      "((:as _ rest) (match rest ((Right g) g) (_ read)))"))
+    (denied (lambda [(guard text/T) (suffix text/T)]
+      (match (run guard "(return local)" suffix)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (array/all arms (lambda [suffix]
+      (and
+        (result/is-ok (run "true" "local" suffix))
+        (result/is-ok (run "true" "(return local)" suffix))
+        (denied "false" suffix)
+        (denied "pass" suffix)
+        (denied "(do (read) true)" suffix))))))
+
 (test "a later return prunes the fallback without hiding an earlier continuing callback"
   (let/* [
     (run (lambda [(first text/T) (second text/T) (guard text/T) (fallback text/T)]
