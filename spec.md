@@ -658,10 +658,15 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#continuations) acc
 Read-only fields may narrow along the same parent chain.
 A [link test](tests/continuation-recovery.mjs) checks that a mutable global retains its declared parent type when a separate client writes and resumes a child.
 
+[Literal text search](std/text.dx) scans a one-unit needle without allocating a prefix table.
+[Tests](tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
+Longer needles still use the linear-time prefix search.
+
 ## Next small milestone
 
-Speed up single-unit searches in `text/index-of` without changing UTF-16 offsets.
-Check unpaired surrogates and empty input, compare affected scripts and measure compiler edit latency and standalone size.
+Add checked direct indexing for growable vectors.
+Use it to resolve the most recent matching local binding without allocating an option for each slot.
+Verify invalid indices including unused capacity, capture forwarding and standalone size.
 
 ## Implementation notes
 

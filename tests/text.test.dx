@@ -49,6 +49,23 @@
           (text/= (text/join fields "") source)))
       (_ false))))
 
+(test "literal searches return the first UTF-16 offset for single units and overlapping prefixes"
+  (let/* [
+    (high (ref/cast text/T (units/literal 55357)))
+    (low (ref/cast text/T (units/literal 56898)))
+    (source "🙂🙂")]
+    (and
+      (match (text/index-of source high) ((Some 0) true) (_ false))
+      (match (text/index-of source low) ((Some 1) true) (_ false))
+      (match (text/index-of "" low) ((None) true) (_ false))
+      (match (text/index-of "" "") ((Some 0) true) (_ false))
+      (match (text/index-of "abababac" "ababac") ((Some 2) true) (_ false))
+      (text/contains source low)
+      (! (text/contains high low))
+      (match (text/split-once source low)
+        ((Some {first a second b}) (and (text/= a high) (text/= b "🙂")))
+        (_ false)))))
+
 (test "literal separators match raw units and preserve both sides"
   (let/* [
     (high (ref/cast text/T (units/literal 55357)))

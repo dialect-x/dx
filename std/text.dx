@@ -252,14 +252,21 @@
       (if (= matched 0) (find-prefix source needle table (+ i 1) 0)
         (find-prefix source needle table i (array/get table (- matched 1)))))))
 
+; A single unit cannot have a nonempty proper prefix.
+(fn/private find-unit [(source text/T) (unit i32/T) (at i32/T)] (option/T i32/T)
+  (if (= at (text/code-unit-length source)) (variant _ None)
+    (if (= (text/code-unit-at source at) unit) (variant _ Some at)
+      (find-unit source unit (+ at 1)))))
+
 ; Locates the first occurrence of a substring.
 ; @returns its UTF-16 offset or zero for an empty needle.
 (fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
   (let n (text/code-unit-length needle)
-    (if (= n 0) (variant (option/T i32/T) Some 0)
-      (if (< (text/code-unit-length source) n) (variant (option/T i32/T) None)
-        (let table (array/new-default i32/T n)
-          (do (build-prefixes needle table 1 0) (find-prefix source needle table 0 0)))))))
+    (if (= n 0) (variant _ Some 0)
+      (if (< (text/code-unit-length source) n) (variant _ None)
+        (if (= n 1) (find-unit source (text/code-unit-at needle 0) 0)
+          (let table (array/new-default i32/T n)
+            (do (build-prefixes needle table 1 0) (find-prefix source needle table 0 0))))))))
 
 ; Separates a key from its value.
 ; @returns the text on either side of the first separator or `None` if absent.
