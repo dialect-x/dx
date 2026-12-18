@@ -128,10 +128,11 @@ Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends a finite shape tree with references to enclosing shapes and a shared slot limit.
 Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
 A cut child is encoded as JSON `null` and has no accessor.
-Recognize `std/range-set/T`, `std/range-map/T`, `std/rb-tree/T`, `std/vector/T`, `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
+Recognize `std/range-set/T`, `std/range-map/T`, `std/rb-tree/T`, `std/bag/T`, `std/vector/T`, `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
 Keep any generated import alias private to preview helpers and report the original inferred type.
 For growable vectors, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
-Qualify both generated calls and types when the vector namespace is a transitive dependency.
+For ordered bags, use `size` and `maybe-at` for the same accessors so each occurrence costs one slot without expanding duplicates.
+Qualify both generated calls and types when the collection namespace is a transitive dependency.
 Keep the `vector` shape distinct from the packed byte array used for SIMD values.
 For ordered trees, range sets and range maps, use `size` and `maybe-at` to read a bounded prefix without materializing all entries.
 Generate a separate `entryN-I` accessor for each reachable field at position `I` in collection `N` because an earlier field can exhaust the budget.

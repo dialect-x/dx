@@ -372,6 +372,15 @@ $ ./dx eval --import std/vector --import std/iter '(vector/of-iter (iter/range 0
 (vector 0 1 2) : (vector/T i32/T)
 ```
 
+An ordered bag shows one item per occurrence in ascending order.
+Each occurrence uses one slot before the evaluator visits its contents.
+The preview reports the exact number of omitted occurrences without expanding the whole bag.
+
+```console
+$ ./dx eval --import std/bag '(bag/add (bag/add (bag/add ((bag/empty i32/T)) 3) 1) 3)'
+(bag 1 3 3) : (bag/T i32/T)
+```
+
 An ordered tree shows one `[key value]` per occurrence in ascending key order.
 The key and value each cost one slot before the evaluator visits their contents.
 When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
@@ -447,8 +456,8 @@ Each text element shows up to 128 UTF-16 code units without splitting a surrogat
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present arrays, vectors, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
-For an ordered tree, `length` counts occurrences including repeated keys.
+Present arrays, vectors, bags, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+For bags and ordered trees, `length` counts occurrences including duplicates.
 
 ```sh
 printf '%s\n' '(array/literal i32/T)' '(array/repeat 7 18)' '(array/repeat (array/repeat 7 8) 3)' | ./dx eval --stdio

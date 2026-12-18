@@ -91,6 +91,7 @@ async function checkPreviews() {
   await checkEnumPreviews()
   checkRecordPreviews()
   await checkVectorPreviews()
+  checkBagPreviews()
   checkTreePreviews()
   checkRangePreviews()
   await checkListPreviews()
@@ -406,6 +407,30 @@ function checkRangePreviews() {
     assert.equal(replies[5 + i].truncated, true)
     assert.equal(replies[5 + i].value, '['.repeat(14 + i) + '(range-map ' + suffix + ')' + ']'.repeat(14 + i))
   }
+}
+
+function checkBagPreviews() {
+  const empty = '((bag/empty i32/T))'
+  const copies = n => '(match (bag/maybe-put-count ' + empty + ' 4 ' + n + ') ((Some b) b) ((None) (trap)))'
+  const ordered = '(bag/add ' + copies(2) + ' -7)'
+  const nested = '(bag/add ((bag/empty (list/T i32/T))) (list/of-array (array/repeat 8 16)))'
+  const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
+  const input = [empty, ordered, copies(16), copies(2147483647), nested, wrap(15, ordered), wrap(16, ordered),
+    wrap(16, empty), wrap(16, '((bag/empty (-> i32/T)))'), '(bag/add ((bag/empty text/T)) "λ🙂")'].join('\n')
+  const output = invoke(['eval', '--import', 'std/bag', '--import', 'std/list', '--stdio'], {input})
+  const replies = output.trimEnd().split('\n').map(line => JSON.parse(line))
+  const bag = (length, value, truncated = false) => ({ok: true, type: '(bag/T i32/T)', length, value, truncated})
+  const deep = (n, value, truncated) => ({ok: true, type: '(array/T '.repeat(n) + '(bag/T i32/T)' + ')'.repeat(n),
+    length: 1, value: '['.repeat(n) + value + ']'.repeat(n), truncated})
+  const prefix = '(bag' + ' 4'.repeat(16)
+  assert.deepEqual(replies, [
+    bag(0, '(bag)'), bag(3, '(bag -7 4 4)'), bag(16, prefix + ')'), bag(2147483647, prefix + ' … 2147483631 more)', true),
+    {ok: true, type: '(bag/T (list/T i32/T))', length: 1, truncated: true, value: '(bag (list' + ' 8'.repeat(15) + ' …))'},
+    deep(15, '(bag -7 … 2 more)', true), deep(16, '(bag … 3 more)', true), deep(16, '(bag)', false),
+    {ok: false, diagnostic: 'cannot display evaluation result of type ' +
+      '(array/T '.repeat(16) + '(bag/T (-> i32/T))' + ')'.repeat(16)},
+    {ok: true, type: '(bag/T text/T)', length: 1, value: '(bag "λ🙂")', truncated: false},
+  ])
 }
 
 function checkTreePreviews() {

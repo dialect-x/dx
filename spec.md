@@ -426,11 +426,15 @@ The [checker](compiler/program.dx) shares completed signatures between declarati
 Each body keeps its own record of callback checks and helper calls.
 [Program tests](compiler/program.test.dx) cover both declaration orders and isolate cursor and recording passes.
 
+[Evaluator previews](compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
+Each occurrence consumes one of the 16 slots shared by the entire preview.
+The [launcher checks](tests/launcher.mjs) cover nested bags and the exact omission count for 2,147,483,647 copies.
+
 ## Next small milestone
 
-Preview ordered bags in the evaluator without expanding all occurrences.
-Charge each occurrence against the shared preview budget and report the exact number omitted.
-Check a nested bag and a repeated value near the maximum supported count.
+Preserve exception propagation when recovering Wasm tail calls inside a `try_table`.
+Evaluate arguments under the original handlers and invoke the callee after leaving them.
+Compare direct, indirect and reference tail calls with ordinary calls followed by a return.
 
 ## Implementation notes
 
@@ -4501,7 +4505,8 @@ The report includes the entry file revision and half-open UTF-16 spans.
 Ordinary builds skip the snapshot entirely.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
-The reply reports truncation throughout the tree and includes a length for outer arrays and SIMD vectors.
+The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, ordered trees, range sets and range maps.
+Bag and tree lengths count occurrences including duplicates.
 The [launcher tests](tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 
 [`std/broadcast`](.claude/skills/dx/references/standard-library.md#broadcasting-events) publishes to independent bounded queues in one pure transition.

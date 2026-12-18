@@ -1049,6 +1049,27 @@
         ((Ok (Compiled _ (Record 0 (:array {name "item" shape (Leaf "i32/T")})) _)) true)
         (_ false)))))
 
+(test "bag previews use public accessors through an aliased transitive import"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok "(import std/bag :as tally) (fn get [] (tally/T i32/T) (tally/one 42))"))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/bag.dx" (variant _ Ok (text/format
+          "(import std/option) (struct/opaque (T A) [(item A)]) "
+          "(fn (one A) [(v A)] (T A) (new T v)) (fn (size A) [(v (T A))] i32/T 1) "
+          "(fn (maybe-at A) [(v (T A)) (i i32/T)] (option/T A) (variant _ Some (get v item)))")))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
+    (and
+      (match (pipeline/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(std/bag/T i32/T)" (Bag 0 (Leaf "i32/T")) _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
+        ((Ok (Compiled _ (Items 0 (Bag 1 (Leaf "i32/T"))) _)) true)
+        (_ false)))))
+
 (test "list previews preserve transitive names and distinguish lookalike enums"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
