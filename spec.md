@@ -94,6 +94,8 @@ The [program checks](compiler/program.test.dx) exercise identical layouts with d
 The [pipeline checks](compiler/pipeline.test.dx) verify breadth-first path order.
 
 Resident structural queries reuse unchanged trees up to the [session limits](.claude/skills/dx/references/commands.md#selector-sessions).
+The [reader](compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
+Requests for forms, spans or revised source use offsets alone.
 Larger scans still read and validate every selected file without displacing earlier entries.
 The [selector checks](tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
 
@@ -529,6 +531,7 @@ Each ranged edit currently rebuilds the line index for its input.
 Each compiler source builds its [line index](std/line-index.dx) on demand.
 A resident checker reuses the index with the parsed document while the path and text are unchanged.
 The same index supplies one-based Unicode scalar positions for diagnostics and zero-based UTF-16 positions for source maps.
+The index checks neighboring entries before falling back to binary search for distant positions.
 The [definition benchmark](bench/README.md#batched-definition-locations) checks repeated lookups after a long comment prefix.
 
 When an aggregate result depends on a predicate call, the [host effect checker](#row-polymorphic-host-effects) can select a branch if every known target returns the same boolean literal.

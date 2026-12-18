@@ -5,7 +5,8 @@
 
 ; Indexes a text snapshot for repeated lookups by UTF-16 offset or Unicode scalar position.
 ; Stores one start per line and one extra offset per supplementary character.
-(struct/opaque T [(input text/T) (starts (array/T i32/T)) (low (array/T i32/T))])
+(struct/opaque T [(input text/T) (starts (array/T i32/T)) (low (array/T i32/T))
+  (mut row i32/T) (mut before i32/T) (mut after i32/T)])
 
 ; Identifies a line and column in the coordinate system of the producing function.
 (struct Position [(line i32/T) (column i32/T)])
@@ -29,15 +30,25 @@
     (low ((vector/create i32/T)))
     (_ (vector/push starts 0))
     (_ (scan input 0 starts low))]
-    (new T input (array/of-vector starts) (array/of-vector low))))
+    (new T input (array/of-vector starts) (array/of-vector low) 1 0 0)))
+
+; Nearby queries often reuse the preceding result or advance just one slot.
+; Check both neighbors before falling back to binary search for an arbitrary offset.
+(fn/private upper [(items (array/T i32/T)) (key i32/T) (hint i32/T)] i32/T
+  (let size (array/length items)
+    (if (or (and (> hint 0) (> (array/get items (- hint 1)) key))
+      (and (< (+ hint 1) size) (<= (array/get items (+ hint 1)) key)))
+      (array/upper-bound items key)
+      (if (and (< hint size) (<= (array/get items hint) key)) (+ hint 1) hint))))
 
 ; Returns the zero-based line and UTF-16 column used by source maps.
 ; @param at UTF-16 offset from zero through the length of the text.
 (fn utf16-position [(index T) (at i32/T)] Position
   (let/* [
     (starts (get index starts))
-    (line (- (array/upper-bound starts at) 1))]
-    (new Position line (- at (array/get starts line)))))
+    (next (upper starts at (get index row)))
+    (line (- next 1))]
+    (do (set index row next) (new Position line (- at (array/get starts line))))))
 
 ; Returns the one-based line and Unicode scalar column used by dX diagnostics.
 ; The offset between CR and LF belongs to the start of the following line.
@@ -50,8 +61,12 @@
     (point (utf16-position index end))
     (width (get point column))
     (low (get index low))
-    (extra (- (array/lower-bound low end) (array/lower-bound low (- end width))))]
-    (new Position (+ 1 (get point line)) (+ 1 (- width extra)))))
+    (before (upper low (- (- end width) 1) (get index before)))
+    (after (upper low (- end 1) (get index after)))]
+    (do
+      (set index before before)
+      (set index after after)
+      (new Position (+ 1 (get point line)) (+ 1 (- width (- after before)))))))
 
 ; Subtracting the number of earlier low surrogates yields a scalar boundary.
 (fn/private extra-units [(low (array/T i32/T)) (scalar i32/T) (lo i32/T) (hi i32/T)] i32/T

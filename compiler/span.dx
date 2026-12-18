@@ -2,17 +2,18 @@
 (import std/formatter)
 (import std/array)
 (import std/json)
+(import std/line-index)
 (import std/option)
 (import std/result)
 (import std/selector)
 (import std/sexp)
 (import std/text)
 
-; Receives one written form in closing order.
+; Receives a written form range without source coordinates.
 (import/fn report "reader" "range" [i32/T i32/T] unit/T)
 
-; Reports the matched range and optional head and name ranges followed by the rule index.
-(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
+; Reports the matched range, optional head and name ranges, rule index and one-based source position.
+(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
 
 ; Holds the source and diagnostic label as UTF-16 code units.
 (memory scratch 1)
@@ -45,9 +46,22 @@
 (fn query [(size i32/T)] (result/T selector/Request text/T)
   (selector/try-parse-request (input 0 size)))
 
+; Keeps a parsed source and builds its line index only for detailed matches.
+(struct/opaque Document [(source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
+
 ; Reads one document for reuse across queries.
-(fn document [(size i32/T) (label i32/T)] (result/T selector/Document text/T)
-  (selector/try-read (input size label) (input 0 size)))
+(fn document [(size i32/T) (label i32/T)] (result/T Document text/T)
+  (let/* [
+    (source (input 0 size))
+    (tree (try/result (selector/try-read (input size label) source)))]
+    (variant _ Ok (new Document source tree (variant _ None)))))
+
+(fn/private lines [(doc Document)] line-index/T
+  (match (get doc lines)
+    ((Some index) index)
+    ((None)
+      (let index (line-index/create (get doc source))
+        (do (set doc lines (variant _ Some index)) index)))))
 
 ; Returns the query diagnostic or an empty string on success.
 (fn query-error [(value (result/T selector/Request text/T))] text/T
@@ -73,28 +87,32 @@
     (_ (trap))))
 
 ; Returns the source diagnostic or an empty string on success.
-(fn document-error [(value (result/T selector/Document text/T))] text/T
+(fn document-error [(value (result/T Document text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
 (fn/private bare [(form reader/Form)] bool/T
   (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
 
-(fn/private named [(form reader/Form) (head reader/Form) (name reader/Form) (rule i32/T)] unit/T
-  (hit (get form start) (get form end) (get head start) (get head end)
-    (get name start) (get name end) rule))
-
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
-(fn/private describe [(form reader/Form) (rule i32/T)] unit/T
-  (match (get form value)
-    ((Group 40 (:array head :rest)) :when (bare head)
-      (match (selector/maybe-name form)
-        ((Some name) (named form head name rule))
-        (_ (hit (get form start) (get form end) (get head start) (get head end) 0 0 rule))))
-    (_ (hit (get form start) (get form end) 0 0 0 0 rule))))
+(fn/private describe [(doc Document) (form reader/Form) (rule i32/T) (details bool/T)] unit/T
+  (let/* [
+    (start (get form start))
+    (end (get form end))
+    (_ (if details () (return (report start end))))
+    (point (line-index/position (lines doc) start))
+    (line (get point line))
+    (column (get point column))]
+    (match (get form value)
+      ((Group 40 (:array head :rest)) :when (bare head)
+        (match (selector/maybe-name form)
+          ((Some name) (hit start end (get head start) (get head end) (get name start) (get name end) rule line column))
+          (_ (hit start end (get head start) (get head end) 0 0 rule line column))))
+      (_ (hit start end 0 0 0 0 rule line column)))))
 
 ; Reports original matches in source order after validating the whole request.
+; Sends ranges alone unless the caller requests matched names and source positions.
 ; Returns the edited source for a patch or empty text for a read-only query.
-(fn find-matches [(q (result/T selector/Request text/T)) (d (result/T selector/Document text/T))]
+(fn find-matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (details bool/T)]
   (result/T text/T text/T)
   (let/* [
     (request (try/result q))
@@ -102,14 +120,14 @@
     (match (get request action)
       ((Files) (raise "File listings do not select source forms"))
       ((Select plan)
-        (let forms (try/result (selector/try-select-forms plan doc))
+        (let forms (try/result (selector/try-select-forms plan (get doc tree)))
           (do
-            (array/for-each forms (lambda [form] (describe form -1)))
+            (array/for-each forms (lambda [form] (describe doc form -1 details)))
             (variant _ Ok ""))))
       ((Replace rules)
-        (let patch (try/result (selector/try-replace-many rules doc))
+        (let patch (try/result (selector/try-replace-many rules (get doc tree)))
           (do
-            (array/for-each (get patch edits) (lambda [edit] (describe (get edit form) (get edit rule))))
+            (array/for-each (get patch edits) (lambda [edit] (describe doc (get edit form) (get edit rule) details)))
             (variant _ Ok (get patch source))))))))
 
 ; Formats the original source and reports errors with its file label.

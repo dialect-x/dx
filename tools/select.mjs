@@ -55,21 +55,6 @@ export function* files(paths, file, metadata) {
   for (const root of paths) yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false)
 }
 
-function records(path, source, hits) {
-  let line = 1, column = 1, index = 0
-  return hits.map(({start, end, head, name}) => {
-    while (index < start) {
-      const c = source.codePointAt(index)
-      if (c === 13 || c === 10) {
-        if (c !== 10 || source[index - 1] !== '\r') line++
-        column = 1
-      } else column++
-      index += c > 65535 ? 2 : 1
-    }
-    return {path, line, column, start, end, text: source.slice(start, end), ...(head ? {head, name} : {})}
-  })
-}
-
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
 function document(session, path, raw) {
@@ -149,7 +134,7 @@ export function run(args, session, print) {
 }
 
 function execute(session, request, paths, {forms, spans, revised, write, check, workspace, cached}, emit) {
-  const {replacement, file, metadata, required, plan} = request
+  const {replacement, file, metadata, required} = request
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (check && replacement === undefined) throw new Error('--check requires a patch')
@@ -169,13 +154,14 @@ function execute(session, request, paths, {forms, spans, revised, write, check, 
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
     const raw = sourceText(path === '-' ? 0 : path)
-    const {label, source, roots} = cached ? cached(path, raw) : document(session, path, raw)
+    const input = cached ? cached(path, raw) : document(session, path, raw)
+    const {label, source} = input
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
-    const {nodes, updated} = session.matches(plan, roots, source, write || check || revised)
+    const {nodes, updated} = session.matches(request, input, write || check || revised, !forms && !spans && !revised)
     if (forms || spans) {
       const file = spans ? JSON.stringify(label) : null
-      for (const {start, end} of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
+      for (const [start, end] of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
       count += nodes.length
       continue
     }
@@ -194,12 +180,8 @@ function execute(session, request, paths, {forms, spans, revised, write, check, 
       emit(updated, path)
       continue
     }
-    const hits = records(label, source, nodes)
-    if (replacement !== undefined) {
-      for (const [i, hit] of hits.entries()) hit.replacement = replacement[nodes[i].rule]
-      if (write && source !== updated) replaceFile(path, source, updated)
-    }
-    for (const hit of hits) emit(hit, path)
+    if (write && source !== updated) replaceFile(path, source, updated)
+    for (const hit of nodes) emit(hit, path)
   }
   return count
 }

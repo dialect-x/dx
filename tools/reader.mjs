@@ -11,15 +11,18 @@ export function standaloneReader(compiler) {
     'ranges', 'length', 'copy-text', 'json-view', 'query', 'query-error', 'query-info', 'document', 'document-error',
     'find-matches', 'format', 'repair', 'edit-error', 'edit-source',
   ])
-  let ranges, hits, text
+  let hits, file, replacements
   const api = new WebAssembly.Instance(module, {
     reader: {
-      range(start, end) { ranges.push([start, end]) },
-      hit(start, end, h, he, n, ne, rule) {
-        const node = {start, end}
-        if (he) node.head = text.slice(h, he)
-        if (ne) node.name = '([{"'.includes(text[n]) ? null : text.slice(n, ne)
-        if (rule >= 0) node.rule = rule
+      range(start, end) { hits.push([start, end]) },
+      hit(start, end, h, he, n, ne, rule, line, column) {
+        const {label: path, source} = file
+        const node = {path, line, column, start, end, text: source.slice(start, end)}
+        if (he) {
+          node.head = source.slice(h, he)
+          node.name = ne ? source.slice(n, ne) : undefined
+        }
+        if (rule >= 0) node.replacement = replacements[rule]
         hits.push(node)
       },
     },
@@ -49,10 +52,10 @@ export function standaloneReader(compiler) {
   return {
     compiler,
     form_ranges(label, source) {
-      ranges = []
+      hits = []
       load(source, label)
       check(api.ranges(source.length, label.length))
-      return ranges
+      return hits
     },
     format(label, source, strict = true) {
       return edit(api.format, label, source, strict)
@@ -83,17 +86,18 @@ export function standaloneReader(compiler) {
       check(api['document-error'](doc))
       return doc
     },
-    matches(plan, doc, source, write) {
+    matches({plan, replacement}, input, write, details) {
       hits = []
-      text = source
+      file = input
+      replacements = replacement
       try {
-        const patch = api['find-matches'](plan, doc)
+        const patch = api['find-matches'](plan, input.roots, details)
         check(api['edit-error'](patch))
         // A preview needs only the original hits and the requested replacement.
         const updated = write && hits.length ? decode(api['edit-source'](patch)) : undefined
         return {nodes: hits, updated}
       } finally {
-        hits = text = undefined
+        hits = file = replacements = undefined
       }
     },
   }

@@ -23,6 +23,25 @@
 (test "indexed locations agree with the reader at every UTF-16 boundary"
   (array/all (array/literal text/T "" "🙂" "a🙂🙂b" "🙂\r🙂\n🙂\r\n🙂" "\r\r\n\n" "🙂\r\n\r\n" "a\u0301\nβ\r末") agrees))
 
+(test "every pair of offsets agrees after a forward or backward jump"
+  (let/* [
+    (s "🙂🙂x\r\nα🙂b\rc\n🙂🙂🙂\r\nz")
+    (index (line-index/create s))
+    (n (+ 1 (text/code-unit-length s)))
+    (expected (array/init n (lambda [at] (line-index/utf16-position index at))))]
+    (iter/all (iter/range 0 n) (lambda [from]
+      (iter/all (iter/range 0 n) (lambda [at]
+        (let/* [
+          (_ (line-index/position index from))
+          (point (line-index/position index at))
+          (_ (line-index/utf16-position index from))
+          (raw (line-index/utf16-position index at))
+          (want (array/get expected at))]
+          (and
+            (text/= (text/format "test:" (get point line) ":" (get point column)) (reader/location "test" s at))
+            (= (get raw line) (get want line))
+            (= (get raw column) (get want column))))))))))
+
 (test "source map columns count both halves of a supplementary character"
   (let index (line-index/create "🙂\r\n🙂🙂x")
     (and

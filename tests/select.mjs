@@ -439,6 +439,16 @@ try {
     assert.equal(bounded.status, 0, bounded.stderr)
   }
   compareRpc()
+  {
+    writeFileSync(path, '🙂 x\r\n  x\r🙂🙂 x\nx')
+    const select = selectionSession(session, [path])
+    const expected = [[1, 3, 3], [2, 3, 8], [3, 4, 15], [4, 1, 17]].map(([line, column, start]) =>
+      ({path, line, column, start, end: start + 1, text: 'x'}))
+    assert.deepEqual(select('(atom x)'), expected)
+    assert.deepEqual(select('(at 3)'), expected.slice(0, 1))
+    assert.deepEqual(query('(replace (atom x) longer)'), expected.map(hit => ({...hit, replacement: 'longer'})))
+    compareSpans('(atom x)')
+  }
   writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
   compareSpans('(at 0)', '(at 4)', '(at 6)', '(at 7)', '(at 10)', '(at 13)', '(at 19)', '(at 20)',
     '(enclosing (form) (at 7))', '(child (at 4) (atom x))', '(inside (form f) (at 6))')
@@ -468,6 +478,7 @@ try {
   compareSpans('(clause :effects [])', '(clause :effects [read])', '(clause :effects ())')
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
   compareSpans('(form)', '(form f g)', '(form f k)', '(form f 🙂)', '(form f "g")')
+  assert.deepEqual(query('(form f)').map(hit => hit.name), ['g', 'k', undefined, undefined, undefined, undefined, '🙂'])
   {
     const calls = []
     const traced = {...session, document(label, source) {
