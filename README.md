@@ -189,7 +189,7 @@ Save this as `math.test.dx`.
 ./dx test --filter integer tests/argument.test.dx
 ```
 
-By default, `./dx test` uses up to eight workers based on available CPUs and memory.
+By default, `./dx test` uses up to twelve workers based on available CPUs and memory.
 Spare workers can run independent tests from a large suite with no Wasm imports.
 Each case gets a fresh instance and results appear in discovery order.
 Use `./dx test --jobs 1` for serial compilation and execution.

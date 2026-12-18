@@ -2305,7 +2305,7 @@ A `variant/fn` reference retains its constructor signature at the case name.
 Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
 Pass a file explicitly to run tests in any dX source or Markdown document.
 
-[Test compilation](bench/README.md#test-runner-feedback) uses up to eight workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
+[Test compilation](bench/README.md#test-runner-feedback) uses up to twelve workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
 Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
 Each group contains at most four entries.
 Documentation blocks can share a batch with other blocks, including different examples from the same file.
