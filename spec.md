@@ -92,11 +92,15 @@ A [fixed callback contract](.claude/skills/dx/references/language.md#passing-a-n
 The [checker tests](compiler/program.test.dx) cover ignored arguments, early returns, writes and inherited fields.
 The [execution comparison](verify/README.md) checks inline annotations and aliases against actual host calls.
 
+After a function body edit, the [resident checker](compiler/program.dx) reuses validated type declarations in modules whose entire import graph stayed unchanged.
+The [revision plan](compiler/revision.dx) still invalidates all affected importers.
+An [editor regression](compiler/pipeline.test.dx) checks that renaming an imported type diagnoses an unused field in an unchanged file and that restoring the name clears the error.
+
 ## Next small milestone
 
-Reduce the cost of checking a single changed function in a large compiler module.
-Measure valid edits, a type error and a repair through [the resident checker](bench/check-session.mjs).
-Compare each reply with a fresh command and check whether a change in a dependency invalidates the right callers.
+Reduce the cost of emitting large text literals and compiling edited test suites.
+Preserve the exact UTF-16 code units in the Wasm data section and the shared literal pool.
+Compare the output of both paths, measure ordinary edited test runs and check cached launches separately.
 
 ## Bootstrap details
 

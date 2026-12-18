@@ -672,7 +672,8 @@
       (previous (get state previous))
       (functions (match previous ((Some prior) (get prior functions)) (_ (array/literal body/Function))))
       (dependencies (program/dependency-cache
-        (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None))) :editor true))
+        (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None))) :editor true
+        :baseline-index (option/map previous (lambda [prior] (get prior index)))))
       (pass (try/result (apply run input (symbol/recording (get state index) file) functions (variant _ Some dependencies))))]
       (do
         (symbol/finish-recording (get pass index))

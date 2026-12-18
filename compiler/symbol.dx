@@ -405,14 +405,26 @@
           (_ false)))))
     (_ false)))
 
+(fn/private previous-scope [(index T) (previous T) (unit source/Unit)] (option/T Scope)
+  (if (text/= (get index root) (get previous root))
+    (match (map/get (get previous scopes) (get (get unit body) owner))
+      ((:as (Some scope) found) :when (ref/same unit (get scope unit)) found)
+      (_ (variant _ None)))
+    (variant _ None)))
+
+; Checks whether this entry can reuse a unit by identity from the previous index.
+; Only a revision plan also guarantees that all its dependencies are unchanged.
+(fn retains-unit [(index T) (previous T) (unit source/Unit)] bool/T
+  (match (previous-scope index previous unit) ((Some _) true) (_ false)))
+
 ; A second use justifies retaining facts about this unit's own syntax.
 ; A trait imported by an unchanged unit can still be replaced or disappear.
 (fn/private pending [(index T) (previous T) (unit source/Unit)] (array/T reader/Form)
   (let/* [
     (body (get unit body))
     (forms (get body declarations))
-    (scope (match (map/get (get previous scopes) (get body owner))
-      ((Some old) :when (and (text/= (get previous root) (get index root)) (ref/same unit (get old unit))) old)
+    (scope (match (previous-scope index previous unit)
+      ((Some old) old)
       (_ (return forms))))
     (summary (match (get scope summary)
       ((Some saved) saved)
@@ -436,9 +448,9 @@
       (try/result (array/try-for-each (get program units) (lambda [unit]
         (let owner (get (get unit body) owner)
           (match previous
-            ((Some old) :when (text/= (get old root) (get index root))
-              (match (map/get (get old scopes) owner)
-                ((Some scope) :when (ref/same unit (get scope unit))
+            ((Some old)
+              (match (previous-scope index old unit)
+                ((Some scope)
                   (variant _ Ok (map/put (get index scopes) owner scope)))
                 (_ (register index unit))))
             (_ (register index unit)))))))

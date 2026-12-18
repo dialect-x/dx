@@ -4,6 +4,7 @@
 (import position)
 (import source)
 (import suite)
+(import symbol)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -189,6 +190,38 @@
       (! (ref/same (array/get first 0) (array/get second 0)))
       (ref/same (array/get first 1) (array/get second 1))
       (! (ref/same (array/get first 1) (array/get changed 1))))))
+
+(test "an unchanged type declaration depends on the definitions in its imports"
+  (let/* [
+    (files (adapter/files))
+    (_ (adapter/put files "view.dx" "(import dep)\n(struct View [(box dep/Box)])"))
+    (open (lambda [(body text/T) (name text/T)]
+      (let/* [
+        (revision (adapter/copy-files files))
+        (_ (adapter/put revision "dep.dx" (text/format "(struct " name " [(n i32/T)])")))
+        (_ (adapter/put revision "app.dx" (text/format "(import view) (fn read [] i32/T " body ")")))]
+        (match (adapter/open "app.dx" (adapter/loader revision (adapter/files)) false)
+          ((Ok prepared) prepared)
+          (_ (trap))))))
+    (initial (open "1" "Box"))
+    (first (pipeline/check initial))
+    (edit (open "2" "Box"))
+    (index (get edit index))
+    (prior (get initial index))
+    (units (get (get edit graph) units))
+    (checked (pipeline/check edit))
+    (bad (pipeline/check (open "2" "Other")))
+    (fixed (pipeline/check (open "3" "Box")))]
+    (and
+      (result/is-ok first)
+      (result/is-ok checked)
+      (! (symbol/retains-unit index prior (array/get units 0)))
+      (symbol/retains-unit index prior (array/get units 1))
+      (symbol/retains-unit index prior (array/get units 2))
+      (match bad
+        ((Err "view.dx:2:20: unknown type 'dep/Box'") true)
+        (_ false))
+      (result/is-ok fixed))))
 
 (test "a changed argument selects a growing default method in a reused dependency"
   (let/* [

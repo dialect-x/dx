@@ -84,6 +84,10 @@ When changing a compiler function used as an edit fixture, search `bench/` for t
 Use `signature/has-hole` to veto a changed body whose result includes a nested inference hole.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
 A fresh check can share declaration scopes for identical units under the same program entry.
+Reuse validated type declarations only after a successful revision plan.
+An unchanged source can still refer to a renamed type in another file.
+Change that type without using the referring declaration and check the error and repair in `compiler/pipeline.test.dx`.
+A retained unit has no import path back to an affected one, so a layout growth cycle cannot cross that boundary.
 Before reusing checked bodies, give every affected importer a fresh unit in `revision/plan` and require the old function’s declaration to match by identity.
 Check cached import cycles and changes to standard helpers with `./dx test compiler/revision.test.dx`.
 Check the entire graph for specialization growth after assembling the functions in source order.
