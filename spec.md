@@ -151,11 +151,15 @@ The [XML library](std/xml.dx) selects elements on a direct path from the root by
 A [feed example](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) extracts entry titles across nested markup.
 [XML tests](tests/xml.test.dx) cover deep paths, namespace changes, source spans and malformed input after the last match.
 
+The [binary writer](compiler/binary.dx) shortens nominal type markers in commands whose types stay private.
+[Binary tests](compiler/binary.test.dx) check chunk identity and [command tests](tests/command-reachability.mjs) exchange values with separately compiled modules.
+The [linking probes](verify/README.md#nominal-record-identity) check raw and optimized Wasm.
+
 ## Next small milestone
 
-Measure a smaller representation for the [nominal type markers](compiler/identity.dx) carried by imported records and enums.
-Keep distinct identities across modules, test recursion group boundaries and verify both raw and optimized Wasm.
-Compare self-build sizes, startup and the cost of ordinary source edits before adopting a change.
+Measure the cost of repeatedly taking a function reference when allocating closures.
+Check whether an immutable global can share the code reference while each allocation keeps its own captures and identity.
+Compare self-builds, repeated test instantiation, standalone sizes and execution on both Wasmtime and V8.
 
 ## Bootstrap details
 
@@ -754,7 +758,10 @@ They preserve their own open or final status and can share a `wasm/rec` group wi
 [Execution tests](tests/signatures.mjs) cover recursive jobs, generic binding and several results from a continuation returned by a callback.
 
 The self-hosted compiler uses direct loops for lexical lookup, heap layout lookup and hashing the immediate arguments of a type.
-The [binary writer](compiler/binary.dx) copies callback markers and expands each byte of a record marker directly into four Wasm parameters.
+The [binary writer](compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
+Commands can number distinct marker chunks locally when the entry point and any linear memories are their only exports.
+They must also import no globals, tags or tables and pass no references across function imports.
+A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 [Layout tests](compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.
 
 The [Wasm reader](std/wasm.dx) recovers standalone open continuation roots over earlier anonymous function signatures.

@@ -90,6 +90,7 @@
   (imports (vector/T Import))
   (predictions (vector/T (-> (array/T Weighted))))
   (priorities (vector/T (pair/T i32/T (array/T i32/T))))
+  (mut scalar-sibling bool/T)
   (mut grouped i32/T)
   (referenced-imports (set/T i32/T))
   (callbacks (map/T i32/T i32/T))
@@ -101,7 +102,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) (vector/create) 0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) false 0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -176,11 +177,11 @@
       (out ((vector/create i32/T)))
       (limit (+ start (if callback 128 32)))
       (end (if (< limit (array/length marker)) limit (array/length marker)))]
-      (do (vector/push out 96)
-        (unsigned out (* (if callback 1 4) (- end start)))
-        (if callback (vector/append-range out marker start end)
-          (marker-bytes out marker start end))
-        (unsigned out 0)
+      ; A negative tag distinguishes unexpanded name bytes from encoded type entries.
+      (do
+        (if callback (do (vector/push out 96) (unsigned out (- end start))) (vector/push out -1))
+        (vector/append-range out marker start end)
+        (if callback (unsigned out 0) ())
         (vector/push (get heap entries) (array/of-vector out))
         (write-marker heap marker end callback)))))
 
@@ -362,7 +363,10 @@
                 (vector/push entries (array/of-vector out))))
             ((Native count parts open parent)
               (let start (vector/length out)
-                (do (write-subtype out open parent)
+                ; An explicit sibling could occupy the same position as a local marker.
+                (do (if (and (> (array/length members) 1) (= count (array/length parts)) (array/all parts scalar))
+                  (set heap scalar-sibling true) ())
+                  (write-subtype out open parent)
                   (vector/push out 96)
                   (unsigned out count)
                   (iter/for-each (iter/range 0 count) (lambda [i] (value out (array/get parts i))))
@@ -1028,11 +1032,51 @@
 (fn/private write-export [(out (vector/T i32/T)) (name text/T) (kind i32/T) (index i32/T)] unit/T
   (do (label out name) (vector/push out kind) (unsigned out index)))
 
+(fn/private scalar [(value Value)] bool/T
+  (match value ((:or (Ref _) (Nullable _)) false) (_ true)))
+
+(fn/private private-markers [(heap Heap)] bool/T
+  (and (bool/! (get heap scalar-sibling))
+    (= (vector/length (get heap tag-imports)) 0)
+    (= (vector/length (get heap snapshots)) 0)
+    (vector/all (get heap imports) (lambda [item]
+      (and (array/all (get item parameters) scalar) (array/all (get item results) scalar))))))
+
+; Assign the same local number to each occurrence of the exact same chunk.
+(fn/private marker-id [(numbers (map/T text/T i32/T)) (entry (array/T i32/T))] i32/T
+  (let key (text/from-code-units entry 1 (array/length entry))
+    (match (map/get numbers key)
+      ((Some n) n)
+      (_ (let n (+ 1 (map/size numbers))
+        (do (map/put numbers key n) n))))))
+
+(fn/private marker-digits [(out (vector/T i32/T)) (id i32/T)] unit/T
+  (do (vector/push out (- 127 (i32/& id 3)))
+    (if (< id 4) () (marker-digits out (i32/>>> id 2)))))
+
+; A leading f64 separates these nonempty signatures from scalar array and callback markers.
+(fn/private local-marker [(out (vector/T i32/T)) (id i32/T)] unit/T
+  (let width (i32// (- 33 (i32/count-leading-zeros id)) 2)
+    (do (unsigned out (+ 1 width))
+      (vector/push out 124)
+      (marker-digits out id))))
+
+; Expand delayed nominal markers after resolving all reachable imports and exports.
+(fn/private type-entry [(out (vector/T i32/T)) (entry (array/T i32/T)) (numbers (option/T (map/T text/T i32/T)))] unit/T
+  (if (!= (array/get entry 0) -1) (vector/append-range out entry 0 (array/length entry))
+    (do
+      (vector/push out 96)
+      (match numbers
+        ((Some ids) (local-marker out (marker-id ids entry)))
+        (_ (do
+          (unsigned out (* 4 (- (array/length entry) 1)))
+          (marker-bytes out entry 1 (array/length entry)))))
+      (unsigned out 0))))
+
+; Builds a standalone Wasm module.
 ; Defined functions follow imports in the Wasm function index space.
 ; Multiple export names may refer to the same function slot.
 ; Calls, references, exports and the initializer all use the same base.
-
-; Builds a standalone Wasm module.
 ; A command wraps the final selected function in a nullary WASI entry.
 ; @param function-names Debug labels for defined bodies in emission order.
 ; @param indices-by-name Host or local function slots in export order, defaulting to consecutive slots.
@@ -1120,8 +1164,11 @@
       (iter/for-each (iter/range count total) (lambda [_]
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
       (unsigned types (- (vector/length entries) (get heap grouped)))
-      (vector/fold entries () (lambda [_ entry]
-        (vector/append-range types entry 0 (array/length entry))))
+      (let numbers (if (and command (= last 0) (= (array/length externals) 0)
+        (= table-imports 0) (= imported 0) (private-markers heap))
+        (variant option/T Some ((map/create text/T i32/T)))
+        (variant _ None))
+        (vector/fold entries () (lambda [_ entry] (type-entry types entry numbers))))
       (section out 1 types)
       (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)

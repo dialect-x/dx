@@ -219,6 +219,46 @@ async function checkReferences() {
   }
 }
 
+// A plain command can number private markers, while every exposed type still links to a module.
+function checkCommandMarkers(build) {
+  writeFileSync(join(dir, 'other.dx'), '(struct Check [(x i32/T)])', {flag: 'wx'})
+  const types = '(import model) (import other)'
+  const report = '(import/fn report "host" "report" [i32/T] unit/T)'
+  const classify = `(fn classify [(value (Nullable eq/T))] i32/T
+  (match value
+    ((:is model/Check item) (get item x))
+    ((:is other/Check item) (+ (get item x) 1))
+    (_ -1)))`
+  const run = (bytes, expected, imports = {}) => {
+    const results = []
+    const host = {report: n => results.push(n), ...imports}
+    new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports._start()
+    assert.deepEqual(results, expected)
+  }
+  const local = `${types} ${report} ${classify}
+(fn main [] unit/T
+  (do
+    (report (classify (ref/nullable (eq/of-ref (new model/Check 41)))))
+    (report (classify (ref/nullable (eq/of-ref (new other/Check 41)))))))`
+  const bytes = build(local)
+  run(bytes, [41, 42])
+  assert.deepEqual(build(local + '\n(import/fn dead "host" "dead" [model/Check] other/Check)'), bytes)
+  const library = build(`${types} ${classify}
+(fn make [] model/Check (new model/Check 41))`, true)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(library)).exports
+  const exported = build(`${types} ${classify}
+(fn main [] unit/T ())
+(export "classify" classify)`)
+  const command = new WebAssembly.Instance(new WebAssembly.Module(exported)).exports
+  assert.equal(command.classify(api.make()), 41)
+  run(build(`${types} ${report} ${classify}
+(import/fn make "host" "make" [] model/Check)
+(fn main [] unit/T (report (classify (ref/nullable (eq/of-ref (make))))))`), [41], api)
+  run(build(`${types} ${report}
+(import/fn classify "host" "classify" [(Nullable eq/T)] i32/T)
+(fn main [] unit/T (report (classify (ref/nullable (eq/of-ref (new other/Check 41))))))`), [42], api)
+}
+
 async function checkAliases(build) {
   // Known targets need neither a closure adapter nor a runtime dispatch.
   const named = `(fn (identity A) [(x A)] A x)
@@ -256,11 +296,12 @@ async function checkAliases(build) {
 
 try {
   await checkReferences()
-  const build = program => {
+  const build = (program, module = false) => {
     writeFileSync(source, program)
-    execFileSync(dx, ['build', source, '-o', wasm])
+    execFileSync(dx, ['build', ...(module ? ['--module'] : []), source, '-o', wasm])
     return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
   }
+  checkCommandMarkers(build)
   const empty = '(fn main [] unit/T ())'
   const reader = build(`(import std/cli)
 (fn main [] unit/T

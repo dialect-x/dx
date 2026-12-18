@@ -7,6 +7,7 @@
 (import std/equal)
 (import std/iter)
 (import std/leb128)
+(import std/list)
 (import std/text)
 (import std/vector)
 (import std/wasm)
@@ -380,6 +381,112 @@
         {composite (Function {parameters (Link (Numeric (F64)) (Link (Numeric (F32))
           (Link (Numeric (I64)) (Link (Numeric (I32)) (Empty)))))})})}) true)
       (_ false))))
+
+; Reads parameters from the emitted Wasm type section.
+(fn/private parameters-at [(types (array/T wasm/Subtype)) (index i32/T)] (list/T wasm/ValueType)
+  (match (get (array/get types index) composite)
+    ((Function {:parameters results (Empty)}) parameters)
+    (_ (trap))))
+
+(fn/private digit [(value wasm/ValueType)] i32/T
+  (match value
+    ((Numeric (I32)) 0)
+    ((Numeric (I64)) 1)
+    ((Numeric (F32)) 2)
+    ((Numeric (F64)) 3)
+    (_ (trap))))
+
+(fn/private number [(digits (list/T wasm/ValueType))] i32/T
+  (list/fold digits 0 (lambda [n value] (+ (* n 4) (digit value)))))
+
+(test "commands preserve every distinct marker chunk and reuse an identical chunk"
+  (let/* [
+    (heap (binary/heap))
+    ; Each chunk contains 32 copies of one byte and the last chunk repeats the first.
+    (bytes (array/init (* 32 257) (lambda [i] (i32/& 255 (i32/>>> i 5)))))
+    (_ (binary/aggregate-type heap (array/literal _) bytes))
+    (names (array/literal _ "_start"))
+    (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
+    (local (binary/module names items heap :command true))
+    (full (binary/module names items heap))]
+    (match (wasm/type-section local)
+      ((Ok {types compact})
+        (match (wasm/type-section full)
+          ((Ok {:types})
+            (and (< (byte-array/length local) (byte-array/length full))
+              (iter/all (iter/range 0 257) (lambda [i]
+                (let/* [
+                  (byte (i32/& i 255))
+                  (original (parameters-at types (+ i 1)))]
+                  (and (= (list/length original) 128)
+                    (= (number (list/drop original 124)) byte)
+                    (match (parameters-at compact (+ i 1))
+                      ((Link (Numeric (F64)) digits) (= (number (list/reverse digits)) (+ byte 1)))
+                      (_ false))))))))
+          (_ false)))
+      (_ false))))
+
+(test "local marker numbers distinguish chunk lengths and a change at either end"
+  (let/* [
+    (heap (binary/heap))
+    (bytes (array/init 127 (lambda [i] (if (or (= i 32) (= i 95)) 255 0))))
+    (_ (binary/aggregate-type heap (array/literal _) bytes))
+    (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
+    (data (binary/module (array/literal _ "_start") items heap :command true))]
+    (match (wasm/type-section data)
+      ((Ok {:types})
+        (iter/all (iter/range 1 5) (lambda [i]
+          (match (parameters-at types i)
+            ((Link (Numeric (F64)) digits) (= (number (list/reverse digits)) i))
+            (_ false)))))
+      (_ false))))
+
+(fn/private marked-heap [] binary/Heap
+  (let heap (binary/heap)
+    (do (binary/aggregate-type heap (array/literal _) (array/repeat 97 32)) heap)))
+
+(fn/private marker-width [(heap binary/Heap)
+  (slots (array/T binary/Global) :default (array/literal _))
+  (exports (array/T binary/External) :default (array/literal _))] i32/T
+  (let/* [
+    (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
+    (bytes (binary/module (array/literal _ "_start") items heap slots :command true :externals exports))]
+    (match (wasm/type-section bytes)
+      ((Ok {:types}) (list/length (parameters-at types 1)))
+      (_ (trap)))))
+
+(test "only scalar function imports permit local marker numbers"
+  (let/* [
+    (heap (marked-heap))
+    (_ (binary/import-function heap "h" "n" (array/literal _ (variant _ I32)) (array/literal _ (variant _ F64))))
+    (table (marked-heap))
+    (_ (binary/add-table table (variant _ Nullable -16) false (i64/from-i32 1) (variant _ None) (variant _ Host "h" "t")))
+    (tag (marked-heap))
+    (_ (binary/import-tag tag "h" "err" (binary/structural-type tag (array/literal _) (array/literal _))))]
+    (and (= (marker-width heap) 2)
+      (= (marker-width table) 128)
+      (= (marker-width tag) 128)
+      (= (marker-width (marked-heap) (array/literal _ (variant _ Imported "h" "g" (variant _ I32) false))) 128)
+      (= (marker-width (marked-heap)
+        (array/literal _ (variant _ Scalar (variant _ I32) false (array/literal _ 65 0)))
+        (array/literal _ (new binary/External "g" (variant _ Global) 0))) 128))))
+
+(test "exported failure readers also keep full marker signatures"
+  (let/* [
+    (heap (marked-heap))
+    (slots ((vector/create binary/Global)))
+    (_ (binary/snapshot heap slots (variant _ I32) false (lambda [_] (trap))))]
+    (= (marker-width heap (array/of-vector slots)) 128)))
+
+(test "explicit siblings can reproduce the shape of a local marker"
+  (let/* [
+    (heap (marked-heap))
+    (empty (array/literal i32/T))
+    (record (new binary/Member (variant _ Aggregate false (array/literal _) false (variant _ None)) empty))
+    (parts (array/literal binary/Value (variant _ F64) (variant _ I64)))
+    (sibling (new binary/Member (variant _ Native 2 parts false (variant _ None)) empty))
+    (_ (binary/group heap (array/literal _ record sibling)))]
+    (= (marker-width heap) 128)))
 
 (test "array heap indices distinguish boolean and unit markers and reuse equal reference layouts"
   (let/* [

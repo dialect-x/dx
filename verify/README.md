@@ -1425,10 +1425,16 @@ For each proof the checker replays the witness against that binary and its mutat
 Two entry-local records with one i32 field provide the structural baseline.
 
 The [identity encoder](../compiler/identity.dx) joins the UTF-8 package path and type name with byte 0xff, which cannot occur in either encoded component.
-Each byte maps to four parameter types using two bits per parameter.
+For separately linkable types each byte maps to four parameter types using two bits per parameter.
 Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group.
 This preserves every input byte and bounds each marker signature at 128 parameters.
 It adds no instance field.
+
+A command with a private type space can give each distinct chunk a local number in order of first use.
+The [binary writer](../compiler/binary.dx) keeps the same group boundaries and emits an `f64` prefix followed by the positive number in base four, least significant digit first.
+The prefix separates the signature from callback and scalar array markers.
+[Binary tests](../compiler/binary.test.dx) check repeated chunks, all byte values and the conditions for using the full encoding.
+Run `tests/commands.sh --compiler FILE.wasm command-references` to exchange values with a separately compiled module and check that a discarded import leaves the command unchanged.
 
 In the probe, separately compiled copies of `app/a`’s `Point` link under both import orders.
 `app/b`’s `Point` has the same fields and fails the import type check.

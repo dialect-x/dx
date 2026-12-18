@@ -172,6 +172,10 @@ The explicit path also works in an archive without a checkout seed.
 Check both direct casts and nested array or callback targets.
 A matching immutable layout permits reads while a surrounding array or function may also consume values.
 With Binaryen 132 available, use `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to check mixed links.
+Run `tests/commands.sh --compiler FILE.wasm command-references` to check which commands can shorten nominal markers.
+Use the final reachable imports and exports for that decision.
+A mixed recursion group can also contain an explicit function type in a marker position.
+Exercise that collision in the [binary tests](../../../../compiler/binary.test.dx).
 
 For enum layout changes, run `node verify/nominal-enums.mjs` before and after editing the emitter.
 Compare matching aliases with mismatched owners, names, case counts and phantom arguments.
