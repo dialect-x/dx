@@ -162,6 +162,11 @@ export function commandSnapshot(compiler, entry, layout = sourceLayout(entry)) {
   return cached(compiler, entry, layout, 'build')
 }
 
+/** Reuses a component's adapted core module and input digests before WIT embedding. */
+export function componentSnapshot(compiler, entry, layout) {
+  return cached(compiler, entry, layout, 'component')
+}
+
 /** Compiles a tool with its declared exports or an ordered list of requested functions. */
 export function toolModule(compiler, entry, names) {
   const query = names === undefined ? 'module' : 'emit'

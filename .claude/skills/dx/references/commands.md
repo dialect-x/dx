@@ -711,7 +711,8 @@ Commands and components share the same target names within a library.
 
 `dx check --target NAME` validates the component in memory and leaves no output.
 `dx build --target NAME` publishes `ENTRY.component.wasm` beside the source or writes to `-o FILE`.
-Both operations rebuild from current dX and WIT inputs and validate the export signatures before publication.
+The two commands share the adapted core module while the compiler, workspace and dX inputs match.
+Each invocation reads the current WIT package, embeds the selected world and validates the result before publication.
 A failed build preserves an existing output.
 Use a component host to invoke the result.
 Component targets support one-shot Wasm output without source maps.

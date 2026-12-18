@@ -37,6 +37,8 @@ The [changing import test](tests/dx-test.mjs) compares module bytes, input hashe
 Component targets accept `bool/T` for WIT Boolean parameters and results.
 Use `export/values` when the WIT function returns no values.
 The [component checks](tests/component.mjs) exercise both Boolean inputs and call through a typed dX reference.
+Component checks and builds reuse the same adapted core module while the compiler and dX inputs remain unchanged.
+Each invocation still resolves the target and validates the current WIT package before publishing any output.
 
 The compiler supplies the same one-based Unicode scalar coordinates to test listings, failure reports and source diagnostics.
 Use a rebuilt compiler with the checkout's test runner.
