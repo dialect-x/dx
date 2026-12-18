@@ -1,0 +1,216 @@
+(import std/array)
+(import std/byte-array)
+(import std/gen)
+(import std/hex)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/zip)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (hex/decode s) ((Ok data) data) (_ (trap))))
+
+(fn/private part [(data byte-array/T) (first i32/T) (end i32/T)] byte-array/T
+  (match (byte-array/slice data first end) ((Some chunk) chunk) (_ (trap))))
+
+(fn/private join [(parts (array/T byte-array/T))] byte-array/T
+  (match (byte-array/concat parts) ((Some data) data) (_ (trap))))
+
+; The local header starts at 0, the directory at 33 and the end record at 80.
+(fn/private stored [] byte-array/T
+  (bytes (text/format "504b0304140000000000000021009a65f825020000000200000001000000616458"
+    "504b01021400140000000000000021009a65f8250200000002000000010000000000000000000000800100000000"
+    "61504b050600000000010001002f000000210000000000")))
+
+; A writer without seeking leaves zero sizes in the local header and emits the descriptor after the data.
+(fn/private streamed [] byte-array/T
+  (bytes (text/format "504b03041400080008000000210000000000000000000000000001000000"
+    "614b4c4a4e1c454944050200504b070884b8c4d00b0000002c010000"
+    "504b010214001400080008000000210084b8c4d00b0000002c010000010000000000000000000000800100000000"
+    "61504b050600000000010001002f0000003a0000000000")))
+
+(fn/private valid [(data byte-array/T)] bool/T
+  (match (zip/decode data 2 :max-entries 1)
+    ((Ok (:array {name "a" data (:bytes 100 88)})) true)
+    (_ false)))
+
+(fn/private pattern [(data byte-array/T)] bool/T
+  (match (zip/decode data 300)
+    ((Ok (:array {name "a" data body}))
+      (and (= (byte-array/length body) 300)
+        (iter/all (iter/range 0 300) (lambda [i] (= (byte-array/get body i) (+ 97 (i32/% i 3)))))))
+    (_ false)))
+
+(fn/private corrupt [(data byte-array/T) (offset i32/T)] bool/T
+  (let copy (byte-array/clone data)
+    (do
+      (byte-array/set copy offset (i32/^ 1 (byte-array/get copy offset)))
+      (! (result/is-ok (zip/decode copy 4096))))))
+
+(test "stored files are independent from the archive and obey both budgets"
+  (let data (stored)
+    (and (valid data)
+      (match (zip/decode data 1) ((Err (OutputLimit)) true) (_ false))
+      (match (zip/decode data 2 :max-entries 0) ((Err (EntryLimit)) true) (_ false))
+      (match (zip/decode data -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (zip/decode data 2 :max-entries -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (zip/decode data 2)
+        ((Ok (:array {data body}))
+          (do (byte-array/set body 0 0) (valid data)))
+        (_ false)))))
+
+(test "the footer search skips a complete signature and plausible comment length inside a comment"
+  (let/* [
+    (archive (stored))
+    (note (bytes "504b05060000000000000000000000000000000002004142"))
+    (_ (byte-array/write-i16-le archive 100 (byte-array/length note)))]
+    (valid (join (array/literal _ archive note)))))
+
+(test "a maximum-length comment still allows an empty directory at offset zero"
+  (let data (byte-array/create 65557)
+    (do
+      (byte-array/copy data 0 (bytes "504b0506") 0 4)
+      (byte-array/write-i16-le data 20 65535)
+      (match (zip/decode data 0 :max-entries 0) ((Ok (:array)) true) (_ false)))))
+
+(test "both forms of the data descriptor end at the next record"
+  (let/* [
+    (data (streamed))
+    (unsigned (join (array/literal _ (part data 0 42) (part data 46 127))))
+    (_ (byte-array/write-i32-le unsigned 117 54))]
+    (and (pattern data) (pattern unsigned)
+      (array/all (array/literal _ 42 46 50 54) (lambda [at] (corrupt data at)))
+      (array/all (array/literal _ 42 46 50) (lambda [at] (corrupt unsigned at))))))
+
+(test "every unfinished prefix and every unexplained suffix is rejected"
+  (array/all (array/literal _ (stored) (streamed))
+    (lambda [data]
+      (and (iter/all (iter/range 0 (byte-array/length data))
+        (lambda [i] (! (result/is-ok (zip/decode (part data 0 i) 1024)))))
+        (! (result/is-ok (zip/decode (join (array/literal _ data (bytes "00"))) 1024)))))))
+
+(test "directory and local records agree on method, flags, name, checksum, lengths and offsets"
+  (let data (stored)
+    (array/all (array/literal _ 0 6 8 14 18 22 26 28 30 33 41 43 49 53 57 61 63 65 67 75 79
+      80 84 86 88 90 92 96 100)
+      (lambda [at] (corrupt data at)))))
+
+(test "file contents are validated against the complete CRC"
+  (let data (stored)
+    (do
+      (byte-array/set data 32 89)
+      (match (zip/decode data 2) ((Err (ChecksumMismatch "a")) true) (_ false)))))
+
+(test "neither a smaller nor a larger declared size can hide a DEFLATE mismatch"
+  (array/all (array/literal _ 0 1 299 301 10000)
+    (lambda [size]
+      (let data (streamed)
+        (do
+          (byte-array/write-i32-le data 54 size)
+          (byte-array/write-i32-le data 82 size)
+          (match (zip/decode data 10000) ((Err (LengthMismatch "a")) true) (_ false)))))))
+
+(test "a corrupt DEFLATE block retains the failing path"
+  (let data (streamed)
+    (do
+      (byte-array/set data 31 7)
+      (match (zip/decode data 300) ((Err (Deflate "a" (InvalidBlock))) true) (_ false)))))
+
+(test "unsupported compression, encryption, ZIP64 and Unix symlinks are explicit errors"
+  (let/* [
+    (method (stored))
+    (encrypted (stored))
+    (wide (stored))
+    (link (stored))]
+    (do
+      (byte-array/set method 43 12)
+      (byte-array/set encrypted 41 1)
+      (byte-array/write-i32-le wide 75 -1)
+      (byte-array/set link 38 3)
+      (byte-array/write-i16-le link 73 41471)
+      (and
+        (match (zip/decode method 2) ((Err (UnsupportedMethod 12)) true) (_ false))
+        (match (zip/decode encrypted 2) ((Err (UnsupportedFlags 1)) true) (_ false))
+        (match (zip/decode wide 2) ((Err (UnsupportedArchive)) true) (_ false))
+        (match (zip/decode link 2) ((Err (UnsupportedArchive)) true) (_ false))))))
+
+(test "unsigned offsets are checked before indexing either header"
+  (array/all (array/literal _ -1 -2147483648 2147483647 2147483637 33 65 10000)
+    (lambda [offset]
+      (let data (stored)
+        (do
+          (byte-array/write-i32-le data 75 offset)
+          (! (result/is-ok (zip/decode data 2))))))))
+
+(test "extra fields may differ in each header but may never exceed the declared span"
+  (let/* [
+    (archive (stored))
+    (data (join (array/literal _ (part archive 0 31) (bytes "555402000000") (part archive 31 80)
+      (bytes "2222010061") (part archive 80 102))))
+    (_ (byte-array/write-i16-le data 28 6))
+    (_ (byte-array/write-i16-le data 69 5))
+    (_ (byte-array/write-i32-le data 103 52))
+    (_ (byte-array/write-i32-le data 107 39))]
+    (and (valid data) (corrupt data 33) (corrupt data 88)
+      (do
+        (byte-array/write-i16-le data 31 1)
+        (match (zip/decode data 2) ((Err (UnsupportedArchive)) true) (_ false))))))
+
+(test "single-byte names use portable relative paths with well-formed text"
+  (array/all (array/literal _ 0 9 46 47 58 92 127 128 255)
+    (lambda [c]
+      (let data (stored)
+        (do
+          (byte-array/set data 30 c)
+          (byte-array/set data 79 c)
+          (match (zip/decode data 2) ((Err (InvalidName 0)) true) (_ false)))))))
+
+(test "generated high bits in a stored length cannot escape the archive" [seed]
+  (let/* [
+    (data (stored))
+    (length (i32/| -2147483648 (gen/sample (gen/integer) seed)))]
+    (do
+      (byte-array/write-i32-le data 18 length)
+      (byte-array/write-i32-le data 53 length)
+      (! (result/is-ok (zip/decode data 2147483647))))))
+
+; Each file occupies 32 bytes and each central directory record occupies 47.
+(fn/private pair [] byte-array/T
+  (let entries (array/literal _
+    (new zip/Entry "x" (byte-array/literal 33)) (new zip/Entry "y" (byte-array/literal 44)))
+    (match (zip/encode entries 180) ((Ok data) data) (_ (trap)))))
+
+(test "central order is preserved independently of local file positions"
+  (let/* [
+    (zip (pair))
+    (reversed (join (array/literal _ (part zip 0 64) (part zip 111 158)
+      (part zip 64 111) (part zip 158 180))))]
+    (match (zip/decode reversed 2)
+      ((Ok (:array {name "y" data (:bytes 44)} {name "x" data (:bytes 33)})) true)
+      (_ false))))
+
+(test "entry names and the underlying local records must each be distinct"
+  (let/* [
+    (duplicate (pair))
+    (_ (byte-array/set duplicate 62 120))
+    (_ (byte-array/set duplicate 157 120))]
+    (and
+      (match (zip/decode duplicate 2) ((Err (DuplicateName "x")) true) (_ false))
+      (array/all (array/literal _ 0 1 31 33 64)
+        (lambda [offset]
+          (let input (pair)
+            (do
+              (byte-array/write-i32-le input 153 offset)
+              (! (result/is-ok (zip/decode input 2))))))))))
+
+(test "legacy names require ASCII while marked UTF-8 round trips"
+  (let files (array/literal _ (new zip/Entry "é" (byte-array/literal)))
+    (match (zip/encode files 102)
+      ((Ok data)
+        (and
+          (match (zip/decode data 0) ((Ok (:array {name "é" data (:bytes)})) true) (_ false))
+          (do
+            (byte-array/write-i16-le data 6 0)
+            (byte-array/write-i16-le data 40 0)
+            (match (zip/decode data 0) ((Err (InvalidName 0)) true) (_ false)))))
+      (_ false))))

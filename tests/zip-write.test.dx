@@ -1,0 +1,143 @@
+(import std/array)
+(import std/byte-array)
+(import std/deflate)
+(import std/equal)
+(import std/gen)
+(import std/option)
+(import std/text)
+(import std/u16-array)
+(import std/zip)
+
+(fn/private short [(bytes byte-array/T) (at i32/T)] i32/T
+  (option/value-or (byte-array/read-u16-le bytes at) -1))
+
+(fn/private empty-entry [(name text/T)] zip/Entry
+  (new zip/Entry name (byte-array/literal)))
+
+(test "an empty ZIP consists only of the 22-byte end record"
+  (let items (array/literal zip/Entry)
+    (and
+      (match (zip/encode items -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (zip/encode items 21) ((Err (OutputLimit)) true) (_ false))
+      (match (zip/encode items 22)
+        ((Ok (:bytes 80 75 5 6 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0)) true)
+        (_ false)))))
+
+(test "a stored file has identical CRC and size fields in both ZIP headers"
+  (let files (array/literal _ (new zip/Entry "payload" (byte-array/literal 97)))
+    (match (zip/encode files 113)
+      ((Ok archive)
+        (and (= (byte-array/length archive) 113)
+          (= (short archive 4) 10)
+          (= (short archive 6) 2048)
+          (= (short archive 8) 0)
+          (= (short archive 10) 0)
+          (= (short archive 12) 33)
+          (= (byte-array/get-i32-le archive 14) -390611389)
+          (= (byte-array/get-i32-le archive 18) 1)
+          (= (byte-array/get-i32-le archive 22) 1)
+          (= (byte-array/get archive 37) 97)
+          (match (byte-array/slice archive 38 44)
+            ((Some (:bytes 80 75 1 2 20 3)) true) (_ false))
+          (equal/same (byte-array/slice archive 4 30) (byte-array/slice archive 44 70))
+          (= (short archive 78) 33188)
+          (equal/same (byte-array/slice archive 30 37) (byte-array/slice archive 84 91))
+          (= (byte-array/get-i32-le archive 103) 53)
+          (= (byte-array/get-i32-le archive 107) 38)))
+      (_ false))))
+
+(test "directory and file offsets count UTF-8 bytes and retain insertion order"
+  (let files (array/literal _ (empty-entry "α/") (new zip/Entry "α/🏁" (byte-array/literal 0 255 1)))
+    (and
+      (match (zip/encode files 196) ((Err (OutputLimit)) true) (_ false))
+      (match (zip/encode files 197)
+        ((Ok archive)
+          (and (= (byte-array/length archive) 197)
+            (= (short archive 4) 20)
+            (= (short archive 26) 3)
+            (= (short archive 59) 7)
+            (match (byte-array/slice archive 63 73)
+              ((Some (:bytes 206 177 47 240 159 143 129 0 255 1)) true) (_ false))
+            (= (short archive 111) 16)
+            (= (short archive 113) 16877)
+            (= (byte-array/get-i32-le archive 115) 0)
+            (= (byte-array/get-i32-le archive 164) 33)
+            (= (short archive 183) 2)
+            (= (short archive 185) 2)
+            (= (byte-array/get-i32-le archive 187) 102)
+            (= (byte-array/get-i32-le archive 191) 73)))
+        (_ false)))))
+
+(test "ZIP stores a file on a tie and allows compression to be disabled"
+  (let/* [
+    (tie (array/literal _ (new zip/Entry "a" (byte-array/repeat 97 4))))
+    (larger (array/literal _ (new zip/Entry "a" (byte-array/repeat 97 5))))]
+    (and
+      (match (zip/encode tie 104)
+        ((Ok bytes) (and (= (short bytes 8) 0) (= (byte-array/get-i32-le bytes 18) 4))) (_ false))
+      (match (zip/encode larger 104)
+        ((Ok bytes) (and (= (short bytes 8) 8) (= (byte-array/get-i32-le bytes 18) 4))) (_ false))
+      (match (zip/encode larger 104 :compress false) ((Err (OutputLimit)) true) (_ false))
+      (match (zip/encode larger 105 :compress false)
+        ((Ok bytes) (and (= (short bytes 8) 0) (= (byte-array/get-i32-le bytes 18) 5))) (_ false)))))
+
+(test "a compressed ZIP payload contains only the raw DEFLATE stream"
+  (let/* [
+    (input (byte-array/repeat 255 65537))
+    (files (array/literal _ (new zip/Entry "f" input)))]
+    (match (zip/encode files 1024)
+      ((Ok archive)
+        (let size (byte-array/get-i32-le archive 18)
+          (and
+            (= (short archive 4) 20)
+            (= (short archive 8) 8)
+            (= (byte-array/get-i32-le archive 22) 65537)
+            (= (byte-array/length archive) (+ 100 size))
+            (match (deflate/decode-range archive 31 (+ 31 size) 65537)
+              ((Ok data) (equal/same data input)) (_ false)))))
+      (_ false))))
+
+(test "invalid and duplicate names identify the offending ZIP entry"
+  (let first (empty-entry "first")
+    (and
+      (array/all
+        (array/literal _ "" "a//b" "/a" "../b" "." "a/./b" "a/.." "a\\b" "C:/a"
+          "a\nb" (ref/cast text/T (u16-array/literal 55296)))
+        (lambda [name]
+          (match (zip/encode (array/literal _ first (empty-entry name)) 1024)
+            ((Err (InvalidName 1)) true) (_ false))))
+      (match (zip/encode (array/literal _ first first) 1024)
+        ((Err (DuplicateName "first")) true) (_ false))
+      (match (zip/encode (array/literal _ (new zip/Entry "dir/" (byte-array/literal 1))) 1024)
+        ((Err (InvalidName 0)) true) (_ false)))))
+
+(test "ZIP name length is bounded in encoded bytes and the entry count excludes the ZIP64 sentinel"
+  (let/* [
+    (prefix (text/join (array/repeat "β" 32767) ""))
+    (valid (empty-entry (text/format prefix "a")))
+    (invalid (empty-entry (text/format prefix "β")))]
+    (and
+      (match (zip/encode (array/literal _ valid) 131168)
+        ((Ok archive) (= (short archive 26) 65535)) (_ false))
+      (match (zip/encode (array/literal _ invalid) 2147483647)
+        ((Err (InvalidName 0)) true) (_ false))
+      (match (zip/encode (array/repeat valid 65535) 2147483647)
+        ((Err (EntryLimit)) true) (_ false)))))
+
+(test "the exact ZIP budget reproduces every byte and one fewer fails" [seed]
+  (let/* [
+    ([size value] (gen/sample (gen/both (gen/integer 0 128) (gen/integer 0 255)) seed))
+    (files (array/literal _ (new zip/Entry "one" (byte-array/repeat value size))
+      (new zip/Entry "two" (byte-array/literal 0 1 2 3 4 5))))]
+    (match (zip/encode files 2147483647)
+      ((Ok archive)
+        (let n (byte-array/length archive)
+          (and
+            (match (zip/decode archive (+ size 6) :max-entries 2)
+              ((Ok (:array {name "one" data first} {name "two" data (:bytes 0 1 2 3 4 5)}))
+                (equal/same first (get (array/get files 0) data)))
+              (_ false))
+            (match (zip/decode archive (+ size 5)) ((Err (OutputLimit)) true) (_ false))
+            (match (zip/encode files n) ((Ok other) (equal/same archive other)) (_ false))
+            (match (zip/encode files (- n 1)) ((Err (OutputLimit)) true) (_ false)))))
+      (_ false))))

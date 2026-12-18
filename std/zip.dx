@@ -1,0 +1,345 @@
+; @module
+; Reads and writes bounded single-disk ZIP archives in memory.
+; Names are relative UTF-8 paths and a final slash denotes an empty directory.
+; No operation creates files or follows links.
+
+(import std/array)
+(import std/byte-array)
+(import std/crc32)
+(import std/deflate)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/utf8)
+
+; Pairs a relative archive name with its uncompressed bytes.
+(struct Entry [(name text/T) (data byte-array/T)])
+
+; Distinguishes invalid limits, malformed archives, unsupported features and damaged entries.
+; An invalid name carries the zero-based entry index.
+(enum Error (InvalidLimit) (EntryLimit) (OutputLimit) (Incomplete) (InvalidArchive)
+  (UnsupportedArchive) (UnsupportedMethod i32/T) (UnsupportedFlags i32/T)
+  (InvalidName i32/T) (DuplicateName text/T) (InvalidHeader text/T)
+  (ChecksumMismatch text/T) (LengthMismatch text/T) (Deflate text/T deflate/Error))
+
+(fn/private segment [(name text/T) (first i32/T) (end i32/T)] bool/T
+  (let n (- end first)
+    (and (> n 0)
+      (or (> n 2) (!= (text/code-unit-at name first) 46)
+        (and (= n 2) (!= (text/code-unit-at name (+ first 1)) 46))))))
+
+(fn/private path [(name text/T) (size i32/T) (first i32/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length name)) (segment name first at)
+    (let c (text/code-unit-at name at)
+      (if (= c 47)
+        (and (segment name first at)
+          (if (= (+ at 1) (text/code-unit-length name)) (= size 0)
+            (path name size (+ at 1) (+ at 1))))
+        (and (>= c 32) (!= c 127) (!= c 92) (!= c 58)
+          (path name size first (+ at 1)))))))
+
+(fn/private register [(seen (set/T text/T)) (index i32/T) (name text/T) (size i32/T)]
+  (result/T unit/T Error)
+  (if (or (> (text/code-unit-length name) 65535) (! (path name size 0 0)))
+    (raise (variant Error InvalidName index))
+    (if (set/insert seen name) (variant _ Ok ())
+      (raise (variant Error DuplicateName name)))))
+
+; All fixed fields below are read only after the containing header fits.
+(fn/private short [(bytes byte-array/T) (at i32/T)] i32/T
+  (option/value-or (byte-array/read-u16-le bytes at) -1))
+
+(fn/private signature [(bytes byte-array/T) (at i32/T) (a i32/T) (b i32/T)] bool/T
+  (and (= (byte-array/get bytes at) 80) (= (byte-array/get bytes (+ at 1)) 75)
+    (= (byte-array/get bytes (+ at 2)) a) (= (byte-array/get bytes (+ at 3)) b)))
+
+(struct/private Directory [(offset i32/T) (end i32/T) (count i32/T)])
+(struct/private Cursor [(mut at i32/T) (mut remaining i32/T) (seen (set/T text/T))])
+(struct/private Member [(name text/T) (name-at i32/T) (name-size i32/T) (offset i32/T)
+  (flags i32/T) (method i32/T) (checksum i32/T) (packed i32/T) (size i32/T) (mut payload i32/T)])
+
+; Ignore signatures in the comment that cannot follow the central directory.
+; Keep a malformed candidate for reporting unsupported archive features.
+(fn/private find-end [(bytes byte-array/T) (at i32/T) (comment i32/T) (fallback i32/T)] i32/T
+  (if (or (< at 0) (> comment 65535)) fallback
+    (if (and (signature bytes at 5 6) (= comment (short bytes (+ at 20))))
+      (let/* [
+        (offset (byte-array/get-i32-le bytes (+ at 16)))
+        (size (byte-array/get-i32-le bytes (+ at 12)))
+        (count (short bytes (+ at 10)))]
+        (if (and (>= offset 0) (= size (- at offset))
+          (if (= count 0) (= at 0) (and (>= size (* count 46)) (signature bytes offset 1 2))))
+          at (find-end bytes (- at 1) (+ comment 1) at)))
+      (find-end bytes (- at 1) (+ comment 1) fallback))))
+
+(fn/private directory [(bytes byte-array/T) (maximum i32/T)] (result/T Directory Error)
+  (let/* [
+    (n (byte-array/length bytes))
+    (_ (if (< n 22) (raise (variant Error Incomplete)) ()))
+    (end (find-end bytes (- n 22) 0 -1))
+    (_ (if (< end 0) (raise (variant Error InvalidArchive)) ()))
+    (count (short bytes (+ end 10)))
+    (length (byte-array/get-i32-le bytes (+ end 12)))
+    (at (byte-array/get-i32-le bytes (+ end 16)))]
+    (do
+      (if (or (!= (byte-array/get-i32-le bytes (+ end 4)) 0)
+        (!= count (short bytes (+ end 8))) (= count 65535) (< length 0) (< at 0))
+        (raise (variant Error UnsupportedArchive)) ())
+      (if (> count maximum) (raise (variant Error EntryLimit)) ())
+      (if (or (!= length (- end at)) (< length (* count 46)) (< at (* count 30))
+        (and (= count 0) (!= at 0)))
+        (raise (variant Error InvalidArchive)) ())
+      (variant _ Ok (new Directory at end count)))))
+
+; Checks the size of each metadata field while leaving its payload uninterpreted.
+(fn/private extras [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T unit/T Error)
+  (if (= at end) (variant _ Ok ())
+    (do
+      (if (< (- end at) 4) (raise (variant Error InvalidArchive)) ())
+      (if (= (short bytes at) 1) (raise (variant Error UnsupportedArchive)) ())
+      (let n (short bytes (+ at 2))
+        (if (> n (- (- end at) 4)) (raise (variant Error InvalidArchive))
+          (extras bytes (+ (+ at 4) n) end))))))
+
+(fn/private features [(method i32/T) (flags i32/T)] (result/T unit/T Error)
+  (do
+    (if (and (!= method 0) (!= method 8)) (raise (variant Error UnsupportedMethod method)) ())
+    ; Permit UTF-8 names, a trailing descriptor and the DEFLATE compression level bits.
+    (if (!= flags (i32/& flags (if (= method 8) 2062 2056)))
+      (raise (variant Error UnsupportedFlags flags)) ())
+    (variant _ Ok ())))
+
+(fn/private regular [(bytes byte-array/T) (at i32/T) (name text/T)] bool/T
+  (let/* [
+    (host (byte-array/get bytes (+ at 5)))
+    (type (i32/>>> (byte-array/get bytes (+ at 41)) 4))
+    (folder (text/ends-with name "/"))]
+    (and
+      (or folder (= (i32/& (byte-array/get bytes (+ at 38)) 16) 0))
+      (or (and (!= host 3) (!= host 19)) (= type 0) (= type (if folder 4 8))))))
+
+(fn/private member [(bytes byte-array/T) (cursor Cursor) (end i32/T) (index i32/T)]
+  (result/T Member Error)
+  (let/* [
+    (at (get cursor at))
+    (_ (if (or (< (- end at) 46) (! (signature bytes at 1 2)))
+      (raise (variant Error InvalidArchive)) ()))
+    (flags (short bytes (+ at 8)))
+    (method (short bytes (+ at 10)))
+    (_ (try/result (features method flags)))
+    (checksum (byte-array/get-i32-le bytes (+ at 16)))
+    (packed (byte-array/get-i32-le bytes (+ at 20)))
+    (size (byte-array/get-i32-le bytes (+ at 24)))
+    (offset (byte-array/get-i32-le bytes (+ at 42)))
+    (_ (if (or (< packed 0) (< size 0) (< offset 0) (> (short bytes (+ at 6)) 20)
+      (!= (short bytes (+ at 34)) 0)) (raise (variant Error UnsupportedArchive)) ()))
+    (_ (if (> size (get cursor remaining)) (raise (variant Error OutputLimit)) ()))
+    (start (+ at 46))
+    (n (short bytes (+ at 28)))
+    (extra (short bytes (+ at 30)))
+    (comment (short bytes (+ at 32)))
+    (_ (if (> (+ n (+ extra comment)) (- end start)) (raise (variant Error InvalidArchive)) ()))
+    (stop (+ start n))
+    (name (try/result (utf8/decode-range bytes start stop) :map-error (lambda [_] (variant Error InvalidName index))))
+    (_ (if (and (= (i32/& flags 2048) 0) (!= n (text/code-unit-length name)))
+      (raise (variant Error InvalidName index)) ()))
+    (_ (try/result (register (get cursor seen) index name size)))
+    (_ (if (! (regular bytes at name)) (raise (variant Error UnsupportedArchive)) ()))
+    (_ (if (and (= method 0) (!= packed size)) (raise (variant Error LengthMismatch name)) ()))
+    (_ (try/result (extras bytes stop (+ stop extra))))]
+    (do
+      (set cursor at (+ stop (+ extra comment)))
+      (set cursor remaining (- (get cursor remaining) size))
+      (variant _ Ok (new Member name start n offset flags method checksum packed size 0)))))
+
+(fn/private same-name [(bytes byte-array/T) (a i32/T) (b i32/T) (n i32/T)] bool/T
+  (or (= n 0) (and (= (byte-array/get bytes a) (byte-array/get bytes b))
+    (same-name bytes (+ a 1) (+ b 1) (- n 1)))))
+
+(fn/private field [(actual i32/T) (expected i32/T) (deferred bool/T)] bool/T
+  (or (= actual expected) (and deferred (= actual 0))))
+
+(fn/private sizes [(bytes byte-array/T) (at i32/T) (record Member) (deferred bool/T)] bool/T
+  (and (field (byte-array/get-i32-le bytes at) (get record checksum) deferred)
+    (field (byte-array/get-i32-le bytes (+ at 4)) (get record packed) deferred)
+    (field (byte-array/get-i32-le bytes (+ at 8)) (get record size) deferred)))
+
+; Use the next physical offset to distinguish a descriptor signature from a CRC with the same bits.
+(fn/private descriptor [(bytes byte-array/T) (at i32/T) (end i32/T) (record Member)] bool/T
+  (if (= (i32/& (get record flags) 8) 0) (= at end)
+    (and
+      (or (= (- end at) 12) (and (= (- end at) 16) (signature bytes at 7 8)))
+      (sizes bytes (- end 12) record false))))
+
+(fn/private locate [(bytes byte-array/T) (record Member) (end i32/T)] (result/T unit/T Error)
+  (let/* [
+    (at (get record offset))
+    (error (variant Error InvalidHeader (get record name)))
+    (flags (get record flags))
+    (n (get record name-size))
+    (_ (if (and (>= (- end at) 30) (signature bytes at 3 4)
+      (<= (short bytes (+ at 4)) 20) (= (short bytes (+ at 6)) flags)
+      (= (short bytes (+ at 8)) (get record method))
+      (sizes bytes (+ at 14) record (!= (i32/& flags 8) 0))
+      (= (short bytes (+ at 26)) n)) () (raise error)))
+    (extra (short bytes (+ at 28)))
+    (start (+ at 30))
+    (_ (if (and (<= (+ n extra) (- end start))
+      (same-name bytes start (get record name-at) n)) () (raise error)))
+    (payload (+ start (+ n extra)))
+    (_ (try/result (extras bytes (+ start n) payload)))
+    (length (get record packed))]
+    (if (and (<= length (- end payload)) (descriptor bytes (+ payload length) end record))
+      (variant _ Ok (set record payload payload))
+      (raise error))))
+
+; Require an exact partition of the bytes before the central directory.
+; Archive order is independent of the order of local file headers.
+(fn/private layout [(bytes byte-array/T) (ordered (array/T Member)) (stop i32/T) (i i32/T)]
+  (result/T unit/T Error)
+  (if (= i (array/length ordered)) (variant _ Ok ())
+    (let/* [
+      (item (array/get ordered i))
+      (_ (if (and (= i 0) (!= (get item offset) 0)) (raise (variant Error InvalidArchive)) ()))
+      (next (+ i 1))
+      (end (if (= next (array/length ordered)) stop (get (array/get ordered next) offset)))
+      (_ (if (> end stop) (raise (variant Error InvalidArchive)) ()))
+      (_ (try/result (locate bytes item end)))]
+      (layout bytes ordered stop next))))
+
+(fn/private extract [(bytes byte-array/T) (record Member)] (result/T Entry Error)
+  (let/* [
+    (name (get record name))
+    (start (get record payload))
+    (end (+ start (get record packed)))
+    (size (get record size))
+    (data (if (= (get record method) 0)
+      (match (byte-array/slice bytes start end)
+        ((Some value) value)
+        (_ (raise (variant Error InvalidHeader name))))
+      (try/result (deflate/decode-range bytes start end size)
+        :map-error (lambda [cause]
+          (match cause
+            ((OutputLimit) (variant Error LengthMismatch name))
+            (_ (variant Error Deflate name cause)))))))]
+    (do
+      (if (!= (byte-array/length data) size) (raise (variant Error LengthMismatch name)) ())
+      (if (!= (crc32/checksum data) (get record checksum)) (raise (variant Error ChecksumMismatch name)) ())
+      (variant _ Ok (new Entry name data)))))
+
+; Decodes a complete classic ZIP archive in central directory order.
+; Accepts stored and raw DEFLATE entries, including streamed entries with data descriptors.
+; Checks names, record boundaries and declared sizes before decompressing any member.
+; @param limit Maximum sum of uncompressed file sizes in bytes.
+; @param max-entries Maximum number of files and directory entries, defaulting to 4,096.
+; @returns Independent entry bytes after validating every length and CRC-32.
+(fn decode [(bytes byte-array/T) (limit i32/T) (max-entries i32/T :default 4096)]
+  (result/T (array/T Entry) Error)
+  (let/* [
+    (_ (if (or (< limit 0) (< max-entries 0)) (raise (variant Error InvalidLimit)) ()))
+    (info (try/result (directory bytes max-entries)))
+    (cursor (new Cursor (get info offset) limit (set/create)))
+    (records (try/result (array/try-init (get info count) (lambda [index] (member bytes cursor (get info end) index)))))
+    (_ (if (!= (get cursor at) (get info end)) (raise (variant Error InvalidArchive)) ()))
+    (ordered (array/sorted-by records (lambda [record] (get record offset))))
+    (_ (try/result (layout bytes ordered (get info offset) 0)))]
+    (array/try-map records (lambda [record] (extract bytes record)))))
+
+(struct/private Packed [(name byte-array/T) (body byte-array/T) (size i32/T) (checksum i32/T)
+  (folder bool/T) (offset i32/T)])
+
+(struct/private PackSize [(mut local i32/T) (mut remaining i32/T)])
+
+; The compressed result has to beat the original even when the caller has spare room.
+(fn/private pack-body [(entry Entry) (room i32/T) (compress bool/T)] (result/T byte-array/T Error)
+  (let/* [
+    (data (get entry data))
+    (size (byte-array/length data))]
+    (do
+      (if (and compress (> size 0))
+        (match (deflate/encode data (if (< room size) room (- size 1)))
+          ((Ok body) (return (variant _ Ok body)))
+          ((Err (OutputLimit)) ())
+          ((Err reason) (raise (variant Error Deflate (get entry name) reason))))
+        ())
+      (if (> size room) (raise (variant Error OutputLimit)) (variant _ Ok data)))))
+
+(fn/private pack-entry [(entry Entry) (index i32/T) (seen (set/T text/T)) (plan PackSize) (compress bool/T)]
+  (result/T Packed Error)
+  (let/* [
+    (name (get entry name))
+    (data (get entry data))
+    (size (byte-array/length data))
+    (_ (try/result (register seen index name size)))
+    (bytes (try/result (utf8/encode name) :map-error (lambda [_] (variant Error InvalidName index))))
+    (n (byte-array/length bytes))
+    (_ (if (> n 65535) (raise (variant Error InvalidName index)) ()))
+    (room (- (get plan remaining) (* 2 n)))
+    (_ (if (< room 0) (raise (variant Error OutputLimit)) ()))
+    (body (try/result (pack-body entry room compress)))
+    (offset (get plan local))
+    (length (byte-array/length body))]
+    (do
+      (set plan local (+ offset (+ (+ 30 n) length)))
+      (set plan remaining (- room length))
+      (variant _ Ok (new Packed bytes body size (crc32/checksum data) (text/ends-with name "/") offset)))))
+
+; The zero-filled buffer already supplies empty fields and midnight.
+(fn/private write-entry [(out byte-array/T) (central i32/T) (item Packed)] i32/T
+  (let/* [
+    (offset (get item offset))
+    (n (byte-array/length (get item name)))
+    (length (byte-array/length (get item body)))
+    (compressed (< length (get item size)))
+    (version (if (or compressed (get item folder)) 20 10))]
+    (do
+      (byte-array/copy out offset (byte-array/literal 80 75 3 4) 0 4)
+      (byte-array/write-i16-le out (+ offset 4) version)
+      (byte-array/write-i16-le out (+ offset 6) 2048)
+      (byte-array/write-i16-le out (+ offset 8) (if compressed 8 0))
+      (byte-array/write-i16-le out (+ offset 12) 33)
+      (byte-array/write-i32-le out (+ offset 14) (get item checksum))
+      (byte-array/write-i32-le out (+ offset 18) length)
+      (byte-array/write-i32-le out (+ offset 22) (get item size))
+      (byte-array/write-i16-le out (+ offset 26) n)
+      (byte-array/copy out (+ offset 30) (get item name) 0 n)
+      (byte-array/copy out (+ (+ offset 30) n) (get item body) 0 length)
+      (byte-array/copy out central (byte-array/literal 80 75 1 2) 0 4)
+      (byte-array/set out (+ central 4) 20)
+      (byte-array/set out (+ central 5) 3)
+      ; The 26 bytes from the extraction version through the extra field length are identical.
+      (byte-array/copy out (+ central 6) out (+ offset 4) 26)
+      (if (get item folder) (byte-array/set out (+ central 38) 16) ())
+      ; Unix attributes use 040755 for directories and 0100644 for regular files.
+      (byte-array/write-i16-le out (+ central 40) (if (get item folder) 16877 33188))
+      (byte-array/write-i32-le out (+ central 42) offset)
+      (byte-array/copy out (+ central 46) (get item name) 0 n)
+      (+ central (+ 46 n)))))
+
+; Writes a deterministic ZIP archive in input order with UTF-8 names and a fixed date of 1980-01-01.
+; Accepts at most 65,534 entries and rejects duplicate names.
+; @param limit Maximum encoded bytes including all headers, names and the central directory.
+; @param compress Tries raw DEFLATE for each file and stores the original on a tie or expansion.
+(fn encode [(entries (array/T Entry)) (limit i32/T) (compress bool/T :default true)] (result/T byte-array/T Error)
+  (let/* [
+    (count (array/length entries))
+    (_ (if (< limit 0) (raise (variant Error InvalidLimit)) ()))
+    (_ (if (> count 65534) (raise (variant Error EntryLimit)) ()))
+    ; Reserve the end record and both fixed headers per entry before allocating any payload.
+    (room (- (- limit 22) (* count 76)))
+    (_ (if (< room 0) (raise (variant Error OutputLimit)) ()))
+    (plan (new PackSize 0 room))
+    (seen ((set/create text/T)))
+    (packed (try/result (array/try-init count
+      (lambda [i] (pack-entry (array/get entries i) i seen plan compress)))))
+    (out (byte-array/create (- limit (get plan remaining))))
+    (central (get plan local))
+    (end (array/fold packed central (lambda [at item] (write-entry out at item))))]
+    (do
+      (byte-array/copy out end (byte-array/literal 80 75 5 6) 0 4)
+      (byte-array/write-i16-le out (+ end 8) count)
+      (byte-array/write-i16-le out (+ end 10) count)
+      (byte-array/write-i32-le out (+ end 12) (- end central))
+      (byte-array/write-i32-le out (+ end 16) central)
+      (variant _ Ok out))))

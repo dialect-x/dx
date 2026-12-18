@@ -3286,6 +3286,11 @@ Gzip validates optional header checksums, member lengths and CRC-32 across conca
 Zlib checks the advertised window and Adler-32 and reports unsupported preset dictionaries.
 Run `tests/commands.sh compression` to compare generated streams, check limits and verify that invalid input produces no partial output.
 
+[ZIP archives](.claude/skills/dx/references/standard-library.md#zip-archives) use named byte arrays and a separate limit for the number of entries.
+The reader checks local records, central directory entries and optional trailing descriptors before decompressing any file.
+The deterministic writer stores each file directly or uses a smaller raw DEFLATE representation.
+Run `./dx test tests/zip-read.test.dx tests/zip-write.test.dx` to check both directions and their byte limits.
+
 ### Dates, instants and time zones
 
 The [calendar guide](.claude/skills/dx/references/standard-library.md#dates-and-instants) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
