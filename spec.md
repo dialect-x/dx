@@ -181,10 +181,13 @@ The launcher checks both types and definitions in the same snapshot and exercise
 The checker validates the fixed callback at the call site even if the receiver ignores it.
 Only the other case can supply a row, including when the caller supplies the payload of an optional argument.
 
+[Word iteration](std/text.dx) consumes both units of a valid surrogate pair and counts an isolated surrogate as one position.
+The [word tests](tests/text.test.dx) cover every surrogate value next to a separator, another surrogate or the end of the input.
+
 ## Next small milestone
 
-Check word iteration on unpaired UTF-16 surrogates at the end of a string and before a separator.
-Preserve every original unit and the boundaries around valid surrogate pairs.
+Preserve arbitrary UTF-16 units in split fields, joins and builder snapshots.
+Measure packed copies on representative strings and check that the strict slicing and construction primitives still reject malformed inputs.
 
 ## Implementation notes
 

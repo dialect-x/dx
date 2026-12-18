@@ -2729,9 +2729,10 @@ Each payload type must implement `text/Display`.
 Display calls the formatter only for the payload present at runtime.
 Text payloads appear verbatim, including spaces and newlines.
 
-Use `(text/words source)` to pull whitespace-separated tokens as an `(iter/T text/Word)`.
+Use `(text/words source)` to pull tokens separated by ASCII whitespace as an `(iter/T text/Word)`.
 Each word has a `value` field containing its text and zero-based `start` and exclusive `end` fields measured in Unicode scalar values from the start of the input.
 Each tab counts as one scalar.
+An unpaired UTF-16 unit stays in the word and counts as one position.
 Adjacent ASCII whitespace produces no empty tokens.
 For example, `"🙂  x"` yields spans [0, 1) and [3, 4).
 `text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.

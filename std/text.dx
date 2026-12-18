@@ -147,16 +147,20 @@
   (if (and (i32/less-unsigned at (text/code-unit-length s)) (character/is-whitespace (text/code-unit-at s at)))
     (skip-whitespace s (+ at step) step) at))
 
+; Preserve every code unit in ranges selected by the text scanners, including unpaired surrogates.
+(fn/private copy-range [(s text/T) (start i32/T) (end i32/T)] text/T
+  (let/* [
+    (length (- end start))
+    (out (u16-array/repeat 0 length))]
+    (do (u16-array/copy out 0 (ref/cast u16-array/T s) start length)
+      (ref/cast text/T out))))
+
 (fn/private trim-sides [(s text/T) (leading bool/T) (trailing bool/T)] text/T
   (let/* [
     (size (text/code-unit-length s))
     (start (if leading (skip-whitespace s 0 1) 0))
-    (end (if (and trailing (< start size)) (+ (skip-whitespace s (- size 1) -1) 1) size))
-    (length (- end start))]
-    (if (= length size) s
-      (let out (u16-array/repeat 0 length)
-        (do (u16-array/copy out 0 (ref/cast u16-array/T s) start length)
-          (ref/cast text/T out))))))
+    (end (if (and trailing (< start size)) (+ (skip-whitespace s (- size 1) -1) 1) size))]
+    (if (= (- end start) size) s (copy-range s start end))))
 
 ; Removes leading Unicode whitespace and preserves unpaired UTF-16 units.
 (fn trim-start [(source text/T)] text/T (trim-sides source true false))
@@ -168,9 +172,19 @@
 (fn trim [(source text/T)] text/T (trim-sides source true true))
 
 ; Associates a token with its source position.
-; Keeps the text and its half-open range of Unicode scalar offsets.
+; Keeps the text and its half-open range of scalar offsets, counting each unpaired UTF-16 unit once.
 (struct Word [(value text/T) (start i32/T) (end i32/T)])
 (struct/private WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
+
+; Advance over a surrogate pair only when both units are present.
+(fn/private next-symbol [(s text/T) (at i32/T)] i32/T
+  (let next (+ at 1)
+    (match (text/code-unit-at s at)
+      ((:range 55296 56319) :when (< next (text/code-unit-length s))
+        (match (text/code-unit-at s next)
+          ((:range 56320 57343) (+ next 1))
+          (_ next)))
+      (_ next))))
 
 (fn/private next-word [(c WordCursor)] (option/T Word)
   (let/* [
@@ -187,17 +201,16 @@
           (do
             (set c scalar-offset start)
             (while (and (< (get c unit-offset) length) (! (ascii/is-whitespace (text/code-unit-at s (get c unit-offset)))))
-              (let at (get c unit-offset)
-                (do
-                  (set c unit-offset (+ at (match (text/code-unit-at s at) ((:range 55296 56319) 2) (_ 1))))
-                  (set c scalar-offset (+ (get c scalar-offset) 1)))))
+              (do
+                (set c unit-offset (next-symbol s (get c unit-offset)))
+                (set c scalar-offset (+ (get c scalar-offset) 1))))
             (variant option/T Some
-              (new Word (text/slice s first (get c unit-offset)) start (get c scalar-offset)))))))))
+              (new Word (copy-range s first (get c unit-offset)) start (get c scalar-offset)))))))))
 
 (impl iter/Cursor WordCursor (type Item Word) (next next-word))
 
 ; Tokenizes text separated by ASCII whitespace.
-; Yields nonempty words and their scalar offsets in source order.
+; Yields nonempty words and their scalar offsets in source order, preserving unpaired UTF-16 units.
 (fn words [(source text/T)] (iter/T Word)
   (iter/of-cursor (new WordCursor source 0 0)))
 

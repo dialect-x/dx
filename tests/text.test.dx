@@ -1,4 +1,27 @@
+(import std/array)
+(import std/iter)
 (import std/text)
+(import std/u16-array :as units)
+
+(test "word boundaries count each unpaired UTF-16 unit once and keep valid pairs together"
+  (iter/all (iter/range 0 1024) (lambda [i]
+    (let/* [
+      (high (+ 55296 i))
+      (low (+ 56320 i))
+      (source (ref/cast text/T (units/literal high 32 high high low 9 low high)))
+      (words (array/of-iter (text/words source)))]
+      (match words
+        ((:array {value a start 0 end 1} {value b start 2 end 4} {value c start 5 end 7})
+          (and (text/= a (ref/cast text/T (units/literal high)))
+            (text/= b (ref/cast text/T (units/literal high high low)))
+            (text/= c (ref/cast text/T (units/literal low high)))))
+        (_ false))))))
+
+(test "a lone high surrogate forms a complete word"
+  (let source (ref/cast text/T (units/literal 56319))
+    (match (array/of-iter (text/words source))
+      ((:array {value value start 0 end 1}) (text/= source value))
+      (_ false))))
 
 (test "literal replacements consume nonoverlapping matches and preserve line endings"
   (and
