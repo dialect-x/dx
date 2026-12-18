@@ -5256,6 +5256,31 @@
       (bad "()" guarded "read")
       (bad "()" maybe ":when flag local"))))
 
+(test "separate arms cover all known constructors but guards and unknown cases keep the fallback"
+  (let/* [
+    (run (lambda [(left text/T) (right text/T) (guard text/T) (extra text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(enum State (On) (Off)) (enum Event (Left State) (Right) (Other)) "
+        "(fn root [(flag bool/T) (allow bool/T) (x State) (unknown Event)] i32/T :effects [] "
+        "  (let item (if flag (variant Event Left " left ") " right ") "
+        "    (match item ((Left (On)) " guard " 1) ((Right) 2) " extra " (_ (read)))))") "")))
+    (on "(variant _ On)")
+    (right "(variant Event Right)")
+    (denied (lambda [(left text/T) (other text/T) (guard text/T)]
+      (match (run left other guard "")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run on right "" ""))
+      (result/is-ok (run on right ":when true" "((Other) :when (do (read) true) 4)"))
+      (denied "x" right "")
+      (denied "(variant _ Off)" right "")
+      (denied on "(variant Event Other)" "")
+      (denied on "unknown" "")
+      (denied on right ":when allow")
+      (denied on right ":when (do (read) true)"))))
+
 (test "a later return prunes the fallback without hiding an earlier continuing callback"
   (let/* [
     (run (lambda [(first text/T) (second text/T) (guard text/T) (fallback text/T)]

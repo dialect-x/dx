@@ -343,11 +343,15 @@ When a match can return early, [both groups of arms](compiler/effect.dx) use the
 The continuing arms share one copy of the suffix and only their values flow into its local binding.
 The [splitArms model](verify/README.md) counts guard and continuation calls before invoking or discarding the chosen callback.
 
+When the subject can have several known constructors, [effect analysis](compiler/effect.dx) checks each one against the arms in order.
+Separate arms can cover every possible case and exclude the fallback.
+The [coveredCases model](verify/README.md) checks that an unknown nested pattern, a guard that can fail or an additional constructor can still reach the fallback.
+
 ## Next small milestone
 
-Exclude a fallback when separate earlier arms cover every known case of an enum.
-An undecided guard or nested pattern must keep its case available to later arms.
-Compare construction effects, guard calls and the selected callback with emitted Wasm.
+Use the cases that can still reach an arm to infer the callbacks bound by its pattern.
+After an earlier arm handles one constructor, an overlapping `:or` pattern must retain just the callbacks still available.
+Check literal and computed guards, aliases and early returns against emitted Wasm.
 
 ## Implementation notes
 

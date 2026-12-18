@@ -2445,7 +2445,7 @@
           (_ outcome))))))
 
 ; Keep every possible arm up to and including the first certain one.
-(fn/private each-reachable [(value (option/T Known)) (arms (array/T body/Arm)) (i i32/T)
+(fn/private visit-prefix [(value (option/T Known)) (arms (array/T body/Arm)) (i i32/T)
   (visit (-> i32/T body/Arm unit/T))] unit/T
   (if (= i (array/length arms)) ()
     (let arm (array/get arms i)
@@ -2454,7 +2454,22 @@
           ((Some false) ())
           ((Some true) (return (apply visit i arm)))
           (_ (apply visit i arm)))
-        (each-reachable value arms (+ i 1) visit)))))
+        (visit-prefix value arms (+ i 1) visit)))))
+
+; Each possible constructor can reach a different prefix of the same match.
+; Combine their live arms once in source order without expanding nested values.
+(fn/private each-reachable [(value (option/T Known)) (arms (array/T body/Arm))
+  (visit (-> i32/T body/Arm unit/T))] unit/T
+  (match value
+    ((Some (Aggregate {partial false type type content (Choices (:as (Link _ (Link _ _)) cases))}))
+      (let possible (array/repeat false (array/length arms))
+        (do
+          (list/for-each cases (lambda [entry]
+            (let only (aggregate type (variant _ Choices (list/prepend entry (list/empty))))
+              (visit-prefix only arms 0 (lambda [i _] (array/set possible i true))))))
+          (iter/for-each (iter/range 0 (array/length arms)) (lambda [i]
+            (if (array/get possible i) (apply visit i (array/get arms i)) ()))))))
+    (_ (visit-prefix value arms 0 visit))))
 
 ; Decide reachability in source order even after the effect view separates the exits.
 ; A possible continuing arm keeps the suffix live even when a later return is certain.
@@ -2463,7 +2478,7 @@
   (let/* [
     (resume (array/length source))
     (live (array/repeat false (+ resume 1)))
-    (_ (each-reachable value source 0 (lambda [i arm]
+    (_ (each-reachable value source (lambda [i arm]
       (do
         (array/set live i true)
         (if (returns-value (get arm body)) () (array/set live resume true))))))]
@@ -2481,7 +2496,7 @@
       (kept ((vector/create body/Arm)))
       (_ (match (get (array/get arms 0) order)
         ((Projected source _) (projected-arms value source arms kept))
-        (_ (each-reachable value arms 0 (lambda [_ arm] (vector/push kept arm))))))
+        (_ (each-reachable value arms (lambda [_ arm] (vector/push kept arm))))))
       (n (vector/length kept))]
       (if (or (= n 0) (= n (array/length arms))) arms (array/of-vector kept))))))
 

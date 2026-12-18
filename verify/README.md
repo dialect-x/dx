@@ -625,6 +625,11 @@ Count calls during construction, guards and the shared continuation separately f
 Check direct aliases, forwarding closures and discarded results.
 Dropping the early return must expose a forbidden call.
 
+Run `node verify/effect.mjs --model coveredCases --mutate` for 384 programs and 3,840 executions.
+Reverse the arms covering two possible constructors and vary payloads, guards and a third constructor.
+Compare setup, guard and fallback calls when a callback runs immediately, returns early or gets discarded.
+Omitting one constructor must expose a forbidden call.
+
 Run `node verify/effect.mjs --model orderedAlternatives --mutate` for 270 programs and 720 executions.
 An unknown constructor can precede a guaranteed match, a mismatch or both.
 Count setup and guard calls and compare the first selected callback with a direct call or a call through an alias.

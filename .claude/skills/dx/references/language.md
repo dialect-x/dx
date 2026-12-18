@@ -2489,6 +2489,8 @@ For example, `(match flag (true 1) (_ :when true 3) (_ (read)))` needs no permis
 A computed guard or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
 The checker keeps earlier uncertain arms and stops at the first arm that must run if reached.
+If the input can only be `Left` or `Right`, separate unconditional arms for those cases exclude a later fallback.
+A pattern that can reject the payload keeps the fallback possible for that case.
 A computed guard can still reject a matching pattern.
 Calls used to construct the message still count.
 
