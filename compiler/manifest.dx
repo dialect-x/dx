@@ -17,8 +17,8 @@
 ; Binds a dependency nickname to an exact Git revision.
 (struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
 
-; Selects a versioned WIT world from a local package directory.
-(struct World [(id text/T) (directory text/T)])
+; Selects a versioned WIT world and its local package directories.
+(struct World [(id text/T) (directory text/T) (dependencies (array/T text/T))])
 
 ; Names a sibling source file and its optional component interface.
 (struct Target [(name text/T) (entry text/T) (world (option/T World))])
@@ -117,6 +117,21 @@
           (_ false))))
     (_ false)))
 
+(fn/private wit-directory [(input text/T) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
+  (match (get item value)
+    ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
+      (if (and (relative raw) (single-line raw))
+        (let dir (path/normalize raw)
+          (if (set/insert seen dir) (variant _ Ok dir)
+            (raise (reader/diagnostic "dx.lib" input pos "duplicate WIT directory"))))
+        (raise (reader/diagnostic "dx.lib" input pos "expected a relative WIT directory"))))
+    (_ (raise (reader/diagnostic "dx.lib" input (get item start) "expected a local WIT (path ...)")))))
+
+(fn/private wit-dependency [(input text/T) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
+  (match (get item value)
+    ((Group 40 (:array {value (Symbol "depend")} path)) (wit-directory input seen path))
+    (_ (raise (reader/diagnostic "dx.lib" input (get item start) "expected (depend (path ...))")))))
+
 (fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
     (reader/diagnostic "dx.lib" (get fields input) at message))
@@ -132,13 +147,17 @@
             (raise (error at "expected a .dx file beside dx.lib"))))
           (world (match items
             ((:array _ _ _) :when (text/= kind "command") (variant (option/T World) None))
-            ((:array _ _ _ {value (Group 40 (:array {value (Symbol "world")} {value (Text id) start id-at}
-              {value (Group 40 (:array {value (Symbol "path")} {value (Text dir) start dir-at}))}))})
+            ((:array _ _ _ {value (Group 40 (:as (:array {value (Symbol "world")} {value (Text id) start id-at}
+              path :rest) parts))})
               :when (text/= kind "component")
-              (if (! (world-id id)) (raise (error id-at "expected namespace:package/world@version"))
-                (if (and (relative dir) (single-line dir))
-                  (variant _ Some (new World id (path/normalize dir)))
-                  (raise (error dir-at "expected a relative WIT directory")))))
+              (let/* [
+                (_ (if (world-id id) () (raise (error id-at "expected namespace:package/world@version"))))
+                (input (get fields input))
+                (seen ((set/create text/T)))
+                (dir (try/result (wit-directory input seen path)))
+                (deps (try/result (array/try-init (- (array/length parts) 3)
+                  (lambda [i] (wit-dependency input seen (array/get parts (+ i 3)))))))]
+                (variant _ Some (new World id dir deps))))
             (_ (raise (error pos "expected a command or a component with one local world")))))]
           (variant _ Ok (vector/push (get fields targets) (new Target name file world)))))
       (_ (raise (error (get item start) "expected a named command or component target"))))))

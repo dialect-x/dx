@@ -259,12 +259,12 @@ if [[ ${1-} == --target ]]; then
   if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
   plan=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
     --dir .::. "$standalone" target "$2" </dev/null)
-  # The compiler rejects line breaks in all three fields.
+  # The compiler rejects line breaks in every field, including local WIT paths.
   fields=()
   while IFS= read -r field; do fields+=("$field"); done <<< "$plan"
   entry=${fields[0]}
-  if (( ${#fields[@]} == 3 )); then
-    component=("${fields[1]}" "${fields[2]}")
+  if (( ${#fields[@]} >= 3 )); then
+    component=("${fields[@]:1}")
     if [[ $mode == run ]]; then
       echo 'Build a component with dx build --target and invoke it through a component host.' >&2
       exit 2
@@ -354,7 +354,7 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && -z $workspace &
 fi
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
-    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}"
+    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" "${component[@]}"
   fi
   if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
@@ -418,7 +418,7 @@ case $mode in
   *) usage; exit 2 ;;
 esac
 if (( ${#component[@]} )); then
-  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}" "$output"
+  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "${component[@]}"
 fi
 if [[ $entry != - && $entry != *.dx ]] && { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then
   echo 'Expected a .dx file or an extensionless script with a shebang.' >&2

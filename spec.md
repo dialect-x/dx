@@ -38,7 +38,9 @@ Component targets accept `bool/T` for WIT Boolean parameters and results.
 Use `export/values` when the WIT function returns no values.
 The [component checks](tests/component.mjs) exercise both Boolean inputs and call through a typed dX reference.
 Component checks and builds reuse the same adapted core module while the compiler and dX inputs remain unchanged.
-Each invocation still resolves the target and validates the current WIT package before publishing any output.
+Each invocation still resolves the target and validates the current WIT packages before publishing any output.
+Declare each local WIT dependency inside the selected `world` with `(depend (path "..."))`.
+The [component checks](tests/component.mjs) revisit a transitive include after edits even on a core cache hit.
 
 The compiler supplies the same one-based Unicode scalar coordinates to test listings, failure reports and source diagnostics.
 Use a rebuilt compiler with the checkout's test runner.
@@ -4853,8 +4855,9 @@ Each library owns its names and command paths are relative to the requested root
 The [motion example](wit/README.md#motion) wraps a core dX module in the `dx:motion/simulation@0.1.0` world with wasm-tools.
 The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
 
-[Named components](.claude/skills/dx/references/commands.md#named-components) support one local WIT package without dependencies.
-The self-hosted compiler resolves a typed target and reports the entry, world and directory through `dx deps`.
+[Named components](.claude/skills/dx/references/commands.md#named-components) select one world from a local WIT package.
+List additional package directories explicitly on the world, including transitive dependencies.
+The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
 The `component-inputs` query emits standalone core signatures for Boolean imports and forwards marked exports through an adapter shared by aliases.
 Typed dX references and ordinary core modules retain their original function identities.
@@ -5560,7 +5563,8 @@ Store local WIT packages under `wit/<name>/<version>/` in standard WIT syntax.
 Keep target choices and dependency metadata in S-expressions.
 Check the package identity, exact version and selected world against the files.
 Resolve local dependencies first and reject conflicts before compilation.
-Include the complete interface graph and adapter versions in build cache keys and session invalidation.
+Keep revalidating the complete interface graph on each invocation while only the adapted core is cached.
+Include all interface inputs and adapter versions in any future component cache keys and session invalidation.
 
 The [scalar export test](tests/component.mjs) compares the core and component results and checks signature rejection.
 The [host test](tests/component-host.mjs) checks a required import with and without its grant.

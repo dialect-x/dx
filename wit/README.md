@@ -58,6 +58,39 @@ The point starts at 3 and moves five units to the left each tick.
 It bounces at 0 and 10, visiting positions 2, 7 and 8 at the end of successive ticks.
 The invocation prints `8`.
 
+## Shared worlds
+
+A component can use the [motion interface](motion/0.1.0/simulation.wit) without copying its declarations.
+For example, put this file in `wit/replay/0.1.0/replay.wit`.
+
+```wit
+package dx:replay@0.1.0;
+
+/// Exposes the same simulation to a replay host.
+world preview {
+  include dx:motion/simulation@0.1.0;
+}
+```
+
+Add this target beside `motion` in [app/motion/dx.lib](../app/motion/dx.lib).
+
+```lisp
+(target preview (component "motion.dx")
+  (world "dx:replay/preview@0.1.0" (path "../../wit/replay/0.1.0")
+    (depend (path "../../wit/motion/0.1.0"))))
+```
+
+Run `../../dx check --workspace ../.. --target preview` from `app/motion`.
+The first path must provide the selected world.
+Each `depend` contributes one additional local package to the WIT resolver.
+Write the package names and exact versions in WIT and list every dependency path here, including the transitive ones.
+All paths are relative to this `dx.lib` and must stay inside the granted workspace.
+Use a separate `-o` path when building several targets from the same dX file.
+
+The launcher assembles a private `deps` directory for wasm-tools on each check or build.
+Keep your source package directories free of `deps` and symlinks.
+No network access or extra runtime grants are needed.
+
 ## Manual assembly
 
 To inspect the intermediate files, build the same component in a temporary directory.

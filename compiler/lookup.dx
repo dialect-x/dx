@@ -238,7 +238,14 @@
           (entry (get target entry))
           (lines (match (get target world)
             ((None) (array/literal text/T entry))
-            ((Some world) (array/literal text/T entry (get world id) (get world directory)))))]
+            ((Some world)
+              (let deps (get world dependencies)
+                (array/init (+ 3 (array/length deps)) (lambda [i]
+                  (match i
+                    (0 entry)
+                    (1 (get world id))
+                    (2 (get world directory))
+                    (_ (array/get deps (- i 3))))))))))]
           (return (variant _ Ok (variant _ Lines lines)))))
       ((:or (FetchPlan) (CheckLock))
         (let/* [

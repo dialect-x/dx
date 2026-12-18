@@ -184,9 +184,14 @@
             (let/* [
               (id (json/quote (get world id)))
               (path (path/join (get lib directory) (get world directory)))
-              (dir (quote-path path))]
-              (if json (text/format "{\"name\":" name ",\"component\":" source ",\"world\":" id ",\"path\":" dir "}")
-                (text/format "\n    (target " name " (component " source ") (world " id " (path " dir ")))")))))))))]
+              (dir (quote-path path))
+              (deps (array/map (get world dependencies) (lambda [dep]
+                (let file (quote-path (path/join (get lib directory) dep))
+                  (if json file (text/format " (depend (path " file "))"))))))
+              (suffix (if (and json (> (array/length deps) 0))
+                (text/format ",\"witDependencies\":[" (text/join deps ",") "]") (text/join deps "")))]
+              (if json (text/format "{\"name\":" name ",\"component\":" source ",\"world\":" id ",\"path\":" dir suffix "}")
+                (text/format "\n    (target " name " (component " source ") (world " id " (path " dir ")" suffix "))")))))))))]
     (if (= (array/length rows) 0) ""
       (if json (text/format ",\"targets\":[" (text/join rows ",") "]") (text/join rows "")))))
 
