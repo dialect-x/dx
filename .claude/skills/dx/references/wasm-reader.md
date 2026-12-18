@@ -711,10 +711,11 @@ The [callback tests](../../../../tests/callback-recovery.mjs) link exports recov
 
 ### Recursive functions and continuations
 
-A function and a continuation can form a two-member recursion group when each refers to the other.
-The function must take or return the continuation and the continuation must name the function.
-Neither member can have a parent.
-The [reader](../../../../std/wasm.dx) retains both positions in `wasm/rec` and preserves each member’s `:wasm/open` flag independently.
+A recursion group can contain one continuation and several functions.
+The continuation names a function that takes or returns the continuation.
+Each member must be parentless.
+The [reader](../../../../std/wasm.dx) retains every position in `wasm/rec` and preserves each member’s `:wasm/open` flag independently.
+Even a function that no instruction uses contributes to the group’s identity at a module boundary.
 For example, a continuation can precede its callback.
 
 ```dx
@@ -734,9 +735,9 @@ For example, a continuation can precede its callback.
 A function implementing the grouped callback uses `:wasm/type Step`.
 An otherwise identical function outside the group has a different Wasm type.
 The [continuation tests](../../../../tests/continuation-recovery.mjs) call both signatures through one table and check that the mismatched call traps.
-Equivalent copies of a complete group reuse the same pair of declarations.
-Each use of the group charges the shared signature once against the expansion limit.
-A reference back to either member ends that branch of the expansion.
+Equivalent copies of a complete group reuse the same declarations in order.
+Each use of the group charges the signature shared by the continuation and its callback once against the expansion limit.
+A reference back to a member on the current path ends that branch of the expansion.
 
 ### Records with recursive callbacks
 
@@ -1911,7 +1912,7 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
-Callbacks at module scope can use standalone function types with or without parents, [groups of function types](#groups-of-function-types), [recursive function and continuation pairs](#recursive-functions-and-continuations) or [callbacks in recursive records](#records-with-recursive-callbacks).
+Callbacks at module scope can use standalone function types with or without parents, [groups of function types](#groups-of-function-types), [recursive function and continuation groups](#recursive-functions-and-continuations) or [callbacks in recursive records](#records-with-recursive-callbacks).
 Ordinary callback slots can refer to earlier singleton functions, continuations and supported groups of records or arrays.
 Records and standalone continuation roots may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.

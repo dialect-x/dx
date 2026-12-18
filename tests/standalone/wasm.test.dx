@@ -392,6 +392,35 @@
         (text/contains source "(cont/resume p0)")))
       (_ false))))
 
+; Two groups bind across the same ordered triple of functions and their continuation.
+; A changed parameter or continuation target makes the result declarations distinct.
+(test "continuation binding retains every member of a repeated callback group"
+  (let/* [
+    (module (lambda [(argument i32/T) (callback i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 40 5
+        78 3 96 0 1 100 2 96 1 argument 1 100 2 93 callback 93 0
+        78 3 96 0 1 100 6 96 1 127 1 100 6 93 5 93 5
+        96 1 100 7 0
+        3 2 1 8
+        7 5 1 1 102 0 0
+        10 13 1 11 0 65 251 0 32 0 225 7 3 26 11))))]
+    (and
+      (match (wasm/declaration (module 127 1) "f")
+        ((Ok source) (and
+          (text/contains source "(wasm/rec [R0000000004 R0000000005 R0000000006])")
+          (text/contains source "(cont/type R0000000006 R0000000005)")
+          (text/contains source "(cont/type/private R0000000003 R0000000004)")
+          (text/contains source "(cont/type R0000000007 R0000000005)")
+          (text/contains source "(as R0000000003 (cont/bind p0 123))")))
+        (_ false))
+      (match (wasm/declaration (module 126 1) "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false))
+      (match (wasm/declaration (module 127 0) "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false)))))
+
 ; Function types zero and two both take a nullable continuation.
 ; Only zero belongs to the group that defines the continuation.
 (test "cont.new distinguishes a recursive callback from its external signature"

@@ -3088,11 +3088,11 @@
           ((Some (:or (Struct) (Array))) (callback-aggregate types i first))
           ; Earlier functions are resolved through the ordinary callback path with their full group identity.
           ((Some (Func)) true)
-          ((Some (Cont)) (or (standalone-continuation types i) (paired-member types i)))
+          ((Some (Cont)) (or (standalone-continuation types i) (in-continuation-group types i)))
           (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
-; A leading callback pairs with a single record or continuation.
+; A leading callback pairs with a single record.
 (fn/private callback-first [(types TypeSection) (group RecGroup)] bool/T
   (and (= (get group count) 2)
     (match (get (array/get (get types types) (get group first)) composite)
@@ -3149,38 +3149,48 @@
     ((Function sig) (callback-back-edge sig index))
     (_ false)))
 
-; Recognize a parentless function and its continuation in either binary order.
-; The function must also mention the continuation to close the cycle.
-(fn/private continuation-pair [(types TypeSection) (group RecGroup)] (option/T (pair/T i32/T i32/T))
-  (if (!= (get group count) 2) (variant _ None)
+; A single continuation closes a cycle with its callback in a group of parentless functions.
+(fn/private continuation-cycle [(types TypeSection) (group RecGroup)] (option/T (pair/T i32/T i32/T))
+  (if (< (get group count) 2) (variant _ None)
     (let/* [
       (first (get group first))
+      (end (+ first (get group count)))
       (members (get types types))
-      (leading (callback-first types group))
-      (callback (if leading first (+ first 1)))
-      (continuation (if leading (+ first 1) first))]
-      (match (array/get members continuation)
-        ({supertype (None) composite (Continuation target)} :when (= target callback)
-          (match (array/get members callback)
-            ({supertype (None) composite (Function sig)} :when (callback-back-edge sig continuation)
-              (variant _ Some (pair/make callback continuation)))
-            (_ (variant _ None))))
-        (_ (variant _ None))))))
+      (continuation (try/option (iter/find (iter/range first end) (lambda [i]
+        (match (get (array/get members i) composite) ((Continuation _) true) (_ false))))))
+      (callback (match (array/get members continuation)
+        ({supertype (None) composite (Continuation target)} :when (in-group group target) target)
+        (_ (return (variant _ None)))))
+      (sig (match (get (array/get members callback) composite)
+        ((Function sig) sig)
+        (_ (return (variant _ None)))))]
+      (if (and (callback-back-edge sig continuation)
+        (iter/all (iter/range first end) (lambda [i] (or (= i continuation)
+          (match (array/get members i) ({supertype (None) composite (Function _)} true) (_ false))))))
+        (variant _ Some (pair/make callback continuation))
+        (variant _ None)))))
 
-(fn/private paired-member [(types TypeSection) (index i32/T)] bool/T
-  (match (type-group types index)
-    ((Some group) (match (continuation-pair types group) ((Some _) true) (_ false)))
-    (_ false)))
+; Repeated uses of a standalone continuation must not rescan every sibling of its callback.
+(fn/private in-continuation-group [(types TypeSection) (index i32/T)
+  (use AggregateUse :default (variant _ Unavailable))] bool/T
+  (let group (match (type-group types index) ((Some group) group) (_ (return false)))
+    (do
+      (match use
+        ((:or (Body b) (Exposed b _) (TableCall b) (Tag b))
+          (match (map/get (get (get b functions) info) (get group first))
+            ((Some {:has-continuation}) (return has-continuation))
+            (_ ())))
+        (_ ()))
+      (match (continuation-cycle types group) ((Some _) true) (_ false)))))
 
 ; Classify larger groups by their first two slots.
 ; The first use validates every member before any declaration is published.
 (fn/private function-group [(types TypeSection) (group RecGroup)] bool/T
   (if (= (get group count) 1) (self-callback types (get group first))
-    (or (iter/all (iter/range 0 2) (lambda [i]
+    (iter/all (iter/range 0 2) (lambda [i]
       (match (get (array/get (get types types) (+ (get group first) i)) composite)
-        ((Function _) true)
-        (_ false))))
-      (match (continuation-pair types group) ((Some _) true) (_ false)))))
+        ((:or (Function _) (Continuation _)) true)
+        (_ false))))))
 
 ; A function with a subtype header needs a named view when it widens to a parent.
 (fn/private declared-function [(types TypeSection) (index i32/T)] bool/T
@@ -3257,7 +3267,7 @@
             (let types (get (get bindings interface) types)
               (match (get (array/get (get types types) index) composite)
                 ((Function sig) (signature-dependencies types index sig rest))
-                ((Continuation target) :when (or (i32/less-unsigned target index) (paired-member types index))
+                ((Continuation target) :when (or (i32/less-unsigned target index) (in-continuation-group types index (variant _ Body bindings)))
                   (list/prepend (variant AggregateTask Inspect target) rest))
                 (_ (return (raise fail)))))
             rest))
@@ -3296,7 +3306,7 @@
     (stable (stable-member bindings index shape))]
     (do
       (map/put (get groups info) (get group first)
-        (new FunctionGroupInfo (- (callback-size-limit) (get budget left)) (- (get budget deepest) 1) stable))
+        (new FunctionGroupInfo (- (callback-size-limit) (get budget left)) (- (get budget deepest) 1) stable false))
       (map/put (get groups members) index (pair/make index shape))
       (variant _ Ok shape))))
 
@@ -3511,7 +3521,7 @@
           (match (get (array/get (get types types) index) composite)
             ((Continuation callback) (and (stable-group bindings callback) (stable-signature bindings shape)))
             (_ false))
-          ; The group checks both members together without following its back edge.
+          ; The group checks all siblings together without following the back edge.
           (stable-group bindings index))))
     ((:or (Callback {:shape}) (Continuation {:shape})) (stable-signature bindings shape))
     (_ true)))
@@ -3780,7 +3790,7 @@
   (result/T CallSignature ExpressionError)
   ; A parent can refer forward to a sibling, so a standalone signature scan could miss a valid upcast.
   (if (or (and (declared-function types index) (! (singleton-group types index)))
-    (self-callback types index) (paired-member types index))
+    (self-callback types index) (in-continuation-group types index use))
     (match (try/result (signature-visitor use index false 1 (signature-budget)))
       ((Callback {:shape}) (variant _ Ok (with shape {label ""})))
       (_ (raise (variant ExpressionError UnsupportedSignature))))
@@ -4882,19 +4892,23 @@
               (_ (trap)))))
         (_ ())))))
 
-; Install the continuation name before resolving its callback.
-; Both members share one signature layout and charge its slots only once.
-(fn/private group-signatures [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)]
-  (result/T (array/T CallSignature) ExpressionError)
-  (match (continuation-pair (get (get bindings interface) types) group)
+; Install the continuation name before resolving any sibling that may use it.
+; Sharing the underlying function's layout charges its slots only once.
+(fn/private group-signatures [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)
+  (cycle (option/T (pair/T i32/T i32/T)))] (result/T (array/T CallSignature) ExpressionError)
+  (match cycle
     ((Some [callback continuation])
       (let/* [
+        (first (get group first))
         (k (signature-placeholder bindings continuation))
         (path (list/prepend (pair/make continuation k) (list/empty)))
-        (f (try/result (sibling-shape bindings group callback path depth budget)))]
+        (shapes (try/result (array/try-init (get group count) (lambda [i]
+          (if (= (+ first i) continuation) (variant _ Ok k)
+            (sibling-shape bindings group (+ first i) path depth budget))))))
+        (f (array/get shapes (- callback first)))]
         (do (set k parameters (get f parameters))
           (set k result (get f result))
-          (variant _ Ok (if (= callback (get group first)) (array/literal _ f k) (array/literal _ k f))))))
+          (variant _ Ok shapes))))
     (_ (array/try-init (get group count) (lambda [i]
       (sibling-shape bindings group (+ (get group first) i) (list/empty) depth budget))))))
 
@@ -4928,11 +4942,13 @@
             (return (result/of-option (map/get members target) fail)))))
       (_ ())))
     (local (new SignatureBudget (get budget left) depth))
-    (shapes (try/result (group-signatures bindings group depth local)))
+    (cycle (continuation-cycle types group))
+    (shapes (try/result (group-signatures bindings group depth local cycle)))
     (stable (iter/all (iter/range 0 count) (lambda [i]
       (stable-member bindings (+ first i) (array/get shapes i)))))
     (_ (map/put (get groups info) first
-      (new FunctionGroupInfo (- (get budget left) (get local left)) (- (get local deepest) depth) stable)))
+      (new FunctionGroupInfo (- (get budget left) (get local left)) (- (get local deepest) depth) stable
+        (match cycle ((Some _) true) (_ false)))))
     (_ (note-depth budget (get local deepest)))
     (_ (set budget left (get local left)))
     (key (text/builder))
@@ -5894,6 +5910,8 @@
       (_ (return (raise failure)))))
     (bindings (try/result (continuation-bindings use failure)))
     (depth (match scope ((Inside _ _ d _ _) (+ d 1)) (_ 1)))
+    (_ (if (and (> (get group count) 1) (! (in-continuation-group (get (get bindings interface) types) callback use)))
+      (raise failure) ()))
     ([canonical shape] (try/result (function-member bindings group callback depth budget)
       :map-error (lambda [error] (signature-failure error failure))))
     (_ (match use
@@ -5902,12 +5920,14 @@
     (ref (new RefType true (variant HeapType TypeIndex canonical)))]
     (variant _ Ok (pair/make bindings (new CallbackType ref shape)))))
 
-(fn/private paired-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
+(fn/private grouped-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T ContinuationLayout ExpressionError)
   (let/* [
     (group (try/result (result/of-option (type-group types index) failure)))
-    ([callback continuation] (try/result (result/of-option (continuation-pair types group) failure)))
-    (_ (if (= index continuation) () (raise failure)))
+    ; The first use checks the complete group before publishing members.
+    (callback (match (get (array/get (get types types) index) composite)
+      ((Continuation target) :when (in-group group target) target)
+      (_ (raise failure))))
     ([bindings cb] (try/result (continuation-member scope group callback failure)))
     ([_ shape] (try/result (result/of-option (map/get (get (get bindings functions) members) index) failure)))]
     (variant _ Ok (new ContinuationLayout cb shape))))
@@ -5916,8 +5936,10 @@
   (result/T CallbackType ExpressionError)
   (let/* [
     (group (try/result (result/of-option (type-group types index) failure)))
-    (_ (if (!= (get group count) 1) (raise failure) ()))]
-    (if (or (declared-function types index) (self-callback types index))
+    (named (if (= (get group count) 1)
+      (or (declared-function types index) (self-callback types index))
+      (match (indexed-heap-kind types index) ((Some (Func)) true) (_ (raise failure)))))]
+    (if named
       (let [_ callback] (try/result (continuation-member scope group index failure))
         (variant _ Ok callback))
       (let ref (new RefType true (variant HeapType TypeIndex index))
@@ -5943,7 +5965,7 @@
 
 (fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T ContinuationLayout ExpressionError)
-  (if (! (standalone-continuation types index)) (paired-continuation scope types index failure)
+  (if (! (standalone-continuation types index)) (grouped-continuation scope types index failure)
     (match (array/get (get types types) index)
       ({:final :supertype composite (Continuation target)}
         (let/* [
@@ -8026,7 +8048,7 @@
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (layouts (map/T i32/T TableLayout))])
 
-(struct/private FunctionGroupInfo [(size i32/T) (height i32/T) (abi-stable bool/T)])
+(struct/private FunctionGroupInfo [(size i32/T) (height i32/T) (abi-stable bool/T) (has-continuation bool/T)])
 (struct/private FunctionGroups [(members (map/T i32/T (pair/T i32/T CallSignature)))
   (info (map/T i32/T FunctionGroupInfo))
   (canonical (map/T text/T i32/T)) (source text/Builder)])

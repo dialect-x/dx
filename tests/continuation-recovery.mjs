@@ -557,10 +557,9 @@ export function checkContinuations(path, reverse, compile) {
     assemble(compile(source))
   }
 
-  // Keep unsupported groups and external identities out of the named pair path.
+  // Keep unsupported groups and external identities out of the named continuation path.
   for (const declarations of [
     '(rec (type $f (func)) (type $k (cont $f)))',
-    '(rec (type $f (func (param (ref null $k)))) (type $k (cont $f)) (type (func)))',
     '(type $base (sub (func (param (ref null nocont))))) ' +
       '(rec (type $f (sub final $base (func (param (ref null $k))))) (type $k (cont $f)))',
   ]) {
@@ -1241,6 +1240,39 @@ export function checkContinuations(path, reverse, compile) {
       (func (export "run") (result i32)
         ref.null $task ref.func $answer cont.new $task resume $task))`)
 
+  // A sibling unused by the function still contributes to the continuation's group identity.
+  const paddedTasks = '(rec (type $f (func (param (ref null $k)))) (type $k (cont $f)) (type (func)))'
+  crossLink(`(module ${paddedTasks}
+    (func (export "receive") (param (ref $k)) ref.null $k local.get 0 resume $k))`, 'receive',
+    `(module ${paddedTasks}
+      (import "host" "receive" (func $receive (param (ref $k))))
+      (global $answer (mut i32) i32.const 0)
+      (func $work (type $f) i32.const 42 global.set $answer)
+      (elem declare func $work)
+      (func (export "run") (result i32)
+        ref.func $work cont.new $k call $receive global.get $answer))`)
+
+  // The provider binds across two equivalent groups while the client uses a single group.
+  const boundTasks = `(rec (type $bound (func (result (ref null $task))))
+    (type $step (func (param i32) (result (ref null $task))))
+    (type $task (cont $step)))`
+  crossLink(`(module ${boundTasks} (type $done (cont $bound))
+    (rec (type $aliasBound (func (result (ref null $aliasTask))))
+      (type $aliasStep (func (param i32) (result (ref null $aliasTask))))
+      (type $aliasTask (cont $aliasStep)))
+    (type $start (cont $aliasStep))
+    (func (export "bind") (param (ref $start)) (result (ref $done))
+      i32.const 41 local.get 0 cont.bind $start $done))`, 'bind',
+    `(module ${boundTasks}
+      (type $done (cont $bound)) (type $start (cont $step))
+      (import "host" "bind" (func $bind (param (ref $start)) (result (ref $done))))
+      (global $visits (mut i32) i32.const 0)
+      (func $work (type $step) local.get 0 global.set $visits ref.null $task)
+      (elem declare func $work)
+      (func (export "run") (result i32)
+        ref.func $work cont.new $start call $bind resume $done
+        ref.is_null global.get $visits i32.add))`)
+
   // A private record inside the callback still prevents an import through its continuation.
   assemble(`(module (type $cell (struct (field i32)))
     (rec (type $work (func (param (ref null $k)) (result (ref $cell)))) (type $k (cont $work)))
@@ -1248,6 +1280,16 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.deepEqual(reverse('run'), {status: 1, stdout: '',
     stderr: 'unsupported function signature or mismatched tail call results\n'})
+
+  // An unused sibling can make the whole group unstable at a tag boundary.
+  assemble(`(module
+    (type $cell (struct (field i32)))
+    (rec (type $unused (func (param (ref $cell))))
+      (type $work (func (param (ref null $job)))) (type $job (cont $work)))
+    (type $outer (cont $work))
+    (tag (export "notify") (param (ref $outer))))`)
+  validate()
+  assert.deepEqual(reverse('notify'), {status: 1, stdout: '', stderr: 'unsupported Wasm tag at index 0\n'})
 
   // A callback field can mention a continuation whose callback follows it in the binary.
   assemble(`(module ${recursive}

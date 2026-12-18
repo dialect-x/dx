@@ -687,11 +687,15 @@ A missing key returns `None` and a stored null still returns `Some` from both `m
 [Map tests](tests/map.test.dx) exercise collisions, growth, replacement and removal.
 The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
 
+A [recursive group](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include one continuation and multiple functions when its callback takes or returns the continuation.
+The reader keeps unused siblings in binary order because removing one changes the group's type.
+[Link tests](tests/continuation-recovery.mjs) exchange the grouped continuation between original and rebuilt modules.
+
 ## Next small milestone
 
-Recover a recursive group containing several functions and one continuation whose callback refers back to it.
-Preserve the position of each sibling and charge the shared signature only once.
-Check the declaration order, independent links and the cost of repeated uses in large groups.
+Reduce the cost of canonical path checks on a warm `dx test --filter` run across the checkout.
+Keep validating each recorded dependency even for a filtered-out suite.
+Verify that moving an import outside the compiler's directory grant still fails when its bytes and timestamp match.
 
 ## Implementation notes
 
