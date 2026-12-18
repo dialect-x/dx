@@ -224,10 +224,13 @@ Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COM
 The compiler uses it to assemble Wasm sections, callback bodies and declaration lists.
 The [vector tests](tests/vector.test.dx) cover self-appends across growth and preserve the length seen by existing cursors.
 
+[Array maps](std/array.dx) apply the callback directly in ascending index order.
+The [traversal tests](tests/array-traversal.test.dx) exercise changes to later elements, empty inputs and failure on the first or a subsequent call.
+
 ## Next small milestone
 
-Avoid allocating an adapter closure for each array mapping operation.
-Keep evaluation in order and stop at the first error while retaining host effect checks.
+Avoid allocating argument lists when substituting types without arguments.
+Preserve the distinction between a recursive specialization that grows and one that resets its type to a fixed value.
 
 ## Implementation notes
 

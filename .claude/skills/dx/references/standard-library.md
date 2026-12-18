@@ -1623,6 +1623,7 @@ Reversed or out-of-bounds indices return `None`.
 Like `array/clone`, a slice has independent slots and shares any referenced elements.
 Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects.
 Use `(array/map xs transform)` to produce a fresh array in source order.
+Each element is read just before its callback runs, so a callback can change a later element before it is visited.
 `(array/fold xs initial step)` passes the accumulator first.
 `(array/find xs predicate)` returns an option and stops at the first successful predicate.
 Use `(array/find-index xs predicate)` for the zero-based position of that match or `None`.

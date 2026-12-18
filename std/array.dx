@@ -45,10 +45,16 @@
     (if (= length 0) (array/literal T)
       (init-rest (array/repeat (make 0) length) 1 make))))
 
-; Transforms every array element.
+(fn/private (map-rest A B) [(items (array/T A)) (out (array/T B)) (index i32/T) (transform (-> A B))] (array/T B)
+  (if (= index (array/length items)) out
+    (do (array/set out index (transform (array/get items index)))
+      (map-rest items out (+ index 1) transform))))
+
+; Reads and transforms each element once in ascending index order.
 ; @returns a fresh array in the same order.
 (fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
-  (init (array/length items) (lambda [index] (transform (array/get items index)))))
+  (if (= (array/length items) 0) (array/literal B)
+    (map-rest items (array/repeat (transform (array/get items 0)) (array/length items)) 1 transform)))
 
 (fn/private (filter-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
@@ -86,10 +92,18 @@
       (let first (try/result (make 0))
         (try-init-rest make (array/repeat first length) 1)))))
 
-; Converts an array with a fallible function.
-; @returns the transformed array or the first error.
+(fn/private (try-map-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
+  (transform (-> A (result/T B E)))] (result/T (array/T B) E)
+  (if (= index (array/length items)) (variant _ Ok out)
+    (do (array/set out index (try/result (transform (array/get items index))))
+      (try-map-rest items out (+ index 1) transform))))
+
+; Transforms elements in ascending index order until the first error.
+; @returns the fresh array or the first error.
 (fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
-  (try-init (array/length items) (lambda [index] (transform (array/get items index)))))
+  (if (= (array/length items) 0) (variant _ Ok (array/literal B))
+    (let first (try/result (transform (array/get items 0)))
+      (try-map-rest items (array/repeat first (array/length items)) 1 transform))))
 
 (fn/private (fold-from A B) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
   (if (= index (array/length items)) acc

@@ -32,6 +32,44 @@
           (= (array/get (array/get items 0) 0) 42)))
       (_ false))))
 
+(test "mapping an empty array allocates a fresh result without invoking the callback"
+  (let items (array/literal i32/T)
+    (and (! (ref/same items (array/map items (lambda [_] i32/T (trap)))))
+      (match (array/try-map items (lambda [_] (r/T i32/T text/T) (trap)))
+        ((Ok out) (and (= (array/length out) 0) (! (ref/same items out))))
+        (_ false)))))
+
+(test "mapping reads each slot once in order and returns independent storage"
+  (let/* [
+    (items (array/literal _ 1 2 3))
+    (seen (array/literal _ 0))
+    (out (array/map items (lambda [n]
+      (do
+        (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
+        (if (= n 1) (array/set items 2 4) ())
+        (+ n 10)))))]
+    (and (= (array/get seen 0) 124)
+      (match items ((:array 1 2 4) true) (_ false))
+      (match out ((:array 11 12 14) true) (_ false)))))
+
+(test "fallible maps handle empty input and stop at the first error"
+  (let/* [
+    (seen (array/literal _ 0))
+    (step (lambda [(n i32/T)] (r/T text/T i32/T)
+      (do
+        (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
+        (if (> n 2) (raise n) (variant _ Ok (text/of-i32 n))))))]
+    (and
+      (match (array/try-map (array/literal i32/T) step)
+        ((Ok (:array)) true) (_ false))
+      (match (array/try-map (array/literal _ 1 2) step)
+        ((Ok (:array "1" "2")) true) (_ false))
+      (match (array/try-map (array/literal _ 3 4) step)
+        ((Err 3) true) (_ false))
+      (match (array/try-map (array/literal _ 2 4 5) step)
+        ((Err 4) true) (_ false))
+      (= (array/get seen 0) 12324))))
+
 (test "array visitors read each slot once in order, including later mutations"
   (let/* [
     (items (array/literal _ 1 2 3))
