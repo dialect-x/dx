@@ -1,4 +1,4 @@
-import {readFileSync, readdirSync} from 'node:fs'
+import {existsSync, readFileSync, readdirSync} from 'node:fs'
 import {readFile, SourceError} from './check-source.mjs'
 import {builtins} from './builtin-help.mjs'
 
@@ -32,7 +32,9 @@ const [synopsis, ...args] = process.argv.slice(2)
 const usage = synopsis.split('\n')[0].replace(/^Usage: dx /, '').split(' | dx ')
 const sexp = args[0] === '--sexp'
 const topics = sexp ? args.slice(1) : args
-const modules = readdirSync(root).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
+const [topic, arg, member] = topics
+const libraryTopic = topic === 'std' || topic?.startsWith('std/') || topic === '--search'
+const modules = libraryTopic && readdirSync(root).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 
 function fail(message) {
@@ -40,11 +42,12 @@ function fail(message) {
   process.exit(2)
 }
 
-const [topic, arg, member] = topics
 let catalog
-if (topic === '--file' || topic === '--search' || topic?.startsWith('std/') || (topic === 'std' && (sexp || arg))) {
-  const {catalogReader} = await import('./documentation.mjs')
-  catalog = catalogReader()?.catalog ?? (await import('./checkout-catalog.mjs')).catalog
+if (topic === '--file' || (libraryTopic && (topic !== 'std' || sexp || arg))) {
+  // Checkout help runs offline even without a seed and never needs the compiler or its cache.
+  catalog = existsSync(new URL('../lib/catalog.wasm', import.meta.url))
+    ? (await import('./documentation.mjs')).catalogReader().catalog
+    : (await import('./checkout-catalog.mjs')).catalog
 }
 
 function library(name, symbol, term) {
