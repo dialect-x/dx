@@ -662,11 +662,15 @@ A [link test](tests/continuation-recovery.mjs) checks that a mutable global reta
 [Tests](tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
 Longer needles still use the linear-time prefix search.
 
+[`vector/get`](std/vector.dx) reads a zero-based index and traps outside the current length, including spare capacity.
+[`vector/maybe-get`](.claude/skills/dx/references/standard-library.md) remains available for uncertain indices.
+The [emitter](compiler/emit.dx) searches local slots from the most recent binding and forwards captures from enclosing functions without allocating an option per slot.
+
 ## Next small milestone
 
-Add checked direct indexing for growable vectors.
-Use it to resolve the most recent matching local binding without allocating an option for each slot.
-Verify invalid indices including unused capacity, capture forwarding and standalone size.
+Let a local or imported Wasm tag name a declared function type.
+Derive the payload and replies from that signature and preserve its recursion group position.
+Check that an independent consumer distinguishes two otherwise identical signatures in different slots.
 
 ## Implementation notes
 

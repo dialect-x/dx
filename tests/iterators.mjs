@@ -14,6 +14,7 @@ export function checkIterators(compile) {
 (import std/pair)
 (import std/vector)
 (fn vector [] (vector/T i32/T) (vector/create))
+(fn vector-get [(xs (vector/T i32/T)) (i i32/T)] i32/T (vector/get xs i))
 (fn append-range [(xs (vector/T i32/T)) (start i32/T) (end i32/T)] i32/T
   (do
     (vector/append-range xs (array/literal i32/T 1 2 3) start end)
@@ -178,6 +179,12 @@ export function checkIterators(compile) {
     assert.throws(() => api['append-range'](vector, start, end), WebAssembly.RuntimeError)
     assert.equal(api['append-range'](vector, 3, 3), 23)
   }
+  assert.throws(() => api['vector-get'](api.vector(), 0), WebAssembly.RuntimeError)
+  assert.equal(api['append-range'](vector, 0, 1), 231)
+  for (const i of [-2147483648, -1, 3, 4, 2147483647]) {
+    assert.throws(() => api['vector-get'](vector, i), WebAssembly.RuntimeError)
+  }
+  assert.deepEqual([0, 1, 2].map(i => api['vector-get'](vector, i)), [2, 3, 1])
   assert.equal(api['grow-during-fold'](0), 0)
   assert.equal(api['grow-during-fold'](4), 12348)
   for (const length of [0, 4]) {

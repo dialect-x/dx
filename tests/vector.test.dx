@@ -38,6 +38,15 @@
       (v/push xs (new Item 3))
       xs)))
 
+(test "indexed vector access reads only appended items and preserves their identity"
+  (let xs (triple 2)
+    (and (= (get (v/get xs 0) n) 1)
+      (= (get (v/get xs 2) n) 3)
+      (match (v/maybe-get xs 1)
+        ((Some middle) (ref/same middle (v/get xs 1)))
+        (_ false))
+      (match (v/maybe-get xs 3) ((None) true) (_ false)))))
+
 (test "comparison skips spare capacity and stops at the first difference"
   (let/* [
     (a (triple 2))

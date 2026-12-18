@@ -108,30 +108,34 @@
       (do (vector/push out 12) (binary/unsigned out (get state depth))))))
 
 ; Resolve captures on first read, forwarding through intervening lambdas.
-(fn/private slot [(state State) (token reader/Form) (type signature/Type) (index i32/T)] (result/T i32/T signature/Error)
-  (match (vector/maybe-get (get state slots) (- (- (vector/length (get state slots)) 1) index))
-    ((Some binder) (if (ref/same (get binder token) token) (variant _ Ok (get binder index)) (slot state token type (+ index 1))))
-    ((None)
-      (match (get state parent)
-        ((None) (raise (signature/problem (get state source) token "missing local binder")))
-        ((Some parent)
-          (let/* [
-            (outer (try/result (slot parent token type 0)))
-            (value (try/result (layout state type)))
-            ; Different binders can share one immutable slot in the parent.
-            (existing (vector/find (get state captures) (lambda [item]
-              (and (= outer (get item outer)) (equal/same value (get item type))))))
-            (local (match existing
-              ((Some item) (get item local))
-              (_
-                (let index (+ (get state parameters) (vector/length (get state locals)))
-                  (do
-                    (vector/push (get state locals) value)
-                    (vector/push (get state captures) (new Capture outer index value))
-                    index)))))]
-            (do
-              (vector/push (get state slots) (new Binding token local))
-              (variant _ Ok local))))))))
+(fn/private slot [(state State) (token reader/Form) (type signature/Type)] (result/T i32/T signature/Error)
+  (resolve-slot state token type (vector/length (get state slots))))
+
+(fn/private resolve-slot [(state State) (token reader/Form) (type signature/Type) (end i32/T)] (result/T i32/T signature/Error)
+  (if (> end 0)
+    (let binder (vector/get (get state slots) (- end 1))
+      (if (ref/same (get binder token) token) (variant _ Ok (get binder index))
+        (resolve-slot state token type (- end 1))))
+    (match (get state parent)
+      ((None) (raise (signature/problem (get state source) token "missing local binder")))
+      ((Some parent)
+        (let/* [
+          (outer (try/result (slot parent token type)))
+          (value (try/result (layout state type)))
+          ; Different binders can share one immutable slot in the parent.
+          (existing (vector/find (get state captures) (lambda [item]
+            (and (= outer (get item outer)) (equal/same value (get item type))))))
+          (local (match existing
+            ((Some item) (get item local))
+            (_
+              (let index (+ (get state parameters) (vector/length (get state locals)))
+                (do
+                  (vector/push (get state locals) value)
+                  (vector/push (get state captures) (new Capture outer index value))
+                  index)))))]
+          (do
+            (vector/push (get state slots) (new Binding token local))
+            (variant _ Ok local)))))))
 
 (fn/private opcode [(name text/T)] (option/T i32/T)
   (match name
@@ -726,7 +730,7 @@
                     (list/prepend (variant _ Save (get binding token) type) next)))))
               ; Resolve a live copy in this function so outer inputs still become captures.
               ((Local token)
-                (let index (try/result (slot state token (get value type) 0))
+                (let index (try/result (slot state token (get value type)))
                   (do
                     (vector/push (get state slots) (new Binding (get binding token) index))
                     (local-steps state results next))))
@@ -867,7 +871,7 @@
     (_ false)))
 
 (fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
-  (let index (try/result (slot state token type 0))
+  (let index (try/result (slot state token type))
     (variant _ Ok (match (concrete state type)
       ({head (Builtin) name (:or "Nullable" "funcref")} (load (get state out) index))
       (_ (read-slot state index))))))
@@ -2108,7 +2112,7 @@
 ; Resolve an immutable binder before the arguments and save a computed callee exactly once.
 (fn/private callee-slot [(state State) (callee body/Expr) (base i32/T)] (result/T i32/T signature/Error)
   (match (get callee op)
-    ((Local token) (slot state token (get callee type) 0))
+    ((Local token) (slot state token (get callee type)))
     (_ (do
       (try/result (expression state callee false))
       (variant _ Ok (save state (variant _ Ref base)))))))
@@ -2722,7 +2726,7 @@
         ((Local token)
           (match (get state recursion)
             ((Some {entry (User _ (Some {slot formal code code}))}) :when (>= (get code index) 0)
-              (match (slot state token (get (get item value) type) 0)
+              (match (slot state token (get (get item value) type))
                 ((Ok local) :when (= formal local) (variant _ Some (new StaticArgument (get item slot) code)))
                 (_ (variant _ None))))
             (_ (variant _ None))))
@@ -2746,7 +2750,7 @@
       (value (get arg value))
       (destination (get arg slot))
       (unchanged (match (get value op)
-        ((Local token) (= (try/result (slot state token (get value type) 0)) destination))
+        ((Local token) (= (try/result (slot state token (get value type))) destination))
         (_ false)))]
       (if unchanged (restart state loop site args (+ i 1) slots)
         (do
@@ -3151,7 +3155,7 @@
       ((Primitive "array/get" (:array {op (Local token)} {op (Int 0)})) :when (local-cell state token)
         (read-binding state token (get expr type)))
       ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (local-cell state token)
-        (let index (try/result (slot state token (get value type) 0))
+        (let index (try/result (slot state token (get value type)))
           (do (try/result (expression state value false))
             (vector/push out 33)
             (binary/unsigned out index)

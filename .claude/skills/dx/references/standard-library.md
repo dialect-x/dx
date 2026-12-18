@@ -284,7 +284,10 @@ Appending `xs` to itself duplicates its original elements once.
 Use `(vector/append-range xs items start end)` to copy the array slots in `[start, end)` while sharing the elements.
 Invalid bounds or an overflowing size trap before the vector changes.
 Capacity grows geometrically.
-`vector/length` counts appended items, and `vector/maybe-get` returns `None` for a negative index or one beyond the last item.
+`vector/length` counts appended items.
+Use `vector/get` for a zero-based index known to be in range.
+It traps for negative indices or indices at or beyond the length, even when the vector has spare capacity.
+Use `vector/maybe-get` to return `None` for an invalid index.
 Import `std/array` to collect a snapshot.
 `array/of-vector` copies the occupied slots into a fresh fixed-length array.
 The snapshot shares its elements with the vector and can be edited independently.

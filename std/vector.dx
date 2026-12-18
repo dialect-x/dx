@@ -73,6 +73,12 @@
       (array/copy (get xs items) size data start count)
       (set xs size total))))
 
+; Reads an appended element or traps for a negative index or one at or beyond the length.
+(fn (get Item) [(xs (T Item)) (index i32/T)] Item
+  (if (i32/less-unsigned index (get xs size))
+    (array/get (get xs items) index)
+    (trap)))
+
 ; Reads an index that might be invalid.
 ; @returns `None` for negative indices and indices at or beyond the length.
 (fn (maybe-get Item) [(xs (T Item)) (index i32/T)] (option/T Item)
