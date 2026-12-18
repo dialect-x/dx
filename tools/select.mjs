@@ -4,14 +4,18 @@ import {standaloneReader} from './reader.mjs'
 import {once} from 'node:events'
 import {protocolLines} from './standalone-session.mjs'
 import {basename, join} from 'node:path'
-import {lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'node:fs'
+import {
+  closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync,
+} from 'node:fs'
 import {randomUUID} from 'node:crypto'
+
+const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
 /**
  * Reads strict UTF-8 and preserves a leading byte order mark.
  */
 export function sourceText(path) {
-  return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(readFileSync(path))
+  return decoder.decode(readFileSync(path))
 }
 
 /**
@@ -60,9 +64,9 @@ const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--form
 function document(session, path, raw, deferred) {
   if (path.endsWith('.json')) {
     const {source, roots} = session.jsonDocument(path, raw)
-    return {raw, label: path + '#sexp', source, roots, units: source.length + raw.length}
+    return {label: path + '#sexp', source, roots, units: source.length + raw.length}
   }
-  return {raw, label: path, source: raw, roots: session.document(path, raw, deferred), units: raw.length}
+  return {label: path, source: raw, roots: session.document(path, raw, deferred), units: raw.length}
 }
 
 /**
@@ -71,6 +75,28 @@ function document(session, path, raw, deferred) {
  */
 export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, maxFiles = 1024} = {}) {
   const entries = new Map()
+  const scratch = Buffer.allocUnsafe(64 * 1024)
+  // Compare through EOF without allocating a new buffer for every unchanged file.
+  function read(path, old) {
+    if (path === '-') return readFileSync(0)
+    if (!old) return readFileSync(path)
+    const fd = openSync(path, 'r')
+    try {
+      let at = 0
+      for (;;) {
+        const n = readSync(fd, scratch)
+        if (!n) return at === old.length ? old : Buffer.from(old.subarray(0, at))
+        const chunk = scratch.subarray(0, n)
+        if (!chunk.equals(old.subarray(at, at + n))) {
+          // Keep the verified prefix and read the remaining bytes from the same descriptor.
+          return Buffer.concat([old.subarray(0, at), chunk, readFileSync(fd)])
+        }
+        at += n
+      }
+    } finally {
+      closeSync(fd)
+    }
+  }
   let size = 0
   function remove(path) {
     size -= entries.get(path).units
@@ -80,15 +106,17 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
     const request = session.compileRequest(query)
     const missing = new Set(entries.keys())
     const matches = []
-    function cached(path, raw) {
+    function cached(path) {
       missing.delete(path)
       const old = entries.get(path)
-      if (old?.raw === raw) return old
+      const bytes = read(path, old?.bytes)
+      if (old?.bytes === bytes) return old
+      const raw = decoder.decode(bytes)
       if (old) remove(path)
       const item = document(session, path, raw)
       // Eviction on overflow would discard every hit on the next ordered scan.
       if (entries.size < maxFiles && size + item.units <= maxUnits) {
-        entries.set(path, item)
+        entries.set(path, {...item, bytes})
         size += item.units
       }
       return item
@@ -169,9 +197,8 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
     }
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
-    const raw = sourceText(path === '-' ? 0 : path)
     const deferred = !cached && !adapted && replacement === undefined
-    const input = cached ? cached(path, raw) : document(session, path, raw, deferred)
+    const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), deferred)
     const {source} = input
     // One-shot queries normally parse while matching, so skipped files still need validation.
     if (required && !source.includes(required)) {

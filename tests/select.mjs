@@ -538,6 +538,22 @@ try {
     assert.deepEqual(select('(at 3)'), expected.slice(0, 1))
     assert.deepEqual(query('(replace (atom x) longer)'), expected.map(hit => ({...hit, replacement: 'longer'})))
     compareSpans('(atom x)')
+    // Split an atom across the comparison buffer and keep a form past the next read.
+    const prefix = '\ufeff;' + 'x'.repeat(65529) + '\n('
+    const suffix = ') ;' + 'x'.repeat(65536) + '\n(end)'
+    writeFileSync(path, prefix + 'λ' + suffix)
+    assert.equal(select('(atom λ)')[0].start, prefix.length)
+    const forms = () => select('(form)').map(match => match.text)
+    writeFileSync(path, prefix + 'μ' + suffix)
+    assert.deepEqual(forms(), ['(μ)', '(end)'])
+    const bytes = Buffer.from(prefix + 'μ' + suffix)
+    bytes[65536] = 0xff
+    writeFileSync(path, bytes)
+    assert.throws(() => select('(atom absent)'), {code: 'ERR_ENCODING_INVALID_ENCODED_DATA'})
+    writeFileSync(path, prefix + 'μ)')
+    assert.deepEqual(forms(), ['(μ)'])
+    writeFileSync(path, prefix + 'μ' + suffix)
+    assert.deepEqual(forms(), ['(μ)', '(end)'])
   }
   writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
   compareSpans('(at 0)', '(at 4)', '(at 6)', '(at 7)', '(at 10)', '(at 13)', '(at 19)', '(at 20)',

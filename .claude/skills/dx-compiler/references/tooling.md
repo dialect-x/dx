@@ -24,6 +24,11 @@ For a saved file, `check-inputs` records the hashes of the exact sources seen by
 Use a new private `DX_CACHE_DIR` to time a miss and repeat the command in the same cache to time a hit.
 Run `tests/commands.sh --compiler FILE.wasm local-compiler` to check invalidation on same-size edits, changed grants and a newly created lockfile.
 
+For [selector sessions](../../dx/references/commands.md#selector-sessions), measure both interactive requests and a continuous batch from launch to exit.
+Compare complete replies and peak memory as well as per-request time.
+Temporary buffers can improve individual queries while slowing sustained use.
+Run the `select` command group to cover late edits, invalid UTF-8, truncation and growth.
+
 For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.
 For entry edits, send `check-source ` followed by `JSON.stringify(source)` and a newline without writing the file.
 For an inspection, append a space and the query before the newline.

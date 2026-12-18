@@ -674,10 +674,15 @@ The [link tests](tests/signatures.mjs) exchange exceptions between dX and indepe
 The [link tests](tests/cli-recovery.mjs) exchange original and rebuilt providers and clients in both directions.
 A [suspension test](tests/continuation-recovery.mjs) resumes the handler’s reply with the same named tag signature.
 
+The [resident selector](tools/select.mjs) compares every file with its last successful byte sequence before decoding it again.
+It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
+[Session tests](tests/select.mjs) cover a split UTF-8 character, invalid input, recovery, truncation and growth.
+
 ## Next small milestone
 
-Reduce repeated UTF-8 decoding in `dx select --stdio` while checking the complete input on every request.
-Measure short interactive queries and sustained batches with real edits, invalid bytes and bounded cache sizes.
+Recover continuation transfers from an immutable global to a parent-typed initializer and from a narrower element segment into a parent table.
+Preserve the source segment’s type and widen global reads at the destination.
+Check arrays, tables, mutability and nullable values in both directions.
 
 ## Implementation notes
 
