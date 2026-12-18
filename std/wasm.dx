@@ -5502,13 +5502,14 @@
         (to (result-slot expected i))]
         (signature-slot-fits use types from to))))))
 
-; Parent inputs must fit the child and child results must fit the parent.
-(fn/private call-fits [(use AggregateUse) (types TypeSection) (child CallSignature) (parent CallSignature)] bool/T
-  (and (= (get (get child parameters) count) (get (get parent parameters) count))
+; After any bound prefix, parent inputs must fit the child and child results must fit the parent.
+(fn/private call-fits [(use AggregateUse) (types TypeSection) (child CallSignature) (parent CallSignature)
+  (bound i32/T :default 0)] bool/T
+  (and (= (get (get child parameters) count) (+ bound (get (get parent parameters) count)))
     (iter/all (iter/range 0 (get (get parent parameters) count)) (lambda [i]
       (let/* [
         (from (parameter-type (get parent parameters) i))
-        (to (parameter-type (get child parameters) i))]
+        (to (parameter-type (get child parameters) (+ bound i)))]
         (signature-slot-fits use types from to))))
     (results-fit use types (get child result) (get parent result))))
 
@@ -5771,16 +5772,30 @@
         (variant _ Ok expr))
       (_ (raise bad)))))
 
-(fn/private bound-count [(source CallSignature) (target CallSignature) (position i32/T)]
-  (result/T i32/T ExpressionError)
+; Compare the target against the remaining inputs and all results.
+; Only a different signature needs an annotation to preserve the target of cont.bind.
+(fn/private recover-bind [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
+  (target i32/T) (k Expression) (source CallSignature) (inputs (list/T Expression))] (result/T text/T ExpressionError)
   (let/* [
+    (failure (variant ExpressionError UnsupportedControl position))
+    (bad (variant ExpressionError UnsupportedOperandType position))
+    (next (get (try/result (continuation-callback ctx target failure)) shape))
     (params (get source parameters))
-    (suffix (get target parameters))
-    (skip (- (get params count) (get suffix count)))]
-    (if (and (>= skip 0) (same-results (get source result) (get target result))
-      (same-suffix params suffix skip 0))
-      (variant _ Ok skip)
-      (raise (variant ExpressionError UnsupportedOperandType position)))))
+    (suffix (get next parameters))
+    (bound (- (get params count) (get suffix count)))
+    (_ (if (< bound 0) (raise bad) ()))
+    (exact (and (same-results (get source result) (get next result)) (same-suffix params suffix bound 0)))
+    (_ (if (or exact (call-fits (body-aggregates ctx) (try/result (recovery-types ctx failure)) source next :bound bound))
+      () (raise bad)))
+    ([remaining args] (try/result (take-arguments ctx position inputs bound (variant option/T Some params) (list/empty))))
+    (call (variant Expression Bulk "(cont/bind" (list/prepend k args)))
+    (typed (if exact call
+      (let out (text/builder)
+        (do (write-native-signature out "(as (cont/T " next)
+          (text/append out " ")
+          (variant Expression Unary (variant Operator Numeric (text/of-builder out)) call)))))
+    (result (continuation-value target (capture ctx position typed)))]
+    (reconstruct rest ctx (+ position 1) (list/prepend result remaining))))
 
 (fn/private handoff-tag [(bindings DeclarationBindings) (tag i32/T) (bad ExpressionError)] (result/T CallSignature ExpressionError)
   (let sig (try/result (declare-tag bindings tag) :map-error (lambda [_] bad))
@@ -5909,6 +5924,7 @@
                   (variant Expression Unary (variant Operator Numeric (text/of-builder out)) value))))
             (_ value)))
           (_ (match op
+            ((ContBind _ target) (return (recover-bind ctx position rest target k shape inputs)))
             ((Switch _ tag) (return (recover-switch ctx position rest tag k shape inputs)))
             (_ ())))
           (clauses (match op
@@ -5928,21 +5944,13 @@
                 ((Link value tail)
                   (let exn (try/result (slot-operand ctx (gc-slot (new RefType true (variant HeapType Exn))) value position))
                     (pair/make tail (list/prepend exn clauses))))))
-            (_ (let count (match op
-              ((ContBind _ target)
-                (let next (try/result (continuation-callback ctx target failure))
-                  (try/result (bound-count shape (get next shape) position))))
-              (_ (get params count)))
-              (try/result (take-arguments ctx position inputs count (variant option/T Some params) clauses))))))
+            (_ (try/result (take-arguments ctx position inputs (get params count) (variant option/T Some params) clauses)))))
           (head (match op
-            ((ContBind _ _) "(cont/bind")
             ((ResumeThrow _ _ _) "(cont/resume-throw")
             ((ResumeThrowRef _ _) "(cont/resume-throw-ref")
             (_ "(cont/resume")))
           (call (variant Expression Bulk head (list/prepend k args)))
-          (after (match op
-            ((ContBind _ target) (list/prepend (continuation-value target (capture ctx position call)) remaining))
-            (_ (capture-results ctx position call (get shape result) remaining))))]
+          (after (capture-results ctx position call (get shape result) remaining))]
           (reconstruct rest ctx (+ position 1) after))))))
 
 (fn/private resolved-group-callback [(ctx Reconstructor) (group RecGroup) (target i32/T)

@@ -145,7 +145,11 @@ The continuation and its earlier function type must be final roots in singleton 
 A single callback result uses its bare type.
 For multiple results, recovery writes an ordered list such as `[i32/T i64/T]`, selects named targets with `ref/values` and binds all fields from one resume.
 For zero results, recovery writes `[]` in the result slot, uses `ref/values` for a named function and retains the resume for its effects without pushing a value.
-Binding consumes a prefix of the parameters and checks that the target retains the exact suffix and result.
+Binding consumes a prefix of the parameters.
+The reader writes `(cont/bind k arg ...)` when the target retains the remaining parameters and results.
+If the target narrows a remaining input or widens a result, the reader writes the [destination signature](wasm-interop.md#continuation-argument-inference) explicitly.
+For example, `(as (cont/T non-null-funcref) (cont/bind k 42))` erases the signature of a returned callback.
+The reader rejects changes in the opposite direction and mismatched result counts.
 An empty prefix still consumes the source continuation.
 
 Wasm pushes arguments before the continuation.

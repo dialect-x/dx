@@ -580,10 +580,14 @@ The [scope tests](compiler/symbol.test.dx) replace a private trait, change its s
 The checker shares parameter and result variance rules with declared native callbacks.
 The [execution checks](tests/commands/proposals.sh) pass a bound continuation across a function boundary before resuming it.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers `cont.bind` even when the target narrows a remaining parameter or widens a result.
+It writes `as` only when the target differs from the inferred continuation type.
+The [round trips](tests/continuation-recovery.mjs) preserve a dropped bind that traps and a mixed three-result resume.
+
 ## Next small milestone
 
-Recover `cont.bind` instructions whose destination changes the remaining parameter or result types.
-Write a type annotation when the inferred suffix differs and verify the rebuilt module with Wasmtime.
+Reduce the time and memory needed by one-shot structural queries over large sources.
+Keep repeated queries fast and preserve reader diagnostics on malformed input even when the required token is absent.
 
 ## Implementation notes
 

@@ -122,6 +122,33 @@
       ((Err (Expression (UnsupportedOperandType 3))) true)
       (_ false))))
 
+; The first i32 is bound and the remaining callback slot changes nullability.
+; Tags 99 and 100 encode nullable and non-null references respectively.
+; The result points to function type zero or the abstract function heap 112.
+(fn/private bind-module [(input i32/T) (remaining i32/T) (result i32/T) (exposed i32/T)] byte-array/T
+  (binary (byte-array/literal
+    1 28 6 96 0 0 96 2 127 input 0 1 100 result 96 1 remaining 0 1 100 exposed 93 1 93 2 96 1 100 3 0
+    3 2 1 5
+    7 5 1 1 102 0 0
+    10 12 1 10 0 65 42 32 0 225 3 4 26 11)))
+
+(test "a bind narrows its remaining input and widens its result"
+  (match (wasm/declaration (bind-module 99 100 0 112) "f")
+    ((Ok source) (text/contains source "(as (cont/T (FnRef []) non-null-funcref) (cont/bind p0 42))"))
+    (_ false)))
+
+(test "exact binds keep their inferred continuation type"
+  (match (wasm/declaration (bind-module 99 99 0 0) "f")
+    ((Ok source) (and (text/contains source "(cont/bind p0 42)") (! (text/contains source "(as (cont/T "))))
+    (_ false)))
+
+(test "a bind rejects a wider input or a narrower result independently"
+  (array/all (array/literal _ (bind-module 100 99 0 112) (bind-module 99 100 112 0))
+    (lambda [bytes]
+      (match (wasm/declaration bytes "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false)))))
+
 ; The tag takes a non-null continuation and replies with a nullable continuation.
 (test "a suspension checks the continuation payload independently of the reply"
   (let/* [
