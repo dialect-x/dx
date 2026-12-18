@@ -682,11 +682,16 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) can widen a child
 [Recovery tests](tests/continuation-recovery.mjs) copy and resume two independent continuations through a table and an array.
 [Declaration tests](tests/standalone/wasm.test.dx) reject narrowing, mutable source globals and incompatible nullability.
 
+[Maps](std/map.dx) store nullable links to entries without extra wrappers.
+A missing key returns `None` and a stored null still returns `Some` from both `map/get` and `map/take`.
+[Map tests](tests/map.test.dx) exercise collisions, growth, replacement and removal.
+The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
+
 ## Next small milestone
 
-Reduce allocation and field reads in [map](std/map.dx) by storing nullable entry links directly in the buckets.
-Keep missing keys distinct from present null values across collisions, replacement, resizing and removal.
-Check compiler bootstrap, module linking, standalone sizes and the effect on compiler edits.
+Recover a recursive group containing several functions and one continuation whose callback refers back to it.
+Preserve the position of each sibling and charge the shared signature only once.
+Check the declaration order, independent links and the cost of repeated uses in large groups.
 
 ## Implementation notes
 

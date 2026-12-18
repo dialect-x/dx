@@ -7,7 +7,7 @@
 (import std/result)
 (import std/pair)
 
-(enum/private (Chain K V) (End) (Link (Entry K V)))
+(type/alias/private (Chain K V) (Nullable (Entry K V)))
 (struct/private (Entry K V) [(key K) (code i32/T) (mut value V) (mut next (Chain K V))])
 ; Updates values by key.
 ; Keeps one entry per distinct key.
@@ -16,7 +16,7 @@
 ; Starts a new index.
 ; Allocates an empty hash map.
 (fn (create (K hash/Hash) V) [] (T K V)
-  (new (T K V) (array/repeat (variant _ End) 8) 0))
+  (new (T K V) (array/new-default (Chain K V) 8) 0))
 
 ; Indexes a stream of key and value pairs.
 ; Keeps the last value supplied for each key.
@@ -38,8 +38,10 @@
   (i32/& code (- (array/length buckets) 1)))
 
 (fn/private (find-entry (K equal/Eq) V) [(chain (Chain K V)) (key K) (code i32/T)] (Chain K V)
-  (match chain ((End) chain)
-    ((Link entry) (if (and (= code (get entry code)) (equal/same key (get entry key))) chain (find-entry (get entry next) key code)))))
+  (if (ref/is-null chain) chain
+    (let entry (ref/require-non-null chain)
+      (if (and (= code (get entry code)) (equal/same key (get entry key))) chain
+        (find-entry (get entry next) key code)))))
 
 ; Tests whether a key has a mapping.
 ; @returns `true` even when the mapped value is itself `None`.
@@ -47,27 +49,27 @@
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))]
-    (match (find-entry (array/get buckets (slot buckets code)) key code) ((End) false) ((Link _) true))))
+    (! (ref/is-null (find-entry (array/get buckets (slot buckets code)) key code)))))
 
 ; Reads an entry without removing it.
 ; @returns `Some` with its value or `None` for a missing key.
 (fn (get (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
   (let/* [
     (code (hash/of key))
-    (buckets (get table buckets))]
-    (match (find-entry (array/get buckets (slot buckets code)) key code)
-      ((End) (variant (option/T V) None))
-      ((Link entry) (variant (option/T V) Some (get entry value))))))
+    (buckets (get table buckets))
+    (chain (find-entry (array/get buckets (slot buckets code)) key code))]
+    (if (ref/is-null chain) (variant _ None)
+      (variant _ Some (get (ref/require-non-null chain) value)))))
 
 (fn/private (move-chain K V) [(chain (Chain K V)) (buckets (array/T (Chain K V)))] unit/T
-  (match chain ((End) ())
-    ((Link entry)
-      (let/* [
-        (i (slot buckets (get entry code)))
-        (next (get entry next))]
-        (do (set entry next (array/get buckets i))
-          (array/set buckets i chain)
-          (move-chain next buckets))))))
+  (if (ref/is-null chain) ()
+    (let/* [
+      (entry (ref/require-non-null chain))
+      (i (slot buckets (get entry code)))
+      (next (get entry next))]
+      (do (set entry next (array/get buckets i))
+        (array/set buckets i chain)
+        (move-chain next buckets)))))
 
 (fn/private (move-buckets K V) [(old (array/T (Chain K V))) (fresh (array/T (Chain K V))) (i i32/T)] unit/T
   (if (= i (array/length old)) ()
@@ -78,11 +80,11 @@
     (old (get table buckets))
     (capacity (array/length old))
     (buckets (if (and (= (get table size) capacity) (< capacity 1073741824))
-      (let fresh (array/repeat (variant (Chain K V) End) (* 2 capacity))
+      (let fresh (array/new-default (Chain K V) (* 2 capacity))
         (do (move-buckets old fresh 0) (set table buckets fresh) fresh))
       old))
     (i (slot buckets code))]
-    (do (array/set buckets i (variant (Chain K V) Link (new (Entry K V) key code value (array/get buckets i))))
+    (do (array/set buckets i (ref/nullable (new (Entry K V) key code value (array/get buckets i))))
       (set table size (+ 1 (get table size))))))
 
 ; Adds or updates an entry.
@@ -90,18 +92,18 @@
 (fn (put (K hash/Hash) V) [(table (T K V)) (key K) (value V)] unit/T
   (let/* [
     (code (hash/of key))
-    (buckets (get table buckets))]
-    (match (find-entry (array/get buckets (slot buckets code)) key code)
-      ((End) (insert table key code value))
-      ((Link entry) (set entry value value)))))
+    (buckets (get table buckets))
+    (chain (find-entry (array/get buckets (slot buckets code)) key code))]
+    (if (ref/is-null chain) (insert table key code value)
+      (set (ref/require-non-null chain) value value))))
 
 (fn/private (unlink (K equal/Eq) V) [(table (T K V)) (i i32/T) (key K) (code i32/T) (prev (Chain K V)) (chain (Chain K V))] (Chain K V)
-  (match chain ((End) chain)
-    ((Link entry)
+  (if (ref/is-null chain) chain
+    (let entry (ref/require-non-null chain)
       (if (and (= code (get entry code)) (equal/same key (get entry key)))
-        (do (match prev
-          ((End) (array/set (get table buckets) i (get entry next)))
-          ((Link parent) (set parent next (get entry next))))
+        (do (if (ref/is-null prev)
+          (array/set (get table buckets) i (get entry next))
+          (set (ref/require-non-null prev) next (get entry next)))
           (set table size (- (get table size) 1)) chain)
         (unlink table i key code chain (get entry next))))))
 
@@ -110,25 +112,24 @@
     (code (hash/of key))
     (buckets (get table buckets))
     (i (slot buckets code))]
-    (unlink table i key code (variant (Chain K V) End) (array/get buckets i))))
+    (unlink table i key code (ref/null (Entry K V)) (array/get buckets i))))
 
 ; Deletes a key without retrieving its value.
 ; @returns `true` only when an entry was removed.
 (fn (remove (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
-  (match (detach table key) ((End) false) ((Link _) true)))
+  (! (ref/is-null (detach table key))))
 
 ; Retrieves and deletes a mapping together.
 ; @returns its previous value or `None` if absent.
 (fn (take (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
-  (match (detach table key)
-    ((End) (variant option/T None))
-    ((Link entry) (variant option/T Some (get entry value)))))
+  (let chain (detach table key)
+    (if (ref/is-null chain) (variant _ None)
+      (variant _ Some (get (ref/require-non-null chain) value)))))
 
 (fn/private (copy-chain K V Item) [(chain (Chain K V)) (out (array/T Item)) (at i32/T)
   (project (-> (Entry K V) Item))] i32/T
-  (match chain
-    ((End) at)
-    ((Link entry)
+  (if (ref/is-null chain) at
+    (let entry (ref/require-non-null chain)
       (do (array/set out at (project entry))
         (copy-chain (get entry next) out (+ at 1) project)))))
 
@@ -140,14 +141,15 @@
 
 (fn/private (snapshot K V Item) [(table (T K V)) (bucket i32/T) (project (-> (Entry K V) Item))] (array/T Item)
   (if (= (size table) 0) (array/literal Item)
-    (let buckets (get table buckets)
-      (match (array/get buckets bucket)
-        ((End) (snapshot table (+ bucket 1) project))
-        ((Link first)
-          (let/* [
-            (out (array/repeat (project first) (size table)))
-            (next (copy-chain (get first next) out 1 project))]
-            (copy-buckets buckets (+ bucket 1) out next project)))))))
+    (let/* [
+      (buckets (get table buckets))
+      (chain (array/get buckets bucket))]
+      (if (ref/is-null chain) (snapshot table (+ bucket 1) project)
+        (let/* [
+          (first (ref/require-non-null chain))
+          (out (array/repeat (project first) (size table)))
+          (next (copy-chain (get first next) out 1 project))]
+          (copy-buckets buckets (+ bucket 1) out next project))))))
 
 ; Snapshots keys without requiring an ordering.
 ; @returns a fresh array in unspecified order.

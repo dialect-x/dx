@@ -2372,8 +2372,10 @@ Import `std/map` for a mutable `(map/T K V)` keyed by any type implementing `has
 `map/put` inserts or replaces, `map/get` returns an option, `map/contains` tests membership, `map/size` counts distinct keys and `map/remove` returns true if it removed a key.
 Use `(map/take table key)` to remove a key and retrieve its value in one lookup.
 It returns `Some value` or `None` if the key was absent.
+With a nullable value type, both `map/get` and `map/take` return `Some` for a stored null.
 Text keys compare by UTF-16 code units.
 The table grows automatically.
+After a change to the map layout, rebuild any Wasm modules that exchange maps or values containing them, including sets.
 [Map library](../../../../std/map.dx)
 
 For a record key, base both operations on the same identifying fields.

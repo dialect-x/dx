@@ -1,5 +1,6 @@
 (import std/map)
 (import std/array)
+(import std/iter)
 (import std/text)
 
 (struct/private Payload [(value i32/T)])
@@ -26,6 +27,28 @@
           (and
             (match before ((:array ["a" 2] ["b" 3]) true) (_ false))
             (match (map/entries table) ((:array ["a" 4]) true) (_ false))))))))
+
+(test "null map values stay distinct from missing keys across growth and removals"
+  (let/* [
+    (table ((map/create i32/T (Nullable Payload))))
+    (item (new Payload 42))]
+    (do
+      ; The nine keys share a bucket before and after the first resize.
+      (iter/for-each (iter/range 0 9) (lambda [i] (map/put table (* 16 i) (ref/null Payload))))
+      (map/put table 64 (ref/nullable item))
+      (and (= (map/size table) 9)
+        (map/contains table 32)
+        (match (map/get table 32) ((Some value) (ref/is-null value)) (_ false))
+        (match (map/take table 32) ((Some value) (ref/is-null value)) (_ false))
+        (! (map/contains table 32))
+        (match (map/take table 32) ((None) true) (_ false))
+        (map/remove table 128)
+        (map/remove table 0)
+        (match (map/take table 64)
+          ((Some value) (ref/same (ref/require-non-null value) item))
+          (_ false))
+        (= (map/size table) 5)
+        (match (map/keys table) ((:array 16 48 80 96 112) true) (_ false))))))
 
 (test "an empty map has no ordered entries"
   (= (array/length (map/entries ((map/create i32/T text/T)))) 0))
