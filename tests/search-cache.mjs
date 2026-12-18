@@ -29,7 +29,7 @@ async function checkModules(warm) {
 (export "first" a)
 `
   writeFileSync(entry, source, {flag: 'wx'})
-  const {toolModule} = await import(pathToFileURL(join(work, 'tools/standalone.mjs')))
+  const {compileStandalone, toolModule} = await import(pathToFileURL(join(work, 'tools/standalone.mjs')))
   const verify = () => {
     for (const names of [undefined, ['a', 'b'], ['b', 'a'], ['a']]) {
       const module = toolModule(compiler, entry, names)
@@ -54,16 +54,36 @@ async function checkModules(warm) {
   const select = ['select', '(form fn a)', 'sample.dx']
   assert.equal(execFileSync(dx, select, options), 'sample.dx:2:1: (fn a [] i32/T 1)\n')
   writeFileSync(entry, '(fn a [] i32/T 42)\n')
-  assert.equal(execFileSync(dx, select, warm), 'sample.dx:1:1: (fn a [] i32/T 42)\n')
+  const selected = 'sample.dx:1:1: (fn a [] i32/T 42)\n'
+  assert.equal(execFileSync(dx, select, warm), selected)
+
+  // Formatting can reuse select's reader when the bundled seed is byte-identical.
+  mkdirSync(join(work, 'lib'))
+  const seed = join(work, 'lib/dx.wasm')
+  const format = ['fmt', '--check', 'sample.dx']
+  writeFileSync(seed, readFileSync(compiler), {flag: 'wx'})
+  assert.equal(execFileSync(dx, format, warm), '')
+  // A small command replays a real reader build without another full compiler startup.
+  const report = compileStandalone(compiler, join(work, 'compiler/span.dx'), 'module-inputs')
+  const replay = join(work, 'replay.dx')
+  writeFileSync(replay, `(import std/cli) (fn main [] unit/T (cli/print ${JSON.stringify(report.toString())}))`, {flag: 'wx'})
+  writeFileSync(seed, compileStandalone(compiler, replay, 'build'))
+  assert.match(spawnSync(dx, format, warm).stderr, /compiler invoked/)
+  assert.equal(execFileSync(dx, format, options), '')
+  assert.equal(execFileSync(dx, select, warm), selected)
+  assert.equal(execFileSync(dx, format, warm), '')
+
   writeFileSync(entry, '(fn a [] i32/T 42\n')
   assert.equal(execFileSync(dx, ['fix', 'sample.dx'], warm), '(fn a [] i32/T 42)\n')
   for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/sexp.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))
-    const result = spawnSync(dx, select, warm)
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /compiler invoked/)
+    for (const args of [select, format]) {
+      const result = spawnSync(dx, args, warm)
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /compiler invoked/)
+    }
     writeFileSync(input, original)
   }
 }

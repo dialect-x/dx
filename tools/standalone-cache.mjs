@@ -2,10 +2,12 @@ import {createHash} from 'node:crypto'
 import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {cacheDir} from './cache-dir.mjs'
 import {encodeArtifact, publish, readArtifact} from './artifact.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+const bundled = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
 
 function current(inputs, entry, library, locate) {
   const files = new Map()
@@ -46,11 +48,17 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   const compilerHash = hash(binary)
   const key = hash(JSON.stringify([compilerHash, layout, query, names]))
   // Several tools can request different exports from the same file.
-  const path = query === 'build'
-    ? join(cacheDir, 'dx-standalone-v2', hash(entry) + '.bin')
-    : join(cacheDir, 'dx-modules-v2', hash(JSON.stringify([entry, query, names])) + '.bin')
-  const hit = load(path, key, entry, layout, locate)
-  if (hit) return {...hit, compilerHash}
+  const base = query === 'build'
+    ? join(cacheDir, 'dx-standalone-v2', hash(entry))
+    : join(cacheDir, 'dx-modules-v2', hash(JSON.stringify([entry, query, names])))
+  // Formatting and repair use the bundled seed even while the checkout compiler changes.
+  // Keep both modules and share a hit when compiler bytes and all inputs agree.
+  const slots = query !== 'module' ? ['.bin']
+    : resolve(compiler) === bundled ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
+  for (const suffix of slots) {
+    const hit = load(base + suffix, key, entry, layout, locate)
+    if (hit) return {...hit, compilerHash}
+  }
 
   // Compile with the bytes that identified this request even if another build replaces the seed.
   const work = mkdtempSync(join(tmpdir(), 'dx seed-'))
@@ -62,7 +70,7 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     if (query === 'check' && report === undefined) return
     const {inputs, wasm} = JSON.parse(report)
     const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
-    publish(path, encodeArtifact({key, inputs}, bytes))
+    publish(base + slots[0], encodeArtifact({key, inputs}, bytes))
     return {bytes, inputs, compilerHash}
   } catch (error) {
     // Wasmtime can name the staged file when the selected compiler itself is invalid.

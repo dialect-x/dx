@@ -650,11 +650,15 @@ The [reader](.claude/skills/dx/references/wasm-reader.md#continuations) retains 
 It checks the callback at every step, keeps ancestors visible through exported records and widens a child at its use site.
 The [recovery tests](tests/continuation-recovery.mjs) link independently compiled providers and consumers and check the nesting limit for parent chains.
 
+The [module cache](tools/standalone-cache.mjs) keeps one build for the bundled seed and one for another compiler per entry and export selection.
+Alternating `dx select` with `dx fmt` or `dx fix` can reuse both builds while editing the compiler.
+[Cache tests](tests/search-cache.mjs) check reuse across equivalent compilers and invalidation after edits to the reader or its dependencies.
+
 ## Next small milestone
 
-Keep checkout and seed builds of a shared tool module available when alternating structural selection with formatting or repair.
-Use a bounded cache and retain compiler, source and export checks on every hit.
-Exercise the alternating commands with distinct compilers and verify that equal compilers can share a hit.
+Recover a global whose declared continuation type is a parent of the initializer’s type.
+Retain the global’s declared type when widening a child reference or typed null.
+Check nullability and preserve mutable storage across separate Wasm clients.
 
 ## Implementation notes
 

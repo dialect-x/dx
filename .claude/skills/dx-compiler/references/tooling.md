@@ -13,6 +13,9 @@ Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm i
 A fresh checkout needs the trusted seed before this check.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Use the current compiler built from that seed for broader launcher and guide checks because they exercise newer syntax.
+When testing in a temporary archive, place a trusted seed at `lib/dx.wasm` even if the command runner has an explicit compiler.
+The formatting and repair fixtures exercise the default seed path.
+Use `tests/commands.sh --compiler FILE.wasm search-cache` to check that alternating selection with formatting or repair keeps both reader builds available.
 Run the `local-compiler` command group to verify that `dx fix` can restore an unreadable compiler entry without rebuilding it.
 
 ## Checker sessions, caches and startup
