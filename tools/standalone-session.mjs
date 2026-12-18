@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process'
-import {lstatSync, statSync} from 'node:fs'
+import {statSync} from 'node:fs'
 import {dirname, resolve} from 'node:path'
 import {compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
 
@@ -70,18 +70,6 @@ export function displaySessionReply(line, reply, layout) {
   return reply
 }
 
-// Size the checker only at startup so a later edit never discards a live snapshot.
-// Leave unreadable or missing files to the compiler, which can still check an unsaved revision.
-function checkerOptions(entry, request) {
-  const lowMemory = process.availableMemory() < 2 ** 30
-  let inputBytes = Buffer.byteLength(request)
-  try {
-    const file = lstatSync(resolve(entry), {throwIfNoEntry: false})
-    if (file?.isFile()) inputBytes = Math.max(inputBytes, file.size)
-  } catch {}
-  return {inputBytes, lowMemory}
-}
-
 /** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
 export function standaloneSession(compiler, entry, workspace, {checker = false} = {}) {
   let worker
@@ -110,7 +98,7 @@ export function standaloneSession(compiler, entry, workspace, {checker = false} 
       if (worker?.key !== key) {
         close()
         const names = checker ? ['check', layout.root, dirname(standard)] : []
-        const args = compilerArgs(compiler, layout, 'session', names, checker ? checkerOptions(entry, line) : {})
+        const args = compilerArgs(compiler, layout, 'session', names, checker ? {inputBytes: Buffer.byteLength(line)} : {})
         worker = {key, ...compilerSession(args)}
       }
       const value = await worker.exchange(line)

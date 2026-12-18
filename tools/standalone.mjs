@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
+import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -108,20 +108,35 @@ export function testHeap(entry, list, block, lowMemory) {
 const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
   'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects'])
 
-// Match compiler test workers so Wasmtime can reuse the same machine code after a check.
-// For stdin the workspace supplies the directory of the virtual <stdin> entry.
-function oneShotHeap(entry, query, lowMemory) {
-  if (dirname(entry) !== compilerDir || !inspections.has(query)) return projectHeap
-  return (lowMemory ?? process.availableMemory() < 2 ** 30) ? projectHeap : bootstrapHeap
+const builds = new Set(['build', 'build-inputs', 'mapped-build', 'module', 'module-inputs', 'emit', 'emit-inputs', 'component-inputs'])
+
+// Use the same size threshold for a saved entry and an unsaved first request.
+// A virtual stdin entry has no corresponding file in the workspace.
+function largeInput(entry, stdin, inputBytes = 0) {
+  const limit = 32 * 1024
+  if (inputBytes >= limit) return true
+  if (stdin) return false
+  try {
+    const file = lstatSync(entry, {throwIfNoEntry: false})
+    return file?.isFile() && file.size >= limit
+  } catch {
+    // Leave missing or unreadable inputs to the compiler.
+    return false
+  }
 }
 
-// A resident checker retains the checked graph while collecting bindings and references.
-function sessionHeap(entry, names, {inputBytes = 0, lowMemory}) {
-  if (names[0] !== 'check') return workerHeap
-  if (compilerSuite(entry)) return bootstrapHeap
-  if (dirname(entry) === compilerDir) return largeCheckerHeap
-  // Leave room for a checked snapshot and the next revision of a large entry.
-  return !lowMemory && inputBytes >= 32 * 1024 ? largeCheckerHeap : checkerHeap
+// Match compiler test workers for checkout inspections and share a code cache across project checks and builds.
+function queryHeap(entry, query, names, {inputBytes, lowMemory}, stdin) {
+  const checkout = dirname(entry) === compilerDir
+  const session = query === 'session'
+  if (session) {
+    if (names[0] !== 'check') return workerHeap
+    if (checkout) return compilerSuite(entry) ? bootstrapHeap : largeCheckerHeap
+  } else if (!inspections.has(query) && (checkout || !builds.has(query))) return projectHeap
+  const small = session ? checkerHeap : projectHeap
+  if (!checkout && !largeInput(entry, stdin, inputBytes)) return small
+  if (lowMemory ?? process.availableMemory() < 2 ** 30) return small
+  return checkout ? bootstrapHeap : largeCheckerHeap
 }
 
 function checkGrants(root) {
@@ -141,9 +156,9 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
     (query === 'check-source' || query === 'session' || query === 'mapped-build' ||
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
-  const initial = bootstrap ? bootstrapHeap : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
-    : query === 'session' ? sessionHeap(entry, names, options) : oneShotHeap(entry, query, lowMemory)
-  return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
+  const initial = heap ?? (bootstrap ? bootstrapHeap : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
+    : queryHeap(entry, query, names, options, layout.stdin))
+  return ['run', '-W', compilerFeatures, '-O', initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
 }

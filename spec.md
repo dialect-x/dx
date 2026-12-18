@@ -112,11 +112,15 @@ The [test compiler](tools/test-compiler.mjs) keys a suite by its resolved source
 A directory link shares the suite with its physical path.
 The [source map writer](tools/source-map.mjs) computes relative URLs from the physical output directory, including when a link names that directory.
 
+Large project checks, inspections and builds share a [compiler heap setting](bench/README.md#compiler-heap-sizing) so Wasmtime can reuse its compiled code.
+The [launcher](dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
+The [launcher checks](tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
+
 ## Next small milestone
 
-Reduce one-shot check, inspection and build times for large projects outside the compiler checkout.
-Measure the effect on resident memory, small projects and the Wasmtime cache shared by checks and builds.
-Keep the existing limits on low-memory hosts.
+Run installed `dx fix` previews and `dx fmt -` directly in dX.
+Preserve the live reader in a checkout, explicit compiler selection and the file checks for `--write`.
+Compare preview bytes, diagnostics, closed pipes and startup times.
 
 ## Bootstrap details
 
@@ -185,6 +189,8 @@ WasmGC layout lookup groups concrete types by the resolved constructor and the c
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
 The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries and executable test suites, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation, build sessions, test listings and documentation examples.
+The [standalone helper](tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
+A resident checker can also meet the size threshold with its first request.
 Ordinary executable suites fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
 Resident checks of this checkout’s compiler sources use 256 MiB, with 512 MiB for its test suites and bootstrap entries.
 Compiling the compiler itself and building its test suites also use 512 MiB.
@@ -560,7 +566,7 @@ The [execution checks](tests/cli-recovery.mjs) compare host object identity, ref
 
 On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory share the 512 MiB initial WasmGC heap setting with compiler test workers.
 This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
-The [launcher tests](tests/local-compiler.mjs) keep ordinary projects and low-memory queries on their existing settings.
+The [launcher tests](tests/local-compiler.mjs) check both sides of the file size threshold and the low-memory fallback.
 
 [Exception recovery](std/wasm.dx) checks every `try_table` clause and emits handlers through the first catch-all in their original order.
 An export selection omits tag imports used only by the skipped handlers.

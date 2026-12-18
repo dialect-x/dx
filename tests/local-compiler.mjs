@@ -14,7 +14,7 @@ if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
 const repo = fileURLToPath(new URL('../', import.meta.url))
 // A matching basename in a user project must not change its compiler heap.
 function checkHeap(dir, file, query, mib, options, names = []) {
-  const args = compilerArgs(seed, {root: join(repo, dir), file, stdin: file === '<stdin>'}, query, names, options)
+  const args = compilerArgs(seed, {root: resolve(repo, dir), file, stdin: file === '<stdin>'}, query, names, options)
   assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + mib * 2 ** 20])
 }
 checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
@@ -51,7 +51,7 @@ checkHeap('compiler', 'pipeline.dx', 'check', 512, {heap: bootstrapHeap, lowMemo
 checkHeap('compiler', 'lookup.dx', 'calls-with-bindings', 128, {lowMemory: true})
 checkHeap('compiler', 'lookup.dx', 'check-source', 512, {lowMemory: true})
 checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
-const large = {inputBytes: 32 * 1024}
+const large = {inputBytes: 32 * 1024, lowMemory: false}
 checkHeap('app', 'entry.dx', 'session', 64, {inputBytes: large.inputBytes - 1}, ['check'])
 checkHeap('app', 'entry.dx', 'session', 256, large, ['check'])
 checkHeap('app', 'entry.dx', 'session', 64, {...large, lowMemory: true}, ['check'])
@@ -85,6 +85,26 @@ function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
 }
 try {
   for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
+  // The same project check and build share Wasmtime's code cache on either side of the size threshold.
+  const saved = join(work, 'project.dx')
+  writeFileSync(saved, ' '.repeat(large.inputBytes - 1), {flag: 'wx'})
+  checkHeap(work, 'project.dx', 'check-inputs', 128, {lowMemory: false})
+  writeFileSync(saved, ' '.repeat(large.inputBytes))
+  for (const query of ['check', 'check-inputs', 'check-source', 'inspect', 'build-inputs', 'mapped-build', 'module-inputs']) {
+    checkHeap(work, 'project.dx', query, 256, {lowMemory: false})
+    checkHeap(work, 'project.dx', query, 128, {lowMemory: true})
+  }
+  checkHeap(work, 'project.dx', 'session', 256, {lowMemory: false}, ['check'])
+  checkHeap(work, 'project.dx', 'session', 32)
+  checkHeap(work, 'project.dx', 'tests', 128, {lowMemory: false})
+  checkHeap(work, 'project.dx', 'test-list', 32, {lowMemory: false})
+  checkHeap(work, 'project.dx', '--help', 128, {lowMemory: false})
+  assert.ok(compilerArgs(seed, null, 'inspect', ['effects', saved]).includes('gc-heap-initial-size=' + 128 * 2 ** 20))
+  checkHeap(work, 'project.dx', 'check', 512, {heap: bootstrapHeap})
+  symlinkSync(saved, join(work, 'link.dx'))
+  checkHeap(work, 'link.dx', 'inspect', 128, {lowMemory: false})
+  renameSync(saved, join(work, '<stdin>'))
+  checkHeap(work, '<stdin>', 'check', 128, {lowMemory: false})
   for (const name of ['dx', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
   copyForEdits(join(repo, 'std'), join(root, 'std'))
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
@@ -99,11 +119,53 @@ if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
   echo "unexpected rebuild" >&2
   exit 1
 fi
-if [[ -n $EVAL_HEAP && " $* " != *" -O gc-heap-initial-size=$EVAL_HEAP "* ]]; then
-  echo "unexpected evaluation heap" >&2
+if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* ]]; then
+  echo "unexpected compiler heap" >&2
   exit 1
 fi
 exec "$ENGINE" "$@"`)
+  // Exercise the direct launcher with an isolated view of Linux memory and cgroup files.
+  if (process.platform === 'linux') {
+    const probe = join(root, 'probe')
+    const proc = join(root, 'proc')
+    const groups = join(root, 'groups')
+    const paths = 'local proc=/proc cgroups=/sys/fs/cgroup'
+    const script = readFileSync(dx, 'utf8')
+    assert.ok(script.includes(paths))
+    writeFileSync(probe, script.replace(paths, 'local proc="$repo/proc" cgroups="$repo/groups"'),
+      {mode: 0o755, flag: 'wx'})
+    const entry = join(app, 'large.dx')
+    const prefix = '(fn read [] i32/T 1)\n;'
+    const full = prefix + 'é'.repeat((large.inputBytes - prefix.length) / 2)
+    assert.equal(Buffer.byteLength(full), large.inputBytes)
+    writeFileSync(entry, full, {flag: 'wx'})
+    function inspect(mib) {
+      const result = spawnSync(probe, ['type', '--compiler', resolve(seed), entry, '--offset', '4'],
+        {env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20)}, encoding: 'utf8'})
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stdout, /i32\/T/)
+    }
+    inspect(128)
+    mkdirSync(join(proc, 'self'), {recursive: true})
+    mkdirSync(join(groups, 'parent', 'child'), {recursive: true})
+    writeFileSync(join(proc, 'self/cgroup'), '0::/parent/child\n', {flag: 'wx'})
+    for (const path of ['parent', 'parent/child']) for (const name of ['memory.max', 'memory.high']) {
+      writeFileSync(join(groups, path, name), 'max\n', {flag: 'wx'})
+    }
+    writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 1048575 kB\n', {flag: 'wx'})
+    inspect(128)
+    writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 1048576 kB\n')
+    inspect(256)
+    writeFileSync(entry, full.slice(0, -1) + 'x')
+    inspect(128)
+    writeFileSync(entry, full)
+    writeFileSync(join(groups, 'parent/memory.high'), '536870912\n')
+    inspect(128)
+    writeFileSync(join(groups, 'parent/memory.high'), 'max\n')
+    writeFileSync(join(groups, 'memory.high'), 'max\n', {flag: 'wx'})
+    writeFileSync(join(groups, 'memory.max'), '536870912\n', {flag: 'wx'})
+    inspect(128)
+  }
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
   check(0, /^$/, {DX_COMPILER: resolve(seed)})
   check(0, /^$/, {}, ['--compiler', resolve(seed)])
@@ -204,7 +266,7 @@ exec "$ENGINE" "$@"`)
     assert.match(result.stdout + result.stderr, /Usage:/)
   }
   const value = execFileSync(dx, ['eval', '--compiler', resolve(seed), '--import', 'std/path', '(path/resolve "lib" "../main.dx")'],
-    {cwd: app, env: {...env, EVAL_HEAP: String(32 * 2 ** 20)}, encoding: 'utf8'})
+    {cwd: app, env: {...env, EXPECTED_HEAP: String(32 * 2 ** 20)}, encoding: 'utf8'})
   assert.equal(value, '"main.dx" : text/T\n')
   // Cold workers with the same compiler heap share a single startup probe without file grants.
   {

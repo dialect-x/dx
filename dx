@@ -131,10 +131,37 @@ if [[ $mode == deps ]]; then
 fi
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
 if [[ $mode == search ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
-plain_compiler=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
+# Match the standalone heap for large Linux inspections only when every visible group is unlimited.
+# Keep the smaller heap if any of the memory limits are unknown.
+large_inspection() {
+  local LC_ALL=C prefix group file limit name value unit
+  local proc=/proc cgroups=/sys/fs/cgroup
+  [[ $OSTYPE == linux* && -r $1 ]] || return 1
+  IFS= read -r -n 32768 -d '' prefix < "$1" && (( ${#prefix} == 32768 )) || return 1
+  IFS= read -r group < "$proc/self/cgroup" || return 1
+  [[ $group == 0::/* && $group != *..* ]] || return 1
+  group=${group#0::}
+  # A container can expose a limit at the mount root even when the process belongs to a child.
+  while [[ -n $group || -e $cgroups/memory.high || -e $cgroups/memory.max ]]; do
+    for file in memory.high memory.max; do
+      IFS= read -r limit < "$cgroups$group/$file" && [[ $limit == max ]] || return 1
+    done
+    [[ -n $group ]] || break
+    group=${group%/*}
+  done
+  while read -r name value unit; do
+    if [[ $name == MemAvailable: ]]; then
+      [[ $unit == kB && $value =~ ^[0-9]+$ && $value -ge 1048576 ]]
+      return
+    fi
+  done < "$proc/meminfo"
+  return 1
+}
+wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
+plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # A plain source file with a supplied compiler needs no checkout selection.
-  # Keep noncanonical paths, libraries, workspaces and special heap sizes in the layout helper.
+  # Keep noncanonical paths, libraries and explicit workspaces in the layout helper.
   if [[ ${1-} == --compiler && ${2-} == /* && -f $2 && ${3-} == *.dx && $3 != -* &&
         ${4-} != --sexp && ${4-} != --with-definition ]]; then
     entry=$3
@@ -144,6 +171,9 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
           ! $dir -ef $repo/std && ! $dir -ef $repo/compiler &&
           ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
           $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]]; then
+      if large_inspection "$entry" 2>/dev/null; then
+        plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=268435456)
+      fi
       # Successful replies go directly to stdout.
       # Render failures once with the same usage and source paths as other layouts.
       if { message=$("${plain_compiler[@]}" \

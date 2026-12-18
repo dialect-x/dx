@@ -442,9 +442,16 @@ If a fixture fails, the runner waits for the others before returning a nonzero s
 ### Compiler heap sizing
 
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
-The launcher starts the Wasmtime compiler with a 128 MiB GC heap for ordinary one-shot queries and executable test suites.
+The launcher normally starts the Wasmtime compiler with a 128 MiB GC heap for one-shot queries and executable test suites.
+For a project entry of at least 32 KiB on a host with at least 1 GiB of available memory, the [standalone helper](../tools/standalone.mjs) uses 256 MiB for checks, inspections and builds.
+A single setting lets Wasmtime reuse compiled code across these operations.
+The direct shell path for simple inspections can match the larger heap on Linux.
+It reads at most 32 KiB from the entry and checks host memory and the visible cgroup limits.
+It keeps 128 MiB on constrained hosts and when the required information is unavailable.
+A direct inspection and a helper query can then populate separate Wasmtime cache entries.
 The public `check --stdio` session normally starts with 64 MiB.
-When at least 1 GiB of memory is available and the entry file or first request spans at least 32 KiB, the session starts with 256 MiB.
+The same memory and size thresholds raise the session heap to 256 MiB.
+Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary compiler sources and 512 MiB for the compiler’s test suites and bootstrap entries.
 Evaluation sessions, build sessions, test listings and documentation examples start with 32 MiB.
