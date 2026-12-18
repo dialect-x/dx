@@ -63,7 +63,7 @@
   (match (source/single (source/create "case.dx" code))
     ((Ok input)
       (match (symbol/collect input)
-        ((Err (InvalidName _ _ actual)) (text/= actual name))
+        ((Err (:or (InvalidName _ _ actual) (ReservedName _ _ actual _))) (text/= actual name))
         (_ false)))
     (_ false)))
 
@@ -86,8 +86,8 @@
       (result/is-ok (symbol/lookup table "n" (variant _ Function) "+"))
       (rejects "(namespace n (fn/private get [] i32/T 0))" "get")
       (rejects "(namespace n (fn nested/name [] i32/T 0))" "nested/name")
-      (rejects "(namespace memory (fn size [] i32/T 0))" "size")
-      (rejects "(namespace i32x4 (fn + [] i32/T 0))" "+"))))
+      (rejects "(namespace memory (fn size [] i32/T 0))" "memory/size")
+      (rejects "(namespace i32x4 (fn + [] i32/T 0))" "i32x4/+"))))
 
 (test "generic headers and host imports check the declared symbol"
   (and (rejects "(fn/private (if A) [(x A)] A x)" "if")

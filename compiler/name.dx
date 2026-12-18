@@ -101,12 +101,15 @@
     ((:or "recursive-array/T" "recursive-array/Required" "immutable-recursive-array/T" "immutable-recursive-array/Required") true)
     (_ false)))
 
-(fn/private reserved [(name text/T)] bool/T
+; Classifies a declaration in its scope, retaining the conflicting spelling and its purpose.
+(enum Status (Valid) (Invalid) (Reserved text/T text/T))
+
+; These operators can also be declared as namespace members.
+(fn/private member-operator [(name text/T)] bool/T
+  (match name ((:or "+" "-" "*" "=" "!=") true) (_ false)))
+
+(fn/private operation [(name text/T)] bool/T
   (match name
-    ((:or "-" "and" "apply" "as" "block" "break" "catch" "continue" "data" "do" "elements" "enum" "export" "fn"
-      "get" "global" "if" "impl" "import" "lambda" "leave" "let" "match" "memory" "method" "namespace" "new"
-      "or" "passive-data" "passive-elements" "raise" "rethrow" "return" "select" "set" "start" "struct" "table"
-      "tag" "throw" "trait" "trap" "try" "variant" "while" "while/let" "with") true)
     ((:or "immutable-array/literal" "immutable-array/new-default" "immutable-array/repeat"
       "immutable-array/from-data" "immutable-array/from-elements" "immutable-array/get" "immutable-array/length"
       "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
@@ -122,19 +125,16 @@
       "u16-array/from-data" "u16-array/init-data"
       "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
       "byte-array/get-signed" "byte-array/init-data" "byte-array/length" "byte-array/literal"
-      "byte-array/repeat" "byte-array/set" "call/frequency" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
+      "byte-array/repeat" "byte-array/set" "call/frequency" "cont/bind" "cont/new" "cont/resume"
       "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"
-      "enum/opaque" "enum/private" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any"
-      "export/values" "fn/private" "global/get" "global/set"
-      "i31/from-i32" "if/let" "if/likely" "if/unlikely" "import/fn" "import/global" "import/memory" "import/table"
-      "import/tag" "import/values" "method/bind" "method/ref" "method/static" "module/exports" "module/name" "ref/cast" "ref/func"
-      "ref/is-null" "ref/null" "ref/null-func" "ref/nullable" "ref/require-non-null" "ref/same" "ref/test"
-      "ref/values" "wasm/rec" "array/type" "array/type/private" "struct/opaque" "struct/private" "table/call" "table/call-values" "table/copy" "table/fill"
-      "table/get" "table/grow" "table/init" "table/set" "table/size" "text/code-unit-at" "text/code-unit-length"
-      "text/from-code-units" "text/slice" "trait/private" "try/option" "try/result" "type/alias"
-      "type/alias/private" "fn/type" "fn/type/private" "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"
-      "v128/or" "v128/xor" "variant/fn") true)
-    ((:or "memory/copy" "memory/fill" "memory/init") true)
+      "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any" "global/get" "global/set"
+      "i31/from-i32" "ref/cast" "ref/func" "ref/is-null" "ref/null" "ref/null-func" "ref/nullable"
+      "ref/require-non-null" "ref/same" "ref/test" "ref/values" "select" "table/call" "table/call-values"
+      "table/copy" "table/fill" "table/get" "table/grow" "table/init" "table/set" "table/size"
+      "text/code-unit-at" "text/code-unit-length" "text/from-code-units" "text/slice" "trap"
+      "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"
+      "v128/or" "v128/xor" "memory/copy" "memory/fill" "memory/init") true)
+    (_ :when (member-operator name) true)
     (_ :when (! (text/= (recursive-constructor name) "")) true)
     (_ (match (memory-op/maybe-find name)
       ((Some _) true)
@@ -142,32 +142,58 @@
         ((Some parts) (numeric (get parts first) (get parts second)))
         (_ false)))))))
 
+(fn/private reservation [(name text/T)] Status
+  (match name
+    ((:or "data" "elements" "enum" "export" "fn" "global" "impl" "import" "memory" "namespace" "passive-data"
+      "passive-elements" "start" "struct" "table" "tag" "trait" "array/type" "array/type/private"
+      "enum/opaque" "enum/private" "export/values" "fn/private" "fn/type" "fn/type/private" "import/fn"
+      "import/global" "import/memory" "import/table" "import/tag" "import/values" "module/exports"
+      "module/name" "struct/opaque" "struct/private" "trait/private" "type/alias" "type/alias/private"
+      "wasm/rec")
+      (variant _ Reserved name "a module declaration"))
+    ((:or "and" "apply" "as" "block" "break" "catch" "continue" "do" "get" "if" "lambda" "leave" "let" "match"
+      "method" "new" "or" "raise" "rethrow" "return" "set" "throw" "try" "variant" "while" "with" "catch/all"
+      "catch/ref" "if/let" "if/likely" "if/unlikely" "method/bind" "method/ref" "method/static" "try/option"
+      "try/result" "variant/fn" "while/let")
+      (variant _ Reserved name "a built-in form"))
+    (_ :when (operation name) (variant _ Reserved name "a built-in operation"))
+    (_ (variant _ Valid))))
+
+(fn/private local-status [(name text/T)] Status
+  (match (reservation name)
+    ((Valid) :when (or (text/= name "") (! (spelling name 0))) (variant _ Invalid))
+    ((:as _ status) status)))
+
 ; A local namespace sharing a standard name has a distinct identity.
-(fn/private member-reserved [(owner text/T) (name text/T)] bool/T
+(fn/private member-status [(owner text/T) (name text/T)] Status
   (match owner
-    ((:or "array" "bool" "byte-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "cont" "eq" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "f32" "f64" "i31" "i32" "i64" "text" "v128") false)
+    ((:or "array" "bool" "byte-array" "u16-array" "immutable-byte-array" "immutable-u16-array"
+      "cont" "eq" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "f32" "f64" "i31" "i32" "i64"
+      "text" "v128") (variant _ Valid))
     (_ :when (text/starts-with owner "std/")
-      (reserved (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
-    (_ (reserved (text/format owner "/" name)))))
+      (reservation (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
+    (_ (reservation (text/format owner "/" name)))))
 
 (fn/private member [(owner text/T) (entry text/T)] bool/T
   (or (! (text/= owner entry)) (text/starts-with owner "std/")))
 
 ; Checks a named Wasm declaration in both its local and qualified forms.
-(fn valid-binding [(owner text/T) (entry text/T) (name text/T)] bool/T
-  (and (! (text/= name "")) (spelling name 0) (! (reserved name))
-    (or (! (member owner entry)) (and (! (text/contains name "/")) (! (member-reserved owner name))))))
+(fn binding-status [(owner text/T) (entry text/T) (name text/T)] Status
+  (match (local-status name)
+    ((Valid) :when (member owner entry)
+      (if (text/contains name "/") (variant _ Invalid) (member-status owner name)))
+    ((:as _ status) status)))
 
 ; Checks a function name in its declaring namespace.
 ; Public members reserve their qualified spelling and private helpers keep their local spelling.
-(fn valid-function [(owner text/T) (entry text/T) (private bool/T) (name text/T)] bool/T
+(fn function-status [(owner text/T) (entry text/T) (private bool/T) (name text/T)] Status
   (let member (member owner entry)
     (match name
-      ("" false)
-      ((:or "+" "-" "*" "=" "!=") :when member (or private (! (member-reserved owner name))))
+      ("" (variant _ Invalid))
+      (_ :when (and member (member-operator name)) (if private (variant _ Valid) (member-status owner name)))
       (_ :when (and member (! private))
-        (and (! (text/contains name "/")) (spelling name 0) (! (member-reserved owner name))))
-      (_ (and (spelling name 0) (! (reserved name)))))))
+        (if (and (! (text/contains name "/")) (spelling name 0)) (member-status owner name) (variant _ Invalid)))
+      (_ (local-status name)))))
 
 ; Identifies built-in types with no type arguments.
 (fn primitive [(name text/T)] bool/T
@@ -183,16 +209,16 @@
     (_ (and (! (text/contains name "/")) (! (primitive name))))))
 
 ; Checks a type declaration before constructor resolution can hide a built-in name.
-(fn valid-type [(owner text/T) (entry text/T) (tag text/T) (name text/T)] bool/T
+(fn type-status [(owner text/T) (entry text/T) (tag text/T) (name text/T)] Status
   (match name
-    ((:or "array/T" "immutable-array/T" "cont/T" "->" "FnRef" "Nullable") false)
-    (_ :when (primitive name) false)
-    (_ :when (! (text/contains name "/")) true)
+    ((:or "array/T" "immutable-array/T" "cont/T" "->" "FnRef" "Nullable") (variant _ Reserved name "a built-in type"))
+    (_ :when (primitive name) (variant _ Reserved name "a built-in type"))
+    (_ :when (! (text/contains name "/")) (variant _ Valid))
     (_ (match tag
-      ((:or "fn/type" "fn/type/private" "type/alias" "type/alias/private") false)
-      ((:or "struct/private" "enum/private" "array/type/private") true)
-      (_ (! (member owner entry)))))))
+      ((:or "fn/type" "fn/type/private" "type/alias" "type/alias/private") (variant _ Invalid))
+      ((:or "struct/private" "enum/private" "array/type/private") (variant _ Valid))
+      (_ (if (member owner entry) (variant _ Invalid) (variant _ Valid)))))))
 
 ; Checks whether a trait can use a qualified spelling in its declaring scope.
-(fn valid-trait [(owner text/T) (entry text/T) (private bool/T) (name text/T)] bool/T
-  (or (! (text/contains name "/")) (and (! private) (! (member owner entry)))))
+(fn trait-status [(owner text/T) (entry text/T) (private bool/T) (name text/T)] Status
+  (if (or (! (text/contains name "/")) (and (! private) (! (member owner entry)))) (variant _ Valid) (variant _ Invalid)))

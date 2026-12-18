@@ -157,7 +157,9 @@ Use `(fn/private twice [(x i32/T)] i32/T (+ x x))` for a file-local helper.
 The same form accepts a generic header and trait bounds.
 Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes.
 Modules also support the symbolic names described below.
-Entry functions and private helpers cannot reuse special forms such as `if`, `get` or `try/result` or instruction names such as `i32/count-ones`.
+Entry functions, private helpers and named Wasm bindings cannot reuse module declaration names such as `start` and `data`.
+The same restriction covers special forms such as `if`, `get` and `try/result` and instructions such as `i32/count-ones`.
+`start` and `data` remain available as fields and parameters.
 Avoid special form names for local callbacks too.
 For example, `(select x y flag)` performs eager selection even if a local value is named `select`.
 A public function in a file imported as a namespace or in an inline namespace takes a local name without slashes.

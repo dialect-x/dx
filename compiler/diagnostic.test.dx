@@ -491,7 +491,7 @@
     (rejects "(text/slice)"
       2 "'text/slice' expects 3 arguments, got 0")
     (rejects "(enum text/T (A))"
-      7 "invalid declaration name 'text/T'")))
+      7 "'text/T' is reserved for a built-in type")))
 
 (test "sequential expansion and explicit type arguments retain the failing name"
   (let prefix (text/format "(namespace tools :as t (fn (id A) [(x A)] A x) "
@@ -673,7 +673,7 @@
     (rejects "(f64/low-bits true)"
       15 "argument 1 of 'f64/low-bits' expects f64/T, got bool/T")
     (rejects "(enum f64/T (A))"
-      7 "invalid declaration name 'f64/T'")
+      7 "'f64/T' is reserved for a built-in type")
     (rejects "(i32/div 7 true)"
       12 "argument 2 of 'i32/div' expects i32/T, got bool/T")
     (rejects "(i32/rem false 3)"
@@ -693,12 +693,24 @@
     (rejects "(fn f [] i64/T (i64/literal \"9223372036854775808\"))"
       29 "expected a signed decimal i64/T literal")))
 
+(test "reserved declarations explain their role at the written name"
+  (and
+    (rejects "(fn/private start [] i32/T 0)" 13 "'start' is reserved for a module declaration")
+    (rejects "(fn data [] i32/T 0)" 5 "'data' is reserved for a module declaration")
+    (rejects "(global (mut data) i32/T 0)" 14 "'data' is reserved for a module declaration")
+    (reports "(import dep)" "dep.dx:1:14: 'start' is reserved for a module declaration"
+      "(fn/private (start A) [(x A)] A x)")
+    (marked "(fn ok [] text/T \"🙂\") " "(namespace memory (fn |size [] i32/T 0))"
+      "'memory/size' is reserved for a built-in operation")
+    (marked "" "(namespace app (fn |try/result [] i32/T 0))" "invalid declaration name 'try/result'")
+    (rejects "(fn data? [] i32/T 0)" 5 "invalid declaration name 'data?'")))
+
 (test "operator names remain local to a namespace and obey ordinary call rules"
   (let base "(namespace ops (fn (+ A) [(a A) (b A)] A a) (fn/private * [(a i32/T) (b i32/T)] i32/T a)) "
     (and
       (marked base "(fn wrong [] i32/T (|ops/+ 1))" "'ops/+' expects 2 arguments, got 1")
       (marked base "(fn wrong [] i32/T (|ops/* 1 2))" "unbound name 'ops/*'")
-      (marked "" "(fn |+ [(a i32/T)] i32/T a)" "invalid declaration name '+'")
+      (marked "" "(fn |+ [(a i32/T)] i32/T a)" "'+' is reserved for a built-in operation")
       (marked base "\n(fn wrong [] i32/T (do \"🙂\" (|ops/+ 1)))" "'ops/+' expects 2 arguments, got 1")
       (marked "(namespace ops (fn (+ A) [(a A) (b A)] A a) "
         "(global bad i32/T (i32/* 2 |(+ 1 2))))" "expected a constant global initializer"))))
@@ -847,7 +859,7 @@
   (and
     (rejects "(type/alias A Missing)" 15 "unknown type 'Missing'")
     (rejects "(type/alias A i32/T) (type/alias A bool/T)" 34 "duplicate name A")
-    (rejects "(type/alias bool/T i32/T)" 13 "invalid declaration name 'bool/T'")
+    (rejects "(type/alias bool/T i32/T)" 13 "'bool/T' is reserved for a built-in type")
     (rejects "(type/alias A i32/T) (struct A [])" 30 "duplicate name A")
     (rejects "(enum A (Unit)) (type/alias A i32/T)" 29 "duplicate name A")
     (rejects "(struct/private S []) (type/alias A (array/T S))" 46 "private type in public signature: S")
@@ -1428,11 +1440,11 @@
 (test "traps and returns have fixed arity and reserved names"
   (and
     (rejects "(trap 1)" 2 "'trap' expects 0 arguments, got 1")
-    (rejects "(fn trap [] unit/T ())" 5 "invalid declaration name 'trap'")
+    (rejects "(fn trap [] unit/T ())" 5 "'trap' is reserved for a built-in operation")
     (rejects "(fn bad [] f64/T (do (trap) missing))" 29 "unbound name 'missing'")
     (rejects "(return)" 2 "'return' expects 1 argument, got 0")
     (rejects "(return 1 2)" 2 "'return' expects 1 argument, got 2")
-    (rejects "(fn return [] unit/T ())" 5 "invalid declaration name 'return'")))
+    (rejects "(fn return [] unit/T ())" 5 "'return' is reserved for a built-in form")))
 
 (test "returns use the immediately enclosing function or lambda"
   (and
@@ -1447,7 +1459,7 @@
     (rejects "(while (do (break) true) ())" 13 "'break' outside a loop")
     (rejects "(while true (apply (lambda [] unit/T (break))))" 39 "'break' outside a loop")
     (rejects "(while true (break 1))" 20 "expected a loop label")
-    (rejects "(fn break [] unit/T ())" 5 "invalid declaration name 'break'")
+    (rejects "(fn break [] unit/T ())" 5 "'break' is reserved for a built-in form")
     (rejects "(while true (do (break) missing))" 25 "unbound name 'missing'")))
 
 (test "continue requires a loop in the current function and a valid label"
@@ -1456,7 +1468,7 @@
     (rejects "(while (do (continue) true) ())" 13 "'continue' outside a loop")
     (rejects "(while true (apply (lambda [] unit/T (continue))))" 39 "'continue' outside a loop")
     (rejects "(while true (continue 1))" 23 "expected a loop label")
-    (rejects "(fn continue [] unit/T ())" 5 "invalid declaration name 'continue'")
+    (rejects "(fn continue [] unit/T ())" 5 "'continue' is reserved for a built-in form")
     (rejects "(while true (do (continue) missing))" 28 "unbound name 'missing'")))
 
 (test "integer bit counts check width and reserve primitive names"
@@ -1466,7 +1478,7 @@
     (rejects "(i64/count-trailing-zeros 0)"
       27 "argument 1 of 'i64/count-trailing-zeros' expects i64/T, got i32/T")
     (rejects "(fn bad [] bool/T (i32/count-ones -1))" 19 "function result expects bool/T, got i32/T")
-    (rejects "(fn i64/count-leading-zeros [] i32/T 0)" 5 "invalid declaration name 'i64/count-leading-zeros'")))
+    (rejects "(fn i64/count-leading-zeros [] i32/T 0)" 5 "'i64/count-leading-zeros' is reserved for a built-in operation")))
 
 (test "integer conversions check source width and result context"
   (and
@@ -1480,7 +1492,7 @@
   (and
     (rejects "(fn bad [(x i64/T) (y i32/T)] i64/T (i64/add x y))"
       48 "argument 2 of 'i64/add' expects i64/T, got i32/T")
-    (rejects "(fn i64/from-i32 [] i64/T (i64/literal \"0\"))" 5 "invalid declaration name 'i64/from-i32'")
+    (rejects "(fn i64/from-i32 [] i64/T (i64/literal \"0\"))" 5 "'i64/from-i32' is reserved for a built-in operation")
     (rejects "(i64/is-zero 1 2)" 2 "'i64/is-zero' expects 1 argument, got 2")
     (rejects "(i64/is-zero 0)" 14 "argument 1 of 'i64/is-zero' expects i64/T, got i32/T")
     (rejects "(i32/greater-equal 1)" 2 "'i32/greater-equal' expects 2 arguments, got 1")
@@ -1491,8 +1503,8 @@
 
 (test "comparison names cannot be redefined"
   (and
-    (rejects "(fn i64/less-equal-unsigned [] i32/T 1)" 5 "invalid declaration name 'i64/less-equal-unsigned'")
-    (rejects "(fn i32/is-zero [] bool/T true)" 5 "invalid declaration name 'i32/is-zero'")))
+    (rejects "(fn i64/less-equal-unsigned [] i32/T 1)" 5 "'i64/less-equal-unsigned' is reserved for a built-in operation")
+    (rejects "(fn i32/is-zero [] bool/T true)" 5 "'i32/is-zero' is reserved for a built-in operation")))
 
 (test "an unused generic function still checks the error type of raise"
   (and
@@ -1512,12 +1524,12 @@
       87 "'raise' requires a function or lambda returning result/T, got bool/T")
     (rejects "(enum (result/T A B) (Ok A) (Err B)) (fn f [] (result/T i32/T bool/T) (raise true))"
       72 "'raise' requires a function or lambda returning result/T, got (result/T i32/T bool/T)")
-    (rejects "(fn raise [] unit/T ())" 5 "invalid declaration name 'raise'")))
+    (rejects "(fn raise [] unit/T ())" 5 "'raise' is reserved for a built-in form")))
 
 (test "option propagation requires the standard type and a compatible return scope"
   (and
     (rejects "(try/option)" 2 "'try/option' expects 1 argument, got 0")
-    (rejects "(fn try/option [] i32/T 0)" 5 "invalid declaration name 'try/option'")
+    (rejects "(fn try/option [] i32/T 0)" 5 "'try/option' is reserved for a built-in form")
     (rejects "(import std/option) (try/option 1)" 33 "argument 1 of 'try/option' expects option/T, got i32/T")
     (rejects "(enum (option/T A) (None) (Some A)) (fn f [(v (option/T i32/T))] (option/T i32/T) (try/option v))"
       95 "argument 1 of 'try/option' expects option/T, got (option/T i32/T)")
@@ -1630,7 +1642,7 @@
       142 "'try/result' requires a function or lambda returning result/T, got i32/T")
     (rejects "(enum (result/T A B) (Err) (Ok)) (fn f [(r (result/T bool/T i32/T))] (result/T bool/T i32/T) (try/result r))"
       106 "argument 1 of 'try/result' expects result/T, got (result/T bool/T i32/T)")
-    (rejects "(fn try/result [] i32/T 0)" 5 "invalid declaration name 'try/result'")))
+    (rejects "(fn try/result [] i32/T 0)" 5 "'try/result' is reserved for a built-in form")))
 
 (test "host types and table operands follow aliases to their underlying types"
   (and
@@ -2090,7 +2102,7 @@
     (rejects "(ref/is-null 0)" 14 "expected a nullable reference, got i32/T")
     (rejects "(fn f [] funcref (lambda [(x i32/T)] i32/T x))"
       18 "function result expects funcref, got (-> i32/T i32/T)")
-    (rejects "(struct funcref [])" 9 "invalid declaration name 'funcref'")))
+    (rejects "(struct funcref [])" 9 "'funcref' is reserved for a built-in type")))
 
 (test "typed table calls identify the first conflicting annotation at the call site"
   (and
@@ -2781,7 +2793,7 @@
 
 (test "select checks all written operands even when evaluation exits early"
   (and
-    (rejects "(fn select [] i32/T 0)" 5 "invalid declaration name 'select'")
+    (rejects "(fn select [] i32/T 0)" 5 "'select' is reserved for a built-in operation")
     (rejects "(fn f [] i32/T (select 1 2))" 17 "'select' expects 3 arguments, got 2")
     (rejects "(fn f [] i32/T (select 1 true false))" 26 "argument 2 of 'select' expects i32/T, got bool/T")
     (rejects "(fn f [] i32/T (select true false 1))" 35 "argument 3 of 'select' expects bool/T, got i32/T")

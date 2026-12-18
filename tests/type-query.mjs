@@ -412,7 +412,7 @@ try {
   writeFileSync(edited, '(fn get [] i32/T missing)')
   // Only the installed standard library grants its files a standard namespace.
   {
-    assert.match(run(1, 'type', '--compiler', standalone, edited, '1', '5').stderr, /invalid declaration name 'get'/)
+    assert.match(run(1, 'type', '--compiler', standalone, edited, '1', '5').stderr, /'get' is reserved for a built-in form/)
     for (const name of ['dx', 'tools']) cpSync(join(repo, name), join(cwd, name), {recursive: true, force: false, errorOnExist: true})
     const queryMap = (status, mode, ...args) => runAt(cwd, status, mode, '--compiler', standalone, edited, ...args)
     const diagnostic = queryMap(1, 'check').stderr

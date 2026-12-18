@@ -20,6 +20,7 @@ export const symbolFixture = `(import source)
 (fn problem [(e symbol/Error)] text/T
   (match e
     ((InvalidName s at name) (text/format (source/location s at) " invalid " name))
+    ((ReservedName s at name purpose) (text/format (source/location s at) " reserved " name " for " purpose))
     ((Duplicate s at name) (text/format (source/location s at) " duplicate " name))
     ((Private name) (text/format "private " name))
     ((Unknown name) (text/format "unknown " name))
@@ -51,8 +52,9 @@ export function symbolCases(compare, sources) {
     ['main', 0, 'h/secret', /^private secret$/],
     ['helper', 0, 'secret', /^helper\.dx:3:13$/],
   ])
-  compare('main.dx', {'main.dx': '(fn (if A) [(x A)] A x)'}, [], 'main.dx:1:6 invalid if')
-  compare('main.dx', {'main.dx': '(import dep)', 'dep.dx': '(fn/private get [] i32/T 1)'}, [], 'dep.dx:1:13 invalid get')
+  compare('main.dx', {'main.dx': '(fn data? [] i32/T 1)'}, [], 'main.dx:1:5 invalid data?')
+  compare('main.dx', {'main.dx': '(fn (if A) [(x A)] A x)'}, [], 'main.dx:1:6 reserved if for a built-in form')
+  compare('main.dx', {'main.dx': '(import dep)', 'dep.dx': '(fn/private get [] i32/T 1)'}, [], 'dep.dx:1:13 reserved get for a built-in form')
   compare('main.dx', {'main.dx': '(fn f [] i32/T 1)\n(fn f [] i32/T 2)'}, [], 'main.dx:2:5 duplicate f')
 }
 

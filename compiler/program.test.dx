@@ -35,6 +35,13 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "module declaration names remain available as fields, parameters and public namespace functions"
+  (result/is-ok (check (text/format
+    "(struct Item [(start i32/T) (data i32/T)]) "
+    "(namespace api (fn start [(data i32/T)] i32/T data) (fn data [(start i32/T)] i32/T start)) "
+    "(fn compute [] i32/T (let point (new Item 17 25) "
+    "  (+ (api/start (get point data)) (api/data (get point start)))))") "")))
+
 (test "private traits and private receivers can use private implementation prerequisites"
   (let accepts (lambda [(bound text/T) (trait text/T) (receiver text/T)]
     (result/is-ok (check (text/format

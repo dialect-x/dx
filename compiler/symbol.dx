@@ -269,8 +269,14 @@
         (lambda [i] (if (= i 0) token (array/get stack (- i 1)))))})))))
 
 ; Explains a failed symbol operation.
-; Distinguishes invalid declarations, duplicates, missing scopes, unknown names and private declarations.
-(enum Error (InvalidName source/Source i32/T text/T) (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
+; Distinguishes reserved spellings from malformed names at the written declaration.
+(enum Error
+  (InvalidName source/Source i32/T text/T)
+  (ReservedName source/Source i32/T text/T text/T)
+  (Duplicate source/Source i32/T text/T)
+  (MissingScope text/T)
+  (Unknown text/T)
+  (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
   (match tag
@@ -293,14 +299,14 @@
     ((Group 40 (:array name :rest)) name)
     (_ head)))
 
-(fn/private valid-name [(kind Kind) (tag text/T) (owner text/T) (root text/T) (private bool/T) (name text/T)] bool/T
+(fn/private name-status [(kind Kind) (tag text/T) (owner text/T) (root text/T) (private bool/T) (name text/T)] name/Status
   (match kind
-    ((Type) (name/valid-type owner root tag name))
-    ((Trait) (name/valid-trait owner root private name))
+    ((Type) (name/type-status owner root tag name))
+    ((Trait) (name/trait-status owner root private name))
     ; Only generated trait view forwarders can have brackets in a symbol.
-    ((Function) (or (and private (text/starts-with name "[view]"))
-      (name/valid-function owner root private name)))
-    (_ (name/valid-binding owner root name))))
+    ((Function) :when (and private (text/starts-with name "[view]")) (variant _ Valid))
+    ((Function) (name/function-status owner root private name))
+    (_ (name/binding-status owner root name))))
 
 (fn/private declare [(root text/T) (scope Scope) (unit source/Unit) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
@@ -318,8 +324,11 @@
                   (table (get scope definitions))
                   (owner (get (get unit body) owner))
                   (private (text/contains tag "/private"))
-                  (_ (if (valid-name kind tag owner root private name) ()
-                    (raise (variant Error InvalidName (get unit source) (get token start) name))))]
+                  (_ (match (name-status kind tag owner root private name)
+                    ((Valid) ())
+                    ((Invalid) (raise (variant Error InvalidName (get unit source) (get token start) name)))
+                    ((Reserved spelling purpose)
+                      (raise (variant Error ReservedName (get unit source) (get token start) spelling purpose)))))]
                   (if (map/contains table key)
                     (raise (variant Error Duplicate (get unit source) (get token start) name))
                     (variant _ Ok (map/put table key (new Definition (get unit source) owner token form private))))))

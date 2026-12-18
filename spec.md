@@ -488,6 +488,10 @@ A [callback factory](compiler/effect.dx) can return a plain data error before co
 The effect checker tracks that exit through `try/result`, `:map-error` and `try/option :error` so the caller pays for host calls in reachable error arms and guards.
 The [dataFailures model](verify/README.md) checks the factory and caller separately and runs both outcomes.
 
+The [declaration checker](compiler/name.dx) distinguishes malformed names from names reserved for module declarations, built-in forms, operations or types.
+[Diagnostic tests](compiler/diagnostic.test.dx) locate the written token and identify a conflicting qualified name when needed.
+Fields, parameters and public namespace members can still use `start` and `data`.
+
 ## Next small milestone
 
 Have the dX search scanner batch complete output rows for the command line.

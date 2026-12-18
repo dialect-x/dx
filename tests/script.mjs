@@ -731,7 +731,7 @@ ${useLink}
   assert.match(invoke('check', ['uses-type.dx'], 1).stderr, /bad-type\.dx:1:10: invalid declaration name 'a\/S'/)
   write('reserved.dx', '(fn main [] unit/T ())\n(fn/private (if A) [(x A)] A x)')
   for (const mode of ['check', 'build']) {
-    assert.match(invoke(mode, ['reserved.dx'], 1).stderr, /reserved\.dx:2:14: invalid declaration name 'if'/)
+    assert.match(invoke(mode, ['reserved.dx'], 1).stderr, /reserved\.dx:2:14: 'if' is reserved for a built-in form/)
   }
   write('mixed.dx', '(fn main [] unit/T ()) 42')
   rejected('mixed.dx', /expected a declaration/)
