@@ -97,36 +97,46 @@
   (if (< id 6) id (if (= id 13) 6 (if (< id 10) (+ id 1)
     (if (= id 12) 11 (+ id 2))))))
 
-(fn/private read-sections [(bytes byte-array/T) (at i32/T) (previous i32/T) (sections (list/T Section))]
+(fn/private read-sections [(bytes byte-array/T) (component bool/T) (at i32/T)
+  (previous i32/T) (sections (list/T Section))]
   (result/T (list/T Section) ReadError)
   (if (= at (byte-array/length bytes))
-    (variant (result/T (list/T Section) ReadError) Ok (list/reverse sections))
-    (let id (byte-array/get bytes at)
-      (let size (try/result (read-u32 bytes (+ at 1) (byte-array/length bytes)))
-        (let start (get size end)
-          (let length (get size value)
-            (if (i32/greater-unsigned length (- (byte-array/length bytes) start))
-              (variant (result/T (list/T Section) ReadError) Err
-                (variant ReadError PayloadOutOfBounds start))
-              (if (< 13 id)
-                (variant (result/T (list/T Section) ReadError) Err
-                  (variant ReadError UnknownSection at))
-                (let order (section-order id)
-                  (if (and (< 0 id) (i32/<= order previous))
-                    (variant (result/T (list/T Section) ReadError) Err
-                      (variant ReadError SectionOutOfOrder at))
-                    (read-sections bytes (+ start length) (if (= id 0) previous order)
-                      (list/prepend (new Section id at start length) sections))))))))))))
+    (variant _ Ok (list/reverse sections))
+    (let/* [
+      (id (byte-array/get bytes at))
+      (size (try/result (read-u32 bytes (+ at 1) (byte-array/length bytes))))
+      (start (get size end))
+      (length (get size value))
+      (_ (if (i32/greater-unsigned length (- (byte-array/length bytes) start))
+        (raise (variant ReadError PayloadOutOfBounds start)) ()))
+      (_ (if (> id (if component 12 13)) (raise (variant ReadError UnknownSection at)) ()))
+      (ordered (and (! component) (> id 0)))
+      (order (if ordered (section-order id) previous))]
+      (if (and ordered (<= order previous)) (raise (variant ReadError SectionOutOfOrder at))
+        (read-sections bytes component (+ start length) order
+          (list/prepend (new Section id at start length) sections))))))
 
-; Inspects a module without decoding individual payloads.
-; Checks the header, section ordering and bounds before returning the directory.
-(fn sections [(bytes byte-array/T)] (result/T (list/T Section) ReadError)
+(fn/private directory [(bytes byte-array/T) (component bool/T)] (result/T (list/T Section) ReadError)
   (match bytes
-    ((:bytes 0 97 115 109 1 0 0 0 :rest) (read-sections bytes 8 0 ((list/empty Section))))
-    ((:bytes 0 97 115 109 _ _ _ _ :rest) (variant _ Err (variant _ UnsupportedVersion 4)))
-    ((:bytes 0 97 115 109 :rest) (variant _ Err (variant _ UnexpectedEnd 4)))
-    ((:bytes _ _ _ _ :rest) (variant _ Err (variant _ InvalidMagic 0)))
-    (_ (variant _ Err (variant _ UnexpectedEnd 0)))))
+    ((:bytes 0 97 115 109 :rest)
+      (match bytes
+        ((:bytes _ _ _ _ version 0 layer 0 :rest)
+          :when (and (= version (if component 13 1)) (= layer (if component 1 0)))
+          (read-sections bytes component 8 0 ((list/empty Section))))
+        (_ :when (< (byte-array/length bytes) 8) (raise (variant ReadError UnexpectedEnd 4)))
+        (_ (raise (variant ReadError UnsupportedVersion 4)))))
+    ((:bytes _ _ _ _ :rest) (raise (variant ReadError InvalidMagic 0)))
+    (_ (raise (variant ReadError UnexpectedEnd 0)))))
+
+; Checks the header, section ordering and bounds of a core module without decoding payloads.
+(fn sections [(bytes byte-array/T)] (result/T (list/T Section) ReadError)
+  (directory bytes false))
+
+; Lists top-level sections of a version 0x0d component in binary order, including repeated IDs.
+; Section 1 contains a core module and section 4 contains a nested component.
+; Checks framing and bounds without validating payloads, interfaces or feature support.
+(fn component-sections [(bytes byte-array/T)] (result/T (list/T Section) ReadError)
+  (directory bytes true))
 
 ; Diagnoses a malformed function or code section.
 ; Distinguishes a failed read from trailing bytes after the entries.

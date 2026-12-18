@@ -269,6 +269,59 @@
       ((Err (TrailingBytes 11)) true)
       (_ false))))
 
+(test "component sections keep repeated embedded modules in order and leave nested components opaque"
+  (let bytes (byte-array/literal 0 97 115 109 13 0 1 0
+    1 8 0 97 115 109 1 0 0 0
+    4 8 0 97 115 109 13 0 1 0
+    0 2 1 120
+    1 11 0 97 115 109 1 0 0 0 1 1 0)
+    (match (wasm/component-sections bytes)
+      ((Ok (Link {id 1 header-offset 8 payload-offset 10 length 8}
+        (Link {id 4 header-offset 18 payload-offset 20 length 8}
+          (Link {id 0 header-offset 28 payload-offset 30 length 2}
+            (Link {id 1 header-offset 32 payload-offset start length size} (Empty))))))
+        (and (= start 34) (= size 11)
+          (match (byte-array/slice bytes start (+ start size))
+            ((Some module)
+              (match (wasm/sections module)
+                ((Ok (Link {id 1 header-offset 8 payload-offset 10 length 1} (Empty))) true)
+                (_ false)))
+            (_ false))))
+      (_ false))))
+
+(test "component and core framing reject each other's version and only core sections check order"
+  (let/* [
+    (component (byte-array/literal 0 97 115 109 13 0 1 0))
+    (core (binary (byte-array/literal 4 1 0 1 1 0)))]
+    (and
+      (match (wasm/component-sections component) ((Ok (Empty)) true) (_ false))
+      (match (wasm/sections component) ((Err (UnsupportedVersion 4)) true) (_ false))
+      (match (wasm/component-sections core) ((Err (UnsupportedVersion 4)) true) (_ false))
+      (match (wasm/sections core) ((Err (SectionOutOfOrder 11)) true) (_ false)))))
+
+(test "component version and layer must both match even when only inspecting section framing"
+  (and
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 0 0))
+      ((Err (UnsupportedVersion 4)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 1 0 1 0))
+      ((Err (UnsupportedVersion 4)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 12 1 0 12 1 0))
+      ((Ok (Link {id 12 payload-offset 10} (Link {id 12 payload-offset 13} (Empty)))) true)
+      (_ false))))
+
+(test "component errors identify the failing header, size or payload before yielding any results"
+  (and
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1))
+      ((Err (UnexpectedEnd 4)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 13 0))
+      ((Err (UnknownSection 8)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 1 128))
+      ((Err (UnexpectedEnd 10)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 1 255 255 255 255 15))
+      ((Err (PayloadOutOfBounds 14)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 0 1 0 1 3 0 97))
+      ((Err (PayloadOutOfBounds 13)) true) (_ false))))
+
 (test "custom sections keep absolute spans and repeated payloads in file order"
   (let bytes (binary (byte-array/literal 0 3 1 120 42 1 1 0 0 2 1 120))
     (and

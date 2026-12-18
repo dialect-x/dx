@@ -19,6 +19,21 @@ Fewer than four bytes gives `UnexpectedEnd 0`.
 With four or more bytes, a wrong magic gives `InvalidMagic 0` even if the version is incomplete.
 After a valid magic, a short version gives `UnexpectedEnd 4` and an unknown complete version gives `UnsupportedVersion 4`.
 
+## Inspecting components
+
+Call `wasm/component-sections` on bytes beginning with `0 97 115 109 13 0 1 0`.
+Like `wasm/sections` for core modules, it returns `(result/T (list/T wasm/Section) wasm/ReadError)` with absolute byte offsets.
+The [component binary format](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Binary.md) allows repeated section IDs and preserves their order.
+The reader recognizes IDs 0 through 12, including gated sections, and checks only the outer framing.
+It leaves embedded modules, nested components and other payloads opaque.
+
+Section 1 holds one core module with its own header.
+Use the section’s `payload-offset` as `start` in `(byte-array/slice bytes start (+ start length))`.
+Match `(Some module)` and inspect the buffer with `(wasm/sections module)`.
+Section 4 contains another component and can be inspected with `wasm/component-sections`.
+Offsets in the new result are relative to the sliced buffer.
+Selecting a module by its position alone does not establish its role, resolve its imports or check its interface.
+
 ## Writing custom sections
 
 `(wasm/encode-name name)` returns UTF-8 bytes prefixed with their unsigned LEB128 byte count.
