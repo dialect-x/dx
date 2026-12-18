@@ -1,0 +1,72 @@
+---
+name: dx
+description: Write, inspect and test dX scripts and libraries when working with .dx files, dx.lib projects, standard library APIs or structural edits using the dX CLI.
+---
+
+# Writing dX
+
+Use the project's dX command.
+Start with `dx help` and check `dx help COMMAND` for the flags available in that installation.
+In the dX source checkout use `./dx` and follow the contributor instructions.
+
+## Find a working example
+
+- Read a nearby caller and its test before introducing a new pattern.
+  Use `dx search TERM DIR` to find literal uses.
+- Discover library operations with `dx help --search map` and inspect a signature with `dx help std/array/map`.
+  Try a closed expression with `dx eval '(+ 20 22)'`.
+- Run `dx check FILE` for a type check and `dx run FILE` for a script with a `main` function.
+  Use `dx type FILE LINE COLUMN` or `dx definition FILE LINE COLUMN` on an identifier.
+
+## Start with a test
+
+Save this block in `score.test.dx` and run `dx test score.test.dx`.
+The inline namespace qualifies the call as `score/points` while the declaration stays local.
+
+```dx
+(namespace score
+  ; Computes the score for completed rounds.
+  (fn points [(rounds i32/T)] i32/T
+    (* rounds 3)))
+
+(test "two rounds score six"
+  (= (score/points 2) 6))
+```
+
+To extract the module, move the contents of `(namespace score ...)` into a sibling `score.dx` and replace the namespace form in the test with `(import score)`.
+Run the same test again.
+The caller stays unchanged.
+
+For a small command, put the following in `main.dx` beside `score.dx`.
+Run `dx run main.dx` and expect `6`.
+
+```dx
+(import score)
+(import std/cli)
+
+; Prints the score for two rounds.
+(fn main [] unit/T
+  (cli/println (score/points 2)))
+```
+
+## Edit a module
+
+1. Inspect a declaration regardless of visibility with `dx select --forms '(any (form fn points) (form fn/private points))' score.dx`.
+   For repeated queries, send one selector per line to `dx select --stdio score.dx`.
+2. Preview a scoped change with `dx select '(replace (inside (form fn points) (atom 3)) 4)' score.dx` and review the matches.
+   For a binding rename, select a single occurrence with `dx rename score.dx --select '(inside (form *) (atom rounds))' completed` and review the returned source.
+   Neither preview writes the file.
+3. During a series of edits, keep `dx check --stdio score.dx` open.
+   Send `check` or `type --select (atom rounds)` on its own line and read one JSON reply per request.
+   Send `check` again after saving the entry or an import.
+4. Run `dx fmt --check score.dx score.test.dx` and `dx test score.test.dx` after the intended edit.
+   For sibling libraries, pass `--workspace .` immediately after the command from the shared root, as in `dx test --workspace . --filter 'two rounds' score.test.dx`.
+   Check the test names as well as the pass count.
+
+## Conventions
+
+Indent by two spaces and start the first binding on the line after `(let/* [`.
+Document each export with a direct summary starting with a single `;`.
+Use `fn/private` for helpers and `T` for a module's principal type.
+Put conversions on the destination module, as in `list/of-iter`.
+Keep I/O in thin adapters so pure decisions can be tested directly.
