@@ -14,7 +14,7 @@ if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
 const repo = fileURLToPath(new URL('../', import.meta.url))
 // A matching basename in a user project must not change its compiler heap.
 function checkHeap(dir, file, query, mib, options, names = []) {
-  const args = compilerArgs(seed, {root: join(repo, dir), file}, query, names, options)
+  const args = compilerArgs(seed, {root: join(repo, dir), file, stdin: file === '<stdin>'}, query, names, options)
   assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + mib * 2 ** 20])
 }
 checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
@@ -25,7 +25,8 @@ for (const query of ['check', 'check-inputs', 'mapped-build', 'session']) {
     checkHeap('compiler', entry, query, 512)
     checkHeap('app', entry, query, project)
   }
-  checkHeap('compiler', 'symbol.dx', query, project)
+  const inspection = query === 'check' || query === 'check-inputs'
+  checkHeap('compiler', 'symbol.dx', query, inspection ? 512 : project, {lowMemory: false})
 }
 checkHeap('app', 'lookup.dx', 'build-inputs', 128)
 checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap})
@@ -37,7 +38,18 @@ checkHeap('compiler', 'program.test.dx', 'session', 32)
 checkHeap('app/compiler', 'body.dx', 'session', 64, {}, ['check'])
 checkHeap('app/compiler', 'program.test.dx', 'session', 64, {}, ['check'])
 checkHeap('compiler', 'body.dx', 'session', 32)
-checkHeap('compiler', 'body.dx', 'check', 128)
+for (const query of ['check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
+  'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects']) {
+  checkHeap('compiler', 'pipeline.dx', query, 512, {lowMemory: false})
+  checkHeap('compiler', 'pipeline.dx', query, 128, {lowMemory: true})
+  checkHeap('app/compiler', 'pipeline.dx', query, 128, {lowMemory: false})
+}
+checkHeap('compiler', '<stdin>', 'check', 512, {lowMemory: false})
+checkHeap('compiler', '<stdin>', 'type-at', 128, {lowMemory: true})
+checkHeap('compiler', 'pipeline.dx', 'module', 128, {lowMemory: false})
+checkHeap('compiler', 'pipeline.dx', 'check', 512, {heap: bootstrapHeap, lowMemory: true})
+checkHeap('compiler', 'lookup.dx', 'calls-with-bindings', 128, {lowMemory: true})
+checkHeap('compiler', 'lookup.dx', 'check-source', 512, {lowMemory: true})
 checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
 const large = {inputBytes: 192 * 1024}
 checkHeap('app', 'entry.dx', 'session', 64, {inputBytes: large.inputBytes - 1}, ['check'])

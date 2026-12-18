@@ -100,6 +100,16 @@ export function testHeap(entry, list, block, lowMemory) {
   return block || list || lowMemory ? workerHeap : projectHeap
 }
 
+const inspections = new Set(['check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
+  'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects'])
+
+// Match compiler test workers so Wasmtime can reuse the same machine code after a check.
+// For stdin the workspace supplies the directory of the virtual <stdin> entry.
+function oneShotHeap(entry, query, lowMemory) {
+  if (dirname(entry) !== compilerDir || !inspections.has(query)) return projectHeap
+  return (lowMemory ?? process.availableMemory() < 2 ** 30) ? projectHeap : bootstrapHeap
+}
+
 // A resident checker retains the checked graph while collecting bindings and references.
 function sessionHeap(entry, names, {inputBytes = 0, lowMemory}) {
   if (names[0] !== 'check') return workerHeap
@@ -124,7 +134,7 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const initial = bootstrap ? bootstrapHeap : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
-    : query === 'session' ? sessionHeap(entry, names, options) : projectHeap
+    : query === 'session' ? sessionHeap(entry, names, options) : oneShotHeap(entry, query, lowMemory)
   return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]

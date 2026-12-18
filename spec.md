@@ -440,10 +440,15 @@ The [Wasm reader](std/wasm.dx) recovers `br_on_non_null` with external, GC, func
 A known null still requires every preceding branch operand to match the destination.
 The [execution checks](tests/cli-recovery.mjs) compare host object identity, reference widening and exception propagation.
 
+On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory share the 512 MiB initial WasmGC heap setting with compiler test workers.
+This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
+The [launcher tests](tests/local-compiler.mjs) keep ordinary projects and low-memory queries on their existing settings.
+
 ## Next small milestone
 
-Shorten the compiler edit, check and focused test cycle by sharing Wasmtime’s compiled code across those commands.
-Measure the memory cost on large queries and retain smaller settings for constrained hosts and ordinary projects.
+Recover Wasm `try_table` instructions with more clauses after a catch-all.
+Check every original clause and emit handlers only through the first unconditional catch.
+Compare execution order and selected imports for tagged and reference catches.
 
 ## Implementation notes
 

@@ -206,6 +206,8 @@ Keep caller arguments, stdin and guest stderr intact, including output that rese
 
 When a compiler suite slows down sharply, compare [heap sizes](../../../../bench/README.md#compiler-heap-sizing) with the same command and input before changing the checker.
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
+For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.
+A heap size that saves memory for a single check can force the next command to compile the same compiler again.
 
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
 Use the [isolated benchmark](../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.

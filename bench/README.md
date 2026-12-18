@@ -437,9 +437,15 @@ The public `check --stdio` session starts with 64 MiB to retain a checked snapsh
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary compiler sources and 512 MiB for the compiler’s test suites and bootstrap entries.
 Evaluation sessions, build sessions, test listings and documentation examples start with 32 MiB.
 Ordinary executable test suites also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
-Compiler builds, compiler test files and checks or sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` use 512 MiB.
+Compiling or listing this checkout’s compiler test suites uses 512 MiB.
+Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` also use 512 MiB.
+With at least 1 GiB of available memory, other one-shot checks and inspection queries in the same compiler directory use 512 MiB.
+This includes source overlays and stdin with an explicit `--workspace compiler`.
+Wasmtime caches each initial heap size separately, so a subsequent compiler test can reuse the code compiled for the inspection.
 These settings apply to the compiler process and leave the application's runtime configuration unchanged.
 
+To measure a checkout edit, change one diagnostic and time a check followed by a filtered compiler test in the same private Wasmtime cache.
+Start each comparison with a fresh cache so the previous build cannot mask compiler startup.
 The `--large` edit benchmark uses a temporary checkout with ordinary session and one-shot settings.
 The edit-query benchmark explicitly selects the bootstrap heap for both resident and fresh compiler sessions.
 When comparing settings, record the host, Wasmtime version, worker count, peak resident memory and median elapsed time.
