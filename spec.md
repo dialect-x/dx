@@ -710,11 +710,15 @@ A [binding read](compiler/emit.dx) now specializes its type only for a local wit
 [Projection tests](tests/projections.test.dx) cover null, non-null and function references loaded from a pattern.
 [Generic substitution](compiler/inference.dx) traverses argument arrays directly while retaining [fresh identities](compiler/signature.test.dx) for recursive growth checks.
 
+[Direct position queries](compiler/symbol.dx) can share callee and member resolutions outside the queried file.
+A resolution that reports an answer through an import remains specific to the cursor.
+[Program tests](compiler/program.test.dx) cover that distinction for a circular import and a local type alias.
+
 ## Next small milestone
 
-Speed up one-shot type, definition and reference queries on large modules by sharing declarations outside the file under inspection.
-Keep resolutions that reported an answer through a cyclic import separate.
-Compare source locations, errors and peak memory for ordinary and edited projects.
+Allow `ref/test` and `ref/cast` to target erased function references.
+Check null-only and typed sources, keep null traps in their original order and reject unrelated reference hierarchies.
+Exercise the same casts through Wasm recovery.
 
 ## Implementation notes
 

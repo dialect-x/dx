@@ -40,6 +40,8 @@
 ; Delay formatting definition locations until the corresponding name is requested.
 (enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
 (struct/private Recording [(file source/Source) (events (vector/T Report)) (mut complete bool/T)])
+; Share the counter through projection contexts that also share callee and member tables.
+(struct/private Direct [(file source/Source) (mut reports i32/T)])
 
 (struct/private ResolutionKey [(owner text/T) (name text/T) (display text/T) (checked bool/T)] :derive [equal/Eq hash/Hash])
 
@@ -49,7 +51,8 @@
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor)) (mut checked-storage bool/T)
+  (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
+  (direct (option/T Direct)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey Members))
   (callees (map/T (pair/T text/T text/T) function/T))
   (results (map/T (pair/T text/T text/T) signature/Type))
@@ -71,6 +74,9 @@
 (fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
   (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
     (array/sorted-by cursors (lambda [item] (get item at))))
+    direct (match cursors
+      ((:array first :rest) (variant _ Some (new Direct (get first source) 0)))
+      (_ (variant _ None)))
     aliases (map/create) members (map/create) callees (map/create) results (map/create) targets (map/create)}))
 
 ; Starts an isolated checking pass that retains reports for one editor document.
@@ -88,12 +94,12 @@
 (fn without-cursors [(index T)] T
   (match index
     ({recording (None) cursors (:array)} index)
-    (_ (with index {recording (variant _ None) cursors (array/literal Cursor)
+    (_ (with index {recording (variant _ None) direct (variant _ None) cursors (array/literal Cursor)
       members (map/create) callees (map/create)}))))
 
 ; Keeps the checked results and isolates any further resolution to one cursor.
 (fn focus [(index T) (cursor Cursor)] T
-  (with index {recording (variant _ None) cursors (array/literal Cursor cursor) aliases (map/create)}))
+  (with index {recording (variant _ None) direct (variant _ None) cursors (array/literal Cursor cursor) aliases (map/create)}))
 
 ; Identifies a declaration within its kind independently of import aliases and call sites.
 (fn result-key [(item Definition)] (pair/T text/T text/T)
@@ -112,22 +118,22 @@
 (fn remember-alias [(index T) (item Definition) (display text/T) (checked bool/T) (value signature/Type)] unit/T
   (map/put (get index aliases) (resolution-key item display checked) value))
 
-; Counts cursor reports in this recording pass.
+; Counts cursor reports in the current checking pass.
 ; A dependency may revisit the recorded file through an alias or another import.
 (fn report-count [(index T)] i32/T
   (match (get index recording)
     ((Some log) (vector/length (get log events)))
-    (_ 0)))
+    (_ (match (get index direct) ((Some watch) (get watch reports)) (_ 0)))))
 
 (fn/private observed [(index T) (file source/Source)] bool/T
   (match (get index recording)
     ((Some log) (ref/same (get log file) file))
-    (_ false)))
+    (_ (match (get index direct) ((Some watch) (ref/same (get watch file) file)) (_ false)))))
 
-; Direct cursor queries need every occurrence.
-; Recording passes can share declarations outside the document when resolution emitted no reports.
+; A focused cursor runs after checking and must not reuse another cursor's answers.
 (fn/private can-share [(index T)] bool/T
-  (= (array/length (get index cursors)) 0))
+  (or (= (array/length (get index cursors)) 0)
+    (match (get index direct) ((Some _) true) (_ false))))
 
 ; Retrieves a declared function after lexical lookup in the caller's namespace.
 ; The caller and written spelling fix import visibility and the display names in its signature.
@@ -193,7 +199,13 @@
         (do
           (vector/push (get log events) (variant _ Answer use cursor))
           (variant _ Some (array/literal Cursor cursor)))))
-    (_ (matching (get index cursors) file use definition))))
+    (_ (let hits (matching (get index cursors) file use definition)
+      (do
+        (match (get index direct)
+          ((Some watch) :when (match hits ((Some _) true) (_ false))
+            (set watch reports (+ (get watch reports) 1)))
+          (_ ()))
+        hits)))))
 
 ; Replay visits every recorded token.
 ; Search offsets directly so each comparison avoids a callback and a boxed ordering.
@@ -408,7 +420,7 @@
 ; @param previous Supplies declaration identities for units shared by reference under the same entry.
 (fn collect [(program source/Program) (previous (option/T T) :default (variant _ None))] (result/T T Error)
   (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form)
-    (variant _ None) (array/literal Cursor) false (map/create) (map/create) (map/create) (map/create) (map/create))
+    (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]
         (let owner (get (get unit body) owner)

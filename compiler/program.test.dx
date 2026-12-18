@@ -1215,6 +1215,7 @@
           (item (get first definition))
           (file (get item source))
           (cursor (new symbol/Cursor file 0 true "" -1 (variant _ None)))
+          (direct (symbol/for-pass index (array/literal _ cursor)))
           (recording (symbol/recording index file))]
           (and
             (result/is-ok checked)
@@ -1225,6 +1226,9 @@
             (match (callee index) ((Some sig) (ref/same first sig)) (_ false))
             (match (callee (symbol/for-pass index)) ((None) true) (_ false))
             (match (callee (symbol/focus index cursor)) ((None) true) (_ false))
+            (result/is-ok (program/check input direct))
+            (match (callee direct) ((None) true) (_ false))
+            (match (symbol/callee direct "dep" "id") ((Some sig) (text/= (function/render sig) "(-> bool/T)")) (_ false))
             (result/is-ok (program/check input (symbol/without-cursors recording)))
             (match (callee recording) ((None) true) (_ false))
             (result/is-ok (program/check input recording))
@@ -7340,12 +7344,16 @@
     (library (match (get record-type head) ((Named target) (get target source)) (_ (trap))))
     (observed (signature/context (symbol/recording index library) item owner))
     (cursor (new symbol/Cursor (get item source) 0 true "" -1 (variant _ None)))
+    (direct (signature/context (symbol/for-pass index (array/literal _ cursor)) item owner))
+    (local (signature/context (symbol/for-pass index (array/literal _ (with cursor {source library}))) item owner))
     (focused (signature/context (symbol/focus index cursor) item owner))]
     (and
       (ref/same slots (fields ctx)) (ref/same tags (cases ctx))
       (! (ref/same slots (fields fresh))) (! (ref/same tags (cases fresh)))
       (ref/same (fields recording) (fields recording)) (ref/same (cases recording) (cases recording))
       (! (ref/same (fields observed) (fields observed))) (! (ref/same (cases observed) (cases observed)))
+      (ref/same (fields direct) (fields direct)) (ref/same (cases direct) (cases direct))
+      (! (ref/same (fields local) (fields local))) (! (ref/same (cases local) (cases local)))
       (! (ref/same slots (fields focused))) (! (ref/same tags (cases focused)))
       (match slots ((:array {type {name "d/Value"}}) true) (_ false))
       (match tags ((:array {payload (:array {name "d/Value"})}) true) (_ false))
@@ -7377,6 +7385,27 @@
     (and
       (! (ref/same (fields) (fields)))
       (! (ref/same (cases) (cases))))))
+
+(test "direct cursor reports through a local alias prevent sharing the imported signature"
+  (let/* [
+    (input (load-program (text/format
+      "(import dep) (struct (Box A) [(value A)]) (type/alias (Alias A) (Box A)) "
+      "(fn f [(x (Box i32/T))] (Box i32/T) (dep/echo (dep/echo x)))")
+      "(import app) (fn echo [(x (app/Alias i32/T))] (app/Alias i32/T) x)"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (file (get item source))
+    (at (match (text/index-of (get file text) "(Box A))") ((Some i) (+ i 1)) (_ (trap))))
+    (cursor (new symbol/Cursor file at true "" -1 (variant _ None)))
+    (direct (symbol/for-pass index (array/literal _ cursor)))
+    (other (symbol/for-pass index (array/literal _ (with cursor {at 0}))))]
+    (and
+      (result/is-ok (program/check input direct))
+      (> (symbol/report-count direct) 0)
+      (match (symbol/callee direct owner "dep/echo") ((None) true) (_ false))
+      (result/is-ok (program/check input other))
+      (match (symbol/callee other owner "dep/echo") ((Some _) true) (_ false)))))
 
 (test "closed members keep data proofs and opaque access checks separate from checked storage"
   (let/* [
