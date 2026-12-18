@@ -3729,6 +3729,40 @@ Literal CRLF and CR become LF and literal whitespace in attributes becomes space
 Use `text/slice` with a token or attribute's `start` and exclusive `end` to recover its exact spelling.
 These offsets and the error's `offset` count UTF-16 code units from zero in the original input.
 
+### Selecting XML elements
+
+Use `(xml/select source path)` to read matching elements in document order.
+The first `xml/ExpandedName` in the path matches the root and each later step matches a direct child.
+Give each step its namespace URI and local name.
+Omitting `uri` in a named constructor such as `(new {local "testsuite"})` uses `""` for no namespace.
+The prefix in the source can change between elements.
+An empty path selects nothing.
+
+For example, read the titles of feed entries while skipping the feed's own title.
+
+```dx
+(import std/text)
+(import std/xml)
+
+(test "entry titles keep mixed text and ignore the feed title"
+  (let/* [
+    (uri "http://www.w3.org/2005/Atom")
+    (path (array/literal xml/ExpandedName
+      (new {:uri local "feed"}) (new {:uri local "entry"}) (new {:uri local "title"})))
+    (source (text/format "<feed xmlns='" uri "'><title>Project</title>"
+      "<entry><title type='xhtml'><div xmlns='http://www.w3.org/1999/xhtml'>Ready <b>now</b></div></title></entry>"
+      "<entry><title>Q&amp;A</title></entry></feed>"))]
+    (match (xml/select source path)
+      ((Ok (:array {text "Ready now"} {text "Q&A"})) true)
+      (_ false))))
+```
+
+The result is `(result/T (array/T xml/Element) xml/Error)`.
+Each element has a resolved `name`, ordered `attributes` and the original `start` and exclusive `end` offsets covering the entire element.
+Its `text` joins decoded text and CDATA from the element and its descendants without adding separators.
+Comments and processing instructions contribute no text.
+The tokenizer checks the complete document in one pass, so an error after the last match still returns `Err`.
+
 ## JSON
 
 Use `(json/quote value)` from `std/json` to encode text as a complete JSON string literal, including the surrounding quotes.

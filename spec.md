@@ -147,11 +147,15 @@ The [full command](tools/select.mjs) handles explicit compiler selection, direct
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 
+The [XML library](std/xml.dx) selects elements on a direct path from the root by namespace URI and local name.
+A [feed example](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) extracts entry titles across nested markup.
+[XML tests](tests/xml.test.dx) cover deep paths, namespace changes, source spans and malformed input after the last match.
+
 ## Next small milestone
 
-Use the existing XML tokenizer to select elements by namespace and a root-anchored path.
-Read feed titles without losing mixed text, ordered attributes or original source spans.
-Reject malformed input after a match and compare the cost for callers that only tokenize.
+Measure a smaller representation for the [nominal type markers](compiler/identity.dx) carried by imported records and enums.
+Keep distinct identities across modules, test recursion group boundaries and verify both raw and optimized Wasm.
+Compare self-build sizes, startup and the cost of ordinary source edits before adopting a change.
 
 ## Bootstrap details
 
@@ -1502,6 +1506,7 @@ Type queries preserve every wrapper and place the row on the innermost arrow or 
 Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
 [XML tokenization](.claude/skills/dx/references/standard-library.md#xml) preserves original source spans and resolves namespaces without host access.
+[Element selection](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) matches paths from the root by namespace URI and local name without retaining the token array.
 
 [`./dx search -i`](tools/search.dx) matches Unicode case folds while reporting original lines.
 The scanner keeps the byte offsets of each line, folds an ASCII prefix directly and decodes the remaining UTF-8 with replacement.
@@ -3971,6 +3976,8 @@ The [pipeline checks](compiler/pipeline.test.dx) verify the packed type and acce
 
 [XML tokens](std/xml.dx) preserve ordered mixed content, names, attributes and original UTF-16 spans.
 The tokenizer uses an explicit element stack and persistent namespace scopes.
+`xml/select` follows direct children in the same pass and returns each match's name, attributes, descendant text and full span.
+A malformed suffix rejects the entire result.
 [XML checks](tests/xml.test.dx) cover every truncated prefix of a mixed document, reserved bindings, reference decoding, duplicate expanded names and deep nesting.
 DTDs and undeclared entities are rejected.
 
@@ -5597,7 +5604,8 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 1. **Collections and text.**
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
 2. **Parsing and validation.**
-   Use the namespace-aware XML tokenizer for document consumers and keep external resources disabled.
+   Use [XML paths](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) for direct child queries and tokens for other document consumers.
+   Keep external resources disabled.
 3. **Testing and tools.**
    Extend bounded interactive previews to additional value types.
 4. **Concurrency and services.**

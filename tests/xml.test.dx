@@ -4,9 +4,10 @@
 (import std/xml)
 
 (fn/private rejected [(s text/T) (at i32/T)] bool/T
-  (match (xml/tokenize s)
-    ((Err error) (= at (get error offset)))
-    (_ false)))
+  (and (match (xml/tokenize s) ((Err error) (= at (get error offset))) (_ false))
+    (match (xml/select s (array/literal xml/ExpandedName (new {local "a"})))
+      ((Err error) (= at (get error offset)))
+      (_ false))))
 
 (test "written spans survive decoding and supplementary names"
   (let source "<𐐀 π='> &amp;' b = \"x/y\">a\r\nb&#x1F642;<字/>after</𐐀>"
@@ -122,3 +123,80 @@
   (and (match (xml/tokenize "<x:a/>") ((Err {problem (UnboundPrefix) offset 1}) true) (_ false))
     (match (xml/tokenize "<!DOCTYPE r><r/>") ((Err {problem (UnsupportedDeclaration) offset 2}) true) (_ false))
     (match (xml/tokenize "<a>") ((Err {problem (UnexpectedEnd) offset 3}) true) (_ false))))
+
+(fn/private feed-name [(local text/T)] xml/ExpandedName
+  (new xml/ExpandedName "urn:feed" local))
+
+(test "selection follows direct children by resolved name across namespace changes"
+  (let/* [
+    (path (array/literal xml/ExpandedName (feed-name "feed") (feed-name "entry") (feed-name "title")))
+    (source (text/format
+      "<feed xmlns='urn:feed' xmlns:f='urn:feed'><entry/><title>feed</title>"
+      "<entry xmlns='urn:other'><f:title>wrong parent</f:title></entry>"
+      "<entry><title xmlns=''>no namespace</title><f:title>one</f:title></entry>"
+      "<extra><entry><title>too deep</title></entry></extra>"
+      "<f:entry><f:title xmlns:f='urn:other'/><title>two</title></f:entry></feed>"))]
+    (match (xml/select source path)
+      ((Ok (:array {name {written "f:title" uri "urn:feed"} text "one"} {name {written "title"} text "two"})) true)
+      (_ false))))
+
+(test "selection joins mixed content and preserves original element and attribute spans"
+  (let/* [
+    (prefix "\ufeff<?xml version='1.0'?><!--🙂--><r xmlns:p='urn:feed'>\r\n")
+    (item (text/format "<p:x a='🙂' p:a='&gt;'> A&amp;\r\n"
+      "<b>🙂<![CDATA[<&x;]]></b><!--hidden--><?skip this?><p:x/> &#13;</p:x>"))
+    (source (text/format prefix item "after</r>"))
+    (path (array/literal xml/ExpandedName (new {local "r"}) (feed-name "x")))]
+    (match (xml/select source path)
+      ((Ok (:array {:start :end text " A&\n🙂<&x; \r" attributes
+        (:array {name {uri "" local "a"} value "🙂"} attr)}))
+        (and (= start (text/code-unit-length prefix))
+          (text/= (text/slice source start end) item)
+          (text/= (text/slice source (get attr start) (get attr end)) "p:a='&gt;'")
+          (match attr ({name {uri "urn:feed" local "a"} value ">"} true) (_ false))))
+      (_ false))))
+
+(test "selection keeps empty elements and excludes text between siblings"
+  (let/* [
+    (path (array/literal xml/ExpandedName (feed-name "r") (feed-name "x")))
+    (source "<r xmlns='urn:feed'><x/>outside<x></x><x><x>inside</x>!</x></r>")]
+    (match (xml/select source path)
+      ((Ok (:array {text "" start a end b} {text "" start c end d} {text "inside!"}))
+        (and (text/= (text/slice source a b) "<x/>") (text/= (text/slice source c d) "<x></x>")))
+      (_ false))))
+
+(test "an empty path and a different root select nothing"
+  (let source "<feed xmlns='urn:feed'><entry/></feed>"
+    (and (match (xml/select source (array/literal xml/ExpandedName)) ((Ok (:array)) true) (_ false))
+      (match (xml/select source (array/literal xml/ExpandedName (feed-name "entry"))) ((Ok (:array)) true) (_ false))
+      (match (xml/select source (array/literal xml/ExpandedName (feed-name "feed")))
+        ((Ok (:array {name {local "feed"} text ""})) true)
+        (_ false)))))
+
+(test "selection reports malformed documents even after the last match or with no possible matches"
+  (let/* [
+    (root (array/literal xml/ExpandedName (new {local "r"})))
+    (complete "<r>🙂</r>")]
+    (and (match (xml/select (text/format complete "<extra/>") root)
+      ((Err {problem (UnexpectedContent) offset 9}) true)
+      (_ false))
+      (match (xml/select "<!DOCTYPE r SYSTEM 'outside'><r/>" root)
+        ((Err {problem (UnsupportedDeclaration) offset 2}) true)
+        (_ false))
+      (match (xml/select "<p:r/>" (array/literal xml/ExpandedName))
+        ((Err {problem (UnboundPrefix) offset 1}) true)
+        (_ false)))))
+
+(test "selection handles long paths and deeply nested content iteratively"
+  (let/* [
+    (depth 10000)
+    (opens (text/join (array/repeat "<x>" depth) ""))
+    (closes (text/join (array/repeat "</x>" depth) ""))
+    (source (text/format opens "inside" closes))
+    (x (new xml/ExpandedName "" "x"))]
+    (and (match (xml/select source (array/repeat x depth))
+      ((Ok (:array {text "inside" :start :end})) (text/= (text/slice source start end) "<x>inside</x>"))
+      (_ false))
+      (match (xml/select source (array/literal xml/ExpandedName x))
+        ((Ok (:array {text "inside" start 0 :end})) (= end (text/code-unit-length source)))
+        (_ false)))))

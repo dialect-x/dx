@@ -367,21 +367,95 @@
               (text/replace (text/replace (text/slice (get c source) start (get c at)) "\r\n" "\n") "\r" "\n"))))
           (raise (here c (variant _ UnexpectedContent))))))))
 
+(fn/private scan [(source text/T) (emit (-> Kind i32/T i32/T unit/T))] (result/T unit/T Error)
+  (let/* [
+    (c (new Cursor source 0))
+    (doc (new Document (list/empty) false))
+    (_ (take c 65279))
+    (first (get c at))]
+    (do
+      (while (!= (peek c) -1)
+        (let/* [
+          (start (get c at))
+          (kind (try/result (next c doc (= start first))))]
+          (emit kind start (get c at))))
+      (if (and (get doc root) (match (get doc stack) ((Empty) true) (_ false)))
+        (variant _ Ok ())
+        (raise (here c (variant _ UnexpectedEnd)))))))
+
 ; Reads one XML 1.0 document with resolved names and ordered attributes.
 ; Decodes predefined and numeric references and rejects DTDs without consulting external resources.
 ; Skips an initial byte order mark and preserves whitespace around the root as text tokens.
 (fn tokenize [(source text/T)] (result/T (array/T Token) Error)
   (let/* [
-    (c (new Cursor source 0))
-    (doc (new Document (list/empty) false))
     (out ((vector/create Token)))
-    (_ (take c 65279))]
+    (_ (try/result (scan source (lambda [kind start end] (vector/push out (new Token kind start end))))))]
+    (variant _ Ok (array/of-vector out))))
+
+; Identifies an element by namespace URI and local name regardless of prefix.
+; The URI defaults to the empty string for no namespace.
+(struct ExpandedName [(uri text/T :default "") (local text/T)])
+
+; Preserves a selected element's name, ordered attributes and full half-open UTF-16 span.
+; The text joins all descendant text and CDATA in document order.
+(struct Element [(name Name) (attributes (array/T Attribute)) (text text/T) (start i32/T) (end i32/T)])
+
+(struct/private Pending [(name Name) (attributes (array/T Attribute)) (start i32/T) (content text/Builder)])
+
+; A fixed path selects disjoint elements so only one text builder can be active.
+; Matched counts the open path steps and skipped counts the open descendants below them.
+(struct/private Selection [(path (array/T ExpandedName)) (out (vector/T Element))
+  (mut matched i32/T) (mut skipped i32/T) (mut pending (option/T Pending))])
+
+(fn/private same-name [(name Name) (step ExpandedName)] bool/T
+  (and (text/= (get name local) (get step local)) (text/= (get name uri) (get step uri))))
+
+; Counts only paired tags and reports whether the new element completes the path.
+(fn/private start-element [(s Selection) (name Name) (empty bool/T)] bool/T
+  (let/* [
+    (path (get s path))
+    (at (get s matched))]
+    (if (and (= (get s skipped) 0) (< at (array/length path)) (same-name name (array/get path at)))
+      (do
+        (if empty () (set s matched (+ at 1)))
+        (= (+ at 1) (array/length path)))
+      (do
+        (if empty () (set s skipped (+ (get s skipped) 1)))
+        false))))
+
+(fn/private finish-element [(s Selection) (end i32/T)] unit/T
+  (if (> (get s skipped) 0)
+    (set s skipped (- (get s skipped) 1))
     (do
-      (while (!= (peek c) -1)
-        (let/* [
-          (start (get c at))
-          (kind (try/result (next c doc (= (vector/length out) 0))))]
-          (vector/push out (new Token kind start (get c at)))))
-      (if (and (get doc root) (match (get doc stack) ((Empty) true) (_ false)))
-        (variant _ Ok (array/of-vector out))
-        (raise (here c (variant _ UnexpectedEnd)))))))
+      (set s matched (- (get s matched) 1))
+      (match (get s pending)
+        ((None) ())
+        ((Some item)
+          (do
+            (vector/push (get s out) (new Element (get item name) (get item attributes)
+              (text/of-builder (get item content)) (get item start) end))
+            (set s pending (variant _ None))))))))
+
+(fn/private collect [(s Selection) (kind Kind) (start i32/T) (end i32/T)] unit/T
+  (match kind
+    ((Start name attrs empty)
+      (if (start-element s name empty)
+        (if empty
+          (vector/push (get s out) (new Element name attrs "" start end))
+          (set s pending (variant _ Some (new Pending name attrs start (text/builder)))))
+        ()))
+    ((End _) (finish-element s end))
+    ((:or (Text value) (Cdata value))
+      (match (get s pending)
+        ((Some item) (text/append (get item content) value))
+        ((None) ())))
+    (_ ())))
+
+; Selects elements in document order by a path from the root through direct children.
+; An empty path selects nothing.
+; Checks the complete document and returns the same errors as `tokenize`.
+(fn select [(source text/T) (path (array/T ExpandedName))] (result/T (array/T Element) Error)
+  (let/* [
+    (s (new Selection path (vector/create) 0 0 (variant _ None)))
+    (_ (try/result (scan source (lambda [kind start end] (collect s kind start end)))))]
+    (variant _ Ok (array/of-vector (get s out)))))
