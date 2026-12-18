@@ -192,6 +192,9 @@ The [handler tests](../../../../tests/continuation-recovery.mjs) check the nativ
 
 A reachable `suspend` becomes [`cont/suspend`](wasm-interop.md#suspending-at-a-tag).
 Declaration recovery resolves local and imported tags, checks the payload operands in declaration order and places the replies on the stack in declaration order.
+The payload and replies may themselves contain typed continuations.
+A tag such as `(tag spawn [(cont/T [])] (Nullable (cont/T [])))` sends a non-null job to the handler and accepts a nullable job on resumption.
+The tag signature, continuation and underlying function must each be final roots in singleton recursion groups.
 Multiple replies use one nested pair binding so the suspension executes once.
 Execute the suspension even when the tag has no reply or the next instruction drops it.
 A missing tag or unsupported signature reports `UnsupportedSuspend` with the tag index.

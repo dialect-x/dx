@@ -926,6 +926,33 @@ export function checkContinuations(path, reverse, compile) {
       ref.func $id cont.new $k global.set $slot
       i32.const 42 global.get $slot resume $k))`)
 
+  // Send a fresh job to the handler and return it to the suspended worker as a nullable reply.
+  const jobs = '(type $work (func (result i32))) (type $job (cont $work))'
+  const spawnTag = '(param (ref $job)) (result (ref null $job))'
+  crossLink(`(module ${jobs} (tag (export "spawn") ${spawnTag}))`, 'spawn',
+    `(module ${jobs}
+      (type $same (cont $work))
+      (type $reply (func (param (ref null $job)) (result i32)))
+      (type $saved (cont $reply))
+      (import "host" "spawn" (tag $spawn ${spawnTag}))
+      (func $answer (type $work) i32.const 40)
+      (func $start (type $work)
+        ref.func $answer cont.new $same suspend $spawn resume $job i32.const 2 i32.add)
+      (elem declare func $start $answer)
+      (func (export "run") (type $work)
+        block $send (result (ref $job) (ref $saved))
+          ref.func $start cont.new $job resume $job (on $spawn $send) return
+        end
+        resume $saved))`)
+
+  // A sibling in the recursion group changes the tag type even with the same job signature.
+  assemble(`(module
+    (type $work (func (result i32)))
+    (rec (type $job (cont $work)) (type (func)))
+    (import "host" "spawn" (tag $spawn ${spawnTag})))`)
+  validate()
+  assert.deepEqual(reverse(), {status: 1, stdout: '', stderr: 'unsupported Wasm tag at index 0\n'})
+
   // The selected slot depends on an immutable global and reaches the record only through its signature.
   const pointTypes = `
     (type $point (struct (field i32)))
@@ -1553,6 +1580,8 @@ export function checkContinuations(path, reverse, compile) {
     ['', '(ref $k)', 3, 'branch depth exceeds enclosing labels'],
     ['', '(ref $wide)', 0, mismatch],
     ['(result i64)', '(ref $k)', 0, mismatch],
+    ['(param (ref $k))', '(ref $wide) (ref $k)', 0, mismatch],
+    ['(param (ref null $k))', '(ref $k) (ref $k)', 0, mismatch],
     ['(param i32)', '(ref $k)', 0, mismatch],
     ['(param i64)', 'i32 (ref $k)', 0, mismatch],
     ['(param i32 i64)', 'i32 (ref $k)', 0, mismatch],

@@ -524,11 +524,15 @@ The effect checker follows successful records and enum values through nested `tr
 When a fallback itself uses propagation, its inner failure returns directly and its inner success supplies the outer failure.
 The [nestedDataFallbacks model](verify/README.md) checks both paths independently against the actual host calls.
 
+[Wasm recovery](std/wasm.dx) preserves typed continuation references in tag parameters and replies.
+The tag, continuation and underlying function must each be a final root in a singleton recursion group.
+The [continuation tests](tests/continuation-recovery.mjs) link original and rebuilt modules in both directions and check payload and reply nullability separately.
+
 ## Next small milestone
 
-Recover [Wasm tags](std/wasm.dx) that pass typed continuations as payloads and replies.
-Preserve nullability and check that each referenced type has a supported recursion group.
-Link recovered tag imports and exports across modules.
+Recognize equivalent copies of Wasm recursion groups when recovering record operations.
+Compare a type's position and its complete group, including siblings outside the immediate reference path.
+Preserve sharing while following repeated callback types and reject different group layouts.
 
 ## Implementation notes
 

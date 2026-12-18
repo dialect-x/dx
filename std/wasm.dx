@@ -3638,8 +3638,9 @@
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
+; Resolve singleton callbacks and continuations without introducing nominal declarations for a tag.
 (fn/private module-scope [(types TypeSection)] SignatureScope
-  (variant SignatureScope Module types (signature-budget) (variant _ Unavailable)))
+  (variant SignatureScope Direct types (variant _ Unavailable) (signature-budget)))
 
 (fn/private direct-scope [(bindings DeclarationBindings) (identity bool/T)] SignatureScope
   (variant SignatureScope Direct (get (get bindings interface) types) (variant _ Exposed bindings identity) (signature-budget)))
