@@ -8,6 +8,24 @@ The [release run](https://github.com/dialect-x/dx/actions/runs/50065282510) chec
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 
+The [self-hosted compiler](#self-hosting) lives in `compiler/`.
+With a trusted `lib/dx.wasm`, leave `DX_COMPILER` unset to try an edit through `./dx`.
+The [bootstrap checks](tests/bootstrap.mjs) rebuild the command and its in-memory adapter and compare the resulting Wasm bytes.
+See the [implementation notes](#implementation-notes), [design goals](#design-goals) and [milestones](#milestones) for the wider plan.
+
+The [effect checker](compiler/effect.dx) groups visits and completed factory calls by the cases and fields of their arguments.
+An active call still guards against recursion by declaration.
+The [factory tests](compiler/program.test.dx) check that collisions keep named callbacks distinct.
+The [recursive record tests](compiler/pipeline.test.dx) check shortest paths through field reordering.
+
+## Next small milestone
+
+Recover a continuation whose callback is a sibling in the same recursive group even when the callback does not mention that continuation.
+Keep distinct group members separate and bound recursive expansion.
+Check recovered handlers and their exported signatures.
+
+## Bootstrap details
+
 The single-source commands `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` accept `-` for stdin.
 Diagnostics and local definitions retain `<stdin>`.
 Standard imports work directly and loose local imports require `--workspace DIR`.
@@ -721,17 +739,6 @@ The [Wasm reader](std/wasm.dx) preserves nullability when recovering these instr
 [Function cast branches](.claude/skills/dx/references/wasm-reader.md) can consume a typed callback or a null-only reference when the instruction declares an erased source.
 The reader preserves the declared type and the remaining nullability on a failed cast.
 The [callback checks](tests/callback-recovery.mjs) exercise a literal function and a host call through both branch instructions.
-
-The [effect checker](compiler/effect.dx) groups visits and completed factory calls by the cases and fields of their arguments.
-An active call still guards against recursion by declaration.
-The [factory tests](compiler/program.test.dx) check that collisions keep named callbacks distinct.
-The [recursive record tests](compiler/pipeline.test.dx) check shortest paths through field reordering.
-
-## Next small milestone
-
-Recover a continuation whose callback is a sibling in the same recursive group even when the callback does not mention that continuation.
-Keep distinct group members separate and bound recursive expansion.
-Check recovered handlers and their exported signatures.
 
 ## Implementation notes
 
