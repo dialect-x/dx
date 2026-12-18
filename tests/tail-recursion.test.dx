@@ -1,0 +1,70 @@
+; Records the order of argument evaluation in one test instance.
+(global (mut calls) i32/T 0)
+
+(fn/private note [(digit i32/T) (value i32/T)] i32/T
+  (do (global/set calls (+ (* 10 (global/get calls)) digit)) value))
+
+(fn/private swap [(left i32/T) (right i32/T) (steps i32/T)] i32/T
+  (if (= steps 0) (+ (* 10 left) right)
+    (swap :right (note 1 left) :left (note 2 right) :steps (- steps 1))))
+
+(test "tail recursion evaluates named arguments in order before swapping their slots"
+  (and (= (swap 2 4 3) 42) (= (global/get calls) 121212)))
+
+(fn/private shadow [(value i32/T) (steps i32/T)] i32/T
+  (if (= steps 0) value
+    (let value (+ value 1)
+      (shadow value (- steps 1)))))
+
+(test "a shadowed argument reads the inner binding before replacing its parameter"
+  (= (shadow 39 3) 42))
+
+(fn/private interrupt [(a i32/T) (b i32/T) (c i32/T)] i32/T
+  (interrupt :c (note 1 a) :b (return b) :a (note 2 c)))
+
+(test "an argument exit skips later arguments and the transfer back to the function"
+  (and (= (interrupt 1 42 0) 42) (= (global/get calls) 1)))
+
+; Carries the payload across a recursive call.
+(tag saved [i32/T])
+
+(fn/private guarded [(n i32/T)] i32/T
+  (if (= n 0) (throw saved 41)
+    (try (return (guarded (- n 1)))
+      (catch saved [value] (+ value 1)))))
+
+(test "a return under an exception handler keeps its recursive call protected"
+  (= (guarded 1) 42))
+
+(struct/private Box [(value i32/T)])
+
+(fn/private choose [(left Box) (right Box) (steps i32/T)] Box
+  (block :done Box
+    (match steps
+      (0 (leave :done left))
+      (3 :when (do (return (choose right left (- steps 1))) false) (trap))
+      (_ (leave :done (choose right left (- steps 1)))))))
+
+(test "a typed loop carries references through a guard return and labeled exits"
+  (let/* [
+    (a (new Box 1))
+    (b (new Box 2))]
+    (and
+      (ref/same (choose a b 100000) a)
+      (ref/same (choose a b 100001) b))))
+
+(fn/private capture [(n i32/T) (saved (-> i32/T))] i32/T
+  (if (= n 0) (saved)
+    (if (= n 2)
+      (let box (new Box 40)
+        (capture (- n 1) (lambda [] (+ n (get box value)))))
+      (capture (- n 1) saved))))
+
+(test "an escaping closure keeps the original parameter and a branch local across iterations"
+  (= (capture 100000 (lambda [] 0)) 42))
+
+(fn/private (count A) [(value A) (n i32/T)] i32/T
+  (if (= n 0) 42 ((count i32/T) n (- n 1))))
+
+(test "a recursive call changing specialization enters a separate function"
+  (= (count "start" 100000) 42))

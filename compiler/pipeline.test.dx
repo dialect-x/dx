@@ -1,4 +1,5 @@
 (import adapter)
+(import line-map)
 (import pipeline)
 (import position)
 (import source)
@@ -698,17 +699,51 @@
 (test "explicit returns preserve tail calls and traps have no fallthrough"
   (let bytes (output (editor (text/format
     "(fn repeat [(x i64/T)] i64/T (do (return (repeat x)) x))\n"
+    "(fn forward [(x i64/T)] i64/T (return (repeat x)))\n"
     "(fn abort [] i64/T (trap))")) false)
     (match (wasm/defined-functions bytes)
-      ((Ok (:array repeat abort))
+      ((Ok (:array repeat forward abort))
         (and
           (match (instructions bytes repeat)
+            ((:array (Loop _ _ (Link (Br 0) _)) (End)) true)
+            (_ false))
+          (match (instructions bytes forward)
             ((:array (LocalGet 0) (ReturnCall _ 0) :rest) true)
             (_ false))
           (match (instructions bytes abort)
             ((:array (Unreachable) (End)) true)
             (_ false))))
       (_ false))))
+
+(test "zero argument self calls loop while annotated calls retain their instructions"
+  (let bytes (output (editor (text/format
+    "(fn again [] i32/T (again))\n"
+    "(fn hinted [(x i32/T)] i32/T (call/frequency 100 (hinted x)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array again hinted))
+        (and
+          (match (instructions bytes again)
+            ((:array (Loop _ _ (Link (Br 0) (Empty))) (End)) true)
+            (_ false))
+          (match (instructions bytes hinted)
+            ((:array (LocalGet 0) (ReturnCall _ 1) (End)) true)
+            (_ false))))
+      (_ false))))
+
+(test "the loop header keeps the function position and its back edge points to the call"
+  (let/* [
+    (input (editor (text/format
+      "(fn run [(n i32/T)] i32/T\n"
+      "  (if (> n 0)\n"
+      "    (run (- n 1))\n"
+      "    n))\n"
+      "(export \"run\" run) (fn main [] unit/T ())")))
+    (table (line-map/create))
+    (compiled (pipeline/command (get input graph) (get input index) (variant _ Some table)))
+    (positions (line-map/json table))]
+    (and (result/is-ok compiled)
+      (text/contains positions "[0,0,\"sample.dx\",1,2]")
+      (text/contains positions ",\"sample.dx\",2,4]"))))
 
 (test "sequences emit no operands after an unconditional return"
   (let bytes (output (editor (text/format
@@ -1369,17 +1404,21 @@
     (match (wasm/defined-functions bytes)
       ((Ok (:array again pending))
         (and
-          (array/any (instructions bytes again) (lambda [op]
-            (match op
-              ((Block _ body)
-                (list/any body (lambda [branch]
-                  (match branch
-                    ((If _ _ arm _)
-                      (and (list/any arm (lambda [item] (match item ((Call _ 0) true) (_ false))))
-                        (list/any arm (lambda [item] (match item ((Drop) true) (_ false))))
-                        (list/any arm (lambda [item] (match item ((ReturnCall _ 0) true) (_ false))))))
-                    (_ false)))))
-              (_ false))))
+          (match (instructions bytes again)
+            ((:array (Loop _ _ loop) (End))
+              (list/any loop (lambda [item]
+                (match item
+                  ((Block _ body)
+                    (list/any body (lambda [branch]
+                      (match branch
+                        ((If _ _ arm _)
+                          (match (array/of-list arm)
+                            ((:array (LocalGet _) (RefAsNonNull) (Call _ 0) (Drop)
+                              (LocalGet _) (RefAsNonNull) (LocalSet 0) (Br 2) :rest) true)
+                            (_ false)))
+                        (_ false)))))
+                  (_ false)))))
+            (_ false))
           (match (instructions bytes pending)
             ((:array (I32Const 1) (LocalGet 0) (Call _ 0) (I32Add) (End)) true)
             (_ false))))

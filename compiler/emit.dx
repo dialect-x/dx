@@ -58,19 +58,23 @@
 
 (struct/private Label [(token reader/Form) (results Results) (tail bool/T)])
 (struct/private Lifted [(item demand/Direct) (index i32/T)])
+(struct/private Recursion [(entry Work) (mut used bool/T)])
 (struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
-  (native-output (option/T (array/T binary/Value))) (initializer bool/T) (lifted (vector/T Lifted))])
+  (native-output (option/T (array/T binary/Value))) (initializer bool/T) (lifted (vector/T Lifted))
+  (recursion (option/T Recursion)) (nesting i32/T)])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
+; Nesting always counts the blocks between this instruction and the function's outer loop.
 (fn/private nested [(state State)] State
   (let depth (get state depth)
-    (match (get state labels)
-      ((Empty) (if (< depth 0) state (with state {depth (+ 1 depth)})))
-      (_ (with state {depth (if (< depth 0) depth (+ 1 depth))
-        labels (list/prepend (variant _ None) (get state labels))})))))
+    (with state {depth (if (< depth 0) depth (+ 1 depth))
+      nesting (+ 1 (get state nesting))
+      labels (match (get state labels)
+        ((Empty) (get state labels))
+        (_ (list/prepend (variant _ None) (get state labels))))})))
 
 (fn/private labeled [(state State) (token reader/Form) (tail bool/T)
   (results Results)] State
@@ -1882,6 +1886,12 @@
         (_ ()))
       (predicted-local plan item 0))))
 
+; Replacing or merging an annotated call would remove its hint target.
+(fn/private hinted-call [(site reader/Form)] bool/T
+  (match (get site value)
+    ((Group 40 (:array {value (Symbol (:or "call/frequency" "call/targets"))} :rest)) true)
+    (_ false)))
+
 ; Emits the hint immediately before the selected opcode.
 (fn/private instruction-hints [(state State) (form reader/Form)] unit/T
   (match (get form value)
@@ -1941,7 +1951,8 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create)))
+      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty)
+      (variant _ None) false (vector/create) (variant _ None) 0))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -2118,10 +2129,7 @@
         (vector/push out 33) (binary/unsigned out slot))))
     (count (list/length sites))]
     ; A shared loop instruction cannot represent separate call site hints.
-    (do (if (and (> count 8) (! (list/any sites (lambda [site]
-      (match (get site value)
-        ((Group 40 (:array {value (Symbol (:or "call/frequency" "call/targets"))} :rest)) true)
-        (_ false))))))
+    (do (if (and (> count 8) (! (list/any sites hinted-call)))
       (do (constant out count)
         (let remaining (save state (variant _ I32))
           (do (vector/push out 3) (vector/push out 64)
@@ -2643,6 +2651,30 @@
         (constant out 0)
         (finish-writes out rest)))))
 
+; Evaluate changed arguments in source order while every parameter still holds its original value.
+; Pop the results into their destination slots in reverse order, including for named arguments.
+(fn/private restart [(state State) (loop Recursion) (site reader/Form) (args (array/T body/Argument))
+  (i i32/T) (slots (list/T i32/T))] (result/T bool/T signature/Error)
+  (if (= i (array/length args))
+    (let out (get state out)
+      (do (set loop used true)
+        (list/for-each slots (lambda [index] (do (vector/push out 33) (binary/unsigned out index))))
+        (mark state out site)
+        (vector/push out 12)
+        (binary/unsigned out (get state nesting))
+        (restore state)
+        (variant _ Ok false)))
+    (let/* [
+      (arg (array/get args i))
+      (value (get arg value))
+      (destination (get arg slot))
+      (unchanged (match (get value op)
+        ((Local token) (= (try/result (slot state token (get value type) 0)) destination))
+        (_ false)))]
+      (if unchanged (restart state loop site args (+ i 1) slots)
+        (if (try/result (strict state value false)) (variant _ Ok true)
+          (restart state loop site args (+ i 1) (list/prepend destination slots)))))))
+
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (do (try/result (strict state expr tail)) (variant _ Ok ())))
 
@@ -3109,7 +3141,13 @@
         (return (recovered state (get expr type) (text/= name "or-else") (get item index) payload fallback tail)))
       ((Call {op (Function target types) type signature} args)
         (let work (try/result (instance state (get expr form) target types))
-          (do (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
+          (do
+            (match (get state recursion)
+              ((Some loop) :when (and tail (! (native-body state)) (can-reuse work (get loop entry))
+                (! (hinted-call (get expr form))))
+                (return (restart state loop (get expr form) args 0 (list/empty))))
+              (_ ()))
+            (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
             (mark state out (get expr form))
             (instruction-hints state (get expr form))
             (try/result (named-call state work tail))
@@ -3345,9 +3383,10 @@
       (_ (variant _ Ok ())))))
 
 (fn/private initial-state [(plan Plan) (origin specialization/T) (file source/Source)
-  (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
+  (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
+  (recursion (option/T Recursion) :optional)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
-    (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create)))
+    (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create) recursion 0))
 
 (fn/private native-body [(state State)] bool/T
   (match (get state native-output) ((Some _) true) (_ false)))
@@ -3360,6 +3399,21 @@
       (do (try/result (expression state expr tail))
         (variant _ Ok (vector/push (get state out) 26))))
     ((Some results) (emit-results state expr (ordinary results) :tail tail))))
+
+; Add a typed loop only when at least one tail call branches back to this exact specialization.
+(fn/private function-code [(state State) (output binary/Value) (loop Recursion)] (array/T i32/T)
+  (let body (array/of-vector (get state out))
+    (if (! (get loop used)) body
+      (let/* [
+        (code ((vector/create i32/T)))
+        ; Keep the initial function marker on the new first instruction.
+        (start (match (get (get state plan) mapping)
+          ((Some _) (do (vector/push code (array/get body 0)) 1))
+          (_ 0)))]
+        (do (vector/push code 3) (binary/value code output)
+          (vector/append-range code body start (array/length body))
+          (vector/push code 11)
+          (array/of-vector code))))))
 
 (fn/private lower [(plan Plan) (ordinal i32/T)
   (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
@@ -3389,7 +3443,9 @@
       ((Some _) :when (text/starts-with (get source path) "std/")
         (with plan {mapping (variant _ None)}))
       (_ plan)))
-    (state (initial-state local-plan instance source bindings slots (array/length params)))
+    ; Closures and lifted callbacks have their own frames even when they share the same origin.
+    (loop (new Recursion (variant _ User instance) false))
+    (state (initial-state local-plan instance source bindings slots (array/length params) :recursion loop))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     ; The declared callback signature replaces the single result field for native entries.
     ; Compute the pair layout only if the body actually needs a pair object.
@@ -3438,7 +3494,7 @@
                 (try/result (expression state (if test (observe (get plan symbols) sig body) body) true))))
             ((None) (try/result (host-call state sig))))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
-        (array/of-vector (get state out)))))))
+        (function-code state output loop))))))
 
 (fn/private method-work [(plan Plan) (origin specialization/T) (decl symbol/Definition) (name text/T) (receiver signature/Type)
   (inputs (array/T signature/Type)) (output signature/Type)

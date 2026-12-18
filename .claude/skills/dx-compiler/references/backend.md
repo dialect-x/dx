@@ -49,6 +49,12 @@ For branching, alternate recursive calls between the first and second arms of tw
 Run even and odd depths beyond the ordinary call stack.
 A call in the wrong tail position can skip the rest of its caller.
 
+For a recursive loop, check the active Wasm frame as well as the target definition and type arguments.
+A lifted callback can share its enclosing specialization while running in a separate frame.
+Resolve unchanged parameters by slot and evaluate the remaining arguments before replacing any parameter.
+Use [tail recursion tests](../../../../tests/tail-recursion.test.dx) for argument exits, swaps, shadowed values and handler scope.
+Check the function marker, branch marker and annotated calls in [pipeline tests](../../../../compiler/pipeline.test.dx).
+
 When changing lambda lowering, exercise a return in an argument and a return in the body separately.
 Run `node tests/command-exports.mjs --compiler FILE.wasm closures discard` for local returns, shadowed captures and calls that must resume in the caller.
 Check `tests/run-wasm.sh --compiler FILE.wasm calls` before changing when callbacks use direct calls.

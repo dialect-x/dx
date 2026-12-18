@@ -375,11 +375,15 @@ A guard ending in a boolean literal after `do` or `let` keeps its setup within t
 Command builds exclude a rejected body or omit the fallback after an unconditional success.
 [Demand tests](compiler/body.test.dx) check that setup still reads its locals while dead paths supply no captures.
 
+The [emitter](compiler/emit.dx) can turn a direct tail call to the same function specialization into a branch to a typed loop.
+It evaluates changed arguments in source order before replacing any parameters.
+[Recursive tests](tests/tail-recursion.test.dx) cover named arguments, captured values, early returns, reference identity and handler scope.
+[Emission tests](compiler/pipeline.test.dx) check the loop and call site positions and retain calls with explicit hints.
+
 ## Next small milestone
 
-Lower direct self tail calls within the same function specialization to a Wasm loop when the frame can be reused.
-Preserve argument evaluation order, captured values, source positions and call annotations.
-Measure compiler iteration time, loop execution and standalone binary size.
+Preserve continuation switches and traps when recovering Wasm into dX.
+Execute the original and rebuilt modules with the same inputs and compare results, side effects and traps.
 
 ## Implementation notes
 
@@ -2128,7 +2132,9 @@ The [WasmGC emitter](compiler/emit.dx) lowers checked expressions directly into 
 
 The encoder uses an explicit stack to emit operands in source order.
 Both arms of a tail-position `if` inherit tail position.
-Calls there use `return_call`, while calls in conditions, arguments and arithmetic use `call`.
+Eligible direct self calls can branch back to a loop in the same frame.
+Other direct tail calls use `return_call` when their result layouts agree.
+Calls in conditions, arguments and arithmetic use `call`.
 Functions with the same signature share one Wasm type.
 Boolean and unit results use distinct named recursive groups before the inline integer signatures.
 
