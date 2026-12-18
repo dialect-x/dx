@@ -169,8 +169,9 @@
 ; Opens a path under the granted directory and returns a handle for explicit closing.
 (fn open-read [(path text/T)] (result/T File i32/T) (open-file path 0 2))
 
-; Fetches the next bytes from an open file.
+; Fetches one chunk from an open file.
 ; Reads up to 4096 bytes and reports end of file with an empty buffer.
+; Use `read-file-bytes` for a whole binary file with a size limit.
 (fn read-file [(file File)] (result/T byte-array/T i32/T)
   (if (= (get file fd) -1) (variant result/T Err 8)
     (read-descriptor (get file fd))))
@@ -346,9 +347,9 @@
 ; Distinguishes an input size limit from an operating system error.
 (enum ByteReadError (Io i32/T) (InputLimit))
 
-(fn/private collect-bytes [(parts (vector/T byte-array/T)) (room i32/T)] (result/T byte-array/T ByteReadError)
+(fn/private collect-bytes [(fd i32/T) (parts (vector/T byte-array/T)) (room i32/T)] (result/T byte-array/T ByteReadError)
   (let/* [
-    (chunk (try/result (read-bytes) :map-error (variant/fn ByteReadError Io)))
+    (chunk (try/result (read-descriptor fd) :map-error (variant/fn ByteReadError Io)))
     (size (byte-array/length chunk))]
     (if (> size room) (raise (variant ByteReadError InputLimit))
       (if (= size 0)
@@ -357,13 +358,30 @@
           ((None) (raise (variant ByteReadError InputLimit))))
         (do
           (vector/push parts chunk)
-          (collect-bytes parts (- room size)))))))
+          (collect-bytes fd parts (- room size)))))))
 
 ; Collects binary stdin up to a required byte limit.
 ; Returns InputLimit for negative limits or oversized input without returning a partial buffer.
 (fn read-stdin-bytes [(limit i32/T)] (result/T byte-array/T ByteReadError)
   (if (< limit 0) (raise (variant ByteReadError InputLimit))
-    (collect-bytes (vector/create) limit)))
+    (collect-bytes 0 (vector/create) limit)))
+
+; Reads a whole binary file under the first directory grant and closes it before returning.
+; Returns `InputLimit` for a negative limit or oversized file without returning a partial buffer.
+; Set `:follow false` to reject a final symlink.
+(fn read-file-bytes [(path text/T) (limit i32/T) (follow bool/T :default true)]
+  (result/T byte-array/T ByteReadError)
+  (read-file-bytes-at 3 path limit :follow follow))
+
+; Reads a whole binary file relative to a directory opened by the host.
+; @param directory WASI directory descriptor, typically 3 for the first grant.
+; @param limit Maximum number of bytes to return, inclusive.
+(fn read-file-bytes-at [(directory i32/T) (path text/T) (limit i32/T) (follow bool/T :default true)]
+  (result/T byte-array/T ByteReadError)
+  (if (< limit 0) (raise (variant ByteReadError InputLimit))
+    (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
+      (lambda [file] (collect-bytes (get file fd) (vector/create) limit))
+      (variant/fn ByteReadError Io))))
 
 ; Diagnoses failures while reading text.
 ; Distinguishes a host I/O error from the byte offset of invalid UTF-8.

@@ -15,6 +15,15 @@ export function checkScopedFile(compile) {
     ((Ok f) f) ((Err _) (trap))))
 (fn read-status [(f cli/File)] i32/T
   (match (cli/read-file f) ((Ok _) 0) ((Err e) e)))
+(fn/private length [(data (result/T byte-array/T cli/ByteReadError))] i32/T
+  (match data
+    ((Ok bytes) (byte-array/length bytes))
+    ((Err (Io e)) (- 0 e))
+    ((Err (InputLimit)) -1000)))
+(fn whole [(limit i32/T)] i32/T
+  (length (cli/read-file-bytes "file" limit)))
+(fn exact [] i32/T
+  (length (cli/read-file-bytes-at 9 "asset" 4097 :follow false)))
 (fn/private step [(n i64/T) (b byte-array/T)] (result/T i64/T i32/T)
   (let status (callback)
     (if (< status 0) (variant result/T Err (- 0 status))
@@ -75,6 +84,10 @@ export function checkScopedFile(compile) {
       events.push('open')
       if (writeFlags === 5 && !scopedWrite) {
         assert.deepEqual([dir, flags, path(ptr, len)], [3, 0, 'sub/δ.dx-stage'])
+      } else if (mode === 'exact') {
+        assert.deepEqual([dir, flags, path(ptr, len)], [9, 0, 'asset'])
+      } else if (mode === 'whole') {
+        assert.deepEqual([dir, flags, path(ptr, len)], [3, 1, 'file'])
       }
       assert.equal(oflags, (scopedWrite || mode === 'write') ? writeFlags : 0)
       assert.equal(rights, (scopedWrite || mode === 'write') ? 64n : 2n)
@@ -153,6 +166,27 @@ export function checkScopedFile(compile) {
   occurred('open', 'close')
   assert.equal(api['read-status'](escaped), 8)
   occurred()
+  mode = 'exact'
+  reads.push(4096, 1, 0)
+  assert.equal(api.exact(), 4097)
+  occurred('open', 'read', 'read', 'read', 'close')
+  mode = 'whole'
+  assert.equal(api.whole(-1), -1000)
+  occurred()
+  openError = 20
+  assert.equal(api.whole(10), -20)
+  occurred('open')
+  openError = 0
+  for (const [limit, counts, close, expected] of [
+    [0, [0], 0, 0], [0, [1], 0, -1000], [5, [2, 1, 2, 0], 0, 5],
+    [4096, [4096, 1], 29, -1000], [10, [1, -5], 29, -5], [10, [1, 0], 29, -29],
+  ]) {
+    closeError = close
+    reads.push(...counts)
+    assert.equal(api.whole(limit), expected)
+    occurred('open', ...counts.map(() => 'read'), 'close')
+  }
+  closeError = 0
   mode = 'success'
   reads.push(2, 3, 0)
   assert.equal(api.fold(), 123n)

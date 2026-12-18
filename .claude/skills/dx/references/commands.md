@@ -2185,6 +2185,14 @@ Place the grant before the entry file in `dx run` or a native build.
 The embedded Linux x86-64 host preopens DIR as guest `.` with the selected permissions.
 Relative host paths resolve from the process working directory.
 The default guest has no directory.
+
+Read a complete binary file with `(cli/read-file-bytes path limit)` or `(cli/read-file-bytes-at directory path limit)`.
+Use `(cli/read-stdin-bytes limit)` for standard input.
+The limit is inclusive and a negative limit fails before opening a file.
+These calls return `(result/T byte-array/T cli/ByteReadError)` with `InputLimit` for a size violation or `(Io errno)` for a host failure.
+Set `:follow false` on a file read to reject a final symlink.
+For hashes and packaged assets, test a file larger than 4,096 bytes and compare the final bytes.
+
 `(cli/open-read "relative/path")` returns `(result/T cli/File i32/T)`.
 `cli/read-file` reads up to 4,096 bytes, with an empty successful chunk at EOF.
 `cli/close-file` releases the descriptor.

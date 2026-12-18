@@ -26,8 +26,11 @@
       (_ false))))
 
 (fn/private asset [(path text/T)] (result/T text/T text/T)
-  (let bytes (try/result (cli/with-open-read path cli/read-file)
-    :map-error (lambda [_] (text/format "Cannot read " path)))
+  (let bytes (try/result (cli/read-file-bytes path 1048576)
+    :map-error (lambda [error]
+      (match error
+        ((InputLimit) (text/format path " exceeds 1 MiB"))
+        ((Io _) (text/format "Cannot read " path)))))
     (variant _ Ok (base64/encode bytes))))
 
 (fn/private page [(ticks i32/T) (rate i32/T)] (result/T text/T text/T)
