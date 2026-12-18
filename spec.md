@@ -64,7 +64,8 @@ Full type equality distinguishes collisions, including nested specializations wi
 
 The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries and executable test suites, 64 MiB for `check --stdio` and 32 MiB for evaluation, build sessions, test listings and documentation examples.
 Ordinary executable suites fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
-Compiling and checking the compiler itself and building its test suites still use 512 MiB.
+Resident checks of this checkout’s compiler sources use 256 MiB, with 512 MiB for its test suites and bootstrap entries.
+Compiling the compiler itself and building its test suites also use 512 MiB.
 See [compiler heap sizing](bench/README.md#compiler-heap-sizing) for the benchmark settings.
 
 The [command, module and test caches](tools/artifact.mjs) store raw Wasm after a JSON metadata line.

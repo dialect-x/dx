@@ -433,6 +433,7 @@ If a fixture fails, the runner waits for the others before returning a nonzero s
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
 The launcher starts the Wasmtime compiler with a 128 MiB GC heap for ordinary one-shot queries and executable test suites.
 The public `check --stdio` session starts with 64 MiB to retain a checked snapshot while traversing deep expressions.
+When querying this checkout’s compiler, it starts with 256 MiB for ordinary compiler sources and 512 MiB for the compiler’s test suites and bootstrap entries.
 Evaluation sessions, build sessions, test listings and documentation examples start with 32 MiB.
 Ordinary executable test suites also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
 Compiler builds, compiler test files and checks or sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` use 512 MiB.

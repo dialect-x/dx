@@ -64,6 +64,7 @@ const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
 export const workerHeap = heapSize(32)
 const checkerHeap = heapSize(64)
 const projectHeap = heapSize(128)
+const compilerCheckHeap = heapSize(256)
 /** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */
 export const bootstrapHeap = heapSize(512)
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
@@ -72,6 +73,13 @@ const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(co
 /** Identifies compiler suites that need a dedicated process with a larger WasmGC heap. */
 export function compilerSuite(entry) {
   return dirname(entry) === compilerDir && entry.endsWith('.test.dx')
+}
+
+// A resident checker retains the checked graph while collecting bindings and references.
+function sessionHeap(entry, names) {
+  if (names[0] !== 'check') return workerHeap
+  if (compilerSuite(entry)) return bootstrapHeap
+  return dirname(entry) === compilerDir ? compilerCheckHeap : checkerHeap
 }
 
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
@@ -83,10 +91,9 @@ export function compilerArgs(compiler, layout, query, names = [], {block, heap, 
     (query === 'check' || query === 'check-source' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const large = bootstrap || (tests && !block && compilerSuite(entry))
-  const sessionHeap = names[0] === 'check' ? checkerHeap : workerHeap
   // Emitting a test module can require the same graph as a standalone build.
   const small = tests && (block || query === 'test-list' || lowMemory)
-  const initial = large ? bootstrapHeap : small ? workerHeap : query === 'session' ? sessionHeap : projectHeap
+  const initial = large ? bootstrapHeap : small ? workerHeap : query === 'session' ? sessionHeap(entry, names) : projectHeap
   return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
