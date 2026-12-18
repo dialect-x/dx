@@ -11,22 +11,21 @@
     (let/* [
       (mid (i32/>>> (+ lo hi) 1))
       (at (* 3 mid))
-      (offset (- key (text/code-unit-at table at)))
-      (span (text/code-unit-at table (+ at 1)))
-      (target (text/code-unit-at table (+ at 2)))]
+      (offset (- key (text/code-unit-at table at)))]
       (if (< offset 0) (lookup table key lo mid)
-        (if (and (= span 0) (= offset 0)) (- -1 target)
-          (if (>= offset (i32/>>> span 1)) (lookup table key (+ mid 1) hi)
-            (if (= (i32/& offset (i32/& span 1)) 0) (+ target offset) key)))))))
+        (let span (text/code-unit-at table (+ at 1))
+          (if (and (= span 0) (= offset 0)) (- -1 (text/code-unit-at table (+ at 2)))
+            (if (>= offset (i32/>>> span 1)) (lookup table key (+ mid 1) hi)
+              (if (= (i32/& offset (i32/& span 1)) 0)
+                (+ (text/code-unit-at table (+ at 2)) offset) key))))))))
 
 (fn/private mapped [(table text/T) (key i32/T)] i32/T
   (lookup table key 0 (i32// (text/code-unit-length table) 3)))
 
-; The generator checks that each basic table starts with the full ASCII letter range.
-(fn/private single [(table text/T) (code i32/T)] i32/T
-  (if (>= code 128) (mapped table code)
-    (let start (text/code-unit-at table 0)
-      (if (i32/less-unsigned (- code start) 26) (i32/^ code 32) code))))
+; Supplementary mappings stay in plane one, as checked by the generator.
+(fn/private non-ascii [(table text/T) (supplementary text/T) (code i32/T)] i32/T
+  (if (< code 65536) (mapped table code)
+    (if (< code 131072) (+ 65536 (mapped supplementary (- code 65536))) code)))
 
 ; Finds the last packed transition at or before the key.
 (fn/private transition [(table text/T) (key i32/T) (lo i32/T) (hi i32/T)] i32/T
@@ -61,46 +60,66 @@
   (let table (case-classes)
     (and (cased table s (- at 1) -1) (! (cased table s (+ at 1) 1)))))
 
-; Only mappings in the basic plane can increase the number of UTF-16 units.
+; Only non-ASCII mappings in the basic plane can add UTF-16 units.
 (fn/private size [(s text/T) (table text/T) (pool text/T) (at i32/T) (n i32/T)] i32/T
   (if (= at (text/code-unit-length s)) n
-    (let/* [
-      (code (single table (text/code-unit-at s at)))
-      (extra (if (< code 0) (- (text/code-unit-at pool (- -1 code)) 1) 0))]
-      (size s table pool (+ at 1) (+ n extra)))))
+    (let unit (text/code-unit-at s at)
+      (if (or (< unit 128) (i32/less-unsigned (- unit 55296) 2048))
+        (size s table pool (+ at 1) n)
+        (let/* [
+          (code (mapped table unit))
+          (extra (if (< code 0) (- (text/code-unit-at pool (- -1 code)) 1) 0))]
+          (size s table pool (+ at 1) (+ n extra)))))))
 
 (fn/private fill [(s text/T) (table text/T) (supplementary text/T) (pool text/T)
   (final (-> text/T i32/T bool/T)) (out units/T) (at i32/T) (dest i32/T)] text/T
   (if (= at (text/code-unit-length s)) (ref/cast text/T out)
     (let/* [
       (unit (text/code-unit-at s at))
-      (scalar (match unit
-        ((:range 55296 56319) (option/value-or (text/scalar-at s at) unit))
-        (_ unit)))]
-      (if (> scalar 65535)
-        (let payload (if (< scalar 131072) (mapped supplementary (- scalar 65536)) (- scalar 65536))
+      (code (if (< unit 128)
+        (if (i32/less-unsigned (- unit (text/code-unit-at table 0)) 26) (i32/^ unit 32) unit)
+        (if (and (= unit 931) (apply final s at)) 962 (non-ascii table supplementary (scalar-or-unit s at)))))]
+      (if (< code 0)
+        (let/* [
+          (offset (- -1 code))
+          (count (text/code-unit-at pool offset))
+          (_ (units/copy out dest (ref/cast units/T pool) (+ offset 1) count))]
+          (fill s table supplementary pool final out (+ at 1) (+ dest count)))
+        (if (< code 65536)
           (do
-            (units/set out dest (+ 55296 (i32/>>> payload 10)))
-            (units/set out (+ dest 1) (+ 56320 (i32/& payload 1023)))
-            (fill s table supplementary pool final out (+ at 2) (+ dest 2))))
-        (let code (if (and (= scalar 931) (apply final s at)) 962 (single table scalar))
-          (if (< code 0)
-            (let/* [
-              (offset (- -1 code))
-              (count (text/code-unit-at pool offset))
-              (_ (units/copy out dest (ref/cast units/T pool) (+ offset 1) count))]
-              (fill s table supplementary pool final out (+ at 1) (+ dest count)))
+            (units/set out dest code)
+            (fill s table supplementary pool final out (+ at 1) (+ dest 1)))
+          (let payload (- code 65536)
             (do
-              (units/set out dest code)
-              (fill s table supplementary pool final out (+ at 1) (+ dest 1)))))))))
+              (units/set out dest (+ 55296 (i32/>>> payload 10)))
+              (units/set out (+ dest 1) (+ 56320 (i32/& payload 1023)))
+              (fill s table supplementary pool final out (+ at 2) (+ dest 2)))))))))
+
+; The generator checks that the first range covers exactly the ASCII letters to change.
+; Both lowercase forms of capital sigma differ from the input, so context matters only in fill.
+(fn/private first-change [(source text/T) (table text/T) (supplementary text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length source)) at
+    (let unit (text/code-unit-at source at)
+      (if (< unit 128)
+        (if (i32/less-unsigned (- unit (text/code-unit-at table 0)) 26) at
+          (first-change source table supplementary (+ at 1)))
+        (let code (scalar-or-unit source at)
+          (if (= (non-ascii table supplementary code) code)
+            (first-change source table supplementary (+ at (if (< code 65536) 1 2))) at))))))
 
 (fn/private convert [(source text/T) (table text/T) (supplementary text/T) (pool text/T)
   (final (-> text/T i32/T bool/T))] text/T
   (let/* [
     (n (text/code-unit-length source))
-    (length (size source table pool 0 n))]
-    (if (< length n) (trap)
-      (fill source table supplementary pool final (units/repeat 0 length) 0 0))))
+    (start (first-change source table supplementary 0))]
+    (if (= start n) source
+      (let/* [
+        (length (size source table pool start n))
+        (_ (if (< length n) (trap) ()))
+        (out (units/repeat 0 length))]
+        (do
+          (units/copy out 0 (ref/cast units/T source) 0 start)
+          (fill source table supplementary pool final out start start))))))
 
 ; Applies Unicode 17.0 default full uppercase mappings without normalization.
 ; Preserves unpaired UTF-16 units.

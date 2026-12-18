@@ -95,6 +95,40 @@
     (unicode/is-nfc "A\u0305\u030a") (unicode/is-nfkc "A\u0305\u030a")
     (! (unicode/is-nfc "A\u0327\u030a")) (! (unicode/is-nfkc "A\u0327\u030a"))))
 
+(test "case conversion reuses unchanged text across planes and at ASCII range edges"
+  (let/* [
+    (lower "@[\u0060{azé中🙂𐐨")
+    (upper "@[\u0060{AZÉ中🙂𐐀")]
+    (and
+      (ref/same lower (unicode/lowercase lower))
+      (ref/same lower (unicode/fold-case lower))
+      (ref/same upper (unicode/uppercase upper))
+      (text/= (unicode/uppercase lower) upper)
+      (text/= (unicode/lowercase upper) lower)
+      (text/= (unicode/fold-case upper) lower))))
+
+(test "case conversion keeps context and expansion offsets after a long unchanged prefix"
+  (let/* [
+    (prefix (text/join (array/repeat "🙂中" 2048) ""))
+    (initial (text/format prefix "𐐨\u0345"))]
+    (and
+      (text/= (unicode/lowercase (text/format initial "Σ!İ𐐀")) (text/format initial "ς!i\u0307𐐨"))
+      (text/= (unicode/uppercase (text/format prefix "ﬃ𐐨ß")) (text/format prefix "FFI𐐀SS"))
+      (text/= (unicode/fold-case (text/format prefix "𐐀İß")) (text/format prefix "𐐨i\u0307ss")))))
+
+(test "case conversion preserves unpaired units in the copied prefix and converted suffix"
+  (iter/all (iter/range 55296 57344) (lambda [unit]
+    (let/* [
+      (single (ref/cast text/T (units/literal unit)))
+      (source (ref/cast text/T (units/literal unit 304 223 65 97 unit 931)))]
+      (and
+        (ref/same single (unicode/lowercase single))
+        (ref/same single (unicode/uppercase single))
+        (ref/same single (unicode/fold-case single))
+        (text/= (unicode/lowercase source) (ref/cast text/T (units/literal unit 105 775 223 97 97 unit 963)))
+        (text/= (unicode/uppercase source) (ref/cast text/T (units/literal unit 304 83 83 65 65 unit 931)))
+        (text/= (unicode/fold-case source) (ref/cast text/T (units/literal unit 105 775 115 115 97 97 unit 963))))))))
+
 (test "uppercase expands ligatures and preserves combining marks"
   (and (text/= (unicode/uppercase "Straße ﬃ 𐐨 🙂") "STRASSE FFI 𐐀 🙂")
     (text/= (unicode/uppercase "ıi é e\u0301") "II É E\u0301")

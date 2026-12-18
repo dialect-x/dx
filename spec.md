@@ -239,6 +239,9 @@ The [traversal tests](tests/array-traversal.test.dx) exercise changes to later e
 [Type substitution](compiler/inference.dx) reuses empty argument arrays without merging type identities.
 The [recursion checks](compiler/program.test.dx) distinguish growing specializations from recursive calls that reset a type to a fixed value or an array of that value.
 
+[Unicode case conversion](std/unicode.dx) reuses unchanged input and copies the prefix before the first mapped scalar in one operation.
+The [case tests](tests/unicode.test.dx) cover expansion after this prefix, contextual Greek sigma and unpaired units in foreign text.
+
 [Unicode normalization](std/unicode.dx) checks small per-form bitsets before allocating a decomposition buffer.
 The [generator](tools/unicode-table.dx) marks every block that can require decomposition, reordering or composition.
 Long disordered runs use stable counting sort by combining class.
@@ -3330,7 +3333,8 @@ Any possible change sends the entire source through normalization so a later mar
 Only ambiguous composition checks compare against normalized text.
 Standalone NFD and NFKD predicates occupy 6,327 and 7,656 bytes respectively.
 Include `NormalizationTest.txt` and `GraphemeBreakTest.txt` in the same [verification directory](verify/README.md#unicode-data-and-conformance) to check every normalization and grapheme boundary vector.
-The unused-import build remains byte-identical and the case folding probe still occupies 3,971 bytes.
+The verifier compares unused imports byte for byte and measures each probe independently.
+With the verification bridge, folding occupies 4,243 bytes, uppercase conversion 4,231 and lowercase conversion 8,078.
 The [search tests](tests/search.mjs) exercise full folding across line endings and paths.
 
 Use `grapheme/boundaries` for UTF-16 offsets at [default extended grapheme boundaries](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules).
