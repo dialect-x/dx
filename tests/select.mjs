@@ -175,6 +175,8 @@ function compareRpcBatches(rpc) {
     [swap, 'no matches'],
     ['(patch (replace (atom absent) never) (replace (enclosing (form g) (atom x)) ; skip\n [x  y]))', '(g x x) (g x)'],
     ['(patch (replace (atom x) y) (replace (atom y) "🙂"))', 'x y x'],
+    ['(patch (remove (form old)) (replace (atom x) (old)))', '🙂 (old)x(old) ; keep\r\n'],
+    ['(patch (remove (atom x)))', 'x'],
   ]
   const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
   const sized = n => '(patch (replace (atom ' + 'x'.repeat(n - 7) + ') y))'
@@ -188,6 +190,8 @@ function compareRpcBatches(rpc) {
     ['(patch (replace (form f) a) (replace (atom x) b))', '(f x)'],
     ['(patch (replace (form f) a) (replace (form g) b))', '(f)(g)'],
     ['(patch (replace (atom x) a) (replace (atom missing) a b))', 'x'],
+    ['(patch (remove (atom x)) (replace (form f) b))', '(f x)'],
+    ['(patch (remove (form f)))', 'x(f)y'],
   ]
   const replies = messages(rpc, 'dx/patch', [...cases, ...invalid,
     [swap.padEnd(4096), 'x'.padEnd(65536)], [repeated(32), ''], [sized(1024), '']])
@@ -204,6 +208,8 @@ function compareRpcBatches(rpc) {
     assert.equal(read(), replay)
   }
   assert.deepEqual(replies[2].result.replacements, ['never', '[x  y]'])
+  assert.deepEqual(replies[4].result.replacements, ['', '(old)'])
+  assert.deepEqual(replies[5].result, {replacements: [''], edits: [[0, 1, 0]]})
   for (const reply of replies.slice(cases.length, -3)) assert.equal(reply.error.code, -32602)
   assert.equal(replies[cases.length + invalid.indexOf(excessMatches)].error.message, 'Too many matches')
   assert.deepEqual(replies.at(-3).result.edits, [[0, 1, 1]])
@@ -249,6 +255,17 @@ function checkTypedPatch() {
   assert.equal(select(change, file).status, 2)
   assert.equal(select('--write', change).status, 1)
   assert.equal(readFileSync(file, 'utf8'), edited)
+  const missing = select('--write', '(remove (form import))')
+  assert.equal(missing.status, 2)
+  assert.equal(missing.stdout, '')
+  assert.equal(readFileSync(file, 'utf8'), edited)
+  const inline = '(patch (remove (form import)) (replace (form dep/enabled) true))'
+  const expected = '\r\n(fn answer [] bool/T true) ; original\r\n'
+  assert.equal(select('--source', inline).stdout, expected)
+  const appliedInline = select('--write', inline)
+  assert.equal(appliedInline.status, 0, appliedInline.stderr)
+  assert.match(appliedInline.stdout, /\(import dep\) => <removed>/)
+  assert.equal(readFileSync(file, 'utf8'), expected)
 }
 
 function checkSourceOutput() {
@@ -362,6 +379,7 @@ async function checkSession() {
     assert.equal((await compare('(any (atom read))')).ok, false)
     await compare('(atom absent)')
     await compare('(replace (atom read) next)')
+    assert.equal((await compare('(remove (form read))')).matches[0].replacement, '')
     const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
     assert.deepEqual(batch.matches.map(hit => [hit.text, hit.replacement]), [['a', 'b'], ['read', 'next']])
     assert.equal((await compare('(patch (replace (atom a) b) (replace (form fn) x))')).ok, false)
@@ -544,6 +562,12 @@ try {
   comparePatch('🙂 (g x x)(g x) ; hi\r\n', '(replace (enclosing (form g) (atom x)) [🙂])',
     '🙂 [🙂][🙂] ; hi\r\n')
   comparePatch('(g)(g)', '(replace (form g) atom)', /merge/)
+  comparePatch('x(g)y', '(remove (form g))', /merge/)
+  comparePatch('(g)(g)', '(remove (form g))', '')
+  comparePatch('(g) (g)', '(remove (inside (file "code.dx") (form g)))', ' ')
+  comparePatch('🙂 (g)x(g) ; keep\r\n', '(patch (remove (form g)) (replace (atom x) (g)))', '🙂 (g) ; keep\r\n')
+  comparePatch('(g x)', '(patch (remove (form g)) (replace (atom x) y))', /Overlapping/)
+  comparePatch('(g x)', '(remove (form g) y)', /Expected/)
   comparePatch('(g (g))', '(replace (form g) [1])', /Overlapping/)
   comparePatch('(g) (g)tail', '(replace (form g) atom)', /merge/)
   comparePatch('abc', '(replace (atom missing) x)', 'abc')

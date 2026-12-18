@@ -70,7 +70,7 @@
       (rules (try/result (selector/try-parse-patch expression :max-rules 32 :max-selector 1024) :map-error invalid))
       (doc (try/result (document source)))
       (patch (try/result (selector/try-replace-many rules doc :limit 65536 :max-matches 65536) :map-error invalid))
-      (values (array/map rules (lambda [rule] (variant json/T String (get rule replacement)))))
+      (values (array/map rules (lambda [rule] (variant json/T String (option/value-or (get rule replacement) "")))))
       (edits (array/map (get patch edits) edit-offsets))]
       (variant _ Ok (variant json/T Object (array/literal json/Member
         (new json/Member "replacements" (variant json/T Array values))

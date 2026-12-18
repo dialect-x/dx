@@ -74,7 +74,7 @@
       (_ (fields line words 0 0))
       (parts (array/of-vector words))]
       (if (valid parts) (variant _ Ok (text/join parts " "))
-        (raise "expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY"))))))
+        (raise "expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY"))))))
 
 (fn/private skip-space [(line text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length line))

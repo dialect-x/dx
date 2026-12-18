@@ -143,7 +143,7 @@ export function run(args, session, print) {
     if (revised || forms || spans) return print(hit)
     if (json) return print(JSON.stringify(hit))
     if (hit.line === undefined) return print(hit.path)
-    const suffix = hit.replacement === undefined ? '' : ' => ' + hit.replacement
+    const suffix = hit.replacement === undefined ? '' : ' => ' + (hit.replacement || '<removed>')
     print(`${path}:${hit.line}:${hit.column}: ${hit.text}${suffix}`)
   })
 }
@@ -152,12 +152,12 @@ function execute(session, request, paths, {forms, spans, revised, write, check, 
   const {replacement, file, metadata, required, plan} = request
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
-  if (check && replacement === undefined) throw new Error('--check requires a replace patch')
-  if (revised && replacement === undefined) throw new Error('--source requires a replace patch')
+  if (check && replacement === undefined) throw new Error('--check requires a patch')
+  if (revised && replacement === undefined) throw new Error('--source requires a patch')
   if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
     throw new Error('Expected one regular file or -')
   }
-  if (write && replacement === undefined) throw new Error('--write requires a replace patch')
+  if (write && replacement === undefined) throw new Error('--write requires a patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   for (const path of files(paths, file, metadata)) {

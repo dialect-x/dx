@@ -354,7 +354,7 @@
               (_ false))))))))
 
 (fn/private rule [(query text/T) (value text/T)] selector/Rule
-  (new selector/Rule (parse query) value))
+  (new selector/Rule (parse query) (variant _ Some value)))
 
 (test "batch replacement matches the original once and returns edits in source order"
   (let/* [
@@ -419,7 +419,7 @@
             (_ false)))
         (_ false))
       (match (selector/try-parse-request "(replace (atom x) y)")
-        ((Ok {file (None) action (Replace (:array {replacement "y"}))}) true)
+        ((Ok {file (None) action (Replace (:array {replacement (Some "y")}))}) true)
         (_ false))
       (match (selector/try-parse-patch expr) ((Err _) true) (_ false)))))
 
@@ -462,6 +462,83 @@
           (match (selector/try-replace-many rules (read "x y y") :max-matches 2)
             ((Err "Too many matches") true) (_ false)))
         (_ false)))))
+
+(test "removal uses a missing replacement and preserves surrounding trivia"
+  (let/* [
+    (doc (read "; 🙂 keep\r\n(f [drop] ; drop\n \"drop\" drop)"))
+    (rules (array/literal selector/Rule
+      (new selector/Rule (parse "(atom drop)") (variant _ None))))]
+    (and
+      (match (selector/try-replace-many rules doc)
+        ((Ok {source "; 🙂 keep\r\n(f [] ; drop\n \"drop\" )" edits (:array
+          {rule 0 replacement ""} {rule 0 replacement ""})}) true)
+        (_ false))
+      (match (selector/try-replace-many rules (read "drop") :limit 0)
+        ((Ok {source ""}) true) (_ false))
+      (match (selector/try-replace-many (array/literal selector/Rule (rule "(atom drop)" "")) doc)
+        ((Err "Expected one replacement form") true) (_ false)))))
+
+(test "adjacent removals cannot fuse surviving tokens or expose a script header"
+  (let rules (array/literal selector/Rule (new selector/Rule (parse "(form x)") (variant _ None)))
+    (and
+      (array/all (array/literal _ "a(x)b" "0(x)(x)1" "🙂(x)(x)z" "#(x)!hidden" "(x)#!hidden\n(ok)")
+        (lambda [input]
+          (match (selector/try-replace-many rules (read input))
+            ((Err "Replacement would merge with adjacent syntax") true) (_ false))))
+      (match (selector/try-replace-many rules (read "#!run\n(x)(x)\"a\"(x)b(x)[c](x)"))
+        ((Ok {source "#!run\n\"a\"b[c]"}) true) (_ false))
+      (match (selector/try-replace-many rules (read "(x)(x)"))
+        ((Ok {source ""}) true) (_ false)))))
+
+(test "adjacent token pairs survive removal exactly when the reader still sees two forms"
+  (let/* [
+    (tokens (array/literal _ "a" "0" ":x" "true" "🙂" "#" "!header" "\"🙂\"" "()" "[]" "{}"))
+    (rules (array/literal selector/Rule (new selector/Rule (parse "(form drop)") (variant _ None))))]
+    (array/all tokens (lambda [left]
+      (array/all tokens (lambda [right]
+        (let/* [
+          (expected (text/format left right))
+          (distinct (match (reader/read expected)
+            ((Ok {roots (:array _ _)}) true)
+            (_ false)))
+          (input (read (text/format left "(drop)(drop)" right)))]
+          (match (selector/try-replace-many rules input)
+            ((Ok patch) (and distinct (text/= expected (get patch source))))
+            ((Err _) (! distinct))))))))))
+
+(test "removals and replacements share the original spans and file scope"
+  (let expr (text/format "(patch (remove (inside (file \"x.dx\") (form old)))"
+    " (replace (inside (file \"x.dx\") (atom x)) (old)))")
+    (and
+      (match (selector/try-parse-request "(remove (atom x))")
+        ((Ok {file (None) action (Replace (:array {replacement (None)}))}) true) (_ false))
+      (match (selector/try-parse-request expr)
+        ((Ok {file (Some "x.dx") action (Replace rules)})
+          (match (selector/try-replace-many rules (read "(old)x(old)"))
+            ((Ok {source "(old)" edits (:array {rule 0} {rule 1} {rule 0})}) true)
+            (_ false)))
+        (_ false))
+      (match (selector/try-parse-request
+        "(patch (remove (inside (file \"x.dx\") (atom y))) (replace (atom x) z))")
+        ((Err "A patch requires source selectors with the same file scope") true) (_ false)))))
+
+(test "removal clauses enforce selector, rule and match limits"
+  (let expr "(patch (remove (form x)) (replace (atom a) b))"
+    (and
+      (match (selector/try-parse-patch expr :max-selector 7)
+        ((Err "Selector too long") true) (_ false))
+      (match (selector/try-parse-patch expr :max-rules 1)
+        ((Err "Too many selectors") true) (_ false))
+      (match (selector/try-parse-patch expr :max-selector 8)
+        ((Ok rules)
+          (and
+            (match (selector/try-replace-many rules (read "(x)(x) a") :max-matches 2)
+              ((Err "Too many matches") true) (_ false))
+            (match (selector/try-replace-many rules (read "(x a)"))
+              ((Err "Overlapping matches in sample.dx") true) (_ false))))
+        (_ false))
+      (array/all (array/literal _ "(patch (remove))" "(patch (remove (atom x) z))" "(patch (remove (file)))")
+        (lambda [invalid] (match (selector/try-parse-patch invalid) ((Err _) true) (_ false)))))))
 
 (test "table projections preserve cell spelling and sort nested rows by the projected offset"
   (let/* [

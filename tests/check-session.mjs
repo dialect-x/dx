@@ -202,6 +202,11 @@ async function checkOverlay() {
     ['(replace (form +) true)', 2],
     ['(replace (form +) 0) (replace (atom x) amount)', 2],
     ['(replace (atom absent) 0)', 1],
+    ['(remove (form import)) (replace (form dep/value) 42)', 0],
+    ['(remove (form fn f))', 0],
+    ['(remove (form import))', 2],
+    ['(remove (form +)) (replace (atom x) amount)', 2],
+    ['(remove (form absent))', 1],
   ]) {
     const fresh = spawnSync(dx, ['select', ...selected, '--source', '--check', '(patch ' + clauses + ')', file],
       {encoding: 'utf8'})
@@ -5867,7 +5872,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch (replace QUERY FORM) ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries, {launcher = false} = {}) {
   const layout = sourceLayout(file)

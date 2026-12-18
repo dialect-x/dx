@@ -520,23 +520,29 @@
         (variant _ Ok (text/slice replacement (get form start) (get form end))))
       (_ (raise "Expected one replacement form")))))
 
-; Pairs a compiled selector with one replacement form.
-(struct Rule [(query T) (replacement text/T)])
+; Pairs a compiled selector with one replacement form or `None` to remove each match.
+(struct Rule [(query T) (replacement (option/T text/T))])
 
-(fn/private rule [(source text/T) (query reader/Form) (value reader/Form)] (result/T Rule text/T)
-  (let plan (try/result (compile-query source query))
-    (variant _ Ok (new Rule plan (text/slice source (get value start) (get value end))))))
+(struct/private PatchClause [(query reader/Form) (replacement (option/T text/T))])
 
-(fn/private compile-rule [(source text/T) (clause reader/Form) (max-selector i32/T)] (result/T Rule text/T)
-  (match (get clause value)
+(fn/private patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
+  (match (get expr value)
     ((Group 40 (:array {value (Symbol "replace")} query value))
-      (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
-        (rule source query value)))
-    (_ (raise "Expected (replace SELECTOR FORM)"))))
+      (variant _ Ok (new PatchClause query (variant _ Some (text/slice source (get value start) (get value end))))))
+    ((Group 40 (:array {value (Symbol "remove")} query))
+      (variant _ Ok (new PatchClause query (variant _ None))))
+    (_ (raise "Expected (replace SELECTOR FORM) or (remove SELECTOR)"))))
 
-; Compiles a nonempty `(patch (replace SELECTOR FORM) ...)` for use with `try-replace-many`.
+(fn/private compile-rule [(source text/T) (expr reader/Form) (max-selector i32/T)] (result/T Rule text/T)
+  (let/* [
+    (item (try/result (patch-clause source expr)))
+    (query (get item query))]
+    (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
+      (variant _ Ok (new Rule (try/result (compile-query source query)) (get item replacement))))))
+
+; Compiles a nonempty patch of `replace` and `remove` clauses for use with `try-replace-many`.
 ; Requires structural selectors over one document and preserves each replacement’s internal spelling.
-; @param max-rules Maximum number of replacement clauses.
+; @param max-rules Maximum number of edit clauses.
 ; @param max-selector Maximum UTF-16 length of each selector, excluding surrounding trivia.
 (fn try-parse-patch [(source text/T) (max-rules i32/T :default 2147483647)
   (max-selector i32/T :default 2147483647)] (result/T (array/T Rule) text/T)
@@ -546,7 +552,7 @@
         (let count (- (array/length items) 1)
           (if (> count max-rules) (raise "Too many selectors")
             (array/try-init count (lambda [i] (compile-rule source (array/get items (+ i 1)) max-selector))))))
-      (_ (raise "Expected (patch (replace SELECTOR FORM) ...)")))))
+      (_ (raise "Expected (patch EDIT ...) with at least one replace or remove clause")))))
 
 ; Distinguishes a file listing, a source query and a simultaneous patch.
 (enum Action (Files) (Select T) (Replace (array/T Rule)))
@@ -576,32 +582,26 @@
     ((Group 40 (:array {value (Symbol "file")} :rest)) (raise "File selectors are read-only"))
     (_ (variant _ Ok (new Target (variant _ None) expr)))))
 
-(struct/private Change [(target Target) (value reader/Form)])
-
-(fn/private change [(expr reader/Form)] (result/T Change text/T)
-  (match (get expr value)
-    ((Group 40 (:array {value (Symbol "replace")} query value))
-      (variant _ Ok (new Change (try/result (target query)) value)))
-    (_ (raise "Expected (replace SELECTOR FORM)"))))
+(struct/private Change [(target Target) (replacement (option/T text/T))])
 
 ; Validate every scope before compiling any of the source patterns.
 (fn/private patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
-  (if (or (= (array/length clauses) 0)
-    (! (array/all clauses (lambda [expr] (match (get expr value)
-      ((Group 40 (:array {value (Symbol "replace")} :rest)) true)
-      (_ false))))))
-    (raise "Expected (patch (replace SELECTOR FORM) ...)")
+  (if (= (array/length clauses) 0)
+    (raise "Expected (patch EDIT ...) with at least one replace or remove clause")
     (let/* [
-      (changes (try/result (array/try-map clauses change)))
+      (changes (try/result (array/try-map clauses (lambda [expr]
+        (let item (try/result (patch-clause source expr))
+          (variant _ Ok (new Change (try/result (target (get item query))) (get item replacement))))))))
       (file (get (get (array/get changes 0) target) file))
       (_ (if (array/all changes (lambda [item] (equal/same file (get (get item target) file)))) ()
         (raise "A patch requires source selectors with the same file scope")))
       (rules (try/result (array/try-map changes (lambda [item]
-        (rule source (get (get item target) form) (get item value))))))]
+        (let query (try/result (compile-query source (get (get item target) form)))
+          (variant _ Ok (new Rule query (get item replacement))))))))]
       (variant _ Ok (new Request file (variant _ Replace rules))))))
 
 ; Compiles a file listing, a source selector or a patch without reading any files.
-; Accepts an outer `(inside (file "basename") ...)` filter shared by all replacement clauses.
+; Accepts an outer `(inside (file "basename") ...)` filter shared by all edit clauses.
 (fn try-parse-request [(source text/T)] (result/T Request text/T)
   (let doc (try/result (parse "<selector>" source))
     (match (get doc roots)
@@ -611,7 +611,7 @@
             (variant _ Ok (new Request (try/result (file-name items)) (variant _ Files))))
           ((Group 40 (:as (:array {value (Symbol "patch")} :rest) items))
             (patch-request source (array/filter-indexed items (lambda [i _] (> i 0)))))
-          ((Group 40 (:array {value (Symbol "replace")} :rest))
+          ((Group 40 (:array {value (Symbol (:or "replace" "remove"))} :rest))
             (patch-request source (array/literal _ expr)))
           (_ (let/* [
             (item (try/result (target expr)))
@@ -620,6 +620,7 @@
       (_ (raise "Expected one selector or patch")))))
 
 ; Records a match in the original document and the zero-based rule that selected it.
+; An empty replacement removes the matched range.
 (struct Edit [(form reader/Form) (replacement text/T) (rule i32/T)])
 
 ; Holds the validated result and its edits in original source order.
@@ -654,16 +655,22 @@
         (vector/push pieces (text/slice source (get cursor before) end))
         (variant _ Ok (text/join (array/of-vector pieces) ""))))))
 
-; Both lists have increasing end offsets even when a replacement contains nested forms.
-(fn/private intact [(written (array/T reader/Form)) (spans (array/T Span)) (i i32/T) (j i32/T)] bool/T
+; A removal must not join two atoms or expose a new script header at the start of the file.
+(fn/private separate [(source text/T) (at i32/T)] bool/T
+  (if (= at 0) (! (text/starts-with source "#!"))
+    (<= (reader/atom-end source (- at 1)) at)))
+
+; Both lists have nondecreasing end offsets even when several adjacent forms disappear.
+(fn/private intact [(source text/T) (written (array/T reader/Form)) (spans (array/T Span)) (i i32/T) (j i32/T)] bool/T
   (if (= j (array/length spans)) true
-    (if (= i (array/length written)) false
-      (let/* [
-        (form (array/get written i))
-        (span (array/get spans j))]
-        (if (< (get form end) (get span end)) (intact written spans (+ i 1) j)
-          (and (= (get form end) (get span end)) (= (get form start) (get span start))
-            (intact written spans (+ i 1) (+ j 1))))))))
+    (let span (array/get spans j)
+      (if (= (get span start) (get span end))
+        (and (separate source (get span start)) (intact source written spans i (+ j 1)))
+        (if (= i (array/length written)) false
+          (let form (array/get written i)
+            (if (< (get form end) (get span end)) (intact source written spans (+ i 1) j)
+              (and (= (get form end) (get span end)) (= (get form start) (get span start))
+                (intact source written spans (+ i 1) (+ j 1))))))))))
 
 (fn/private apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)] (result/T text/T text/T)
   (if (< limit 0) (raise "Replacement result too large")
@@ -674,12 +681,13 @@
         (spans ((vector/create Span)))
         (updated (try/result (splice doc edits spans limit)))
         (parsed (try/result (parse (get doc label) updated)))]
-        (if (intact (get parsed written) (array/of-vector spans) 0 0)
+        (if (intact updated (get parsed written) (array/of-vector spans) 0 0)
           (variant _ Ok updated)
           (raise "Replacement would merge with adjacent syntax"))))))
 
 ; Applies all rules simultaneously and rejects overlapping matches, including duplicate targets.
-; Each rule sees only the original document and must supply one form even when it matches nothing.
+; Each rule sees only the original document.
+; A present replacement must supply one form even when it matches nothing.
 ; @param limit Maximum UTF-16 length of the final document.
 ; @param max-matches Maximum number of original occurrences across all rules.
 ; @returns The edited source and original matches in source order or a diagnostic.
@@ -690,7 +698,9 @@
     (out ((vector/create Edit)))
     (_ (try/result (array/try-fold rules 0 (lambda [index rule]
       (let/* [
-        (value (try/result (replacement-form (get rule replacement))))
+        (value (match (get rule replacement)
+          ((None) "")
+          ((Some raw) (try/result (replacement-form raw)))))
         (forms (try/result (try-select-forms (get rule query) doc)))]
         (if (> (array/length forms) (- max-matches (vector/length out))) (raise "Too many matches")
           (do

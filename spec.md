@@ -150,10 +150,14 @@ The [editor checker](compiler/symbol.dx) shares imported call signatures and clo
 Each written call records its own destination.
 A [cyclic import test](compiler/program.test.dx) checks that resolving an alias back in the observed file still visits its annotations.
 
+[Structural edits](.claude/skills/dx/references/commands.md#applying-a-patch) support `(remove SELECTOR)` alone or alongside `(replace SELECTOR FORM)` in a patch.
+Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
+The [selector checks](tests/select.mjs) replay mixed edits through the CLI and JSON-RPC.
+
 ## Next small milestone
 
-Support `(remove SELECTOR)` alongside `(replace SELECTOR FORM)` for structural editing.
-Preserve comments and surrounding source, reject token merges and verify checked edits through the command, resident checker and JSON-RPC.
+Stop unnecessary effect inference for editor display after a callback row becomes unknowable.
+Check that type queries return promptly on the compiler and that effect diagnostics and independently inferred results remain complete.
 
 ## Implementation notes
 
@@ -227,8 +231,8 @@ Equal arity is required but reference slots may have different supertypes.
 The reader emits each destination’s conversions separately and preserves the order of operand and selector evaluation.
 The `gc-recovery` checks compare both label orders, loop backedges, function exits and mixed results with the original modules.
 
-Resident sessions accept `patch (replace QUERY FORM) ...` on disk or after `check-source JSON`.
-Each preview reuses the indexed entry for selection and checks all replacements together with the original library resolver.
+Resident sessions accept `patch` with one or more `(replace QUERY FORM)` or `(remove QUERY)` clauses on disk or after `check-source JSON`.
+Each preview reuses the indexed entry for selection and checks all edits together with the original library resolver.
 A preview shares validated source text and parsed imports and uses a separate incremental checking pass.
 Only successful replies whose reads all belong to the original snapshot enter the session cache.
 New imports are loaded again on every preview until the original graph also watches them.
@@ -3320,10 +3324,10 @@ The [propagation checks](verify/README.md) run 192 programs on success and failu
 A factory returning callbacks in both cases of `result/T` can now expose separate construction, success and failure rows across guarded early returns.
 The [effect checks](verify/README.md) compare type queries and host calls for both outcomes of 320 programs.
 
-The CLI and JSON-RPC handler now compile structural patches with `selector/try-parse-patch`.
+The CLI uses `selector/try-parse-request` to allow a shared file filter and JSON-RPC uses `selector/try-parse-patch` for a single document.
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
 
-[Structural patches](.claude/skills/dx/references/commands.md#applying-a-patch) apply several replacements to one original document.
+[Structural patches](.claude/skills/dx/references/commands.md#applying-a-patch) apply several edits to one original document.
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
 `dx select` and its resident session preview the same edits in source order.
 
@@ -4273,6 +4277,7 @@ The [patch preview](app/shared/rpc.dx) accepts `dx/replace` with a selector, sou
 It returns original UTF-16 spans and one replacement string after checking the edited syntax and output length.
 For simultaneous changes, `dx/patch` accepts a patch expression and the original document.
 It returns an array of replacement strings in rule order and a source-ordered array of `[start, end, rule]` triples.
+The replacement string for a removal is empty.
 The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
 [CLI comparisons](tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
 
@@ -4491,7 +4496,7 @@ The [selector library](std/selector.dx) indexes a document once and returns writ
 
 The standalone command uses the same matcher for source queries, patch previews and replacement targets.
 It retains indexed documents in WasmGC across session requests.
-[Structural replacement](.claude/skills/dx/references/commands.md#applying-a-patch) uses `selector/try-replace` to reject overlaps and verify each replacement is still a written form after reparsing.
+[Structural editing](.claude/skills/dx/references/commands.md#applying-a-patch) uses `selector/try-replace-many` to reject overlaps and check the boundaries of each edited range after reparsing.
 The host handles file filters, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 

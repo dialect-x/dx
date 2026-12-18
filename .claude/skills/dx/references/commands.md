@@ -1037,7 +1037,7 @@ Expand record shorthand first and handle optional parameters, defaulted paramete
 
 In a resident `dx check --stdio FILE` session, omit the file argument and send `rename LINE COLUMN NAME`, `rename --offset N NAME` or `rename --select QUERY NAME`.
 Write the selector directly without shell quotes.
-For a structural edit, send `patch (replace QUERY FORM) ...` with one or more clauses on the same line.
+For a structural edit, send `patch` followed by one or more `(replace QUERY FORM)` or `(remove QUERY)` clauses on the same line.
 Every clause matches the original entry and the compiler checks the combined result under that entry’s path.
 An overlap, zero matches across all clauses or a failed check returns a diagnostic without source.
 Use `rename` when the edit needs to preserve local bindings.
@@ -2550,6 +2550,14 @@ Restart the process to pick up changes to the compiler or reader.
 
 `(replace SELECTOR FORM)` previews a literal substitution for every match.
 FORM can be a single atom, string or group.
+`(remove SELECTOR)` deletes the exact span of every match.
+A removal leaves surrounding whitespace and comments intact and fails if it would join two tokens or expose a new `#!` header.
+
+```sh
+printf '%s\n' '(f x (old 1))' | ./dx select --source '(remove (form old))' -
+# (f x )
+```
+
 Add `--write` before the query to apply it to one regular file.
 The tool rejects overlapping hits, token merges, malformed syntax and writes through links.
 It reparses the result before replacing the file.
@@ -2560,7 +2568,7 @@ It cannot be combined with `--write`, `--json`, `--forms` or `--spans`.
 
 Use `--check` with one regular file or stdin to preview only patches that pass type checking.
 Add `--write` to apply the checked text atomically.
-The compiler checks all replacements together under the original file name, so a patch can repair an existing type error.
+The compiler checks all edits together under the original file name, so a patch can repair an existing type error.
 Add `--workspace DIR` for sibling library dependencies as with `dx check`.
 Checked stdin has access to standard imports and needs `--workspace DIR` for local imports.
 A type error exits with status 2, writes the diagnostic to stderr and leaves both stdout and the file untouched.
@@ -2568,7 +2576,7 @@ No matches still exit with status 1 without checking the file.
 Omit `--check` for data or incomplete programs.
 Run `./dx fmt --check FILE` separately to verify formatting.
 
-Group one or more replacements under `patch` to match every rule against the original document.
+Group one or more `replace` or `remove` clauses under `patch` to match every rule against the original document.
 This lets you swap tokens without an intermediate name.
 
 ```sh
@@ -2579,10 +2587,10 @@ Matches appear in source order with original UTF-16 offsets and the replacement 
 A rule may have no matches.
 Duplicate or nested targets, invalid forms and token merges reject the entire patch before writing.
 Use source selectors with the same file scope for every rule.
-Table views support single replacements.
+Table projections and ordinary source selectors can occur in the same patch.
 Use `--stdio` for repeated previews or `--write` with a single regular file for an atomic replacement.
 
-Use `selector/try-replace` for the same structural edits in a dX program.
+Use `selector/try-replace` for single-form replacements in a dX program.
 It takes a compiled query, a document and text containing one form.
 It discards comments and whitespace surrounding that form and keeps its exact internal spelling.
 The result contains the new `source`, the original `matches` in source order and the exact `replacement` form.
@@ -2612,6 +2620,7 @@ Read the edited text into a new document if a later rule should match the result
 This edit matches token spelling and does not resolve shadowed bindings.
 
 For simultaneous edits, pass an array of `selector/Rule` values to `selector/try-replace-many`.
+Use `Some` with the written replacement form or `None` to remove matches.
 The result contains the final `source` and an array of `edits` with the original form, trimmed replacement and zero-based rule index.
 The optional `:limit` applies to the combined result.
 
@@ -2625,7 +2634,9 @@ The optional `:limit` applies to the combined result.
     (left (try/result (selector/try-parse "(atom left)")))
     (right (try/result (selector/try-parse "(atom right)")))]
     (selector/try-replace-many
-      (array/literal selector/Rule (new selector/Rule left "right") (new selector/Rule right "left"))
+      (array/literal selector/Rule
+        (new selector/Rule left (variant _ Some "right"))
+        (new selector/Rule right (variant _ Some "left")))
       doc)))
 
 (test "swap two original tokens in one patch"
@@ -2647,6 +2658,7 @@ The service checks syntax without running the supplied code or writing to disk.
 Call `dx/patch` with `[expression, source]` to preview a simultaneous patch.
 The result contains `replacements` in rule order and `edits` in source order.
 Each edit is `[start, end, rule]` with an exclusive end and a zero-based replacement index.
+A removal contributes an empty replacement string.
 Rules without matches keep their position in the replacement array.
 Apply edits right to left and discard a response if the document version changed.
 The service accepts up to 32 rules, 1,024 UTF-16 units per selector, 4,096 units for the entire expression and 65,536 total matches.
@@ -2668,8 +2680,8 @@ These single-document operations reject file scopes.
     (selector/try-replace-many rules doc)))
 
 (test "compile an unsaved buffer patch"
-  (match (preview "(patch (replace (atom y) x) (replace (atom x) y))" "(f x y)")
-    ((Ok {source "(f y x)" edits (:array {rule 1} {rule 0})}) true)
+  (match (preview "(patch (remove (form debug)) (replace (atom x) y))" "(f x (debug))")
+    ((Ok {source "(f y )" edits (:array {rule 1} {rule 0 replacement ""})}) true)
     (_ false)))
 ```
 
@@ -2684,7 +2696,7 @@ All clauses in a patch must agree on the file filter.
 
 (test "prepare a rename for matching source files"
   (match (selector/try-parse-request "(replace (inside (file \"item.dx\") (atom old)) fresh)")
-    ((Ok {file (Some "item.dx") action (Replace (:array {replacement "fresh"}))}) true)
+    ((Ok {file (Some "item.dx") action (Replace (:array {replacement (Some "fresh")}))}) true)
     (_ false)))
 ```
 

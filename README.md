@@ -332,7 +332,8 @@ Each occurrence appears once in source order, even when it matches multiple alte
 ./dx type app/hello.dx --select '(any (atom main) (atom cli/println))'
 ```
 
-Use a patch to preview several replacements against the same source.
+Use `(remove SELECTOR)` to delete matching forms while keeping the surrounding text.
+Combine removals and replacements in a patch to preview several edits against the same source.
 The following command changes the output stream and renames both occurrences of `first`.
 
 ```sh
@@ -743,7 +744,8 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"dx/replace","params":["(atom x)","(add
 Apply the returned spans from right to left to obtain `(add value value)`.
 Discard the preview if the source has changed since the request.
 
-Use `dx/patch` to preview simultaneous replacements on an unsaved buffer.
+Use `dx/patch` to preview simultaneous edits on an unsaved buffer.
+A `remove` clause contributes an empty string to `replacements`.
 Each edit contains the original start, exclusive end and zero-based index into `replacements`.
 Apply the edits from right to left to swap the two tokens without an intermediate name.
 
