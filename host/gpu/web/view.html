@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dX scene player</title>
+<style>
+  :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #10111d; color: #fff8ec }
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center }
+  main { width: min(960px, 94vw, max(320px, 160svh - 216px)) }
+  header, footer { display: flex; gap: 1rem; align-items: center; height: 60px }
+  header { justify-content: space-between }
+  strong { font: italic bold 26px Georgia, serif; color: #ffbe91 }
+  small, output { font: 13px ui-monospace, monospace; color: #d2c9dc }
+  canvas { display: block; width: 100%; image-rendering: pixelated }
+  button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-height: 44px }
+  #toggle { width: 4rem; text-align: left }
+  input { min-width: 0; flex: 1; accent-color: #ffbe91; cursor: pointer }
+  button:hover { color: #ffbe91 }
+  #error { max-width: 45em; overflow-wrap: anywhere; color: #ffc59a }
+</style>
+<main>
+  <header><strong>dX</strong><small id="backend">Loading scene…</small></header>
+  <canvas width="960" height="600" aria-label="Animated dX scene"></canvas>
+  <footer>
+    <button id="toggle" disabled>Play</button>
+    <input aria-label="Position in the loop" type="range" min="0" max="@LAST_TICK@" value="0" disabled>
+    <output>00:00</output>
+    <button id="reset" disabled>Restart</button>
+  </footer>
+  <p role="alert" id="error" hidden></p>
+</main>
+<script type="module">
+  import {frame, renderer, software} from 'data:text/javascript;base64,@FRAME_HOST@'
+
+  const canvas = document.querySelector('canvas')
+  const backend = document.querySelector('#backend')
+  const toggle = document.querySelector('#toggle')
+  const position = document.querySelector('input')
+  const time = document.querySelector('output')
+  const reset = document.querySelector('#reset')
+  const error = document.querySelector('#error')
+  const {width, height} = canvas
+  const ticks = Number(position.max) + 1
+  const rate = @RATE@
+  let request
+
+  function fail(reason) {
+    cancelAnimationFrame(request)
+    error.hidden = false
+    error.textContent = reason.message || String(reason)
+    backend.textContent = 'Scene stopped'
+    toggle.disabled = position.disabled = reset.disabled = true
+  }
+
+  async function display() {
+    const adapter = await navigator.gpu?.requestAdapter()
+    if (!adapter) return null
+    const device = await adapter.requestDevice()
+    const format = navigator.gpu.getPreferredCanvasFormat()
+    const paint = await renderer(device, format, atob('@FRAME_SHADER@'))
+    const context = canvas.getContext('webgpu')
+    context.configure({device, format, alphaMode: 'premultiplied'})
+    return {
+      lost: device.lost,
+      draw: bytes => paint(context.getCurrentTexture().createView(), width, height, bytes),
+    }
+  }
+
+  async function start() {
+    const source = Uint8Array.from(atob('@FRAME_WASM@'), c => c.charCodeAt(0))
+    const {instance} = await WebAssembly.instantiate(source)
+    let gpu
+    let draw
+    function fallback(reason) {
+      if (reason) console.warn('Using Canvas 2D', reason.message)
+      // A WebGPU canvas cannot change context type after losing its device.
+      const replacement = canvas.cloneNode()
+      canvas.replaceWith(replacement)
+      draw = software(replacement)
+      gpu = null
+      backend.textContent = 'Canvas 2D'
+    }
+
+    try {
+      gpu = await display()
+      if (gpu) {
+        backend.textContent = 'WebGPU'
+        draw = gpu.draw
+        gpu.lost.then(reason => {
+          if (!gpu || !error.hidden) return
+          fallback(reason)
+          show(position.valueAsNumber)
+        }).catch(fail)
+      } else fallback()
+    } catch (reason) {
+      fallback(reason)
+    }
+
+    let playing = false
+    let origin = 0
+
+    function show(tick) {
+      const bytes = frame(instance.exports, width, height, tick)
+      try {
+        draw(bytes)
+      } catch (reason) {
+        if (!gpu) throw reason
+        fallback(reason)
+        draw(bytes)
+      }
+      position.value = tick
+      const seconds = Math.floor(tick / rate)
+      time.value = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':')
+    }
+
+    function advance(now) {
+      try {
+        const tick = Math.floor(Math.max(0, now - origin) * rate / 1000) % ticks
+        if (tick !== position.valueAsNumber) show(tick)
+        request = requestAnimationFrame(advance)
+      } catch (reason) {
+        fail(reason)
+      }
+    }
+
+    function play(active) {
+      cancelAnimationFrame(request)
+      playing = active
+      toggle.textContent = playing ? 'Pause' : 'Play'
+      if (playing) {
+        origin = performance.now() - position.valueAsNumber * 1000 / rate
+        request = requestAnimationFrame(advance)
+      }
+    }
+
+    toggle.onclick = () => play(!playing)
+    position.oninput = () => { play(false); show(position.valueAsNumber) }
+    reset.onclick = () => { show(0); play(playing) }
+    toggle.disabled = position.disabled = reset.disabled = false
+    show(0)
+    play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  }
+
+  start().catch(fail)
+</script>
+</html>

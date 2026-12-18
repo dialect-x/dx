@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {test} from 'node:test'
+import {fileURLToPath} from 'node:url'
+import {frame, software} from './frame.mjs'
+
+test('borrows only the live records and forwards the viewport and tick', () => {
+  const memory = new WebAssembly.Memory({initial: 1})
+  const words = new DataView(memory.buffer)
+  const render = (width, height, tick) => {
+    assert.deepEqual([width, height], [640, 400])
+    words.setUint32(4, 16, true)
+    words.setUint32(8, tick, true)
+    words.setInt32(16, -23, true)
+    words.setUint32(32, 0x7f030201, true)
+    return 4
+  }
+  const scene = {memory, render}
+  const bytes = frame(scene, 640, 400, 1)
+  assert.equal(bytes.buffer, memory.buffer)
+  assert.equal(bytes.byteLength, 20)
+  assert.equal(new DataView(bytes.buffer, bytes.byteOffset).getInt32(0, true), -23)
+  assert.deepEqual([...bytes.subarray(16)], [1, 2, 3, 127])
+  assert.equal(frame(scene, 640, 400, 3276).byteLength, 65520)
+  assert.equal(frame(scene, 640, 400, 0).byteLength, 0)
+  assert.throws(() => frame(scene, 0, 400, 1), /dimensions/)
+  assert.throws(() => frame(scene, 640, 16385, 1), /dimensions/)
+})
+
+test('rejects misaligned, oversized and out-of-bounds guest data', () => {
+  const memory = new WebAssembly.Memory({initial: 2})
+  for (const descriptor of [-1, -4, 1, 131068]) {
+    assert.throws(() => frame({memory, render: () => descriptor}, 1, 1, 0), /descriptor/)
+  }
+  for (const [offset, length] of [[9, 1], [8, 3277], [131056, 1], [0xfffffffc, 1], [8, 0xffffffff]]) {
+    const view = new DataView(memory.buffer)
+    view.setUint32(0, offset, true)
+    view.setUint32(4, length, true)
+    assert.throws(() => frame({memory, render: () => 0}, 1, 1, 0), /rectangle list/)
+  }
+})
+
+test('the fallback clips in integers before handing coordinates to the browser', () => {
+  const calls = []
+  const context = {
+    clearRect() {},
+    fillRect(...box) { calls.push([this.fillStyle, ...box]) },
+  }
+  const draw = software({width: 960, height: 600, getContext: () => context})
+  const bytes = new Uint8Array(40)
+  const view = new DataView(bytes.buffer)
+  const words = [-2147483648, -1, 2147483649, 2, 0xff030201, 1000, 0, 10, 10, 0xffffffff]
+  words.forEach((value, i) => view.setUint32(i * 4, value, true))
+  draw(bytes)
+  assert.deepEqual(calls, [['rgba(1,2,3,1)', 0, 0, 1, 1]])
+})
+
+test('bundles a core module and replays every tick of Dusk through its exported memory', async t => {
+  const cwd = fileURLToPath(new URL('../../../', import.meta.url))
+  const work = mkdtempSync(join(tmpdir(), 'dx frame '))
+  t.after(() => rmSync(work, {recursive: true, force: true}))
+  const options = {cwd, env: {...process.env, DX_CACHE_DIR: join(work, 'cache')}}
+  const path = join(work, 'dusk.wasm')
+  execFileSync('./dx', ['build', '--workspace', '.', '--module', 'app/dusk/scene.dx', '-o', path], options)
+  const bytes = readFileSync(path)
+  const args = ['run', '--read-dir', 'host/gpu', 'host/gpu/web/page.dx']
+  const page = execFileSync('./dx', [...args, '--ticks', '1440', '--rate', '30'], {...options, input: bytes}).toString()
+  assert.match(page, /max="1439"/)
+  assert.match(page, /const rate = 30\b/)
+  assert.doesNotMatch(page, /@[A-Z_]+@/)
+  assert.ok(page.includes(bytes.toString('base64')))
+  for (const asset of ['rectangle.wgsl', 'web/frame.mjs']) {
+    assert.ok(page.includes(readFileSync(join(cwd, 'host/gpu', asset)).toString('base64')))
+  }
+  const {instance} = await WebAssembly.instantiate(bytes)
+  const first = frame(instance.exports, 960, 600, 0).slice()
+  assert.ok(first.length)
+  for (let tick = 1; tick < 1440; tick++) {
+    assert.ok(frame(instance.exports, 960, 600, tick).length, 'tick ' + tick)
+  }
+  assert.deepEqual(frame(instance.exports, 960, 600, 1440), first)
+
+  const rejected = spawnSync('./dx', args, {...options, input: Buffer.from([0, 97, 115, 109, 13, 0, 1, 0])})
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stderr.toString(), /Expected an import-free scene module/)
+  assert.equal(rejected.stdout.length, 0)
+})

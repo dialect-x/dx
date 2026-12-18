@@ -30,6 +30,7 @@ Each 20-byte record stores two signed coordinates, two unsigned extents and a pa
 The four color bytes in memory are red, green, blue and alpha.
 A core module consumer must read or copy the list before the next call reuses the page.
 The [Rust host](../host/README.md#rust-workspace) lifts an owned list from each component call.
+The [browser host](../host/README.md#offline-scene-player) reads the same layout from a core module.
 
 ## Motion
 

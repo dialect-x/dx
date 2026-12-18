@@ -55,6 +55,38 @@ The device test checks clipping at both signed extremes, zero extents, transluce
 It allows a one-unit rounding difference on blended channels.
 The normal workspace tests need no GPU.
 
+## Offline scene player
+
+The [dX bundler](gpu/web/page.dx) embeds a core Wasm module, the [shared shader](gpu/rectangle.wgsl) and the [browser host](gpu/web/frame.mjs) in one HTML file.
+It checks the module's imports, exported memory and render signature before writing the page.
+Use only trusted modules.
+These checks do not validate the behavior of a guest or limit its execution time.
+
+From the checkout root, choose a new output path and run the following commands.
+Use the normal dX seed and Wasmtime setup.
+This path requires neither Cargo nor wasm-tools.
+
+```sh
+(
+  set -euC
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  ./dx build --workspace . --module app/dusk/scene.dx -o "$work/scene.wasm"
+  ./dx run --read-dir host/gpu host/gpu/web/page.dx < "$work/scene.wasm" > dusk.html
+)
+```
+
+Open `dusk.html` directly in a browser with WasmGC.
+The page uses WebGPU when available and switches to Canvas 2D if the device is lost.
+It starts paused when the browser requests reduced motion.
+Drag the slider to pause on a tick or use Restart to return to tick zero.
+The defaults are 1,440 ticks at 60 ticks per second.
+Pass `--ticks N` and `--rate N` after `page.dx` to change the loop.
+
+The browser reads the [core list descriptor](../wit/README.md#frame) before the next call reuses the result page.
+The native Rust player receives an owned list through the Component Model.
+Run `node --test host/gpu/web/frame.test.mjs` to check the descriptor bounds, fallback clipping, bundling and every tick of Dusk without a browser.
+
 ## Viewport
 
 The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.
