@@ -63,6 +63,7 @@ Repeat `--model` to run several checks together, for example `node verify/effect
 Each selected model runs once and unknown names fail before compilation.
 Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
+The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private input file and runs its cases in order.
 Each worker keeps one Wasmtime process and starts a fresh compiler session for each check or replay pass.
 The compiler only accepts entry switches to the declared model files and resets its caches even when a replay reuses the same path.

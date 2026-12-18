@@ -75,6 +75,10 @@ try {
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
   shim('wasmtime', `if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
+if [[ -n $NO_HELP && $* == *' --help' ]]; then
+  echo "unrecognized compiler option" >&2
+  exit 2
+fi
 if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
   echo "unexpected rebuild" >&2
   exit 1
@@ -177,6 +181,38 @@ exec "$ENGINE" "$@"`)
   const value = execFileSync(dx, ['eval', '--compiler', resolve(seed), '--import', 'std/path', '(path/resolve "lib" "../main.dx")'],
     {cwd: app, env: {...env, EVAL_HEAP: String(32 * 2 ** 20)}, encoding: 'utf8'})
   assert.equal(value, '"main.dx" : text/T\n')
+  // Cold workers with the same compiler heap share a single startup probe without file grants.
+  {
+    const log = join(work, 'workers')
+    const dependency = join(app, 'input.dx')
+    const files = ['one.test.dx', 'two.test.dx']
+    for (const file of files) {
+      writeFileSync(join(app, file), '(import input) (test "ready" (input/ready))', {flag: 'wx'})
+    }
+    // A compiler that supports tests but rejects --help still runs normally.
+    const run = () => {
+      const result = spawnSync(dx, ['test', '--compiler', resolve(seed), '--jobs', '2', ...files],
+        {cwd: app, env: {...env, NO_HELP: '1', SESSION_LOG: log}, encoding: 'utf8'})
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stderr, '')
+      return result.stdout
+    }
+    writeFileSync(dependency, '(fn ready [] bool/T true)', {flag: 'wx'})
+    const output = run()
+    assert.match(output, /2 passed/)
+    const calls = readFileSync(log, 'utf8').trim().split('\n')
+    assert.equal(calls.length, 3)
+    assert.match(calls[0], / --help$/)
+    assert.doesNotMatch(calls[0], / --dir /)
+    assert.equal(new Set(calls.map(call => call.match(/gc-heap-initial-size=\d+/)[0])).size, 1)
+    // Editing a shared dependency must recompile both suites without another probe.
+    writeFileSync(log, '')
+    writeFileSync(dependency, '(fn ready [] bool/T (! false))')
+    assert.equal(run(), output)
+    const edits = readFileSync(log, 'utf8').trim().split('\n')
+    assert.equal(edits.length, 2)
+    for (const call of edits) assert.match(call, / tests$/)
+  }
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')
   symlinkSync(resolve(seed), selected)

@@ -94,6 +94,12 @@ export function compilerSuite(entry) {
   return dirname(entry) === compilerDir && entry.endsWith('.test.dx')
 }
 
+/** Selects the engine configuration shared by a group of test workers. */
+export function testHeap(entry, list, block, lowMemory) {
+  if (!block && compilerSuite(entry)) return bootstrapHeap
+  return block || list || lowMemory ? workerHeap : projectHeap
+}
+
 // A resident checker retains the checked graph while collecting bindings and references.
 function sessionHeap(entry, names, {inputBytes = 0, lowMemory}) {
   if (names[0] !== 'check') return workerHeap
@@ -117,10 +123,7 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
     (query === 'check-source' || query === 'session' || query === 'mapped-build' ||
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
-  const large = bootstrap || (tests && !block && compilerSuite(entry))
-  // Emitting a test module can require the same graph as a standalone build.
-  const small = tests && (block || query === 'test-list' || lowMemory)
-  const initial = large ? bootstrapHeap : small ? workerHeap
+  const initial = bootstrap ? bootstrapHeap : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
     : query === 'session' ? sessionHeap(entry, names, options) : projectHeap
   return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),

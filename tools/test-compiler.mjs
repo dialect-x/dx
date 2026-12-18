@@ -5,17 +5,16 @@ import {createHash} from 'node:crypto'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {compilerArgs, compilerSuite, definitionPath, sourceLayout} from './standalone.mjs'
-import {execFile} from 'node:child_process'
+import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, sourceLayout, testHeap} from './standalone.mjs'
+import {execFile, spawnSync} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
 const cacheDir = join(root, 'dx-tests-v2')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
-function cached(path, entry, compiler, list, block, layout, matchesFilter, imports) {
+function cached(artifact, entry, compiler, list, block, layout, matchesFilter, imports) {
   try {
-    const artifact = readArtifact(path)
     if (!artifact) return
     const {metadata: suite, bytes} = artifact
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
@@ -164,6 +163,22 @@ function groups(queue, jobs) {
   return pending
 }
 
+// Wasmtime compiles identical modules separately for each initial GC heap.
+// Load each configuration once before several workers race to populate the same cache entry.
+// Grant no directories and leave diagnostics to the actual suites.
+function prepareWorkers(compiler, groups, ready) {
+  const seen = new Set()
+  for (const [{heap}] of groups) {
+    if (ready.has(heap)) continue
+    if (seen.has(heap)) {
+      spawnSync('wasmtime', ['run', '-W', compilerFeatures, '-O', heap, resolve(compiler), '--help'], {stdio: 'ignore'})
+      ready.add(heap)
+    }
+    seen.add(heap)
+  }
+  for (const heap of seen) ready.add(heap)
+}
+
 /**
  * Compiles test entries with bounded parallelism and reuses cached results.
  * @yields Individual results in input order.
@@ -171,6 +186,7 @@ function groups(queue, jobs) {
 export async function* compileTests(entries, list, jobs, standalone, matchesFilter) {
   const compiler = hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
+  const ready = new Set()
   for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
     // Share import digests only during synchronous validation of this batch.
     // Entries can be different documentation blocks in the same file.
@@ -184,16 +200,21 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
         const layout = sourceLayout(entry, standalone.workspace)
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
-        item.result = cached(path, entry, compiler, list, block, layout, matchesFilter, imports)
+        const heap = testHeap(join(layout.root, layout.file), list, block, standalone.lowMemory)
+        const record = readArtifact(path)
+        // An earlier compile can warm the engine even if a source edit invalidates its result.
+        if (record?.metadata?.compiler === compiler && (record.bytes.length === 0) === list) ready.add(heap)
+        item.result = cached(record, entry, compiler, list, block, layout, matchesFilter, imports)
         if (!item.result) {
           const source = block?.source ?? readFile(file)
           const {promise, resolve: finish} = Promise.withResolvers()
           item.result = promise
-          queue.push({entry, path, list, layout, block, source, finish})
+          queue.push({entry, path, list, layout, block, source, finish, heap})
         }
       } catch (error) { item.error = error.message }
     }
     const pending = groups(queue, jobs)
+    if (jobs > 1) prepareWorkers(standalone.compiler, pending, ready)
     async function work() {
       while (pending.length) await compileGroup(standalone, pending.shift())
     }

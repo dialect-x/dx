@@ -6658,6 +6658,10 @@ async function withSession(command, file, worker, run) {
   else if (worker) worker.session = session
   async function request(line, evidence) {
     const reply = await session.request(line, evidence && (raw => evidence.replies.push(raw)))
+    if (worker?.firstReply) {
+      worker.firstReply()
+      worker.firstReply = null
+    }
     if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
     return reply
   }
@@ -6910,8 +6914,15 @@ try {
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.
   const queue = chosen.slice().sort((a, b) => a[1] - b[1])
-  async function worker() {
+  // Let the first real request populate Wasmtime's code cache before starting sibling sessions.
+  const workerCount = Math.min(concurrency, chosen.length)
+  const ready = workerCount > 1 ? Promise.withResolvers() : null
+  async function worker(index) {
     const active = {}
+    if (ready) {
+      if (index) await ready.promise
+      else active.firstReply = ready.resolve
+    }
     try {
       while (queue.length) {
         const [source, count] = queue.pop()
@@ -6925,13 +6936,17 @@ try {
           modules += count
         }
       }
+    } catch (error) {
+      queue.length = 0
+      throw error
     } finally {
+      // A failure before the first reply must also release the waiting workers.
+      active.firstReply?.()
       await active.session?.finish()
     }
   }
+  const workers = Array.from({length: workerCount}, (_, index) => worker(index))
   // Drain active sessions before the shared compiler and temporary inputs are removed.
-  const workers = Array.from({length: Math.min(concurrency, chosen.length)}, () =>
-    worker().catch(error => { queue.length = 0; throw error }))
   const results = await Promise.allSettled(workers)
   const failures = results.filter(result => result.status === 'rejected')
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Effect checks failed')

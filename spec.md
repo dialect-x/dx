@@ -50,6 +50,9 @@ Parallel Wasm runs schedule the function interface checks separately from the ot
 Depth checks still exercise Wasmtime's default stack.
 [Checker edit tests](tests/check-session.mjs) compare the resident CLI with fresh compiler instances and keep separate launcher checks for filesystem errors, library roots and overlays.
 The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
+When multiple test workers need the same compiler and initial heap, [the runner](tools/test-compiler.mjs) starts it once without directory grants to populate Wasmtime’s cache.
+An existing test record for the same compiler and mode can skip this step even when an input changed.
+The [effect verifier](verify/effect.mjs) starts the other workers after the first compiler reply.
 Use `--jobs 1` on either suite for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
 
 The emitter indexes checked bodies by declaration offset.

@@ -205,6 +205,8 @@ Compare the emitted bytes and measure a cold run because cached test modules ski
 
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
 Use the [isolated benchmark](../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
+On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a separate fresh `XDG_CACHE_HOME` for the default Wasmtime code cache.
+Measure edits with the previous suite records in place too, since a matching compiler digest can skip the startup probe even when an input changed.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
 Keep the import digest map local to one synchronous validation batch.
 The [batch tests](../../../../tests/dx-test.mjs) change a shared import between batches and present conflicting digests within one batch.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {spawn, spawnSync} from 'node:child_process'
-import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
@@ -159,6 +159,24 @@ exit 8
   })
   assert.equal(status, 1)
   assert.match(log, /^lines [0-9.]+s\nlines failed \(7\)\nclock [0-9.]+s\ntotal [0-9.]+s\n$/)
+
+  // A compiler failure before the first reply must stop the queue and release waiting workers.
+  const starts = join(cwd, 'starts')
+  writeFileSync(starts, '', {flag: 'wx'})
+  writeFileSync(join(cwd, 'wasmtime'), `#!/bin/bash
+echo started >> "$STARTS"
+IFS= read -r line
+echo 'compiler failed before its first reply' >&2
+exit 7
+`, {mode: 0o700, flag: 'wx'})
+  const failure = spawnSync(process.execPath, ['verify/effect.mjs', '--compiler', compiler,
+    '--jobs', '2', '--model', 'callbacks', '--model', 'methods'], {
+    cwd: new URL('../', import.meta.url), env: {...env, STARTS: starts}, encoding: 'utf8', timeout: 15000,
+  })
+  assert.ifError(failure.error)
+  assert.equal(failure.status, 1, failure.stderr)
+  assert.match(failure.stderr, /compiler failed before its first reply/)
+  assert.equal(readFileSync(starts, 'utf8'), 'started\n')
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }
