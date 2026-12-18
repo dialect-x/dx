@@ -2363,31 +2363,38 @@
             (array/literal signature/Type) (list/empty)))))))
     (_ (trap))))
 
-; Payload summaries can omit scalar or unresolved slots and need not follow source order.
-(fn/private nested-parts [(parts (array/T pattern/T)) (slots Callbacks) (i i32/T)] (option/T bool/T)
-  (if (= i (array/length parts)) (variant _ Some true)
-    (let part (array/get parts i)
-      (if (accepts-all part) (nested-parts parts slots (+ i 1))
+; A later mismatch can rule out the whole pattern even when an earlier part is unknown.
+; Missing payload slots never establish a positive match.
+(fn/private nested-parts [(parts (array/T pattern/T)) (slots Callbacks) (i i32/T) (certain bool/T :default true)] (option/T bool/T)
+  (if (= i (array/length parts)) (if certain (variant _ Some true) (variant _ None))
+    (let/* [
+      (part (array/get parts i))
+      (known (if (accepts-all part) certain
         (match (list/find slots (lambda [entry] (= (get entry slot) i)))
           ((Some entry)
             (match (nested-case (get entry value) part)
-              ((Some true) (nested-parts parts slots (+ i 1)))
-              ((:as _ other) other)))
-          (_ (variant _ None)))))))
+              ((Some false) (return (variant _ Some false)))
+              ((Some true) certain)
+              (_ false)))
+          (_ false))))]
+      (nested-parts parts slots (+ i 1) known))))
 
-; Only immutable fields retain the constructor selected at initialization.
-(fn/private nested-fields [(members (array/T pattern/Projection)) (entries (list/T Field)) (i i32/T)] (option/T bool/T)
+; A mutable field supplies no evidence about its current constructor.
+(fn/private nested-fields [(members (array/T pattern/Projection)) (entries (list/T Field)) (i i32/T)
+  (certain bool/T :default true)] (option/T bool/T)
   (match (array/maybe-get members i)
-    ((None) (variant _ Some true))
+    ((None) (if certain (variant _ Some true) (variant _ None)))
     ((Some {field key pattern part})
-      (if (accepts-all part) (nested-fields members entries (+ i 1))
-        (if (get key mutable) (variant _ None)
+      (let known (if (accepts-all part) certain
+        (if (get key mutable) false
           (match (list/find entries (lambda [entry] (same-field key (get entry field))))
             ((Some field)
               (match (nested-case (get field value) part)
-                ((Some true) (nested-fields members entries (+ i 1)))
-                ((:as _ other) other)))
-            (_ (variant _ None))))))))
+                ((Some false) (return (variant _ Some false)))
+                ((Some true) certain)
+                (_ false)))
+            (_ false))))
+        (nested-fields members entries (+ i 1) known)))))
 
 ; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
 (fn/private nested-case [(value Known) (part pattern/T)] (option/T bool/T)

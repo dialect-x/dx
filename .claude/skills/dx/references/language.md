@@ -519,6 +519,8 @@ The arms can use nested constructor patterns such as `((Mail (Run f)) (f))`.
 The checker follows known tags in arm order and keeps all possible targets when a nested payload is unknown.
 If a factory returns either `None` or `Some (Some x)`, the guard and body of a `(Some (None))` arm cannot run.
 The checker can exclude that arm even if an earlier guard reads an unknown input.
+Similarly, `(Both (On) (On))` cannot match `(Both x (Off))` regardless of the value of `x`.
+Only immutable fields can establish such a mismatch from an initializer.
 Computed guards and mutable receiver paths can prevent this separation of construction and invocation effects.
 The subject may also be the returned lambda’s own parameter when a factory directly returns the lambda, the lambda reads no factory parameters and the match returns a supported built-in value.
 

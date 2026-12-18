@@ -318,10 +318,14 @@ The [effect checker](compiler/effect.dx) excludes impossible nested cases even w
 For example, a factory returning `None` or `Some (Some x)` never enters a `Some None` arm.
 The [nestedCases model](verify/README.md) compares guard calls, setup, early returns and callback invocations against emitted Wasm.
 
+An unknown field or payload cannot prevent a later immutable mismatch from ruling out a pattern.
+The [partialPatterns model](verify/README.md) exercises both field orders, writes through mutable fields and callbacks returned from the match.
+
 ## Next small milestone
 
-Exclude a nested match arm when a later immutable field or payload position rules it out despite an unknown earlier position.
-Verify that unknown and mutable fields alone cannot exclude an arm.
+Distinguish coverage from binding selection for ordered `:or` patterns in the effect checker.
+If a later alternative must match, keep the possible earlier bindings but exclude the arm’s fallback when there is no guard.
+Verify precedence, unknown guards and callbacks that escape through an alias.
 
 ## Implementation notes
 
@@ -436,6 +440,8 @@ The [literalGuards model](verify/README.md) compares 326 programs with emitted W
 The host effect checker follows nested constructor patterns through immutable record fields by declaration identity.
 Reordered fields and overlapping alternatives select the first proven callback even when a returned closure performs the match.
 Unknown or mutable fields cannot establish a constructor from its initializer.
+Continue checking later fields for a definite mismatch even after an earlier field is unknown.
+A later successful test still leaves the earlier field undecided.
 The [recordArms model](verify/README.md) checks 320 programs against emitted Wasm.
 
 Nested enum matches keep their inferred host effects through `:as` aliases.

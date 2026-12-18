@@ -617,6 +617,11 @@ Run `node verify/effect.mjs --model recordArms --mutate` for 320 programs matchi
 Compare positional and reordered named construction, reversing the alternatives while keeping the declaration order fixed.
 The mutation assumes a field always matches and must expose a forbidden fallback call when both tasks stop.
 
+Run `node verify/effect.mjs --model partialPatterns --mutate` for 144 programs and 288 executions.
+A dynamic value or a mutable field can precede a known mismatch.
+Count host calls in the selected branch and check both invoking and discarding its callback.
+Forgetting an earlier unknown field must admit a forbidden call through the fallback.
+
 Run `node verify/effect.mjs --model nestedCases --mutate` for 256 factories and 576 executions.
 Each factory returns two or three possible message shapes.
 Check both arm orders, a guard with a host call, early returns and the effects of calling or discarding a saved callback.

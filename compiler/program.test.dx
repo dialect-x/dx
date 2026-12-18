@@ -5071,6 +5071,45 @@
       (bad "(match flag (_ :when flag (read)) (_ :when false 0) (_ 3))" "env.read")
       (bad "(match flag (_ :when false 0) (_ (read)))" "env.read"))))
 
+(test "a later immutable mismatch rules out a guard despite an unknown earlier slot"
+  (let/* [
+    (part (lambda [(value text/T) (pattern text/T) (mutable text/T) (result text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (enum S (Up) (Down)) "
+        "(enum Pair (Both S S)) (struct Box [(mut first S) (" mutable "second S)]) "
+        "(fn run [(x S)] i32/T :effects [] (let item " value " "
+        "  (match item (" pattern " :when (do (read) true) 1) (_ " result "))))") "")))
+    (pair "(variant Pair Both x (variant _ Down))")
+    (box "(new Box x (variant _ Down))")
+    (pattern "{first (Up) second (Up)}")
+    (denied (lambda [(value text/T) (shape text/T) (mutable text/T) (fallback text/T)]
+      (match (part value shape mutable fallback)
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (part pair "(Both (Up) (Up))" "" "0"))
+      (result/is-ok (part box pattern "" "0"))
+      (result/is-ok (part box "{second (Up) first (Up)}" "" "0"))
+      (denied box pattern "mut " "0")
+      (denied box "{first (Up) second (Down)}" "" "0")
+      (denied pair "(Both (Up) (Down))" "" "0")
+      (denied pair "(Both (Up) (Up))" "" "(read)"))))
+
+(test "a later immutable match cannot prove an unknown earlier slot"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (enum S (Up) (Down)) "
+    "(enum Pair (Both S S)) (struct Box [(mut first S) (second S)]) "
+    "(fn run [(x S)] i32/T :effects [] "
+    "  (match (variant Pair Both x (variant _ Up)) ((Both (Up) (Up)) 1) (_ (read))))")
+    (let denied (lambda [(input text/T)]
+      (match (check input "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))
+      (and
+        (denied code)
+        (denied (text/replace (text/replace code "variant Pair Both x" "new Box (variant _ Up)")
+          "(Both (Up) (Up))" "{first (Up) second (Up)}"))))))
+
 (test "nested matches reject disjoint cases even when earlier arms and guards are undecided"
   (let/* [
     (prefix (text/format
