@@ -239,10 +239,14 @@ The [normalization tests](tests/unicode.test.dx) check raw host text, ordering a
 Nested patterns still use the full coverage matrix.
 The [coverage tests](compiler/coverage.test.dx) check signed limits, guarded UTF-16 prefixes and alternatives with shared suffixes.
 
+[Launcher tests](tests/launcher.mjs) share a process for printed previews with identical imports.
+The packaged checker and [standalone checks](tests/check-session.mjs) exercise the same [callback edits](tests/session-edits.mjs) and compare exact diagnostics.
+Native integration schedules the long launcher and effect model groups early.
+
 ## Next small milestone
 
-Reduce repeated launcher work during native integration.
-Preserve exact printed previews, callback diagnostics, independent compiler comparisons and cache invalidation checks.
+Support fixed permissions on callbacks in standard results wrapped in consecutive standard options.
+Check every reachable payload at calls, returns and storage boundaries, including discarded values and aliased types.
 
 ## Implementation notes
 

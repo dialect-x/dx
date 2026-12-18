@@ -24,7 +24,7 @@ const work = workerData?.work ?? home
 const checkout = join(work, 'checkout')
 const dx = join(checkout, 'dx')
 const app = join(work, 'app')
-const provider = join(work, 'provider')
+const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
 const bin = join(work, 'bin')
 const compiler = join(work, 'trusted compiler.wasm')
 const env = {PATH: bin, DX_COMPILER: compiler, HOME: home, GIT_CONFIG_NOSYSTEM: '1'}
@@ -79,6 +79,12 @@ async function checkExecutionLimits() {
   assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
 }
 
+// Keep exact display checks together when expressions share the same imports.
+function checkPrinted(args, cases) {
+  const input = cases.map(([expr]) => expr).join('\n')
+  assert.equal(invoke(args, {input}), cases.map(([, line]) => line + '\n').join(''))
+}
+
 async function checkPreviews() {
   checkOptionPreviews()
   checkRecursivePreviews()
@@ -95,8 +101,10 @@ async function checkPreviews() {
 }
 
 function checkReferencePreviews() {
-  assert.equal(invoke(['eval', '(i31/from-i32 1073741824)']), '-1073741824 : i31/T\n')
-  assert.equal(invoke(['eval', '(ref/null i31/T)']), 'null : (Nullable i31/T)\n')
+  checkPrinted(['eval'], [
+    ['(i31/from-i32 1073741824)', '-1073741824 : i31/T'],
+    ['(ref/null i31/T)', 'null : (Nullable i31/T)'],
+  ])
   const words = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
   const cases = [
     ...words.map(n => [`(i31/from-i32 ${n})`, 'i31/T', String(n << 1 >> 1)]),
@@ -159,10 +167,6 @@ async function checkArrayPreviews() {
   const results = invoke(['eval', '--timeout', '100', '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(results, cases.map(([, element, length, value, truncated = false]) =>
     ({ok: true, type: '(array/T ' + element + ')', length, truncated, value})))
-  assert.equal(invoke(['eval', '(let a (array/literal _ 1 2) (do (array/set a 1 42) a))']), '[1 42] : (array/T i32/T)\n')
-
-  assert.equal(invoke(['eval', nest('7', 2)]), '[[7]] : (array/T (array/T i32/T))\n')
-  assert.equal(invoke(['eval', nest('7', 28)]), '['.repeat(17) + '… 1 more' + ']'.repeat(17) + ' : ' + arrays(28) + '\n')
 
   const packed = [
     ['(byte-array/literal)', 'byte-array/T', 0, '[]'],
@@ -175,9 +179,14 @@ async function checkArrayPreviews() {
   const lines = invoke(['eval', '--stdio'], {input: packed.map(([expr]) => expr).join('\n')})
   assert.deepEqual(lines.trimEnd().split('\n').map(line => JSON.parse(line)),
     packed.map(([, type, length, value, truncated = false]) => ({ok: true, type, length, truncated, value})))
-  assert.equal(invoke(['eval', '(byte-array/literal 0 10 255)']), '[0x00 0x0a 0xff] : byte-array/T\n')
-  assert.equal(invoke(['eval', nest('(byte-array/literal 1)', 16)]),
-    '['.repeat(17) + '… 1 more' + ']'.repeat(17) + ' : ' + '(array/T '.repeat(16) + 'byte-array/T' + ')'.repeat(16) + '\n')
+  const deep = '['.repeat(17) + '… 1 more' + ']'.repeat(17)
+  checkPrinted(['eval'], [
+    ['(let a (array/literal _ 1 2) (do (array/set a 1 42) a))', '[1 42] : (array/T i32/T)'],
+    [nest('7', 2), '[[7]] : (array/T (array/T i32/T))'],
+    [nest('7', 28), deep + ' : ' + arrays(28)],
+    ['(byte-array/literal 0 10 255)', '[0x00 0x0a 0xff] : byte-array/T'],
+    [nest('(byte-array/literal 1)', 16), deep + ' : ' + '(array/T '.repeat(16) + 'byte-array/T' + ')'.repeat(16)],
+  ])
 
   const lanes = [255, 1, 128, 3, 4, 0, 6, 7, 8, 11, 10, 9, 12, 13, 14, 254]
   const literal = `(v128/literal [${lanes.join(' ')}])`
@@ -256,8 +265,10 @@ async function checkArrayPreviews() {
 
 function checkOptionPreviews() {
   const args = ['eval', '--import', 'std/path']
-  assert.equal(invoke([...args, '(path/maybe-relative "a" "b")']), '(Some "../b") : (std/option/T text/T)\n')
-  assert.equal(invoke([...args, '(path/maybe-relative "/" "b")']), '(None) : (std/option/T text/T)\n')
+  checkPrinted(args, [
+    ['(path/maybe-relative "a" "b")', '(Some "../b") : (std/option/T text/T)'],
+    ['(path/maybe-relative "/" "b")', '(None) : (std/option/T text/T)'],
+  ])
   const option = '(option/T i32/T)'
   const some = '(variant ' + option + ' Some 7)'
   const none = '(variant ' + option + ' None)'
@@ -470,7 +481,7 @@ async function checkListPreviews() {
     [many(5000), full + ' …)', true],
     [many(1), '(list 7)', false],
   ]
-  for (const [expr, value] of cases) assert.equal(invoke([...args, expr]), value + ' : ' + type + '\n')
+  checkPrinted(args, cases.map(([expr, value]) => [expr, value + ' : ' + type]))
   const nested = '(list/of-array (array/repeat ' + many(14) + ' 2))'
   const input = [...cases.map(([expr]) => expr), nested, nest(empty), nest(many(1)),
     '((list/empty (-> i32/T)))'].join('\n')
@@ -499,8 +510,10 @@ async function checkListPreviews() {
 async function checkPairPreviews() {
   const args = ['eval', '--import', 'std/text']
   const split = '(std/option/T (std/pair/T text/T text/T))'
-  assert.equal(invoke([...args, '(text/split-once "a=b" "=")']), '(Some (Pair "a" "b")) : ' + split + '\n')
-  assert.equal(invoke([...args, '(text/split-once "a" "=")']), '(None) : ' + split + '\n')
+  checkPrinted(args, [
+    ['(text/split-once "a=b" "=")', '(Some (Pair "a" "b")) : ' + split],
+    ['(text/split-once "a" "=")', '(None) : ' + split],
+  ])
 
   const pair = '(pair/make 42 "hi")'
   const nest = n => '(array/literal _ '.repeat(n) + pair + ')'.repeat(n)
@@ -533,8 +546,10 @@ async function checkPairPreviews() {
 async function checkResultPreviews() {
   const args = ['eval', '--import', 'std/utf8']
   const decoded = '(std/result/T text/T i32/T)'
-  assert.equal(invoke([...args, '(utf8/decode (byte-array/literal 65))']), '(Ok "A") : ' + decoded + '\n')
-  assert.equal(invoke([...args, '(utf8/decode (byte-array/literal 65 255))']), '(Err 1) : ' + decoded + '\n')
+  checkPrinted(args, [
+    ['(utf8/decode (byte-array/literal 65))', '(Ok "A") : ' + decoded],
+    ['(utf8/decode (byte-array/literal 65 255))', '(Err 1) : ' + decoded],
+  ])
   const type = '(result/T (array/T i32/T) (option/T text/T))'
   const ok = `(variant ${type} Ok (array/literal _ 1 2))`
   const err = `(variant ${type} Err (variant _ Some "bad"))`
@@ -1065,9 +1080,13 @@ async function checkSession() {
     assert.equal(done, false, 'checker exited early ' + errors)
     return JSON.parse(value)
   }
+  async function expect(ok, diagnostic) {
+    assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+  }
   async function compare(ok) {
     const diagnostic = invoke(['check', 'main.dx'], {status: ok ? 0 : 1}).trimEnd()
-    assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+    await expect(ok, diagnostic)
+    return diagnostic
   }
   const dep = join(app, 'answer.dx')
   const original = readFileSync(dep)
@@ -1078,8 +1097,7 @@ async function checkSession() {
     assert.deepEqual(await request('type 99 1'), {ok: true, type: null})
     assert.equal((await request('type 0 1')).ok, false)
     writeFileSync(dep, '(fn get [] i32/T true)')
-    assert.ok(invoke(['check', 'main.dx'], {status: 1}).startsWith(dep + ':1:'))
-    await compare(false)
+    assert.ok((await compare(false)).startsWith(dep + ':1:'))
     rmSync(dep)
     await compare(false)
     writeFileSync(dep, '(fn get [] text/T "hello")', {flag: 'wx'})
@@ -1095,7 +1113,8 @@ async function checkSession() {
     const imported = join(app, 'dep.dx')
     writeFileSync(imported, '', {flag: 'wx'})
     await checkImportEdits(entry, imported, compare)
-    await checkCallbackEdits(entry, imported, compare, request)
+    // The callback-edits group also compares these replies with fresh compiler instances.
+    await checkCallbackEdits(entry, imported, expect, request)
     rmSync(imported)
     writeFileSync(entry, originalEntry)
     await compare(true)
@@ -1145,7 +1164,7 @@ function checkCatalog() {
 }
 
 async function checkLauncher() {
-  for (const dir of [app, provider, bin]) mkdirSync(dir)
+  for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
@@ -1170,7 +1189,6 @@ async function checkLauncher() {
     return
   }
   checkCatalog()
-  const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
   write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
@@ -1178,35 +1196,36 @@ async function checkLauncher() {
   // A source project cannot choose the compiler used by a separate launcher.
   mkdirSync(join(app, 'lib'))
   write('lib/dx.wasm', 'untrusted project file')
-  invoke(['check', 'main.dx'])
-  if (focus === '--cache') return checkCommands(write)
+  if (focus === '--cache') return checkCommands()
 
   // Session edits change the installed library while cache checks replace the compiler and engine.
-  // Give them separate copies of the distribution and share the private Wasmtime cache warmed by check.
+  // Start evaluation and checking together in separate copies of the distribution.
   const sessions = mkdtempSync(join(work, 'sessions '))
   for (const path of [app, bin, checkout, compiler]) {
     cpSync(path, join(sessions, basename(path)), {recursive: true, errorOnExist: true, force: false})
   }
   const worker = new Worker(new URL(import.meta.url), {argv: process.argv.slice(2), workerData: {home, work: sessions}})
   const finished = once(worker, 'exit').then(([code]) => assert.equal(code, 0))
-  for (const check of await Promise.allSettled([finished, checkCommands(write)])) {
+  for (const check of await Promise.allSettled([finished, checkCommands()])) {
     if (check.status === 'rejected') throw check.reason
   }
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
 async function checkSessions() {
-  checkShebang()
   await checkExecutionLimits()
+  checkShebang()
   checkEvaluation()
   checkEvaluationImports()
   await checkPreviews()
   await checkEvaluationEdits()
   checkExpressionTypes()
   await checkSession()
+  checkDependencies()
 }
 
-async function checkCommands(write) {
+async function checkCommands() {
+  invoke(['check', 'main.dx'])
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   checkCommandCache()
@@ -1475,6 +1494,14 @@ async function checkCommands(write) {
   write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(fn valid [] bool/T true)')
   assert.equal(invoke(['test', '--list', 'guide.md', 'guide.dx']), 'guide.md:4:3 bundle\nguide.dx:3:15 doc\n')
 
+  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v2'])
+}
+
+function checkDependencies() {
+  const cache = join(checkout, '_build')
+  const cached = readdirSync(cache).sort()
+  const provider = join(work, 'provider')
+  mkdirSync(provider)
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
     '-c', 'core.hooksPath=/dev/null', ...args], {cwd: provider, env, encoding: 'utf8'}).trim()
   git('init', '-q')
@@ -1485,13 +1512,13 @@ async function checkCommands(write) {
   const commit = git('rev-parse', 'HEAD')
   write('client.dx', '(import std/cli) (import n/math) (fn main [] unit/T (cli/println (math/get)))')
   write('dx.lib', '(library "app" (depend n (path "../provider")))')
-  assert.equal(invoke(['run', '--workspace', '..', 'client.dx'], auto), '7\n')
+  assert.equal(invoke(['run', '--workspace', '..', 'client.dx'], {selected: ''}), '7\n')
   writeFileSync(join(app, 'dx.lib'), '(library "app" (depend n (git "../provider" "' + commit + '")))')
   assert.match(invoke(['fetch']), new RegExp(commit))
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
-  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v2'])
+  assert.deepEqual(readdirSync(cache).sort(), cached)
 }
 
 try {

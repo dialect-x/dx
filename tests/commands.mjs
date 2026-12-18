@@ -90,11 +90,11 @@ const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
 const env = {...process.env, DX_CACHE_DIR: join(work, 'cache')}
 const start = performance.now()
 const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
-// Start the longest native builds early.
+// Start the longest command groups early in native runs.
 // Timed runs report groups on completion and ordinary runs preserve request order.
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
-  const heavy = new Set(['type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines'])
+  const heavy = new Set(['effect-model', 'launcher', 'type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines'])
   queue.sort((a, b) => Number(heavy.has(names[b])) - Number(heavy.has(names[a])))
 }
 const results = []

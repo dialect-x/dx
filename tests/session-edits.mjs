@@ -49,7 +49,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     writeFileSync(file, `(fn answer [] i32/T
   (let keep (lambda [x] x)
     ${body}))`)
-    await compare(type !== null)
+    await compare(type !== null, type ? undefined : `${file}:3:34: argument 3 of 'if' expects bool/T, got i32/T`)
     if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
   }
   // Reusing the same specialization still records two separate source calls.
@@ -113,7 +113,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
 (fn answer [] i32/T
   (let twice (lambda [f x] (f (apply f x)))
     ${body}))`)
-    await compare(type !== null)
+    await compare(type !== null, type ? undefined : `${file}:5:21: argument 2 of 'twice' expects bool/T, got i32/T`)
     if (!type) continue
     await checkType('4 8', type)
     const item = type === generic ? 'T0' : 'i32/T'
@@ -134,7 +134,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     writeFileSync(dep, param
       ? `(fn (id ${param}) [(value ${param})] ${param} value)`
       : '(fn id [(value bool/T)] bool/T value)')
-    await compare(param !== null)
+    await compare(param !== null, param ? undefined : `${file}:4:27: argument 1 of 'keep' expects bool/T, got i32/T`)
     if (param) {
       assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${param} ${param})`})
       assert.deepEqual(await request('type 3 22'), {ok: true, type: param})
@@ -153,7 +153,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
 (fn answer [] unit/T
   (let pick (lambda [x y] (d/pick ${args}))
     (do (pick true 42) (apply pick 42 true) ())))`)
-    await compare(type !== null)
+    await compare(type !== null, type ? undefined : `${file}:4:36: argument 1 of 'apply' expects bool/T, got i32/T`)
     if (type) assert.deepEqual(await request('type 3 8'), {ok: true, type})
   }
 }
