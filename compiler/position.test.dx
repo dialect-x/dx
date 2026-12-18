@@ -1313,6 +1313,16 @@
       (text/= (query 3 5) "(-> (r/T (-> i32/T :effects [read]) i32/T) i32/T)")
       (text/= (query 4 5) "(-> (r/T i32/T (FnRef i32/T :effects [])) i32/T)"))))
 
+(test "queries preserve separate case permissions in an optional result alias"
+  (let/* [
+    (type "(o/T (o/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects []))))")
+    (query (wrapper-query (text/format
+      "(import std/result :as r) (import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias Task " type ")\n"
+      "(fn pass [(task Task)] Task :effects [] task)")))]
+    (text/= (query 4 5) (text/format "(-> " type " " type " :effects [])"))))
+
 (test "an explicit shared result row keeps one slot on both callbacks and the call"
   (let query (wrapper-query (text/format
     "(import std/result :as r)\n"

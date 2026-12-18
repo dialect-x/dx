@@ -326,7 +326,10 @@
   (capture (-> reader/Form body/Expr unit/T))] (list/T Step)
   (match (get value op)
     ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
-      :when (function/closure-input (get value type))
+      :when (or (function/closure-input (get value type)) (function/option-result (get value type)))
+      (forward-use uses inner rest capture))
+    ((Variant _ {name (:or "Ok" "Err")} (:array inner))
+      :when (and (propagation/is-result (get value type)) (function/closure-input (get inner type)))
       (forward-use uses inner rest capture))
     ((Lambda _ body)
       (do
@@ -505,9 +508,15 @@
 
 (struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
+; A checked parameter has its own proof even when the declaration ignores it.
+(fn/private unread-candidate [(helper bool/T) (arg body/Argument)] bool/T
+  (match (get arg contract)
+    ((Some _) true)
+    (_ (and helper (function/closure-input (get (get arg value) type))))))
+
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
 (fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
-  (-> body/Expr body/Argument bool/T)
+  (-> body/Expr i32/T bool/T)
   (let/* [
     (cache ((map/create i32/T (list/T Proof))))
     (check (lambda [(target body/Expr) (slot i32/T)]
@@ -522,25 +531,23 @@
                   (_ false)))
               (_ false)))
           (list/prepend target (list/empty))))))]
-    (lambda [target arg]
-      (and (function/closure-input (get (get arg value) type))
-        (let slot (get arg slot)
-          (match (get target op)
-            ((Function _ _) (apply named target slot))
-            ((Local token)
-              (let/* [
-                (key (get token start))
-                (prior (option/value-or (map/get cache key) (list/empty)))]
-                (match (list/find prior (lambda [proof] (and (= (get proof slot) slot) (ref/same (get proof token) token))))
-                  ((Some proof) (get proof ignored))
-                  (_ (let answer (check target slot)
-                    (do (map/put cache key (list/prepend (new Proof token slot answer) prior)) answer))))))
-            (_ (check target slot))))))))
+    (lambda [target slot]
+      (match (get target op)
+        ((Function _ _) (apply named target slot))
+        ((Local token)
+          (let/* [
+            (key (get token start))
+            (prior (option/value-or (map/get cache key) (list/empty)))]
+            (match (list/find prior (lambda [proof] (and (= (get proof slot) slot) (ref/same (get proof token) token))))
+              ((Some proof) (get proof ignored))
+              (_ (let answer (check target slot)
+                (do (map/put cache key (list/prepend (new Proof token slot answer) prior)) answer))))))
+        (_ (check target slot))))))
 
 ; Visit every read, including nested closures, before deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
 (fn/private helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
-  (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr body/Argument bool/T))] unit/T
+  (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr i32/T bool/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
@@ -570,7 +577,7 @@
                 ; A checked row has a separate proof and an unread input cannot invoke its callback.
                 ; Keep condition evaluation and other escaping reads in the ordinary walk.
                 (if (and (get uses forwarders) (or (row-argument arg) (forward-argument target arg)
-                  (and helper (apply ignored target arg))))
+                  (and (unread-candidate helper arg) (apply ignored target (get arg slot)))))
                   (forward-use uses (get arg value) stack capture)
                   (if (or (row-argument arg) (match (get (get arg value) op)
                     ((Local _) (apply delay target arg))
@@ -653,7 +660,8 @@
             (match (get expr op)
               ((Lambda _ _) :when (or (! nested) (and defer-fields (! ordinary)) (deferred live expr)) rest)
               ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
-                :when (and defer-fields (! ordinary) (function/closure-input (get expr type)))
+                :when (and defer-fields (! ordinary)
+                  (or (function/closure-input (get expr type)) (function/option-result (get expr type))))
                 (field-step true inner rest))
               ((Variant _ {name (:or "Ok" "Err")} (:array inner))
                 :when (and defer-fields (! ordinary) (propagation/is-result (get expr type)))

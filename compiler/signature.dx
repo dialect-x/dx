@@ -909,11 +909,14 @@
         (if (>= i 1) (match (get (array/get parts i) value) ((Keyword "effects") i) (_ 0)) 0)))
     (_ 0)))
 
-; Detects a callback clause before name resolution verifies each enclosing option.
-(fn written-bound [(part reader/Form)] bool/T
+; Detects callback clauses before name resolution verifies each enclosing option.
+; Storage detection also checks both payloads of a possible standard result.
+(fn written-bound [(part reader/Form) (results bool/T :default false)] bool/T
   (or (> (callback-bound part) 0)
     (match (get part value)
-      ((Group 40 (:array _ child)) (written-bound child))
+      ((Group 40 (:array _ child)) (written-bound child :results results))
+      ((Group 40 (:array _ ok err)) :when results
+        (or (> (callback-bound ok) 0) (> (callback-bound err) 0)))
       (_ false))))
 
 ; Resolves a standard wrapper after checking the contracts on its payloads.

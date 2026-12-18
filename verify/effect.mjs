@@ -2091,10 +2091,13 @@ function* resultStorageTypes() {
 
 function* resultStorageLibrary() {
   yield '(import std/result :as r)'
+  yield '(import std/option :as o)'
   yield '(import/fn read "env" "read" [] i32/T)'
   yield '(import/fn tick "env" "tick" [] i32/T)'
   yield '(type/alias Pair (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])))'
-  for (const [prefix, type] of [['Paired', 'Pair'], ['PlainPaired', '(r/T (-> i32/T) (FnRef i32/T))']]) {
+  const plain = '(r/T (-> i32/T) (FnRef i32/T))'
+  for (const [prefix, type] of [['Paired', 'Pair'], ['PlainPaired', plain],
+    ['PairedOption', '(o/T (o/T Pair))'], ['PlainPairedOption', `(o/T (o/T ${plain}))`]]) {
     yield `(struct ${prefix}Box [(run ${type})])`
     yield `(struct ${prefix}Cell [(mut run ${type})])`
     yield `(enum ${prefix}Event (Run ${type}))`
@@ -2111,7 +2114,9 @@ function* resultStorageLibrary() {
 }
 
 // Store the same mixed callback pair through immutable, mutable and enum boundaries.
-function* pairedStorage() {
+function* pairedStorage(wrapped = false) {
+  const type = wrapped ? 'store/PairedOption' : 'store/Paired'
+  const pattern = inner => wrapped ? `(Some (Some ${inner}))` : inner
   for (const write of ['set', 'new', 'with', 'variant', 'apply']) {
     const event = write === 'variant' || write === 'apply'
     for (const mode of ['both', 'ok', 'err', 'drop']) {
@@ -2121,18 +2126,20 @@ function* pairedStorage() {
         ['read', 'tick', true], ['read', 'tick', false]]) {
         const expected = yes === no
         const choice = `(if flag (variant _ Ok (lambda [] (store/${yes}))) (variant _ Err (ref/func store/${no})))`
-        const value = setup ? `(do (store/tick) ${choice})` : choice
-        const initial = '(variant _ Ok (lambda [] 0))'
+        const task = wrapped ? `(variant _ Some (variant _ Some ${choice}))` : choice
+        const value = setup ? `(do (store/tick) ${task})` : task
+        const initial = wrapped ? '(variant _ None)' : '(variant _ Ok (lambda [] 0))'
         const init = {
-          set: `(let b (new store/PairedCell ${initial}) (do (let alias b (set alias run ${value})) b))`,
-          new: `(new store/PairedBox ${value})`,
-          with: `(with (new store/PairedBox ${initial}) {run ${value}})`,
-          variant: `(variant store/PairedEvent Run ${value})`,
-          apply: `(apply (variant/fn store/PairedEvent Run) ${value})`,
+          set: `(let b (new ${type}Cell ${initial}) (do (let alias b (set alias run ${value})) b))`,
+          new: `(new ${type}Box ${value})`,
+          with: `(with (new ${type}Box ${initial}) {run ${value}})`,
+          variant: `(variant ${type}Event Run ${value})`,
+          apply: `(apply (variant/fn ${type}Event Run) ${value})`,
         }[write]
         const stored = event ? '(match b ((Run task) task))' : '(get b run)'
-        const consume = mode === 'drop' ? '0'
-          : `(match ${stored} ((Ok f) ${success ? '(f)' : '0'}) ((Err g) ${failure ? '(apply g)' : '0'}))`
+        const ok = `(${pattern('(Ok f)')} ${success ? '(f)' : '0'})`
+        const err = `(${pattern('(Err g)')} ${failure ? '(apply g)' : '0'})`
+        const consume = mode === 'drop' ? '0' : `(match ${stored} ${ok} ${err}${wrapped ? ' (_ 0)' : ''})`
         const grants = [success && 'store/read', (failure || setup) && 'store/tick'].filter(Boolean)
         const effects = expected ? '' : ` :effects [${grants.join(' ')}]`
         const text = `(import store)
@@ -2151,6 +2158,10 @@ function* pairedStorage() {
       }
     }
   }
+}
+
+function* optionalResultStorage() {
+  yield* pairedStorage(true)
 }
 
 function* resultFields() {
@@ -6183,6 +6194,7 @@ const models = [
   [payloadBounds, 448, '(if (variant/bounded item i)\n                    (vector/push pending',
     '(if false\n                    (vector/push pending'],
   [pairedStorage, 80, '(field-proof pending field value)', '()'],
+  [optionalResultStorage, 80, '(optional-result-targets shape name)', '(list/empty)'],
   [resultWrites, 144, '(field-proof pending field value)', '()'],
   [fieldWrites, 336, '(field-proof pending field value)', '()'],
   [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
@@ -6466,7 +6478,7 @@ async function verify(command, source, count, mutation = null, evidence) {
         } else if (source === helperRows) {
           const suffix = forbidden.includes('read') ? 'use -> read -> env.read' : 'root -> helper -> tick -> env.tick'
           assert.ok(diagnostic.endsWith(suffix), text + '\n' + diagnostic)
-        } else if (source === pairedStorage) {
+        } else if (source === pairedStorage || source === optionalResultStorage) {
           const [name] = forbidden
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
           assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
@@ -6545,7 +6557,7 @@ function mutationBuilder(command) {
 }
 
 try {
-  if ([resultFields, resultWrites, resultPayloads, pairedStorage].some(model => inputs.has(model))) {
+  if ([resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage].some(model => inputs.has(model))) {
     writeFileSync(join(work, 'store.dx'), [...resultStorageLibrary()].join('\n'), {flag: 'wx'})
   }
   if (inputs.has(resultProducers)) writeFileSync(join(work, 'factory.dx'), [...factoryLibrary()].join('\n'), {flag: 'wx'})
@@ -6571,7 +6583,7 @@ try {
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
-    resultFields, resultWrites, resultPayloads, pairedStorage, storageSetup, constructorAliases])
+    resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   // Start larger models first and keep each model's request sequence intact.

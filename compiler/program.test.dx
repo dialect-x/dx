@@ -6421,15 +6421,88 @@
         ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
         (_ false)))))
 
-(test "a bounded result alias can cross checked boundaries but cannot nest inside an option"
+(test "a bounded result alias can cross checked boundaries inside standard options"
   (let accepts (lambda [(code text/T)] bool/T
     (result/is-ok (check (text/format "(import std/result :as r) (import std/option :as o) "
       "(type/alias Task (r/T (FnRef i32/T :effects []) i32/T)) " code) "")))
     (and
       (accepts "(fn ignore [(x Task)] i32/T 0)")
       (accepts "(fn make [] Task (variant _ Err 0))")
-      (! (accepts "(fn ignore [(x (o/T Task))] i32/T 0)"))
+      (accepts "(fn ignore [(x (o/T Task))] i32/T 0)")
+      (accepts "(fn make [] (o/T (o/T Task)) (variant _ Some (variant _ None)))")
+      (! (accepts "(enum (Box A) (Some A) (None)) (fn ignore [(x (Box Task))] i32/T 0)"))
+      (! (accepts "(fn bad [(f (-> i32/T))] (o/T (r/T (-> i32/T :effects [(call f)]) i32/T)) (variant _ None))"))
       (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)"))))
+
+(test "optional result arguments enforce both imported grants even when unused"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias (Task A) (r/T (-> A :effects [read]) (FnRef A :effects [tick]))) "
+      "(fn ignore [(task (o/T (o/T (Task i32/T))) :optional)] i32/T 0)"))
+    (check-call (lambda [(arg text/T) (reason text/T)] bool/T
+      (match (check (text/format "(import dep) (fn run [] i32/T :effects [] (dep/ignore " arg "))") dep)
+        ((Ok _) (text/= reason ""))
+        ((Err {message message}) (and (! (text/= reason "")) (text/contains message reason))))))]
+    (and
+      (check-call "" "")
+      (check-call ":task (variant _ None)" "")
+      (check-call ":task (variant _ Some (variant _ Ok dep/read))" "")
+      (check-call ":task (variant _ Some (variant _ Ok (lambda [] (dep/read))))" "")
+      (check-call ":task (do (dep/read) (variant _ None))" "run -> dep/read -> env.read")
+      (check-call ":task (variant _ Some (variant _ Ok (lambda [] (dep/tick))))" "callback argument 'task' exceeds")
+      (check-call ":task (variant _ Some (variant _ Err (ref/func dep/tick)))" "")
+      (check-call ":task (variant _ Some (variant _ Ok dep/tick))" "dep/tick -> env.tick")
+      (check-call ":task (variant _ Some (variant _ Err (ref/func dep/read)))" "dep/read -> env.read"))))
+
+(test "a stored optional result checks setup separately from the deferred callback"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(mut task (o/T (r/T (-> i32/T :effects [read]) i32/T)))]) "
+      "(fn run [] i32/T :effects [] (let b (new Box (variant _ None)) "
+      "(do (set b task (variant _ Some (variant _ Ok (lambda [] (read))))) 0)))"))
+    (bad (lambda [(replacement text/T)] bool/T
+      (match (check (text/replace source "(lambda [] (read))" replacement) "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and (result/is-ok (check source ""))
+      (bad "(do (read) (lambda [] 0))")
+      (bad "(if (= 0 (read)) (lambda [] 0) (lambda [] 1))"))))
+
+(test "inline optional results on fields and payloads check each write without a bounded alias"
+  (let/* [
+    (run (lambda [(boundary text/T) (construct text/T) (reason text/T)] bool/T
+      (let source (text/format "(import std/result :as r) (import std/option :as o) "
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        (text/replace boundary "TASK" "(o/T (o/T (r/T i32/T (-> i32/T :effects []))))")
+        " (fn run [] i32/T (do (" construct " (variant _ Some (variant _ Some (variant _ Err read)))) 0))")
+        (and (result/is-ok (check (text/replace source "Err read" "Ok 0") ""))
+          (match (check source "")
+            ((Err {message message}) (text/contains message (text/format reason " must be host-independent")))
+            (_ false))))))]
+    (and
+      (run "(struct Box [(mut task TASK)])" "set (new Box (variant _ None)) task" "callback field 'task'")
+      (run "(enum Job (Run TASK))" "apply (variant/fn Job Run)" "callback payload 'Run[1]'"))))
+
+(test "optional result producers keep the case grant on every return and invocation"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Batch (o/T (o/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick]))))) "
+      "(fn make [(flag bool/T)] Batch :effects [] "
+      "(if flag (return (variant _ Some (variant _ Some (variant _ Ok read)))) "
+      "(variant _ Some (variant _ Some (variant _ Err (ref/func tick)))))) "
+      "(fn root [(flag bool/T)] i32/T :effects [read] (match (make flag) "
+      "((Some (Some (Ok run))) (run)) ((Some (Some (Err g))) 0) (_ 0)))"))
+    (rejects (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and (result/is-ok (check source ""))
+      (rejects "Ok read" "Ok tick" "make -> tick -> env.tick")
+      (rejects "ref/func tick" "ref/func read" "make -> read -> env.read")
+      (rejects "(Err g))) 0" "(Err g))) (apply g)" "tick -> env.tick"))))
 
 (test "a returned result delegates invocation across imports without granting setup"
   (let/* [

@@ -892,6 +892,10 @@ Compare construction, replacement, mutation through an alias and direct or indir
 Exercise both inputs while invoking either callback, selecting just one case or discarding the result.
 Check that setup still runs on discard and that removing the assignment proof permits a forbidden host call.
 
+Run `node verify/effect.mjs --model optionalResultStorage --mutate` for the same 80 writes with two standard options around each result.
+Compare immediate setup with invocation through two `Some` patterns.
+Skipping the payload proof beneath the options must allow an error callback to invoke the success case’s import.
+
 Run `node verify/effect.mjs --model optionalProducers --mutate` for 144 groups of three optional callback results.
 Compare a written contract with an alias of the callback and an alias of the complete option.
 Vary the callback representation, permissions, early return and which branch supplies a payload.

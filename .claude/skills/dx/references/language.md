@@ -375,6 +375,31 @@ Constructing the data case needs no callback proof, though its own host calls st
     (= (resolve (variant _ Err 5)) 5)))
 ```
 
+You can wrap a result with fixed callback bounds in one or more standard options.
+The same type can describe an argument, return value, record field or enum payload.
+Each `Some` exposes one layer and only the selected result case supplies the callback.
+The caller still checks every possible value before passing or storing it.
+
+```dx
+(import std/option :as o)
+(import std/result :as r)
+
+(type/alias Task (r/T (-> i32/T :effects []) (FnRef i32/T :effects [])))
+
+(fn/private backup [] i32/T 7)
+
+(fn/private choose [(task (o/T Task) :optional)] i32/T :effects []
+  (match task
+    ((None) 0)
+    ((Some (Ok run)) (run))
+    ((Some (Err recover)) (apply recover))))
+
+(test "an optional result supplies the selected callback or no work"
+  (and (= (choose) 0)
+    (= (choose :task (variant _ Ok (lambda [] 42))) 42)
+    (= (choose :task (variant _ Err (ref/func backup))) 7)))
+```
+
 A fixed callback contract can be shared by a producer and a consumer through a type alias.
 
 ```lisp

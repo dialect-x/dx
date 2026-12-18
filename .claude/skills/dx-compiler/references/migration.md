@@ -282,7 +282,9 @@ Check that an unrelated generic container breaks the chain and a supplied option
 Use `--model nestedBounds --mutate` to check imported helpers with inline and aliased permissions.
 Keep all other generic arguments on the ordinary annotation path.
 For storage, flag possible contracts during symbol collection even when only a later alias spells out the bound.
-Run `--model pairedStorage --mutate` to exercise different permissions on each result case through a mutable alias.
+Run `--model pairedStorage --model optionalResultStorage --mutate` to exercise different permissions on each result case through a mutable alias.
+Test an inline field or payload without any bounded aliases so an unrelated declaration cannot turn on storage checks.
+Pair named callbacks with equivalent inline lambdas and a setup call to check the deferred positions in `demand/inspect`.
 Resolve actual field and payload guarantees with `function/storage-type`.
 Unwrap checked aliases without stripping a generic substitution that separates a caller’s bound from a declaration.
 Run the storage models in [the verification guide](../../../../verify/README.md) and check alias-only programs against both casts and host imports.

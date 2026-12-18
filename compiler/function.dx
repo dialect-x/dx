@@ -634,7 +634,7 @@
       ((Some {slots (:array)}) (variant _ Ok type))
       (_ (raise (signature/error ctx site "expected a direct callback contract in a standard result"))))))
 
-; A checked boundary can enforce a result case or a chain of standard options.
+; A checked boundary can enforce each result case beneath consecutive standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
   (parameters (option/T (array/T Parameter)) :default (variant _ None))
@@ -658,8 +658,7 @@
         (try/result (checked-alias ctx child holes :mixed mixed)))
         (do
           (match (signature/permissions payload)
-            ((Some {slots (:array) calls (:array)})
-              :when (or (! (propagation/is-result payload)) (and mixed (! (text/= (open-case payload) "")))) ())
+            ((Some {slots (:array) calls (:array)}) ())
             ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))

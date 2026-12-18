@@ -243,10 +243,14 @@ The [coverage tests](compiler/coverage.test.dx) check signed limits, guarded UTF
 The packaged checker and [standalone checks](tests/check-session.mjs) exercise the same [callback edits](tests/session-edits.mjs) and compare exact diagnostics.
 Native integration schedules the long launcher and effect model groups early.
 
+Standard options can enclose a result with independent fixed callback permissions on either or both cases.
+The [effect checker](compiler/effect.dx) verifies the present payloads at calls, returns and storage boundaries even when discarded.
+The [snapshot tests](compiler/pipeline.test.dx) change a single case in an imported alias and recheck the same caller.
+
 ## Next small milestone
 
-Support fixed permissions on callbacks in standard results wrapped in consecutive standard options.
-Check every reachable payload at calls, returns and storage boundaries, including discarded values and aliased types.
+Allow a returned standard result beneath consecutive standard options to delegate each callback’s permissions to the producing function’s inputs.
+Keep setup separate from invocation and retain independent grants for the two cases through forwarding and explicit returns.
 
 ## Implementation notes
 
@@ -2693,7 +2697,9 @@ Ascribing `funcref`, `non-null-funcref` or a nullable type hides the more precis
 A cast or null check alone cannot prove what a callback may call.
 Constrained helpers themselves cannot become native references.
 
-A required standard result parameter can carry a bounded callback in `Ok` or `Err` when the other case is data-only.
+A standard result parameter can carry a bounded callback in `Ok` or `Err` when the other case carries data or another bounded callback.
+Each case has its own permission list.
+Consecutive standard options can wrap the result when both permissions are fixed or one case carries data and the other has a fixed permission.
 The checker verifies all possible callbacks before the call even if the helper discards the argument.
 A known opposite case adds no invocation effects.
 The same contract can be shared across checked boundaries through a type alias.
@@ -2755,7 +2761,8 @@ Returning `None` requires no callback proof but still checks the expressions eva
 A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
 A standard result may carry independent callback permissions in both cases.
-In a declared return type, either case can use fixed permissions, input dependencies or a combination of both.
+A directly returned result can use fixed permissions, input dependencies or a combination of both in either case.
+A result beneath standard options can use independent fixed permissions.
 An inline error mapper pays for immediate host access during propagation and checks any returned callback against the error case’s own bound.
 The producer checks each explicit return and the final value separately.
 For an error callback it also checks each propagated `Err`, mapped error and `try/option` fallback.
@@ -2769,7 +2776,7 @@ A field read or pattern binding carries that upper bound across dX calls and nam
 The body of a directly stored lambda is checked separately from construction.
 The delayed position follows the final value of a `let` or `do`, either choice of `if` or `select` and each `match` arm.
 Binding initializers, earlier expressions, conditions, match subjects and guards remain immediate.
-These rules also apply inside consecutive standard options and either callback case of a standard result.
+These rules also apply inside consecutive standard options, either callback case of a standard result and a result wrapped in standard options.
 Computing an initializer still counts toward the enclosing function’s effects.
 The checker can conservatively count a lambda bound to a local before storage.
 
@@ -3229,6 +3236,7 @@ It checks reported effects and types against execution for both named rows and i
 
 The [pairedProducers model](verify/README.md#host-access-through-callbacks) checks independent fixed permissions on both result cases through inline and aliased signatures.
 The [pairedStorage model](verify/README.md#host-access-through-callbacks) exercises imported fields, mutable aliases and enum payloads with separate setup and invocation counts.
+The [optionalResultStorage model](verify/README.md#host-access-through-callbacks) repeats these writes through two standard options and checks the selected payload at runtime.
 The [compiler tests](compiler/program.test.dx) cover forwarding across imports, discarded writes, alias widening and immediate effects of inline error mappers.
 
 [Batch formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) handles mixed source and Markdown inputs in argument order.

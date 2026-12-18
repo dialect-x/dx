@@ -141,6 +141,29 @@
       (ref/same (array/get first 1) (array/get second 1))
       (! (ref/same (array/get first 1) (array/get changed 1))))))
 
+(test "an edit to one optional result case invalidates its callers and recovers"
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (_ (adapter/put library "std/option.dx" "(enum (T A) (None) (Some A))"))
+    (_ (adapter/put library "std/result.dx" "(enum (T A B) (Ok A) (Err B))"))
+    (_ (adapter/put files "app.dx" (text/format "(import dep) "
+      "(fn run [] i32/T :effects [] (dep/skip (variant _ Some (variant _ Err (ref/func dep/read)))))")))
+    (check (lambda [(grant text/T)]
+      (let revision (adapter/copy-files files)
+        (do
+          (adapter/put revision "dep.dx" (text/format "(import std/option) (import std/result) "
+            "(import/fn read \"env\" \"read\" [] i32/T) "
+            "(type/alias Task (option/T (result/T (-> i32/T :effects []) (FnRef i32/T :effects [" grant "])))) "
+            "(fn skip [(task Task)] i32/T 0)"))
+          (adapter/check (adapter/open "app.dx" (adapter/loader revision library) true))))))]
+    (and
+      (result/is-ok (check "read"))
+      (match (check "")
+        ((Err message) (text/contains message "callback argument 'task' must be host-independent"))
+        (_ false))
+      (result/is-ok (check "read")))))
+
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
     (input (adapter/open "sample.dx"

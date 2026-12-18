@@ -349,12 +349,9 @@
 ; Reports whether storage may have a callback requirement, including through an alias.
 (fn has-checked-storage [(index T)] bool/T (get index checked-storage))
 
-; Before imports are resolved, either child of a binary type could be a bounded result case.
+; Detects possible result contracts under any number of options before resolving imports.
 (fn/private storage-bound [(written reader/Form)] bool/T
-  (or (signature/written-bound written)
-    (match (get written value)
-      ((Group 40 (:array _ ok err)) (or (> (signature/callback-bound ok) 0) (> (signature/callback-bound err) 0)))
-      (_ false))))
+  (signature/written-bound written :results true))
 
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
