@@ -692,6 +692,8 @@ The [inflate command](app/inflate.dx) checks the entire gzip, zlib or raw DEFLAT
 Both compression commands buffer their input and output.
 The input and output limits default to 16 MiB and can be set independently up to 64 MiB.
 
+Use [`std/zip`](.claude/skills/dx/references/standard-library.md#zip-archives) to read and write bounded archives of named files in memory.
+
 ```sh
 printf '123456789' | ./dx run app/checksum.dx crc32
 # cbf43926

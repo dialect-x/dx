@@ -3087,6 +3087,48 @@ Both accept `:window` from 1 through 32768 to bound back-reference distances.
 The decoder rejects dynamic alphabets declaring reserved distance symbols 30 or 31.
 The zlib reader enforces the advertised window and reports `DictionaryRequired` with the dictionary identifier when a preset dictionary is requested.
 
+### ZIP archives
+
+Use `std/zip` for a collection of named byte arrays in memory.
+Pass an array of `zip/Entry` values and the maximum archive size to `zip/encode`.
+The budget includes both headers for each entry, both copies of its UTF-8 name and the end record.
+Output is deterministic in input order with fixed permissions and a timestamp of 1980-01-01 at midnight.
+The writer uses raw DEFLATE only when smaller than the source.
+Pass `:compress false` to store all bytes directly.
+
+```dx
+(import std/zip)
+
+(test "a ZIP keeps the name and bytes of a local document"
+  (let files (array/literal _ (new zip/Entry "note/hello.txt" (byte-array/literal 100 88)))
+    (match (zip/encode files 256)
+      ((Ok archive)
+        (match (zip/decode archive 2 :max-entries 1)
+          ((Ok (:array {name "note/hello.txt" data (:bytes 100 88)})) true)
+          (_ false)))
+      (_ false))))
+```
+
+Pass the maximum total uncompressed size to `zip/decode`.
+The optional `:max-entries` defaults to 4,096 and counts empty directories.
+The reader checks the directory, local headers and declared sizes before expanding entries.
+It verifies the actual bytes against each length and CRC-32 and returns all entries in central directory order.
+The byte limits cover output and separate work buffers require additional memory.
+Bound the size of the input separately when reading files or streams.
+
+The supported [ZIP format](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT) uses a single disk, classic offsets and at most 65,534 entries.
+The reader handles stored and DEFLATE data, optional signed or unsigned data descriptors, comments and ordinary extra fields.
+Metadata is discarded when reading.
+ZIP64, encryption, split archives, executable prefixes and Unix symlink records are unsupported.
+
+Use unique relative paths separated by `/`.
+A trailing slash denotes an empty directory entry.
+The reader accepts ASCII names and names marked as UTF-8.
+The library rejects empty segments, `.`, `..`, backslashes, colons and ASCII control characters.
+Names are compared exactly, without case folding or Unicode normalization.
+The library performs no filesystem operations.
+When mapping names to local files, apply the destination's rules for collisions and links separately.
+
 ### SHA-256
 
 `sha256/digest` takes a byte array and returns a new 32-byte digest.
