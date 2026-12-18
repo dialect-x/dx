@@ -50,6 +50,7 @@
     error.hidden = false
     error.textContent = reason.message || String(reason)
     backend.textContent = 'Scene stopped'
+    toggle.textContent = 'Play'
     toggle.disabled = position.disabled = reset.disabled = true
   }
 
@@ -72,6 +73,7 @@
     const {instance} = await WebAssembly.instantiate(source)
     let gpu
     let draw
+    let bytes
     function fallback(reason) {
       if (reason) console.warn('Using Canvas 2D', reason.message)
       // A WebGPU canvas cannot change context type after losing its device.
@@ -90,7 +92,8 @@
         gpu.lost.then(reason => {
           if (!gpu || !error.hidden) return
           fallback(reason)
-          show(position.valueAsNumber)
+          // The guest owns these bytes until the next render, even for a stateful scene.
+          draw(bytes)
         }).catch(fail)
       } else fallback()
     } catch (reason) {
@@ -98,10 +101,10 @@
     }
 
     let playing = false
-    let origin = 0
+    let origin, first
 
     function show(tick) {
-      const bytes = frame(instance.exports, width, height, tick)
+      bytes = frame(instance.exports, width, height, tick)
       try {
         draw(bytes)
       } catch (reason) {
@@ -116,7 +119,8 @@
 
     function advance(now) {
       try {
-        const tick = Math.floor(Math.max(0, now - origin) * rate / 1000) % ticks
+        // The first frame timestamp can precede the click that resumed playback.
+        const tick = (first + Math.floor(Math.max(0, now - origin) * rate / 1000)) % ticks
         if (tick !== position.valueAsNumber) show(tick)
         request = requestAnimationFrame(advance)
       } catch (reason) {
@@ -129,17 +133,26 @@
       playing = active
       toggle.textContent = playing ? 'Pause' : 'Play'
       if (playing) {
-        origin = performance.now() - position.valueAsNumber * 1000 / rate
+        first = position.valueAsNumber
+        origin = performance.now()
         request = requestAnimationFrame(advance)
       }
     }
 
+    function seek(tick, active) {
+      try {
+        show(tick)
+        play(active)
+      } catch (reason) {
+        fail(reason)
+      }
+    }
+
     toggle.onclick = () => play(!playing)
-    position.oninput = () => { play(false); show(position.valueAsNumber) }
-    reset.onclick = () => { show(0); play(playing) }
+    position.oninput = () => seek(position.valueAsNumber, false)
+    reset.onclick = () => seek(0, playing)
     toggle.disabled = position.disabled = reset.disabled = false
-    show(0)
-    play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    seek(0, !matchMedia('(prefers-reduced-motion: reduce)').matches)
   }
 
   start().catch(fail)

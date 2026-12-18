@@ -78,14 +78,16 @@ This path requires neither Cargo nor wasm-tools.
 
 Open `dusk.html` directly in a browser with WasmGC.
 The page uses WebGPU when available and switches to Canvas 2D if the device is lost.
+It redraws the current frame without calling the guest again.
 It starts paused when the browser requests reduced motion.
 Drag the slider to pause on a tick or use Restart to return to tick zero.
+A guest trap stops playback and displays the error.
 The defaults are 1,440 ticks at 60 ticks per second.
 Pass `--ticks N` and `--rate N` after `page.dx` to change the loop.
 
 The browser reads the [core list descriptor](../wit/README.md#frame) before the next call reuses the result page.
 The native Rust player receives an owned list through the Component Model.
-Run `node --test host/gpu/web/frame.test.mjs` to check the descriptor bounds, fallback clipping, bundling and every tick of Dusk without a browser.
+Run `tests/commands.sh frame-page` to check descriptor bounds, fallback clipping, playback controls, bundling and every tick of Dusk without a browser.
 
 ## Viewport
 

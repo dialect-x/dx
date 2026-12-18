@@ -4,6 +4,7 @@ import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
+import {runInNewContext} from 'node:vm'
 import {fileURLToPath} from 'node:url'
 import {frame, software} from './frame.mjs'
 
@@ -58,6 +59,55 @@ test('the fallback clips in integers before handing coordinates to the browser',
   assert.deepEqual(calls, [['rgba(1,2,3,1)', 0, 0, 1, 1]])
 })
 
+// Run the bundled controls with a deterministic clock and no browser or GPU.
+async function checkControls(page) {
+  const [, script] = page.match(/<script type="module">\s*import .*\n([\s\S]*?)<\/script>/)
+  const position = {max: '1439', get valueAsNumber() { return Number(this.value) }}
+  const toggle = {}, reset = {}, error = {hidden: true}, backend = {}
+  const texture = {configure() {}, getCurrentTexture: () => ({createView() {}})}
+  const canvas = {width: 960, height: 600, getContext: () => texture, cloneNode() {}, replaceWith() {}}
+  const controls = {canvas, input: position, output: {}, '#toggle': toggle, '#reset': reset, '#error': error, '#backend': backend}
+  const lost = Promise.withResolvers()
+  const adapter = {requestDevice: async () => ({lost: lost.promise})}
+  const calls = []
+  let advance, last, redrawn
+  await runInNewContext(script, {
+    document: {querySelector: selector => controls[selector]},
+    navigator: {gpu: {requestAdapter: async () => adapter, getPreferredCanvasFormat() {}}},
+    atob, WebAssembly, performance: {now: () => 2000}, matchMedia: () => ({matches: true}),
+    requestAnimationFrame: next => { advance = next },
+    cancelAnimationFrame: () => { advance = undefined },
+    frame(scene, width, height, tick) {
+      if (tick === 7) throw new Error('failed tick')
+      calls.push(tick)
+      return frame(scene, width, height, tick)
+    },
+    renderer: async () => (_, w, h, bytes) => { last = bytes },
+    software: () => bytes => { redrawn = bytes },
+  })
+  assert.equal(backend.textContent, 'WebGPU')
+  assert.equal(toggle.textContent, 'Play')
+  position.value = 40
+  position.oninput()
+  toggle.onclick()
+  advance(1997)
+  assert.equal(position.valueAsNumber, 40)
+  toggle.onclick()
+  lost.resolve()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(backend.textContent, 'Canvas 2D')
+  assert.deepEqual(calls, [0, 40])
+  assert.equal(redrawn, last)
+  reset.onclick()
+  assert.equal(position.valueAsNumber, 0)
+  position.value = 7
+  position.oninput()
+  assert.equal(error.hidden, false)
+  assert.equal(error.textContent, 'failed tick')
+  assert.ok(toggle.disabled && reset.disabled && position.disabled)
+  assert.equal(advance, undefined)
+}
+
 test('bundles a core module and replays every tick of Dusk through its exported memory', async t => {
   const cwd = fileURLToPath(new URL('../../../', import.meta.url))
   const work = mkdtempSync(join(tmpdir(), 'dx frame '))
@@ -75,6 +125,7 @@ test('bundles a core module and replays every tick of Dusk through its exported 
   for (const asset of ['rectangle.wgsl', 'web/frame.mjs']) {
     assert.ok(page.includes(readFileSync(join(cwd, 'host/gpu', asset)).toString('base64')))
   }
+  await t.test('pauses, resumes, redraws on device loss and reports seek failures', () => checkControls(page))
   const {instance} = await WebAssembly.instantiate(bytes)
   const first = frame(instance.exports, 960, 600, 0).slice()
   assert.ok(first.length)
