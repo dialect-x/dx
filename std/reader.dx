@@ -4,7 +4,6 @@
 (import std/f32)
 (import std/f64)
 (import std/json)
-(import std/list)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -28,7 +27,12 @@
 ; Inspects parsed source at two levels.
 ; Keeps the root forms and the written occurrences in closing order.
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
-(struct/private Frame [(start i32/T) (close i32/T) (fields bool/T) (items (vector/T Form))])
+
+; Open groups share a stack of completed children.
+(struct/private Pending [(mut data (array/T Form)) (mut size i32/T)])
+
+; An open group remembers its parent, stack base, opener, expected closer and field context.
+(enum/private Frame (Root) (Open Frame i32/T i32/T i32/T bool/T))
 
 ; Reads an exact signed decimal argument to i64/literal.
 ; Accepts an optional leading plus without converting through floating point.
@@ -205,109 +209,140 @@
   (and (> (text/code-unit-length token) 0)
     (match (utf16/scalar-count (ref/cast u16-array/T token)) ((Ok _) (symbol-name token)) (_ false))))
 
+; Each frame owns the suffix starting at its base until the closer replaces it with the group.
+(fn/private base [(frame Frame)] i32/T
+  (match frame ((Root) 0) ((Open _ start _ _ _) start)))
+
+(fn/private push [(items Pending) (item Form)] unit/T
+  (let/* [
+    (data (get items data))
+    (size (get items size))]
+    (do
+      (if (= size (array/length data))
+        ; Every pending form consumes at least one source unit, including synthetic heads.
+        (let/* [
+          (capacity (if (= size 0) 8 (if (< size 1073741824) (* 2 size) 2147483647)))
+          (grown (array/repeat item capacity))]
+          (do (array/copy grown 0 data 0 size) (set items data grown)))
+        (array/set data size item))
+      (set items size (+ size 1)))))
+
+(fn/private children [(items Pending) (start i32/T)] (array/T Form)
+  (let count (- (get items size) start)
+    (if (= count 0) (array/literal Form)
+      (let/* [
+        (data (get items data))
+        (parts (array/repeat (array/get data start) count))]
+        (do
+          (if (> count 1) (array/copy parts 0 data start count) ())
+          (set items size start)
+          parts)))))
+
 ; A pipeline supplies the receiver before the first written update argument.
-(fn/private pipeline-stage [(parents (list/T Frame))] bool/T
-  (match parents
-    ((Link {items parts} _) :when (>= (vector/length parts) 2)
-      (match (vector/maybe-get parts 0)
-        ((Some {value (Symbol "|>")}) true)
-        (_ false)))
+(fn/private pipeline-stage [(items Pending) (frame Frame)] bool/T
+  (match frame
+    ((Open parent end _ _ _)
+      (let start (base parent)
+        (and (>= (- end start) 2)
+          (match (get (array/get (get items data) start) value)
+            ((Symbol "|>") true)
+            (_ false)))))
     (_ false)))
 
-(fn/private field-context [(items (vector/T Form)) (parents (list/T Frame))] bool/T
-  (match (vector/maybe-get items 0)
-    ((Some head)
-      (match (get head value)
-        ((Symbol name)
-          (match (vector/length items)
-            (1 (or (text/= name "new") (and (text/= name "with") (pipeline-stage parents))))
-            (2 (or (text/= name "new") (text/= name "with")))
-            (_ false)))
-        (_ false)))
-    ((None) false)))
+(fn/private field-context [(items Pending) (frame Frame)] bool/T
+  (let/* [
+    (start (base frame))
+    (count (- (get items size) start))]
+    (and (or (= count 1) (= count 2))
+      (match (get (array/get (get items data) start) value)
+        ((Symbol "new") true)
+        ((Symbol "with") (or (= count 2) (pipeline-stage items frame)))
+        (_ false)))))
+
+(fn/private field-label [(items Pending) (frame Frame)] bool/T
+  (match frame
+    ((Open _ start _ _ true) (= (i32/& (- (get items size) start) 1) 1))
+    (_ false)))
 
 ; Synthetic heads are anchored to the opener and absent from written ranges.
-(fn/private open-group [(parent Frame) (parents (list/T Frame)) (at i32/T) (c i32/T)] Frame
+(fn/private open-group [(items Pending) (parent Frame) (at i32/T) (c i32/T)] Frame
   (let/* [
-    (items ((vector/create Form)))
-    (fields (and (= c 123) (field-context (get parent items) parents)))
+    (base (get items size))
+    (fields (and (= c 123) (field-context items parent)))
     (close (match c (40 41) (91 93) (_ 125)))]
     (do
       (if (= c 40) ()
         (let head (if fields (variant Value Keyword "fields")
           (variant Value Symbol (if (= c 91) "list" "map")))
-          (vector/push items (new Form at (+ at 1) head))))
-      (new Frame at close fields items))))
+          (push items (new Form at (+ at 1) head))))
+      (variant _ Open parent base at close fields))))
 
 ; A shorthand label and its reference have distinct occurrences at one span.
-(fn/private add-field [(items (vector/T Form)) (item Form) (name text/T)] unit/T
+(fn/private add-field [(items Pending) (item Form) (name text/T)] unit/T
   (do
-    (vector/push items (new Form (get item start) (get item end) (variant Value Symbol name)))
-    (vector/push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
+    (push items (new Form (get item start) (get item end) (variant Value Symbol name)))
+    (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
-(fn/private scan [(s text/T) (at i32/T) (frame Frame) (parents (list/T Frame)) (out (vector/T Form)) (single bool/T)]
+(fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (single bool/T)]
   (result/T Document Error)
   (if (= at (text/code-unit-length s))
-    (match parents
-      ((Empty) (variant _ Ok (new Document (array/of-vector (get frame items)) (array/of-vector out))))
-      ((Link _ _) (raise (variant Error Unclosed (get frame start) (get frame close)))))
+    (match frame
+      ((Root) (variant _ Ok (new Document (children items 0) (array/of-vector out))))
+      ((Open _ _ start close _) (raise (variant Error Unclosed start close))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (scan s (comment-end s (+ at 1)) frame parents out single))
-        (_ :when (or (= c 32) (separator c)) (scan s (+ at 1) frame parents out single))
-        (_ :when (and single (= (get frame close) 0) (> (vector/length (get frame items)) 0))
+        (59 (scan s (comment-end s (+ at 1)) items frame out single))
+        (_ :when (or (= c 32) (separator c)) (scan s (+ at 1) items frame out single))
+        (_ :when (and single (> (get items size) 0) (match frame ((Root) true) (_ false)))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
-          (scan s (+ at 1) (open-group frame parents at c) (list/prepend frame parents) out single))
+          (scan s (+ at 1) items (open-group items frame at c) out single))
         ((:or 41 93 125)
-          (match parents
-            ((Link parent rest)
-              (if (= c (get frame close))
-                (let/* [
-                  (start (get frame start))
-                  (group (variant Value Group (text/code-unit-at s start) (array/of-vector (get frame items))))
-                  (item (new Form start (+ at 1) group))]
-                  (do (vector/push out item)
-                    (vector/push (get parent items) item)
-                    (scan s (+ at 1) parent rest out single)))
-                (raise (variant Error UnexpectedClose at c))))
-            ((Empty) (raise (variant Error UnexpectedClose at c)))))
+          (match frame
+            ((Open parent first start close _) :when (= c close)
+              (let/* [
+                (group (variant Value Group (text/code-unit-at s start) (children items first)))
+                (item (new Form start (+ at 1) group))]
+                (do (if single () (vector/push out item))
+                  (push items item)
+                  (scan s (+ at 1) items parent out single))))
+            (_ (raise (variant Error UnexpectedClose at c)))))
         (_
-          (let/* [
-            (items (get frame items))
-            (item
-              (if (= c 34)
-                (match (json/try-read-string-at s at)
-                  ((Ok [value end]) (new Form at end (variant Value Text value)))
-                  ((Err offset) (raise (string-error s at offset))))
-                (let/* [
-                  (end (atom-limit s at true))
-                  (_ (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end))) ()))
-                  (keyword (= c 58))
-                  (start (if keyword (+ at 1) at))
-                  (_ (if (= start end) (raise (variant Error InvalidKeyword at)) ()))
-                  (token (text/slice-code-units s start end))]
-                  (new Form at end (if keyword (variant Value Keyword token) (atom token))))))]
+          (let item
+            (if (= c 34)
+              (match (json/try-read-string-at s at)
+                ((Ok [value end]) (new Form at end (variant Value Text value)))
+                ((Err offset) (raise (string-error s at offset))))
+              (let/* [
+                (end (atom-limit s at true))
+                (_ (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end))) ()))
+                (keyword (= c 58))
+                (start (if keyword (+ at 1) at))
+                (_ (if (= start end) (raise (variant Error InvalidKeyword at)) ()))
+                (token (text/slice-code-units s start end))]
+                (new Form at end (if keyword (variant Value Keyword token) (atom token)))))
             (do
               (match (get item value)
-                ((Keyword name) :when (and (get frame fields) (= (i32/& (vector/length items) 1) 1))
+                ((Keyword name) :when (field-label items frame)
                   (if (symbol-name name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
-                (_ (vector/push items item)))
-              (vector/push out item)
-              (scan s (get item end) frame parents out single))))))))
+                (_ (push items item)))
+              (if single () (vector/push out item))
+              (scan s (get item end) items frame out single))))))))
+
+(fn/private parse [(source text/T) (single bool/T)] (result/T Document Error)
+  (scan source (source-start source) (new Pending (array/literal Form) 0) (variant _ Root)
+    ((vector/create Form)) single))
 
 ; Parses dX source.
 ; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.
 ; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
-  (scan source (source-start source) (new Frame 0 0 false ((vector/create Form)))
-    ((list/empty Frame)) ((vector/create Form)) false))
+  (parse source false))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.
 (fn read-one [(source text/T)] (result/T (option/T Form) Error)
-  (let doc (try/result (scan source (source-start source) (new Frame 0 0 false ((vector/create Form)))
-    ((list/empty Frame)) ((vector/create Form)) true))
+  (let doc (try/result (parse source true))
     (variant _ Ok (array/maybe-get (get doc roots) 0))))
 
 ; Written offsets use UTF-16.

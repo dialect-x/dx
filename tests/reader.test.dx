@@ -56,6 +56,26 @@
     ((Ok {written (:array {start 1 end 2} {start 4 end 5} {start 3 end 6} {start 12 end 16} {start 0 end 17})}) true)
     (_ false)))
 
+(test "completed siblings retain their children through growth and empty groups"
+  (match (reader/read "(a) (b c d e f g h i) () z")
+    ((Ok {roots (:array
+      {value (Group 40 (:array first))}
+      {value (Group 40 (:array {value (Symbol "b")} _ _ _ _ _ _ {value (Symbol "i")}))}
+      {value (Group 40 (:array))}
+      {value (Symbol "z")})
+      written (:array head :rest)})
+      (and (ref/same first head)
+        (match first ({value (Symbol "a")} true) (_ false))))
+    (_ false)))
+
+(test "nested pipeline fields count positions within their own group"
+  (match (reader/read-one "(f x (|> value (with {a b :z})) y)")
+    ((Ok (Some {value (Group 40 (:array _ _
+      {value (Group 40 (:array _ _ {value (Group 40 (:array _
+        {value (Group 123 (:array {value (Keyword "fields")} _ _ {value (Symbol "z")} {value (Symbol "z")}))}))}))}
+      {value (Symbol "y")}))})) true)
+    (_ false)))
+
 (test "only a with stage treats its first brace group as update fields"
   (match (reader/read "(|> (with {:x} {}) (with {:x}) (consume {:x}))")
     ((Ok {written (:array _ _ _ base _ _ _ _ fields _ _ _ arg _ _)})

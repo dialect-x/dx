@@ -248,7 +248,7 @@ function compileInspector(input, name) {
 function checkReader(min, max, pack, read) {
   // Expose the private scanner functions without duplicating their rules.
   const file = 'std/reader.dx'
-  const source = readFile(file).replace('(struct/private Frame', '(struct Frame')
+  const source = readFile(file).replace('(enum/private Frame', '(enum Frame').replace('(struct/private Pending', '(struct Pending')
   const inspectors = `
 (fn failure [(index i32/T)] Error
   (match index
@@ -265,7 +265,7 @@ function checkReader(min, max, pack, read) {
   (match r ((Ok doc) (if written (get doc written) (get doc roots))) (_ (trap))))
 (fn count [(xs (array/T Form))] i32/T (array/length xs))
 (fn child [(xs (array/T Form)) (i i32/T)] Form (array/get xs i))
-(fn children [(x Form)] (array/T Form)
+(fn form-items [(x Form)] (array/T Form)
   (match (get x value) ((Group _ xs) xs) (_ (array/literal Form))))
 (fn describe-form [(x Form)] text/T
   (text/format (get x start) "/" (get x end) "/"
@@ -277,25 +277,23 @@ function checkReader(min, max, pack, read) {
       ((Boolean b) (text/format "boolean " b))
       ((Number token n) (text/format "number " token " " (i64/reinterpret-f64 n)))
       ((Null) "null"))))
+(fn roots [(s text/T)] (array/T Form)
+  (match (read s) ((Ok doc) (get doc roots)) (_ (trap))))
 (fn parent [(s text/T)] Frame
-  (match (read s)
-    ((Ok doc)
-      (let xs ((vector/create Form))
-        (do (array/for-each (get doc roots) (lambda [form] (vector/push xs form)))
-          (new Frame 0 0 false xs))))
-    (_ (trap))))
-(fn items [(frame Frame)] (vector/T Form) (get frame items))
-(fn parents [(s text/T)] (list/T Frame)
-  (if (= (text/code-unit-length s) 0) ((list/empty Frame))
-    (list/prepend (parent s) ((list/empty Frame)))))
-(fn describe [(frame Frame)] text/T
-  (text/format (get frame start) "/" (get frame close) "/" (get frame fields) "/"
-    (vector/length (get frame items)) "/"
-    (match (vector/maybe-get (get frame items) 0)
-      ((None) "")
-      ((Some x)
-        (text/format (get x start) "/" (get x end) "/"
-          (match (get x value) ((Keyword name) (text/format ":" name)) ((Symbol name) name) (_ "?")))))))
+  (let n (array/length (roots s))
+    (if (= n 0) (variant _ Root) (variant _ Open (variant _ Root) n 0 41 false))))
+(fn items [(s text/T)] Pending
+  (let forms (roots s) (new Pending forms (array/length forms))))
+(fn describe [(items Pending) (frame Frame)] text/T
+  (match frame
+    ((Root) (trap))
+    ((Open _ base at close fields)
+      (let n (- (get items size) base)
+        (text/format at "/" close "/" fields "/" n "/"
+          (if (= n 0) ""
+            (let x (array/get (get items data) base)
+              (text/format (get x start) "/" (get x end) "/"
+                (match (get x value) ((Keyword name) (text/format ":" name)) ((Symbol name) name) (_ "?"))))))))))
 (fn probe [(c i32/T)] bool/T (separator c))
 (fn unpack [(v (option/T i32/T))] f64/T
   (match v ((Some n) (f64/from-i32 n)) ((None) (f64/from-i32 0))))
@@ -326,7 +324,7 @@ function checkReader(min, max, pack, read) {
     function visit(form) {
       assert.ok(!seen.has(form), 'each occurrence must have its own identity')
       seen.add(form)
-      return [ids.get(form), read(host['describe-form'](form)), forms(host.children(form)).map(visit)]
+      return [ids.get(form), read(host['describe-form'](form)), forms(host['form-items'](form)).map(visit)]
     }
     return [forms(host.forms(result, 0)).map(visit), written.map(x => read(host['describe-form'](x)))]
   }
@@ -349,15 +347,16 @@ function checkReader(min, max, pack, read) {
   const fields = emit('field-context')
   const group = emit('open-group')
   for (const outer of ['', '|>', '|> value', 'other value']) {
-    const parents = host.parents(pack(outer))
+    const frame = host.parent(pack(outer))
     for (const input of ['', 'new', 'new Pair', 'with', 'with base', 'with base extra', '42', 'other']) {
-      const frame = host.parent(pack(input))
+      const contents = pack(outer + ' ' + input)
       const fieldContext = ['new', 'new Pair', 'with base'].includes(input) ||
         (input === 'with' && outer === '|> value')
-      assert.equal(fields(host.items(frame), parents), Number(fieldContext), outer + ' / ' + input)
+      assert.equal(fields(host.items(contents), frame), Number(fieldContext), outer + ' / ' + input)
       for (const c of [40, 91, 123]) {
         const at = input.length + 1
-        const result = read(host.describe(group(frame, parents, at, c)))
+        const items = host.items(contents)
+        const result = read(host.describe(items, group(items, frame, at, c)))
         const shorthand = c === 123 && fieldContext
         const head = c === 91 ? 'list' : shorthand ? ':fields' : 'map'
         const first = c === 40 ? '0/' : `1/${at}/${at + 1}/${head}`

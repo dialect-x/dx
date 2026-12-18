@@ -512,11 +512,16 @@ It reads full text results through one 64 KiB page and preserves every UTF-16 un
 Expression instances stay fresh and nested previews still read at most 128 units.
 Each compiled reply with a reachable text leaf carries the reader so evaluation can resume in a new worker after an interrupt.
 
+The [source reader](std/reader.dx) keeps pending children in one growable array.
+Each open group remembers its starting index so a closing delimiter can replace just that suffix with the completed group.
+The [reader tests](tests/reader.test.dx) check child identity across array growth and shorthand fields in nested pipelines.
+`reader/read-one` skips collecting the separate list of written occurrences.
+
 ## Next small milestone
 
-Reduce allocations while reading nested groups in the [source reader](std/reader.dx).
-Preserve every source span and diagnostic and keep deeply nested inputs stack safe.
-Measure both reader throughput and the time to rebuild after a compiler edit.
+Account for a guaranteed early failure before a callback factory reaches its final expression.
+Exclude a success callback only when the preceding steps prove it unreachable.
+Preserve effects from setup, error handling and any path whose outcome remains uncertain.
 
 ## Implementation notes
 
