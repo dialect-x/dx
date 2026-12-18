@@ -22,8 +22,8 @@ export function transfer(api) {
     return target
   }
 
-  function readText(value) {
-    const length = api.units(value)
+  // A bounded preview can request just its visible prefix.
+  function readText(value, length = api.units(value)) {
     let result = ''
     for (let offset = 0; offset < length; offset += capacity) {
       const count = Math.min(length - offset, capacity)

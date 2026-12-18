@@ -504,11 +504,16 @@ The launcher then builds the other adapter alongside the remaining examples.
 Both phases respect `--check-jobs` and wait for active work to finish before editing or removing sources.
 The bootstrap still compares both adapters and reproduces the command from the pinned seed.
 
+The [evaluator](tools/eval-runtime.mjs) shares a [dX-generated text reader](compiler/text-op.dx) across expressions in the same worker.
+It reads full text results through one 64 KiB page and preserves every UTF-16 unit across page boundaries.
+Expression instances stay fresh and nested previews still read at most 128 units.
+Each compiled reply with a reachable text leaf carries the reader so evaluation can resume in a new worker after an interrupt.
+
 ## Next small milestone
 
-Share a dX-generated text reader across evaluations in the same worker.
-Read large results one page at a time and preserve all UTF-16 units across page boundaries.
-Keep expression instances fresh and retain the existing preview budgets.
+Preserve known record fields and enum payloads when a callback factory exits through `try/option :error`.
+Use those values to distinguish reachable host calls in the returned callback.
+Keep checks conservative when the captured data can change or a path is unknown.
 
 ## Implementation notes
 

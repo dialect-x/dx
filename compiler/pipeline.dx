@@ -209,8 +209,11 @@
         (if component (variant _ Component) (variant _ Plain)) (get declared externals))
         signature/format-error))))
 
+; Holds a compiled expression and records whether it can display text.
+(struct ExpressionModule [(bytes byte-array/T) (strings bool/T)])
+
 ; Distinguishes unfinished input, checked types and compiled expressions.
-(enum Evaluation (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape byte-array/T))
+(enum Evaluation (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
@@ -341,7 +344,7 @@
         (variant _ Ok (vector/push exports (new emit/Export label
           (try/result (export-target index owner (text/format prefix label))) false))))))
       (let bytes (try/result (emit/module owner index checked (array/of-vector exports)) :map-error report)
-        (variant _ Ok (variant _ Compiled type (get plan shape) bytes))))))
+        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings))))))))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
 (fn command [(input source/Program) (index symbol/T)

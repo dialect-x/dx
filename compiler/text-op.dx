@@ -1,5 +1,6 @@
 (import binary)
 (import std/array)
+(import std/option)
 (import std/vector)
 
 ; The module writer appends the final end instruction.
@@ -67,6 +68,35 @@
 ; Builds a Wasm helper that validates the selected units before packing them.
 (fn from-code-units [(heap binary/Heap)] binary/Function
   (copy (binary/int-array-type heap) (binary/text-type heap) false))
+
+; Builds the import-free evaluator reader with the fixed output page of std/transfer.
+; The transfer preserves every UTF-16 unit, including unpaired surrogates.
+(fn text-reader [] byte-array/T
+  (let/* [
+    (heap (binary/heap))
+    (type (binary/text-type heap))
+    (int (variant binary/Value I32))
+    (out ((vector/create i32/T)))
+    (names ((vector/create text/T)))
+    (one (i64/from-i32 1))
+    (page (new binary/Memory (variant _ Local) false one (variant _ Some one) false -1 names))]
+    (do
+      (vector/push names "memory")
+      ; Copy the requested units backwards, keeping the remaining count in local 2.
+      (append out (array/literal i32/T
+        2 64 3 64                       ; Start the block and loop.
+        32 2 69 13 1                    ; Exit when the page is complete.
+        32 2 65 1 107 34 2 65 1 116     ; Decrement the count and double it to get the byte offset.
+        32 0 32 1 32 2 106))            ; Read the unit at start plus the remaining count.
+      (array-op out 13 type)
+      (append out (array/literal i32/T
+        59 1 0                          ; Store the unit at the byte offset with i32.store16.
+        12 0 11 11 65 0))               ; Repeat until the page is complete and return unit.
+      (binary/module (array/literal text/T "units" "copy-text")
+        (array/literal binary/Function (binary/text-length type)
+          (new binary/Function (array/literal binary/Value (variant _ Ref type) int int) int
+            (array/literal binary/Value) (array/of-vector out)))
+        heap :memories (array/literal binary/Memory page)))))
 
 ; Compares text by identity, length and code units.
 (fn equal [(heap binary/Heap)] binary/Function

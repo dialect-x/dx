@@ -55,10 +55,10 @@ async function checkExecutionLimits() {
     limit, {ok: true, type: 'text/T', value: '"π🌱"'},
   ])
 
-  // Wait for the first execution worker so cancellation cannot arrive during compiler startup.
+  // Initialize the first worker’s text reader before interrupting the loop and starting a new worker.
   const script = `
     process.stdin.isTTY = process.stdout.isTTY = true
-    process.once('worker', worker => worker.once('online', () => {
+    process.once('worker', worker => worker.once('message', () => {
       setTimeout(() => process.stdin.emit('data', Buffer.from([3])), 100)
     }))
     await import('./tools/eval.mjs')
@@ -69,14 +69,15 @@ async function checkExecutionLimits() {
   let output = '', errors = ''
   command.stdout.setEncoding('utf8').on('data', chunk => {
     output += chunk
-    if (output.endsWith('^C\ndx> ')) command.stdin.end('42\n')
+    if (output.endsWith('^C\ndx> ')) command.stdin.end('"again"\n')
   })
   command.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
-  command.stdin.write(loop + '\n')
+  command.stdin.write('"first"\n' + loop + '\n')
   const [status] = await closed
   assert.equal(status, 0, output + errors)
   assert.equal(errors, '')
-  assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
+  assert.match(output, /"first" : text\/T/)
+  assert.match(output, /\^C\ndx> "again"\r?\n"again" : text\/T/)
 }
 
 // Keep exact display checks together when expressions share the same imports.
@@ -113,6 +114,7 @@ function checkReferencePreviews() {
     ['(ref/nullable (i31/from-i32 0))', '(Nullable i31/T)', '0'],
     ['(ref/null text/T)', '(Nullable text/T)', 'null'],
     ['(ref/nullable "null")', '(Nullable text/T)', '"null"'],
+    ['(ref/cast text/T (u16-array/repeat 120 32769))', 'text/T', JSON.stringify('x'.repeat(32769))],
     ['(ref/null (array/T i32/T))', '(Nullable (array/T i32/T))', 'null'],
     ['(ref/nullable (array/literal i32/T))', '(Nullable (array/T i32/T))', '[]', 0],
     ['(array/literal _ (ref/null byte-array/T) (ref/nullable (byte-array/literal 42)))',
@@ -131,6 +133,30 @@ function checkReferencePreviews() {
       if (value === undefined) return {ok: false, diagnostic: 'cannot display evaluation result of type ' + type}
       return length === undefined ? {ok: true, type, value} : {ok: true, type, value, length, truncated}
     }))
+}
+
+async function checkTextPreviews(session) {
+  // Cross a page inside a surrogate pair and preserve unpaired units in the next page.
+  const source = `(let units (u16-array/repeat 97 65537)
+    (do (u16-array/set units 32767 55357) (u16-array/set units 32768 56898)
+      (u16-array/set units 65536 55296) (ref/cast text/T units)))`
+  const text = 'a'.repeat(32767) + '🙂' + 'a'.repeat(32767) + '\ud800'
+  const result = await session.compile(source)
+  const expected = {ok: true, type: 'text/T', value: JSON.stringify(text)}
+  assert.deepEqual(execute(result), expected)
+  const module = new WebAssembly.Module(Buffer.from(result.wasm, 'base64'))
+  assert.deepEqual(WebAssembly.Module.exports(module).map(item => item.name), ['value'])
+  const reader = new WebAssembly.Module(Buffer.from(result.reader, 'base64'))
+  assert.deepEqual(WebAssembly.Module.imports(reader), [])
+  const {memory} = new WebAssembly.Instance(reader).exports
+  assert.equal(memory.buffer.byteLength, 65536)
+  assert.throws(() => memory.grow(1), RangeError)
+  const nested = await session.compile('(array/literal _ "hi")')
+  assert.equal(nested.reader, result.reader)
+  assert.equal(execute(nested).value, '["hi"]')
+  assert.deepEqual(execute(result), expected)
+  assert.equal((await session.compile('42')).reader, undefined)
+  assert.match(execute({...result, reader: undefined}).diagnostic, /Missing evaluation text reader/)
 }
 
 async function checkArrayPreviews() {
@@ -219,6 +245,7 @@ async function checkArrayPreviews() {
   // Inspect the actual compiler reply so deeper types cannot silently grow the accessor set.
   const session = evaluationSession(compiler)
   try {
+    await checkTextPreviews(session)
     assert.deepEqual(await session.type(literal), {ok: true, type: 'v128/T'})
     const simd = await session.compile(literal)
     assert.equal(simd.type, 'v128/T')
@@ -230,6 +257,7 @@ async function checkArrayPreviews() {
     assert.equal(pair.type, '(array/T (array/T bool/T))')
     assert.deepEqual(pair.shape, ['array', 0, ['array', 1, 'bool/T']])
     const deep = await session.compile(nest('"x"', 28))
+    assert.equal(deep.reader, undefined)
     const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
     assert.deepEqual(WebAssembly.Module.imports(module), [])
     const names = WebAssembly.Module.exports(module).map(item => item.name)

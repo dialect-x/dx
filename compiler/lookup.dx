@@ -13,6 +13,7 @@
 (import symbol)
 (import pipeline)
 (import preview)
+(import text-op)
 (import rename)
 (import line-map)
 (import std/array)
@@ -414,7 +415,7 @@
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(input Input) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
-  (evaluation pipeline/EvaluationCache) (mut standard (map/T text/T StandardFile))
+  (evaluation pipeline/EvaluationCache) (mut text-reader text/T) (mut standard (map/T text/T StandardFile))
   (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T))])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
@@ -557,6 +558,13 @@
         (query-reply cache (get request query) (variant _ Some (get request source))))
       (query-reply cache line (variant _ None)))))
 
+; A worker can restart after an interrupt, so each text reply carries the same reader.
+; Cache its encoded bytes for the rest of the session.
+(fn/private text-reader [(cache SessionCache)] text/T
+  (if (! (text/= (get cache text-reader) "")) (get cache text-reader)
+    (let field (text/format ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\"")
+      (do (set cache text-reader field) field))))
+
 (fn/private query-reply [(cache SessionCache) (line text/T) (overlay (option/T text/T))]
   (result/T byte-array/T text/T)
   (if (text/starts-with line "eval ")
@@ -583,10 +591,11 @@
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
         ((Typed type) (text/format "{\"ok\":true,\"type\":" (json/quote type) "}"))
-        ((Compiled type shape bytes)
+        ((Compiled type shape module)
           (text/format "{\"ok\":true,\"type\":" (json/quote type)
             ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
-            ",\"wasm\":\"" (base64/encode bytes) "\"}"))))))
+            (if (get module strings) (text-reader cache) "")
+            ",\"wasm\":\"" (base64/encode (get module bytes)) "\"}"))))))
     (match (text/split line " ")
       ((:array "patch" _ :rest)
         (let reads (new PreviewReads true)
@@ -686,7 +695,7 @@
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private fresh-session [(input Input) (locate (-> text/T text/T))] SessionCache
-  (new SessionCache input (variant _ None) (source/cache) (pipeline/history) (pipeline/evaluation-cache)
+  (new SessionCache input (variant _ None) (source/cache) (pipeline/history) (pipeline/evaluation-cache) ""
     (map/create) (map/create) locate))
 
 ; Each switch starts with an empty cache, even when checking and emitting the same file.

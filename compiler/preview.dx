@@ -52,7 +52,7 @@
     ((Cut) "null")))
 
 ; Keeps the original type spelling and generated helpers together across compiler passes.
-(struct Plan [(type text/T) (shape Shape) (names (array/T text/T)) (source text/T)])
+(struct Plan [(type text/T) (shape Shape) (strings bool/T) (names (array/T text/T)) (source text/T)])
 
 (struct/private Active [(type signature/Type) (id i32/T)])
 
@@ -326,15 +326,11 @@
     (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)))
     (name (signature/render-type type))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
-    (_ (if (get state strings)
-      (do
-        (add state "length" "[(s text/T)] i32/T (text/code-unit-length s)")
-        (add state "unit" "[(s text/T) (i i32/T)] i32/T (text/code-unit-at s i)")) ()))
     (_ (if (text/= name "v128/T")
       (vector/push (get state functions) (text/format "(fn " prefix "preview [] byte-array/T "
         (vector-bytes (text/format "(" prefix "value)")) ")")) ()))
     (source (text/join (array/of-vector (get state functions)) "\n"))]
-    (variant _ Ok (new Plan name shape (array/of-vector (get state names))
+    (variant _ Ok (new Plan name shape (get state strings) (array/of-vector (get state names))
       (if (text/= source "") ""
         (vector/fold (get state modules) source
           (lambda [code module] (qualify code prefix module))))))))

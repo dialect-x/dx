@@ -962,7 +962,7 @@
     (demo (imports "std/demo"))]
     (and
       (match (pipeline/evaluate "(demo/answer)" :imports demo)
-        ((Ok (Compiled "i32/T" (Leaf "i32/T") _)) true)
+        ((Ok (Compiled "i32/T" (Leaf "i32/T") {strings false})) true)
         (_ false))
       (match (pipeline/evaluate "(+ 1\n false)" :imports demo :type-only true)
         ((Err "<eval>:2:2: argument 2 of '+' expects i32/T, got bool/T") true)
@@ -994,7 +994,7 @@
     (query (lambda [expression] (pipeline/evaluate expression :imports imports :type-only true)))]
     (and
       (match (pipeline/evaluate "(demo/read)" :imports imports)
-        ((Ok (Compiled "text/T" (Leaf "text/T") _)) true)
+        ((Ok (Compiled "text/T" (Leaf "text/T") {strings true})) true)
         (_ false))
       (= (array/get reads 0) 1)
       (match (query "(text/code-unit-length (demo/read))") ((Ok (Typed "i32/T")) true) (_ false))
@@ -1208,7 +1208,7 @@
     (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
     (and
       (match (run "(variant (result/T (array/T text/T) byte-array/T) Err (byte-array/literal))")
-        ((Ok (Compiled _ (Result 0 (Items 1 (Leaf "text/T")) (Items 2 (Leaf "byte-array/T"))) _)) true)
+        ((Ok (Compiled _ (Result 0 (Items 1 (Leaf "text/T")) (Items 2 (Leaf "byte-array/T"))) {strings true})) true)
         (_ false))
       (match (run "(variant (result/T (-> i32/T i32/T) bool/T) Err false)")
         ((Err "cannot display evaluation result of type (result/T (-> i32/T i32/T) bool/T)") true)

@@ -702,19 +702,23 @@
 (enum/private Reader (Operands Value i32/T) (Helper Function))
 (struct/private Snapshot [(name text/T) (reader Reader)])
 
+; Emits the text length reader shared by test snapshots and evaluator output.
+(fn text-length [(id i32/T)] Function
+  (new Function (array/literal Value (variant _ Ref id)) (variant _ I32) (array/literal Value)
+    (array/literal i32/T 32 0 251 15)))
+
 ; Build array.len and array.get_u with the same packed text type as the prefix reader.
 (fn/private text-readers [(heap Heap) (id i32/T) (prefix Function)] unit/T
   (let/* [
     (items (get heap snapshots))
     (int (variant Value I32))
     (text (variant Value Ref id))
-    (length (new Function (array/literal Value text) int (array/literal Value) (array/literal i32/T 32 0 251 15)))
     (unit ((vector/create i32/T)))
     (_ (vector/append-range unit (array/literal i32/T 32 0 32 1 251 13) 0 6))
     (_ (unsigned unit id))
     (at (new Function (array/literal Value text int) int (array/literal Value) (array/of-vector unit)))]
     (do
-      (vector/push items (new Snapshot "length" (variant _ Helper length)))
+      (vector/push items (new Snapshot "length" (variant _ Helper (text-length id))))
       (vector/push items (new Snapshot "unit" (variant _ Helper at)))
       (vector/push items (new Snapshot "prefix" (variant _ Helper prefix))))))
 

@@ -1,9 +1,18 @@
 import {createContext, Script} from 'node:vm'
 import {parentPort} from 'node:worker_threads'
+import {transfer} from './transfer.mjs'
 
 const maxTextUnits = 128
 
-function display(type, api, value, preview) {
+function instantiate(wasm) {
+  const module = new WebAssembly.Module(Buffer.from(wasm, 'base64'))
+  if (WebAssembly.Module.imports(module).length) throw new Error('expression requires host access')
+  return new WebAssembly.Instance(module).exports
+}
+
+// Expression instances stay fresh while the worker reuses a fixed transfer page.
+let reader
+function display(type, wasm, value, preview) {
   switch (type) {
     case 'unit/T': return '()'
     case 'byte-array/T':
@@ -13,11 +22,14 @@ function display(type, api, value, preview) {
     case 'bool/T': return value ? 'true' : 'false'
     case '(Nullable text/T)':
     case 'text/T': {
-      const size = api.length(value)
+      if (!wasm) throw new Error('Missing evaluation text reader. Rebuild the dX compiler from this checkout.')
+      if (reader?.wasm !== wasm) {
+        const api = instantiate(wasm)
+        reader = {wasm, units: api.units, read: transfer(api).readText}
+      }
+      const size = reader.units(value)
       const count = preview ? Math.min(size, maxTextUnits) : size
-      const units = Buffer.alloc(count * 2)
-      for (let i = 0; i < count; i++) units.writeUInt16LE(api.unit(value, i), i * 2)
-      const text = units.toString('utf16le')
+      const text = reader.read(value, count)
       if (count === size) return JSON.stringify(text)
       preview.truncated = true
       // A high surrogate at the boundary belongs to the omitted suffix.
@@ -30,7 +42,7 @@ function display(type, api, value, preview) {
 function render(reply, api, value) {
   const {type, shape, limit} = reply
   if (value === null) return {ok: true, type, value: 'null'}
-  if (typeof shape === 'string') return {ok: true, type, value: display(shape, api, value)}
+  if (typeof shape === 'string') return {ok: true, type, value: display(shape, reply.reader, value)}
   const preview = {ok: true, type, truncated: false}
   const aggregates = new Map()
   let remaining = limit
@@ -44,7 +56,7 @@ function render(reply, api, value) {
   }
   function visit(items, node) {
     if (items === null) return 'null'
-    if (typeof node === 'string') return display(node, api, items, preview)
+    if (typeof node === 'string') return display(node, reply.reader, items, preview)
     const [kind, id, child, other] = node
     if (kind === 'list') {
       const parts = ['list']
@@ -142,10 +154,7 @@ function timed(value, timeout) {
 /** Runs one import-free module in a fresh instance and renders its typed result. */
 export function execute(reply, timeout) {
   try {
-    const module = new WebAssembly.Module(Buffer.from(reply.wasm, 'base64'))
-    if (WebAssembly.Module.imports(module).length) throw new Error('expression requires host access')
-    const instance = new WebAssembly.Instance(module)
-    const api = instance.exports
+    const api = instantiate(reply.wasm)
     const value = timeout ? timed(api.value, timeout) : api.value()
     return render(reply, api, value)
   } catch (error) {
