@@ -1,0 +1,109 @@
+(enum/private (Step A B) (Seed A) (Next (-> A B)))
+
+(fn/private (next B A) [(f (-> A B))] (Step A B)
+  (variant _ Next f))
+
+(fn/private first-if [(flag bool/T)] bool/T
+  (let step (if flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
+    (match step
+      ((Seed x) (= x 42))
+      ((Next f) (f 1)))))
+
+(fn/private last-if [(flag bool/T)] i32/T
+  (let step (if flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
+    (match step
+      ((Seed x) (if x 1 0))
+      ((Next f) (f true)))))
+
+(test "factories infer inputs in either arm of an if"
+  (and (first-if true) (first-if false) (= (last-if true) 1) (= (last-if false) 42)))
+
+(fn/private (choose T) [(flag bool/T) (a T) (b T)] T
+  (if flag a b))
+
+(fn/private first-choice [(flag bool/T)] bool/T
+  (let step (choose flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
+    (match step
+      ((Seed x) (= x 42))
+      ((Next f) (f 1)))))
+
+(fn/private last-choice [(flag bool/T)] i32/T
+  (let step (choose flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
+    (match step
+      ((Seed x) (if x 1 0))
+      ((Next f) (f true)))))
+
+(test "factories infer inputs in either argument of a generic choice"
+  (and (first-choice true) (first-choice false) (= (last-choice true) 1) (= (last-choice false) 42)))
+
+; Counts evaluations of the returned factory call.
+(global (mut visits) i32/T 0)
+
+(fn/private (counted A B) [(f (-> A B))] (Step A B)
+  (do
+    (global/set visits (+ (global/get visits) 1))
+    (variant _ Next f)))
+
+(fn/private factory [(flag bool/T)] i32/T
+  (let step
+    (if flag
+      (let g (counted (lambda [x] (+ x 1))) g)
+      (variant Step Seed 40))
+    (match step
+      ((Seed n) n)
+      ((Next f) (f 41)))))
+
+(fn/private direct [(flag bool/T)] i32/T
+  (let step
+    (if flag
+      (variant Step Seed true)
+      (let/* [
+        (g 42)
+        (g (do () (variant Step Next (lambda [x] (if x g 0)))))]
+        g))
+    (match step
+      ((Seed b) (if b 1 0))
+      ((Next f) (f true)))))
+
+(test "a returned local keeps the sibling input and evaluates once"
+  (and (= (factory false) 40)
+    (= (global/get visits) 0)
+    (= (factory true) 42)
+    (= (global/get visits) 1)
+    (= (direct true) 1)
+    (= (direct false) 42)))
+
+(type/alias/private (Flip B A) (Step A B))
+
+(fn/private (make A B) [(f (-> A B))] (Step A B)
+  (variant _ Next f))
+
+(fn/private partial [(flag bool/T)] bool/T
+  (let step
+    (if flag
+      (variant Step Seed 42)
+      (let/* [
+        (g 41)
+        ((g (Flip _ _)) (do () (make (lambda [x] (> x g)))))]
+        g))
+    (match step
+      ((Seed n) (= n 42))
+      ((Next f) (and (f 42) (! (f 41)))))))
+
+(test "the seed supplies the parameter and the body supplies the result"
+  (and (partial true) (partial false)))
+
+(fn/private ascribed [(flag bool/T)] i32/T
+  (let step
+    (if flag
+      (as (Step _ _) (make (lambda [x] (+ x 1))))
+      (variant Step Seed 40))
+    (match step
+      ((Seed n) n)
+      ((Next f) (f 41)))))
+
+(test "a sibling guides a partially ascribed initializer"
+  (and (= (ascribed true) 42) (= (ascribed false) 40)))
+
+(test "an outer type guides the inner array annotation"
+  (= (array/length (as (array/T bool/T) (as (array/T _) (array/literal _)))) 0))

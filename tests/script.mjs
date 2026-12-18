@@ -1,4 +1,4 @@
-import {fixtureCommand} from './fixture.mjs'
+import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -21,11 +21,17 @@ function exercise(command, script) {
   const write = (name, source) => writeFileSync(join(script, name), source, {flag: 'wx'})
   // Compare annotation variants in fresh instances of the same compiled command.
   const compiler = new WebAssembly.Module(readFileSync(command))
-  const moduleBytes = name => fixtureCommand(compiler, script, join(script, name + '.dx'), 'module')
-  function compareModules(name) {
-    const bytes = moduleBytes(name)
-    assert.deepEqual(bytes, moduleBytes('plain-' + name), name)
+  const moduleBytes = (name, mode = 'module') => fixtureCommand(compiler, script, join(script, name + '.dx'), mode)
+  function compareModules(name, mode) {
+    const bytes = moduleBytes(name, mode)
+    assert.deepEqual(bytes, moduleBytes('plain-' + name, mode), name)
     return new WebAssembly.Module(bytes)
+  }
+  function rejected(file, pattern, mode = 'check') {
+    const {status, stdout, stderr} = fixtureResult(compiler, script, join(script, file), mode)
+    assert.equal(status, 1, stderr.toString())
+    assert.equal(stdout.length, 0, file)
+    assert.match(stderr.toString(), pattern)
   }
   write('local.dx', '(fn code [] i32/T 17)')
   write('main.dx', `(import local)
@@ -42,11 +48,22 @@ function exercise(command, script) {
       ((Ok input) (cli/println input))
       ((Err _) (trap)))
     (cli/exit (local/code))))`)
-  function invoke(mode, args, expected) {
+  function invoke(mode, args, expected, input = 'stream') {
     const result = spawnSync(launcher, [mode, '--compiler', command, ...args],
-      {cwd: script, input: 'stream', encoding: 'utf8'})
+      {cwd: script, input, encoding: 'utf8'})
     assert.equal(result.status, expected, result.stderr)
     return result
+  }
+  function session(name, requests) {
+    const result = invoke('check', ['--stdio', name], 0, requests.join('\n') + '\n')
+    return result.stdout.trim().split('\n').map(line => JSON.parse(line))
+  }
+  // Check both answers on one snapshot and retain Wasmtime's default stack for deep files.
+  function checkPositions(name, cases) {
+    const offsets = cases.map(([at]) => String(at))
+    const result = invoke('type', ['--with-definition', name, '--offsets', ...offsets], 0)
+    assert.deepEqual(JSON.parse(result.stdout), cases.map(([, type, binding]) =>
+      ({type, definition: join(script, name) + ':' + binding})), name)
   }
   write('transform.dx', `(import std/text)
 (import std/cli)
@@ -166,7 +183,7 @@ function exercise(command, script) {
       const module = compareModules(base)
       assert.equal(new WebAssembly.Instance(module, {env: {read: () => 42}}).exports.run(), 42)
       write('export-' + base + '.dx', permitted + '\n(export "use" use)')
-      assert.match(invoke('check', ['export-' + base + '.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
+      rejected('export-' + base + '.dx', /cannot export a function requiring a bounded callback/)
     }
   }
 
@@ -252,10 +269,9 @@ function exercise(command, script) {
   assert.equal(hooks.replace(), 7)
   assert.deepEqual(fieldEvents, ['tick', 'tick', 'read', 'tick', 'read'])
   write('export-field.dx', fieldProducer + '\n(export "invoke" invoke)')
-  assert.match(invoke('check', ['export-field.dx'], 1).stderr, /cannot export a function with checked callback fields/)
+  rejected('export-field.dx', /cannot export a function with checked callback fields/)
   write('public-field.dx', fieldProducer.replace('fn/private invoke', 'fn invoke'))
-  assert.match(invoke('build', ['--module', 'public-field.dx', '-o', 'field.wasm'], 1).stderr,
-    /cannot export a function with checked callback fields/)
+  rejected('public-field.dx', /cannot export a function with checked callback fields/, 'module')
 
   const optionalFields = `(import std/option)
 (import/fn read "env" "read" [] i32/T)
@@ -337,10 +353,9 @@ function exercise(command, script) {
   assert.equal(payloadHooks.forward(), 18)
   assert.deepEqual(payloadEvents, ['read', 'tick', 'read', 'tick'])
   write('export-payload.dx', payloadSource + '\n(export "use" use)')
-  assert.match(invoke('check', ['export-payload.dx'], 1).stderr, /cannot export a function with checked callback fields or payloads/)
+  rejected('export-payload.dx', /cannot export a function with checked callback fields or payloads/)
   write('public-payload.dx', payloadSource.replace('fn/private use', 'fn use'))
-  assert.match(invoke('build', ['--module', 'public-payload.dx', '-o', 'payload-export.wasm'], 1).stderr,
-    /cannot export a function with checked callback fields or payloads/)
+  rejected('public-payload.dx', /cannot export a function with checked callback fields or payloads/, 'module')
 
   const nestedHook = `(import std/option :as o)
 (import/fn read "env" "read" [] i32/T)
@@ -370,7 +385,7 @@ function exercise(command, script) {
   assert.equal(nestedApi.root(), 42)
   assert.equal(nestedReads, 1)
   write('export-nested.dx', nestedHook + '\n(export "update" update)')
-  assert.match(invoke('check', ['export-nested.dx'], 1).stderr, /cannot export a function with checked callback fields or payloads/)
+  rejected('export-nested.dx', /cannot export a function with checked callback fields or payloads/)
 
   const constructorAliases = `(import/fn read "env" "read" [] i32/T)
 (enum (Event A) (Run A (-> i32/T :effects [read])) (Idle))
@@ -415,11 +430,11 @@ function exercise(command, script) {
   assert.match(invoke('build', ['--module', 'public.dx', '-o', 'public.wasm'], 1).stderr,
     /cannot export a function requiring a bounded callback/)
   write('explicit.dx', constrained + '\n(export "call" invoke)')
-  assert.match(invoke('check', ['explicit.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
+  rejected('explicit.dx', /cannot export a function requiring a bounded callback/)
   write('bad-callback.test.dx', `(import/fn read "env" "read" [] i32/T)
 ${constrained}
 (test "unsafe" (= (invoke read) 42))`)
-  assert.match(invoke('check', ['bad-callback.test.dx'], 1).stderr, /callback argument 'f' must be host-independent/)
+  rejected('bad-callback.test.dx', /callback argument 'f' must be host-independent/)
   const range = `(import std/iter)
 (fn sum [] i32/T :effects []
   (iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item))))`
@@ -460,8 +475,8 @@ ${ordered}
 (fn bad [(xs (array/T Item))] i32/T :effects []
   (array/upper-bound xs (new Item 3)))`)
   for (const mode of ['check', 'build']) {
-    assert.match(invoke(mode, ['ordered-host.dx'], 1).stderr,
-      /bad -> array\/upper-bound .* -> order\/compare -> compare -> signal -> host\.signal/)
+    rejected('ordered-host.dx',
+      /bad -> array\/upper-bound .* -> order\/compare -> compare -> signal -> host\.signal/, mode)
   }
   const delegation = `(import std/cli)
 (fn (invoke A) [(f (-> A A)) (x A)] A :effects [(call f)]
@@ -476,8 +491,7 @@ ${ordered}
   assert.equal(invoke('type', ['delegation.dx', '2', '55'], 0).stdout, '(-> A A)\n')
   assert.match(invoke('definition', ['delegation.dx', '2', '55'], 0).stdout, /delegation\.dx:2:18\n$/)
   assert.equal(invoke('run', ['delegation.dx'], 0).stdout, '42')
-  for (const name of ['delegation', 'plain-delegation']) invoke('build', [name + '.dx'], 0)
-  assert.deepEqual(readFileSync(join(script, 'delegation.wasm')), readFileSync(join(script, 'plain-delegation.wasm')))
+  compareModules('delegation', 'build')
   const projection = `(import std/cli)
 (struct (Hooks A) [(run (-> A A)) (unused (-> A A))])
 (fn (invoke A) [(h (Hooks A)) (x A)] A :effects [(call (get h run))]
@@ -490,8 +504,7 @@ ${ordered}
   assert.equal(invoke('effects', ['projection.dx', 'invoke'], 0).stdout,
     '(effects\n  (callback "h" "run" (path "invoke")))\n')
   assert.equal(invoke('run', ['projection.dx'], 0).stdout, '42')
-  for (const name of ['projection', 'plain-projection']) invoke('build', [name + '.dx'], 0)
-  assert.deepEqual(readFileSync(join(script, 'projection.wasm')), readFileSync(join(script, 'plain-projection.wasm')))
+  compareModules('projection', 'build')
   write('forward.dx', `(import std/cli)
 (fn invoke [(f (-> text/T text/T)) (s text/T)] text/T :effects [(call f)] (f s))
 (fn forward [(g (-> text/T text/T)) (s text/T)] text/T :effects [(call g)] (invoke g s))
@@ -500,8 +513,8 @@ ${ordered}
 (fn edit [] text/T :effects [] (forward read "input"))
 (fn main [] unit/T ())`)
   for (const mode of ['check', 'build']) {
-    const failed = invoke(mode, ['forward.dx'], 1)
-    assert.match(failed.stderr, /forward\.dx:6:20: cannot verify :effects \[\]: edit -> forward -> invoke -> read -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
+    rejected('forward.dx',
+      /forward\.dx:6:20: cannot verify :effects \[\]: edit -> forward -> invoke -> read -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/, mode)
   }
   const transform = `(import std/cli)
 (import std/text)
@@ -514,103 +527,26 @@ ${ordered}
   assert.equal(invoke('run', ['trait-edit.dx'], 0).stdout, 'bbc')
   write('trait-read.dx', transform.replace('(text/replace s "a" "b")',
     '(match (cli/read-file-text s) ((Ok value) value) (_ ""))'))
-  assert.match(invoke('check', ['trait-read.dx'], 1).stderr,
+  rejected('trait-read.dx',
     /cannot verify :effects \[\]: run -> change -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
-  for (const choice of ['if', 'choose']) {
-    write(`factory-${choice}.dx`, `(enum (Step A B) (Seed A) (Next (-> A B)))
-(fn (next B A) [(f (-> A B))] (Step A B) (variant _ Next f))
-(fn (choose T) [(flag bool/T) (a T) (b T)] T (if flag a b))
-(fn first [(flag bool/T)] bool/T
-  (let step (${choice} flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
-    (match step
-      ((Seed x) (= x 42))
-      ((Next f) (f 1)))))
-(fn last [(flag bool/T)] i32/T
-  (let step (${choice} flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
-    (match step
-      ((Seed x) (if x 1 0))
-      ((Next f) (f true)))))
-(test "factories infer inputs in either arm"
-  (and (first true) (first false) (= (last true) 1) (= (last false) 42)))`)
-    invoke('test', [`factory-${choice}.dx`], 0)
-  }
-  write('returned.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
-(global (mut visits) i32/T 0)
-(fn (next A B) [(f (-> A B))] (Step A B)
-  (do
-    (global/set visits (+ (global/get visits) 1))
-    (variant _ Next f)))
-(fn factory [(flag bool/T)] i32/T
-  (let step
-    (if flag
-      (let g (next (lambda [x] (+ x 1))) g)
-      (variant Step Seed 40))
-    (match step
-      ((Seed n) n)
-      ((Next f) (f 41)))))
-(fn direct [(flag bool/T)] i32/T
-  (let step
-    (if flag
-      (variant Step Seed true)
-      (let/* [
-        (g 42)
-        (g (do () (variant Step Next (lambda [x] (if x g 0)))))]
-        g))
-    (match step
-      ((Seed b) (if b 1 0))
-      ((Next f) (f true)))))
-(test "a returned local keeps the sibling input and evaluates once"
-  (and (= (factory false) 40)
-    (= (global/get visits) 0)
-    (= (factory true) 42)
-    (= (global/get visits) 1)
-    (= (direct true) 1)
-    (= (direct false) 42)))`)
-  invoke('test', ['returned.dx'], 0)
-  assert.equal(invoke('type', ['returned.dx', '21', '54'], 0).stdout, 'bool/T\n')
-  for (const [line, column, binder] of [[21, 56, 20], [22, 9, 21]]) {
-    assert.equal(invoke('definition', ['returned.dx', String(line), String(column)], 0).stdout,
-      join(script, 'returned.dx') + ':' + binder + ':10\n')
-  }
-  write('partial.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
-(type/alias (Flip B A) (Step A B))
-(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
-(fn choose [(flag bool/T)] bool/T
-  (let step
-    (if flag
-      (variant Step Seed 42)
-      (let/* [
-        (g 41)
-        ((g (Flip _ _)) (do () (next (lambda [x] (> x g)))))]
-        g))
-    (match step
-      ((Seed n) (= n 42))
-      ((Next f) (and (f 42) (! (f 41)))))))
-(test "the seed supplies the parameter and the body supplies the result"
-  (and (choose true) (choose false)))`)
-  invoke('test', ['partial.dx'], 0)
-  for (const [column, type] of [[19, 'bool/T'], [21, 'i32/T'], [47, 'i32/T']]) {
-    assert.equal(invoke('type', ['partial.dx', '10', String(column)], 0).stdout, type + '\n')
-  }
-  for (const [line, column, target] of [[10, 55, '9:10'], [11, 9, '10:11']]) {
-    assert.equal(invoke('definition', ['partial.dx', String(line), String(column)], 0).stdout,
-      join(script, 'partial.dx') + ':' + target + '\n')
-  }
-  write('ascribed.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
-(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
-(fn run [(flag bool/T)] i32/T
-  (let step
-    (if flag
-      (as (Step _ _) (next (lambda [x] (+ x 1))))
-      (variant Step Seed 40))
-    (match step
-      ((Seed n) n)
-      ((Next f) (f 41)))))
-(test "a sibling guides a partially ascribed initializer"
-  (and (= (run true) 42) (= (run false) 40)))
-(test "an outer type guides the inner array annotation"
-  (= (array/length (as (array/T bool/T) (as (array/T _) (array/literal _)))) 0))`)
-  invoke('test', ['ascribed.dx'], 0)
+  const suite = 'step-inference.test.dx'
+  const steps = readFileSync(new URL(suite, import.meta.url), 'utf8')
+  write(suite, steps)
+  assert.match(invoke('test', [suite], 0).stdout, /\n6 passed, 0 failed, 0 file errors\n$/)
+  // Inspect the captured and returned locals in the same sources as the runtime tests.
+  const lines = steps.split('\n')
+  const direct = lines.findIndex(line => line.includes('(variant Step Next (lambda')) + 1
+  const partial = lines.findIndex(line => line.includes('(Flip _ _)')) + 1
+  const binding = (line, column) => ({ok: true, definition: join(script, suite) + ':' + line + ':' + column})
+  assert.deepEqual(session(suite, [
+    `type ${direct} 54`, `definition ${direct} 56`, `definition ${direct + 1} 9`,
+    `type ${partial} 19`, `type ${partial} 21`, `type ${partial} 47`,
+    `definition ${partial} 55`, `definition ${partial + 1} 9`,
+  ]), [
+    {ok: true, type: 'bool/T'}, binding(direct - 1, 10), binding(direct, 10),
+    {ok: true, type: 'bool/T'}, {ok: true, type: 'i32/T'}, {ok: true, type: 'i32/T'},
+    binding(partial - 1, 10), binding(partial, 11),
+  ])
   const pending = '(keep '.repeat(24) + '(next (lambda [x] x))' + ')'.repeat(24)
   write('pending.dx', `(enum (Step A B) (Next (-> A B)))
 (fn (keep T) [(x T)] T x)
@@ -618,7 +554,7 @@ ${ordered}
 (fn (choose T) [(a T) (b T)] T a)
 (fn answer [] i32/T
   (let step (choose ${pending} (next (lambda [y] y))) 0))`)
-  assert.match(invoke('check', ['pending.dx'], 1).stderr, /cannot infer the type of lambda parameter 'x'/)
+  rejected('pending.dx', /cannot infer the type of lambda parameter 'x'/)
   // The callback signature needs a result type while its body must still emit unreachable.
   write('choose.dx', `(import std/cli)
 (fn (invoke A) [(step (-> A A)) (x A)] A
@@ -655,7 +591,7 @@ ${ordered}
   invoke('type', ['query.dx', '0', '1'], 2)
   const deepProjection = '(get '.repeat(4001) + 'x' + ' next)'.repeat(4000) + ' run)'
   const useLink = `(fn use [(x Link)] i32/T :effects [(call ${deepProjection})] (apply ${deepProjection}))`
-  write('reads.dx', `(struct Link [(next Link) (run (-> i32/T))])
+  const readsSource = `(struct Link [(next Link) (run (-> i32/T))])
 ${useLink}
 
 (struct Cell [(mut value i32/T)])
@@ -663,10 +599,12 @@ ${useLink}
 (fn once [] i32/T
   (let cell (new Cell 0)
     (get (get (do (set cell value (+ (get cell value) 1)) (new Box cell)) cell) value)))
-(fn early [] i32/T (get (get (as Box (return 42)) cell) value))`)
-  for (const index of [useLink.indexOf('next'), useLink.indexOf('next', useLink.indexOf('apply'))]) {
-    assert.match(invoke('definition', ['reads.dx', '2', String(index + 1)], 0).stdout, /reads\.dx:1:16\n$/)
-  }
+(fn early [] i32/T (get (get (as Box (return 42)) cell) value))`
+  write('reads.dx', readsSource)
+  checkPositions('reads.dx', [
+    [readsSource.indexOf('next', readsSource.indexOf(':effects')), 'Link', '1:16'],
+    [readsSource.indexOf('next', readsSource.indexOf('apply')), 'Link', '1:16'],
+  ])
   assert.equal(invoke('effects', ['reads.dx', 'use'], 0).stdout,
     '(effects\n  (callback "x"' + ' "next"'.repeat(4000) + ' "run" (path "use")))\n')
   invoke('build', ['--module', 'reads.dx', '-o', 'reads.wasm'], 0)
@@ -675,9 +613,7 @@ ${useLink}
   assert.equal(reads.exports.early(), 42)
   const deep = '(fn deep [(x i32/T)] i32/T ' + '(i32/+ '.repeat(12_000) + 'x' + ' 1)'.repeat(12_000) + ')'
   write('deep.dx', deep)
-  const leaf = String(deep.lastIndexOf('x') + 1)
-  assert.match(invoke('definition', ['deep.dx', '1', leaf], 0).stdout, /deep\.dx:1:12\n$/)
-  assert.equal(invoke('type', ['deep.dx', '1', leaf], 0).stdout, 'i32/T\n')
+  checkPositions('deep.dx', [[deep.lastIndexOf('x'), 'i32/T', '1:12']])
   for (const [name, open, close, flag] of [
     ['left.dx', '(if flag ', ' 0)', 'true'],
     ['right.dx', '(if flag 0 ', ')', 'false'],
@@ -687,9 +623,7 @@ ${useLink}
     write(name, start + 'leaf' + close.repeat(1024) + ')\n' +
       `(fn main [] unit/T (if (= (deep ${flag} 42) 42) () (trap)))`)
     invoke('run', [name], 0)
-    const position = [name, '1', String(start.length + 1)]
-    assert.equal(invoke('type', position, 0).stdout, 'i32/T\n')
-    assert.equal(invoke('definition', position, 0).stdout, join(script, name) + ':1:' + (head.indexOf('leaf') + 1) + '\n')
+    checkPositions(name, [[start.length, 'i32/T', '1:' + (head.indexOf('leaf') + 1)]])
   }
   // Alternate constructor spellings and put the next child between observable payloads.
   const levels = 1024
@@ -719,23 +653,11 @@ ${useLink}
       closes.reverse().join('') + ' 0)',
     `      (if (= (get log count) ${2 * levels}) count (trap)))))`,
   ]
-  write('chain.dx', chain.join('\n'))
-  // Share one checker session per deep file across all cursor queries.
-  function checkPositions(name, lines, index, cases) {
-    const queries = []
-    const expected = []
-    for (const [token, line, type] of cases) {
-      const position = (index + 1) + ' ' + (lines[index].lastIndexOf(token) + 1)
-      queries.push('type ' + position, 'definition ' + position)
-      const definition = join(script, name) + ':' + line + ':' + (lines[line - 1].indexOf(token) + 1)
-      expected.push({ok: true, type}, {ok: true, definition})
-    }
-    const result = spawnSync(launcher, ['check', '--compiler', command, '--stdio', name],
-      {cwd: script, input: queries.join('\n') + '\n', encoding: 'utf8'})
-    assert.equal(result.status, 0, result.stderr)
-    assert.deepEqual(result.stdout.trim().split('\n').map(line => JSON.parse(line)), expected)
-  }
-  checkPositions('chain.dx', chain, 11, [['End', 1, '(-> (Chain i32/T))']])
+  const chainSource = chain.join('\n')
+  write('chain.dx', chainSource)
+  checkPositions('chain.dx', [
+    [chainSource.lastIndexOf('End'), '(-> (Chain i32/T))', '1:' + (chain[0].indexOf('End') + 1)],
+  ])
   invoke('build', ['--module', 'chain.dx', '-o', 'chain.wasm'], 0)
   const module = new WebAssembly.Module(readFileSync(join(script, 'chain.wasm')))
   const {run} = new WebAssembly.Instance(module).exports
@@ -762,11 +684,11 @@ ${useLink}
     `(variant _ Next (new {before (mark log ${i}) tail `).join('') +
     '(if stop (return (- 0 (get log count))) (variant _ End))' +
     Array.from({length: pairs}, (_, i) => ` after (mark log ${pairs + i})}))`).join('')
-  const source = [...links, nested, '      0)))']
-  write('links.dx', source.join('\n'))
-  checkPositions('links.dx', source, links.length, [
-    ['tail', 2, '(Chain i32/T)'],
-    ['End', 1, '(-> (Chain i32/T))'],
+  const source = [...links, nested, '      0)))'].join('\n')
+  write('links.dx', source)
+  checkPositions('links.dx', [
+    [source.lastIndexOf('tail'), '(Chain i32/T)', '2:' + (links[1].indexOf('tail') + 1)],
+    [source.lastIndexOf('End'), '(-> (Chain i32/T))', '1:' + (links[0].indexOf('End') + 1)],
   ])
   invoke('build', ['--module', 'links.dx', '-o', 'links.wasm'], 0)
   const linked = new WebAssembly.Module(readFileSync(join(script, 'links.wasm')))
@@ -779,17 +701,21 @@ ${useLink}
   const body = prefix + local + '))] (let z x z))'.repeat(1024) + ')'
   write('bindings.dx', body + '\n(fn main [] unit/T (if (= (shadow true) 42) () (trap)))')
   invoke('run', ['bindings.dx'], 0)
-  const use = String(prefix.length + local.lastIndexOf('x') + 1)
+  const use = prefix.length + local.lastIndexOf('x')
   const binder = prefix.length + local.indexOf('x') + 1
-  assert.equal(invoke('type', ['bindings.dx', '1', use], 0).stdout, 'i32/T\n')
-  assert.equal(invoke('definition', ['bindings.dx', '1', use], 0).stdout, join(script, 'bindings.dx') + ':1:' + binder + '\n')
+  checkPositions('bindings.dx', [[use, 'i32/T', '1:' + binder]])
   const writes = '(fn writes [(cell Cell)] unit/T ' + '(set cell value '.repeat(4000) + '()' + ')'.repeat(4000) + ')'
   const generic = '(fn wrap [(n i32/T)] i32/T ' + '(keep '.repeat(4000) + 'n' + ')'.repeat(4000) + ')'
   const exit = generic.replace('wrap', 'stop').replace('n)', '(as i32/T (return n)))')
-  write('nested.dx', ['(struct Cell [(mut value unit/T)])', '(fn (keep A) [(x A)] A x)', writes, generic, exit].join('\n'))
-  assert.equal(invoke('type', ['nested.dx', '3', String(writes.lastIndexOf('value') + 1)], 0).stdout, 'unit/T\n')
-  assert.equal(invoke('type', ['nested.dx', '4', String(generic.lastIndexOf('n') + 1)], 0).stdout, 'i32/T\n')
-  assert.match(invoke('definition', ['nested.dx', '5', String(exit.lastIndexOf('keep') + 1)], 0).stdout, /nested\.dx:2:6\n$/)
+  const nestedSource = [
+    '(struct Cell [(mut value unit/T)])', '(fn (keep A) [(x A)] A x)', writes, generic, exit,
+  ].join('\n')
+  write('nested.dx', nestedSource)
+  checkPositions('nested.dx', [
+    [nestedSource.lastIndexOf('value'), 'unit/T', '1:20'],
+    [nestedSource.indexOf(generic) + generic.lastIndexOf('n'), 'i32/T', '4:12'],
+    [nestedSource.lastIndexOf('keep'), null, '2:6'],
+  ])
   const forwarded = '(keep '.repeat(4000) + 'f' + ')'.repeat(4000)
   write('forwarded.dx', `(fn (keep A) [(x A)] A x)
 (fn run [(f (-> i32/T))] i32/T :effects [(call f)] (apply ${forwarded}))`)
@@ -808,7 +734,7 @@ ${useLink}
     assert.match(invoke(mode, ['reserved.dx'], 1).stderr, /reserved\.dx:2:14: invalid declaration name 'if'/)
   }
   write('mixed.dx', '(fn main [] unit/T ()) 42')
-  assert.match(invoke('check', ['mixed.dx'], 1).stderr, /expected a declaration/)
+  rejected('mixed.dx', /expected a declaration/)
   assert.equal(invoke('check', ['main.dx'], 0).stdout, '')
   invoke('build', ['main.dx'], 0)
   assert.ok(WebAssembly.validate(readFileSync(join(script, 'main.wasm'))))
@@ -825,23 +751,22 @@ ${useLink}
   write('checks.dx', '(fn main [] unit/T ())\n(test "bad" missing)')
   const diagnostic = invoke('check', ['checks.dx'], 1).stderr.trim()
   assert.match(diagnostic, /checks\.dx:2:13: unbound name 'missing'/)
-  const session = spawnSync(launcher, ['check', '--compiler', command, '--stdio', 'checks.dx'],
-    {cwd: script, input: 'check\ncheck\n', encoding: 'utf8'})
-  assert.equal(session.status, 0, session.stderr)
-  assert.deepEqual(session.stdout.trim().split('\n').map(line => JSON.parse(line)),
+  assert.deepEqual(session('checks.dx', ['check', 'check']),
     [{ok: false, diagnostic}, {ok: false, diagnostic}])
   invoke('build', ['checks.dx'], 0)
   write('seed.test.dx', '(import checks)\n(fn id [(x i32/T)] i32/T x)\n(test "seed" [n] (= (id n) n))')
-  invoke('check', ['seed.test.dx'], 0)
-  assert.equal(invoke('type', ['seed.test.dx', '3', '22'], 0).stdout, '(-> i32/T i32/T)\n')
-  assert.match(invoke('definition', ['seed.test.dx', '3', '25'], 0).stdout, /seed\.test\.dx:3:15\n$/)
+  assert.deepEqual(session('seed.test.dx', ['check', 'type 3 22', 'definition 3 25']), [
+    {ok: true},
+    {ok: true, type: '(-> i32/T i32/T)'},
+    {ok: true, definition: join(script, 'seed.test.dx') + ':3:15'},
+  ])
   for (const [file, test, error] of [
     ['wrong-type.dx', '(test "type" 42)', /test expects bool\/T/],
     ['duplicate.dx', '(test "both" true) (test "both" false)', /duplicate test/],
     ['bad-seed.dx', '(test "seed" [a b] true)', /expected .*seed/],
   ]) {
     write(file, test)
-    assert.match(invoke('check', [file], 1).stderr, error)
+    rejected(file, error)
   }
   write('bad.dx', '(fn main [] unit/T missing)')
   for (const mode of ['check', 'build', 'run']) {
@@ -861,8 +786,7 @@ ${useLink}
   assert.match(invoke('definition', ['timer.dx', '2', '35'], 0).stdout, /std\/clock\.dx:\d+:12\n$/)
   assert.match(invoke('run', ['timer.dx'], 1).stderr, /requires --allow-clock/)
   invoke('run', ['--allow-clock', 'timer.dx'], 0)
-  for (const name of ['timer', 'plain-timer']) invoke('build', [name + '.dx'], 0)
-  assert.deepEqual(readFileSync(join(script, 'timer.wasm')), readFileSync(join(script, 'plain-timer.wasm')))
+  compareModules('timer', 'build')
   // An unused allowance must not keep the imported clock in the command.
   write('unused-timer.dx', timer.replace('(do (timer/now) ())', '()'))
   invoke('build', ['unused-timer.dx'], 0)
@@ -874,8 +798,8 @@ ${useLink}
 (fn wide [] i32/T :effects [read write] (helper))
 (fn main [] unit/T :effects [write] (do (helper) ()))`)
   for (const mode of ['check', 'build']) {
-    assert.match(invoke(mode, ['unlisted.dx'], 1).stderr,
-      /cannot verify :effects \[write\]: main -> helper -> read -> env\.read/)
+    rejected('unlisted.dx',
+      /cannot verify :effects \[write\]: main -> helper -> read -> env\.read/, mode)
   }
 }
 

@@ -174,10 +174,13 @@ The [resident checker tests](tests/check-session.mjs) change the selected case i
 Callback inference still sees every checked body.
 The [replay tests](compiler/position.test.dx) check repeated offsets within a token and exclude its end.
 
+[Script checks](tests/script.mjs) share the [inference suite](tests/step-inference.test.dx) with ordinary dX test discovery.
+The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.
+
 ## Next small milestone
 
-Reduce script test startup by moving pure inference examples into a named dX suite and grouping position checks.
-Keep launcher coverage for guest execution, exit status and source mapping.
+Allow a result beneath standard options to pair a fixed callback bound with a separate open row.
+Check that direct functions and higher-order helpers enforce the fixed bound independently of the selected case, including omitted arguments.
 
 ## Implementation notes
 
