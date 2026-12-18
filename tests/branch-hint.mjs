@@ -19,10 +19,11 @@ export function checkBranchHints(compile) {
   assert.equal(late(), 8)
   const annotations = WebAssembly.Module.customSections(mod, section)
   assert.equal(annotations.length, 1)
-  // The standalone compiler normalizes its exported bool parameter before the first condition.
-  const first = 9
+  // The exported bool parameter is normalized and fed to the first condition with local.tee.
+  const first = 7
   assert.deepEqual([...new Uint8Array(annotations[0])], [1, 0, 2, first, 1, 0, first + 8, 1, 1])
   const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+  assert.match(wat, /local\.tee 0\s+\(@metadata\.code\.branch_hint/)
   assert.deepEqual([...wat.matchAll(/@metadata\.code\.branch_hint "(.*?)"\)\s+if\b/g)].map(m => m[1]), ['\\00', '\\01'])
   for (const module of [base, mod]) {
     const {choose} = new WebAssembly.Instance(module).exports

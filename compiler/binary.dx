@@ -494,6 +494,17 @@
 (struct/private Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
   (pending (vector/T (-> (array/T Weighted)))) (deferred (array/T (array/T i32/T)))])
 
+; Stores a local, deferring its encoding until the following instruction is known.
+(fn local-set [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (do (vector/push out 515) (vector/push out index)))
+
+; Compares the complete unsigned LEB128 immediate without reading through a marker.
+(fn/private same-local [(words (array/T i32/T)) (at i32/T) (index i32/T)] bool/T
+  (and (< at (array/length words))
+    (if (i32/less-unsigned index 128) (= (array/get words at) index)
+      (and (= (array/get words at) (i32/| 128 (i32/& index 127)))
+        (same-local words (+ at 1) (i32/>>> index 7))))))
+
 ; Reserves an instruction sequence until all reachable calls or literals are known.
 (fn defer-instructions [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (+ 536870912 index)))
@@ -607,6 +618,17 @@
             ((Some tables)
               (instructions out (array/get (get tables deferred) (- word 536870912)) hosts))
             (_ (trap))))
+        ; A matching local.get after this known store becomes local.tee.
+        ; A source position or hint between them prevents folding.
+        (515
+          (let index (array/get words (+ stop 1))
+            (if (and (> (- (array/length words) stop) 2)
+              (= (array/get words (+ stop 2)) 32)
+              (same-local words (+ stop 3) index))
+              (do (vector/push out 34)
+                (return (write-words out words hosts mapping ordinal hints start (+ stop 3))))
+              (do (vector/push out 33) (unsigned out index)
+                (return (write-words out words hosts mapping ordinal hints start (+ stop 2)))))))
         (_ :when (and (>= word 257) (< word 515))
           (match hints
             ((Some tables)

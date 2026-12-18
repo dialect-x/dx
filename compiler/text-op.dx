@@ -41,7 +41,7 @@
         32 4 32 2 70 13 1                 ; exit at end
         32 0 32 4))                        ; source, index
       (array-op out (if packed 13 11) source) ; array.get_u or array.get
-      (append out (array/literal i32/T 33 5))
+      (binary/local-set out 5)
       (if packed ()
         (do (append out (array/literal i32/T 32 5 65))
           (binary/signed out 65535)

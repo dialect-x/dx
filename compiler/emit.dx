@@ -512,8 +512,7 @@
     (out (get state out))
     (locals (get state locals))
     (index (+ (get state parameters) (vector/length locals)))]
-    (do (vector/push out 33)
-      (binary/unsigned out index)
+    (do (binary/local-set out index)
       (vector/push locals value)
       index)))
 
@@ -799,8 +798,7 @@
               (vector/push out 5)
               (gc out 8 type)
               (binary/unsigned out 0)
-              (vector/push out 33)
-              (binary/unsigned out target)
+              (binary/local-set out target)
               (vector/push out 11)))))
       (constant out 1)
       (vector/push out 5)
@@ -919,8 +917,7 @@
               (lambda [(i i32/T) (target Binding)] (result/T i32/T signature/Error)
                 (let token (pattern/corresponding choice (get target token))
                   (do (try/result (read-binding state token (get (array/get params i) type)))
-                    (vector/push out 33)
-                    (binary/unsigned out (get target index))
+                    (binary/local-set out (get target index))
                     (variant _ Ok (+ i 1)))))))
             (constant out 1)
             (vector/push out 12)
@@ -1701,8 +1698,7 @@
         (match (get part decimal)
           ((Some wide)
             (do (call state (variant _ WriteDecimal wide) false)
-              (vector/push out 33)
-              (binary/unsigned out cursor)))
+              (binary/local-set out cursor)))
           ((None)
             (do (vector/push out 251)
               (vector/push out 15)
@@ -2012,7 +2008,7 @@
         (do (load code 0)
           (vector/push code 251) (vector/push code 22) (binary/signed code env)
           (gc code 2 env) (binary/unsigned code i)
-          (vector/push code 33) (binary/unsigned code (get item local))
+          (binary/local-set code (get item local))
           (+ i 1))))
       (vector/append code (get inner out))
       (vector/push (get plan queue) (variant _ Callback
@@ -2194,7 +2190,7 @@
       (do (if native () (read-slot state local))
         (load out slot)
         (invoke-saved state site native local base false)
-        (vector/push out 33) (binary/unsigned out slot))))
+        (binary/local-set out slot))))
     (count (list/length sites))]
     ; A shared loop instruction cannot represent separate call site hints.
     (do (if (and (> count 8) (! (list/any sites hinted-call)))
@@ -2758,7 +2754,7 @@
   (if (= i (array/length args))
     (let out (get state out)
       (do (set loop used true)
-        (list/for-each slots (lambda [index] (do (vector/push out 33) (binary/unsigned out index))))
+        (list/for-each slots (lambda [index] (binary/local-set out index)))
         (mark state out site)
         (vector/push out 12)
         (binary/unsigned out (get state nesting))
@@ -3176,8 +3172,7 @@
       ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (local-cell state token)
         (let index (try/result (slot state token (get value type)))
           (do (try/result (expression state value false))
-            (vector/push out 33)
-            (binary/unsigned out index)
+            (binary/local-set out index)
             (variant _ Ok (constant out 0)))))
       ((Primitive (:or "array/length" "packed-array/length")
         (:array {op (Primitive (:or "array/literal" "packed-array/literal") items)}))
@@ -3336,8 +3331,7 @@
 (fn/private normalize [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (load out index)
     (normalize-boolean out)
-    (vector/push out 33)
-    (binary/unsigned out index)))
+    (binary/local-set out index)))
 
 (fn/private checked [(plan Plan) (target symbol/Definition)]
   (result/T body/Function signature/Error)
@@ -3582,8 +3576,7 @@
               ({name "bool/T"} :when exported (normalize (get state out) index))
               ({name "unit/T"} :when exported
                 (do (constant (get state out) 0)
-                  (vector/push (get state out) 33)
-                  (binary/unsigned (get state out) index)))
+                  (binary/local-set (get state out) index)))
               (_ ()))))))
       (match unpack
         ((Some _) :when (function/imports-values target)
@@ -3786,9 +3779,9 @@
         (gc out 0 base)
         (constant out count)
         (gc out 6 index)
-        (vector/push out 33) (vector/push out 0)
+        (binary/local-set out 0)
         (constant out (- count 1))
-        (vector/push out 33) (vector/push out 1)
+        (binary/local-set out 1)
         (vector/push out 3) (vector/push out 64)
         (load out 0)
         (load out 1)

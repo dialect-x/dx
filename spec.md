@@ -35,11 +35,14 @@ Every visit [binds the captures](compiler/program.test.dx) to its own arguments 
 [Checked dX examples](tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](pkg/catalog.dx).
 The [release checks](tests/help.mjs) compile the examples and exercise the generic array calls with concrete types.
 
+The [binary writer](compiler/binary.dx) combines a local store and its immediate read into `local.tee` after comparing the complete encoded index.
+A [source marker](compiler/binary.test.dx) or [branch hint](tests/branch-hint.mjs) between them keeps the read separate.
+
 ## Next small milestone
 
-Measure adjacent local stores and reads in emitted Wasm.
-Use `local.tee` where it preserves the result and the instruction positions used for source mapping.
-Check the local index encoding boundary and compare the self-built compiler size and execution time.
+Share dX request handling between single source inspections and resident queries.
+Measure common type and call lookups with automatic and explicit compiler selection.
+Preserve diagnostics, dependency lookup and the set of files each inspection can read.
 
 ## Bootstrap details
 

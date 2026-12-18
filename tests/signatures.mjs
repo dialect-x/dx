@@ -1656,6 +1656,17 @@ function checkBindings() {
     ([y [z w]] (p/make x (p/make key (get c count))))]
     (let {:count} c (+ (+ y z) (+ w count)))))`
   compareEmission(source, [[]], {standard: true, results: [11]})
+  // Index 128 needs a second LEB byte and must keep its full immediate.
+  const params = Array.from({length: 127}, (_, i) => `(n${i} i32/T)`).join(' ')
+  const code = compareEmission(`(fn f [${params}] i32/T
+    (let x (+ n0 1) (let y (+ x 1) (+ y x))))`, [Array(127).fill(20)], {results: [43]})
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: code, encoding: 'utf8'})
+  assert.match(listing, /local\.tee 127\b/)
+  assert.match(listing, /local\.tee 128\b/)
+  // Slots 128 and 256 share the first encoded byte but refer to different values.
+  const many = Array.from({length: 256}, (_, i) => `(n${i} i32/T)`).join(' ')
+  compareEmission(`(fn f [${many}] i32/T
+    (let x (+ n0 1) (- n128 x)))`, [Array(256).fill(20)], {results: [-1]})
   for (const [pattern, diagnostic] of [
     ['{:key value [key _]}', /duplicate binding/],
     ['{:key value [x]}', /pair pattern expects two entries/],

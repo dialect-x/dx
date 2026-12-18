@@ -415,6 +415,24 @@
           7 5 1 1 102 0 0
           10 15 2 8 0 65 255 0 26 16 1 11 4 0 65 42 11)))))
 
+(test "a mapped local read keeps its own instruction after a matching store"
+  (let/* [
+    (table (line-map/create))
+    (site (line-map/marker table (source/create "read.dx" "x") 0))
+    (words ((vector/create i32/T)))
+    (emit (lambda [(values (array/T i32/T))] (vector/append-range words values 0 (array/length values))))
+    (_ (emit (array/literal i32/T 65 42)))
+    (_ (binary/local-set words 128))
+    (_ (emit (array/literal i32/T 32 128 1 26 65 42)))
+    (_ (binary/local-set words 128))
+    (_ (emit (array/literal i32/T site 32 128 1)))
+    (build (lambda [(code (array/T i32/T))] (binary/module (array/literal text/T "f")
+      (array/literal binary/Function (scalar 0 129 code)) (binary/heap) :mapping (variant _ Some table))))
+    (actual (build (array/of-vector words)))
+    (expected (build (array/literal i32/T 65 42 34 128 1 26 65 42 33 128 1 32 128 1)))]
+    (and (text/= (line-map/json table) "[[0,11,\"read.dx\",0,0]]")
+      (equal/same (octets actual) (octets expected)))))
+
 (test "source offsets follow expanded function indices and exclude local declarations"
   (let/* [
     (table (line-map/create))

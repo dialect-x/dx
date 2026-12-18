@@ -5,6 +5,12 @@
     (global/set visits (+ (global/get visits) 1))
     (< (global/get visits) 4)))
 
+(test "an immediate read and a later branch share one effectful initializer"
+  (do
+    (global/set visits 0)
+    (let accepted (step)
+      (and accepted (step) accepted (= (global/get visits) 2)))))
+
 (test "an inner break leaves the outer continue target intact"
   (do
     (global/set visits 0)

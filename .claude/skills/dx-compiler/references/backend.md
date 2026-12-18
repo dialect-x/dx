@@ -8,6 +8,11 @@ Run `./dx test compiler/binary.test.dx compiler/pipeline.test.dx` before startin
 When eliminating enum field loads, retain the payload cast for an arm that ignores every field.
 Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a foreign value with the right tag and the wrong payload layout still traps.
 
+Use `binary/local-set` to emit a local store when a subsequent load can reuse its value.
+Only fold a read at the next instruction boundary with the same complete unsigned LEB128 index.
+A source marker between the two instructions keeps the read separate.
+Check offsets with `./dx test compiler/binary.test.dx`, `tests/run-wasm.sh branch-hints` and `tests/commands.sh bindings-emission source-map`.
+
 When testing deep type graphs, expose the root in a reachable function signature.
 An unused declaration can disappear before layout and a successful type check alone does not exercise emission.
 Inspect the emitted type section for dependency order and recursion groups as in the [pipeline tests](../../../../compiler/pipeline.test.dx).

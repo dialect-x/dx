@@ -202,17 +202,25 @@ function checkSpecializations(file, helper, wasm, map) {
     '    :x (pick (pick v v) (pick v v))))',
   ]
   writeFileSync(helper, library.join('\r\n'))
+  const immediately = '(fn next [(n i32/T)] i32/T (let x (+ n 1) (u/run x)))'
   writeFileSync(file, [
     '(import support :as u)',
     '(fn number [] i32/T (u/run 42))',
     '(fn flag [] bool/T (u/run true))',
     '(export "number" number)',
     '(export "flag" flag)',
+    immediately, '(export "next" next)',
     '(fn main [] unit/T ())',
   ].join('\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   const decoded = new SourceMap(JSON.parse(readFileSync(map)))
   const listing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
+  // The call starts exactly where a separate local.get would have started.
+  const call = /local\.tee 1\n\(;@([\da-f]+)\s+;\) +return_call \$support\/run<i32\/T>/.exec(listing)
+  assert.ok(call)
+  const offset = Number.parseInt(call[1], 16)
+  const next = decoded.findEntry(0, offset)
+  assert.deepEqual([next.generatedColumn, next.originalLine, next.originalColumn], [offset, 5, immediately.indexOf('(u/run')])
   const sites = new Map([['i32/T', []], ['bool/T', []]])
   const calls = /^\(;@([\da-f]+)\s+;\) +(call|return_call) \$support\/pick<([^>]+)>$/gm
   for (const [, hex, opcode, type] of listing.matchAll(calls)) {
