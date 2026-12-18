@@ -12,3 +12,7 @@ wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulka
 [dev-dependencies]
 pollster = "0.4"
 png = "0.18"
+
+[[example]]
+name = "snapshot"
+test = true
