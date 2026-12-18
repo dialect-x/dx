@@ -698,11 +698,15 @@ Even a [filtered-out suite](tests/dx-test.mjs) reports a dependency moved outsid
 [Traversal tests](tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
 The [selector](std/selector.dx) uses it to collect written declaration names.
 
+[Recursive function and continuation groups](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include several continuations and parent links to earlier siblings.
+The [reader](std/wasm.dx) checks each continuation's callback ancestry before allowing a parent to accept a child result.
+[Tests](tests/continuation-recovery.mjs) link the recovered declarations and exercise the signature limits with shared callbacks.
+
 ## Next small milestone
 
-Recover continuation groups with a callback that inherits from an earlier function in the same group.
-Preserve the order and identity of all siblings and check the parent links, function variance and signature limits.
-Exercise both valid and invalid group layouts and repeat the stack-switching corpus.
+Add a positional projection to the [structural selector](std/selector.dx).
+Use signed child indices to inspect a parameter, a nested argument or the final expression without printing the entire declaration.
+Keep only written children and return the selected spans in source order for direct queries, resident sessions and edits.
 
 ## Implementation notes
 

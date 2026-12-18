@@ -3149,26 +3149,11 @@
     ((Function sig) (callback-back-edge sig index))
     (_ false)))
 
-; A single continuation closes a cycle with its callback in a group of parentless functions.
-(fn/private continuation-cycle [(types TypeSection) (group RecGroup)] (option/T (pair/T i32/T i32/T))
-  (if (< (get group count) 2) (variant _ None)
-    (let/* [
-      (first (get group first))
-      (end (+ first (get group count)))
-      (members (get types types))
-      (continuation (try/option (iter/find (iter/range first end) (lambda [i]
-        (match (get (array/get members i) composite) ((Continuation _) true) (_ false))))))
-      (callback (match (array/get members continuation)
-        ({supertype (None) composite (Continuation target)} :when (in-group group target) target)
-        (_ (return (variant _ None)))))
-      (sig (match (get (array/get members callback) composite)
-        ((Function sig) sig)
-        (_ (return (variant _ None)))))]
-      (if (and (callback-back-edge sig continuation)
-        (iter/all (iter/range first end) (lambda [i] (or (= i continuation)
-          (match (array/get members i) ({supertype (None) composite (Function _)} true) (_ false))))))
-        (variant _ Some (pair/make callback continuation))
-        (variant _ None)))))
+(fn/private has-continuation [(types TypeSection) (group RecGroup)] bool/T
+  (let first (get group first)
+    (and (> (get group count) 1)
+      (iter/any (iter/range first (+ first (get group count))) (lambda [i]
+        (match (get (array/get (get types types) i) composite) ((Continuation _) true) (_ false)))))))
 
 ; Repeated uses of a standalone continuation must not rescan every sibling of its callback.
 (fn/private in-continuation-group [(types TypeSection) (index i32/T)
@@ -3181,7 +3166,9 @@
             ((Some {:has-continuation}) (return has-continuation))
             (_ ())))
         (_ ()))
-      (match (continuation-cycle types group) ((Some _) true) (_ false)))))
+      (match (get (array/get (get types types) index) composite)
+        ((Continuation target) (in-group group target))
+        (_ (has-continuation types group))))))
 
 ; Classify larger groups by their first two slots.
 ; The first use validates every member before any declaration is published.
@@ -3301,7 +3288,7 @@
     (_ (if (declared-function types index) ()
       (return (record-callback-shape bindings group 1 (signature-budget)))))
     (budget (signature-budget))
-    (shape (try/result (sibling-shape bindings group index (list/empty) 1 budget)))
+    (shape (try/result (sibling-shape bindings group index (array/repeat (ref/null CallSignature) (get group count)) 1 budget :root true)))
     (groups (get bindings functions))
     (stable (stable-member bindings index shape))]
     (do
@@ -3775,7 +3762,7 @@
 
 ; Siblings share the expansion budget but descend independently from the same depth.
 (enum/private SignatureScope (Recursive DeclarationBindings RecGroup i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
-  (Siblings DeclarationBindings RecGroup (list/T (pair/T i32/T CallSignature)) i32/T SignatureBudget)
+  (Siblings DeclarationBindings RecGroup (array/T (Nullable CallSignature)) i32/T SignatureBudget)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -4822,11 +4809,13 @@
 
 ; Follow either direction in binary order while charging every expanded occurrence.
 (fn/private sibling-shape [(bindings DeclarationBindings) (group RecGroup) (index i32/T)
-  (path (list/T (pair/T i32/T CallSignature))) (depth i32/T) (budget SignatureBudget)] (result/T CallSignature ExpressionError)
+  (path (array/T (Nullable CallSignature))) (depth i32/T) (budget SignatureBudget) (root bool/T :default false)]
+  (result/T CallSignature ExpressionError)
   (let/* [
     (fail (variant ExpressionError UnsupportedSignature))
-    (_ (match (list/find path (lambda [ancestor] (= index (get ancestor first))))
-      ((Some [_ shape]) (return (variant _ Ok shape)))
+    (slot (- index (get group first)))
+    (_ (match (array/get path slot)
+      ((non-null shape) (return (variant _ Ok shape)))
       (_ ())))
     (_ (if (> depth (callback-depth-limit))
       (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit))) ()))
@@ -4836,8 +4825,8 @@
       ((Function sig) sig)
       (_ (raise fail))))
     (shape (signature-placeholder bindings index))
-    (next (list/prepend (pair/make index shape) path))
-    (scope (variant SignatureScope Siblings bindings group next depth budget))
+    (_ (array/set path slot (ref/nullable shape)))
+    (scope (variant SignatureScope Siblings bindings group path depth budget))
     (body (try/result (signature-layout sig scope)))
     (_ (set shape parameters (get body parameters)))
     (_ (set shape result (get body result)))
@@ -4849,16 +4838,15 @@
           (_ (if (and (i32/less-unsigned parent index) (! (get (array/get (get types types) parent) final))
             (match (indexed-heap-kind types parent) ((Some (Func)) true) (_ false))) () (raise fail)))
           (base (if (in-group group parent)
-            (try/result (sibling-shape bindings group parent next (+ depth 1) budget))
+            (try/result (sibling-shape bindings group parent path (+ depth 1) budget))
             (let/* [
               (prior (try/result (result/of-option (type-group types parent) fail)))
               ([_ base] (try/result (function-member bindings prior parent (+ depth 1) budget)))]
               base)))]
           ; Every member is checked as a root, once all its parameter and result slots exist.
-          (match path
-            ((Empty) (if (call-fits (variant _ Body bindings) types shape base) () (raise fail)))
-            (_ ()))))))]
-    (variant _ Ok shape)))
+          (if (or (! root) (call-fits (variant _ Body bindings) types shape base)) () (raise fail))))))]
+    (do (array/set path slot (ref/null CallSignature))
+      (variant _ Ok shape))))
 
 ; An internal edge is identified by slot, even when two targets have identical signatures.
 (fn/private write-function-key [(out text/Builder) (group RecGroup) (shape CallSignature)] unit/T
@@ -4892,25 +4880,72 @@
               (_ (trap)))))
         (_ ())))))
 
-; Install the continuation name before resolving any sibling that may use it.
-; Sharing the underlying function's layout charges its slots only once.
+; Continuations can share callbacks, but each must close a cycle inside the same group.
+; Validate their parent links before sibling function signatures rely on them.
+(fn/private prepare-continuations [(bindings DeclarationBindings) (group RecGroup)
+  (path (array/T (Nullable CallSignature))) (depth i32/T) (budget SignatureBudget)]
+  (result/T unit/T ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedSignature))
+    (types (get (get bindings interface) types))
+    (members (get types types))
+    ; Only earlier continuation slots have positive levels.
+    (levels (array/repeat 0 (get group count)))
+    (first (get group first))]
+    (iter/try-for-each (iter/range first (+ first (get group count))) (lambda [i]
+      (match (array/get members i)
+        ({composite (Function _) :supertype}
+          (match supertype
+            ((Some parent) :when (! (in-group group parent)) (raise fail))
+            (_ (variant _ Ok ()))))
+        ({composite (Continuation callback) :supertype} :when (in-group group callback)
+          (let/* [
+            (_ (match (get (array/get members callback) composite)
+              ((Function sig) :when (callback-back-edge sig i) ())
+              (_ (raise fail))))
+            (level (match supertype
+              ((None) depth)
+              ((Some parent)
+                (let prior (if (in-group group parent) (array/get levels (- parent first)) 0)
+                  (if (= prior 0) (raise fail)
+                    (match (array/get members parent)
+                      ({final false composite (Continuation base)} :when (indexed-subtype types callback base)
+                        (+ prior 1))
+                      (_ (raise fail))))))))
+            (_ (if (> level (callback-depth-limit))
+              (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit))) ()))]
+            (do (note-depth budget level)
+              (array/set levels (- i first) level)
+              (array/set path (- i first) (ref/nullable (signature-placeholder bindings i)))
+              (variant _ Ok ()))))
+        (_ (raise fail)))))))
+
+; Only continuations remain in the path after each function finishes.
+; Share their underlying layouts without charging the same signature a second time.
 (fn/private group-signatures [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)
-  (cycle (option/T (pair/T i32/T i32/T)))] (result/T (array/T CallSignature) ExpressionError)
-  (match cycle
-    ((Some [callback continuation])
-      (let/* [
-        (first (get group first))
-        (k (signature-placeholder bindings continuation))
-        (path (list/prepend (pair/make continuation k) (list/empty)))
-        (shapes (try/result (array/try-init (get group count) (lambda [i]
-          (if (= (+ first i) continuation) (variant _ Ok k)
-            (sibling-shape bindings group (+ first i) path depth budget))))))
-        (f (array/get shapes (- callback first)))]
-        (do (set k parameters (get f parameters))
-          (set k result (get f result))
-          (variant _ Ok shapes))))
-    (_ (array/try-init (get group count) (lambda [i]
-      (sibling-shape bindings group (+ (get group first) i) (list/empty) depth budget))))))
+  (mixed bool/T)] (result/T (array/T CallSignature) ExpressionError)
+  (let/* [
+    ; Each function costs a node and each continuation needs its own back edge.
+    (_ (if (> (get group count) (get budget left))
+      (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) ()))
+    (path (array/repeat (ref/null CallSignature) (get group count)))
+    (first (get group first))
+    (_ (if mixed (try/result (prepare-continuations bindings group path depth budget)) ()))
+    (shapes (try/result (array/try-init (get group count) (lambda [i]
+      (sibling-shape bindings group (+ first i) path depth budget :root true)))))]
+    (do
+      (if mixed
+        (let members (get (get (get bindings interface) types) types)
+          (iter/for-each (iter/range 0 (get group count)) (lambda [i]
+            (match (get (array/get members (+ first i)) composite)
+              ((Continuation callback)
+                (let/* [
+                  (k (array/get shapes i))
+                  (f (array/get shapes (- callback first)))]
+                  (do (set k parameters (get f parameters))
+                    (set k result (get f result)))))
+              (_ ()))))) ())
+      (variant _ Ok shapes))))
 
 ; Intern the complete ordered signature list and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
@@ -4942,13 +4977,12 @@
             (return (result/of-option (map/get members target) fail)))))
       (_ ())))
     (local (new SignatureBudget (get budget left) depth))
-    (cycle (continuation-cycle types group))
-    (shapes (try/result (group-signatures bindings group depth local cycle)))
+    (mixed (has-continuation types group))
+    (shapes (try/result (group-signatures bindings group depth local mixed)))
     (stable (iter/all (iter/range 0 count) (lambda [i]
       (stable-member bindings (+ first i) (array/get shapes i)))))
     (_ (map/put (get groups info) first
-      (new FunctionGroupInfo (- (get budget left) (get local left)) (- (get local deepest) depth) stable
-        (match cycle ((Some _) true) (_ false)))))
+      (new FunctionGroupInfo (- (get budget left) (get local left)) (- (get local deepest) depth) stable mixed)))
     (_ (note-depth budget (get local deepest)))
     (_ (set budget left (get local left)))
     (key (text/builder))
@@ -4971,7 +5005,11 @@
               (do (map/put members index (pair/make index shape))
                 (match (get (array/get (get types types) index) composite)
                   ((Continuation callback)
-                    (text/append out (text/format "(cont/type " (get shape label) " " (array/get names (- callback first)))))
+                    (do (match (get (array/get (get types types) index) supertype)
+                      ((Some parent)
+                        (map/put (get (get bindings continuations) parents) (get shape label) (array/get names (- parent first))))
+                      (_ ()))
+                      (text/append out (text/format "(cont/type " (get shape label) " " (array/get names (- callback first))))))
                   (_ (do (text/append out (text/format "(fn/type " (get shape label) " "))
                     (write-native-signature out "(FnRef " shape))))
                 (write-function-options out bindings group index false)
@@ -5590,9 +5628,14 @@
           (match to
             ((Gc {heap (TypeIndex parent)} _) (indexed-subtype types child parent use))
             (_ false)))
-        ((Continuation {:shape})
+        ((Continuation {type {heap (TypeIndex child)} :shape})
           (match to
-            ((Continuation {shape base}) (continuation-extends use (get shape label) (get base label)))
+            ((Continuation {type {heap (TypeIndex parent)} shape base})
+              (or (continuation-extends use (get shape label) (get base label))
+                ; The current group has checked its internal links but has no canonical names yet.
+                (match (type-group types child)
+                  ((Some group) :when (in-group group parent) (indexed-subtype types child parent))
+                  (_ false))))
             (_ false)))
         ((Callback {type {heap (TypeIndex child)}})
           (match to

@@ -1273,6 +1273,72 @@ export function checkContinuations(path, reverse, compile) {
         ref.func $work cont.new $start call $bind resume $done
         ref.is_null global.get $visits i32.add))`)
 
+  // The bound continuation widens the freshly created child before the client resumes it.
+  const recursiveTypes = `(rec
+    (type $parent (sub (func (result (ref null $base)))))
+    (type $child (sub $parent (func (result (ref null $task)))))
+    (type $work (sub (func (param i32) (result (ref null $task)))))
+    (type $base (sub (cont $parent)))
+    (type $task (sub $base (cont $child))))
+    (type $start (cont $work)) (type $finish (cont $parent))`
+  crossLink(`(module ${recursiveTypes}
+    (func (export "bind") (param (ref $start)) (result (ref $finish))
+      i32.const 40 local.get 0 cont.bind $start $finish))`, 'bind',
+    `(module ${recursiveTypes}
+      (import "host" "bind" (func $bind (param (ref $start)) (result (ref $finish))))
+      (global $total (mut i32) i32.const 0)
+      (func $add (type $child)
+        global.get $total i32.const 1 i32.add global.set $total ref.null $task)
+      (func $make (type $work)
+        local.get 0 global.set $total ref.func $add cont.new $task)
+      (elem declare func $add $make)
+      (func (export "run") (result i32)
+        ref.func $make cont.new $start call $bind resume $finish resume $base
+        ref.is_null global.get $total i32.add))`)
+
+  // A hidden dependency of an unused sibling also hides the child's own tag signature.
+  const hiddenTag = recursiveTypes.replace('(rec', '(rec (type (func (param (ref $cell))))')
+  assemble(`(module (type $cell (struct (field i32))) ${hiddenTag}
+    (import "host" "notify" (tag $notify (type $child))) (export "run" (tag $notify)))`)
+  validate()
+  assert.deepEqual(reverse('run'), {status: 1, stdout: '', stderr: 'unsupported Wasm tag at index 0\n'})
+
+  // A parent must already be a checked continuation inside this group.
+  for (const parent of ['$task', '$finish', '100']) {
+    const bad = recursiveTypes.replace('(sub (cont $parent))', `(sub ${parent} (cont $parent))`)
+    assemble(`(module ${bad} (func (export "run") (param (ref $task))))`)
+    assert.equal(spawnSync('wasm-tools', ['validate', '--features', 'stack-switching', path]).status, 1)
+    assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+      stderr: 'unsupported function signature or mismatched tail call results\n'})
+  }
+
+  // The same expansion bound applies to a group of ordinary functions.
+  assemble(`(module (rec (type $entry (func)) ${'(type (func)) '.repeat(4096)})
+    (func (export "run") (param (ref $entry))))`)
+  validate()
+  assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+    stderr: 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots\n'})
+
+  // A shared callback does not erase the continuation parent depth.
+  for (const depth of [16, 17]) {
+    const family = Array.from({length: depth}, (_, i) =>
+      `(type $k${i} (sub ${i ? '$k' + (i - 1) : ''} (cont $step)))`)
+    const inputs = family.map((_, i) => `(ref null $k${i})`)
+    assemble(`(module
+      (rec (type $step (func (param ${inputs.join(' ')}))) ${family.join(' ')})
+      (func (export "run") (param (ref $k${depth - 1}))))`)
+    validate()
+    const result = reverse('run')
+    if (depth === 16) {
+      assert.equal(result.status, 0, result.stderr)
+      assemble(compile(result.stdout))
+      validate()
+    } else {
+      assert.deepEqual(result, {status: 1, stdout: '',
+        stderr: 'callback nesting exceeds the recovery limit of 16 signatures\n'})
+    }
+  }
+
   // A private record inside the callback still prevents an import through its continuation.
   assemble(`(module (type $cell (struct (field i32)))
     (rec (type $work (func (param (ref null $k)) (result (ref $cell)))) (type $k (cont $work)))
