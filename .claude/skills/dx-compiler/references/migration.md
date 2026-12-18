@@ -630,6 +630,8 @@ Keep the original payload indices even when some arguments carry no callback.
 Match the enum declaration and case index in both `effect/project` and `effect/same-content`.
 Keep one entry per possible case in `effect/merge-cases`, including entries with no known slots.
 Merge slots only for repeated cases and compare case sets independently of branch order.
+When narrowing `effect/enqueue` comparisons, keep the index invariant under case and argument reordering.
+Exercise colliding keys in both call orders so a mutation of the exact comparison still exposes a missed host call.
 Only the absence of the requested case from a known set rules out a target for a nested callback binder.
 Run `node verify/effect.mjs --model tags --mutate` to catch a lost case from the second branch.
 Pass `Excluded` through children and field reads and project matching slots by their original indices.

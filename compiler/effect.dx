@@ -62,7 +62,7 @@
   (Argument InputPath)
   (Inputs function/T text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)
-  (partial bool/T) (case-depth i32/T)])
+  (partial bool/T) (case-depth i32/T) (case-key i32/T)])
 ; Excluded means the pattern cannot match any known case.
 ; A missing binding instead means the value is possible but unknown.
 (enum/private Known (Direct Targets) (Aggregate Shape) (Excluded))
@@ -85,7 +85,7 @@
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T Derivation))
   (closures (list/T body/Expr))])
-(type/alias/private Visits (map/T (pair/T Key i32/T) (list/T Work)))
+(type/alias/private Visits (map/T (pair/T Key (pair/T i32/T i32/T)) (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
   (projections (array/T signature/RowBinding))])
 (type/alias/private Imports (array/T symbol/Definition))
@@ -877,6 +877,23 @@
         (callback-depth (get entry slots) depth)))))
     (_ 0)))
 
+; Each argument slot and case occurs once but can arrive in any order.
+; Combine their keys by addition and check the full contents on a collision.
+(fn/private callback-key [(args Callbacks)] i32/T
+  (list/fold args 0 (lambda [key slot]
+    (let value (match (get slot value)
+      ((Aggregate shape) (+ (* 31 (get shape case-key)) (if (get shape partial) 2 1)))
+      ((Direct _) 3)
+      ((Excluded) 4))
+      (+ key (* (+ 31 (get slot slot)) value))))))
+
+(fn/private case-key [(content Content)] i32/T
+  (match content
+    ((Choices cases)
+      (list/fold cases 0 (lambda [key entry]
+        (+ key (* (+ 31 (get (get entry tag) index)) (+ 1 (callback-key (get entry slots))))))))
+    (_ 0)))
+
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
     ((:or (Argument _) (Elements _)) (list/empty))
@@ -889,7 +906,7 @@
     ((Choices cases) (list/fold cases ((list/empty signature/Type)) (lambda [types entry]
       (list/fold (get entry slots) types (lambda [prior slot]
         (include-child prior (get slot value))))))))
-    (variant _ Some (variant _ Aggregate (new Shape type nested content false (case-depth content))))))
+    (variant _ Some (variant _ Aggregate (new Shape type nested content false (case-depth content) (case-key content))))))
 
 ; A shared record may occur through many paths in each branch.
 ; Cache every pair, including pairs without a common summary.
@@ -1746,6 +1763,7 @@
 (fn/private same-shape [(left Shape) (right Shape) (seen Comparisons)] bool/T
   (or (ref/same left right)
     (and (= (get left case-depth) (get right case-depth))
+      (= (get left case-key) (get right case-key))
       (bool/= (get left partial) (get right partial))
       (signature/same (get left type) (get right type))
       (or (vector/any seen (lambda [entry]
@@ -1819,12 +1837,12 @@
       ((Some y) (and (ref/same (get x decl) (get y decl)) (text/= (get x name) (get y name))))
       (_ false)))))
 
-; Index recursive visits by depth to avoid scanning every longer suffix.
-; Equal depths still require a structural comparison of all cases and slots.
+; Use depth to separate recursive suffixes and the case key to narrow comparisons at the same depth.
+; The exact method, specialization and callback comparison still decides whether to enqueue a visit.
 (fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
   (indices Indices :default (variant _ Empty)) (derived (option/T Derivation) :default (variant _ None))] unit/T
   (let/* [
-    (key (pair/make (symbol/result-key (get origin target)) (callback-depth args)))
+    (key (pair/make (symbol/result-key (get origin target)) (pair/make (callback-depth args) (callback-key args))))
     (seen (get search seen))
     (prior (option/value-or (map/get seen key) (list/empty)))]
     (if (list/any prior (lambda [known]
@@ -2737,7 +2755,7 @@
         (_ (list/prepend (new Callback 0 (apply select (get item name))) (list/empty))))
         (new Payload item slots)))))]
     (let content (variant Content Choices (list/of-array entries))
-      (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) content false (case-depth content)))))))
+      (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) content false (case-depth content) (case-key content)))))))
 
 (fn/private case-grant [(ctx signature/Context) (type signature/Type) (tag text/T) (allowed Known)]
   (result/T Known signature/Error)

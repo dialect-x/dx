@@ -83,9 +83,10 @@ The [checker tests](tests/check-session.mjs) revalidate the child after edits to
 The public resident checker uses `session check` to validate requests in [dX](compiler/session-request.dx).
 It preserves selector text and source overlays and rejects build and evaluation requests without closing the session.
 
-The effect checker indexes recursive visits by the maximum case depth of their arguments.
-Calls at equal depth retain their full callback identities and breadth-first path order.
-The [pipeline checks](compiler/pipeline.test.dx) exercise two such calls with different host imports.
+The effect checker indexes recursive visits by maximum case depth and an order-independent key for the callback slots and case indices.
+A matching key still requires exact comparison of the target, specialization and callback contents.
+The [program checks](compiler/program.test.dx) exercise identical layouts with different targets in both argument orders.
+The [pipeline checks](compiler/pipeline.test.dx) verify breadth-first path order.
 
 Resident structural queries reuse unchanged trees up to the [session limits](.claude/skills/dx/references/commands.md#selector-sessions).
 Larger scans still read and validate every selected file without displacing earlier entries.
@@ -217,8 +218,8 @@ The [position checks](compiler/position.test.dx) compare fresh and cached replie
 
 ## Next small milestone
 
-Reduce the cost of checking repeated callback case layouts at the same recursion depth.
-Keep effect reports stable under argument reordering and prove that distinct callbacks survive index collisions.
+Move bulk transfers for the in-memory compiler onto a bounded Wasm memory page.
+Preserve raw text, validated inputs, signed offsets and byte-identical command and adapter builds.
 
 ## Implementation notes
 

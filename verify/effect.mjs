@@ -737,9 +737,25 @@ function* mutable() {
   }
 }
 
+// Keep the collision witnesses runnable through the normal effects command.
+function boundedFixture(name) {
+  const file = `tests/fixtures/${name}.dx`
+  const unbounded = readFileSync(file, 'utf8')
+  const header = '(fn root [(flag bool/T)] i32/T'
+  assert.equal(unbounded.split(header).length, 2, file)
+  return unbounded.replace(header, header + ' :effects []')
+}
+
 // Only the constructor changes between visits, so forgetting the case can hide the second call.
 // Separate the callbacks with an integer to distinguish payload indices from callback ordinals.
 function* payloads() {
+  const collision = boundedFixture('case-collision')
+  const reverse = collision.replace('(+ (invoke safe) (invoke host))', '(+ (invoke host) (invoke safe))')
+  assert.notEqual(collision, reverse)
+  for (const text of [collision, reverse]) {
+    yield {text, expected: true, path: ['root', 'invoke', 'read'],
+      runs: [{input: 0, calls: 1, result: 49}, {input: 1, calls: 1, result: 49}]}
+  }
   for (const native of [false, true]) for (const boxed of [false, true]) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
     const ref = name => native ? `(ref/func ${name})` : name
@@ -948,6 +964,8 @@ function* whole() {
 // Visit the same helper first with a complete value and then with a partial one.
 // Even when the known part is identical, the second visit may reach the host.
 function* partial() {
+  yield {text: boundedFixture('partial-collision'), expected: true, unresolved: true, path: ['root', 'choose', 'invoke'],
+    runs: [{input: 0, calls: 1, result: 49}, {input: 1, calls: 0, result: 84}]}
   for (const native of [false, true]) for (const variant of [false, true]) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
     const ref = name => native ? `(ref/func ${name})` : name
@@ -6197,13 +6215,13 @@ const models = [
     '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
   [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
     '(same-field (get x field) (get y field))'],
-  [partial, 16, '(bool/= (get left partial) (get right partial))', 'true'],
+  [partial, 17, '(bool/= (get left partial) (get right partial))', 'true'],
   [whole, 128, '(merge-known prior value seen)',
     '(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))'],
   [tags, 192, '(list/append shared extras)', 'shared'],
   [arms, 256, '(array/map selected (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get selected 0) body))'],
   [branches, 256, '(union first second)', 'first'],
-  [payloads, 128, '(same-case item other)', 'true'],
+  [payloads, 130, '(same-case item other)', 'true'],
   [alternatives, 128, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
   [patterns, 128, '(same-field (get entry field) (get member field))',
     '(! (same-field (get entry field) (get member field)))'],

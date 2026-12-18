@@ -1,0 +1,24 @@
+; Reads the value hidden behind a mutable field.
+(import/fn read "env" "read" [] i32/T)
+
+(struct/private Task [(run (-> i32/T))])
+(struct/private Box [(mut task Task)])
+(struct/private Job [(task Task)])
+(enum/private Action (First Task) (Second Task))
+
+(fn/private local [] i32/T 42)
+
+(fn/private invoke [(job Job)] i32/T
+  (apply (get (get job task) run)))
+
+(fn/private choose [(action Action)] i32/T
+  (match action
+    ((:or (First task) (Second task)) (invoke (new Job task)))))
+
+; Calls the same helper with a complete task and then a potentially unknown task.
+(fn root [(flag bool/T)] i32/T
+  (let/* [
+    (known (new Task local))
+    (box (new Box (new Task read)))]
+    (+ (invoke (new Job known))
+      (choose (if flag (variant Action First known) (variant Action Second (get box task)))))))

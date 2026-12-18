@@ -7031,6 +7031,31 @@
         "(fn loop [(jobs Jobs)] i32/T :effects [] "
         "  (let next (variant Jobs Link local jobs) (+ (run next) (loop next))))") "")))))
 
+(test "identical callback case layouts can invoke different targets after reordering named arguments"
+  (let/* [
+    (program (lambda [(a text/T) (b text/T)] (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(enum Task (Run (-> i32/T))) "
+      "(fn dispatch [(job Task) (other Task)] i32/T (match job ((Run f) (f)))) "
+      "(fn root [] i32/T "
+      "  (let/* [(safe (variant Task Run local)) (host (variant Task Run read))] "
+      "    (+ " a " " b ")))")))
+    (checked (lambda [(code text/T)]
+      (check (text/replace code "root [] i32/T" "root [] i32/T :effects []") "")))
+    (reads (lambda [(code text/T)] bool/T
+      (and
+        (text/= (report-effects code "root")
+          "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"dispatch\" \"read\")))")
+        (match (checked code)
+          ((Err {message message}) (text/contains message "root -> dispatch -> read -> env.read"))
+          (_ false)))))
+    (safe "(dispatch safe host)")
+    (host "(dispatch :other safe :job host)")]
+    (and
+      (result/is-ok (checked (program safe "(dispatch :other host :job safe)")))
+      (reads (program safe host))
+      (reads (program host safe)))))
+
 (test "shared enum branches preserve different leaves at equal depths"
   (let/* [
     (steps (array/repeat 0 24))

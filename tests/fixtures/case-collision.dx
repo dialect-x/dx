@@ -1,0 +1,23 @@
+; Reads a host value that the first visit cannot reach.
+(import/fn read "env" "read" [] i32/T)
+
+; The case index pairs 0 + 3 and 1 + 2 have the same sum.
+(enum/private Job
+  (First (-> i32/T) (-> i32/T))
+  (Second (-> i32/T) (-> i32/T))
+  (Third (-> i32/T) (-> i32/T))
+  (Fourth (-> i32/T) (-> i32/T)))
+
+(fn/private local [] i32/T 42)
+
+(fn/private invoke [(job Job)] i32/T
+  (match job
+    ((:or (First f _) (Fourth f _)) (f))
+    ((:or (Second _ f) (Third _ f)) (f))))
+
+; Calls both targets on either path through two sets of cases with the same index sum.
+(fn root [(flag bool/T)] i32/T
+  (let/* [
+    (safe (if flag (variant Job First local read) (variant Job Fourth local read)))
+    (host (if flag (variant Job Second local read) (variant Job Third local read)))]
+    (+ (invoke safe) (invoke host))))

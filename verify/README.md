@@ -735,8 +735,10 @@ A direct call and a closure capturing the receiver observe the replacement.
 A callback copied before the write observes the original value.
 Check the return value and host call count for both representations and verify that discarding either callback runs neither host function.
 
-Run `node verify/effect.mjs --model payloads --mutate` for 128 programs that select callbacks from an enum.
-Each case has the same two callbacks separated by an integer.
+Run `node verify/effect.mjs --model payloads --mutate` for 130 programs that select callbacks from an enum.
+The [case collision example](../tests/fixtures/case-collision.dx) uses case index pairs 0 and 3 versus 1 and 2 with the same sum.
+The verifier exercises both invocation orders and both branches so that a broken case comparison can suppress the call to the host.
+The remaining 128 programs give each case the same two callbacks separated by an integer.
 One case invokes the first callback and the other invokes the last one.
 The callback can be an ordinary function or a native reference and the call can occur in the guard or body.
 The model varies the case on two visits and passes the enum directly or in an immutable record.
@@ -778,9 +780,10 @@ Each pair chooses between these two cases or between one of them and `Skip`.
 The unused field contains the opposite callback so a wrong projection changes the observed host calls.
 The verifier runs both inputs of every module and checks all 256 results and host call counts.
 
-Run `node verify/effect.mjs --model partial --mutate` for 16 programs that first call a helper with a known record or enum.
+Run `node verify/effect.mjs --model partial --mutate` for 17 programs that first call a helper with a known record or enum.
 The second call can use either the same value or a value read through a mutable field.
-All 16 must report the second call as unresolved and reject an empty host bound.
+The [nested task](../tests/fixtures/partial-collision.dx) puts both calls in the same index entry, so the checker must compare the completeness of the field itself.
+All 17 must report the second call as unresolved and reject an empty host bound.
 Running each unbounded module on both inputs checks the conservative rejection even when the particular mutable field holds a local function.
 
 Run `node verify/effect.mjs --model contracts --mutate` for 48 programs that pass callbacks to a helper with a host-independent parameter.
