@@ -2883,7 +2883,8 @@
   (let digits (text/of-i32 index)
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
-(struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup))])
+; All records in a recursion group share its visibility, ordering and callback.
+(struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup)) (mut callback (option/T CallSignature))])
 (struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
@@ -3011,7 +3012,7 @@
     (group (try/result (result/of-option (type-group types index) fail)))
     (first (get group first))
     (count (get group count))
-    ; Process a native signature through its record field in either binary order.
+    ; A callback can precede or follow its record even without an edge between them.
     (callback (record-callback-type types group))
     (has-callback (match callback ((Some _) true) (_ false)))
     (inline (match callback ((Some sig) (inline-visitor types group sig)) (_ false)))
@@ -3024,7 +3025,7 @@
     (_ (match graph
       ((Some edges) :when inline (digraph/connect edges end (- end 1)))
       (_ false)))
-    (visibility (new Visibility false (variant _ None)))
+    (visibility (new Visibility false (variant _ None) (variant _ None)))
     (emit (list/prepend (variant AggregateTask Emit group members visibility) rest))
     ; Resolve earlier aggregates mentioned only by callback slots before constructing the record.
     (dependencies (match callback
@@ -3112,14 +3113,8 @@
         (match (get callback composite)
           ((Function sig)
             (let/* [
-              (direct (and (= start last) (match (get node composite)
-                ((Struct fields) (list/any fields (lambda [field]
-                  (match (get field storage)
-                    ((Value value) (callback-record value target))
-                    (_ false)))))
-                (_ false))))
               (supported (lambda [(ty ValueType)] (and (! (callback-record ty target)) (record-callback-value types ty last first))))]
-              (if (and (or direct (inline-visitor types group sig))
+              (if (and (or (= start last) (inline-visitor types group sig))
                 (list/all (get sig parameters) supported) (list/all (get sig results) supported))
                 (variant _ Some sig) (variant _ None))))
           (_ (variant _ None)))
@@ -3150,7 +3145,8 @@
 
 (fn/private grouped-callback [(types TypeSection) (index i32/T)] bool/T
   (match (type-group types index)
-    ((Some group) (callback-group types group))
+    ((Some group) (and (match (indexed-heap-kind types index) ((Some (Func)) true) (_ false))
+      (callback-group types group)))
     (_ false)))
 
 (fn/private record-callback-member [(types TypeSection) (index i32/T)] bool/T
@@ -3158,16 +3154,8 @@
     ((Some group) (record-callback-group types group))
     (_ false)))
 
-; Use the resolved field signature so calls and comparisons see the same canonical dependencies.
 (fn/private layout-callback [(layout AggregateLayout)] (option/T CallSignature)
-  (let fields (get layout fields)
-    (iter/find-map (iter/range 0 (get fields count)) (lambda [i]
-      (match (parameter-type fields i)
-        ((Callback {type {heap (TypeIndex index)} :shape}) :when (match (get (get layout visibility) explicit)
-          ((Some group) (in-group group index))
-          (_ (= index (+ (get layout index) 1))))
-          (variant _ Some shape))
-        (_ (variant _ None)))))))
+  (get (get layout visibility) callback))
 
 ; An outside function cannot acquire the identity of the group's callback.
 (fn/private conflicts-with-record-callback [(bindings DeclarationBindings) (index i32/T) (shape CallSignature)] bool/T
@@ -3189,14 +3177,14 @@
                 (_ false)))
             (_ false))))))))
 
-(fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType) (depth i32/T) (budget SignatureBudget)]
-  (result/T SlotType ExpressionError)
+(fn/private record-callback-shape [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)]
+  (result/T CallSignature ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
     (sig (try/result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature))))
     (shape (try/result (signature-layout sig (variant SignatureScope Recursive bindings group depth budget))))
     (label (if (inline-visitor types group sig) "" (source-aggregate bindings (visitor-index types group))))]
-    (variant _ Ok (variant SlotType Callback (new CallbackType ref (with shape {label label}))))))
+    (variant _ Ok (with shape {:label}))))
 
 (fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask))
   (seen (set/T i32/T)) (fail ExpressionError)]
@@ -3244,6 +3232,9 @@
       ((Some _) true)
       (_ (and (> arrays 1)
         (! (ordered-arrays types group start (array/repeat 0 arrays) 0 -1 false false))))))
+    ; Resolve one callback for the group even if many fields refer to it.
+    (_ (if (= count (get group count)) ()
+      (set visibility callback (variant _ Some (try/result (record-callback-shape bindings group 1 (signature-budget)))))))
     ; Earlier members supply parent layouts before the whole group has a canonical identity.
     (prior ((vector/create AggregateLayout)))
     (_ (try/result (iter/try-for-each (iter/range 0 count)
@@ -3257,9 +3248,12 @@
     (members (array/of-vector prior))
     ; The separator is outside the alphabet of generated field types.
     (shapes (text/join (array/map members (lambda [member] (get member shape))) "|"))
-    ; Include the callback position when interning groups with otherwise identical fields.
-    (key (if (= count (get group count)) shapes
-      (if (callback-first types group) (text/format "@callback|" shapes) (text/format shapes "|@callback"))))
+    ; The signature and position distinguish groups even when no field names the callback.
+    (key (match (get visibility callback)
+      ((Some shape)
+        (let signature (callback-key group shape)
+          (if (callback-first types group) (text/format signature "|" shapes) (text/format shapes "|" signature))))
+      ((None) shapes)))
     (canonical (match (map/get (get bindings aggregate-shapes) key)
       ((Some existing) existing)
       ((None)
@@ -3334,7 +3328,7 @@
       (_ "array")) ""))
     (writable ((set/create i32/T)))
     (widths ((map/create i32/T i32/T)))
-    (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
+    (params (try/result (aggregate-fields bindings group visibility fields is-array 0 (map/create) writable widths fail)))
     (ty (array/get (get (get (get bindings interface) types) types) index))
     (open (! (get ty final)))
     (parent (match (get ty supertype)
@@ -3413,17 +3407,27 @@
 
 ; A later signature can expose a layout seen earlier in a body.
 ; Propagate visibility from parents to children before writing declarations in reverse.
+(fn/private expose-aggregate [(bindings DeclarationBindings) (index i32/T)] unit/T
+  (match (map/get (get bindings aggregates) index)
+    ((Some layout) (set (get layout visibility) exposed true))
+    ((None) (trap))))
+
+(fn/private expose-signature [(bindings DeclarationBindings) (shape CallSignature)] unit/T
+  (let results (get shape result)
+    (do (expose-fields bindings (get shape parameters) 0)
+      (iter/for-each (iter/range 0 (get results count)) (lambda [i]
+        (expose-slot bindings (result-slot results i)))))))
+
 (fn/private expose-slot [(bindings DeclarationBindings) (slot SlotType)] unit/T
   (match slot
-    ((Gc {heap (TypeIndex child)} _)
-      (match (map/get (get bindings aggregates) child)
-        ((Some layout) (set (get layout visibility) exposed true))
-        ((None) (trap))))
-    ((:or (Callback {shape {parameters params result results}})
-      (Continuation {shape {parameters params result results}}))
-      (do (expose-fields bindings params 0)
-        (iter/for-each (iter/range 0 (get results count)) (lambda [i]
-          (expose-slot bindings (result-slot results i))))))
+    ((Gc {heap (TypeIndex child)} _) (expose-aggregate bindings child))
+    ((Callback {type {heap (TypeIndex i)} :shape})
+      (let types (get (get bindings interface) types)
+        (match (type-group types i)
+          ((Some group) :when (record-callback-group types group)
+            (expose-aggregate bindings (visitor-record types group)))
+          (_ (expose-signature bindings shape)))))
+    ((:or (Callback {:shape}) (Continuation {:shape})) (expose-signature bindings shape))
     (_ ())))
 
 (fn/private expose-fields [(bindings DeclarationBindings) (fields ParameterLayout) (i i32/T)] unit/T
@@ -3441,6 +3445,9 @@
           (do (match (get layout parent)
             ((Some base) (set (get base visibility) exposed true))
             (_ ()))
+            (match (get (get layout visibility) callback)
+              ((Some shape) (expose-signature bindings shape))
+              (_ ()))
             (expose-fields bindings (get layout fields) 0)) ())))
       (iter/for-each (iter/of-list (list/reverse layouts))
         (lambda [layout]
@@ -3480,7 +3487,7 @@
                     (text/append out "])\n")))
                 (_ ())))))))))
 
-(fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (fields (list/T FieldType)) (is-array bool/T)
+(fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility) (fields (list/T FieldType)) (is-array bool/T)
   (i i32/T) (slots (map/T i32/T SlotType)) (writable (set/T i32/T)) (widths (map/T i32/T i32/T)) (fail ExpressionError)]
   (result/T ParameterLayout ExpressionError)
   (match fields
@@ -3497,40 +3504,44 @@
             (match (get ref heap)
               ((TypeIndex child) :when (in-group group child)
                 (match (indexed-heap-kind types child)
-                  ((Some (Func)) (try/result (record-callback-slot bindings group ref 1 (signature-budget))))
+                  ((Some (Func))
+                    (let shape (try/result (result/of-option (get visibility callback) (variant ExpressionError UnsupportedSignature)))
+                      (variant SlotType Callback (new CallbackType ref shape))))
                   (_ (variant SlotType Gc ref (source-aggregate bindings child)))))
               (_ (try/result (reference-slot bindings ref (variant _ Body bindings) fail)))))))
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
           (if (get field mutable) (do (set/insert writable i) ()) ())
-          (aggregate-fields bindings group more is-array (+ i 1) slots writable widths fail))))))
+          (aggregate-fields bindings group visibility more is-array (+ i 1) slots writable widths fail))))))
 
 ; Only references inside this group receive relative positions in a key.
 ; An earlier dependency can have a later canonical index after deduplication.
 (fn/private write-aggregate-slot [(out text/Builder) (slot SlotType) (key (option/T RecGroup))] unit/T
   (match key
     ((Some group) (match slot
-      ((Callback cb) :when (match (get (get cb type) heap)
-        ((TypeIndex i) (in-group group i)) (_ false))
-        (let/* [
-          (nullable (get (get cb type) nullable))
-          (params (get (get cb shape) parameters))
-          (results (get (get cb shape) result))]
-          (do (text/append out (if nullable "(Nullable (FnRef " "(FnRef "))
-            (iter/for-each (iter/range 0 (get params count)) (lambda [i]
-              (do (write-aggregate-slot out (parameter-type params i) key) (text/append out " "))))
-            (text/append out "[")
-            (iter/for-each (iter/range 0 (get results count)) (lambda [i]
-              (do (if (= i 0) () (text/append out " "))
-                (write-aggregate-slot out (result-slot results i) key))))
-            (text/append out (if nullable "]))" "])")))))
-      ((Gc ref _) (match (get ref heap)
+      ((:or (Callback {type ref}) (Gc ref _)) (match (get ref heap)
         ((TypeIndex child) :when (in-group group child)
-          (do (text/append out (if (get ref nullable) "(Nullable @" "@"))
-            (text/append out (text/of-i32 (- child (get group first))))
-            (if (get ref nullable) (text/append out ")") ())))
-        (_ (text/append out (gc-type-name ref)))))
+          (text/append out (gc-annotation ref (text/format "@" (- child (get group first))))))
+        (_ (match slot
+          ((Gc _ _) (text/append out (gc-type-name ref)))
+          (_ (write-slot-type out slot))))))
       (_ (write-slot-type out slot))))
     (_ (write-slot-type out slot))))
+
+(fn/private callback-key [(group RecGroup) (shape CallSignature)] text/T
+  (let/* [
+    (out (text/builder))
+    (key (variant (option/T RecGroup) Some group))
+    (params (get shape parameters))
+    (results (get shape result))]
+    (do (text/append out "@callback(")
+      (iter/for-each (iter/range 0 (get params count)) (lambda [i]
+        (do (write-aggregate-slot out (parameter-type params i) key) (text/append out " "))))
+      (text/append out "[")
+      (iter/for-each (iter/range 0 (get results count)) (lambda [i]
+        (do (if (= i 0) () (text/append out " "))
+          (write-aggregate-slot out (result-slot results i) key))))
+      (text/append out "])")
+      (text/of-builder out))))
 
 (fn/private write-array-type [(out text/Builder) (layout ParameterLayout) (writable bool/T)
   (key (option/T RecGroup))] unit/T
@@ -3948,7 +3959,7 @@
   (result/T SlotType ExpressionError)
   (match (get ref heap)
     ((Func) (variant _ Ok (variant _ Erased (get ref nullable))))
-    ((TypeIndex i) :when (declared-function types i)
+    ((TypeIndex i) :when (or (declared-function types i) (grouped-callback types i))
       (result/map-error (signature-visitor use i (get ref nullable) 1 (signature-budget)) (lambda [_] fail)))
     (_ (let shape (try/result (callback-signature use types ref fail))
       (variant _ Ok (variant _ Callback (new CallbackType ref shape)))))))
@@ -4546,8 +4557,9 @@
     (_ (if boundary (return (raise fail)) ()))
     (layout (try/result (signature-aggregate-layout use (visitor-record types group) (variant HeapType Struct))))
     (canonical (try/result (result/of-option (type-group types (get layout index)) fail)))
-    (ref (new RefType nullable (variant HeapType TypeIndex (visitor-index types canonical))))]
-    (record-callback-slot bindings canonical ref depth budget)))
+    (ref (new RefType nullable (variant HeapType TypeIndex (visitor-index types canonical))))
+    (shape (try/result (record-callback-shape bindings canonical depth budget)))]
+    (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
 
 (fn/private signature-slot [(ty ValueType) (scope SignatureScope)] (result/T SlotType ExpressionError)
   (match ty
@@ -5348,13 +5360,14 @@
   (match (type-group types index) ((Some group) (= (get group count) 1)) (_ false)))
 
 ; Parameter and result types, including nullability, must match throughout.
-; Independent roots also need equal finality and singleton recursion groups.
+; Grouped roots must denote the same slot of equivalent recursion groups.
 (fn/private function-subtype [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T) (shape CallSignature)] bool/T
   (let/* [
     (entries (get types types))
     (ty (match (array/maybe-get entries source) ((Some ty) ty) (_ (return false))))
     (sig (match (get ty composite) ((Function sig) sig) (_ (return false))))]
-    (if (= source target) true
+    (if (or (= source target) (and (! (singleton-group types source))
+      (same-declaration use types source target))) true
       (and (match (callback-layout types source sig use) ((Ok actual) (same-signature shape actual)) (_ false))
         (match (get ty supertype)
           ((Some parent)
@@ -5388,19 +5401,14 @@
   (let sig (try/option (option/of-result (function-type-at types i)))
     (option/of-result (callback-layout types i sig use))))
 
-; Duplicate derived types can occupy different indices even when their parent chains are identical.
-; Compare the canonical declarations before walking past a matching ancestor.
-(fn/private same-derived [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T)] bool/T
-  (let/* [
-    (bindings (match use
-      ((:or (Body b) (Exposed b _) (TableCall b)) b)
-      (_ (return false))))
-    (canonical (lambda [(index i32/T)] (option/T i32/T)
-      (let group (try/option (type-group types index))
-        (if (declared-function types index)
-          (let [base _] (try/option (option/of-result (function-member bindings group index 1 (signature-budget))))
-            (variant _ Some base))
-          (variant _ None)))))]
+; Compare canonical declarations before walking past a matching ancestor or repeated recursion group.
+(fn/private same-declaration [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T)] bool/T
+  (let canonical (lambda [(i i32/T)] (option/T i32/T)
+    (if (or (declared-function types i) (grouped-callback types i))
+      (match (signature-visitor use i false 1 (signature-budget))
+        ((Ok (Callback {type {heap (TypeIndex index)}})) (variant _ Some index))
+        (_ (variant _ None)))
+      (variant _ None)))
     (match (canonical source)
       ((Some a) (match (canonical target) ((Some b) (= a b)) (_ false)))
       (_ false))))
@@ -5414,7 +5422,7 @@
     (ty (match (array/maybe-get entries source) ((Some ty) ty) (_ (return false))))
     (_ (match (get ty supertype)
       ((Some _) :when (and (!= source target) (match (get (array/get entries target) supertype) ((Some _) true) (_ false))
-        (same-derived use types source target))
+        (same-declaration use types source target))
         (return (match actual ((Some shape) (same-signature shape expected)) (_ true))))
       (_ ())))
     (parent (match (get ty supertype)
@@ -5876,7 +5884,8 @@
         (let/* [
           (bindings (try/result (result/of-option (get ctx bindings) failure)))
           (actual (try/result (call-signature bindings index)))
-          (_ (if (known-call-subtype use types ty target shape :actual actual) ()
+          ; The direct call has no outer label and the type indices establish its group identity.
+          (_ (if (known-call-subtype use types ty target (with shape {label ""}) :actual actual) ()
             (raise (variant ExpressionError UnsupportedOperandType position))))
           ; Check the parent's promise before forwarding the child's results directly.
           (_ (if (and tail (! (same-results (get actual result) results))

@@ -1492,7 +1492,22 @@ for (const module of recoveredModules(importedExports, ['record', 'alias', 'samp
 }
 
 {
-  const signature = '(rec (type $f (func (param i32))) (type (struct)))'
+  // A disconnected record is still part of the callback's type at the link boundary.
+  const signature = '(type $f (func (param i32)))'
+  const group = `(rec ${signature} (type (struct)))`
+  const hosts = type => recoveredModules(`(module ${type} (func (export "f") (type $f)))`, ['f'])
+    .map(module => new WebAssembly.Instance(module).exports)
+  const matching = hosts(group)
+  const other = hosts(`(rec (type (struct)) ${signature})`)
+  const relay = `(module ${group} (import "host" "f" (func (type $f))) (export "field" (func 0)))`
+  for (const module of recoveredModules(relay, ['field'])) {
+    for (const host of matching) assert.equal(new WebAssembly.Instance(module, {host}).exports.field, host.f)
+    for (const host of other) assert.throws(() => new WebAssembly.Instance(module, {host}), WebAssembly.LinkError)
+  }
+}
+
+{
+  const signature = '(rec (type $f (func (param i32))) (type (struct)) (type (struct)))'
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
     input: `(module ${signature} (import "host" "f" (func (type $f))) (export "field" (func 0)))`,
   })

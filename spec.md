@@ -528,11 +528,16 @@ The [nestedDataFallbacks model](verify/README.md) checks both paths independentl
 The tag, continuation and underlying function must each be a final root in a singleton recursion group.
 The [continuation tests](tests/continuation-recovery.mjs) link original and rebuilt modules in both directions and check payload and reply nullability separately.
 
+[Wasm recovery](std/wasm.dx) recognizes corresponding callback and record types across copies of a recursion group.
+The callback and its position contribute to group identity even when no field references it.
+Repeated references inside a group share one resolved callback signature.
+The [linker](tests/cli-recovery.mjs) and [runtime tests](tests/gc-recovery.mjs) check mismatched groups at import and indirect call boundaries.
+
 ## Next small milestone
 
-Recognize equivalent copies of Wasm recursion groups when recovering record operations.
-Compare a type's position and its complete group, including siblings outside the immediate reference path.
-Preserve sharing while following repeated callback types and reject different group layouts.
+Reduce the cost of fresh Wasm instances in large `dx test` suites.
+Let the runner select a test by table index while retaining the named exports of the standalone `tests` command.
+Keep property seeds, source ranges, failure details and test isolation intact.
 
 ## Implementation notes
 

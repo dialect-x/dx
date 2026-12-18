@@ -2561,6 +2561,41 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
     const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     return new WebAssembly.Instance(client, {lib}).exports
   }
+  // Indirect calls check the record and member order even when the callback has the same signature.
+  const detached = assemble(`(module
+    (rec (type $a (func (result i32))) (type (struct)))
+    (rec (type $b (func (result i32))) (type (struct)))
+    (rec (type (struct)) (type $swapped (func (result i32))))
+    (rec (type $changed (func (result i32))) (type (struct (field i32))))
+    (type $plain (func (result i32)))
+    (func $answer (type $a) i32.const 42)
+    (global $alias (ref $b) (ref.func $answer))
+    (table funcref (elem $answer))
+    (func (export "direct") (result i32) global.get $alias call_ref $b)
+    (func (export "equal") (result i32) i32.const 0 call_indirect (type $b))
+    (func (export "swapped") (result i32) i32.const 0 call_indirect (type $swapped))
+    (func (export "changed") (result i32) i32.const 0 call_indirect (type $changed))
+    (func (export "plain") (result i32) i32.const 0 call_indirect (type $plain)))`)
+  const rebuilt = compile(recoverAll(detached))
+  for (const bytes of [detached, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.direct(), 42)
+    assert.equal(api.equal(), 42)
+    assert.throws(api.swapped, WebAssembly.RuntimeError)
+    assert.throws(api.changed, WebAssembly.RuntimeError)
+    assert.throws(api.plain, WebAssembly.RuntimeError)
+  }
+  // An exposed record can refer to a callback whose own record has no such field.
+  const nested = assemble(`(module
+    (rec (type $f (func (result i32))) (type (struct)))
+    (rec (type $job (func (result i32))) (type (struct (field (ref $f)) (field (ref $job)))))
+    (func $answer (type $job) i32.const 42)
+    (global (export "slot") (ref $job) (ref.func $answer)))`)
+  const saved = compile(recover(nested, 'slot'))
+  for (const bytes of [nested, saved, compile(recoverAll(saved))]) {
+    const {slot} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(slot.value(), 42)
+  }
   // Offset both indices and repeat the group with different debug names.
   const duplicate = group.replaceAll('$node', '$other').replaceAll('$callback', '$second')
   const prefix = '(type (func)) '.repeat(9)

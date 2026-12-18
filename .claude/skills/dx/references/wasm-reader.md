@@ -619,7 +619,10 @@ The [callback tests](../../../../tests/callback-recovery.mjs) link exports recov
 
 A record and its callback can appear in either order in a two-member Wasm recursion group.
 For a leading callback or one whose signature does not refer back to the record, the reader emits a [named native callback](types.md#named-native-callbacks) and preserves binary order with `wasm/rec`.
-The record must contain a field referencing that callback.
+The record may have no field referencing the named callback.
+Both members still contribute to the group’s identity, including the callback signature and position.
+A callback global can use the corresponding slot of an equivalent group.
+Swapping the members or omitting the record produces a distinct type at link time and at an indirect call.
 An ordinary signature outside the group stays separate even when its parameters and results match.
 Local definitions and [host imports](wasm-interop.md) using that signature get a `:wasm/type` annotation.
 The reader checks each imported parameter and result for package identity before retaining the callback group.
