@@ -642,11 +642,15 @@ The [focused Wasm runner](tests/focused.mjs) accepts `--adapter` for `continuati
 It builds the reader and recovered modules with the same in-memory compiler.
 With `--compiler` these groups reuse the compiled command and give each fixture fresh imports and an isolated instance.
 
+A [standalone continuation](.claude/skills/dx/references/wasm-reader.md#continuations) can refer to an earlier open, derived or self-recursive callback.
+Recovery preserves the callback’s declared parent and the continuation’s own finality.
+The [link tests](tests/continuation-recovery.mjs) resume a child callback through a parent signature and reject widening between unrelated continuations.
+
 ## Next small milestone
 
-Recover a continuation whose callback refers to a previously declared open or derived function type.
-Preserve its parent, nullability and aliases across construction, binding and re-export.
-Use independent Wasm consumers to check callback identity and the resumed result.
+Recover a continuation with a declared parent.
+Check callback compatibility before emitting the parent chain and keep equivalent named roots shared.
+Verify construction, binding and resumption through a parent in a separate consumer.
 
 ## Implementation notes
 

@@ -132,6 +132,8 @@ Standalone declarations import `std/pair`.
 Include that import when compiling an expression fragment yourself.
 General struct construction and field access still require declaration recovery support.
 
+### Continuations
+
 In a decoded function body, `(ContNew type)` names the continuation type and `(ContBind source target)` carries both continuation type indices.
 `(Suspend tag)` carries a tag index.
 `(Switch type tag)` carries one of each.
@@ -141,11 +143,30 @@ The reader preserves handler order and reports `InvalidResumeHandler` at an unkn
 
 Declaration recovery supports `cont.new`, `cont.bind` and `resume` with or without handlers.
 It emits [one-shot continuation operations](wasm-interop.md#one-shot-continuations).
-A continuation root can name an earlier final function root in a singleton group or [share a recursion group with its callback](#recursive-functions-and-continuations).
-For a singleton continuation the reader uses `cont/T` for a final type and [declares a name](types.md#named-continuations) such as `(cont/type Job (FnRef i32/T i32/T) :wasm/open)` for an open one.
-Equivalent open roots share a name even if their function signatures use different type indices.
+A continuation root can name an earlier function in a singleton group or [share a recursion group with its callback](#recursive-functions-and-continuations).
+An open, derived or self-recursive function retains its [declared callback type](#groups-of-function-types).
+The reader uses `cont/T` for a final standalone root with an anonymous callback.
+Otherwise it [declares a name](types.md#named-continuations) such as `(cont/type Job Step)` or `(cont/type Job (FnRef i32/T i32/T) :wasm/open)`.
+Two standalone roots share a name when they have the same finality and equivalent callbacks, even if their type indices differ.
 A name used only inside the recovered module gets a private declaration.
-Construction selects an open target explicitly with `(as Job (cont/new worker))`.
+Construction selects a named target explicitly with `(as Job (cont/new worker))`.
+A worker can have a declared subtype of the callback.
+This relationship alone does not make a continuation over the child a subtype of the one over the parent.
+
+```dx
+(fn/type/private Step (FnRef (FnRef i32/T) i32/T) :wasm/open)
+(fn/type/private Ignore (FnRef non-null-funcref i32/T) :wasm/parent Step)
+(cont/type/private Job Step)
+
+(fn/private argument [] i32/T 7)
+(fn/private ignore [(f non-null-funcref)] i32/T :wasm/type Ignore 42)
+
+; Resumes the declared child through its parent’s continuation.
+(fn answer [] i32/T
+  (let worker (as (Nullable Step) (ref/func ignore))
+    (cont/resume (as Job (cont/new worker)) (ref/func argument))))
+```
+
 A single callback result uses its bare type.
 For multiple results, recovery writes an ordered list such as `[i32/T i64/T]`, selects named targets with `ref/values` and binds all fields from one resume.
 For zero results, recovery writes `[]` in the result slot, uses `ref/values` for a named function and retains the resume for its effects without pushing a value.
@@ -257,6 +278,8 @@ Wasmtime 48 cannot execute that combination.
 Run `tests/run-wasm.sh continuation-recovery` for [selected and whole-module round trips](../../../../tests/continuation-recovery.mjs).
 The fixture validates the original and rebuilt binaries with wasm-tools and compares results and traps in Wasmtime with stack switching enabled.
 Use `wasm-bodies` for instruction decoding.
+
+### Names, exports and imports
 
 Use `(wasm/memory-name bytes index)` to read the memory name map.
 Indices count imported memories first.
@@ -1111,7 +1134,7 @@ The source compiler may inline unnamed values.
 
 Use `(wasm/all-declarations bytes)` to recover every local function and export.
 The reader schedules definitions in function-index order and writes each body once, including unused helpers.
-A local function can use a final root type in a singleton group, a member of a [group of function types](#groups-of-function-types), a [recursive continuation’s callback](#recursive-functions-and-continuations) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
+A local function can use a standalone function type with or without a parent, a member of a [group of function types](#groups-of-function-types), a [recursive continuation’s callback](#recursive-functions-and-continuations) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
 An unsupported body fails the whole request.
 Named export selections can omit an unrelated unsupported body.
 Recovered definitions are private, and multi-value modules declare `(module/exports explicit)` so `std/pair` dependencies do not add host exports.
@@ -1865,7 +1888,7 @@ A recursive callback can also refer directly to its own record.
 A function underlying a singleton continuation must precede the continuation.
 Within a recursive pair either member can come first.
 A continuation and its underlying function occupy one level together.
-Repeated uses of a named open continuation still count against the enclosing signature’s expansion limit.
+Repeated uses of a named continuation still count against the enclosing signature’s expansion limit.
 At level 16, scalar and supported abstract reference slots still work.
 
 To bound the size of the inline types it emits, the reader allows 4,096 units of expansion per enclosing signature.

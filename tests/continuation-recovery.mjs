@@ -621,6 +621,9 @@ export function checkContinuations(path, reverse, compile) {
   for (const [source, target, declarations, needed] of [
     ['(param anyref)', '(param (ref $cell))', cell, /\(struct\/private /],
     ['(param anyref)', '(param (ref $cell))',
+      '(type $step (sub (func))) (type $task (sub (cont $step))) (type $cell (struct (field (ref $task))))',
+      /\(cont\/type\/private \w+ \w+ :wasm\/open\)/],
+    ['(param anyref)', '(param (ref $cell))',
       '(type $step (func)) (type $task (sub (cont $step))) (type $cell (struct (field (ref $task))))',
       /\(cont\/type\/private /],
     ['(param (ref $base)) (result (ref $leaf))', '(param (ref $leaf)) (result (ref $base))',
@@ -637,9 +640,9 @@ export function checkContinuations(path, reverse, compile) {
       validate()
     }
   }
-  // An open root still requires an anonymous function and its own singleton group.
+  // Keep unrelated recursion groups and continuation parents out of the standalone root path.
   for (const types of [
-    '(type $step (sub (func))) (type $task (sub (cont $step)))',
+    '(rec (type $step (func)) (type (func))) (type $task (sub (cont $step)))',
     '(type $step (func)) (rec (type $task (sub (cont $step))) (type (func)))',
     '(type $step (func)) (type $base (sub (cont $step))) (type $task (sub $base (cont $step)))',
   ]) {
@@ -1158,6 +1161,34 @@ export function checkContinuations(path, reverse, compile) {
     (func (export "run") (result i32)
       ref.func $id cont.new $k global.set $slot
       i32.const 42 global.get $slot resume $k))`)
+
+  // The final continuation takes an open callback and accepts its declared subtype.
+  const namedTask = `(type $input (func))
+    (type $step (sub (func (param (ref $input)) (result i32))))
+    (type $work (sub final $step (func (param (ref func)) (result i32))))
+    (type $task (cont $step))`
+  crossLink(`(module ${namedTask}
+    (func $answer (type $work) i32.const 42) (elem declare func $answer)
+    (func (export "make") (result (ref $task)) ref.func $answer cont.new $task))`, 'make',
+    `(module ${namedTask}
+      (import "host" "make" (func $make (result (ref $task))))
+      (func $arg (type $input)) (elem declare func $arg)
+      (func (export "run") (result i32) ref.func $arg call $make resume $task))`)
+
+  // Extending a callback alone cannot widen an existing continuation.
+  assemble(`(module ${namedTask} (type $other (cont $work))
+    (func (export "run") (param (ref $other)) (result (ref $task)) local.get 0))`)
+  assert.deepEqual(reverse('run'), {status: 1, stdout: '', stderr: 'unsupported operand type at instruction 1\n'})
+
+  // Even an array of continuations must retain the hidden record in the callback's parent.
+  assemble(`(module (type $cell (struct (field i32)))
+    (type $step (sub (func (param (ref $cell)))))
+    (type $work (sub final $step (func (param anyref))))
+    (type $task (cont $work)) (type $queue (array (mut (ref null $task))))
+    (import "host" "run" (func $run (param (ref $queue)))) (export "run" (func $run)))`)
+  validate()
+  assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+    stderr: 'unsupported function signature or mismatched tail call results\n'})
 
   // The producer and consumer must agree on the reverse order and both open flags.
   const recursive = `(rec (type $task (sub (cont $step)))

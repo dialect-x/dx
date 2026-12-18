@@ -219,6 +219,39 @@
         ((Err (Expression (UnsupportedOperandType 2))) true)
         (_ false)))))
 
+; Only callback one declares callback zero as its parent.
+; Callback two has an identical signature but no parent.
+(test "cont.new accepts a declared callback subtype without widening unrelated functions"
+  (let/* [
+    (module (lambda [(callback i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 24 5 80 0 96 0 0 79 1 0 96 0 0 96 0 0 93 0 96 1 100 callback 1 100 3
+        3 2 1 4
+        7 5 1 1 102 0 0
+        10 8 1 6 0 32 0 224 3 11))))]
+    (and
+      (match (wasm/declaration (module 1) "f")
+        ((Ok source) (and
+          (text/contains source "(cont/type R0000000003 R0000000000)")
+          (text/contains source "(as R0000000003 (cont/new (as (Nullable R0000000000) p0)))")))
+        (_ false))
+      (match (wasm/declaration (module 2) "f")
+        ((Err (Expression (UnsupportedOperandType 1))) true)
+        (_ false)))))
+
+(test "standalone continuations share their equivalent named callbacks"
+  (let bytes (binary (byte-array/literal
+    1 22 5 80 0 96 0 0 80 0 96 0 0 93 0 93 1 96 1 100 2 1 100 3
+    3 2 1 4
+    7 5 1 1 102 0 0
+    10 6 1 4 0 32 0 11))
+    (match (wasm/declaration bytes "f")
+      ((Ok source) (and
+        (text/contains source "[(p0 R0000000002)] R0000000002")
+        (text/contains source "(cont/type R0000000002 R0000000000)")
+        (! (text/contains source "R0000000003"))))
+      (_ false))))
+
 ; The first slot is an open continuation and its callback returns that continuation.
 (test "a recursive continuation can precede the callback that returns it"
   (let bytes (binary (byte-array/literal

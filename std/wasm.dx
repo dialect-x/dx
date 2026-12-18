@@ -3495,10 +3495,15 @@
         (or (and (! (text/= (get shape label) ""))
           (! (record-callback-member (get (get bindings interface) types) index)))
           (stable-signature bindings shape))))
-    ; The group checks both members together without following its back edge.
-    ((Continuation {type {heap (TypeIndex index)}})
-      :when (! (singleton-group (get (get bindings interface) types) index))
-      (stable-group bindings index))
+    ; A named callback can inherit hidden records even when its own signature has none.
+    ((Continuation {type {heap (TypeIndex index)} :shape})
+      (let types (get (get bindings interface) types)
+        (if (singleton-group types index)
+          (match (get (array/get (get types types) index) composite)
+            ((Continuation callback) (and (stable-group bindings callback) (stable-signature bindings shape)))
+            (_ false))
+          ; The group checks both members together without following its back edge.
+          (stable-group bindings index))))
     ((:or (Callback {:shape}) (Continuation {:shape})) (stable-signature bindings shape))
     (_ true)))
 
@@ -5810,9 +5815,9 @@
     ((:or (Body b) (TableCall b) (Exposed b _) (Tag b)) (variant _ Ok b))
     (_ (raise failure))))
 
-; A standalone open root has the same identity wherever its anonymous function signature is repeated.
+; A standalone root inherits the canonical callback name and has its own finality.
 ; Resolve the full signature at each use to charge its expansion and check any external boundary.
-(fn/private open-continuation [(scope SignatureScope) (index i32/T) (shape CallSignature) (failure ExpressionError)]
+(fn/private named-continuation [(scope SignatureScope) (index i32/T) (shape CallSignature) (final bool/T) (failure ExpressionError)]
   (result/T CallSignature ExpressionError)
   (let/* [
     (use (match scope
@@ -5821,7 +5826,11 @@
     (bindings (try/result (continuation-bindings use failure)))
     (roots (get bindings continuations))
     (out (text/builder))
-    (key (do (write-native-signature out "(FnRef " shape) (text/of-builder out)))
+    (key (do
+      (if (text/= (get shape label) "") (write-native-signature out "(FnRef " shape)
+        (text/append out (get shape label)))
+      (if final () (text/append out " :wasm/open"))
+      (text/of-builder out)))
     (base (match (map/get (get roots canonical) key)
       ((Some canonical) canonical)
       (_ (do (map/put (get roots canonical) key index)
@@ -5842,7 +5851,24 @@
           (signature (match (map/get (get roots signatures) index) ((Some value) value) (_ (trap))))]
           (text/append (get bindings source)
             (text/format (if (set/contains (get roots exposed) name) "(cont/type " "(cont/type/private ")
-              name " " signature " :wasm/open)\n")))))))
+              name " " signature ")\n")))))))
+
+; A named callback and its continuation use the same expansion budget and boundary checks.
+(fn/private continuation-member [(scope SignatureScope) (group RecGroup) (callback i32/T) (failure ExpressionError)]
+  (result/T (pair/T DeclarationBindings CallbackType) ExpressionError)
+  (let/* [
+    ([use budget] (match scope
+      ((:or (Module _ budget use) (Inside _ _ _ budget use)) (pair/make use budget))
+      (_ (return (raise failure)))))
+    (bindings (try/result (continuation-bindings use failure)))
+    (depth (match scope ((Inside _ _ d _ _) (+ d 1)) (_ 1)))
+    ([canonical shape] (try/result (function-member bindings group callback depth budget)
+      :map-error (lambda [error] (signature-failure error failure))))
+    (_ (match use
+      ((:or (Exposed _ true) (TableCall _) (Tag _)) :when (! (stable-group bindings callback)) (raise failure))
+      (_ ())))
+    (ref (new RefType true (variant HeapType TypeIndex canonical)))]
+    (variant _ Ok (pair/make bindings (new CallbackType ref shape)))))
 
 (fn/private paired-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T ContinuationLayout ExpressionError)
@@ -5850,19 +5876,20 @@
     (group (try/result (result/of-option (type-group types index) failure)))
     ([callback continuation] (try/result (result/of-option (continuation-pair types group) failure)))
     (_ (if (= index continuation) () (raise failure)))
-    ([use budget] (match scope
-      ((:or (Module _ budget use) (Inside _ _ _ budget use)) (pair/make use budget))
-      (_ (return (raise failure)))))
-    (bindings (try/result (continuation-bindings use failure)))
-    (depth (match scope ((Inside _ _ d _ _) (+ d 1)) (_ 1)))
-    ([_ shape] (try/result (function-member bindings group index depth budget)
-      :map-error (lambda [error] (signature-failure error failure))))
-    (_ (match use
-      ((:or (Exposed _ true) (TableCall _) (Tag _)) :when (! (stable-group bindings index)) (raise failure))
-      (_ ())))
-    ([canonical target] (try/result (result/of-option (map/get (get (get bindings functions) members) callback) failure)))
-    (ref (new RefType true (variant HeapType TypeIndex canonical)))]
-    (variant _ Ok (new ContinuationLayout (new CallbackType ref target) shape))))
+    ([bindings cb] (try/result (continuation-member scope group callback failure)))
+    ([_ shape] (try/result (result/of-option (map/get (get (get bindings functions) members) index) failure)))]
+    (variant _ Ok (new ContinuationLayout cb shape))))
+
+(fn/private standalone-callback [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
+  (result/T CallbackType ExpressionError)
+  (let/* [
+    (group (try/result (result/of-option (type-group types index) failure)))
+    (_ (if (!= (get group count) 1) (raise failure) ()))]
+    (if (or (declared-function types index) (self-callback types index))
+      (let [_ callback] (try/result (continuation-member scope group index failure))
+        (variant _ Ok callback))
+      (let ref (new RefType true (variant HeapType TypeIndex index))
+        (variant _ Ok (new CallbackType ref (try/result (resolve-signature scope ref failure))))))))
 
 (fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T ContinuationLayout ExpressionError)
@@ -5870,10 +5897,11 @@
     (match (array/get (get types types) index)
       ({:final composite (Continuation target)}
         (let/* [
-          (ref (new RefType true (variant HeapType TypeIndex target)))
-          (shape (try/result (resolve-signature scope ref failure)))]
-          (variant _ Ok (new ContinuationLayout (new CallbackType ref shape)
-            (if final shape (try/result (open-continuation scope index shape failure)))))))
+          (cb (try/result (standalone-callback scope types target failure)))
+          (shape (get cb shape))]
+          (variant _ Ok (new ContinuationLayout cb
+            (if (and final (text/= (get shape label) "")) shape
+              (try/result (named-continuation scope index shape final failure)))))))
       (_ (raise failure)))))
 
 ; Keep the continuation's own index and nullability at the call boundary.
