@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -61,6 +62,14 @@
     ((:array (:or "type" "definition" "references") "--offset" n) (coordinate n 0))
     ((:array (:or "type" "definition" "references") row col) (and (coordinate row 1) (coordinate col 1)))
     (_ false)))
+
+; Selects an exact entry name declared when a batch session started.
+; Other lines still go through the ordinary request validator.
+(fn batch-entry [(files (array/T text/T)) (line text/T)] (option/T text/T)
+  (if (and (> (array/length files) 0) (text/starts-with line "entry "))
+    (let file (text/slice line 6 (text/code-unit-length line))
+      (array/find files (lambda [name] (text/= name file))))
+    (variant _ None)))
 
 ; Validates a public checker request before opening source files.
 ; Preserves literal payloads and excludes internal build and evaluation commands.

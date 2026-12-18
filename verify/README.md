@@ -61,10 +61,12 @@ Choose one of `--adapter` and `--compiler` per run.
 
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
 Each selected model runs once and unknown names fail before compilation.
-Independent models run concurrently with up to eight workers by default, bounded by available CPUs and one GiB of available memory per worker.
+Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
 Each model uses a private input file and runs its cases in order.
-The verifier checks and replays cases in separate Wasmtime sessions and reads emitted modules directly from compiler replies.
+Each worker keeps one Wasmtime process and starts a fresh compiler session for each check or replay pass.
+The compiler only accepts entry switches to the declared model files and resets its caches even when a replay reuses the same path.
+The verifier reads emitted modules directly from compiler replies.
 Progress lines from different models can interleave.
 Mutation checks run serially after the selected models pass.
 

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
-import {availableParallelism, tmpdir} from 'node:os'
-import {isAbsolute, join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {basename, isAbsolute, join} from 'node:path'
 import {parseArgs} from 'node:util'
+import {bootstrapJobs} from '../tests/bootstrap-worker.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
@@ -14,9 +15,7 @@ import {compilerArgs, sourceDiagnostic, sourceLayout} from '../tools/standalone.
 const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
   compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string', multiple: true}, jobs: {type: 'string'},
 }})
-const concurrency = jobs === undefined
-  ? Math.max(1, Math.min(8, availableParallelism(), Math.floor(process.availableMemory() / 2 ** 30)))
-  : Number(jobs)
+const concurrency = jobs === undefined ? bootstrapJobs() : Number(jobs)
 if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Expected --jobs to be a positive integer')
 if (adapter !== undefined && (!adapter || compiler !== undefined)) {
   throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
@@ -6334,27 +6333,31 @@ const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 // A model keeps its own source path across checks, replays and mutation comparisons.
 const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
 
-// Check and replay in separate standalone sessions for each model.
-// Read module bytes directly from the compiler.
-function startSession(command, file) {
+// Each worker can start isolated sessions for the declared model files in this directory.
+const batch = ['--', '--batch', ...Array.from(inputs.values(), file => basename(file))]
+
+async function withSession(command, file, worker, run) {
   const layout = sourceLayout(file)
-  const session = compilerSession(compilerArgs(command, layout, 'session'))
-  return {
-    async request(line, evidence) {
-      const reply = await session.request(line, evidence && (raw => evidence.replies.push(raw)))
-      if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
-      return reply
-    },
-    finish: session.finish,
+  const session = worker?.session ?? compilerSession(compilerArgs(command, layout, 'session', worker ? batch : []))
+  if (worker?.session) assert.deepEqual(await session.request('entry ' + layout.file), {ok: true}, file)
+  else if (worker) worker.session = session
+  async function request(line, evidence) {
+    const reply = await session.request(line, evidence && (raw => evidence.replies.push(raw)))
+    if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+    return reply
+  }
+  try {
+    return await run(request)
+  } finally {
+    if (!worker) await session.finish()
   }
 }
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayValues(command, source, count, evidence) {
+async function replayValues(command, source, count, evidence, worker) {
   const file = inputs.get(source)
-  const {request, finish} = startSession(command, file)
   let modules = 0, executions = 0, previous
-  try {
+  return withSession(command, file, worker, async request => {
     for (const {text, sameAsPrevious, replay = text.replace(' :effects []', ''), calls, result, runs = [{calls, result}]} of source()) {
       writeFileSync(file, replay)
       const reply = await request('module')
@@ -6396,16 +6399,13 @@ async function replayValues(command, source, count, evidence) {
     assert.equal(modules, count)
     console.log(`Matched results and host calls in ${modules} Wasm modules over ${executions} executions (${source.name})`)
     return executions
-  } finally {
-    await finish()
-  }
+  })
 }
 
-async function verify(command, source, count, mutation = null, evidence) {
+async function verify(command, source, count, mutation = null, evidence, worker) {
   const file = inputs.get(source)
-  const {request, finish} = startSession(command, file)
   let accepted = 0, denied = 0
-  try {
+  return withSession(command, file, worker, async request => {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
       if ((path !== undefined || report !== undefined) && mutation !== 'bound') {
@@ -6539,9 +6539,7 @@ async function verify(command, source, count, mutation = null, evidence) {
     assert.ok(!mutation, `${source.name} ${mutation} mutation escaped detection`)
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
-  } finally {
-    await finish()
-  }
+  })
 }
 
 // An import-free seed can build each checker from the same source snapshot.
@@ -6598,17 +6596,22 @@ try {
   // Start larger models first and keep each model's request sequence intact.
   const queue = chosen.slice().sort((a, b) => a[1] - b[1])
   async function worker() {
-    while (queue.length) {
-      const [source, count] = queue.pop()
-      const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
-      if (evidence) substituted.set(source, evidence)
-      await verify(command, source, count, null, evidence)
-      programs += count
-      if (replay.has(source)) {
-        const runs = await replayValues(command, source, count, evidence)
-        executions += runs
-        modules += count
+    const active = {}
+    try {
+      while (queue.length) {
+        const [source, count] = queue.pop()
+        const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
+        if (evidence) substituted.set(source, evidence)
+        await verify(command, source, count, null, evidence, active)
+        programs += count
+        if (replay.has(source)) {
+          const runs = await replayValues(command, source, count, evidence, active)
+          executions += runs
+          modules += count
+        }
       }
+    } finally {
+      await active.session?.finish()
     }
   }
   // Drain active sessions before the shared compiler and temporary inputs are removed.

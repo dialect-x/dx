@@ -1,5 +1,5 @@
-import {standaloneSession} from '../tools/standalone-session.mjs'
-import {compileStandalone, definitionPath, sourceLayout} from '../tools/standalone.mjs'
+import {compilerSession, standaloneSession} from '../tools/standalone-session.mjs'
+import {compileStandalone, compilerArgs, definitionPath, sourceLayout} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -25,6 +25,35 @@ const fresh = (format, ...flags) => {
   const file = join(cwd, 'fresh.' + format)
   execFileSync(dx, ['build', ...flags, entry, '-o', file, '--format', format], {cwd})
   return readFileSync(file)
+}
+
+// Only declared files may start a new session and every switch must pick up current inputs.
+async function batchBuilds() {
+  const other = join(cwd, 'second entry.dx')
+  writeFileSync(entry, '(fn answer [] i32/T 21)')
+  writeFileSync(other, '(import leaf) (fn answer [] i32/T (leaf/value))', {flag: 'wx'})
+  writeFileSync(leaf, '(fn value [] i32/T 42)')
+  const names = ['--', '--batch', 'main.dx', 'second entry.dx']
+  const session = compilerSession(compilerArgs(standalone, sourceLayout(entry), 'session', names))
+  async function verify(file) {
+    const {wasm, inputs} = JSON.parse(compileStandalone(standalone, file, 'module-inputs'))
+    const sources = inputs.filter(([, digest]) => digest !== null).map(([path]) => path)
+    assert.deepEqual(await session.request('module'), {ok: true, wasm, sources})
+  }
+  try {
+    await verify(entry)
+    assert.equal((await session.request('entry leaf.dx')).ok, false)
+    await verify(entry)
+    assert.deepEqual(await session.request('entry second entry.dx'), {ok: true})
+    await verify(other)
+    writeFileSync(leaf, '(fn value [] i32/T true)')
+    assert.deepEqual(await session.request('entry second entry.dx'), {ok: true})
+    assert.match((await session.request('check')).diagnostic, /leaf\.dx/)
+    assert.deepEqual(await session.request('entry main.dx'), {ok: true})
+    await verify(entry)
+  } finally {
+    await session.finish()
+  }
 }
 
 // Alternate command and module emission on one prepared graph, including after a failed build.
@@ -218,6 +247,7 @@ try {
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
   await mixedBuilds()
+  await batchBuilds()
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

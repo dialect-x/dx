@@ -90,6 +90,11 @@ Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm
 Use `--site validate-offset` for a private compound result, `--site spelling-at` for a public one or `--site record` for a generic function.
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
 
+For independent cases with the same directory grants, `--entry a.dx session -- --batch a.dx b.dx` accepts `entry b.dx` as a fresh session.
+Every switch discards the current graph, documents and reply cache, even for the same path.
+Keep entry switching out of public `check --stdio` requests.
+Run `tests/commands.sh build-session effect-model` with a rebuilt command and include a denied entry followed by a valid request on the original file.
+
 Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.
 Compare against fresh sessions with `node tests/check-session.mjs --compiler FILE.wasm --reuse` and run the `libraries` group for workspace and lockfile edits.
 

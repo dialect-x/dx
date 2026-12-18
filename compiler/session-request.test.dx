@@ -64,8 +64,16 @@
       "type --sexp --sexp --select (atom a)" "type --sexp --select" "definition --sexp --select (atom a)")
       (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
 
+(test "only declared batch entries can replace the current session"
+  (let files (array/literal _ "main.dx" "two words.dx")
+    (and
+      (match (session-request/batch-entry files "entry two words.dx") ((Some "two words.dx") true) (_ false))
+      (match (session-request/batch-entry (array/literal _) "entry main.dx") ((None) true) (_ false))
+      (array/all (array/literal _ "main.dx" "entry" "entry " "entry main.dx " "entry ./main.dx" "entry other.dx")
+        (lambda [line] (match (session-request/batch-entry files line) ((None) true) (_ false)))))))
+
 (test "public checker requests exclude module, command and evaluation operations"
-  (array/all (array/literal _ "" "build" "module" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
+  (array/all (array/literal _ "" "entry main.dx" "build" "module" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
     (lambda [line]
       (match (session-request/try-checker line)
         ((Err message) (text/starts-with message "expected check, check-source JSON"))

@@ -74,8 +74,11 @@ The [command, module and test caches](tools/artifact.mjs) store raw Wasm after a
 A single SHA-256 digest covers both fields.
 Test listings can reuse executable records, while an entry with no Wasm bytes can serve only another listing.
 
-The [effect verifier](verify/effect.mjs) reuses one compiler selection and gives each model separate check and replay sessions.
-The model compares observed host calls and results with its independent predictions.
+Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants.
+The compiler starts a fresh session for each model and its replay, including when they use the same path.
+Only entries named when starting a batch can replace the current entry.
+The [session tests](tests/build-session.mjs) cover a denied switch, a changed import and a return to the original file.
+The verifier compares observed host calls and results with each model’s independent predictions.
 Use `node verify/effect.mjs --jobs 1` to limit the verifier to one model at a time.
 
 Inherited read-only callbacks may narrow their allowed host imports.
