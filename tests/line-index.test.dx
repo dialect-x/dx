@@ -12,8 +12,9 @@
         (line (get point line))
         (column (get point column))
         (next (if (< at (text/code-unit-length s)) (text/code-unit-at s at) -1))
-        (inside (or (and (>= next 56320) (<= next 57343))
-          (and (= next 10) (> at 0) (= (text/code-unit-at s (- at 1)) 13))))]
+        (previous (if (> at 0) (text/code-unit-at s (- at 1)) -1))
+        (inside (or (and (>= previous 55296) (<= previous 56319) (>= next 56320) (<= next 57343))
+          (and (= next 10) (= previous 13))))]
         (and
           (text/= (text/format "test:" line ":" column) (reader/location "test" s at))
           (match (line-index/maybe-offset index line column)
@@ -22,6 +23,21 @@
 
 (test "indexed locations agree with the reader at every UTF-16 boundary"
   (array/all (array/literal text/T "" "🙂" "a🙂🙂b" "🙂\r🙂\n🙂\r\n🙂" "\r\r\n\n" "🙂\r\n\r\n" "a\u0301\nβ\r末") agrees))
+
+(test "unpaired host units occupy individual columns and admit editor positions"
+  (let/* [
+    (s (ref/cast text/T (u16-array/literal 56320 55357 56898 57343 55296 13 10 56320)))
+    (index (line-index/create s))
+    (locate (lambda [(line i32/T) (column i32/T)]
+      (line-index/maybe-utf16-offset index (new line-index/Position line column))))]
+    (and (agrees s)
+      (match (line-index/position index 5) ({line 1 column 5} true) (_ false))
+      (match (line-index/position index 8) ({line 2 column 2} true) (_ false))
+      (match (locate 0 0) ((Some 0) true) (_ false))
+      (match (locate 0 2) ((None) true) (_ false))
+      (match (locate 0 3) ((Some 3) true) (_ false))
+      (match (locate 0 4) ((Some 4) true) (_ false))
+      (match (locate 1 0) ((Some 7) true) (_ false)))))
 
 (test "every pair of offsets agrees after a forward or backward jump"
   (let/* [

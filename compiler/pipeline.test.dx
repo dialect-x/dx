@@ -24,6 +24,20 @@
     ((Some cache) (position/saved cache))
     (_ (trap))))
 
+(test "foreign source gives located errors for lone units and mixed JSON pairs"
+  (let check (lambda [(before text/T) (unit i32/T) (after text/T) (expected text/T)]
+    (let/* [
+      (files (adapter/files))
+      (insert (ref/cast text/T (u16-array/literal unit)))
+      (_ (adapter/put files "app.dx" (text/join (array/literal text/T before after) insert)))
+      (input (adapter/open "app.dx" (adapter/loader files (adapter/files)) false))]
+      (text/= (adapter/diagnostic (adapter/check input)) expected)))
+    (and
+      (check "(fn x [] i32/T 🙂a" 55296 ")" "app.dx:1:18: unpaired UTF-16 surrogate in atom")
+      (check "(fn x [] i32/T \"🙂" 57343 "\")" "app.dx:1:18: invalid string literal")
+      (check "(fn x [] i32/T (do \"\\uD83D" 56898 "\" missing))" "app.dx:1:30: unbound name 'missing'")
+      (check "(fn x [] i32/T (do \"" 55357 "\\uDE42\" missing))" "app.dx:1:30: unbound name 'missing'"))))
+
 (test "test locations count scalar columns and mixed line endings like diagnostics"
   (let prepared (editor "(test \"a🙂\" true)\r(test \"b\"\r\n  false)")
     (match (suite/list (get prepared graph) (get prepared index))

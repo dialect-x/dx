@@ -8,6 +8,7 @@
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/utf16)
 (import std/vector)
 
 ; Written forms in closing order.
@@ -21,13 +22,22 @@
 ; Pairs the parsed value with its UTF-16 start and end offsets.
 (struct Form [(start i32/T) (end i32/T) (value Value)])
 ; Reports malformed input.
-; Identifies a delimiter, keyword or string failure at its source offset.
+; Identifies a delimiter, atom or string failure at its source offset.
 (enum Error (ExtraForm i32/T) (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
-  (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T))
+  (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T) (UnpairedSurrogate i32/T))
 ; Inspects parsed source at two levels.
 ; Keeps the root forms and the written occurrences in closing order.
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 (struct/private Frame [(start i32/T) (close i32/T) (fields bool/T) (items (vector/T Form))])
+
+; Preserve the raw units for callers that validate a token before or after copying.
+; A checked slice would trap on malformed host text.
+(fn/private copy-token [(s text/T) (at i32/T) (end i32/T)] text/T
+  (let/* [
+    (size (- end at))
+    (copy (u16-array/repeat 0 size))]
+    (do (u16-array/copy copy 0 (ref/cast u16-array/T s) at size)
+      (ref/cast text/T copy))))
 
 ; Reads an exact signed decimal argument to i64/literal.
 ; Accepts an optional leading plus without converting through floating point.
@@ -36,7 +46,7 @@
     ((Text digits)
       (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
         (!= (text/code-unit-at digits 1) 45))
-        (text/parse-i64 (text/slice digits 1 (text/code-unit-length digits)))
+        (text/parse-i64 (copy-token digits 1 (text/code-unit-length digits)))
         (text/parse-i64 digits)))
     (_ (variant _ None))))
 
@@ -96,14 +106,24 @@
 (fn/private separator [(c i32/T)] bool/T
   (or (= c 44) (and (or (<= c 32) (>= c 128)) (character/is-whitespace c))))
 
-; Finds the exclusive UTF-16 end of an atom without decoding its value.
-; Returns the starting offset at a separator, a delimiter, a quote or a comment.
-(fn atom-end [(s text/T) (at i32/T)] i32/T
+; Full reads reject lone surrogates while boundary queries skip their raw units.
+; Encode a malformed offset as -1 minus the offset so zero is unambiguous.
+(fn/private atom-limit [(s text/T) (at i32/T) (check bool/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (let c (text/code-unit-at s at)
       (match c
+        ((:range 97 122) (atom-limit s (+ at 1) check))
         ((:or 40 41 91 93 123 125 34 59) at)
-        (_ (if (separator c) at (atom-end s (+ at 1))))))))
+        ((:range 55296 57343) :when check
+          (if (and (< c 56320) (< (+ at 1) (text/code-unit-length s))
+            (i32/less-unsigned (- (text/code-unit-at s (+ at 1)) 56320) 1024))
+            (atom-limit s (+ at 2) check)
+            (- -1 at)))
+        (_ (if (separator c) at (atom-limit s (+ at 1) check)))))))
+
+; Finds the exclusive UTF-16 end of an atom without decoding its value.
+; Returns the starting offset at a separator, a delimiter, a quote or a comment.
+(fn atom-end [(s text/T) (at i32/T)] i32/T (atom-limit s at false))
 
 ; Finds the next CR, LF or end of input from a UTF-16 offset.
 (fn comment-end [(s text/T) (at i32/T)] i32/T
@@ -116,20 +136,18 @@
 (fn/private source-start [(s text/T)] i32/T
   (if (text/starts-with s "#!") (comment-end s 2) 0))
 
-; Find the closing quote before reporting syntax errors so an unfinished string can continue.
-; Plain strings need only one slice of the unquoted text.
-(fn/private string-form [(s text/T) (start i32/T) (at i32/T) (plain bool/T :default true)] (result/T Form Error)
-  (if (>= at (text/code-unit-length s)) (raise (variant Error UnterminatedString start))
+; Check for a closing quote only after JSON decoding fails.
+; An unfinished string takes precedence over an invalid escape or control character.
+(fn/private closed-string [(s text/T) (at i32/T)] bool/T
+  (and (< at (text/code-unit-length s))
     (match (text/code-unit-at s at)
-      (92 (string-form s start (+ at 2) false))
-      (34
-        (let value (if plain (text/slice s (+ start 1) at)
-          (match (json/read-string (text/slice s start (+ at 1)))
-            ((Ok value) value)
-            ((Err offset) (raise (variant Error InvalidString (+ start offset))))))
-          (variant _ Ok (new Form start (+ at 1) (variant Value Text value)))))
-      ((:range 0 31) (string-form s start (+ at 1) false))
-      (_ (string-form s start (+ at 1) plain)))))
+      (34 true)
+      (92 (closed-string s (+ at 2)))
+      (_ (closed-string s (+ at 1))))))
+
+(fn/private string-error [(s text/T) (start i32/T) (offset i32/T)] Error
+  (if (closed-string s (+ start 1)) (variant Error InvalidString offset)
+    (variant Error UnterminatedString start)))
 
 ; Stop at the first test head so an unfinished test still reaches the normal parser.
 (fn/private test-head [(s text/T) (at i32/T) (depth i32/T) (head bool/T)] bool/T
@@ -137,14 +155,14 @@
     (let c (text/code-unit-at s at)
       (match c
         (59 (test-head s (comment-end s (+ at 1)) depth head))
-        (34 (match (string-form s at (+ at 1))
-          ((Ok token) (test-head s (get token end) depth false))
+        (34 (match (json/try-read-string-at s at)
+          ((Ok [_ end]) (test-head s end depth false))
           (_ false)))
         ((:or 40 91 123) (test-head s (+ at 1) (+ depth 1) (and (= c 40) (= depth 0))))
         ((:or 41 93 125) (test-head s (+ at 1) (if (> depth 0) (- depth 1) 0) false))
         (_ (if (separator c) (test-head s (+ at 1) depth head)
           (let end (atom-end s at)
-            (or (and head (text/= (text/slice s at end) "test"))
+            (or (and head (= (- end at) 4) (text/= (copy-token s at end) "test"))
               (test-head s end depth false)))))))))
 
 ; Detects top-level tests in documentation without requiring unrelated fragments to parse.
@@ -178,7 +196,6 @@
 ; A lone minus is a symbol and one digit is already an exact number.
 (fn/private atom [(token text/T)] Value
   (match (text/code-unit-at token 0)
-    (58 (variant Value Keyword (text/slice token 1 (text/code-unit-length token))))
     (45 (if (= (text/code-unit-length token) 1) (variant Value Symbol token) (numeric token)))
     ((:as (:range 48 57) c) (if (= (text/code-unit-length token) 1)
       (variant Value Number token (f64/from-i32 (- c 48))) (numeric token)))
@@ -187,9 +204,15 @@
     (110 :when (text/= token "null") (variant Value Null))
     (_ (variant Value Symbol token))))
 
+; Shorthand fields already have nonempty, well-formed keyword names.
+(fn/private symbol-name [(token text/T)] bool/T
+  (and (!= (text/code-unit-at token 0) 58) (match (atom token) ((Symbol _) true) (_ false))))
+
 ; Checks whether a token without its leading colon can stand for a binding name.
+; Returns false for empty or malformed UTF-16 input.
 (fn is-symbol [(token text/T)] bool/T
-  (and (! (text/= token "")) (match (atom token) ((Symbol _) true) (_ false))))
+  (and (> (text/code-unit-length token) 0)
+    (match (utf16/scalar-count (ref/cast u16-array/T token)) ((Ok _) (symbol-name token)) (_ false))))
 
 ; A pipeline supplies the receiver before the first written update argument.
 (fn/private pipeline-stage [(parents (list/T Frame))] bool/T
@@ -261,19 +284,29 @@
         (_
           (let/* [
             (items (get frame items))
-            (item (if (= c 34) (try/result (string-form s at (+ at 1)))
-              (let end (atom-end s (+ at 1))
-                (if (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at))
-                  (new Form at end (atom (text/slice s at end)))))))]
+            (item
+              (if (= c 34)
+                (match (json/try-read-string-at s at)
+                  ((Ok [value end]) (new Form at end (variant Value Text value)))
+                  ((Err offset) (raise (string-error s at offset))))
+                (let/* [
+                  (end (atom-limit s at true))
+                  (_ (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end))) ()))
+                  (keyword (= c 58))
+                  (start (if keyword (+ at 1) at))
+                  (_ (if (= start end) (raise (variant Error InvalidKeyword at)) ()))
+                  (token (copy-token s start end))]
+                  (new Form at end (if keyword (variant Value Keyword token) (atom token))))))]
             (do
               (match (get item value)
                 ((Keyword name) :when (and (get frame fields) (= (i32/& (vector/length items) 1) 1))
-                  (if (is-symbol name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
+                  (if (symbol-name name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
                 (_ (vector/push items item)))
               (vector/push out item)
               (scan s (get item end) frame parents out single))))))))
 
 ; Parses dX source.
+; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.
 ; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
   (scan source (source-start source) (new Frame 0 0 false ((vector/create Form)))
@@ -287,7 +320,7 @@
     (variant _ Ok (array/maybe-get (get doc roots) 0))))
 
 ; Written offsets use UTF-16.
-; Human-facing columns count Unicode scalars.
+; Human-facing columns count Unicode scalars and each unpaired unit once.
 (struct/private Position [(line i32/T) (column i32/T)])
 
 (fn/private advance [(s text/T) (end i32/T) (at i32/T) (line i32/T) (column i32/T)] Position
@@ -296,7 +329,9 @@
       (13 (advance s end (+ at 1) (+ line 1) 1))
       (10 (advance s end (+ at 1)
         (if (and (> at 0) (= (text/code-unit-at s (- at 1)) 13)) line (+ line 1)) 1))
-      ((:range 56320 57343) (advance s end (+ at 1) line column))
+      ((:range 56320 57343) :when (and (> at 0)
+        (i32/less-unsigned (- (text/code-unit-at s (- at 1)) 55296) 1024))
+        (advance s end (+ at 1) line column))
       (_ (advance s end (+ at 1) line (+ column 1))))))
 
 (fn/private delimiter [(code i32/T)] text/T
@@ -317,7 +352,7 @@
 (fn error-offset [(error Error)] i32/T
   (match error
     ((:or (ExtraForm offset) (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
-      (UnterminatedString offset) (InvalidString offset)) offset)))
+      (UnterminatedString offset) (InvalidString offset) (UnpairedSurrogate offset)) offset)))
 
 ; Describes a reader failure without its location.
 (fn error-message [(error Error)] text/T
@@ -326,6 +361,7 @@
     ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
     ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
     ((InvalidKeyword _) "expected a name after ':'")
+    ((UnpairedSurrogate _) "unpaired UTF-16 surrogate in atom")
     ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))
 
 ; Translates the error into a located diagnostic.

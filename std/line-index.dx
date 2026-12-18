@@ -11,6 +11,11 @@
 ; Identifies a line and column in the coordinate system of the producing function.
 (struct Position [(line i32/T) (column i32/T)])
 
+(fn/private paired-low [(s text/T) (at i32/T)] bool/T
+  (and (> at 0)
+    (i32/less-unsigned (- (text/code-unit-at s at) 56320) 1024)
+    (i32/less-unsigned (- (text/code-unit-at s (- at 1)) 55296) 1024)))
+
 (fn/private scan [(s text/T) (i i32/T) (starts (vector/T i32/T)) (low (vector/T i32/T))] unit/T
   (if (>= i (text/code-unit-length s)) ()
     (let next (+ i 1)
@@ -19,11 +24,13 @@
           (let end (if (and (= (text/code-unit-at s i) 13) (< next (text/code-unit-length s))
             (= (text/code-unit-at s next) 10)) (+ next 1) next)
             (do (vector/push starts end) (scan s end starts low))))
-        ((:range 56320 57343) (do (vector/push low i) (scan s next starts low)))
+        ((:range 56320 57343) :when (paired-low s i)
+          (do (vector/push low i) (scan s next starts low)))
         (_ (scan s next starts low))))))
 
 ; Builds the index in one pass, counting CRLF, CR and LF as single line breaks.
 ; A final break starts an empty line at the end of the text.
+; Each unpaired surrogate in foreign text occupies one column.
 (fn create [(input text/T)] T
   (let/* [
     (starts ((vector/create i32/T)))
@@ -95,7 +102,7 @@
     (end (line-end index (+ line 1)))
     (_ (if (> column (- end start)) (return (variant _ None)) ()))
     (at (+ start column))]
-    (if (and (< at end) (match (text/code-unit-at (get index input) at) ((:range 56320 57343) true) (_ false)))
+    (if (and (< at end) (paired-low (get index input) at))
       (variant _ None) (variant _ Some at))))
 
 ; Converts a one-based line and Unicode scalar column to a UTF-16 offset.

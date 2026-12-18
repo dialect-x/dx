@@ -261,7 +261,10 @@ It validates a plain prefix before copying it and decodes escapes into a packed 
 The [decoder tests](tests/json-decode.test.dx) cover a surrogate pair across buffer growth and the offset of an earlier unmatched surrogate.
 
 The [source reader](std/reader.dx) recognizes a lone minus as a symbol and single decimal digits directly.
-The [reader tests](tests/reader.test.dx) check their behavior in field shorthand and preserve the original UTF-16 spans around decoded strings.
+It reports an unpaired surrogate in an atom at its original offset and shares the JSON scanner for string literals.
+An unfinished string still takes precedence over invalid escapes until its closing quote arrives.
+The [reader tests](tests/reader.test.dx) preserve the original UTF-16 spans around decoded strings.
+The [pipeline tests](compiler/pipeline.test.dx) check that an escaped surrogate paired with a raw unit in foreign text leaves later error locations intact.
 
 ## Next small milestone
 

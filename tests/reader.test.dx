@@ -1,6 +1,8 @@
+(import std/iter)
 (import std/reader)
 (import std/option)
 (import std/result)
+(import std/text)
 
 (test "only a leading shebang is ignored and offsets include the complete line"
   (and
@@ -168,3 +170,49 @@
         {value (Symbol "-")} {value (Symbol "-")} {value (Symbol "x")} {value (Symbol "x")}))} _)}) true)
       (_ false))
     (match (reader/read "(new T {:9})") ((Err (InvalidKeyword 8)) true) (_ false))))
+
+(fn/private foreign-unit [(before text/T) (unit i32/T) (after text/T)] text/T
+  (text/join (array/literal text/T before after) (ref/cast text/T (u16-array/literal unit))))
+
+(test "malformed atoms fail at the unpaired unit while boundary scans keep their raw offsets"
+  (iter/all (iter/range 55296 57344) (lambda [unit]
+    (let/* [
+      (token (foreign-unit "🙂" unit "x"))
+      (keyword (foreign-unit ":" unit ""))
+      (digits (foreign-unit "+1" unit ""))]
+      (and
+        (= (reader/atom-end token 0) 4)
+        (! (reader/is-symbol token))
+        (! (reader/is-symbol keyword))
+        (match (reader/read token)
+          ((Err (:as (UnpairedSurrogate 2) error))
+            (text/= (reader/format-error "file.dx" token error) "file.dx:1:2: unpaired UTF-16 surrogate in atom"))
+          (_ false))
+        (match (reader/read-one keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
+        (match (reader/maybe-i64 (new reader/Form 0 3 (variant reader/Value Text digits)))
+          ((None) true)
+          (_ false)))))))
+
+(test "unpaired host text inside quotes respects JSON pairing and incomplete input"
+  (and
+    (match (reader/read (foreign-unit "\"abc" 55296 "\"")) ((Err (InvalidString 4)) true) (_ false))
+    (match (reader/read (foreign-unit "\"abc" 57343 "")) ((Err (UnterminatedString 0)) true) (_ false))
+    (match (reader/read (foreign-unit "\"\\uD83D" 56898 "\""))
+      ((Ok {roots (:array {end 9 value (Text "🙂")})}) true)
+      (_ false))
+    (match (reader/read (foreign-unit "\"" 55357 "\\uDE42\""))
+      ((Ok {roots (:array {end 9 value (Text "🙂")})}) true)
+      (_ false))
+    (let s (foreign-unit "\"\\uD83D" 56898 "\" )")
+      (match (reader/read s)
+        ((Err error) (text/= (reader/format-error "f" s error) "f:1:11: unexpected closing delimiter )"))
+        (_ false)))))
+
+(test "earlier diagnostics, comments and test discovery do not demand valid trailing text"
+  (and
+    (match (reader/read-one (foreign-unit "x " 55296 "")) ((Err (ExtraForm 2)) true) (_ false))
+    (match (reader/read (foreign-unit "] " 55296 "")) ((Err (UnexpectedClose 0 93)) true) (_ false))
+    (match (reader/read (foreign-unit "(new T {:" 55296 "})")) ((Err (UnpairedSurrogate 9)) true) (_ false))
+    (match (reader/read (foreign-unit "; " 55296 "\nok")) ((Ok {roots (:array {start 4})}) true) (_ false))
+    (reader/has-test (foreign-unit "(tes" 55296 ") (test"))
+    (! (reader/has-test (foreign-unit "\"" 55296 "\" (test")))))

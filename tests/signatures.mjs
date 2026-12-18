@@ -257,7 +257,8 @@ function checkReader(min, max, pack, read) {
     (2 (variant _ Unclosed 6 93))
     (3 (variant _ InvalidKeyword 0))
     (4 (variant _ UnterminatedString 5))
-    (_ (variant _ InvalidString 6))))
+    (5 (variant _ InvalidString 6))
+    (_ (variant _ UnpairedSurrogate 5))))
 (fn inspect-error [(s text/T) (r (result/T Document Error))] text/T
   (match r ((Ok _) "") ((Err e) (format-error "input" s e))))
 (fn forms [(r (result/T Document Error)) (written bool/T)] (array/T Form)
@@ -408,6 +409,7 @@ function checkReader(min, max, pack, read) {
     '2:2: expected one expression', '2:1: unexpected closing delimiter )',
     '2:3: unclosed delimiter, expected ]', "1:1: expected a name after ':'",
     '2:2: invalid string literal', '2:3: invalid string literal',
+    '2:2: unpaired UTF-16 surrogate in atom',
   ]
   for (const [i, message] of messages.entries()) {
     const error = host.failure(i)
