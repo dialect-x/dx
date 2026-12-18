@@ -37,6 +37,17 @@ It keeps device resources across frames and clips the integer edges before conve
 The [shader](gpu/rectangle.wgsl) accepts the same 20-byte layout as the dX guest.
 The host supplies the target texture and owns the device.
 
+Use `Renderer::draw(&texture, &frame)` to fill the target or `Renderer::draw_at(&texture, [x, y], [width, height], &frame)` to center a smaller game or scene.
+Pass the viewport width and height to the guest.
+The browser equivalents are `paint(texture, bytes, {x, y, width, height})` for WebGPU and `draw(bytes, {x, y, width, height})` for Canvas 2D.
+Omit the last argument to draw at the full target size.
+
+Each draw clears the whole image to transparent black and places the clipped rectangles relative to the viewport's top left pixel.
+GPU targets must be single-sample 2D render attachments on the same device with the renderer's format.
+Only layer zero at mip level zero is drawn.
+The viewport must fit inside the image and each dimension must be between 1 and 16384 pixels.
+Invalid bounds and malformed rectangle batches are rejected before clearing the image.
+
 The [snapshot example](gpu/examples/snapshot.rs) uses an offscreen Vulkan or Metal adapter.
 It prints the adapter name and writes a 960 by 600 PNG without opening a window.
 Run these commands from the checkout root with the [Rust host prerequisites](#rust-workspace).
@@ -53,8 +64,8 @@ Choose an unused destination path for the PNG.
 ```
 
 Run `cargo test --locked -p dx-gpu --example snapshot -- --include-ignored` on a machine with an adapter.
-The device test checks clipping at both signed extremes, zero extents, translucent layers and transparent pixels.
-It allows a one-unit rounding difference on blended channels.
+The device tests check clipping at both signed extremes, viewport offsets, zero extents, translucent layers and transparent pixels.
+They allow a one-unit rounding difference on blended channels.
 The normal workspace tests need no GPU.
 
 ## Offline scene player
