@@ -3439,7 +3439,7 @@
         ((:or (Present value) (Variant _ {name "Some"} (:array value)))
           :when (function/option-result (get expr type))
           (direct-result (list/prepend value rest)))
-        ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Local _))}))
+        ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Native _ _) (Local _))}))
           (direct-result rest))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (TryResult _ operand _)}))
           :when (split-candidate (get operand type))
@@ -3458,7 +3458,7 @@
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
         (match (signature/underlying type)
-          ({head (Builtin) name "->" permissions (None)} true)
+          ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
           (_ false)))
         (and (plain success) (plain failure))))
     (_ false)))

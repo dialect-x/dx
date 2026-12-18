@@ -1443,6 +1443,18 @@
     (want (text/format "(-> i32/T " slots " (o/T (o/T (r/T " slots "))) :effects [setup])"))]
     (and (text/= (query 3 5) want) (text/= (query 6 26) want))))
 
+(test "split result callbacks preserve native rows and forwarding closures at both query sites"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/option :as o) (import std/result :as r)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn make [(n i32/T) (x (FnRef i32/T)) (y (-> i32/T))] (o/T (r/T (FnRef i32/T) (-> i32/T)))\n"
+      "  (variant _ Some (if (= n 0) (variant _ Ok x) (variant _ Err (lambda [] (y))))))\n"
+      "(fn run [] i32/T (let _ (make 1 (ref/func read) read) 0))")))
+    (slots "(FnRef i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])")
+    (want (text/format "(-> i32/T " slots " (o/T (r/T " slots ")) :effects [])"))]
+    (and (text/= (query 3 5) want) (text/= (query 5 26) want))))
+
 (test "pipeline propagation keeps deferred callback effects on the right result case"
   (let/* [
     (query (wrapper-query (text/format

@@ -282,15 +282,16 @@ A function returning a standard result under consecutive standard options can de
 The [checker](compiler/effect.dx) removes one option at each `try/option` while preserving the result cases through forwarding and explicit returns.
 The [effect verifier](verify/README.md) compares the declared bounds and inferred types with execution for both cases and each absent option.
 
-The [effect checker](compiler/effect.dx) also infers independent invocation effects for unannotated closure pairs in optional results.
+The [effect checker](compiler/effect.dx) infers independent invocation effects for unannotated callback pairs in standard results.
+Either case can hold a closure or a native `FnRef`, including a reference returning multiple values.
 It follows direct constructors and explicit returns through consecutive standard options when each reachable callback can be identified.
 The [position tests](compiler/position.test.dx) compare inferred effects on declarations and calls.
 The [program tests](compiler/program.test.dx) keep setup effects on absent paths and check incomplete branches conservatively.
 
 ## Next small milestone
 
-Infer these case-specific effects when either or both returned callbacks are native `FnRef` values.
-Check native invocation, mixed representations and forwarding through direct and optional standard results.
+Preserve these case-specific effects when a factory returns a standard result or its optional wrappers through immutable local aliases.
+Check shadowing, setup before and after the binding, early exits and uses that invoke a callback before returning the pair.
 
 ## Implementation notes
 

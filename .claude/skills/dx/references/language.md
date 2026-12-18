@@ -578,8 +578,10 @@ A factory can also return `(result/T (-> i32/T) (-> i32/T))` with a different in
 For example, `(do (setup) (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] (tick)))))` requires only `setup` when the caller discards the result.
 Calling only the `Ok` callback adds `read` and calling only the `Err` callback adds `tick`.
 A lambda that forwards its arguments to a callback parameter carries that parameter’s row.
-This inference requires two unbounded closure types and direct result constructors with identifiable targets on every final path.
-The payload can name a function or callback parameter directly or wrap it in a forwarding lambda.
+This inference requires two unbounded callback types and direct result constructors with identifiable targets on every final path.
+Either case can carry a closure or a native `FnRef`.
+A closure can name a function or callback parameter directly or wrap it in a forwarding lambda.
+Use `ref/func` for a named native target or `ref/values` for one returning several values.
 A guarded early return can supply one case while the continuation supplies the other.
 For example, `(do (if flag (do (setup) (return (variant _ Err tick))) ()) (variant _ Ok read))` requires permission for `setup` even when the caller discards the result.
 Only the returning branch executes `setup`.
@@ -605,6 +607,27 @@ Each `Some` keeps the two invocation effects separate.
 
 (test "an optional result keeps the two inferred callbacks independent"
   (and (= (resolve 0) 0) (= (resolve 1) 42) (= (resolve 2) 7)))
+```
+
+Use `apply` to invoke a native reference.
+Here the success case returns a native function and the failure case forwards a closure parameter.
+
+```dx
+(import std/result)
+
+(fn/private double [(x i32/T)] i32/T (+ x x))
+
+(fn/private choose [(ready bool/T) (fallback (-> i32/T))]
+  (result/T (FnRef i32/T i32/T) (-> i32/T))
+  (if ready (variant _ Ok (ref/func double)) (variant _ Err fallback)))
+
+(fn/private run [(ready bool/T)] i32/T :effects []
+  (match (choose ready (lambda [] 7))
+    ((Ok f) (apply f 21))
+    ((Err f) (f))))
+
+(test "native and closure callbacks can share a result"
+  (and (= (run true) 42) (= (run false) 7)))
 ```
 
 When both cases carry callbacks, a failure from `try/result` or a fallback from `try/option` contributes to the `Err` invocation row.

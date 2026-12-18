@@ -402,6 +402,11 @@ The 2,240 executions include an absent branch at each depth.
 Compare both inferred invocation rows and the setup row with actual calls and results.
 Treating a reachable `Some` as absent must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model nativeSplit --mutate` for 1,344 programs with native references on one or both sides of a standard result.
+Check `ref/func`, native parameters and forwarding closures in direct, optional and propagated results.
+The 3,456 executions compare both cases, each absent layer and setup on early exits.
+Ignoring native targets must admit a forbidden call through `apply`.
+
 Run `node verify/effect.mjs --model splitPropagation --mutate` for 192 factories with callbacks in both cases and a propagated failure.
 Compare direct propagation, an identity mapper and an option fallback.
 Count setup calls in the operand, continuation or fallback and check both invocation rows.

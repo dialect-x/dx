@@ -9387,6 +9387,50 @@
       (rejects (text/replace code "via n read tick" "via n tick read") "run -> tick -> env.tick")
       (rejects (text/replace drop "[dep/setup]" "[]") "dep/setup -> env.setup"))))
 
+(test "split result callbacks keep native multi-value targets separate from closures"
+  (let/* [
+    (source (text/format "(import std/pair) (import std/result) "
+      "(import/values fetch \"env\" \"fetch\" [] (pair/T i32/T i32/T)) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(flag bool/T)] (result/T (FnRef [i32/T i32/T]) (-> i32/T)) "
+      "(if flag (variant _ Ok (ref/values fetch)) (variant _ Err (lambda [] (read))))) "
+      "(fn run [(flag bool/T)] i32/T :effects [fetch] "
+      "(match (make flag) ((Ok f) (get (apply f) first)) ((Err f) 0)))"))
+    (recover (text/replace source "((Err f) 0)" "((Err f) (f))"))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "make") "(effects)")
+      (text/= (report-effects source "run")
+        "(effects\n  (import/values \"env\" \"fetch\" (path \"run\" \"fetch\")))")
+      (match (check recover "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace recover "[fetch]" "[read]") "")
+        ((Err {message message}) (text/contains message "run -> fetch -> env.fetch"))
+        (_ false)))))
+
+(test "split result callbacks specialize imported native and closure parameters under an option"
+  (let/* [
+    (dep (text/format "(import std/option :as o) (import std/result :as r) "
+      "(type/alias Action (FnRef i32/T i32/T)) "
+      "(fn make [(n i32/T) (x Action) (y (-> i32/T i32/T))] (o/T (r/T Action (-> i32/T i32/T))) "
+      "(if (< n 0) (return (variant _ None)) "
+      "(variant _ Some (if (= n 1) (variant _ Ok x) (variant _ Err (lambda [z] (y z)))))))"))
+    (code (text/format "(import dep) "
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T) (import/fn tick \"env\" \"tick\" [i32/T] i32/T) "
+      "(fn run [(n i32/T)] i32/T :effects [read] "
+      "(let alias dep/make (match (alias n (ref/func read) tick) ((Some (Ok f)) (apply f n)) (_ 0))))"))
+    (other (text/replace (text/replace code "Ok f" "Err f") "(apply f n)" "(f n)"))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check (text/replace other "[read]" "[tick]") dep))
+      (match (check other dep)
+        ((Err {message message}) (text/contains message "run -> tick -> env.tick"))
+        (_ false))
+      (match (check (text/replace code "[read]" "[]") dep)
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
 (test "split result callbacks keep an incomplete optional branch conservative"
   (let code (text/format "(import std/option) (import std/result) "
     "(import/fn read \"env\" \"read\" [] i32/T) "
