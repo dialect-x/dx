@@ -10,22 +10,24 @@ import {promisify} from 'node:util'
 import {createInterface} from 'node:readline'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
+import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {Worker, workerData} from 'node:worker_threads'
 
 const [, , flag, seed, focus] = process.argv
 if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews'].includes(focus) || process.argv.length > 5) {
   throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache | --previews]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
-const work = mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
+const home = workerData?.home ?? mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
+const work = workerData?.work ?? home
 const checkout = join(work, 'checkout')
 const dx = join(checkout, 'dx')
 const app = join(work, 'app')
 const provider = join(work, 'provider')
 const bin = join(work, 'bin')
 const compiler = join(work, 'trusted compiler.wasm')
-const env = {PATH: bin, DX_COMPILER: compiler, HOME: work, GIT_CONFIG_NOSYSTEM: '1'}
+const env = {PATH: bin, DX_COMPILER: compiler, HOME: home, GIT_CONFIG_NOSYSTEM: '1'}
 
 function invoke(args, {status = 0, input, selected = compiler, timeout, cold = false} = {}) {
   const child = {...env, DX_COMPILER: selected}
@@ -1173,7 +1175,38 @@ async function checkLauncher() {
   write('answer.dx', '(fn get [] i32/T 42)\n')
   write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
   write('answer.test.dx', '(import answer)\n(import std/bool)\n(test "answer" (bool/= (= (answer/get) 42) true))\n')
+  // A source project cannot choose the compiler used by a separate launcher.
+  mkdirSync(join(app, 'lib'))
+  write('lib/dx.wasm', 'untrusted project file')
   invoke(['check', 'main.dx'])
+  if (focus === '--cache') return checkCommands(write)
+
+  // Session edits change the installed library while cache checks replace the compiler and engine.
+  // Give them separate copies of the distribution and share the private Wasmtime cache warmed by check.
+  const sessions = mkdtempSync(join(work, 'sessions '))
+  for (const path of [app, bin, checkout, compiler]) {
+    cpSync(path, join(sessions, basename(path)), {recursive: true, errorOnExist: true, force: false})
+  }
+  const worker = new Worker(new URL(import.meta.url), {argv: process.argv.slice(2), workerData: {home, work: sessions}})
+  const finished = once(worker, 'exit').then(([code]) => assert.equal(code, 0))
+  for (const check of await Promise.allSettled([finished, checkCommands(write)])) {
+    if (check.status === 'rejected') throw check.reason
+  }
+  console.log('Standalone distribution passed with automatic and explicit compiler selection')
+}
+
+async function checkSessions() {
+  checkShebang()
+  await checkExecutionLimits()
+  checkEvaluation()
+  checkEvaluationImports()
+  await checkPreviews()
+  await checkEvaluationEdits()
+  checkExpressionTypes()
+  await checkSession()
+}
+
+async function checkCommands(write) {
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   checkCommandCache()
@@ -1183,7 +1216,6 @@ async function checkLauncher() {
     console.log('Standalone launcher cache checks passed')
     return
   }
-  checkShebang()
   const originalSource = '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n'
   write('original.dx', originalSource)
   invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})
@@ -1375,17 +1407,8 @@ async function checkLauncher() {
   assert.equal(invoke(['fix', 'broken.dx']), '(fn value [] i32/T 1)\n')
   assert.equal(invoke(['locate', '0'], {input: '{"version":3,"sources":["answer.dx"],"mappings":"AAAA"}'}), 'answer.dx:1:1\n')
 
-  // A source project cannot choose the compiler used by a separate launcher.
-  mkdirSync(join(app, 'lib'))
-  write('lib/dx.wasm', 'untrusted project file')
   const local = join(checkout, 'lib/dx.wasm')
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
-  await checkExecutionLimits()
-  checkEvaluation()
-  checkEvaluationImports()
-  await checkPreviews()
-  await checkEvaluationEdits()
-  checkExpressionTypes()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)
   assert.equal(invoke(['run', 'main.dx'], auto), '42\n')
@@ -1413,7 +1436,6 @@ async function checkLauncher() {
   assert.match(invoke(['check', 'main.dx'], {...auto, status: 1}), /wasmtime|wasm|module/i)
   cpSync(compiler, local)
   invoke(['check', 'main.dx'], auto)
-  await checkSession()
   const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
   assert.deepEqual(JSON.parse(built), {ok: true})
   assert.deepEqual(readFileSync(join(app, 'session.wasm')), readFileSync(join(app, 'main.wasm')))
@@ -1470,11 +1492,11 @@ async function checkLauncher() {
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
   assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v2'])
-  console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
 try {
-  await checkLauncher()
+  if (workerData) await checkSessions()
+  else await checkLauncher()
 } finally {
-  rmSync(work, {force: true, recursive: true})
+  if (!workerData) rmSync(work, {force: true, recursive: true})
 }

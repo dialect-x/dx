@@ -104,6 +104,8 @@ Run the proof for each expression because callback arguments can change the perm
 Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
 Keep the default session free of directory grants.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
+The launcher group gives session edits and command checks separate copies of the installed distribution.
+Keep mutable compiler, engine, application and library inputs separate and wait for both branches before deleting the shared temporary home.
 
 Infer the result type before generating typed accessors in [the preview planner](../../../../compiler/preview.dx).
 For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
