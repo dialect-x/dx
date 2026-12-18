@@ -32,6 +32,22 @@ try {
   check(['aaaab', 'x.txt'], 0, 'x.txt:1:aaaab\n')
   check(['🙂', '-'], 0, '-:2:🙂🙂\n', 'a\n🙂🙂')
   check(['.*', '-'], 0, '-:1:.*\n', '.*\nother')
+  // Vary the matching prefix and both sides of each line ending across every SIMD lane.
+  for (const [options, term, text] of [
+    [[], 'aaaab', 'aaaaab'],
+    [['-i'], 'ASSB', 'aßB'],
+    [['-i'], 'SSB', 'ßb'],
+  ]) {
+    const lines = Array.from({length: 32}, (_, i) => 'x'.repeat(i) + text + 'y'.repeat(31 - i))
+    const input = lines.map((line, i) => line + ['\r', '\n', '\r\n'][i % 3] + term.slice(0, -1) + '\nb\n').join('')
+    check([...options, term, '-'], 0, lines.map((line, i) => `-:${3 * i + 1}:${line}\n`).join(''), input)
+  }
+  // The folded prefilter can treat punctuation as a candidate but only letters change case.
+  check(['-i', '[', '-'], 0, '-:2:one[\n', '{'.repeat(48) + '\none[\n')
+  // End each scan at the end of the first memory page with no output buffer after the input.
+  check(['-l', 'needle', '-'], 1, '', 'x'.repeat(65536 - 6))
+  check(['-l', 'needle', '-'], 0, '-\n', 'needle' + 'x'.repeat(65536 - 12))
+
   check(['-l', 'a'.repeat(66000), '-'], 0, '-\n', 'a'.repeat(100000))
   mkdirSync(join(cwd, 'tree/🙂 folder'), {recursive: true})
   writeFileSync(join(cwd, 'tree/🙂 folder/β'), 'a'.repeat(150000) + 'b')

@@ -625,11 +625,15 @@ The [Wasm reader](std/wasm.dx) retains the declared pair type when it removes a 
 Destructuring can then recover the result slots even when every arm returns, throws or traps.
 The [execution tests](tests/wasm-sections.mjs) compare both arms of a conditional, a tail call and a null-reference trap.
 
+The [dX search scanner](tools/search.dx) skips 16 bytes at a time with standard Wasm SIMD when no partial match is in progress.
+A candidate byte, line ending or non-ASCII folded input returns control to the scalar matcher.
+The [search tests](tests/search.mjs) cross every vector lane and stop at the last byte of a memory page.
+
 ## Next small milestone
 
-Reduce the cost of scanning source files for literal matches in `dx search`.
-Preserve partial matches, line endings and full Unicode case folding across scan boundaries.
-Compare full searches and isolated scans on sparse and dense matches.
+Emit a direct call for an internal closure parameter when all reachable calls establish a single code target.
+Preserve the actual closure environment on every invocation.
+Check that an additional caller, an escaped function reference or a recursive call with a different argument keeps indirect dispatch.
 
 ## Implementation notes
 
