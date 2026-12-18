@@ -1,0 +1,48 @@
+; @module
+; Generates one synthetic morning of minute bars with prices in cents.
+
+(import std/array)
+(import ta/bar)
+
+(fn/private price [(path (array/T i32/T)) (minute i32/T)] i32/T
+  (let/* [
+    (index (i32// minute 5))
+    (offset (i32/% minute 5))
+    (start (array/get path index))
+    (end (array/get path (+ index 1)))]
+    (if (= offset 0) start
+      (+ (+ start (i32// (* (- end start) offset) 5)) (- (i32/% (* minute 17) 21) 10)))))
+
+(fn/private row [(path (array/T i32/T)) (i i32/T)] bar/T
+  (let/* [
+    (open (price path i))
+    (close (price path (+ i 1)))
+    (high (+ (if (> open close) open close) (+ 2 (i32/% (* i 13) 19))))
+    (low (- (if (< open close) open close) (+ 1 (i32/% (* i 7) 17))))
+    (volume (+ 178 (i32/% (* (* i i) 17) 683)))]
+    (new bar/T (i64/from-i32 (+ 570 i)) (i64/from-i32 open)
+      (i64/from-i32 high) (i64/from-i32 low) (i64/from-i32 close) (i64/from-i32 volume))))
+
+; Resamples 233 one-minute observations from 09:30 UTC into 47 nonempty buckets.
+; The 10:55 interval is absent and the last interval has only three observations.
+(fn buckets [] (array/T bar/Bucket)
+  (let/* [
+    (path (array/literal i32/T
+      10024 10058 10027 10039 9970 9983 9936 9980 10062 10012 10013 10054
+      10113 10078 10145 10178 10149 10138 10104 10121 10074 10089 10019 10002
+      10053 10006 10068 10119 10089 10102 10182 10256 10214 10289 10274 10328
+      10276 10226 10250 10182 10130 10167 10164 10232 10269 10211 10277 10311 10268))
+    (rows (array/init 233 (lambda [i] (row path (if (< i 85) i (+ i 5))))))]
+    (match (bar/resample rows 5)
+      ((Ok items) items)
+      ((Err _) (trap)))))
+
+(test "resampling preserves the absent interval and short final bucket"
+  (let items (buckets)
+    (and (= (array/length items) 47)
+      (i64/= (get (array/get items 16) start) (i64/from-i32 650))
+      (i64/= (get (array/get items 17) start) (i64/from-i32 660))
+      (i64/= (get (array/get items 46) start) (i64/from-i32 805))
+      (= (get (array/get items 46) samples) 3)
+      (i64/= (get (array/get items 0) open) (i64/from-i32 10024))
+      (i64/= (get (array/get items 0) close) (i64/from-i32 10058)))))
