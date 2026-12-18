@@ -26,11 +26,14 @@ The [pattern checker](compiler/pattern.dx) returns the coverage row it tested so
 [Coverage](compiler/coverage.dx) skips matrix construction when every previous alternative tests a different constructor tag.
 [Diagnostic tests](compiler/diagnostic.test.dx) check error order and [array patterns](tests/array-patterns.test.dx) exercise failed guards that change the subject.
 
+The [effect checker](compiler/effect.dx) skips a direct call once its checked declaration proves that it only reads a parameter or constructs a record or case from simple values.
+[Pipeline tests](compiler/pipeline.test.dx) keep argument effects, stored callbacks and callback contracts visible.
+
 ## Next small milestone
 
-Avoid repeated effect visits to checked functions that only return a parameter or construct a value from parameters.
-Preserve argument evaluation, delayed callbacks, expanding type checks and the shortest path to each host call.
-Measure both constructor-heavy inputs and ordinary compiler work.
+Measure repeated local helper analysis on recursive calls.
+Reuse information that depends only on the checked body while binding captures to each invocation.
+Check callback effects and diagnostics when recursion changes the captured value.
 
 ## Bootstrap details
 

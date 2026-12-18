@@ -356,6 +356,32 @@
             ((Ok actual) (text/= actual expected)) (_ false))))
       (_ false))))
 
+(test "constructors preserve argument effects, callback bounds and nested initializer calls"
+  (let/* [
+    (program (lambda [(bound text/T) (contract text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (enum Flag (Off) (On i32/T)) "
+      "(struct Box [(flag Flag) (action (-> i32/T)) (arg i32/T)]) "
+      "(fn keep [(f (-> i32/T " contract ")) (n i32/T)] Box :effects [(call f)] (new Box (variant _ Off) f n)) "
+      "(fn label [(f (-> i32/T)) (n i32/T)] Box (new Box (variant _ On (f)) f n)) "
+      "(fn run [] i32/T " bound " (do (keep write 0) (label write 0) (apply (get (keep read (tick)) action))))"))))
+    (prepared (program "" ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok report)
+          (text/= report (text/format "(effects"
+            "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+            "\n  (import/fn \"env\" \"tick\" (path \"run\" \"tick\"))"
+            "\n  (import/fn \"env\" \"write\" (path \"run\" \"label\" \"write\")))")))
+        (_ false))
+      (match (pipeline/check (program ":effects [read tick]" ""))
+        ((Err message) (text/contains message "cannot verify :effects [read tick]: run -> label -> write -> env.write"))
+        (_ false))
+      (match (pipeline/check (program "" ":effects []"))
+        ((Err message) (text/contains message "callback argument 'f' must be host-independent: cannot verify :effects []: run -> write -> env.write"))
+        (_ false)))))
+
 (test "recursive visits distinguish callbacks at the same case depth"
   (let/* [
     (program (lambda [(bound text/T)] (editor (text/format

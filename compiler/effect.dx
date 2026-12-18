@@ -80,7 +80,7 @@
 (type/alias/private SummaryKey (pair/T Key i32/T))
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
   (indices Indices) (value (option/T Known))])
-(struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
+(struct/private Factories [(bodies Bodies) (lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
   (active (map/T Key (list/T (option/T Shape)))) (results (map/T SummaryKey (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
@@ -1994,6 +1994,21 @@
         ((Some _) ())
         ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))))
 
+; Reading a parameter or constructing a tag with no payload cannot invoke a callback.
+(fn/private leaf-input [(expr body/Expr)] bool/T
+  (match (get expr op) ((:or (Local _) (Variant _ _ (:array))) true) (_ false)))
+
+; Only skip already checked declarations whose original body is independent of specialization.
+(fn/private data-leaf [(factory Factories) (item symbol/Definition)] bool/T
+  (match (map/get (get factory bodies) (symbol/result-key item))
+    ((Some {original {signature {definition target} body (Some expr)}}) :when (ref/same item target)
+      (match (get expr op)
+        ((Variant _ _ values) (array/all values leaf-input))
+        ((New fields) (array/all fields (lambda [field] (leaf-input (get field value)))))
+        ((Local _) true)
+        (_ false)))
+    (_ false)))
+
 (fn/private follow [(search Search) (work Work) (item symbol/Definition)
   (types (array/T signature/Type)) (args Callbacks) (derived (option/T Derivation) :default (variant _ None))
   (indices Indices :default (variant _ Empty))] unit/T
@@ -2659,6 +2674,9 @@
   (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
+    ; Demand still inspects argument evaluation and callback contracts separately.
+    ; A constructor without calls cannot be an ancestor of the current invocation.
+    ((Call {op (Function item _)} _) :when (data-leaf (get search factory) item) ())
     ((Call target args) (call search work bindings scope target args delay))
     ((TryResult destination operand (Some target))
       (let args (match (known-value bindings scope operand)
@@ -3831,7 +3849,7 @@
     (variant _ None)))
 
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
-  (new Factories (lambda [item types]
+  (new Factories cache (lambda [item types]
     (match (checked-body index cache item resolve types)
       ((Ok view) (variant _ Some view))
       ; The normal call walk propagates any error.
