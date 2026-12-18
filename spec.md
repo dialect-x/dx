@@ -18,11 +18,15 @@ An active call still guards against recursion by declaration.
 The [factory tests](compiler/program.test.dx) check that collisions keep named callbacks distinct.
 The [recursive record tests](compiler/pipeline.test.dx) check shortest paths through field reordering.
 
+A [continuation](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can share a recursion group with a callback that never mentions it.
+The reader counts each unreferenced continuation against the signature expansion limit and checks each shared layout once.
+The [execution tests](tests/continuation-recovery.mjs) recover a four-member group twice and exercise both transfers.
+
 ## Next small milestone
 
-Recover a continuation whose callback is a sibling in the same recursive group even when the callback does not mention that continuation.
-Keep distinct group members separate and bound recursive expansion.
-Check recovered handlers and their exported signatures.
+Reuse the coverage row that established a pattern’s reachability.
+Skip the coverage matrix when earlier alternatives all have different constructor tags.
+Preserve diagnostic order, payload checks and guard behavior on mutable data.
 
 ## Bootstrap details
 
@@ -705,7 +709,7 @@ A missing key returns `None` and a stored null still returns `Some` from both `m
 [Map tests](tests/map.test.dx) exercise collisions, growth, replacement and removal.
 The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
 
-A [recursive group](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include one continuation and multiple functions when its callback takes or returns the continuation.
+A [recursive group](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include several functions and continuations, including callbacks that never mention a continuation.
 The reader keeps unused siblings in binary order because removing one changes the group's type.
 [Link tests](tests/continuation-recovery.mjs) exchange the grouped continuation between original and rebuilt modules.
 

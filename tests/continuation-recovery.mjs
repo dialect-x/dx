@@ -557,9 +557,52 @@ export function checkContinuations(path, reverse, compile) {
     assemble(compile(source))
   }
 
+  // Neither callback refers to its own continuation, but both must retain their group.
+  assemble(`(module
+    (rec
+      (type $receive (func (param (ref null $job)) (result i32)))
+      (type $receiver (cont $receive))
+      (type $work (func (param i32) (result i32)))
+      (type $job (cont $work)))
+    (tag $yield (result i32))
+    (func $take (type $receive)
+      i32.const 40 local.get 0 resume $job i32.const 2 i32.add)
+    (func $send (type $work)
+      ref.func $take cont.new $receiver switch $receiver $yield)
+    (elem declare func $send $take)
+    (func (export "run") (result i32)
+      i32.const 0 ref.func $send cont.new $job resume $job (on $yield switch)))`)
+  for (let round = 0; round <= 2; round++) {
+    validate()
+    assert.equal(run('run'), '42')
+    if (round === 2) break
+    const result = reverse('run')
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\(wasm\/rec \[\w+ \w+ \w+ \w+\]\)/)
+    assemble(compile(result.stdout))
+  }
+
+  // Two continuations without incoming references cost two nodes at every use of the group.
+  for (const width of [509, 510]) {
+    assemble(`(module
+      (rec (type $step (func (param ${'i32 '.repeat(width)})))
+        (type $a (cont $step)) (type $b (cont $step)))
+      (func (export "run") (param ${'(ref $a) (ref $b) '.repeat(4)})))`)
+    validate()
+    const result = reverse('run')
+    if (width === 509) {
+      assert.equal(result.status, 0, result.stderr)
+      assemble(compile(result.stdout))
+      validate()
+    } else {
+      assert.deepEqual(result, {status: 1, stdout: '',
+        stderr: 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots\n'})
+    }
+  }
+
   // Keep unsupported groups and external identities out of the named continuation path.
   for (const declarations of [
-    '(rec (type $f (func)) (type $k (cont $f)))',
+    '(type $outside (func)) (rec (type $f (func)) (type $k (cont $outside)))',
     '(type $base (sub (func (param (ref null nocont))))) ' +
       '(rec (type $f (sub final $base (func (param (ref null $k))))) (type $k (cont $f)))',
   ]) {

@@ -408,6 +408,25 @@
         ((Err (Expression (UnsupportedTable 0))) true)
         (_ false)))))
 
+(test "a continuation can share a group with a callback that has no back edge"
+  (let module (lambda [(callback i32/T)] byte-array/T
+    (binary (byte-array/literal
+      1 13 2 78 2 96 0 0 93 callback 96 1 100 1 0
+      3 2 1 2
+      7 5 1 1 102 0 0
+      10 9 1 7 0 32 0 227 1 0 11)))
+    (and
+      (match (wasm/declaration (module 0) "f")
+        ((Ok source) (and
+          (text/contains source "(fn/type R0000000000 (FnRef []))")
+          (text/contains source "(cont/type R0000000001 R0000000000)")
+          (text/contains source "(wasm/rec [R0000000000 R0000000001])")
+          (text/contains source "(cont/resume p0)")))
+        (_ false))
+      (match (wasm/declaration (module 1) "f")
+        ((Err (Expression (UnsupportedSignature))) true)
+        (_ false)))))
+
 ; The first slot is an open continuation and its callback returns that continuation.
 (test "a recursive continuation can precede the callback that returns it"
   (let bytes (binary (byte-array/literal

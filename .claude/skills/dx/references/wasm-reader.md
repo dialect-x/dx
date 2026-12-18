@@ -712,7 +712,8 @@ The [callback tests](../../../../tests/callback-recovery.mjs) link exports recov
 ### Recursive functions and continuations
 
 A recursion group can contain functions and continuations.
-Each continuation names a function in the same group that takes or returns that continuation.
+Each continuation names a function in the same group.
+That function can take or return the continuation but does not have to mention it.
 Several continuations can share a callback.
 A member can extend an earlier open sibling of the same kind.
 A child continuation’s callback must be the parent’s callback or one of its declared subtypes.
@@ -741,6 +742,8 @@ An otherwise identical function outside the group has a different Wasm type.
 The [continuation tests](../../../../tests/continuation-recovery.mjs) call both signatures through one table and check that the mismatched call traps.
 Equivalent copies of a complete group reuse the same declarations in order.
 Each use of the group charges a shared callback signature once against the expansion limit.
+A continuation costs an additional unit when no parameter or result in the group names it.
+A slot that names the continuation already covers that cost.
 The [declaration tests](../../../../tests/standalone/wasm.test.dx) distinguish two callbacks that return the same continuation when only one has the required parent.
 A reference back to a member on the current path ends that branch of the expansion.
 
