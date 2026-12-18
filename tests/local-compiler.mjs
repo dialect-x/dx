@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -177,7 +177,11 @@ exec "$ENGINE" "$@"`)
   const value = execFileSync(dx, ['eval', '--compiler', resolve(seed), '--import', 'std/path', '(path/resolve "lib" "../main.dx")'],
     {cwd: app, env: {...env, EVAL_HEAP: String(32 * 2 ** 20)}, encoding: 'utf8'})
   assert.equal(value, '"main.dx" : text/T\n')
-  cpSync(resolve(seed), local, {errorOnExist: true, force: false})
+  // Exercise a linked compiler even when the caller supplied a regular file.
+  const selected = join(work, 'selected.wasm')
+  symlinkSync(resolve(seed), selected)
+  writeFileSync(local, readFileSync(selected), {flag: 'wx'})
+  assert.ok(lstatSync(local).isFile())
 
   // A tiny compiler command makes the selected generation observable on every check.
   const entry = join(root, 'compiler/lookup.dx')
@@ -299,7 +303,7 @@ exec "$ENGINE" "$@"`)
   check(1, /^again\n$/)
   writeFileSync(local, 'broken seed')
   check(1, /Could not rebuild/)
-  cpSync(resolve(seed), local)
+  writeFileSync(local, readFileSync(selected))
   rmSync(join(root, '_build'), {recursive: true})
   check(1, /^again\n$/)
   assert.deepEqual(readFileSync(local), readFileSync(seed))

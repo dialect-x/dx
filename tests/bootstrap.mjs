@@ -90,7 +90,7 @@ async function verify() {
   }
   function install(compiler) {
     mkdirSync(join(cwd, 'lib'))
-    cpSync(compiler, join(cwd, 'lib/dx.wasm'), {errorOnExist: true, force: false})
+    writeFileSync(join(cwd, 'lib/dx.wasm'), readFileSync(compiler), {flag: 'wx'})
   }
   if (commandsOnly) {
     const compiler = resolve(seed)

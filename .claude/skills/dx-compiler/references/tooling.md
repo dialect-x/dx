@@ -269,6 +269,8 @@ In a clean environment use `WASMTIME_C_API` rather than relying on an SDK in the
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands on Linux x86-64.
 To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
 When changing distribution inputs, run this check to catch files missing from the clean checkout before publishing.
+For tests that replace a compiler, copy its bytes into a new private file and check that the copy is a regular file before writing to it.
+Use a symlink to a disposable read-only compiler to verify the original stays unchanged.
 Omit group names to replay all native command groups.
 This skips the compiler rebuild, example builds and runtime checks.
 When distribution inputs change, include them in the clean checkout and verify the installed files with the launcher group.

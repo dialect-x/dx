@@ -4,7 +4,7 @@ import {evaluationSession} from '../tools/standalone-session.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {promisify} from 'node:util'
 import {createInterface} from 'node:readline'
@@ -1195,7 +1195,9 @@ async function checkLauncher() {
   const duplicate = spawnSync(process.execPath, [distribute, resolve(seed), checkout], {encoding: 'utf8'})
   assert.notEqual(duplicate.status, 0)
   assert.match(duplicate.stderr, /EEXIST/)
-  cpSync(resolve(seed), compiler, {errorOnExist: true, force: false})
+  // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
+  writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
+  assert.ok(lstatSync(compiler).isFile())
   for (const tool of ['bash', 'cat', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime']) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
@@ -1471,7 +1473,7 @@ async function checkCommands() {
   invoke(['check', 'main.dx'])
   invoke(['check', '--compiler', compiler, 'main.dx'], auto)
   assert.match(invoke(['check', 'main.dx'], {...auto, status: 1}), /wasmtime|wasm|module/i)
-  cpSync(compiler, local)
+  writeFileSync(local, readFileSync(compiler))
   invoke(['check', 'main.dx'], auto)
   const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
   assert.deepEqual(JSON.parse(built), {ok: true})
