@@ -519,6 +519,10 @@ It is silent on success and reports file compilation errors on stderr.
 The compiler checks all reachable module declarations, including unused function bodies, and skips function and module WAT rendering.
 Checking never invokes the script.
 
+A successful file check can be reused while the compiler, directory grants and all recorded source hashes still match.
+Editing an unused import or changing the project manifest or lockfile invalidates the check.
+Errors and piped inputs are checked afresh.
+
 When the last two path components name a registered source file such as `std/map.dx`, `check`, `type` and `definition` read that file in its standard library namespace.
 You can query the local declaration of `get` and still use `(get table size)` for field access.
 Local type names stay unqualified.

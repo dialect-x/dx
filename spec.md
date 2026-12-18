@@ -72,7 +72,12 @@ See [compiler heap sizing](bench/README.md#compiler-heap-sizing) for the benchma
 
 The [command, module and test caches](tools/artifact.mjs) store raw Wasm after a JSON metadata line.
 A single SHA-256 digest covers both fields.
-Test listings can reuse executable records, while an entry with no Wasm bytes can serve only another listing.
+Within the test cache a listing can reuse an executable record, while an entry with no Wasm bytes can serve only another listing.
+
+A successful `dx check FILE` records the source hashes reported by `check-inputs`.
+The launcher checks the selected compiler, directory grants and every source digest before reusing that result.
+Unused imports, library manifests and the absence of a lockfile participate in invalidation.
+Failed checks, source streams and editor requests never publish a successful file check.
 
 Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants.
 The compiler starts a fresh session for each model and its replay, including when they use the same path.

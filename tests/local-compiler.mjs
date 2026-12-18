@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -18,7 +18,7 @@ function checkHeap(dir, file, query, mib, options, names = []) {
 }
 checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
 checkHeap('compiler', 'adapter.dx', 'module', 512)
-for (const query of ['check', 'mapped-build', 'session']) {
+for (const query of ['check', 'check-inputs', 'mapped-build', 'session']) {
   const project = query === 'session' ? 32 : 128
   for (const entry of ['lookup.dx', 'adapter.dx']) {
     checkHeap('compiler', entry, query, 512)
@@ -63,8 +63,8 @@ const local = join(root, 'lib/dx.wasm')
 const dx = join(root, 'dx')
 const env = {HOME: work, PATH: bin + ':' + process.env.PATH,
   ENGINE: execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
-function check(status, pattern, extra = {}, flags = []) {
-  const result = spawnSync(dx, ['check', ...flags, 'app.dx'], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
+function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
+  const result = spawnSync(dx, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
   assert.equal(result.status, status, result.stderr)
   assert.equal(result.stdout, '')
   assert.match(result.stderr, pattern)
@@ -87,6 +87,72 @@ exec "$ENGINE" "$@"`)
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
   check(0, /^$/, {DX_COMPILER: resolve(seed)})
   check(0, /^$/, {}, ['--compiler', resolve(seed)])
+  const broken = join(app, 'broken $&.wasm')
+  writeFileSync(broken, 'X', {flag: 'wx'})
+  check(1, /broken \$&\.wasm:1:1/, {}, ['--compiler', broken])
+
+  // An unused import still participates in a whole-program check.
+  {
+    const dir = join(app, 'checked')
+    mkdirSync(dir)
+    const file = join(dir, 'unused.dx')
+    const valid = '(fn unused [] i32/T 42)'
+    const log = join(work, 'checks')
+    const options = {DX_COMPILER: resolve(seed), SESSION_LOG: log}
+    const verify = (status = 0, pattern = /^$/) => check(status, pattern, options, [], 'checked/main.dx')
+    writeFileSync(join(dir, 'main.dx'), '(import unused) (fn main [] unit/T ())', {flag: 'wx'})
+    writeFileSync(file, valid, {flag: 'wx'})
+    const timestamp = Math.floor(Date.now() / 1000)
+    utimesSync(file, timestamp, timestamp)
+    check(0, /^$/, {DX_COMPILER: resolve(seed), TMPDIR: join(work, 'absent')}, [], 'checked/main.dx')
+    verify()
+    const first = readFileSync(log, 'utf8')
+    // Explicit older compilers can check files but cannot supply a reusable snapshot.
+    const fallback = first.endsWith(' check\n')
+    if (fallback) {
+      const args = compilerArgs(seed, {root: app, file: 'app.dx'}, '--help')
+      assert.doesNotMatch(execFileSync(env.ENGINE, args, {encoding: 'utf8'}), /\bcheck-inputs\b/)
+    }
+    const fresh = fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs\n$/
+    assert.match(first, fresh)
+    verify()
+    const repeated = readFileSync(log, 'utf8').slice(first.length)
+    if (fallback) assert.match(repeated, fresh)
+    else assert.equal(repeated, '')
+    writeFileSync(file, valid.replace('42', '4x'))
+    utimesSync(file, timestamp, timestamp)
+    verify(1, /unused\.dx:1:21: unbound name '4x'/)
+    const outside = join(work, 'outside.dx')
+    writeFileSync(outside, valid, {flag: 'wx'})
+    rmSync(file)
+    symlinkSync(outside, file)
+    verify(1, /unused\.dx: cannot read file/)
+    rmSync(file)
+    writeFileSync(file, valid, {flag: 'wx'})
+    writeFileSync(join(dir, 'dx.lib'), '(library "sample")', {flag: 'wx'})
+    verify()
+    // The default cache moves with this temporary installation.
+    const moved = join(work, 'moved')
+    const previous = readFileSync(log, 'utf8')
+    renameSync(root, moved)
+    try {
+      execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
+      assert.match(readFileSync(log, 'utf8').slice(previous.length), fresh)
+    } finally {
+      renameSync(moved, root)
+    }
+    verify()
+    const standard = join(root, 'std')
+    const away = join(work, 'unavailable')
+    renameSync(standard, away)
+    try {
+      verify(1, /std|No such file|ENOENT/)
+    } finally {
+      renameSync(away, standard)
+    }
+    writeFileSync(join(dir, 'dx.lock'), '(broken)', {flag: 'wx'})
+    verify(1, /dx\.lock/)
+  }
   // Crossing the size threshold after an unsaved first request must keep the original session.
   const sessionLog = join(work, 'sessions')
   const source = ';' + 'x'.repeat(large.inputBytes) + '\n(fn answer [] i32/T 42)'

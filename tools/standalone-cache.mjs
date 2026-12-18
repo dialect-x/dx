@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
+import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {cacheDir} from './cache-dir.mjs'
@@ -25,19 +25,22 @@ function current(inputs, entry, library, locate) {
   return !library || (files.has(join(dirname(entry), 'dx.lock')) && !!files.get(join(dirname(entry), 'dx.lib')))
 }
 
-function load(path, key, entry, library, locate) {
+function load(path, key, entry, layout, locate) {
   try {
     const artifact = readArtifact(path)
     if (!artifact || artifact.metadata.key !== key) return
     const {inputs} = artifact.metadata
-    if (current(inputs, entry, library, locate)) return {bytes: artifact.bytes, inputs}
+    // Wasmtime must be able to open the standard directory even for a project without standard imports.
+    if (statSync(layout.standard).isDirectory() && current(inputs, entry, layout.library, locate)) {
+      return {bytes: artifact.bytes, inputs}
+    }
   } catch {
     // A missing source or unreadable record needs a fresh compiler diagnostic.
   }
 }
 
-/** Reuses only Wasm bytes compiled from the selected compiler and current source snapshots. */
-export function cachedWasm(compiler, entry, layout, query, names, locate, build) {
+/** Reuses only successful checks and builds from the selected compiler and current source snapshots. */
+export function cachedCompilation(compiler, entry, layout, query, names, locate, compile) {
   entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
   const binary = readFileSync(compiler)
   const compilerHash = hash(binary)
@@ -46,18 +49,25 @@ export function cachedWasm(compiler, entry, layout, query, names, locate, build)
   const path = query === 'build'
     ? join(cacheDir, 'dx-standalone-v2', hash(entry) + '.bin')
     : join(cacheDir, 'dx-modules-v2', hash(JSON.stringify([entry, query, names])) + '.bin')
-  const hit = load(path, key, entry, layout.library, locate)
+  const hit = load(path, key, entry, layout, locate)
   if (hit) return {...hit, compilerHash}
 
   // Compile with the bytes that identified this request even if another build replaces the seed.
   const work = mkdtempSync(join(tmpdir(), 'dx seed-'))
+  const seed = join(work, 'compiler.wasm')
   try {
-    const seed = join(work, 'compiler.wasm')
     writeFileSync(seed, binary, {flag: 'wx'})
-    const {inputs, wasm} = JSON.parse(build(seed))
-    const bytes = Buffer.from(wasm, 'base64')
+    const report = compile(seed)
+    // An older seed can check the file without supplying a reusable snapshot.
+    if (query === 'check' && report === undefined) return
+    const {inputs, wasm} = JSON.parse(report)
+    const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
     publish(path, encodeArtifact({key, inputs}, bytes))
     return {bytes, inputs, compilerHash}
+  } catch (error) {
+    // Wasmtime can name the staged file when the selected compiler itself is invalid.
+    if (error.message?.includes(seed)) error.message = error.message.replaceAll(seed, () => resolve(compiler))
+    throw error
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

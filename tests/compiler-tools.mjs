@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -118,6 +119,16 @@ export function checkCompilerTools(command, adapter, standardLibrary, {sources} 
   const cases = conversionCases(flags)
   const path = 'tools/search.dx'
   const scanner = {[path]: readFile(path), 'tools/repository.dx': readFile('tools/repository.dx')}
+  // The current compiler must supply exact source hashes even if the launcher can use an older seed.
+  const {inputs} = JSON.parse(compileStandalone(command, path, 'check-inputs'))
+  const files = new Map(inputs)
+  assert.equal(files.size, inputs.length)
+  assert.ok(files.has('search.dx') && files.has('repository.dx'))
+  assert.ok(inputs.some(([name]) => name.startsWith('std/')))
+  for (const [name, digest] of files) {
+    const source = name.startsWith('std/') ? standardLibrary[name] : scanner['tools/' + name]
+    assert.equal(digest, createHash('sha256').update(source).digest('hex'), name)
+  }
   const term = 'memory/'
   const hits = execFileSync('./dx', ['search', ...flags, term, path], {encoding: 'utf8'})
   const lines = scanner[path].split('\n').flatMap((line, i) => line.includes(term) ? [path + ':' + (i + 1) + ':' + line] : [])

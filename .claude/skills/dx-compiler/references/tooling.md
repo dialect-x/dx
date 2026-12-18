@@ -17,6 +17,10 @@ Run the `local-compiler` command group to verify that `dx fix` can restore an un
 
 ## Checker sessions, caches and startup
 
+For a saved file, `check-inputs` records the hashes of the exact sources seen by a successful check.
+Use a new private `DX_CACHE_DIR` to time a miss and repeat the command in the same cache to time a hit.
+Run `tests/commands.sh --compiler FILE.wasm local-compiler` to check invalidation on same-size edits, changed grants and a newly created lockfile.
+
 For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.
 For entry edits, send `check-source ` followed by `JSON.stringify(source)` and a newline without writing the file.
 For an inspection, append a space and the query before the newline.

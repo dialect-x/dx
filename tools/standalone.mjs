@@ -3,7 +3,7 @@ import {mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileS
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cachedWasm, saveRun} from './standalone-cache.mjs'
+import {cachedCompilation, saveRun} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -103,15 +103,19 @@ function sessionHeap(entry, names, {inputBytes = 0, lowMemory}) {
   return !lowMemory && inputBytes >= 192 * 1024 ? projectHeap : checkerHeap
 }
 
+function checkGrants(root) {
+  if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
+}
+
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
 export function compilerArgs(compiler, layout, query, names = [], options = {}) {
   const {block, heap, lowMemory} = options
   const {root, file, library} = layout
-  if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
+  checkGrants(root)
   const entry = join(root, file)
   const bootstrap = bootstrapEntries.has(entry) &&
-    (query === 'check' || query === 'check-source' || query === 'session' || query === 'mapped-build' ||
-      /^(?:build|module)(?:-inputs)?$/.test(query))
+    (query === 'check-source' || query === 'session' || query === 'mapped-build' ||
+      /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const large = bootstrap || (tests && !block && compilerSuite(entry))
   // Emitting a test module can require the same graph as a standalone build.
@@ -137,8 +141,17 @@ export function compileStandalone(compiler, entry, query, {block, source, names 
 }
 
 function cached(compiler, entry, layout, query, names = []) {
-  return cachedWasm(compiler, entry, layout, query, names, name => definitionPath(name, layout),
-    seed => compileStandalone(seed, entry, query + '-inputs', {layout, names}))
+  checkGrants(layout.root)
+  return cachedCompilation(compiler, entry, {...layout, standard}, query, names, name => definitionPath(name, layout),
+    seed => {
+      try {
+        return compileStandalone(seed, entry, query + '-inputs', {layout, names})
+      } catch (error) {
+        // The supported release seed can check a file without reporting its inputs.
+        if (query !== 'check' || !error.message.startsWith("lookup: invalid kind 'check-inputs', expected one of ")) throw error
+        compileStandalone(seed, entry, 'check', {layout})
+      }
+    })
 }
 
 /** Returns the compiled bytes and input digests of a command. */
@@ -235,6 +248,16 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     layout = source
     const mapped = option === '--source-map'
     if (!output) {
+      if (!layout.stdin) {
+        try {
+          cached(compiler, entry, layout, 'check')
+          return
+        } catch (error) {
+          // A direct check needs no staging files and never publishes a cache record.
+          // Compiler diagnostics have already been decoded and must propagate unchanged.
+          if (!error.syscall) throw error
+        }
+      }
       compileStandalone(compiler, entry, 'check', {layout})
       return
     }
