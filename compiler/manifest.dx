@@ -30,7 +30,7 @@
 (struct/private Fields [(mut source text/T) (exposed (set/T text/T))
   (names (set/T text/T)) (dependencies (vector/T Dependency))
   (origin text/T) (git (vector/T Pin)) (allowed (set/T text/T))
-  (input text/T) (targets (vector/T Target)) (target-names (set/T text/T))])
+  (input text/T) (directory text/T) (targets (vector/T Target)) (target-names (set/T text/T))])
 
 (fn/private name-valid [(name text/T)] bool/T
   (and (module/valid-path name) (! (text/= name "std")) (! (text/contains name "/"))))
@@ -117,20 +117,22 @@
           (_ false))))
     (_ false)))
 
-(fn/private wit-directory [(input text/T) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
-  (match (get item value)
-    ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
-      (if (and (relative raw) (single-line raw))
-        (let dir (path/normalize raw)
-          (if (set/insert seen dir) (variant _ Ok dir)
-            (raise (reader/diagnostic "dx.lib" input pos "duplicate WIT directory"))))
-        (raise (reader/diagnostic "dx.lib" input pos "expected a relative WIT directory"))))
-    (_ (raise (reader/diagnostic "dx.lib" input (get item start) "expected a local WIT (path ...)")))))
+(fn/private wit-directory [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
+  (let error (lambda [(at i32/T) (message text/T)]
+    (reader/diagnostic "dx.lib" (get fields input) at message))
+    (match (get item value)
+      ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
+        (if (and (relative raw) (single-line raw))
+          (if (set/insert seen (path/resolve (get fields directory) raw))
+            (variant _ Ok (path/normalize raw))
+            (raise (error pos "duplicate WIT directory")))
+          (raise (error pos "expected a relative WIT directory"))))
+      (_ (raise (error (get item start) "expected a local WIT (path ...)"))))))
 
-(fn/private wit-dependency [(input text/T) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
+(fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
   (match (get item value)
-    ((Group 40 (:array {value (Symbol "depend")} path)) (wit-directory input seen path))
-    (_ (raise (reader/diagnostic "dx.lib" input (get item start) "expected (depend (path ...))")))))
+    ((Group 40 (:array {value (Symbol "depend")} path)) (wit-directory fields seen path))
+    (_ (raise (reader/diagnostic "dx.lib" (get fields input) (get item start) "expected (depend (path ...))")))))
 
 (fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
@@ -152,11 +154,10 @@
               :when (text/= kind "component")
               (let/* [
                 (_ (if (world-id id) () (raise (error id-at "expected namespace:package/world@version"))))
-                (input (get fields input))
                 (seen ((set/create text/T)))
-                (dir (try/result (wit-directory input seen path)))
+                (dir (try/result (wit-directory fields seen path)))
                 (deps (try/result (array/try-init (- (array/length parts) 3)
-                  (lambda [i] (wit-dependency input seen (array/get parts (+ i 3)))))))]
+                  (lambda [i] (wit-dependency fields seen (array/get parts (+ i 3)))))))]
                 (variant _ Some (new World id dir deps))))
             (_ (raise (error pos "expected a command or a component with one local world")))))]
           (variant _ Ok (vector/push (get fields targets) (new Target name file world)))))
@@ -195,16 +196,23 @@
     (do (try/result (field fields (array/get items i)))
       (collect fields items (+ i 1)))))
 
+; Attaches the manifest path once and preserves any line and column from the parser.
+(fn diagnostic [(file text/T) (message text/T)] text/T
+  (if (text/starts-with message "dx.lib:")
+    (text/format file (text/slice message (text/code-unit-length "dx.lib") (text/code-unit-length message)))
+    (text/format file ": " message)))
+
 ; Reads one `dx.lib` without accessing the filesystem.
+; @param directory The declaring library directory used to recognize equivalent WIT paths.
 ; @returns the declared paths or a diagnostic relative to the manifest.
-(fn read [(input text/T) (origin text/T :default ".")] (result/T T text/T)
+(fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
     (match (get doc roots)
       ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
         :when (name-valid name)
         (let/* [
           (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)
-            input (vector/create) (set/create)))
+            input directory (vector/create) (set/create)))
           (_ (try/result (collect fields items 2)))
           (exposed (set/values (get fields exposed)))
           (dir (get fields source))]
@@ -215,8 +223,8 @@
       (_ (raise "expected (library \"name\" ...)")))))
 
 ; Resolves a target without reading its source or interface.
-(fn target [(input text/T) (name text/T)] (result/T Target text/T)
-  (let data (try/result (read input))
+(fn target [(input text/T) (name text/T) (directory text/T :default ".")] (result/T Target text/T)
+  (let data (try/result (read input :directory directory))
     (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
       ((Some item) (variant _ Ok item))
       (_ (raise (reader/diagnostic "dx.lib" input 0 (text/format "unknown target '" name "'")))))))

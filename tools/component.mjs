@@ -58,7 +58,6 @@ function publish(bytes, files) {
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx-wit-'))
-const paths = new Map()
 let layout
 try {
   layout = sourceLayout(entry, workspace)
@@ -69,7 +68,6 @@ try {
       const dest = join(work, 'deps', String(index))
       const dir = resolve(dependency)
       mkdirSync(dest)
-      paths.set(dest, dir)
       for (const file of snapshot(layout.root, dir, dest)) files.push(file)
     }
     checkRoot(work)
@@ -88,8 +86,11 @@ try {
   let message = error.syscall === 'spawnSync wasm-tools' && error.code === 'ENOENT'
     ? 'Component targets require wasm-tools on PATH.'
     : error.stderr?.toString().trim() || error.message
-  for (const [dest, dir] of paths) message = message.replaceAll(dest + '/', () => dir + '/')
-  message = message.replaceAll(work, () => resolve(directory))
+  // A parse error can name a staged package directory with no trailing filename.
+  // Match the whole index so dependency 1 never consumes the prefix of 10.
+  const staged = new RegExp(RegExp.escape(work) + '(?:/deps/(\\d+))?', 'g')
+  message = message.replaceAll('failed to parse dependency directory: ' + join(work, 'deps') + ': ', '')
+    .replace(staged, (_, index) => resolve(dependencies[index] ?? directory))
   console.error(layout ? sourceDiagnostic(message, layout) : message)
   process.exitCode = 1
 } finally {

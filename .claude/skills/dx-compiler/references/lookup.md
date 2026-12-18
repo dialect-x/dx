@@ -188,6 +188,8 @@ Use [range.dx](../../../../compiler/range.dx) for the separate stdin inspection 
 
 Run `node tests/deps.mjs --compiler dx.wasm` to compare local reports and diagnostics with the default launcher.
 Use `deps` or `deps-json` on the standalone command with the library directory in `--entry` relative to the workspace preopen.
+The launcher passes `-- --manifest-root DIR` after `target`, `deps` or `deps-json` to recognize duplicate WIT paths even when a relative path steps above the workspace and back into it.
+Use this root only when comparing paths and keep all loader paths relative to the preopen.
 Keep [manifest parsing](../../../../compiler/manifest.dx) independent of file access.
 The [library graph](../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
 Verify both a shared dependency reached through two branches and an edge back to an active ancestor.

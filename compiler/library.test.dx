@@ -37,6 +37,14 @@
             (_ false))))
       (_ false))))
 
+(test "WIT directories are distinct after resolving relative to the owning library"
+  (let target (text/format "(target tool (component \"main.dx\") "
+    "(world \"dx:app/view@1.0.0\" (path \"api\") (depend (path \"../app/api\"))))")
+    (match (report-at "checkout" target "")
+      ((Err message) (and (text/starts-with message "checkout/app/dx.lib:1:")
+        (text/ends-with message ": duplicate WIT directory")))
+      (_ false))))
+
 (test "a diamond reads each manifest once in declaration order and reports sorted paths"
   (let/* [
     (reads ((vector/create text/T)))
