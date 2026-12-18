@@ -9431,6 +9431,65 @@
         ((Err {message message}) (text/contains message "run -> read -> env.read"))
         (_ false)))))
 
+(test "saved result callbacks charge a matched call before return and keep its sibling delayed"
+  (let/* [
+    (source (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(type/alias A (-> i32/T)) (type/alias Job (o/T (r/T A A))) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(flag bool/T) (x A) (y A)] Job "
+      "(let task (if flag (variant Job Some (variant _ Ok (lambda [] (x)))) "
+      "  (variant _ Some (variant _ Err (lambda [] (y))))) "
+      "(do (match task ((Some (Ok f)) :when (= (f) 0) 1) (_ 0)) task))) "
+      "(fn run [(flag bool/T)] i32/T :effects [read] (do (make flag read tick) 0))"))
+    (other (text/replace source "Ok f" "Err f"))
+    (both (text/replace source "(Ok f)" "(:or (Ok f) (Err f))"))
+    (rejects (lambda [(code text/T) (path text/T)] bool/T
+      (match (check code "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (result/is-ok (check (text/replace other "[read]" "[tick]") ""))
+      (rejects (text/replace source "[read]" "[]") "run -> make -> read -> env.read")
+      (rejects both "run -> make -> tick -> env.tick")
+      (rejects (text/replace both "[read]" "[tick]") "run -> make -> read -> env.read"))))
+
+(test "saved result callbacks retain construction checks when a matched value escapes"
+  (let/* [
+    (source (text/format
+      "(import std/result) (type/alias A (-> i32/T)) (type/alias Job (result/T A A)) "
+      "(struct Box [(mut f A)]) (struct Holder [(mut task Job)]) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(x A)] Job "
+      "(let task (variant Job Ok (lambda [] (x))) "
+      "(do (match task ((Ok f) 1) (_ 0)) task))) "
+      "(fn run [] i32/T :effects [] (do (make read) 0))"))
+    (rejects (lambda [(use text/T)] bool/T
+      (match (check (text/replace source "((Ok f) 1)" (text/format "((Ok f) (do " use " 1))")) "")
+        ((Err {message message}) (text/contains message "run -> make -> read -> env.read"))
+        (_ false))))]
+    (and (result/is-ok (check source ""))
+      (rejects "(new Box f)")
+      (rejects "(let alias f (new Box alias))")
+      (rejects "(let defer (lambda [] (return f)) (new Box (defer)))")
+      (rejects "(let defer (lambda [] (return task)) (new Holder (defer)))"))))
+
+(test "saved result callbacks visit shared choices once per shadowed binder"
+  (let source (text/format
+    "(import std/result) (type/alias A (-> i32/T)) (type/alias Job (result/T A A)) "
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(flag bool/T)] Job "
+    "  (let task (variant Job Ok (lambda [] (read))) "
+    (text/join (array/repeat "(let task (if flag task task) " 26) "")
+    "(do task (if flag (return task) ()) task)" (text/join (array/repeat ")" 26) "") ")) "
+    "(fn run [(flag bool/T)] i32/T :effects [] (match (make flag) ((Err f) (f)) (_ 0)))")
+    (and
+      (result/is-ok (check source ""))
+      (match (check (text/replace source "Err f" "Ok f") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
 (test "split result callbacks keep an incomplete optional branch conservative"
   (let code (text/format "(import std/option) (import std/result) "
     "(import/fn read \"env\" \"read\" [] i32/T) "

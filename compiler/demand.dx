@@ -1,6 +1,8 @@
 (import body)
+(import default)
 (import fold)
 (import function)
+(import pattern)
 (import propagation)
 (import signature)
 (import std/reader)
@@ -353,7 +355,7 @@
 
 ; Finds bindings returned directly or through immutable aliases without other escaping reads.
 (fn result-uses [(expr body/Expr) (fallback bool/T :default false)] T
-  (result-steps (new T (map/create) false false) fallback (list/prepend (variant _ Visit expr false) (list/empty))))
+  (result-steps (new T (map/create) false false) fallback false (list/prepend (variant _ Visit expr false) (list/empty))))
 
 ; Tests whether replacing a saved closure can preserve all its uses in the effect view.
 (fn returned [(uses T) (token reader/Form)] bool/T
@@ -380,14 +382,30 @@
           (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
     (_ (children live expr true (lambda [_] false) rest true))))
 
+; A use of a matched payload is a use of the saved result it came from.
+; Schedule these aliases after the guards and bodies so direct calls stay local and storage escapes.
+(fn/private result-pattern [(part pattern/T) (subject body/Expr) (rest (list/T Step))] (list/T Step)
+  (match (get part op)
+    ((Wildcard) rest)
+    ((Bind) (list/prepend (variant _ Define (new body/Binding (get part form) subject)) rest))
+    ((Alias child token)
+      (result-pattern child subject (list/prepend (variant _ Define (new body/Binding token subject)) rest)))
+    ((Case _ _ _ parts)
+      (array/fold parts rest (lambda [stack child] (result-pattern child subject stack))))
+    ; A disjunction's guard and body use the first alternative's binders.
+    ((Or (:array first :rest))
+      (array/fold (get first parameters) rest (lambda [stack param]
+        (list/prepend (variant _ Define (new body/Binding (get param token) subject)) stack))))
+    (_ (need subject rest))))
+
 ; A false visit flag denotes a result position here.
 ; All other reads escape unless they invoke the local directly.
-(fn/private result-steps [(uses T) (fallback bool/T) (steps (list/T Step))] T
+(fn/private result-steps [(uses T) (fallback bool/T) (nested bool/T) (steps (list/T Step))] T
   (match steps
     ((Empty) uses)
     ((Link (Define binding) rest)
       (let value (get binding value)
-        (result-steps uses fallback
+        (result-steps uses fallback nested
           (match (get value op)
             ; Only result positions inside a returned initializer can forward another saved closure.
             (_ :when (returned uses (get binding token)) (list/prepend (variant _ Visit value false) rest))
@@ -395,7 +413,7 @@
             ((Local _) :when (! (reads uses (get binding token))) (local-use uses value rest))
             (_ (need value rest))))))
     ((Link (Visit expr ordinary) rest)
-      (result-steps uses fallback
+      (result-steps uses fallback nested
         (match (get expr op)
           ((Local token) (if ordinary (do (record uses token) rest) (local-use uses expr rest true)))
           ((Call target args)
@@ -404,14 +422,30 @@
           ((TryOption _ operand (Some (:as {op (Local _)} reason))) :when fallback
             (need operand (local-use uses reason rest true)))
           ; A nested lambda returns to its own caller.
-          ((Lambda _ body) :when fallback
-            (do (result-steps uses false (need body (list/empty))) rest))
+          ((Lambda _ body) :when (! nested)
+            (do (result-steps uses false true (need body (list/empty))) rest))
+          ((Return value) :when (! nested)
+            (list/prepend (variant _ Visit value false) rest))
+          ; Discarding a local before the final step neither calls it nor passes it anywhere.
+          ((Do values)
+            (let last (- (array/length values) 1)
+              (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
+                (let step (array/get values i)
+                  (if (= i last) (list/prepend (variant _ Visit step ordinary) stack)
+                    (local-use uses step stack)))))))
+          ((Match (:as {op (Local _) type type} subject) arms)
+            :when (and (! nested) (propagation/callback-pair (default/row-leaf type)))
+            (let aliases (array/fold arms rest (lambda [stack arm]
+              (result-pattern (get arm pattern) subject stack)))
+              (array/fold arms aliases (lambda [stack arm]
+                (list/prepend (variant _ Visit (get arm body) ordinary)
+                  (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
           ((:or (TryResult _ operand mapper) (TryOption _ operand mapper)) :when (! ordinary)
             (list/prepend (variant _ Visit operand false)
               (match mapper ((Some handler) (need handler rest)) (_ rest))))
           ((Variant _ {name (:or "Ok" "Err")} (:array value)) :when (and (! ordinary) (propagation/is-result (get expr type)))
             (list/prepend (variant _ Visit value false) rest))
-          ((:or (Return value) (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
+          ((:or (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
             (list/prepend (variant _ Visit value false) rest))
           (_ (value-steps uses expr ordinary rest)))))))
 

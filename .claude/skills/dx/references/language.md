@@ -586,6 +586,11 @@ A guarded early return can supply one case while the continuation supplies the o
 For example, `(do (if flag (do (setup) (return (variant _ Err tick))) ()) (variant _ Ok read))` requires permission for `setup` even when the caller discards the result.
 Only the returning branch executes `setup`.
 
+An immutable binding keeps the two invocation rows when it holds a pair of known callbacks.
+A call in a match guard or body before the return also contributes to the factory’s own effects.
+For example, `(do (match task ((Ok f) (f)) (_ 0)) task)` calls the success callback before returning the same result.
+If a matched callback escapes into unchecked storage, the checker keeps the conservative construction check.
+
 You can wrap the result in consecutive standard options.
 Each `Some` keeps the two invocation effects separate.
 

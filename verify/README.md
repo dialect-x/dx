@@ -402,6 +402,11 @@ The 2,240 executions include an absent branch at each depth.
 Compare both inferred invocation rows and the setup row with actual calls and results.
 Treating a reachable `Some` as absent must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model savedSplit --mutate` for 384 factories that return a result through shadowed local aliases.
+The factory and caller choose independently which payload to invoke.
+The 1,152 executions count calls through the shared value and setup skipped after an early return.
+Hiding the success payload must admit a forbidden call even when the caller discards the result.
+
 Run `node verify/effect.mjs --model nativeSplit --mutate` for 1,344 programs with native references on one or both sides of a standard result.
 Check `ref/func`, native parameters and forwarding closures in direct, optional and propagated results.
 The 3,456 executions compare both cases, each absent layer and setup on early exits.

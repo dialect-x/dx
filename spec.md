@@ -286,14 +286,15 @@ The [effect verifier](verify/README.md) compares the declared bounds and inferre
 
 The [effect checker](compiler/effect.dx) infers independent invocation effects for unannotated callback pairs in standard results.
 Either case can hold a closure or a native `FnRef`, including a reference returning multiple values.
-It follows direct constructors and explicit returns through consecutive standard options when each reachable callback can be identified.
+It follows direct constructors, immutable local aliases and explicit returns through consecutive standard options when each reachable callback can be identified.
+A call through a matched local before the return contributes to construction as well as any later invocation.
 The [position tests](compiler/position.test.dx) compare inferred effects on declarations and calls.
 The [program tests](compiler/program.test.dx) keep setup effects on absent paths and check incomplete branches conservatively.
 
 ## Next small milestone
 
-Preserve these case-specific effects when a factory returns a standard result or its optional wrappers through immutable local aliases.
-Check shadowing, setup before and after the binding, early exits and uses that invoke a callback before returning the pair.
+Infer case-specific effects when a factory forwards another factory’s optional result through `try/option`.
+Verify one-layer removal, skipped setup on absence, immutable aliases and incomplete targets.
 
 ## Implementation notes
 

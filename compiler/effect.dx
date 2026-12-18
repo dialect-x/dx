@@ -3130,6 +3130,12 @@
 (struct/private RowAlias [(binding body/Binding) (mut used bool/T) (reads (option/T (set/T i32/T)))])
 (type/alias/private RowAliases (map/T i32/T (list/T RowAlias)))
 
+(fn/private add-row-alias [(aliases RowAliases) (entry body/Binding) (reads (option/T (set/T i32/T)))] unit/T
+  (let/* [
+    (start (get (get entry token) start))
+    (prior (option/value-or (map/get aliases start) (list/empty)))]
+    (map/put aliases start (list/prepend (new RowAlias entry false reads) prior))))
+
 (fn/private row-alias [(aliases RowAliases) (token reader/Form)] (option/T RowAlias)
   (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
     (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))))
@@ -3264,12 +3270,8 @@
               (let type (get (get entry value) type)
                 (if (or (callable type) (demand/callback-array type) (record/is-record (signature/underlying type))
                   (match (get (get entry value) op) ((:or (Int _) (Local _)) true) (_ false)))
-                  (let/* [
-                    (start (get (get entry token) start))
-                    (prior (option/value-or (map/get aliases start) (list/empty)))
-                    (reads (if (demand/callback-array type)
-                      (variant (option/T (set/T i32/T)) Some (set/create)) (variant _ None)))]
-                    (map/put aliases start (list/prepend (new RowAlias entry false reads) prior)))
+                  (add-row-alias aliases entry (if (demand/callback-array type)
+                    (variant _ Some (set/create)) (variant _ None)))
                   ())))))
           ((Call target args)
             :when (and (signature/row-value (get node type))
@@ -3429,28 +3431,43 @@
 
 ; Check the normalized exits so a guard and its continuation each expose their own target.
 ; Keep the eager walk if any branch still hides its callback or can bypass these exits.
-(fn/private direct-result [(pending (list/T body/Expr))] bool/T
+(fn/private direct-result [(aliases RowAliases) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
       (match (get expr op)
         ((:or (Absent) (Variant _ {name "None"} (:array)))
-          :when (function/option-result (get expr type)) (direct-result rest))
+          :when (function/option-result (get expr type)) (direct-result aliases rest))
         ((:or (Present value) (Variant _ {name "Some"} (:array value)))
           :when (function/option-result (get expr type))
-          (direct-result (list/prepend value rest)))
+          (direct-result aliases (list/prepend value rest)))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Native _ _) (Local _))}))
-          (direct-result rest))
+          (direct-result aliases rest))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (TryResult _ operand _)}))
           :when (split-candidate (get operand type))
-          (direct-result (list/prepend operand rest)))
+          (direct-result aliases (list/prepend operand rest)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-          (direct-result (list/prepend yes (list/prepend no rest))))
+          (direct-result aliases (list/prepend yes (list/prepend no rest))))
         ((Match _ arms) :when (> (array/length arms) 0)
-          (direct-result (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work)))))
-        ((Let _ body) (direct-result (list/prepend body rest)))
+          (direct-result aliases (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work)))))
+        ; Follow only the immutable bindings reached from a returned pair.
+        ; Mark each one before descending so a chain of shared choices stays linear.
+        ((Let entries body)
+          (do
+            (array/for-each entries (lambda [entry]
+              (if (split-candidate (get (get entry value) type))
+                (add-row-alias aliases entry (variant _ None)) ())))
+            (direct-result aliases (list/prepend body rest))))
+        ((Local token)
+          (match (row-alias aliases token)
+            ((Some {used true}) (direct-result aliases rest))
+            ((Some entry)
+              (do
+                (set entry used true)
+                (direct-result aliases (list/prepend (get (get entry binding) value) rest))))
+            (_ false)))
         ((Do steps) :when (> (array/length steps) 0)
-          (direct-result (list/prepend (array/get steps (- (array/length steps) 1)) rest)))
+          (direct-result aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest)))
         (_ false)))))
 
 (fn/private split-candidate [(type signature/Type)] bool/T
@@ -3522,7 +3539,7 @@
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
-              ((Some expr) :when (direct-result (list/prepend expr (list/empty)))
+              ((Some expr) :when (direct-result (map/create) (list/prepend expr (list/empty)))
                 (option/value-or-else (factory-body (fresh normalized true)) (lambda [] (fresh original false))))
               (_ (fresh original false)))
             (fresh normalized false)))]
@@ -3562,7 +3579,7 @@
     (match (propagation/parts (get operand type))
       ((Some _) :when (and (split-candidate (get operand type)) (single-exit operand :allow-error true))
         (let target (forwarding-result (new ResultUses (demand/result-uses operand) (get view forwards)) operand (list/empty))
-          (if (direct-result (list/prepend target (list/empty))) target operand)))
+          (if (direct-result (map/create) (list/prepend target (list/empty))) target operand)))
       ((Some {success success})
         :when (and (propagation/error-callback (get operand type))
           (function/row-data (get sig body-context)

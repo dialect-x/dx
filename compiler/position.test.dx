@@ -1455,6 +1455,19 @@
     (want (text/format "(-> i32/T " slots " (o/T (r/T " slots ")) :effects [])"))]
     (and (text/= (query 3 5) want) (text/= (query 5 26) want))))
 
+(test "saved result callbacks keep setup and an earlier invocation in the construction row"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result) (type/alias A (-> i32/T)) (type/alias Job (result/T A A))\n"
+      "(import/fn setup \"env\" \"setup\" [] i32/T)\n"
+      "(fn make [(n i32/T) (x A) (y A)] Job\n"
+      "  (let task (do (setup) (if (= n 0) (variant Job Ok (lambda [] (x))) (variant _ Err (lambda [] (y)))))\n"
+      "    (do (match task ((Ok f) (f)) (_ 0)) (if (= n 1) (return task) ()) (setup) task)))\n"
+      "(fn run [] i32/T (let _ (make 1 setup setup) 0))")))
+    (slots "(-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])")
+    (want (text/format "(-> i32/T " slots " (result/T " slots ") :effects [setup (row 1)])"))]
+    (and (text/= (query 3 5) want) (text/= (query 6 26) want))))
+
 (test "pipeline propagation keeps deferred callback effects on the right result case"
   (let/* [
     (query (wrapper-query (text/format
