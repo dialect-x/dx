@@ -89,7 +89,7 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   const paths = new Map(inputs)
   if (checkout) {
     // Bind a checkout proof to the seed and every source used to rebuild the actual compiler.
-    if (checkout.digest !== compilerHash || checkout.library || checkout.inputs[0]?.[0] !== 'lookup.dx') return
+    if (checkout.digest !== compilerHash || checkout.layout.library || checkout.inputs[0]?.[0] !== 'lookup.dx') return
     compiler = checkout.seed
     compilerHash = checkout.compilerHash
     for (const [name, digest] of checkout.inputs) {

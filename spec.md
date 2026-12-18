@@ -85,6 +85,9 @@ A [callback row](.claude/skills/dx/references/language.md#passing-a-nullable-cal
 The [checker](compiler/program.test.dx) distinguishes an absent option from a present null callback when a helper chooses a fallback.
 
 With a packaged or explicitly selected compiler, [`dx check -`](dx) sends piped input straight to the dX command.
+A Linux checkout can also do so after verifying its cached compiler against the seed and every source input.
+A newer source can rule out a cache hit early.
+Matching timestamps alone never select a command.
 The [launcher tests](tests/launcher.mjs) check access to the standard library, isolation from nearby files and source locations for broken imports.
 An explicit workspace keeps the ordinary layout and import rules.
 
@@ -159,11 +162,14 @@ The [emitter](compiler/emit.dx) shares the code reference for each closure site 
 The [pipeline tests](compiler/pipeline.test.dx) keep both forms of test suite lazy and the [closure tests](tests/lambda-inputs.test.dx) check independent captures.
 [Source map tests](tests/source-map.mjs) follow each code global to its original function.
 
+On Linux, [`dx check -`](dx) reuses a verified checkout compiler before reading the first byte of input.
+[Checkout tests](tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
+
 ## Next small milestone
 
-Reduce the cost of checking source from stdin with automatic checkout compiler selection.
-Reuse the verified compiler only while the seed and its source inputs still match.
-Compare successful checks, errors and rebuilds with explicit compiler selection and keep stdin intact during selection.
+Reuse verified checkout compiler selection for ordinary source inspections such as `dx type` and `dx definition`.
+Check position diagnostics, usage and failure statuses alongside successful replies.
+Measure repeated queries on small scripts and on compiler sources.
 
 ## Bootstrap details
 

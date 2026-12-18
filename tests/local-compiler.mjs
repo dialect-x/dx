@@ -401,6 +401,55 @@ exec "$ENGINE" "$@"`)
   check(0, /^$/, {DX_COMPILER: local})
   check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
   check(2, /DX_COMPILER/, {DX_COMPILER: 'missing'})
+  const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
+  if (proofsAvailable) {
+    // Make a stale compiler and lost stdin visible in the same diagnostic.
+    const piped = `(import std/cli) (import std/text) (import message)
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok input)
+      (if (text/= input "ok") ()
+        (do (cli/eprintln (text/format "<stdin>:" (message/get) ":" input))
+          (cli/exit 1))))
+    (_ (trap))))`
+    writeFileSync(entry, piped)
+    const scratch = mkdtempSync(join(work, 'stdin cache '))
+    let serial = 0
+    const read = (expected, count) => {
+      const input = expected ? 'live λ ' + ++serial : 'ok'
+      writeFileSync(launches, '')
+      const child = spawnSync(dx, ['check', '-'], {
+        cwd: app, env: {...env, DX_CACHE_DIR: scratch}, encoding: 'utf8', input,
+      })
+      assert.equal(child.status, expected ? 1 : 0, child.stderr)
+      assert.equal(child.stdout, '')
+      assert.equal(child.stderr, expected ? '<stdin>:' + expected + ':' + input + '\n' : '')
+      assert.equal(readFileSync(launches, 'utf8').split('\n').length - 1, count)
+    }
+    read('first', 1)
+    read('first', 0)
+    read(null, 0)
+    const proofs = join(scratch, 'dx-run-v1')
+    const saved = join(proofs, readdirSync(proofs).find(name => name.endsWith('.wasm')))
+    const broken = readFileSync(saved)
+    broken[0] ^= 1
+    writeFileSync(saved, broken)
+    read('first', 1)
+    read('first', 0)
+    writeFileSync(standard, '(fn read [] text/T "other")')
+    utimesSync(standard, originalTime, originalTime)
+    read('other', 1)
+    read('other', 0)
+    // An empty custom section changes only the seed bytes.
+    const seedBytes = readFileSync(local)
+    writeFileSync(local, Buffer.concat([seedBytes, Buffer.from([0, 1, 0])]))
+    read('other', 1)
+    read('other', 0)
+    writeFileSync(local, seedBytes)
+    writeFileSync(standard, '(fn read [] text/T "first")')
+    utimesSync(standard, originalTime, originalTime)
+    writeFileSync(entry, program)
+  }
   const hit = {NO_REBUILD: '1'}
   const cache = join(root, '_build/dx-compiler-v1')
   const initial = join(cache, readdirSync(cache)[0])
@@ -520,7 +569,7 @@ exec "$ENGINE" "$@"`)
   rmSync(join(root, '_build'), {recursive: true})
   check(1, /^again\n$/)
   assert.deepEqual(readFileSync(local), readFileSync(seed))
-  if (process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0) {
+  if (proofsAvailable) {
     // Use the real compiler graph so a transitive edit cannot hide behind a saved run or check.
     rmSync(join(root, 'compiler'), {recursive: true})
     copyForEdits(join(repo, 'compiler'), join(root, 'compiler'), ['body.dx'])
@@ -535,12 +584,18 @@ exec "$ENGINE" "$@"`)
       assert.equal(result.status, 0, result.stderr)
       assert.equal(result.stdout, input + '\n')
     }
+    const piped = (source = input) => spawnSync(dx, ['check', '-'], {cwd: app, env, input: source, encoding: 'utf8'})
     checkListing()
     check(0, /^$/)
+    assert.equal(piped().status, 0)
     writeFileSync(launches, '')
     const warm = run()
     checkListing()
     check(0, /^$/)
+    assert.equal(piped().status, 0)
+    const diagnostic = piped('(fn app [] unit/T false)')
+    assert.equal(diagnostic.status, 1)
+    assert.match(diagnostic.stderr, /^<stdin>:.*expects unit\/T, got bool\/T/)
     assert.equal(warm.status, 0, warm.stderr)
     assert.equal(readFileSync(launches, 'utf8'), '')
     // A broken tool hands the original stream to the live reader.
@@ -555,6 +610,9 @@ exec "$ENGINE" "$@"`)
     assert.equal(invalid.status, 1)
     assert.match(invalid.stderr, /body\.dx/)
     check(1, /body\.dx/)
+    const stale = piped()
+    assert.equal(stale.status, 1)
+    assert.match(stale.stderr, /body\.dx/)
     const rejected = select()
     assert.equal(rejected.status, 2)
     assert.match(rejected.stderr, /body\.dx/)

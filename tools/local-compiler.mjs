@@ -3,7 +3,8 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {hash, publish} from './artifact.mjs'
 import {cacheDir} from './cache-dir.mjs'
-import {commandSnapshot, runStandalone, sourceLayout} from './standalone.mjs'
+import {commandSnapshot, definitionPath, runStandalone, sourceLayout} from './standalone.mjs'
+import {saveProof} from './standalone-cache.mjs'
 
 /** Selects a bundled compiler or rebuilds the checkout from its trusted seed. */
 export function localCompiler() {
@@ -34,7 +35,7 @@ function selection() {
   const {bytes, inputs, compilerHash, sameCompiler} = commandSnapshot(seed, entry, layout)
   // Keep a session on one generation even if another command rebuilds after an edit.
   const digest = sameCompiler ? compilerHash : hash(bytes)
-  const checkout = {seed, inputs, compilerHash, digest, bytes, library: layout.library}
+  const checkout = {seed, inputs, compilerHash, digest, bytes, layout}
   const dir = join(cacheDir, 'dx-compiler-v1')
   const path = join(dir, digest + '.wasm')
   try {
@@ -62,6 +63,11 @@ function invoke({compiler, checkout}, destination, args) {
     }
   }
   const [workspace, entry, output, format, option] = args
+  // A piped check can reuse this command through the same proof as a loose run.
+  if (process.platform === 'linux' && checkout && entry === '-' && !workspace && !output) {
+    const {seed, layout} = checkout
+    saveProof('run', seed, layout, checkout, undefined, name => definitionPath(name, layout))
+  }
   return runStandalone(compiler, destination, workspace, entry, output, format, option, checkout)
 }
 

@@ -194,14 +194,15 @@ verify_inputs() {
 }
 cached_inputs() {
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
-  local selected=$standalone
+  local selected=$standalone reject_newer=
+  if [[ $mode == check || ${1-} == --check-times ]]; then reject_newer=1; fi
   case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
   local -a files=("$selected" "$entry")
   [[ $cache == /* && -d $cache && ! $dir -ef $repo/std && ! -L $repo/std &&
      ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
   # An entry edited since the last proof was published can skip this lookup.
   # Timestamps only reject candidates and never validate one.
-  if [[ $mode == check && $entry -nt $cache ]]; then return 1; fi
+  if [[ -n $reject_newer && $entry -nt $cache ]]; then return 1; fi
   key=$(printf '%s' "$entry" | sha256sum) || return 1
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then
@@ -223,7 +224,7 @@ cached_inputs() {
         std/*|compiler/*) file=$repo/$name ;;
         *) file=$dir/$name ;;
       esac
-      [[ -f $file && ! -L $file && ( $mode == run || ! $file -nt $base.inputs ) ]] || return 1
+      [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
       files+=("$file")
     done
   } < "$base.inputs" || return 1
@@ -237,6 +238,11 @@ cached_inputs() {
     cp -- "$base.wasm" "$run_module" || return 1
     verify_inputs "$proof" "${files[@]}" < "$run_module"
   fi
+}
+# Copy a verified checkout compiler before consuming any source on stdin.
+cached_checkout() {
+  local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1
+  [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null && cached_inputs --check-times
 }
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
@@ -480,15 +486,18 @@ if [[ $mode == check ]]; then
   fi
   if [[ $format == check ]] && cached_inputs 2>/dev/null; then exit 0; fi
   runner+=("" "$workspace" "$entry" "" "$format")
-  # Only a supplied or packaged command can skip checkout selection.
   # Keep the first preopen empty and the diagnostic in its private parent.
   tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
-  if [[ $entry == - && -z $local_seed && -z $workspace && /$standalone != */../* &&
+  if [[ $entry == - && -z $workspace && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* &&
         $repo != *::* && ! -L $repo/tools/standalone.mjs && $tmp == /* ]] &&
      type -P wasmtime mktemp cat rm >/dev/null &&
      work=$({ cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]] && cd -P -- "$tmp" &&
        [[ $PWD != *::* ]] && mktemp -d "${PWD%/}/dx-stdin-XXXXXXXX"; } 2>/dev/null); then
     trap 'rm -rf -- "$work"' EXIT
+    if [[ -n $local_seed ]]; then
+      if ! cached_checkout "$work/dx.wasm" 2>/dev/null; then node "${runner[@]}"; exit; fi
+      standalone=$work/dx.wasm
+    fi
     case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
     if ! root=$(mktemp -d "$work/root.XXXXXXXX" 2>/dev/null); then node "${runner[@]}"; exit; fi
     args=("${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen check)
