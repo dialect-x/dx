@@ -395,11 +395,14 @@ Wasm recovery carries each table’s address type through active segments, indir
 [Reader tests](tests/standalone/wasm.test.dx) preserve the full unsigned range.
 [Linked modules](tests/cli-recovery.mjs) share updates between original and rebuilt code and trap on out-of-range indices.
 
+The [binary writer](compiler/binary.dx) attaches test locations and source digests to a completed module by copying its packed bytes.
+[Custom section tests](compiler/binary.test.dx) check repeated names, non-ASCII labels, empty data and independence from the input buffers.
+
 ## Next small milestone
 
-Reduce the cost of appending custom sections to large Wasm modules.
-Check emitted bytes, test names and source locations against the previous compiler.
-Measure both individual suite builds and end-to-end test runs.
+Defer repeated text literal loads in large test suites so a fresh instance materializes only the values it uses.
+Preserve reference identity with global initializers and keep ordinary module and command output unchanged.
+Measure the cost of building and running the suites alongside their size.
 
 ## Implementation notes
 

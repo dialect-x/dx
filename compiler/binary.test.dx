@@ -424,3 +424,20 @@
       (match (wasm/function-name bytes 129) ((Ok (Some "initialize")) true) (_ false))
       (match (wasm/function-name bytes 130) ((Ok (Some "_start")) true) (_ false))
       (match (wasm/function-name bytes 131) ((Ok (None)) true) (_ false)))))
+
+(test "appending a custom section preserves earlier sections and copies the new payload"
+  (let/* [
+    (base (byte-array/literal 0 97 115 109 1 0 0 0))
+    (first (binary/with-custom base "🙂" (byte-array/literal)))
+    (payload (byte-array/repeat 255 123))
+    (second (binary/with-custom first "🙂" payload))]
+    (do
+      (byte-array/set payload 0 0)
+      (byte-array/set first 1 0)
+      (match (wasm/custom-sections second "🙂")
+        ((Ok (:array empty data))
+          (and (= (byte-array/length empty) 0)
+            (= (byte-array/length data) 123)
+            (= (byte-array/get data 0) 255)
+            (= (byte-array/get data 122) 255)))
+        (_ false)))))

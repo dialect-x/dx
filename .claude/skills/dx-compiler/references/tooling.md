@@ -81,7 +81,8 @@ For Wasmtime guest sampling, build the command with `--source-map` to retain fun
 Keep the profile in a private system temporary directory and check its size before parsing.
 Host call markers can make even a short profile several gigabytes.
 Read only the sample, stack, frame and function tables when possible.
-Confirm suspected hotspots with an uninstrumented comparison because profiling changes the cost of allocations.
+If host markers dominate, run the mapped command through `fixtureResult` in [the test host](../../../../tests/fixture.mjs) under `node --cpu-prof --cpu-prof-dir="$work"`.
+Check that the bytes match Wasmtime and repeat the comparison there without instrumentation because profiling can change allocation costs.
 
 Keep the compiler host target separate from the dX output target.
 When changing host backends, verify stdout, stderr and status for successful and failing commands with `tests/commands.sh launcher`.

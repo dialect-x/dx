@@ -35,8 +35,10 @@
 (fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value true))
 
-(fn/private append [(out (vector/T i32/T)) (data byte-array/T)] unit/T
-  (iter/for-each (iter/of-byte-array data) (lambda [b] (vector/push out b))))
+(fn/private append [(out (vector/T i32/T)) (data byte-array/T) (at i32/T :default 0)] unit/T
+  (if (= at (byte-array/length data)) ()
+    (do (vector/push out (byte-array/get data at))
+      (append out data (+ at 1)))))
 
 ; Encodes an unsigned memory limit or offset from its 64-bit representation.
 (fn unsigned64 [(out (vector/T i32/T)) (value i64/T)] unit/T
@@ -436,11 +438,12 @@
   (let/* [
     (out ((vector/create i32/T)))
     (data ((vector/create i32/T)))]
-    (do (append out module)
-      (label data name)
+    (do (label data name)
       (append data payload)
       (section out 0 data)
-      (bytes out))))
+      (match (byte-array/concat (array/literal _ module (bytes out)))
+        ((Some joined) joined)
+        (_ (trap))))))
 
 ; Intern the exact wire layout, one byte per key code unit.
 ; The vector keeps first-use order independent of hash table iteration.
