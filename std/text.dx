@@ -147,12 +147,14 @@
   (if (and (i32/less-unsigned at (text/code-unit-length s)) (character/is-whitespace (text/code-unit-at s at)))
     (skip-whitespace s (+ at step) step) at))
 
-; Preserve every code unit in ranges selected by the text scanners, including unpaired surrogates.
-(fn/private copy-range [(s text/T) (start i32/T) (end i32/T)] text/T
+; Copies UTF-16 units from start up to but excluding end, even when a boundary splits a surrogate pair.
+; Preserves unpaired surrogates and traps on reversed or out-of-bounds indices.
+(fn slice-code-units [(s text/T) (start i32/T) (end i32/T)] text/T
   (let/* [
-    (length (- end start))
-    (out (u16-array/repeat 0 length))]
-    (do (if (= length 0) () (u16-array/copy out 0 (ref/cast u16-array/T s) start length))
+    (_ (if (or (< start 0) (< end start) (> end (text/code-unit-length s))) (trap) ()))
+    (size (- end start))
+    (out (u16-array/repeat 0 size))]
+    (do (u16-array/copy out 0 (ref/cast u16-array/T s) start size)
       (ref/cast text/T out))))
 
 (fn/private trim-sides [(s text/T) (leading bool/T) (trailing bool/T)] text/T
@@ -160,7 +162,7 @@
     (size (text/code-unit-length s))
     (start (if leading (skip-whitespace s 0 1) 0))
     (end (if (and trailing (< start size)) (+ (skip-whitespace s (- size 1) -1) 1) size))]
-    (if (= (- end start) size) s (copy-range s start end))))
+    (if (= (- end start) size) s (slice-code-units s start end))))
 
 ; Removes leading Unicode whitespace and preserves unpaired UTF-16 units.
 (fn trim-start [(source text/T)] text/T (trim-sides source true false))
@@ -205,7 +207,7 @@
                 (set c unit-offset (next-symbol s (get c unit-offset)))
                 (set c scalar-offset (+ (get c scalar-offset) 1))))
             (variant option/T Some
-              (new Word (copy-range s first (get c unit-offset)) start (get c scalar-offset)))))))))
+              (new Word (slice-code-units s first (get c unit-offset)) start (get c scalar-offset)))))))))
 
 (impl iter/Cursor WordCursor (type Item Word) (next next-word))
 
@@ -261,8 +263,8 @@
 ; @returns the text on either side of the first separator or `None` if absent.
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
   (let at (try/option (index-of source separator))
-    (variant option/T Some (pair/make (copy-range source 0 at)
-      (copy-range source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
+    (variant option/T Some (pair/make (slice-code-units source 0 at)
+      (slice-code-units source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
 
 ; Tests for a literal substring.
 ; Accepts any matching position including an empty needle.
@@ -271,15 +273,15 @@
 
 (fn/private split-fields [(source text/T) (separator text/T) (prefixes (array/T i32/T)) (start i32/T) (out (vector/T text/T))] unit/T
   (match (find-prefix source separator prefixes start 0)
-    ((None) (vector/push out (copy-range source start (text/code-unit-length source))))
+    ((None) (vector/push out (slice-code-units source start (text/code-unit-length source))))
     ((Some at)
-      (do (vector/push out (copy-range source start at))
+      (do (vector/push out (slice-code-units source start at))
         (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
 
 (fn/private split-scalars [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
   (if (= start (text/code-unit-length source)) ()
     (let end (next-symbol source start)
-      (do (vector/push out (copy-range source start end)) (split-scalars source end out)))))
+      (do (vector/push out (slice-code-units source start end)) (split-scalars source end out)))))
 
 ; Breaks text into fields.
 ; Matches nonoverlapping sequences of UTF-16 units.
@@ -311,7 +313,7 @@
   (let length (text/code-unit-length source)
     (if (>= start length) ()
       (let end (line-end source start)
-        (do (vector/push out (copy-range source start end))
+        (do (vector/push out (slice-code-units source start end))
           (if (= end length) ()
             (let crlf (and (= (text/code-unit-at source end) 13)
               (< (+ end 1) length) (= (text/code-unit-at source (+ end 1)) 10))
@@ -355,14 +357,14 @@
     (let next (following s start)
       (do
         (append out prefix)
-        (append out (copy-range s (+ start remove) next))
+        (append out (slice-code-units s (+ start remove) next))
         (rewrite-margin s next remove prefix out)))))
 
 (fn/private change-margin [(s text/T) (first i32/T) (remove i32/T) (prefix text/T)] text/T
   (if (or (= first (text/code-unit-length s)) (and (= remove 0) (text/= prefix ""))) s
     (let out (builder)
       (do
-        (append out (copy-range s 0 first))
+        (append out (slice-code-units s 0 first))
         (rewrite-margin s first remove prefix out)))))
 
 ; Adds a literal prefix to every nonblank line while preserving CR, LF and CRLF.
@@ -409,7 +411,7 @@
           (skip (and (get c after-cr) (= (text/code-unit-at s at) 10)))
           (start (if skip (+ at 1) at))
           (end (line-end s start))
-          (part (if (and (= start 0) (= end length)) s (copy-range s start end)))]
+          (part (if (and (= start 0) (= end length)) s (slice-code-units s start end)))]
           (if (= end length)
             (do (set c after-cr false) (set c at end)
               (append (get c prefix) part)

@@ -30,15 +30,6 @@
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 (struct/private Frame [(start i32/T) (close i32/T) (fields bool/T) (items (vector/T Form))])
 
-; Preserve the raw units for callers that validate a token before or after copying.
-; A checked slice would trap on malformed host text.
-(fn/private copy-token [(s text/T) (at i32/T) (end i32/T)] text/T
-  (let/* [
-    (size (- end at))
-    (copy (u16-array/repeat 0 size))]
-    (do (u16-array/copy copy 0 (ref/cast u16-array/T s) at size)
-      (ref/cast text/T copy))))
-
 ; Reads an exact signed decimal argument to i64/literal.
 ; Accepts an optional leading plus without converting through floating point.
 (fn maybe-i64 [(arg Form)] (option/T i64/T)
@@ -46,7 +37,7 @@
     ((Text digits)
       (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
         (!= (text/code-unit-at digits 1) 45))
-        (text/parse-i64 (copy-token digits 1 (text/code-unit-length digits)))
+        (text/parse-i64 (text/slice-code-units digits 1 (text/code-unit-length digits)))
         (text/parse-i64 digits)))
     (_ (variant _ None))))
 
@@ -162,7 +153,7 @@
         ((:or 41 93 125) (test-head s (+ at 1) (if (> depth 0) (- depth 1) 0) false))
         (_ (if (separator c) (test-head s (+ at 1) depth head)
           (let end (atom-end s at)
-            (or (and head (= (- end at) 4) (text/= (copy-token s at end) "test"))
+            (or (and head (= (- end at) 4) (text/= (text/slice-code-units s at end) "test"))
               (test-head s end depth false)))))))))
 
 ; Detects top-level tests in documentation without requiring unrelated fragments to parse.
@@ -295,7 +286,7 @@
                   (keyword (= c 58))
                   (start (if keyword (+ at 1) at))
                   (_ (if (= start end) (raise (variant Error InvalidKeyword at)) ()))
-                  (token (copy-token s start end))]
+                  (token (text/slice-code-units s start end))]
                   (new Form at end (if keyword (variant Value Keyword token) (atom token))))))]
             (do
               (match (get item value)

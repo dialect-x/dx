@@ -198,6 +198,7 @@ The [word tests](tests/text.test.dx) cover every surrogate value next to a separ
 Splits, replacements, line readers and indentation preserve unpaired units from host text.
 An empty separator keeps each valid surrogate pair together.
 The [text tests](tests/text.test.dx) exercise isolated units and surrogate pairs formed across chunk boundaries.
+`text/slice-code-units` preserves every selected unit even when a boundary splits a surrogate pair.
 The checked primitives `text/slice` and `text/from-code-units` still require valid UTF-16.
 
 The [editor checker](compiler/position.dx) finishes recording position reports before a checked snapshot becomes available for queries.

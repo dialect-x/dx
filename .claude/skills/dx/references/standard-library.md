@@ -2626,6 +2626,11 @@ Construction also traps on a selected unit outside 0 through 65535.
 An empty range yields empty text.
 Later writes to the input array leave the text intact.
 
+Use `text/slice-code-units` from `std/text` when a scanner or editor must retain every UTF-16 unit from a host.
+It copies the same half-open range as `text/slice` and traps on invalid bounds.
+It preserves isolated surrogates and permits either end of the range to cut a pair.
+For example, `(text/slice-code-units "A🙂" 1 2)` contains just the leading surrogate.
+
 To exercise malformed host text directly in dX, use a fresh packed buffer such as `(ref/cast text/T (u16-array/literal 55296))` in a [reader test](../../../../tests/reader.test.dx).
 For host integration tests, pass an unpaired surrogate through `foreignText(work)` from [the UTF-8 tests](../../../../tests/utf8.mjs).
 

@@ -70,11 +70,8 @@
 (struct Cluster [(value text/T) (start i32/T) (end i32/T)])
 
 (fn/private slice [(source text/T) (start i32/T) (end i32/T)] text/T
-  (let size (- end start)
-    (if (= size (text/code-unit-length source)) source
-      (let out (u16-array/repeat 0 size)
-        (do (u16-array/copy out 0 (ref/cast u16-array/T source) start size)
-          (ref/cast text/T out))))))
+  (if (= (- end start) (text/code-unit-length source)) source
+    (text/slice-code-units source start end)))
 
 ; Yields nonempty extended grapheme clusters in source order, preserving unpaired surrogates.
 (fn clusters [(source text/T)] (iter/T Cluster)

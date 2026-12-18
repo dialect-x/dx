@@ -16,7 +16,7 @@ function levenshtein(a, b) {
 
 export function checkTextFields(compile, work) {
   checkDecimal(compile)
-  // Only host-supplied text can contain isolated surrogate units.
+  // Pass isolated surrogate units from the host.
   const pack = foreignText(work)
   const trie = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/radix-trie :as t)
@@ -119,11 +119,22 @@ export function checkTextFields(compile, work) {
     (fn distance [(a text/T) (b text/T)] i32/T (text/levenshtein a b))
     (fn near [(a text/T) (b text/T)] bool/T (text/one-edit-apart a b))
     (fn same [(a text/T) (b text/T)] bool/T (text/= a b))
+    (fn slice [(s text/T) (start i32/T) (end i32/T)] text/T (text/slice-code-units s start end))
     (fn many [(n i32/T)] i32/T
       (let/* [(s (text/from-code-units (array/repeat 58 n) 0 n))
         (fields (text/split s ":"))]
         (if (text/= s (text/join fields ":")) (array/length fields) -1)))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
+  const raw = '\udc00a🙂\ud800'
+  const input = pack(raw)
+  for (let start = 0; start <= raw.length; start++) {
+    for (let end = start; end <= raw.length; end++) {
+      assert.equal(api.same(api.slice(input, start, end), pack(raw.slice(start, end))), 1)
+    }
+  }
+  for (const [start, end] of [[-1, -1], [-1, 2], [2, 1], [0, 6], [6, 6], [0, 2147483647]]) {
+    assert.throws(() => api.slice(input, start, end), WebAssembly.RuntimeError)
+  }
   // Generate edits by position, including pairs that share a high or low surrogate.
   const alphabet = ['a', 'b', '🍋', '🍊', '𐍋']
   let words = ['']
