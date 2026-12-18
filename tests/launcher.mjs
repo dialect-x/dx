@@ -1287,10 +1287,13 @@ async function checkSourcePreviews() {
   assert.match(invoke(['select', '(atom absent)', '-'], {...error, input: '(x'}), /^-:1:1: unclosed/)
   assert.match(invoke(['select', '(atom x)', '-'], {...error, input: Buffer.from([0xff])}), /not valid for encoding utf-8/)
   // Check multiple batches and an early pipe closure before Node is available.
-  const rows = '(f "🙂" 42)\n'.repeat(4096)
+  const row = '(f "🙂 (file demo)" 42)\n'
+  const rows = row.repeat(4096)
   writeFileSync(join(app, name), rows)
   const list = ['select', '--forms', '(form f)', name]
   assert.equal(invoke(list, auto), rows)
+  assert.equal(invoke(['select', '--forms', '(text "🙂 (file demo)")', '-'], {...auto, input: row}),
+    '"🙂 (file demo)"\n')
   const listing = spawn(dx, list, {cwd: app, env: {...env, DX_COMPILER: ''}})
   listing.stdout.destroy()
   const [status] = await once(listing, 'close')
@@ -1625,7 +1628,7 @@ async function checkCommands() {
     'prices.json: invalid JSON at UTF-16 offset 6\n')
   // A delegated request must still have all of its source available on stdin.
   const stream = {...auto, input: '(x)'}
-  assert.equal(invoke(['select', '  (replace (atom x) y)', '-'], stream), '-:1:2: x => y\n')
+  assert.equal(invoke(['select', '; edit\n  (replace (atom x) y)', '-'], stream), '-:1:2: x => y\n')
   assert.equal(invoke(['select', '--forms', '(inside (file "-") (atom x))', '-'], stream), 'x\n')
   const missing = join(work, 'missing.wasm')
   assert.match(invoke(['select', '--compiler', missing, '(atom x)', '-'], {...stream, status: 2}), /missing\.wasm/)

@@ -185,31 +185,6 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   fi
   exec node "$repo/tools/type.mjs" 0 "$mode" "$@"
 fi
-if [[ $mode == select ]]; then
-  # A bundled listing needs only the requested source stream.
-  if [[ ! -f $repo/tools/bootstrap.mjs && -f $repo/lib/select.wasm ]]; then
-    source=
-    if [[ $# == 2 && $1 != --* ]]; then
-      view=list query=$1 source=$2
-    elif [[ $# == 3 && ( $1 == --forms || $1 == --spans ) && $2 != --* ]]; then
-      view=${1#--} query=$2 source=$3
-    fi
-    # Avoid a redundant launch for common edits and file filters.
-    case ${query-} in
-      '(replace '*|'(remove '*|'(patch '*|'(file '*|'(inside (file '*) source= ;;
-    esac
-    if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
-      listing=("${plain_compiler[@]}" "$repo/lib/select.wasm" "$view" "$query" "$source")
-      status=0
-      if [[ $source == - ]]; then "${listing[@]}" || status=$?
-      else "${listing[@]}" < "$source" || status=$?
-      fi
-      # File filters and patches return before reading stdin.
-      [[ $status == 3 ]] || exit "$status"
-    fi
-  fi
-  exec node "$repo/tools/select.mjs" "$@"
-fi
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
   local proof=$1 actual
@@ -263,36 +238,61 @@ cached_inputs() {
     verify_inputs "$proof" "${files[@]}" < "$run_module"
   fi
 }
-# Preview a single source stream without granting the command access to its directory.
-preview_source() {
-  local mode=run entry=$repo/tools/preview.dx standalone=$repo/lib/dx.wasm
-  local run_module=$repo/lib/preview.wasm
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
-    [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 0
-    work=$(mktemp -d 2>/dev/null) || return 0
-    trap 'rm -rf -- "$work"' EXIT
-    run_module=$work/preview.wasm
-    if ! cached_inputs 2>/dev/null; then
-      # Require the same input checks on a new build and leave stdin available for repair.
-      if ! node "$repo/tools/standalone.mjs" "$standalone" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 ||
-          ! cached_inputs 2>/dev/null; then
-        rm -rf -- "$work"
-        trap - EXIT
-        return 0
-      fi
-    fi
-  elif [[ -f $run_module ]]; then
-    plain_compiler=(exec "${plain_compiler[@]}")
-  else
-    return 0
+# Resolve a bundled tool or verify a private build against all its inputs.
+prepare_stream_tool() {
+  local mode=run entry=$repo/tools/$1.dx standalone=$repo/lib/dx.wasm local_seed=
+  run_module=$repo/lib/$1.wasm
+  if [[ ! -f $repo/tools/bootstrap.mjs ]]; then
+    [[ -f $run_module ]]
+    return
   fi
-  if [[ $2 == - ]]; then
-    "${plain_compiler[@]}" "$run_module" "$1" '<stdin>'
-  else
-    "${plain_compiler[@]}" "$run_module" "$1" "$2" < "$2"
+  [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 1
+  work=$(mktemp -d 2>/dev/null) || return 1
+  trap 'rm -rf -- "$work"' EXIT
+  run_module=$work/$1.wasm
+  # Repairs use the seed even when the checkout compiler is broken.
+  local -a runner=("$repo/tools/standalone.mjs" "$standalone")
+  if [[ $1 == select ]]; then
+    local_seed=$standalone
+    runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
-  exit "$?"
+  if cached_inputs 2>/dev/null; then return 0; fi
+  # Verify fresh builds too and keep stdin untouched for a possible fallback.
+  node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
+    cached_inputs 2>/dev/null
 }
+# Feed the tool a single stream without granting access to its directory.
+stream_tool() {
+  local tool=$1 input=$2 status=0 work= run_module
+  shift 2
+  if prepare_stream_tool "$tool"; then
+    if [[ -z $work && $tool != select ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+    if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
+    else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
+    fi
+    # The selector returns 3 for requests it delegates before reading stdin.
+    if [[ $tool != select || $status != 3 ]]; then exit "$status"; fi
+  fi
+  if [[ -n $work ]]; then
+    rm -rf -- "$work"
+    trap - EXIT
+  fi
+}
+if [[ $mode == select ]]; then
+  source=
+  if [[ $# == 2 && $1 != --* ]]; then
+    view=list query=$1 source=$2
+  elif [[ $# == 3 && ( $1 == --forms || $1 == --spans ) && $2 != --* ]]; then
+    view=${1#--} query=$2 source=$3
+  fi
+  # Avoid a redundant launch for common edits and file filters.
+  delegated='^[[:space:]]*[(][[:space:]]*(replace|remove|patch|file|inside[[:space:]]+[(][[:space:]]*file)[[:space:]]'
+  if [[ ${query-} =~ $delegated ]]; then source=; fi
+  if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
+    stream_tool select "$source" "$view" "$query" "$source"
+  fi
+  exec node "$repo/tools/select.mjs" "$@"
+fi
 if [[ $mode == fix || $mode == fmt ]]; then
   input=
   if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
@@ -303,7 +303,9 @@ if [[ $mode == fix || $mode == fmt ]]; then
     input=$2
   fi
   if [[ $input == - || ( $input != --* && -f $input && -r $input ) ]]; then
-    preview_source "$preview" "$input"
+    label=$input
+    if [[ $input == - ]]; then label='<stdin>'; fi
+    stream_tool preview "$input" "$preview" "$label"
   fi
 fi
 if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi

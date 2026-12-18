@@ -144,11 +144,15 @@ The [installed selector](tools/select.dx) lists matches, forms or spans from a s
 It leaves patches and filename filters for the [full command](tools/select.mjs) before reading input.
 The [launcher tests](tests/launcher.mjs) check UTF-16 offsets, parse errors, multi-batch output and a closed pipe.
 
+On Linux the [checkout launcher](dx) verifies the selected compiler, tool and imported sources before reusing a single-stream selector.
+[Checkout tests](tests/local-compiler.mjs) check that a broken selector leaves stdin available to the reader and a compiler edit invalidates the cached command.
+Repair and formatting still use the checkout seed even when the compiler cannot rebuild.
+
 ## Next small milestone
 
-Run the same single-stream searches from a Linux checkout when the tool and compiler inputs can be verified.
-Keep automatic compiler selection, explicit compiler overrides and reads from stdin correct after edits.
-Check both first-use cost and repeated searches.
+Emit newline-delimited JSON for read-only single-stream queries directly in the [dX selector](tools/select.dx).
+Share the rules for identifying a form’s written head and generic name with the [reader adapter](compiler/span.dx).
+Compare the exact bytes for escaped strings, Unicode positions and forms with missing names.
 
 ## Bootstrap details
 
