@@ -1,6 +1,7 @@
 (import binary)
 (import line-map)
 (import source)
+(import text-op)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -99,6 +100,23 @@
     (and (= first 0) (= same 1) (= second 2)
       (match (wasm/exports bytes)
         ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 3))
+        (_ false)))))
+
+(test "only the first text comparison adds the three text readers"
+  (let/* [
+    (heap (binary/heap))
+    (globals ((vector/create binary/Global)))
+    (never (lambda [(_ binary/Heap)] binary/Function (trap)))
+    (number (binary/snapshot heap globals (variant _ I32) false never))
+    (text (variant binary/Value Ref (binary/text-type heap)))
+    (first (binary/snapshot heap globals text false text-op/common-prefix))
+    (again (binary/snapshot heap globals text false never))
+    (bytes (binary/module (array/literal text/T) (array/literal binary/Function) heap (array/of-vector globals)))]
+    (and (= number 0) (= first 3) (= again first) (= (vector/length globals) 6)
+      (match (wasm/exports bytes)
+        ((Ok exports)
+          (equal/same (array/map (array/of-list exports) (lambda [item] (get item name)))
+            (array/literal text/T "dx.failure:i32" "dx.failure:text" "dx.failure:length" "dx.failure:unit" "dx.failure:prefix")))
         (_ false)))))
 
 (test "host declarations keep independent slots across repeated native signatures"

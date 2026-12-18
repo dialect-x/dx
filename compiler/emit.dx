@@ -2386,7 +2386,8 @@
       ((Some target) (variant (option/T Work) Some (try/result (instance state (get expr form) target (array/literal signature/Type input)))))
       (_ (variant _ None))))
     (storage (match render ((Some _) (variant binary/Value Ref (binary/text-type (get plan heap)))) (_ type)))
-    (slot (binary/snapshot (get plan heap) (get plan globals) storage (text/= (get (concrete state input) name) "bool/T")))
+    (slot (binary/snapshot (get plan heap) (get plan globals) storage
+      (text/= (get (concrete state input) name) "bool/T") text-op/common-prefix))
     (_ (match (get expr op)
       ((Primitive _ (:array left right))
         (do (try/result (expression state left false)) (try/result (expression state right false))))

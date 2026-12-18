@@ -470,11 +470,16 @@ On failure it finds the first function of each module in the independent snapsho
 The [revision tests](compiler/revision.test.dx) compare fresh and edited diagnostics through an import cycle.
 Use the [editor benchmark](bench/README.md#editor-check-latency) with `--position` and `--large` to compare an error in the entry with the same error in a dependency.
 
+The [test compiler](compiler/text-op.dx) shares the text equality loop with a prefix reader for failed comparisons.
+The [writer](compiler/binary.dx) emits one set of text readers per test module that captures text.
+The [runner](tools/test-runtime.mjs) asks Wasm for the matching UTF-16 length, adjusts the offset to a scalar boundary and reads only nearby excerpts.
+Validation failures still include the complete report.
+
 ## Next small milestone
 
-Find the first differing text offset in generated Wasm when reporting a failed test.
-Share the equality loop and copy only short excerpts across the host boundary.
-Check long matching prefixes, surrogate boundaries and the stripped bytes of ordinary modules.
+Keep Unicode line and paragraph separators inside JSON strings in resident editor sessions.
+Use the protocol’s actual line endings on both sides of the compiler process.
+Verify unsaved source, rename results and the following request through the public launcher.
 
 ## Implementation notes
 

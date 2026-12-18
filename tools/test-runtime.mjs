@@ -19,8 +19,7 @@ function textDifference(exports, actual, expected) {
   const length = exports['dx.failure:length']
   const unit = exports['dx.failure:unit']
   const shared = Math.min(length(actual), length(expected))
-  let at = 0
-  while (at < shared && unit(actual, at) === unit(expected, at)) at++
+  let at = exports['dx.failure:prefix'](actual, expected, shared)
   if (at === length(actual) && at === length(expected)) {
     return '\n  both values display as ' + excerpt(actual)
   }

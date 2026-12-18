@@ -699,12 +699,30 @@
 ; Imported cells precede local constants, literals and writable text copies.
 (enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
 
-(enum/private Reader (Operands Value i32/T) (Length i32/T) (Unit i32/T))
+(enum/private Reader (Operands Value i32/T) (Helper Function))
 (struct/private Snapshot [(name text/T) (reader Reader)])
 
+; Build array.len and array.get_u with the same packed text type as the prefix reader.
+(fn/private text-readers [(heap Heap) (id i32/T) (prefix Function)] unit/T
+  (let/* [
+    (items (get heap snapshots))
+    (int (variant Value I32))
+    (text (variant Value Ref id))
+    (length (new Function (array/literal Value text) int (array/literal Value) (array/literal i32/T 32 0 251 15)))
+    (unit ((vector/create i32/T)))
+    (_ (vector/append-range unit (array/literal i32/T 32 0 32 1 251 13) 0 6))
+    (_ (unsigned unit id))
+    (at (new Function (array/literal Value text int) int (array/literal Value) (array/of-vector unit)))]
+    (do
+      (vector/push items (new Snapshot "length" (variant _ Helper length)))
+      (vector/push items (new Snapshot "unit" (variant _ Helper at)))
+      (vector/push items (new Snapshot "prefix" (variant _ Helper prefix))))))
+
 ; Reserves a failure tag and two operands for each comparison kind in a test module.
-; @returns the global index of the tag, initially zero.
-(fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value) (boolean bool/T)] i32/T
+; @param prefix Builds the shared prefix reader only for the first text comparison.
+; @returns The global index of the tag, initially zero.
+(fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value) (boolean bool/T)
+  (prefix (-> Heap Function))] i32/T
   (let/* [
     (name (match type ((I32) (if boolean "bool" "i32")) ((I64) "i64") ((F32) "f32") ((F64) "f64") ((Ref _) "text") (_ (trap))))
     (known (vector/fold (get heap snapshots) -1 (lambda [found item]
@@ -727,9 +745,7 @@
         (do
           (vector/push (get heap snapshots) (new Snapshot name (variant _ Operands storage index)))
           (match type
-            ((Ref id)
-              (do (vector/push (get heap snapshots) (new Snapshot "length" (variant _ Length id)))
-                (vector/push (get heap snapshots) (new Snapshot "unit" (variant _ Unit id)))))
+            ((Ref id) (text-readers heap id (apply prefix heap)))
             (_ ()))
           (vector/push globals (variant _ Scalar (variant _ I32) true (array/literal i32/T 65 0)))
           (vector/push globals (variant _ Scalar storage true zero))
@@ -737,28 +753,21 @@
           index)))))
 
 (fn/private reader-type [(item Snapshot)] (array/T i32/T)
-  (let int (variant Value I32)
-    (match (get item reader)
-      ((Operands type _) (function-type (array/literal Value) (array/literal Value int type type)))
-      ((Length id) (function-type (array/literal Value (variant _ Ref id)) (array/literal Value int)))
-      ((Unit id) (function-type (array/literal Value (variant _ Ref id) int) (array/literal Value int))))))
+  (match (get item reader)
+    ((Operands type _) (function-type (array/literal Value) (array/literal Value (variant _ I32) type type)))
+    ((Helper body) (function-type (get body parameters) (array/literal Value (get body result))))))
 
-(fn/private snapshot-reader [(out (vector/T i32/T)) (item Snapshot)] unit/T
-  (let body ((vector/create i32/T))
-    (do (unsigned body 0)
-      (match (get item reader)
-        ((Operands _ index)
+(fn/private snapshot-reader [(out (vector/T i32/T)) (item Snapshot) (hosts (array/T i32/T)) (hints Hints)] unit/T
+  (match (get item reader)
+    ((Helper body) (function-body out body hosts (variant _ None) 0 hints))
+    ((Operands _ index)
+      (let body ((vector/create i32/T))
+        (do
+          (unsigned body 0)
           (iter/for-each (iter/range 0 3) (lambda [i]
-            (do (vector/push body 35) (unsigned body (+ index i))))))
-        ((Length _)
-          (do (vector/push body 32) (unsigned body 0)
-            (vector/push body 251) (unsigned body 15)))
-        ((Unit id)
-          (do (vector/push body 32) (unsigned body 0)
-            (vector/push body 32) (unsigned body 1)
-            (vector/push body 251) (unsigned body 13) (unsigned body id))))
-      (vector/push body 11)
-      (sized out body))))
+            (do (vector/push body 35) (unsigned body (+ index i)))))
+          (vector/push body 11)
+          (sized out body))))))
 
 ; Only text literals need a data segment and a startup assignment.
 (struct/private Segment [(slot i32/T) (text text/T)])
@@ -1116,7 +1125,7 @@
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
-      (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
+      (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item hosts hints)))
       (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup)) (array/length data)) ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.

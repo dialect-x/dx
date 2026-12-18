@@ -68,34 +68,46 @@
 (fn from-code-units [(heap binary/Heap)] binary/Function
   (copy (binary/int-array-type heap) (binary/text-type heap) false))
 
-; Parameters 0 and 1 hold the two arrays.
-; Locals 2 and 3 hold length and index.
-
-; Compares text by contents.
-; Builds a Wasm helper that checks identity, length and individual code units.
+; Compares text by identity, length and code units.
 (fn equal [(heap binary/Heap)] binary/Function
+  (compare heap false))
+
+; Builds a test reader that returns the number of matching leading UTF-16 units.
+; Callers pass the shorter length as the limit.
+(fn common-prefix [(heap binary/Heap)] binary/Function
+  (compare heap true))
+
+; Equality stores the common length in local 2 and the prefix reader receives its limit there.
+; Both loops use local 3 for the cursor.
+(fn/private compare [(heap binary/Heap) (prefix bool/T)] binary/Function
   (let/* [
     (type (binary/text-type heap))
     (text (variant binary/Value Ref type))
     (int (variant binary/Value I32))
     (out ((vector/create i32/T)))]
     (do
+      (if prefix ()
+        (append out (array/literal i32/T
+          32 0 32 1 211 4 64 65 1 15 11     ; Return true on ref.eq.
+          32 0 251 15 34 2 32 1 251 15 71   ; Save the length and compare lengths.
+          4 64 65 0 15 11)))                ; Return false on mismatch.
       (append out (array/literal i32/T
-        32 0 32 1 211 4 64 65 1 15 11     ; return true on ref.eq
-        32 0 251 15 34 2 32 1 251 15 71   ; save length and compare lengths
-        4 64 65 0 15 11                    ; return false on mismatch
         3 64                               ; loop
-        32 3 32 2 70 4 64 65 1 15 11      ; return true at end
-        32 0 32 3))
+        32 3 32 2 70 4 64                  ; Check the shared limit.
+        (if prefix 32 65) (if prefix 3 1)  ; Return the index or true.
+        15 11 32 0 32 3))
       (array-op out 13 type)               ; array.get_u(left, index)
       (append out (array/literal i32/T 32 1 32 3))
       (array-op out 13 type)               ; array.get_u(right, index)
       (append out (array/literal i32/T
-        71 4 64 65 0 15 11                ; return false on mismatch
-        32 3 65 1 106 33 3 12 0           ; increment index and repeat
+        71 4 64                            ; Check for a mismatch.
+        (if prefix 32 65) (if prefix 3 0)  ; Return the index or false.
+        15 11 32 3 65 1 106 33 3 12 0     ; Increment the index and repeat.
         11 0))                             ; end loop, unreachable
-      (new binary/Function (array/literal binary/Value text text) int
-        (array/literal binary/Value int int) (array/of-vector out)))))
+      (new binary/Function
+        (if prefix (array/literal binary/Value text text int) (array/literal binary/Value text text)) int
+        (if prefix (array/literal binary/Value int) (array/literal binary/Value int int))
+        (array/of-vector out)))))
 
 ; Checks a complete formatted string.
 ; Validates the joined units across fragment boundaries and returns the same array.

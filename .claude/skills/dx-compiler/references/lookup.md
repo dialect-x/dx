@@ -455,7 +455,10 @@ Use `arguments` to evaluate operands in source order and save them in parameter 
 Exercise reversed named arguments and a renderer that would trap if called before comparison or on success.
 For text, the globals start as nullable references and the runner reads code units only when the failure tag is nonzero.
 Tag 1 requests the ordinary comparison and tag 2 carries a validation report in the actual text operand.
-Keep `emit/failure-tag` aligned with `comparison` in `tools/test.mjs`.
+Keep `emit/failure-tag` aligned with `comparison` in `tools/test-runtime.mjs`.
+Use a matching compiler and test runtime when comparing failure reports with an older checkout.
+Pass the shorter length to `dx.failure:prefix` and keep excerpt boundaries on whole scalars.
+Check both long equal prefixes and a pair of supplementary scalars that share their first UTF-16 unit.
 Run `tests/commands.sh --compiler FILE.wasm dx-test` to exercise full JSON paths, aliased calls and lookalike comparisons with the standalone compiler.
 Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
 Assert expected output independently so a shared failure in both runners cannot pass as agreement.

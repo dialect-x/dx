@@ -187,6 +187,7 @@ function checkModules(command) {
   assert.deepEqual(Object.keys(check('(fn unused [] bool/T true)', [])), [])
   const source = '(test "ordinary 🙂" false)\r\n(test "property" [x]\r   (= x -2))'
   const exports = check(source, ['false', '(= x -2)'])
+  assert.ok(!Object.hasOwn(exports, 'dx.failure:prefix'))
   const names = Object.keys(exports).filter(name => name.startsWith('dx.test:'))
   assert.deepEqual(names, ['dx.test:ordinary 🙂', 'dx.test:property'])
   const [ordinary, property] = names.map(name => exports[name])
@@ -210,6 +211,19 @@ function checkModules(command) {
   assert.equal(comparisons['dx.failure:length'](expected), 0)
   assert.equal(comparisons['dx.test:case 3'](), 1)
   assert.ok(!Object.hasOwn(comparisons, 'dx.failure:i64'))
+
+  // The prefix reader also accepts captured text from another suite with the same packed array layout.
+  const prefix = comparisons['dx.failure:prefix']
+  assert.equal(prefix(actual, expected, 0), 0)
+  assert.equal(prefix(actual, actual, 2), 2)
+  const shared = 'a'.repeat(4096)
+  const different = `(text/= "${shared}🙂" "${shared}🙃")`
+  const other = check(`(test "different" ${different})`, [different])
+  assert.equal(other['dx.test:different'](), 0)
+  const [, left, right] = other['dx.failure:text']()
+  assert.equal(prefix(left, right, shared.length), shared.length)
+  assert.equal(prefix(left, right, shared.length + 2), shared.length + 1)
+  assert.equal(prefix(left, actual, 2), 0)
 
   // Retrying a nested body without new evidence doubles the work at each level.
   let nested = '(array/literal _)'
