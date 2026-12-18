@@ -60,7 +60,7 @@ export function sourceDiagnostic(message, layout) {
 export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
 
 const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
-/** Bounds the initial compiler heap for test workers, build sessions and expression evaluation. */
+/** Bounds the initial compiler heap for lightweight test workers, build sessions and expression evaluation. */
 export const workerHeap = heapSize(32)
 const checkerHeap = heapSize(64)
 const projectHeap = heapSize(128)
@@ -75,7 +75,7 @@ export function compilerSuite(entry) {
 }
 
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
-export function compilerArgs(compiler, layout, query, names = [], {block, heap} = {}) {
+export function compilerArgs(compiler, layout, query, names = [], {block, heap, lowMemory} = {}) {
   const {root, file, library} = layout
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
@@ -84,7 +84,9 @@ export function compilerArgs(compiler, layout, query, names = [], {block, heap} 
   const tests = query === 'tests' || query === 'test-list'
   const large = bootstrap || (tests && !block && compilerSuite(entry))
   const sessionHeap = names[0] === 'check' ? checkerHeap : workerHeap
-  const initial = large ? bootstrapHeap : tests ? workerHeap : query === 'session' ? sessionHeap : projectHeap
+  // Emitting a test module can require the same graph as a standalone build.
+  const small = tests && (block || query === 'test-list' || lowMemory)
+  const initial = large ? bootstrapHeap : small ? workerHeap : query === 'session' ? sessionHeap : projectHeap
   return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]

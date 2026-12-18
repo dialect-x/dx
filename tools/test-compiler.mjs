@@ -82,10 +82,10 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}
 }
 
 // Each invocation gets only the original entry's workspace and standard library grants.
-function compile(compiler, group) {
+function compile({compiler, lowMemory}, group) {
   const {layout, list, block} = group[0]
   const names = group.length === 1 ? [] : ['--', '--batch', ...group.slice(1).map(job => job.layout.file)]
-  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block})
+  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, lowMemory})
   return new Promise((resolve, reject) => {
     const child = execFile('wasmtime', args, {encoding: 'buffer', maxBuffer: 256 * 1024 * 1024},
       (error, stdout, stderr) => {
@@ -117,7 +117,7 @@ function frames(bytes, count) {
 async function compileGroup(standalone, group) {
   let results
   try {
-    const bytes = await compile(standalone.compiler, group)
+    const bytes = await compile(standalone, group)
     results = frames(bytes, group.length)
   } catch (error) {
     for (const job of group) job.finish({error: error.message})

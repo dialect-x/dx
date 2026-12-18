@@ -11,7 +11,8 @@ let list = false
 let filter = ''
 let firstSeed = 0
 let cases = 100
-let jobs = Math.max(1, Math.min(8, availableParallelism(), Math.floor(process.availableMemory() / 2 ** 30)))
+const memoryJobs = Math.floor(process.availableMemory() / 2 ** 30)
+let jobs = Math.max(1, Math.min(8, availableParallelism(), memoryJobs))
 const paths = []
 const args = process.argv.slice(2)
 const standalone = {}
@@ -210,6 +211,7 @@ function* suites() {
 
 try {
   standalone.compiler ??= localCompiler()
+  standalone.lowMemory = jobs > memoryJobs
   for (const path of paths.length ? paths : ['.']) discover(path)
   if (files.size) {
     const broken = new Set()

@@ -34,8 +34,11 @@ checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
 for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, 512)
   checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
-  checkHeap('app', 'rename.test.dx', query, 32)
-  checkHeap('compiler', 'lookup.dx', query, 32)
+  const regular = query === 'tests' ? 128 : 32
+  checkHeap('app', 'rename.test.dx', query, regular)
+  checkHeap('compiler', 'lookup.dx', query, regular)
+  checkHeap('app', 'rename.test.dx', query, 32, {lowMemory: true})
+  checkHeap('compiler', 'rename.test.dx', query, 512, {lowMemory: true})
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx development '))
