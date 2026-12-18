@@ -56,13 +56,17 @@ try {
 
   // Keep the pre-seed renderer in sync even when a query includes both source and built-in operations.
   const doc = '; @module\r\n; Index.\r\n\r\n; Keeps "x".\r\n; Uses ΟΣ.\r\n(fn get [] i32/T 1)\r\n'
-  const extra = builtins('array')
-  for (const query of [{local: true}, {extra}, {extra, symbol: 'get'}, {extra, term: 'STD/array/G'},
-    {term: 'ος'}, {term: 'οσ'}, {term: 'missing'}]) {
+  function compareCatalog(name, query) {
     for (const sexp of [false, true]) {
       const options = {...query, sexp}
-      assert.equal(reader.catalog(doc, 'std/array', options), checkoutCatalog(doc, 'std/array', options))
+      assert.equal(reader.catalog(doc, name, options), checkoutCatalog(doc, name, options))
     }
+  }
+  for (const query of [{local: true}, {extra: builtins('array'), term: 'STD/array/G'},
+    {term: 'ος'}, {term: 'οσ'}, {term: 'missing'}]) compareCatalog('std/array', query)
+  for (const [name, symbol] of [['array', 'get'], ['text', 'format'], ['i32', 'less-equal-unsigned'], ['i64', 'greater-unsigned']]) {
+    const extra = builtins(name)
+    for (const query of [{extra}, {extra, symbol}, {extra, term: name + '/' + symbol}]) compareCatalog('std/' + name, query)
   }
 
   const check = (...paths) => spawnSync(join(repo, 'tools/check-docs.sh'), paths, {cwd, encoding: 'utf8'})

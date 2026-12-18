@@ -5,9 +5,21 @@ function operation(name, symbol, parameters, result, doc, operands = Object.keys
   return {symbol, parameters, result, call, signature: call + '  ' + type, doc}
 }
 
-/** Lists compiler operations available without importing the corresponding standard module. */
+/** Lists compiler operations and identifies those requiring the standard module. */
 export function builtins(name) {
   const entry = (...args) => operation(name, ...args)
+  if (name === 'text') {
+    const call = '(text/format "score " 1)'
+    return [{
+      symbol: 'format', parameters: {}, result: 'text/T', call, signature: call + '  text/T', requiresImport: true,
+      doc: [
+        'Formats zero or more arguments and requires `(import std/text)`.',
+        'This variadic form renders each argument in order without separators.',
+        'Text passes through directly and other values must implement `text/Display`.',
+        'The example returns `"score 1"` and `(text/format)` returns `""`.',
+      ].join('\n'),
+    }]
+  }
   if (name === 'array' || name === 'immutable-array') {
     const items = `(${name}/T A)`
     const words = `(${name}/T i32/T)`
@@ -52,6 +64,12 @@ export function builtins(name) {
     '<=': 'Tests whether left is smaller or equal.', '>': 'Tests whether left is greater.',
     '>=': 'Tests whether left is greater or equal.',
   }
+  const unsigned = {
+    'less-unsigned': 'Compares unsigned integers and returns true when left is less than right.',
+    'less-equal-unsigned': 'Compares unsigned integers and returns true when left is less than or equal to right.',
+    'greater-unsigned': 'Compares unsigned integers and returns true when left is greater than right.',
+    'greater-equal-unsigned': 'Compares unsigned integers and returns true when left is greater than or equal to right.',
+  }
   const bits = {
     '%': 'Returns the signed remainder and traps on a zero divisor.',
     '&': 'Computes bitwise AND.', '|': 'Computes bitwise OR.', '^': 'Computes bitwise XOR.',
@@ -60,6 +78,7 @@ export function builtins(name) {
   return [
     ...Object.entries(arithmetic).map(([op, doc]) => entry(op, pair, type, doc)),
     ...Object.entries(comparison).map(([op, doc]) => entry(op, pair, 'bool/T', doc)),
+    ...(integer ? Object.entries(unsigned).map(([op, doc]) => entry(op, pair, 'bool/T', doc)) : []),
     ...(integer ? Object.entries(bits).map(([op, doc]) => entry(op, pair, type, doc)) : []),
   ]
 }

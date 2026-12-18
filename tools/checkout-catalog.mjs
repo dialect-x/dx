@@ -97,12 +97,12 @@ export function catalog(source, name, {symbol, term, sexp, local, extra = []} = 
   }
   for (const item of found) {
     if (symbol) {
-      if (item.call) lines.push('Built-in operation (no import required)', '')
+      if (item.call) lines.push(item.requiresImport ? 'Built-in operation' : 'Built-in operation (no import required)', '')
       lines.push(item.signature, '', item.doc)
     } else if (needle) {
       lines.push(name + '/' + item.symbol + '  ' + item.doc.split('\n')[0])
     } else {
-      if (item === extra[0]) lines.push('', 'Built-in operations (no import required)', '')
+      if (item === extra[0]) lines.push('', item.requiresImport ? 'Built-in operations' : 'Built-in operations (no import required)', '')
       lines.push(item.signature, '  ' + item.doc.split('\n')[0])
     }
   }

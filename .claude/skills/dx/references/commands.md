@@ -4,7 +4,9 @@ Use `./dx help` to browse commands and `./dx help run` for command syntax.
 List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
 Use `./dx help std/argument/parse` to see a declared `:effects []` bound.
 Help shows written bounds while `dx effects` follows calls in a checked program.
-For mutable arrays, immutable arrays and scalar operators, the module page shows example calls and their types under built-in operations.
+Module pages show example calls and their types under built-in operations.
+Use `./dx help std/i32/less-equal-unsigned` for an unsigned comparison that needs no import.
+Use `./dx help std/text/format` for a variadic example and its required import.
 Compare `./dx help std/immutable-array/get` with `./dx help std/immutable-array/maybe-get` for trapping and checked lookups.
 Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
@@ -19,6 +21,7 @@ Use `./dx check` separately to validate the program.
 Add `--sexp` before the library topic or `--search` to get one `(module "std/NAME" ...)` form per matching module.
 An optional `(doc "MARKDOWN")` header precedes the members.
 Each `(member "std/NAME/SYMBOL" SIGNATURE (doc "MARKDOWN"))` contains a declaration without its body or a `(builtin CALL TYPE)` example.
+For `text/format`, the type is the result of the example call because the operation accepts any number of arguments.
 Documentation stays inside strings so examples in the prose cannot match a declaration query.
 Modules appear in name order and members retain declaration order followed by built-ins.
 For `--sexp --file FILE`, the supplied path replaces `std/NAME` in both forms.

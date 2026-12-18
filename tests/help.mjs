@@ -59,6 +59,26 @@ assert.match(run(['help', 'std/i64/*']), /\(i64\/\* left right\)  \(-> i64\/T i6
 assert.match(run(['help', 'std/f64//']), /Divides left by right/)
 assert.match(run(['help', '--search', 'bitwise XOR']), /std\/i32\/\^/)
 
+const formatCall = '(text/format "score " 1)  text/T'
+const formatting = run(['help', 'std/text/format'])
+assert.ok(formatting.includes(formatCall))
+assert.match(formatting, /text\/Display/)
+const textModule = run(['help', 'std/text'])
+assert.ok(textModule.includes(formatCall))
+for (const page of [textModule, formatting, run(['help', '--search', 'text/format'])]) {
+  assert.match(page, /zero or more arguments.*\(import std\/text\)/)
+  assert.doesNotMatch(page, /no import required/)
+}
+const unsigned = run(['help', '--search', 'unsigned'])
+for (const width of ['i32', 'i64']) {
+  const page = run(['help', 'std/' + width])
+  for (const op of ['less-unsigned', 'less-equal-unsigned', 'greater-unsigned', 'greater-equal-unsigned']) {
+    assert.ok(page.includes(`(${width}/${op} left right)  (-> ${width}/T ${width}/T bool/T)`))
+    assert.ok(unsigned.includes('std/' + width + '/' + op + '  '))
+  }
+}
+assert.match(run(['help', 'std/i32/less-equal-unsigned']), /no import required[\s\S]*less than or equal/)
+
 // Catalog generation must work before installation of a compiler.
 const catalog = run(['help', '--sexp', 'std'])
 assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]),
@@ -75,6 +95,16 @@ assert.equal(symbol, `(module "std/array"
     (doc ${JSON.stringify(doc)})))
 `)
 assert.match(run(['help', '--sexp', 'std/f64//']), /\(builtin \(f64\/\/ left right\)  \(-> f64\/T f64\/T f64\/T\)\)/)
+for (const [path, signature] of [
+  ['text/format', formatCall],
+  ['i32/less-equal-unsigned', '(i32/less-equal-unsigned left right)  (-> i32/T i32/T bool/T)'],
+]) {
+  const builtin = run(['help', '--sexp', 'std/' + path])
+  assert.ok(builtin.includes('(builtin ' + signature + ')'))
+  assert.ok(catalog.includes('  (member "std/' + path + '"\n    (builtin ' + signature + ')'))
+  if (path === 'text/format') assert.match(builtin, /zero or more arguments.*\(import std\/text\)/)
+  assert.equal(run(['help', '--sexp', '--search', path]), builtin)
+}
 const search = run(['help', '--sexp', '--search', 'MAYBE-GET'])
 assert.deepEqual([...search.matchAll(/^  \(member "(.+)"$/gm)].map(match => match[1]),
   run(['help', '--search', 'MAYBE-GET']).trimEnd().split('\n').map(line => line.split('  ')[0]))
@@ -160,13 +190,21 @@ assert.equal(run(['help', '--file', '-'], 0, partial),
 if (process.argv[2]) checkExamples()
 
 function checkExamples() {
-  const samples = [
+  // Keep examples advertised as import-free in a module with no imports.
+  const groups = new Map([['standalone', [
     '(passive-data seed [42 0 0 0])',
     '(fn identity [(x i32/T)] i32/T x)',
     '(passive-elements steps (FnRef i32/T i32/T) [identity])',
-  ]
+  ]]])
   for (const name of modules) {
-    for (const {parameters, call, result} of builtins(name)) {
+    const entries = builtins(name)
+    if (!entries.length) continue
+    const {requiresImport} = entries[0]
+    // Each module has one heading for its built-in operations.
+    assert.ok(entries.every(entry => entry.requiresImport === requiresImport))
+    if (requiresImport) groups.set(name, ['(import std/' + name + ')'])
+    const samples = groups.get(requiresImport ? name : 'standalone')
+    for (const {parameters, call, result} of entries) {
       const id = 'sample-' + samples.length
       const args = Object.entries(parameters).map(([arg, type]) => '(' + arg + ' ' + type + ')')
       const signature = '[' + args.join(' ') + '] ' + result
@@ -182,9 +220,6 @@ function checkExamples() {
   }
   const work = mkdtempSync(join(tmpdir(), 'dx-help-'))
   try {
-    const path = join(work, 'example.dx')
-    writeFileSync(path, samples.join('\n'), {flag: 'wx'})
-    const wasm = join(work, 'example.wasm')
     const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
     const select = (query, input = catalog) => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
       {...options, input, encoding: 'utf8'})
@@ -208,9 +243,14 @@ function checkExamples() {
     for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
     assert.equal(select('(child (form member "std/f64//") (form builtin))'),
       '(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n')
-    execFileSync(join(root, 'dx'), ['check', path], options)
-    execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
-    assert.ok(WebAssembly.validate(readFileSync(wasm)))
+    for (const [name, samples] of groups) {
+      const path = join(work, name + '-examples.dx')
+      writeFileSync(path, samples.join('\n'), {flag: 'wx'})
+      const wasm = join(work, name + '-examples.wasm')
+      execFileSync(join(root, 'dx'), ['check', path], options)
+      execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
+      assert.ok(WebAssembly.validate(readFileSync(wasm)))
+    }
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

@@ -448,11 +448,15 @@ The [launcher tests](tests/local-compiler.mjs) keep ordinary projects and low-me
 An export selection omits tag imports used only by the skipped handlers.
 The [execution tests](tests/cli-recovery.mjs) cover repeated tags, foreign exceptions and rethrow identity.
 
+[Standard library help](.claude/skills/dx/references/commands.md) covers `text/format` and unsigned comparisons on both integer widths.
+The variadic example includes its result type and required import in module help, direct lookup and search.
+[Release checks](tests/help.mjs) compile the built-in examples and [catalog checks](tests/doc-test.mjs) compare the checkout and installed renderers.
+
 ## Next small milestone
 
-Make `text/format` and unsigned comparisons on both integer widths discoverable in module help, direct lookup and search.
-Describe the import and variable argument count for `text/format` in both Markdown and S-expressions.
-Check the examples with the compiler and compare offline checkout help with installed help.
+Move default selector rows and patch previews into dX.
+Preserve the original UTF-16 ranges and bound the extra work for deep overlapping matches.
+Compare the ordinary command on compiler sources, large outputs and small files.
 
 ## Implementation notes
 

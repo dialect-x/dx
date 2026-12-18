@@ -9,12 +9,25 @@
       (text/format "(module \"local\"\n  (member \"local/keep\"\n    (fn (keep T) [(x T)] T)\n"
         "    (location 2 22 27)\n    (doc \"🦊 \\\"(fn sample)\\\"\")))"))))
 
+(test "a built-in that needs an import keeps its example and requirement"
+  (let/* [
+    (detail (catalog/catalog "" "std/text" "format" "" false false))
+    (overview (catalog/catalog "" "std/text" "" "" false false))
+    (example "(text/format \"score \" 1)  text/T")
+    (doc "Requires (import std/text).")]
+    (do
+      (catalog/builtin detail "format" example doc true)
+      (catalog/builtin overview "format" example doc true)
+      (and
+        (text/= (catalog/render detail) (text/format "Built-in operation\n\n" example "\n\n" doc))
+        (! (text/contains (catalog/render overview) "no import required"))))))
+
 (test "help searches the full documentation and prints the first line"
   (let/* [
     (source "; Summary.\n; More about ΟΣ.\n(fn first [] i32/T 1)\n(fn second [] i32/T 2)")
     (page (catalog/catalog source "std/demo" "" "ος" false false))]
     (do
-      (catalog/builtin page "third" "(demo/third x)" "Uses ΟΣ.")
+      (catalog/builtin page "third" "(demo/third x)" "Uses ΟΣ." false)
       (and
         (text/= (catalog/render page) "std/demo/first  Summary.\nstd/demo/third  Uses ΟΣ.")
         (text/= (catalog/render (catalog/catalog source "std/demo" "" "οσ" true false)) "")))))
@@ -24,8 +37,8 @@
     (source "(fn f [] i32/T 1) ; First.\n(fn f [] bool/T true) ; Second.")
     (page (catalog/catalog source "std/example" "f" "" false false))]
     (do
-      (catalog/builtin page "other" "(example/other)" "Hidden.")
-      (catalog/builtin page "f" "(example/f)" "Third.")
+      (catalog/builtin page "other" "(example/other)" "Hidden." false)
+      (catalog/builtin page "f" "(example/f)" "Third." false)
       (text/= (catalog/render page)
         (text/format "(fn f [] i32/T)\n\nFirst.\n(fn f [] bool/T)\n\nSecond.\n"
           "Built-in operation (no import required)\n\n(example/f)\n\nThird.")))))
