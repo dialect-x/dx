@@ -104,13 +104,9 @@ function render(reply, api, value) {
       const second = field(items, 'second' + id, other)
       return '(Pair ' + first + ' ' + second + ')'
     }
-    if (kind === 'option' || kind === 'result') {
-      if (kind === 'option' && !api['some' + id](items)) return '(None)'
-      const tag = kind === 'option' ? 'Some' : api['is-ok' + id](items) ? 'Ok' : 'Err'
-      const name = (tag === 'Some' ? 'item' : tag.toLowerCase()) + id
-      return '(' + tag + ' ' + field(items, name, tag === 'Err' ? other : child) + ')'
-    }
-    const length = api['size' + id](items)
+    const size = api['size' + id]
+    if (!size) throw new Error('Unsupported evaluation preview. Rebuild the dX compiler from this checkout.')
+    const length = size(items)
     if (node === shape) preview.length = length
     const parts = []
     let i = 0

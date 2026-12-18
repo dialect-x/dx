@@ -302,7 +302,8 @@ function checkOptionPreviews() {
   const some = '(variant ' + option + ' Some 7)'
   const none = '(variant ' + option + ' None)'
   const nest = expr => '(array/literal _ '.repeat(16) + expr + ')'.repeat(16)
-  const nestedType = '(array/T '.repeat(16) + option + ')'.repeat(16)
+  const nestedType = type => '(array/T '.repeat(16) + type + ')'.repeat(16)
+  const hidden = '(option/T (-> i32/T i32/T))'
   const nested = text => '['.repeat(16) + text + ']'.repeat(16)
   const cases = [
     [some, option, '(Some 7)'],
@@ -313,9 +314,10 @@ function checkOptionPreviews() {
     ['(variant (option/T (array/T i32/T)) Some (array/repeat 1 18))', '(option/T (array/T i32/T))',
       '(Some [' + '1 '.repeat(15) + '… 3 more])', true],
     ['(array/repeat ' + some + ' 10)', '(array/T (option/T i32/T))', '[' + '(Some 7) '.repeat(8) + '… 2 more]', true, 10],
-    [nest(some), nestedType, nested('(Some …)'), true, 1],
-    [nest(none), nestedType, nested('(None)'), false, 1],
-    ['(variant (option/T (-> i32/T i32/T)) None)', '(option/T (-> i32/T i32/T))'],
+    [nest(some), nestedType(option), nested('(Some …)'), true, 1],
+    [nest(none), nestedType(option), nested('(None)'), false, 1],
+    ['(variant ' + hidden + ' None)', hidden],
+    [nest('(variant ' + hidden + ' None)'), nestedType(hidden)],
     ['(variant (option/T v128/T) Some (i32x4/splat 1))', '(option/T v128/T)',
       '(Some [' + '0x01 0x00 0x00 0x00 '.repeat(3) + '0x01 0x00 0x00 … 1 more])', true],
   ]
@@ -334,11 +336,13 @@ function checkOptionPreviews() {
 (fn value [] (option/T i32/T)
   (if (global/get evaluated) (trap)
     (do (global/set evaluated true) (variant _ Some 42))))
-(fn some0 [(a (option/T i32/T))] bool/T (match a ((Some _) true) ((None) false)))
-(fn item0 [(a (option/T i32/T))] i32/T (match a ((Some v) v) ((None) (trap))))`, {flag: 'wx'})
+(fn tag0 [(a (option/T i32/T))] i32/T (match a ((None) 0) ((Some _) 1)))
+(fn payload0-1-0 [(a (option/T i32/T))] i32/T (match a ((Some v) v) ((None) (trap))))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
-  assert.deepEqual(execute({wasm, type: option, shape: ['option', 0, 'i32/T'], limit: 16}),
+  const shape = ['enum', 0, [['None', []], ['Some', ['i32/T']]]]
+  assert.deepEqual(execute({wasm, type: option, shape, limit: 16}),
     {ok: true, type: option, value: '(Some 42)', truncated: false})
+  assert.match(execute({wasm, type: option, shape: ['unknown', 0], limit: 16}).diagnostic, /Unsupported evaluation preview/)
 }
 
 function checkRecursivePreviews() {
@@ -622,13 +626,15 @@ async function checkResultPreviews() {
   ])
   const session = evaluationSession(compiler, ['std/result', 'std/option'])
   try {
-    assert.deepEqual((await session.compile(ok)).shape, ['result', 0, ['array', 1, 'i32/T'], ['option', 2, 'text/T']])
+    const option = ['enum', 2, [['None', []], ['Some', ['text/T']]]]
+    assert.deepEqual((await session.compile(ok)).shape, ['enum', 0, [['Ok', [['array', 1, 'i32/T']]], ['Err', [option]]]])
     const deep = await session.compile(nest(err))
     let shape = deep.shape
     for (let i = 0; i < 16; i++) shape = shape[2]
-    assert.deepEqual(shape, ['result', 16, null, null])
+    assert.deepEqual(shape, ['enum', 16, [['Ok', [null]], ['Err', [null]]]])
     const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
-    assert.deepEqual(WebAssembly.Module.exports(module).map(item => item.name).filter(name => name.endsWith('16')), ['is-ok16'])
+    const names = WebAssembly.Module.exports(module).map(item => item.name)
+    assert.deepEqual(names.filter(name => /^(?:tag16$|payload16-)/.test(name)), ['tag16'])
   } finally {
     session.close()
   }
@@ -640,11 +646,12 @@ async function checkResultPreviews() {
 (fn value [] (result/T i32/T bool/T)
   (if (global/get evaluated) (trap)
     (do (global/set evaluated true) (variant _ Err true))))
-(fn is-ok0 [(a (result/T i32/T bool/T))] bool/T (match a ((Ok _) true) ((Err _) false)))
-(fn ok0 [(a (result/T i32/T bool/T))] i32/T (trap))
-(fn err0 [(a (result/T i32/T bool/T))] bool/T (match a ((Err v) v) (_ (trap))))`, {flag: 'wx'})
+(fn tag0 [(a (result/T i32/T bool/T))] i32/T (match a ((Ok _) 0) ((Err _) 1)))
+(fn payload0-0-0 [(a (result/T i32/T bool/T))] i32/T (trap))
+(fn payload0-1-0 [(a (result/T i32/T bool/T))] bool/T (match a ((Err v) v) (_ (trap))))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
-  assert.deepEqual(execute({wasm, type: '(result/T i32/T bool/T)', shape: ['result', 0, 'i32/T', 'bool/T'], limit: 16}),
+  const shape = ['enum', 0, [['Ok', ['i32/T']], ['Err', ['bool/T']]]]
+  assert.deepEqual(execute({wasm, type: '(result/T i32/T bool/T)', shape, limit: 16}),
     {ok: true, type: '(result/T i32/T bool/T)', value: '(Err true)', truncated: false})
 }
 

@@ -131,7 +131,7 @@ Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends a finite shape tree with references to enclosing shapes and a shared slot limit.
 Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
 A cut child is encoded as JSON `null` and has no accessor.
-Recognize `std/range-set/T`, `std/range-map/T`, `std/rb-tree/T`, `std/bag/T`, `std/vector/T`, `std/list/T`, `std/pair/T`, `std/option/T` and `std/result/T` by their defining namespaces and declarations, independent of visible aliases.
+Recognize `std/range-set/T`, `std/range-map/T`, `std/rb-tree/T`, `std/bag/T`, `std/vector/T`, `std/list/T` and `std/pair/T` by their defining namespaces and declarations, independent of visible aliases.
 Keep any generated import alias private to preview helpers and report the original inferred type.
 For growable vectors, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
 For ordered bags, use `size` and `maybe-at` for the same accessors so each occurrence costs one slot without expanding duplicates.
@@ -146,17 +146,15 @@ Resolve public record fields with `record/fields` in the evaluation context and 
 For record ID `N` and zero-based field index `I`, generate `fieldN-I` only when the minimum cost of preceding fields leaves a slot.
 Validate every field and guard against growing layouts because preview planning precedes the final program check.
 Keep the standard containers ahead of general record handling.
+Use the public enum planner for `std/option/T` and `std/result/T` so declarations supply the constructor order and payload types.
 For public enums, `tagN` returns the checked constructor index and `payloadN-C-I` reads slot `I` of constructor `C`.
-Keep the tag at the budget boundary and omit payload accessors that cannot be reached.
+Read only payloads of the active constructor and omit accessors that cannot be reached.
+Keep the tag at the budget boundary so the host can distinguish `(None)` from `(Some …)`.
 An `ancestor` node reuses an enclosing record or enum ID for an identical specialization.
 Every path to that reference must consume a slot so cyclic values terminate.
 For pair ID `N`, `firstN` and `secondN` each cost one slot.
 Plan the second field one slot deeper than the first because the host always visits them in order.
 Check the remaining budget again after visiting the first subtree.
-For option ID `N`, `someN` checks the tag and `itemN` extracts a present payload only when a slot remains.
-For result ID `N`, `is-okN` selects either `okN` or `errN`.
-The unselected accessor traps if called.
-Keep the tag accessor at the limit so the host can distinguish `(None)` from `(Some …)`.
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
 Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.

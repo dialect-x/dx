@@ -617,11 +617,15 @@ The checker requires the same callback or a declared callback subtype and checks
 It also checks parent order in an explicit `wasm/rec` group before any member reaches layout.
 The [execution tests](tests/signatures.mjs) cover parent retention, widening across modules and binding in mutually recursive hierarchies.
 
+The [evaluation planner](compiler/preview.dx) uses the public dX enum declaration to display options and results.
+It shares constructor order, recursive references and the preview budget with other enums.
+The [planner tests](compiler/pipeline.test.dx) exercise recursive aliases and the [launcher checks](tests/launcher.mjs) cover inactive branches and payloads hidden by the slot limit.
+
 ## Next small milestone
 
-Use the ordinary dX enum planner for option and result previews in `dx eval`.
-Preserve the public display, evaluate payloads only in their active branch and share the existing depth and slot limits.
-Measure compiler size, recursive previews and startup costs.
+Recover a multi-result Wasm control expression whose reachable arms leave the function.
+Keep the declared result types for destructuring when an earlier return or tail call leaves no values to infer.
+Check that mixed fallthrough and early returns still preserve evaluation order.
 
 ## Implementation notes
 
@@ -1118,7 +1122,8 @@ Each field costs one slot and the preview finishes the first field before readin
 
 The evaluator displays standard results as `(Ok value)` or `(Err error)`.
 Try `dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 255))'` to see `(Err 1) : (std/result/T text/T i32/T)`.
-The [preview planner](compiler/preview.dx) checks both payload types and emits separate accessors for the two branches.
+The [preview planner](compiler/preview.dx) reads option and result constructors from their public enum declarations.
+It checks every payload type and emits an accessor for each payload the preview can reach.
 The host reads only the selected branch.
 
 The evaluator displays standard options as `(Some value)` or `(None)`, including options nested in arrays.

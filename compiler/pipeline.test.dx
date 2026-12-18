@@ -1039,21 +1039,33 @@
         (array/set leaf 0 pure)
         (match (query "(demo/read)") ((Ok (Typed "text/T")) true) (_ false))))))
 
-(test "evaluation recognizes only the standard option and preserves transitive type names"
+(test "option previews use declaration order and preserve transitive type names"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
-        ("std/demo.dx" (variant _ Ok "(import std/option) (fn get [] (option/T i32/T) (variant _ Some 42))"))
-        ((:or "std/option.dx" "std/lookalike.dx") (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/option :as opt) (type/alias (Maybe A) (opt/T A)) "
+          "(fn get [] (Maybe i32/T) (variant _ Some 42)) "
+          "(struct Node [(next (Maybe Node))]) "
+          "(fn root [] (Maybe Node) (variant _ Some (new Node (variant _ None))))")))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (Some A) (None))"))
+        ("std/lookalike.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         (_ (trap)))))
     (imports (variant (option/T pipeline/EvaluationImports) Some
       (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/lookalike") load (pipeline/evaluation-cache))))]
     (and
       (match (pipeline/evaluate "(demo/get)" :imports imports)
-        ((Ok (Compiled "(std/option/T i32/T)" (Optional 0 (Leaf "i32/T")) _)) true)
+        ((Ok (Compiled "(std/option/T i32/T)"
+          (Enum 0 (:array {name "Some" items (:array (Leaf "i32/T"))} {name "None" items (:array)})) _)) true)
         (_ false))
       (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
-        ((Ok (Compiled "(array/T (std/option/T i32/T))" (Items 0 (Optional 1 (Leaf "i32/T"))) _)) true)
+        ((Ok (Compiled "(array/T (std/option/T i32/T))"
+          (Items 0 (Enum 1 (:array {name "Some" items (:array (Leaf "i32/T"))} {name "None" items (:array)}))) _)) true)
+        (_ false))
+      (match (pipeline/evaluate "(demo/root)" :imports imports)
+        ((Ok (Compiled _ (Enum 0 (:array
+          {name "Some" items (:array (Record 1 (:array {name "next" shape (Ancestor 0)})))}
+          {name "None" items (:array)})) _)) true)
         (_ false))
       (match (pipeline/evaluate "(variant (lookalike/T i32/T) None)" :imports imports)
         ((Ok (Compiled _ (Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf "i32/T"))})) _)) true)
@@ -1239,7 +1251,9 @@
     (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
     (and
       (match (run "(variant (result/T (array/T text/T) byte-array/T) Err (byte-array/literal))")
-        ((Ok (Compiled _ (Result 0 (Items 1 (Leaf "text/T")) (Items 2 (Leaf "byte-array/T"))) {strings true})) true)
+        ((Ok (Compiled _ (Enum 0 (:array
+          {name "Ok" items (:array (Items 1 (Leaf "text/T")))}
+          {name "Err" items (:array (Items 2 (Leaf "byte-array/T")))})) {strings true})) true)
         (_ false))
       (match (run "(variant (result/T (-> i32/T i32/T) bool/T) Err false)")
         ((Err "cannot display evaluation result of type (result/T (-> i32/T i32/T) bool/T)") true)
