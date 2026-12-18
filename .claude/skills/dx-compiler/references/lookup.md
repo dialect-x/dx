@@ -215,6 +215,9 @@ Use `project.check(entry)` for whole-program validation even when `project.typeA
 An invalid export can leave the requested symbol resolvable.
 Keep their replies separate while sharing checked bodies through `position/record`.
 Call `symbol/finish-recording` before publishing a successful pass because saved signature contexts can still refer to the original recording.
+Share a completed signature with a local call only when lookup in the declaring namespace selects the same definition.
+Keep synthetic test and expression entry points out of the callee cache.
+Copy the signature’s mutable callback flags before checking each body and test both declaration orders with `./dx test --filter 'local calls share signatures' compiler/program.test.dx`.
 Check `symbol/report-count` before and after querying a helper with an aliased callback field.
 Compare its type from both sides of an opaque record’s namespace when changing projection inference.
 Validate explicit exports before saving a whole-program result even if a position query has already populated the cache.

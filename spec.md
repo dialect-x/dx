@@ -422,11 +422,15 @@ The [text module](std/text.dx) uses `text/format` for both signed integer widths
 Conversions and `Display` share the emitter’s packed decimal writer.
 [Decimal tests](tests/decimal.test.dx) cover the signed limits, powers of ten and generated bit patterns.
 
+The [checker](compiler/program.dx) shares completed signatures between declarations and local calls within a checking pass.
+Each body keeps its own record of callback checks and helper calls.
+[Program tests](compiler/program.test.dx) cover both declaration orders and isolate cursor and recording passes.
+
 ## Next small milestone
 
-Reuse checked function signatures when a declaration also occurs as a callee.
-Keep per-body checks and editor positions independent.
-Compare diagnostics, emitted bytes and timings for compiler suites and standalone builds.
+Preview ordered bags in the evaluator without expanding all occurrences.
+Charge each occurrence against the shared preview budget and report the exact number omitted.
+Check a nested bag and a repeated value near the maximum supported count.
 
 ## Implementation notes
 

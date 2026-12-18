@@ -1224,6 +1224,28 @@
             (match (callee recording) ((None) true) (_ false)))))
       (_ false))))
 
+(test "local calls share signatures while each body records its own callback checks"
+  (let/* [
+    (use "(fn use [(f (-> i32/T :effects []))] i32/T (f)) ")
+    (worker "(fn worker [(n i32/T)] i32/T (use (lambda [] n))) ")
+    (caller "(fn run [] i32/T (worker 42)) ")
+    (verify (lambda [(first bool/T)] bool/T
+      (let/* [
+        (code (if first (text/format use worker caller) (text/format use caller worker)))
+        (input (load-program code ""))
+        (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+        (match (program/check input index)
+          ((Ok {functions items})
+            (let checked (get (array/get items (if first 1 2)) signature)
+              (match (symbol/callee index (get input entry) "worker")
+                ((Some cached)
+                  (and (ref/same (get checked parameters) (get cached parameters))
+                    (get checked contracts) (get checked helpers)
+                    (! (get cached contracts)) (! (get cached helpers))))
+                (_ false))))
+          (_ false)))))]
+    (and (verify true) (verify false))))
+
 (test "recording an imported callee preserves every call site"
   (let/* [
     (prefix "(import dep :as d) (fn f [] i32/T (")
