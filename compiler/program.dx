@@ -80,10 +80,14 @@
     (variant _ Ok (new body/Function sig body))))
 
 ; Retains checked dependencies for effect analysis while their entire library graph stays fixed.
-(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function))])
+(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)])
 
-; Starts a fresh body cache for a single library revision.
-(fn dependency-cache [] Dependencies (new Dependencies (map/create)))
+; Starts a fresh body cache or reads from an independent editor baseline.
+; A new body holds its revision's symbol index, so never publish it into the baseline.
+(fn dependency-cache [(baseline (option/T Dependencies) :default (variant _ None))] Dependencies
+  (match baseline
+    ((Some prior) (new Dependencies (get prior items) false))
+    ((None) (new Dependencies (map/create) true))))
 
 ; Callers still prove each bound against the current expression and its callback arguments.
 (fn/private dependency [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
@@ -92,6 +96,7 @@
     (let key (symbol/result-key item)
       (match (map/get (get cache items) key)
         ((Some prior) :when (ref/same item (get (get prior signature) definition)) (variant _ Ok prior))
+        (_ :when (! (get cache writable)) (check-definition index item))
         (_ (let checked (try/result (check-definition index item))
           (do (map/put (get cache items) key checked) (variant _ Ok checked))))))))
 

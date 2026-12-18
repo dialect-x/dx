@@ -222,3 +222,64 @@
       (! (ref/same (get second index) (get third index)))
       (match (pipeline/query again 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
       (ref/same third (saved again)))))
+
+(fn/private library-edit [(history pipeline/History) (callback text/T)
+  (invoke text/T :default "(fn invoke [(f (-> i32/T))] i32/T (f))")
+  (bound text/T :default "[]") (alias text/T :default "worker")
+  (target text/T :default "std/worker") (exported text/T :default "invoke")] pipeline/Prepared
+  (let/* [
+    (entry (text/format "(import " target " :as " alias ")\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn pure [] i32/T 1)\n"
+      "(fn run [] i32/T :effects " bound " (" alias "/invoke " callback "))\n"
+      "(module/exports explicit) (export \"helper\" " alias "/" exported ")"))
+    (input (match (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok entry))
+        ((:or "std/worker.dx" "std/alternate.dx") (variant _ Ok invoke))
+        (_ (variant _ Err path)))) :standard true)
+      ((Ok loaded) loaded)
+      (_ (trap))))]
+    (match (pipeline/prepare-edit history input "check" "")
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(test "editing callback arguments through a standard helper proves each effect bound again"
+  (let/* [
+    (history (pipeline/history))
+    (original (library-edit history "pure"))
+    (definition (pipeline/query original 4 32 true))
+    (rejects (lambda [(callback text/T)]
+      (match (pipeline/check (library-edit history callback))
+        ((Err message) (match (pipeline/check (library-edit (pipeline/history) callback))
+          ((Err expected) (and (text/= message expected) (text/contains message "cannot verify :effects []")))
+          (_ false)))
+        (_ false))))]
+    (and
+      (match definition ((Ok "std/worker.dx:1:5") true) (_ false))
+      (result/is-ok (pipeline/check original))
+      (rejects "read")
+      (rejects "(lambda [] (read))")
+      (let repaired (library-edit history "(lambda [] 9)")
+        (and (result/is-ok (pipeline/check repaired))
+          (match (pipeline/query repaired 4 32 true) ((Ok "std/worker.dx:1:5") true) (_ false))))
+      (result/is-ok (pipeline/check (library-edit history "read" :bound "[read]")))
+      (rejects "read"))))
+
+(test "changing a standard helper, import alias or reexport checks the current declaration"
+  (let/* [
+    (history (pipeline/history))
+    (valid (lambda [(entry pipeline/Prepared)] (result/is-ok (pipeline/check entry))))]
+    (and
+      (valid (library-edit history "pure"))
+      (! (valid (library-edit history "pure" :invoke "(fn invoke [(f (-> i32/T))] i32/T false)")))
+      (valid (library-edit history "read" :invoke "(fn invoke [(f (-> i32/T))] i32/T 7)"))
+      (! (valid (library-edit history "read")))
+      (valid (library-edit history "pure" :alias "w"))
+      (! (valid (library-edit history "pure" :alias "w" :exported "missing")))
+      (valid (library-edit history "pure"))
+      (! (valid (library-edit history "pure" :invoke "(fn invoke [(f i32/T)] i32/T f)")))
+      (valid (library-edit history "pure"))
+      (match (pipeline/query (library-edit history "pure" :target "std/alternate") 4 32 true)
+        ((Ok "std/alternate.dx:1:5") true)
+        (_ false)))))

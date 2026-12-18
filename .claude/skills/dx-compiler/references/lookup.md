@@ -82,6 +82,8 @@ Recheck the entry and keep every namespace from one file on the same source obje
 Share the recorded pass whether a cursor query or a check arrives first.
 Validate exports on the first whole-program request even when a cursor query already checked the bodies.
 Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
+Keep the baseline’s [standard helper cache](../../../../compiler/program.dx) read-only during edits because each newly checked body retains its revision’s symbol index.
+To check retention, rotate calls through previously unused standard helpers and monitor resident memory across repeated passes.
 The adapter shares that baseline through `adapter/copy-files` and calls `pipeline/prepare-edit` for editor requests.
 Expand packed traits before planning reuse and collect the final index against the selected units once.
 Compare sibling snapshots with fresh checks in `tests/editor.mjs` and assert checked function identity in `compiler/pipeline.test.dx`.

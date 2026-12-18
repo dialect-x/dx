@@ -645,38 +645,46 @@
         (variant _ Ok (if (< (get cursor binder) 0) (get hit binder) (get cursor binder))))))))
 
 ; Retains the original inference results alongside the bodies checked with them.
-(struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))])
+(struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))
+  (dependencies (option/T program/Dependencies))])
 
 ; Holds at most one completed checking pass for an immutable program.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
-  (previous (array/T body/Function)) (mut saved (option/T Checked)) (rows RowMap)])
+  (previous (option/T Checked)) (mut saved (option/T Checked)) (rows RowMap)])
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
-(fn cache [(input source/Program) (index symbol/T) (previous (array/T body/Function) :default (array/literal _))]
+; A revision plan must establish that all standard dependencies are unchanged.
+(fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))]
   Cache (new Cache input index previous (variant _ None) (map/create)))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
 
 ; Runs an editor check once and publishes its source reports only after success.
-(fn (record E) [(state Cache) (run (-> source/Program symbol/T (array/T body/Function) (result/T Checked E)))] (result/T Checked E)
+(fn (record E) [(state Cache)
+  (run (-> source/Program symbol/T (array/T body/Function) (option/T program/Dependencies) (result/T Checked E)))]
+  (result/T Checked E)
   (match (get state saved)
     ((Some previous) (variant _ Ok previous))
     (_ (let/* [
       (input (get state input))
       (file (get (array/get (get input units) 0) source))
-      (pass (try/result (apply run input (symbol/recording (get state index) file) (get state previous))))]
+      (previous (get state previous))
+      (functions (match previous ((Some prior) (get prior functions)) (_ (array/literal body/Function))))
+      (dependencies (program/dependency-cache (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None)))))
+      (pass (try/result (apply run input (symbol/recording (get state index) file) functions (variant _ Some dependencies))))]
       (do
         (symbol/finish-recording (get pass index))
         (set state saved (variant _ Some pass))
         (variant _ Ok pass))))))
 
-(fn/private check-bodies [(input source/Program) (index symbol/T) (previous (array/T body/Function))]
+(fn/private check-bodies [(input source/Program) (index symbol/T) (previous (array/T body/Function))
+  (dependencies (option/T program/Dependencies))]
   (result/T Checked signature/Error)
   (let/* [
-    (items (get (try/result (program/check input index :previous previous)) functions))
+    (items (get (try/result (program/check input index :previous previous :dependencies dependencies)) functions))
     (tests (try/result (test-case/check input index)))]
-    (variant _ Ok (new Checked index items tests))))
+    (variant _ Ok (new Checked index items tests dependencies))))
 
 ; Reuses completed bodies only in their original snapshot.
 ; A failed recording falls back to the requested positions for precise diagnostics.
@@ -686,8 +694,8 @@
     ((Some state) :when (and (ref/same input (get state input)) (ref/same index (get state index)))
       (match (record state check-bodies)
         ((Ok pass) (do (symbol/replay (get pass index) requests) (variant _ Ok pass)))
-        (_ (check-bodies input (symbol/for-pass index requests) (array/literal _)))))
-    (_ (check-bodies input (symbol/for-pass index requests) (array/literal _)))))
+        (_ (check-bodies input (symbol/for-pass index requests) (array/literal _) (variant _ None)))))
+    (_ (check-bodies input (symbol/for-pass index requests) (array/literal _) (variant _ None)))))
 
 (fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)

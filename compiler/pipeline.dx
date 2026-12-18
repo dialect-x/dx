@@ -358,13 +358,14 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
-(fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))]
+(fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))
+  (dependencies (option/T graph/Dependencies))]
   (result/T position/Checked text/T)
   (let/* [
-    (checked (try/result (graph/check input index :previous previous) :map-error signature/format-error))
+    (checked (try/result (graph/check input index :previous previous :dependencies dependencies) :map-error signature/format-error))
     (_ (try/result (explicit-exports input (symbol/without-cursors index) false)))
     (tests (try/result (test-case/check input index) :map-error signature/format-error))]
-    (variant _ Ok (new position/Checked index (get checked functions) tests))))
+    (variant _ Ok (new position/Checked index (get checked functions) tests dependencies))))
 
 ; A lookup can populate the cache before export validation has run.
 (fn/private validate [(prepared Prepared) (cache position/Cache)] (result/T position/Checked text/T)
@@ -378,7 +379,7 @@
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)
-    ((None) (check-program (get prepared graph) (symbol/for-pass (get prepared index) requests) (array/literal _)))
+    ((None) (check-program (get prepared graph) (symbol/for-pass (get prepared index) requests) (array/literal _) (variant _ None)))
     ((Some cache)
       (match (get prepared validation)
         ((Some answer) answer)
@@ -416,7 +417,7 @@
     (input (try/option (revision/plan (get old graph) expanded)))
     (index (try/option (option/of-result (symbol/collect input (variant _ Some (get pass index))))))]
     (variant _ Some (new Prepared input index (variant _ None)
-      (variant _ Some (position/cache input index (get pass functions))) (variant _ None) relative))))
+      (variant _ Some (position/cache input index (variant _ Some pass))) (variant _ None) relative))))
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
 ; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.
