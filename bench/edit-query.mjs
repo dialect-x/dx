@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {parseArgs} from 'node:util'
 import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
+import {copyForEdits} from '../tests/editable-copy.mjs'
 
 const sites = {
   offset: '(option/value-or (line-index/maybe-offset (source/lines file) line column) -1',
@@ -20,7 +21,8 @@ const {values: {site, multiple, files}, positionals} = parseArgs({
 const [compiler, baseline] = positionals
 assert.ok(compiler && (!multiple || site === 'offset') && positionals.length <= 2 && Object.hasOwn(sites, site),
   `Usage: node bench/edit-query.mjs [--files] [--multiple | --site ${Object.keys(sites).join('|')}] COMMAND.wasm [BASELINE.wasm]`)
-const root = mkdtempSync(join(tmpdir(), 'dx-edit-query-'))
+const work = mkdtempSync(join(tmpdir(), 'dx-edit-query-'))
+const root = join(work, 'compiler')
 const layout = {root, file: 'lookup.dx'}
 function args(image) {
   // Match the compiler checkout's heap in the disposable copy.
@@ -51,7 +53,7 @@ function median(values) {
 
 const sessions = []
 try {
-  cpSync(new URL('../compiler/', import.meta.url), root, {recursive: true})
+  copyForEdits(new URL('../compiler/', import.meta.url), root, files ? ['position.dx', 'revision.dx'] : ['position.dx'])
   const dependency = join(root, 'position.dx')
   const original = readFileSync(dependency, 'utf8')
   const markerText = sites[site]
@@ -104,5 +106,5 @@ try {
 } finally {
   for (const {proc} of sessions) proc.kill()
   await Promise.allSettled(sessions.map(worker => worker.closed))
-  rmSync(root, {recursive: true, force: true})
+  rmSync(work, {recursive: true, force: true})
 }

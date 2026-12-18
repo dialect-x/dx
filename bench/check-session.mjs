@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
+import {copyForEdits} from '../tests/editable-copy.mjs'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const large = process.argv[2] === '--large'
@@ -71,7 +72,7 @@ if (process.env.DX_BASELINE) {
 let current, baseline
 try {
   if (large) {
-    cpSync(new URL('../compiler/', import.meta.url), join(work, 'compiler'), {recursive: true})
+    copyForEdits(new URL('../compiler/', import.meta.url), join(work, 'compiler'), [basename(workload[0])])
   } else if (!workload) {
     writeFileSync(file, '(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))')
     for (let i = 1; i < 64; i++) {

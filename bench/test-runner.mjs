@@ -1,10 +1,11 @@
 // Compare identical suites without touching the checkout's sources or cache.
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {copyForEdits} from '../tests/editable-copy.mjs'
 
 const samples = Number(process.argv[2] ?? 3)
 assert.ok(Number.isSafeInteger(samples) && samples > 0 && samples % 2 === 1)
@@ -33,9 +34,13 @@ function measure(jobs) {
 }
 
 try {
-  for (const item of ['dx', 'lib/dx.wasm', 'std', 'tools', 'tests', 'compiler', 'pkg', 'app']) {
+  for (const item of ['dx', 'std', 'tools', 'pkg', 'app']) {
     cpSync(join(root, item), join(work, item), {recursive: true})
   }
+  mkdirSync(join(work, 'lib'))
+  writeFileSync(join(work, 'lib/dx.wasm'), readFileSync(join(root, 'lib/dx.wasm')), {flag: 'wx'})
+  copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['lookup.dx'])
+  copyForEdits(join(root, 'tests'), join(work, 'tests'), ['argument.test.dx'])
   const checker = join(work, 'compiler/lookup.dx')
   const source = readFileSync(checker, 'utf8')
   const marker = 'expected at least one name'

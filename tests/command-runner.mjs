@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
-import {spawn, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+
+execFileSync(process.execPath, ['--test', 'tests/bootstrap-worker.test.mjs', 'tests/editable-copy.test.mjs'],
+  {cwd: new URL('../', import.meta.url), stdio: 'inherit'})
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
 try {

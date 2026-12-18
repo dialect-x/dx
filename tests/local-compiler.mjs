@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
+import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed] = process.argv
 if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
@@ -71,7 +72,8 @@ function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
 }
 try {
   for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
-  for (const name of ['dx', 'std', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
+  for (const name of ['dx', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
+  copyForEdits(join(repo, 'std'), join(root, 'std'))
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
   shim('wasmtime', `if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
@@ -346,7 +348,7 @@ exec "$ENGINE" "$@"`)
   if (process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0) {
     // Use the real compiler graph so a transitive edit cannot hide behind a cached script.
     rmSync(join(root, 'compiler'), {recursive: true})
-    cpSync(join(repo, 'compiler'), join(root, 'compiler'), {recursive: true})
+    copyForEdits(join(repo, 'compiler'), join(root, 'compiler'), ['body.dx'])
     const run = () => spawnSync(dx, ['run', 'app.dx'], {cwd: app, env, encoding: 'utf8'})
     const cold = run()
     assert.equal(cold.status, 0, cold.stderr)

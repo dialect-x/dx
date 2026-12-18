@@ -1118,7 +1118,9 @@ The nested `dx test` invocations retain their own scheduling.
 Keep suite outputs outside the checkout so test discovery sees the same files regardless of timing.
 Each suite receives a private `TMPDIR` and `DX_CACHE_DIR`.
 Standard output replays in declaration order after the workers finish and standard error streams immediately.
-Run `node --test tests/bootstrap-worker.test.mjs` when changing failure handling or worker isolation.
+Run `node --test tests/*.test.mjs` when changing failure handling or worker isolation.
+When a benchmark or test edits a copied tree, pass the names of the files it changes to [copyForEdits](../../../../tests/editable-copy.mjs).
+A recursive copy alone can preserve a symlink back to the original source.
 
 Add `--keep-adapter ADAPTER.wasm` with a fresh destination to reuse the verified module for later edits.
 Add `--save-command COMMAND.wasm` to package the verified command directly with `tools/release.sh`.

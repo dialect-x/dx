@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
+import {copyForEdits} from './editable-copy.mjs'
 
 const {values: {candidate, native, 'check-jobs': checkJobs, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
@@ -55,7 +56,7 @@ async function verify() {
   // Copy source inputs only, including local edits for pre-commit verification.
   const files = ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md']
   for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit', 'host'] : []), guides]) {
-    cpSync(join(repo, path), join(cwd, path), {
+    const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
         (['pkg', 'app', 'bench'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
@@ -66,7 +67,11 @@ async function verify() {
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
-    })
+    }
+    const source = join(repo, path)
+    const target = join(cwd, path)
+    if (path === 'compiler') copyForEdits(source, target, ['adapter.dx'], options.filter)
+    else cpSync(source, target, options)
   }
   // A missing library manifest can silently turn a package test into a loose file test.
   const packages = readdirSync(join(repo, 'pkg'), {recursive: true})

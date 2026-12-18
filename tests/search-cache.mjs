@@ -1,11 +1,12 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {promisify} from 'node:util'
+import {copyForEdits} from './editable-copy.mjs'
 
 // Exercise the default cache of the disposable checkout.
 delete process.env.DX_CACHE_DIR
@@ -77,10 +78,10 @@ function edit(file, before, after, check) {
   assert.equal(run(), expected)
 }
 try {
-  const inputs = ['dx', 'std', 'tools', 'compiler']
-  for (const name of inputs) {
-    cpSync(join(root, name), join(work, name), {recursive: true})
-  }
+  copyFileSync(join(root, 'dx'), dx, constants.COPYFILE_EXCL)
+  copyForEdits(join(root, 'std'), join(work, 'std'), ['text.dx', 'reader.dx', 'selector.dx', 'sexp.dx'])
+  copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository.dx'])
+  copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['span.dx'])
   mkdirSync(join(work, 'tree'))
   for (const name of ['file', '.hidden', '_build']) writeFileSync(join(work, 'tree', name), 'needle')
   assert.equal(run(), expected)
