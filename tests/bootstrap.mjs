@@ -196,6 +196,7 @@ async function verify() {
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
   await runChecks([
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
+    ['dusk', './dx', 'test', '--workspace', '.', 'app/dusk/harbor.dx'],
     ['documentation', './dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx'],
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],

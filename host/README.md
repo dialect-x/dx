@@ -21,7 +21,7 @@ Use a current compiler in `DX_COMPILER` to reuse it across builds.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-./dx test --workspace . pkg/frame app/dusk
+./dx test --workspace . pkg/frame app/dusk/harbor.dx
 ```
 
 The [tests](frame/tests/component.rs) keep a frame alive across later calls, fill the result page to its limit and reject an extra rectangle.
