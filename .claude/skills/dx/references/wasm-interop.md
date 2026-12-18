@@ -159,7 +159,8 @@ The tests include a module with no effect annotation, invalid signatures, malfor
 ## One-shot continuations
 
 Use `(cont/new callback)` with a typed Wasm function reference.
-For a callback of type `(FnRef P ... R)`, the constructed value has type `(cont/T P ... R)`.
+For a callback of type `(FnRef P ... R)`, the inferred type is `(cont/T P ... R)`.
+An expected [named continuation](types.md#named-continuations) selects that declared type when its callback matches.
 The final slot describes the result.
 A zero-argument continuation has type `(cont/T R)`.
 A [null-only continuation](types.md#null-only-continuation-references) carries no signature.

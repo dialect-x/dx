@@ -266,12 +266,35 @@
     (do (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token))
       (variant _ Ok item))))
 
-; Inside a native signature each named callback denotes its declaration.
+; Inside a native signature each named callback or continuation denotes its declaration.
 ; Its own slots are checked in the declaring namespace.
 (fn/private native-alias [(item symbol/Definition)] bool/T
   (match (get (get item form) value)
-    ((Group 40 (:array {value (Symbol (:or "fn/type" "fn/type/private"))} :rest)) true)
+    ((Group 40 (:array {value (Symbol (:or "fn/type" "fn/type/private" "cont/type" "cont/type/private"))} :rest)) true)
     (_ false)))
+
+; Distinguishes an explicit continuation declaration from a continuation made from a named callback.
+(fn named-continuation [(type Type)] bool/T
+  (match type
+    ({name "cont/T" native-id (Some {form {value (Group 40 (:array
+      {value (Symbol (:or "cont/type" "cont/type/private"))} :rest))}})} true)
+    (_ false)))
+
+; Keep back-edges as references when resolving the declaration's callback.
+(fn/private declared-callback [(index symbol/T) (item symbol/Definition)] (result/T Type Error)
+  (match (get (get item form) value)
+    ((Group 40 (:array _ _ body :rest))
+      (let ctx (with (context index item (get item owner)) {aliases (list/prepend item (list/empty))})
+        (match (underlying (try/result (annotation ctx body)))
+          ((:as {head (Builtin) name "FnRef"} callback) (native-shape index callback))
+          (_ (raise (error ctx body "cont/type expects a concrete FnRef signature or a named fn/type"))))))
+    (_ (trap))))
+
+; Returns the function reference used by a concrete continuation's Wasm heap type.
+(fn continuation-callback [(index symbol/T) (type Type)] (result/T Type Error)
+  (match (get type native-id)
+    ((Some item) :when (named-continuation type) (declared-callback index item))
+    (_ (variant _ Ok (with type {name "FnRef"})))))
 
 (fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (option/T Contract))] (result/T Head Error)
@@ -306,6 +329,19 @@
                               (_ (trap)))))
                           (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))))
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
+                ((:or "cont/type" "cont/type/private")
+                  (match forms
+                    ((:or (:array _ {value (Symbol _)} _)
+                      (:array _ {value (Symbol _)} _ {value (Keyword "wasm/open")}))
+                      (let/* [
+                        (slots (if (list/any (get ctx aliases) native-alias) (array/literal Type)
+                          (get (try/result (declared-callback (get ctx index) item)) args)))
+                        (value (make (get item source) (get item token) "cont/T" (variant _ Builtin) slots))]
+                        (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)})))))
+                    ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
+                      (raise (problem (get item source) extra "unexpected option after :wasm/open")))
+                    ((:array _ _ _ extra :rest) (raise (problem (get item source) extra "expected :wasm/open after the continuation callback")))
+                    (_ (raise (error ctx token "cont/type expects a name and a callback type")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
                     (raise (error ctx token "invalid type alias"))))
@@ -315,9 +351,10 @@
 ; Reports whether a declared WasmGC type allows subtypes.
 (fn open-layout [(type Type)] bool/T
   (match (underlying type)
-    ((:or {head (Named item)} {name "FnRef" native-id (Some item)})
+    ((:as (:or {head (Named item)} {native-id (Some item)}) base)
       (match (get (get item form) value)
-        ((Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest)) true)
+        ((Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest))
+          (or (! (text/= (get base name) "cont/T")) (named-continuation base)))
         (_ false)))
     (_ false)))
 
@@ -757,7 +794,7 @@
 ; A reference carries its declaration alone and a complete FnRef always has a result slot.
 (fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)
   (match type
-    ({name "FnRef" native-id (Some item) args (:array)}
+    ({native-id (Some item) args (:array)}
       (let ctx (context index item (get item owner))
         (variant _ Ok (underlying (try/result (annotation ctx (get item token)))))))
     (_ (variant _ Ok type))))
@@ -1087,7 +1124,8 @@
 
 ; A continuation built from a declared callback has its own heap type.
 (fn/private native-name [(type Type) (name text/T)] text/T
-  (if (text/= (get type name) "cont/T") (text/format "continuation of " name) name))
+  (if (and (text/= (get type name) "cont/T") (! (named-continuation type)))
+    (text/format "continuation of " name) name))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.

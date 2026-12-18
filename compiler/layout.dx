@@ -40,7 +40,8 @@
   (match (signature/underlying type)
     ({head (Named item)} (symbol/result-key item))
     ; A continuation built from a named callback depends on the group without joining it.
-    ({name "FnRef" native-id (Some item)} (symbol/result-key item))
+    ((:as {native-id (Some item)} base)
+      :when (or (text/= (get base name) "FnRef") (signature/named-continuation base)) (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
 (fn/private known [(state T) (type signature/Type)] (option/T Node)
@@ -79,7 +80,8 @@
 
 (fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
   (match type
-    ({head (Builtin) name "cont/T"} (variant _ Ok (variant _ Continuation (with type {name "FnRef"}))))
+    ({head (Builtin) name "cont/T"}
+      (variant _ Ok (variant _ Continuation (try/result (signature/continuation-callback (get state symbols) type)))))
     ({head (Builtin) name "FnRef"}
       (let parent (match (get type native-id)
         ((Some item) (try/result (record/parent (signature/context (get state symbols) item (get item owner)) type)))
@@ -162,7 +164,7 @@
   (let shape (match (get node shape)
     ((Continuation callback)
       (match (assigned state callback)
-        ((Ref index) (variant binary/Shape Continuation index))
+        ((Ref index) (variant binary/Shape Continuation index (signature/open-layout (get node type))))
         (_ (trap))))
     ((Native parts parent)
       (variant binary/Shape Native (- (array/length (get (get node type) args)) 1)
@@ -229,7 +231,7 @@
       ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
         (let item (member state root)
           (set root index (match (get item shape)
-            ((:or (Closure _) (Native _ _ _ _) (Continuation _)) (trap))
+            ((:or (Closure _) (Native _ _ _ _) (Continuation _ _)) (trap))
             ((Aggregate is-array fields open parent)
               (binary/aggregate-type heap fields (get item marker) :is-array is-array :open open :parent parent))
             ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))

@@ -3762,6 +3762,66 @@ function checkContinuations() {
 (fn f [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on event [value _] (return value))))`)
+  // A named continuation can be final even when its callback is open.
+  const finalJob = run(`(fn/type/private Step (FnRef i32/T) :wasm/open)
+(cont/type/private Job Step)
+(fn/private work [] i32/T :wasm/type Step 42)
+(fn/private make [] Job (cont/new (ref/func work)))
+(fn f [] i32/T (cont/resume (make)))`)
+  assert.match(print(finalJob), /\(sub \(func /)
+  assert.doesNotMatch(print(finalJob), /\(sub \(cont /)
+
+  // The destination supplies the remaining generic argument and must stay open across a call.
+  const boundJob = run(`(import std/pair)
+(cont/type/private Job (FnRef i32/T [i32/T i32/T]) :wasm/open)
+(fn/private (both A B) [(a A) (b B)] (pair/T A B)
+  (pair/make a b))
+(fn/private prepare [] Job
+  (cont/bind (cont/new (ref/values both)) 40))
+(fn f [] i32/T
+  (let [x y] (cont/resume (prepare) 2)
+    (+ x y)))`)
+  assert.match(print(boundJob), /\(sub \(cont \d+\)\)/)
+  // Factory returns a reference to a declaration inside its signature.
+  // Restore the result slots before destructuring, handling a suspension or injecting an exception.
+  run(`(import std/pair)
+(cont/type/private K (FnRef [i32/T i32/T]))
+(fn/type/private Factory (FnRef K))
+(fn/private work [] (pair/T i32/T i32/T) (pair/make 2 40))
+(fn/private make [] K :wasm/type Factory (cont/new (ref/values work)))
+(fn/private consume [(new-job Factory)] i32/T
+  (let [a b] (cont/resume (apply new-job)) (+ a b)))
+(fn f [] i32/T (consume (ref/func make)))`)
+  run(`(tag ask [])
+(cont/type/private K (FnRef i32/T) :wasm/open)
+(fn/type/private Factory (FnRef K))
+(fn/private work [] i32/T (do (cont/suspend ask) 42))
+(fn/private make [] K :wasm/type Factory (cont/new (ref/func work)))
+(fn/private consume [(new-job Factory)] i32/T
+  (cont/resume (apply new-job) (:on ask [(rest K)] (cont/resume rest))))
+(fn f [] i32/T (consume (ref/func make)))`)
+  run(`(import std/pair)
+(tag pause [])
+(tag fail [i32/T])
+(cont/type/private K (FnRef [i32/T i32/T]))
+(fn/type/private Factory (FnRef (Nullable K)))
+(fn/private work [] (pair/T i32/T i32/T)
+  (try (do (cont/suspend pause) (trap))
+    (catch fail [x] (pair/make x 2))))
+(fn/private make [] (Nullable K) :wasm/type Factory
+  (do (cont/resume (cont/new (ref/values work))
+    (:on pause [(rest K)] (return (ref/nullable rest)))) (trap)))
+(fn/private consume [(new-job Factory)] i32/T
+  (let [a b] (cont/resume-throw (apply new-job) fail 40) (+ a b)))
+(fn f [] i32/T (consume (ref/func make)))`)
+  run(`(fn/type/private Step (FnRef (Nullable K) i32/T))
+(cont/type/private K Step :wasm/open)
+(wasm/rec [Step K])
+(fn/private work [(next (Nullable K))] i32/T :wasm/type Step
+  (match next (null 40) ((non-null k) (+ 2 (cont/resume k (ref/null K))))))
+(fn/private make [] K (cont/new (ref/func work)))
+(fn f [] i32/T (cont/resume (make) (ref/nullable (make))))`)
+
   // The handler receives a non-null continuation whose argument is narrower than the tag reply.
   run(`(tag ask [] non-null-funcref)
 (global (mut seen) i32/T 0)

@@ -21,7 +21,7 @@ Generated WAT uses WebAssembly’s native type names.
 
 ## Explicit WasmGC recursion groups
 
-Use `wasm/rec` when an external module expects several records, declared arrays or native function types in one recursion group even though their types do not form a cycle.
+Use `wasm/rec` when an external module expects several records, declared arrays, native function types or continuations in one recursion group even though their types do not form a cycle.
 Wasm includes the entire ordered group in each member's type identity.
 
 ```dx
@@ -37,7 +37,7 @@ The list determines binary order independently of declaration order and first us
 Reaching `Header` keeps `Detail` in the emitted group even if the selected function never constructs one.
 An entirely unused group can still be omitted.
 
-List at least two distinct local declarations of concrete records, arrays or native function types.
+List at least two distinct local declarations of concrete records, arrays, native function types or continuations.
 Each declaration can belong to only one explicit group.
 Place parents before children and include every member of a recursive cycle.
 Keep ordinary declarations ungrouped when automatic grouping already matches the intended layout.
@@ -143,6 +143,58 @@ Ordinary dX calls still return unit or a pair.
 (fn make [] Box
   (new Box (ref/values split)))
 ```
+
+### Named continuations
+
+Use `cont/type` to declare a continuation with a specific Wasm type identity.
+Write `cont/type/private` for a declaration local to its namespace.
+The callback can be a concrete `FnRef` signature or a named function type.
+A continuation is final by default.
+Append `:wasm/open` when a Wasm client expects a non-final continuation.
+The callback and its continuation have independent open flags.
+
+```dx
+; Accepts one input for an increment.
+(cont/type Job (FnRef i32/T i32/T) :wasm/open)
+; Produces an answer without further input.
+(cont/type Ready (FnRef i32/T))
+
+(fn/private increment [(n i32/T)] i32/T (+ n 1))
+
+; Creates a job and supplies its input.
+(fn prepare [] Ready
+  (let job (as Job (cont/new (ref/func increment)))
+    (cont/bind job 41)))
+
+; Resumes the prepared job once.
+(fn answer [] i32/T (cont/resume (prepare)))
+```
+
+The `as` annotation selects `Job` for `cont/new` and the return type selects `Ready` for `cont/bind`.
+A [typed suspension binder](wasm-interop.md#typing-a-captured-continuation) can also select a named continuation.
+Each declaration has its own dX identity even when two Wasm signatures have the same shape.
+Use `type/alias` to give the same type another name.
+
+A named callback lets you control the order of both declarations in a recursion group.
+For example, a step can take an optional next continuation.
+
+```dx
+(fn/type/private Step (FnRef (Nullable Job) i32/T))
+(cont/type/private Job Step)
+(wasm/rec [Step Job])
+
+(fn/private step [(next (Nullable Job))] i32/T :wasm/type Step
+  (match next (null 40) ((non-null job) (+ 2 (cont/resume job (ref/null Job))))))
+
+(fn/private make [] Job (cont/new (ref/func step)))
+
+; Runs two linked steps.
+(fn answer [] i32/T (cont/resume (make) (ref/nullable (make))))
+```
+
+Construction requires the declared callback type or one of its declared subtypes.
+Here `:wasm/type Step` makes the function reference occupy the required position in the group.
+Without an expected type, an empty bind retains `Job` and a nonempty bind infers a structural `cont/T`.
 
 ## Declared WasmGC arrays
 

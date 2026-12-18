@@ -1840,6 +1840,50 @@
       (! (accept "(fn f [] Values (array/literal i32/T 1))"))
       (! (accept "(array/type Child (array/T i32/T) :wasm/parent Values)")))))
 
+(test "continuation declarations require concrete callback types and keep their own identity"
+  (let/* [
+    (accept (lambda [body] (result/is-ok (check body ""))))
+    (decl "(cont/type K (FnRef i32/T) :wasm/open) ")
+    (reject (lambda [body] (! (accept (text/format decl body)))))]
+    (and (accept decl)
+      (accept "(fn/type F (FnRef [])) (cont/type K F) (fn id [(k K)] K k)")
+      (accept (text/format decl "(fn keep [(k K)] K (cont/bind k))"))
+      (accept (text/format decl "(fn reset [(k K)] (cont/T i32/T) (cont/bind k))"))
+      (accept (text/format decl "(fn wrap [(k (cont/T i32/T))] K (cont/bind k))"))
+      (reject "(fn leak [(k K)] (cont/T i32/T) k)")
+      (reject "(fn wrap [(k (cont/T i32/T))] K (as K k))")
+      (reject "(cont/type Other (FnRef i32/T)) (fn leak [(k K)] Other k)")
+      (reject "(fn f [] i32/T :wasm/type K 42)")
+      (reject "(table t funcref 1) (fn f [] i32/T (table/call t 0 [] i32/T :wasm/type K))")
+      (reject "(fn/type Child (FnRef i32/T) :wasm/parent K)")
+      (reject "(cont/type Bad K)")
+      (reject "(cont/type Bad (Nullable (FnRef i32/T)))")
+      (reject "(cont/type Bad (cont/T i32/T))")
+      (program-error "(cont/type Bad (FnRef i32/T) :wasm/open :wasm/open)" "1:41: unexpected option after :wasm/open")
+      (reject "(cont/type (Bad A) (FnRef A))")
+      (reject "(fn/type/private F (FnRef [])) (cont/type Bad F)")
+      (reject "(cont/type/private Secret (FnRef [])) (fn expose [(job Secret)] Secret job)"))))
+
+(test "continuation creation requires the declared callback or a declared subtype"
+  (let accept (lambda [callback]
+    (result/is-ok (check (text/format
+      "(fn/type Root (FnRef i32/T) :wasm/open) (fn/type Step (FnRef i32/T) :wasm/parent Root) "
+      "(fn/type Other (FnRef i32/T)) (cont/type K Root) "
+      "(fn create [(f " callback ")] K (cont/new f))") "")))
+    (and (accept "Root") (accept "Step") (accept "(Nullable Root)")
+      (! (accept "Other")) (! (accept "(FnRef i32/T)")))))
+
+(test "binding a generic function uses named remaining inputs and packed results"
+  (let accept (lambda [item]
+    (result/is-ok (check (text/format
+      "(import std/pair) (cont/type K (FnRef i64/T [" item " i64/T])) "
+      "(fn (both A B) [(a A) (b B)] (pair/T A B) (new (pair/T A B) a b)) "
+      "(fn wrap [] K (cont/bind (cont/new (ref/values both)) 40))") "")))
+    (and (accept "i32/T") (! (accept "bool/T"))
+      (result/is-ok (check (text/format
+        "(cont/type K (FnRef i32/T i32/T)) (fn (id A) [(a A)] A a) "
+        "(fn make [] K (cont/bind (cont/new (ref/func id))))") "")))))
+
 (test "named function roots accept a single trailing open option"
   (let accept (lambda [source] (result/is-ok (check source "")))
     (and

@@ -217,6 +217,10 @@ Use Wasmtime to execute both binaries.
 For shared tags, pair each rebuilt module with its original counterpart and change a middle reply type in a negative fixture.
 For generic binding, infer one type solely from the bound prefix and another solely from the remaining signature.
 Check empty and full prefixes and a single type parameter that specializes to a nested pair.
+Repeat with a named continuation destination so its identity cannot hide an input needed for inference.
+A callback can return a continuation whose slots are stored only on the declaration.
+Restore one signature layer on the operand before handlers and raw result emission inspect those slots.
+Test a nullable return with exception injection and an immediate multi-result pattern.
 For switches, vary the number of final results independently of the outgoing continuation’s parameter count.
 For partial patterns, check the same three replies with a discarded tail, a named tail and a whole result.
 Count allocations in the emitted Wasm and test reference identity separately with a pair in the final native slot.

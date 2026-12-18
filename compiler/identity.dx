@@ -61,7 +61,7 @@
             (if (or nested (> (array/length args) 0)) (vector/push out 255) ())
             (let valid (array/all args (lambda [arg] (encode out entry (signature/underlying arg) true)))
               (do (if nested (vector/push out 254) ()) valid)))))
-      ; Named callbacks have no type arguments and their signatures can refer back to them.
+      ; Named callbacks and continuations have no type arguments and can refer back to their declarations.
       ({native-id (Some {owner owner token {value (Symbol name)}})}
         (if (or (text/= owner entry) (text/= owner "")) false
           (do (vector/push out (if (text/= (get type name) "FnRef") 41 42))

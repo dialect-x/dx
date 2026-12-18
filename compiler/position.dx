@@ -544,7 +544,7 @@
               (do (follow q part (variant _ Trait)) (variant _ Ok ())))
             (_ (member q item members part false)))))))
     ((Group 40 (:array {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque"
-      "struct" "struct/private" "struct/opaque" "array/type" "array/type/private" "fn/type" "fn/type/private" "type/alias" "type/alias/private") tag))} head :rest))
+      "struct" "struct/private" "struct/opaque" "array/type" "array/type/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private") tag))} head :rest))
       (let/* [
         (token (match (get head value) ((Group _ (:array name :rest)) name) (_ head)))
         (name (match (get token value) ((Symbol value) value) (_ (return (variant _ Ok ())))))

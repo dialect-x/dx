@@ -253,7 +253,7 @@
 
 ; Describes a member of a recursive group.
 ; Describes an array, a record, a callback or an enum with case payloads.
-(enum Shape (Continuation i32/T) (Native i32/T (array/T Value) bool/T (option/T i32/T)) (Closure (array/T Value)) (Array Value bool/T) (Aggregate bool/T (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
+(enum Shape (Continuation i32/T bool/T) (Native i32/T (array/T Value) bool/T (option/T i32/T)) (Closure (array/T Value)) (Array Value bool/T) (Aggregate bool/T (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
 
 ; Retains the nominal identity of a grouped type.
 ; Associates its layout with the marker to write after all member bodies.
@@ -347,8 +347,9 @@
       (let out ((vector/create i32/T))
         (do (if (= start (next-index heap)) (do (vector/push out 78) (unsigned out count)) ())
           (match (get item shape)
-            ((Continuation callback)
-              (do (vector/push out 93)
+            ((Continuation callback open)
+              (do (write-subtype out open (variant _ None))
+                (vector/push out 93)
                 (signed out callback)
                 (vector/push entries (array/of-vector out))))
             ((Native count parts open parent)

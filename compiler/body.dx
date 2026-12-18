@@ -2509,29 +2509,45 @@
 (fn/private operation-label [(items (array/T reader/Form))] text/T
   (match (get (array/get items 0) value) ((Symbol label) label) (_ (trap))))
 
+(fn/private native-heap [(scope Scope) (type signature/Type)] (result/T signature/Type signature/Error)
+  (signature/native-shape (get scope index) (reference/heap type)))
+
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 (operation-label items) 1)))
     (token (array/get items 1))
-    (hint (match (option/or-else expected (lambda [] (option/map guide (lambda [ctor] (get ctor type)))))
+    (wanted (option/or-else expected (lambda [] (option/map guide (lambda [ctor] (get ctor type))))))
+    (target (match wanted
       ((Some type) (match (reference/heap type)
-        ((:as {head (Builtin) name "cont/T"} target)
-          (let callback (with target {name "FnRef"})
-            (match (get token value)
-              ((Group 40 (:array {value (Symbol "ref/nullable")} _))
-                (variant option/T Some (try/result (signature/nullable (get scope source) token callback))))
-              (_ (variant option/T Some callback)))))
+        ((:as {head (Builtin) name "cont/T"} type) (variant option/T Some type))
         (_ (variant _ None))))
+      (_ (variant _ None))))
+    (hint (match target
+      ((Some type)
+        (let callback (try/result (signature/continuation-callback (get scope index) type))
+          (match (get token value)
+            ((Group 40 (:array {value (Symbol "ref/nullable")} _))
+              (variant option/T Some (try/result (signature/nullable (get scope source) token callback))))
+            (_ (variant option/T Some callback)))))
       (_ (variant _ None))))
     ; Keep unresolved result slots as evidence, never as concrete caller types.
     (value (try/result (match expected
       ((Some _) (infer scope token hint))
       ((None) (infer scope token :guide (option/and-then guide (lambda [ctor]
         (option/map hint (lambda [type] (with ctor {type type}))))))))))]
-    (match (try/result (signature/native-shape (get scope index) (reference/heap (get value type))))
+    (match (try/result (native-heap scope (get value type)))
       ((:as {head (Builtin) name "FnRef"} type)
-        (variant _ Ok (new Expr form (with type {name "cont/T"}) (variant Op Primitive "cont/new" (array/literal Expr value)))))
+        (let result (match target
+          ((Some dest) :when (signature/named-continuation dest)
+            (let callback (match hint ((Some hint) (reference/heap hint)) (_ (trap)))
+              (if (or (signature/same callback type) (try/result (record/widens (get scope context) callback type)))
+                dest
+                (raise (error scope token (text/format "continuation " (signature/render-in (get scope index) (get scope owner) dest)
+                  " expects " (signature/render-in (get scope index) (get scope owner) callback)
+                  ", got " (signature/render-in (get scope index) (get scope owner) type)))))))
+          (_ (with type {name "cont/T"})))
+          (variant _ Ok (new Expr form result (variant Op Primitive "cont/new" (array/literal Expr value))))))
       ({head (Exit _)} (variant _ Ok value))
       (_ (raise (error scope token "expected a typed function reference"))))))
 
@@ -2545,9 +2561,10 @@
         (array/init (- (array/length parts) count) (lambda [i] (array/get parts (+ i count))))}))
         ; The bind instruction names its own destination independently of the source.
         (variant _ Ok (match expected
-          ((Some hint) (match (reference/heap hint)
-            ((:as {head (Builtin) name "cont/T" native-id (None)} target)
+          ((Some hint) (match (try/result (native-heap scope hint))
+            ((:as {head (Builtin) name "cont/T"} target)
               :when (and (! (signature/same suffix target))
+                (or (signature/named-continuation target) (match (get target native-id) ((None) true) (_ false)))
                 (result/is-ok (record/check-native-slots (get scope context) suffix target))) target)
             (_ suffix)))
           (_ suffix)))))))
@@ -2557,6 +2574,14 @@
   (let count (- (array/length items) 2)
     (if (and (text/= name "cont/bind") (<= count size)) (variant _ Ok ())
       (arity scope (array/get items 0) (operation-label items) size count))))
+
+; Binding learns generic arguments from the slots before selecting a nominal destination.
+(fn/private bind-hint [(scope Scope) (type signature/Type) (values bool/T)] (result/T signature/Type signature/Error)
+  (let target (match (reference/heap type)
+    ((:as {head (Builtin) name "cont/T"} base)
+      (with (try/result (signature/native-shape (get scope index) base)) {native-id (variant _ None)}))
+    (_ type))
+    (if values (packed-hint scope target) (variant _ Ok target))))
 
 ; A fresh generic callback learns from both the supplied arguments and the remaining signature.
 (fn/private fresh-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
@@ -2581,11 +2606,11 @@
               (bind (text/= name "cont/bind"))
               (values (text/= kind "ref/values"))
               (hint (match expected
-                ((Some type) :when (and values bind) (variant option/T Some (try/result (packed-hint scope type))))
+                ((Some type) :when bind (variant option/T Some (try/result (bind-hint scope type values))))
                 (_ expected)))
               (guide (match guide
-                ((Some ctor) :when (and values bind) (variant option/T Some
-                  (with ctor {type (try/result (packed-hint scope (get ctor type)))})))
+                ((Some ctor) :when bind (variant option/T Some
+                  (with ctor {type (try/result (bind-hint scope (get ctor type) values))})))
                 (_ guide)))
               (pattern (with (builtin scope site "cont/T") {args types}))
               (output (try/result (continuation-result scope pattern count bind)))
@@ -2609,6 +2634,19 @@
           (_ (variant _ Ok (variant _ None)))))
       (_ (variant _ Ok (variant _ None))))))
 
+; Restore a nested continuation once so handlers and raw result emission see the same slots.
+; Retain the original nullability and any early exit of the operand.
+(fn/private continuation-operand [(scope Scope) (token reader/Form)] (result/T Expr signature/Error)
+  (let/* [
+    (value (try/result (infer scope token)))
+    (declared (signature/underlying (get (as-result value) type)))
+    (base (reference/heap declared))
+    (shape (try/result (signature/native-shape (get scope index) base)))]
+    (if (ref/same base shape) (variant _ Ok value)
+      (let type (if (reference/nullable declared)
+        (with declared {args (array/literal _ shape)}) shape)
+        (variant _ Ok (if (signature/exits (get value type)) (ascribed value type) (with value {:type})))))))
+
 ; Binding consumes a prefix and checks the requested native signature.
 (fn/private continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
@@ -2618,7 +2656,7 @@
       ((Some expr) (return (variant _ Ok expr)))
       (_ ())))
     (token (array/get items 1))
-    (target (try/result (infer scope token)))
+    (target (try/result (continuation-operand scope token)))
     (type (reference/heap (get (as-result target) type)))
     (parts (match type
       ({head (Builtin) name "cont/T" args parts} parts)
@@ -3066,8 +3104,8 @@
     (named (match annotation
       ((Some token)
         (let declared (signature/underlying (try/result (signature/annotation (get scope context) token)))
-          (match (get declared native-id)
-            ((Some _) (variant (option/T signature/Type) Some declared))
+          (match declared
+            ({name "FnRef" native-id (Some _)} (variant (option/T signature/Type) Some declared))
             (_ (raise (error scope token ":wasm/type expects a named fn/type"))))))
       (_ (variant _ None))))
     (native (if multiple (try/result (signature/native-parts parts "table/call-values" :pair-only true)) parts))
@@ -4656,14 +4694,14 @@
     (_ (if (< (array/length items) 3) (raise (error scope form "expected a switch target and tag")) ()))
     (site (array/get items 1))
     (label (array/get items 2))
-    (target (try/result (infer scope site)))
+    (target (try/result (continuation-operand scope site)))
     (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) label)))
     (result (try/result (switch-result scope label tag)))
     (parts (match (reference/heap (get (as-result target) type))
       ({head (Builtin) name "cont/T" args parts} :when (> (array/length parts) 1) parts)
       (_ (raise (error scope site "expected a continuation with an outgoing continuation parameter")))))
     (count (- (array/length parts) 2))
-    (back (match (reference/heap (array/get parts count))
+    (back (match (try/result (native-heap scope (array/get parts count)))
       ({head (Builtin) name "cont/T" args args} args)
       (_ (raise (error scope site "expected a continuation as the last parameter")))))
     (size (- (array/length back) 1))
@@ -4797,7 +4835,7 @@
   (result/T Expr signature/Error)
   (let/* [
     (_ (if (< (array/length items) 3) (raise (error scope form "expected a continuation and an exception")) ()))
-    (target (try/result (infer scope (array/get items 1))))
+    (target (try/result (continuation-operand scope (array/get items 1))))
     (parts (match (reference/heap (get (as-result target) type))
       ({head (Builtin) name "cont/T" args parts} parts)
       (_ (raise (error scope (array/get items 1) "expected a continuation")))))

@@ -596,11 +596,14 @@ A bare name or `_` still infers the original type.
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) writes a typed suspension binder when a label changes the captured continuation's signature.
 The [recovery tests](tests/continuation-recovery.mjs) distinguish fresh captures from ordinary payload values and exercise nullable destinations.
 
+[Named continuations](.claude/skills/dx/references/types.md#named-continuations) can refer to an inline signature or a declared callback.
+They preserve their own open or final status and can share a `wasm/rec` group with the callback.
+[Execution tests](tests/signatures.mjs) cover recursive jobs, generic binding and several results from a continuation returned by a callback.
+
 ## Next small milestone
 
-Declare named continuation roots with `cont/type` and `cont/type/private`.
-Preserve a root's open or final status and its underlying callback across construction, binding, suspension and module boundaries.
-Check Wasm type identity by exchanging continuations with independently assembled modules.
+Reduce the cost of rebuilding the compiler after a source edit.
+Measure lexical lookup, type hashing and heap layout on a fixed input and compare complete output bytes before and after each change.
 
 ## Implementation notes
 
@@ -993,7 +996,7 @@ Use [named native callbacks](.claude/skills/dx/references/types.md#named-native-
 Recovery preserves an independent callback after its record and distinguishes it from an ordinary signature with the same parameters and results.
 The [linking tests](tests/cli-array-recovery.mjs) invoke both signatures through an independent client and repeat the grouped call after selecting one export.
 
-Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types.md#explicit-wasmgc-recursion-groups) to keep independent records or declared arrays together in binary order.
+Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types.md#explicit-wasmgc-recursion-groups) to keep independent records, declared arrays, callbacks or continuations together in binary order.
 Selecting a single export preserves its complete group, including members that have no incoming field references.
 Ordinary dX declarations continue to use automatic grouping.
 
@@ -2771,6 +2774,8 @@ A surrounding read still checks the element type and index.
 A literal with an inferred element requires an array context or enough evidence from its elements.
 
 The standalone compiler supports `cont/T`, `cont/new`, `cont/bind` and direct `cont/resume`.
+Use `cont/type` or `cont/type/private` for a [named continuation](.claude/skills/dx/references/types.md#named-continuations) with a declared layout.
+The expected type can select that declaration for construction, binding or a suspension handler.
 A fresh generic callback can learn from the supplied arguments and the expected remaining signature.
 Bindings consume their input even when they bind no arguments.
 A destination signature may narrow the remaining parameter types and widen the native result types without changing either count.

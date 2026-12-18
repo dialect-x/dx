@@ -1243,6 +1243,16 @@
       (at code 6 24 "sample.dx:6:19")
       (at code 6 24 "i32/T" false))))
 
+(test "a recursive continuation and its function type have separate declaration sites"
+  (let code (text/format
+    "(fn/type Step (FnRef (Nullable K) i32/T))\n"
+    "(cont/type K Step :wasm/open)\n"
+    "(fn run [(job K)] i32/T (cont/resume job (ref/null K)))")
+    (and (at code 1 32 "sample.dx:2:12")
+      (at code 2 14 "sample.dx:1:10")
+      (at code 3 38 "K" false) (at code 3 38 "sample.dx:3:11")
+      (at code 3 52 "sample.dx:2:12"))))
+
 (test "a typed suspension binder resolves the name and its annotation independently"
   (let code (text/format
     "(tag ask [] non-null-funcref)\n"

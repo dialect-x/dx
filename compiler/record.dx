@@ -58,7 +58,7 @@
             (match type
               ({native-id (Some _)}
                 (match base
-                  ({native-id (Some _)} :when (signature/open-layout base)
+                  ({name "FnRef" native-id (Some _)} :when (signature/open-layout base)
                     (variant _ Ok (variant _ Some (with base {source (get item source) token token}))))
                   (_ (raise (signature/error declaration token "WasmGC parent must be a function declared with :wasm/open")))))
               (_ (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
@@ -86,7 +86,7 @@
     (members (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
       (let/* [
         (token (array/get items (+ i 1)))
-        (invalid (signature/problem file token "wasm/rec expects local record, array or function type declarations"))
+        (invalid (signature/problem file token "wasm/rec expects local record, array, function or continuation type declarations"))
         (name (match (get token value) ((Symbol name) name) (_ (raise invalid))))
         (item (try/result (symbol/lookup index owner (variant _ Type) name) :map-error (lambda [_] invalid)))
         (_ (if (text/= owner (get item owner)) () (raise invalid)))

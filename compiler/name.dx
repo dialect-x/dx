@@ -146,7 +146,7 @@
   (match name
     ((:or "data" "elements" "enum" "export" "fn" "global" "impl" "import" "memory" "namespace" "passive-data"
       "passive-elements" "start" "struct" "table" "tag" "trait" "array/type" "array/type/private"
-      "enum/opaque" "enum/private" "export/values" "fn/private" "fn/type" "fn/type/private" "import/fn"
+      "enum/opaque" "enum/private" "export/values" "fn/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "import/fn"
       "import/global" "import/memory" "import/table" "import/tag" "import/values" "module/exports"
       "module/name" "struct/opaque" "struct/private" "trait/private" "type/alias" "type/alias/private"
       "wasm/rec")
@@ -215,7 +215,7 @@
     (_ :when (primitive name) (variant _ Reserved name "a built-in type"))
     (_ :when (! (text/contains name "/")) (variant _ Valid))
     (_ (match tag
-      ((:or "fn/type" "fn/type/private" "type/alias" "type/alias/private") (variant _ Invalid))
+      ((:or "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private") (variant _ Invalid))
       ((:or "struct/private" "enum/private" "array/type/private") (variant _ Valid))
       (_ (if (member owner entry) (variant _ Invalid) (variant _ Valid)))))))
 
