@@ -63,8 +63,10 @@ Exercise edit recovery through `tests/launcher.mjs` with a rebuilt compiler.
 For resident inspections, record actual reads including manifests, pinned sources and the absence of an optional lockfile.
 An expanded namespace graph alone misses resolution inputs and can include synthetic sources.
 Keep only the last successfully loaded graph’s documents in `source/Cache`.
-Reuse a document by path and exact text before `module/collect` so changed manifests still resolve every import afresh.
-Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
+Reuse a document by path and exact text.
+Share collected namespaces only when the owner matches and both loads omit a custom resolver.
+Rerun custom resolvers and check inline namespace conflicts on every load.
+Check object identity, changed bindings and entry names with `./dx test compiler/source.test.dx`.
 
 For edits to function bodies or gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
@@ -78,7 +80,9 @@ Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check s
 When changing a compiler function used as an edit fixture, search `bench/` for the old source fragment and verify each matching workload.
 Use `signature/has-hole` to veto a changed body whose result includes a nested inference hole.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
-The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
+A fresh check can share declaration scopes for identical units under the same program entry.
+Before reusing checked bodies, give every affected importer a fresh unit in `revision/plan` and require the old function’s declaration to match by identity.
+Check cached import cycles and changes to standard helpers with `./dx test compiler/revision.test.dx`.
 Check the entire graph for specialization growth after assembling the functions in source order.
 The [specialization cache](../../../../compiler/instance.dx) retains only references collected before following specialized edges.
 Require checked function identity at the same slot before reusing them.

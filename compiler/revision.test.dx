@@ -6,19 +6,21 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 
 (fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")
-  (read text/T :default "(worker/value)") (doc text/T :default "")] source/Program
-  (match (source/load "app.dx" (lambda [path]
+  (read text/T :default "(worker/value)") (doc text/T :default "")
+  (documents (option/T source/Cache) :optional)] source/Program
+  (match (source/load-entry "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import bridge) (fn run [] i32/T (bridge/read))"))
       ("bridge.dx" (variant _ Ok (text/format "(import worker) " doc "(fn read [] i32/T " read ") " extra)))
       ("worker.dx" (variant _ Ok (text/format
         "(import bridge) (import stable) " helper " (fn value [] i32/T " call ")")))
       ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
-      (_ (variant _ Err path)))))
+      (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse documents)
     ((Ok input) input)
     (_ (trap))))
 
@@ -44,6 +46,16 @@
 
 (test "a private body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (edit "1") (edit "(stable/id 200)")))
+
+(test "an unchanged importer in the document cache still rechecks its changed import cycle"
+  (let/* [
+    (documents (source/cache))
+    (before (graph "(fn helper [] i32/T 1)" :documents documents))
+    (after (graph "(fn helper [] i32/T (stable/id 7))" :documents documents))]
+    (and
+      (ref/same (array/get (get before units) 0) (array/get (get after units) 0))
+      (ref/same (array/get (get before units) 1) (array/get (get after units) 1))
+      (rechecks-cycle before after))))
 
 (test "a public body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] i32/T (stable/id 200))")))
@@ -284,23 +296,50 @@
 (fn/private library-edit [(history pipeline/History) (callback text/T)
   (invoke text/T :default "(fn invoke [(f (-> i32/T))] i32/T (f))")
   (bound text/T :default "[]") (alias text/T :default "worker")
-  (target text/T :default "std/worker") (exported text/T :default "invoke")] pipeline/Prepared
+  (target text/T :default "std/worker") (exported text/T :default "invoke")
+  (documents (option/T source/Cache) :optional)] pipeline/Prepared
   (let/* [
     (entry (text/format "(import " target " :as " alias ")\n"
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn pure [] i32/T 1)\n"
       "(fn run [] i32/T :effects " bound " (" alias "/invoke " callback "))\n"
       "(module/exports explicit) (export \"helper\" " alias "/" exported ")"))
-    (input (match (source/load "app.dx" (lambda [path]
+    (input (match (source/load-entry "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok entry))
         ((:or "std/worker.dx" "std/alternate.dx") (variant _ Ok invoke))
-        (_ (variant _ Err path)))) :standard true)
+        (_ (variant _ Err path)))) true (variant _ None) (variant _ None) :reuse documents)
       ((Ok loaded) loaded)
       (_ (trap))))]
     (match (pipeline/prepare-edit history input "check" "")
       ((Ok prepared) prepared)
       (_ (trap)))))
+
+(test "fresh passes share unchanged declarations while rechecking callers of a changed standard helper"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (prepare (lambda [(body text/T)]
+      (library-edit history "read" :documents documents :invoke (text/format "(fn invoke [(f (-> i32/T))] i32/T " body ")"))))
+    (run (lambda [(input pipeline/Prepared)]
+      (match (symbol/lookup (get input index) "app" (variant _ Function) "run")
+        ((Ok name) name)
+        (_ (trap)))))
+    (first (prepare "7"))
+    (before (match (pipeline/check first) ((Ok items) items) (_ (trap))))
+    (broken (prepare "(f)"))
+    (issue (pipeline/check broken))
+    (repaired (prepare "7"))
+    (after (match (pipeline/check repaired) ((Ok items) items) (_ (trap))))]
+    (and
+      (ref/same (run first) (run broken))
+      (ref/same (run first) (run repaired))
+      (! (ref/same (array/get before 0) (array/get after 0)))
+      (match issue
+        ((Err message) (match (pipeline/check (library-edit (pipeline/history) "read"))
+          ((Err expected) (and (text/= message expected) (text/contains message "cannot verify :effects []")))
+          (_ false)))
+        (_ false)))))
 
 (test "editing callback arguments through a standard helper proves each effect bound again"
   (let/* [

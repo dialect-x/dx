@@ -50,8 +50,9 @@
       :map-error (lambda [error] (explain label name error)))
       (result/map-error (view/expand headers input) signature/format-error))))
 
-(fn/private resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)] (result/T Prepared text/T)
-  (let index (try/result (symbol/collect input) :map-error (lambda [error] (explain label name error)))
+(fn/private resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)
+  (previous (option/T symbol/T) :default (variant _ None))] (result/T Prepared text/T)
+  (let index (try/result (symbol/collect input previous) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index (variant _ None)
       (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None) relative))))
 
@@ -431,7 +432,9 @@
     (match (incremental history expanded)
       ((Some next) (variant _ Ok next))
       ((None)
-        (let prepared (try/result (resolve expanded label name true))
+        ; Share immutable scopes separately from checked bodies and resolution caches.
+        (let prepared (try/result (resolve expanded label name true
+          (option/map (get history baseline) (lambda [old] (get old index)))))
           (do (set history baseline (variant _ Some prepared)) (variant _ Ok prepared)))))))
 
 ; Collects source bindings on demand after validating the entire graph.

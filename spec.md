@@ -31,7 +31,7 @@ Both use the same dX queries as the CLI and preserve workspace-relative definiti
 An invalid offset leaves the last successful checking pass intact.
 
 Batched test compilation rereads each source and shares parsed documents and UTF-8 digests with the last complete import graph when the path and text match.
-Each suite rebuilds its namespaces and declarations.
+Each suite checks inline namespace conflicts and builds its own declaration index.
 The [changing import test](tests/dx-test.mjs) compares module bytes, input hashes and diagnostics with independent compilations after edits and recovery.
 
 Component targets accept `bool/T` for WIT Boolean parameters and results.
@@ -542,11 +542,16 @@ The slot takes the declared element type so later writes can store null after a 
 [Singleton tests](tests/array-literals.test.dx) and [trap checks](tests/literal-array.mjs) cover evaluation order, shared captures and bounds.
 [Recovered continuation code](tests/continuation-recovery.mjs) can update a local through a branch and still run where stack switching cannot use GC.
 
+The [source cache](compiler/source.dx) reuses collected namespaces for identical text at the same path and owner when neither load uses a custom resolver.
+A fresh editor check can share declaration scopes for those units under the same entry.
+The [revision planner](compiler/revision.dx) separately invalidates checked bodies throughout the reverse import closure, including cycles.
+The [source](compiler/source.test.dx) and [revision tests](compiler/revision.test.dx) check changes to owners, resolvers, standard helpers and host permissions.
+
 ## Next small milestone
 
-Reuse unchanged dependencies across resident checks of unsaved edits.
-Keep body checks sensitive to changes in imported signatures, lookup and cycles.
-Measure warm body and header edits and compare diagnostics with fresh graphs.
+Recover open and derived functions in ordered Wasm recursion groups.
+Preserve the identity of parents inside and outside the group and retain every sibling required by a selected export.
+Compare dynamic calls, casts and linking with the original modules.
 
 ## Implementation notes
 
@@ -808,8 +813,8 @@ Related editor snapshots also share one independently prepared baseline with the
 Edits to function bodies across several files can reuse checked functions outside the changed files and their reverse imports.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.
-The checker compares the text between bodies at their respective offsets in both revisions.
-Changes to a header, an inferred result body or even a comment between declarations prevent reuse.
+The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
+A change to a header or a body with an inferred result prevents checked body reuse.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 A changed signature requires a fresh check and builds always check independently.
 The [snapshot benchmark](bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.

@@ -73,11 +73,12 @@
 (struct Resolver [(target module/Resolver) (file (-> text/T text/T))
   (read (-> text/T text/T Loader (result/T text/T text/T)))])
 
-(struct/private Parsed [(source Source) (doc reader/Document)])
+(struct/private Registered [(unit Unit) (document reader/Document) (namespaces (array/T Unit)) (plain bool/T)])
 
 ; Retains parsed documents from one successfully loaded graph.
-; Namespace bindings and declaration indexes are rebuilt on every load.
-(struct/opaque Cache [(mut documents (map/T text/T Parsed)) (mut reads i32/T)])
+; Plain files with the same owner can also share immutable namespaces.
+; Custom resolvers run on every load.
+(struct/opaque Cache [(mut documents (map/T text/T Registered)) (mut reads i32/T)])
 
 ; Starts a separate document cache for one source loader.
 (fn cache [] Cache (new Cache (map/create) 0))
@@ -88,7 +89,7 @@
 ; Counts parser calls during the most recent graph load, including failed reads.
 (fn parse-count [(cache Cache)] i32/T (get cache reads))
 
-(struct/private Revision [(cache Cache) (next (map/T text/T Parsed))])
+(struct/private Revision [(cache Cache) (next (map/T text/T Registered))])
 
 (struct/private State [(resolver (option/T Resolver)) (standard bool/T) (by-name (map/T text/T Unit))
   (units (vector/T Unit)) (revision (option/T Revision))])
@@ -96,51 +97,57 @@
 (fn/private new-state [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
   (new State resolver standard (map/create) (vector/create) revision))
 
-(fn/private document [(state State) (source Source)] (result/T Parsed reader/Error)
-  (match (get state revision)
-    ((None) (variant _ Ok (new Parsed source (try/result (reader/read (get source text))))))
-    ((Some revision)
-      (let/* [
-        (path (get source path))
-        (input (get source text))
-        (cache (get revision cache))
-        (parsed (match (map/get (get cache documents) path)
-          ((Some old) :when (text/= (get (get old source) text) input) old)
-          (_ (do
-            (set cache reads (+ 1 (get cache reads)))
-            (new Parsed source (try/result (reader/read input)))))))]
-        (do
-          (map/put (get revision next) path parsed)
-          (variant _ Ok parsed))))))
+(fn/private collect [(resolver (option/T Resolver)) (owner text/T) (source Source) (doc reader/Document)]
+  (result/T Registered Error)
+  (let/* [
+    (file (try/result (module/collect owner doc (option/map resolver (lambda [r] (get r target))))
+      :map-error (lambda [e] (variant Error Module source e))))
+    (unit (lambda [(body module/T)] (new Unit source body (get doc roots))))]
+    (variant _ Ok (new Registered (unit (get file entry)) doc (array/map (get file namespaces) unit)
+      (match resolver ((Some _) false) (_ true))))))
 
-(fn/private add [(state State) (parsed Parsed) (body module/T)] Unit
-  (let item (new Unit (get parsed source) body (get (get parsed doc) roots))
-    (do (map/put (get state by-name) (get body owner) item)
-      (vector/push (get state units) item)
-      item)))
+(fn/private document [(state State) (input Source) (owner text/T)] (result/T Registered Error)
+  (let/* [
+    (resolver (get state resolver))
+    (saved (match (get state revision)
+      ((Some {cache cache}) (map/get (get cache documents) (get input path)))
+      (_ (variant _ None))))]
+    (match saved
+      ((Some (:as {unit {source file body {owner previous}} document doc plain plain} old))
+        :when (text/= (get file text) (get input text))
+        (match resolver
+          ((None) :when (and plain (text/= owner previous)) (variant _ Ok old))
+          (_ (collect resolver owner file doc))))
+      (_ (do
+        (match (get state revision)
+          ((Some {cache cache}) (set cache reads (+ 1 (get cache reads))))
+          (_ ()))
+        (collect resolver owner input (try/result (reader/read (get input text))
+          :map-error (lambda [e] (variant Error Read input e)))))))))
 
-(struct/private Registered [(unit Unit) (document reader/Document)])
+(fn/private add [(state State) (item Unit)] unit/T
+  (do (map/put (get state by-name) (get (get item body) owner) item)
+    (vector/push (get state units) item)))
 
 ; Publish every namespace in a file before following its first import.
 (fn/private register [(state State) (input Source) (owner text/T)] (result/T Registered Error)
   (let/* [
-    (parsed (try/result (document state input)
-      :map-error (lambda [e] (variant Error Read input e))))
-    (source (get parsed source))
-    (doc (get parsed doc))
-    (file (try/result (module/collect owner doc (option/map (get state resolver) (lambda [r] (get r target))))
-      :map-error (lambda [e] (variant Error Module source e))))
-    (entry (add state parsed (get file entry)))]
+    (file (try/result (document state input owner)))
+    (entry (get file unit))]
     (do
-      (try/result (array/try-for-each (get (get file entry) imports)
+      (match (get state revision)
+        ((Some revision) (map/put (get revision next) (get input path) file))
+        (_ ()))
+      (add state entry)
+      (try/result (array/try-for-each (get (get entry body) imports)
         (lambda [(binding module/Binding)] (result/T unit/T Error)
           (let target (get binding target)
             (if (and (get binding inline) (map/contains (get state by-name) target))
-              (raise (variant Error Module source
+              (raise (variant Error Module (get entry source)
                 (variant module/Error Duplicate (get (get binding form) start) target)))
               (variant _ Ok ()))))))
-      (array/for-each (get file namespaces) (lambda [body] (do (add state parsed body) ())))
-      (variant _ Ok (new Registered entry doc)))))
+      (array/for-each (get file namespaces) (lambda [item] (add state item)))
+      (variant _ Ok file))))
 
 ; Parses an in-memory source and collects its inline namespaces.
 ; A supplied loader resolves imports from the workspace root and standard library.

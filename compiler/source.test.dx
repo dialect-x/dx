@@ -157,6 +157,45 @@
     (source/load-entry "main.dx" load false (variant _ None) (variant _ Some resolver)
       :reuse (variant _ Some cache))))
 
+(test "a reused file must keep its owner and a promoted dependency must revalidate entry names"
+  (let/* [
+    (cache (source/cache))
+    (code "(import dep) (test \"ok\" true)")
+    (load (lambda [(entry text/T) (block (option/T text/T))]
+      (match (source/load-entry entry (lambda [file]
+        (variant _ Ok (if (text/= file "main.dx") code "(fn get [] i32/T 0)")))
+        false block (variant _ None) :reuse (variant _ Some cache))
+        ((Ok value) value)
+        (_ (trap)))))
+    (app (load "main.dx" (variant _ None)))
+    (doc (load "main.dx" (variant _ Some code)))
+    (dep (load "dep.dx" (variant _ None)))
+    (index (match (symbol/collect app) ((Ok table) table) (_ (trap))))]
+    (and
+      (match (get doc units) ((:array {body {owner ""}} _) true) (_ false))
+      (ref/same (array/get (get app units) 1) (array/get (get dep units) 0))
+      (match (symbol/collect dep (variant _ Some index))
+        ((Err (ReservedName {path "dep.dx"} 4 "get" _)) true)
+        (_ false)))))
+
+(test "switching to a custom resolver and back rebinds unchanged dependencies"
+  (let/* [
+    (cache (source/cache))
+    (custom (new source/Resolver
+      (lambda [_ name _] (variant _ Ok (if (text/= name "item") "other" name)))
+      (lambda [name] (text/format name ".dx"))
+      (lambda [_ path load] (apply load path))))
+    (target (lambda [(resolver (option/T source/Resolver))]
+      (match (source/load-entry "main.dx" (lambda [path]
+        (variant _ Ok (match path ("main.dx" "(import dep)") ("dep.dx" "(import item)") (_ ""))))
+        false (variant _ None) resolver :reuse (variant _ Some cache))
+        ((Ok {units (:array _ _ {source {path file}})}) file)
+        (_ (trap)))))]
+    (and
+      (text/= (target (variant _ None)) "item.dx")
+      (text/= (target (variant _ Some custom)) "other.dx")
+      (text/= (target (variant _ None)) "item.dx"))))
+
 (test "source indexes are lazy and follow unchanged documents across edits"
   (let/* [
     (cache (source/cache))
