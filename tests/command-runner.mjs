@@ -96,6 +96,18 @@ try {
     console.log(JSON.stringify([...process.argv.slice(3)]))
   `, {flag: 'wx'})
   assert.deepEqual(JSON.parse(wasm('--runtime').stdout), ['--compiler', compiler])
+  // Every ABI verifier must receive the optimization flag with either compiler selection.
+  mkdirSync(join(cwd, 'verify'))
+  const abi = ['nominal-records', 'nominal-enums', 'generic-records', 'native-callbacks', 'scalar-arrays']
+  for (const name of abi) copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify', name + '.mjs'), constants.COPYFILE_EXCL)
+  for (const args of [[], selected]) {
+    const result = wasm('--abi', ...args, '--optimized')
+    assert.equal(result.status, 0, result.stderr)
+    const expected = args.length ? selected : ['--compiler', compiler]
+    assert.deepEqual(result.stdout.trim().split('\n').map(line => JSON.parse(line)), abi.map(() => [...expected, '--optimized']))
+  }
+  for (const prefix of [[], ['--runtime'], ['--modules']]) assert.equal(wasm(...prefix, ...selected, '--optimized').status, 2)
+  assert.equal(wasm('--abi', ...selected, '--optimized', 'extra').status, 2)
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler() {}', {flag: 'wx'})

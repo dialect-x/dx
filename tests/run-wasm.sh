@@ -10,7 +10,8 @@ compiler=
 selection=()
 usage() {
   echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--jobs N | --list | GROUP ...]' >&2
-  echo '       tests/run-wasm.sh (--modules | --runtime | --abi) [--compiler FILE.wasm]' >&2
+  echo '       tests/run-wasm.sh (--modules | --runtime) [--compiler FILE.wasm]' >&2
+  echo '       tests/run-wasm.sh --abi [--compiler FILE.wasm] [--optimized]' >&2
   echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | GROUP ...)' >&2
   echo '       tests/run-wasm.sh --runtime --adapter FILE.wasm' >&2
   exit 2
@@ -38,6 +39,8 @@ case ${1-} in
   --list)
     [[ $mode == full && $# == 1 ]] || usage
     exec node tests/focused.mjs "${selection[@]}" --list ;;
+  --optimized)
+    [[ $mode == abi && $# == 1 ]] || usage ;;
   --*) usage ;;
 esac
 work=$(mktemp -d)
