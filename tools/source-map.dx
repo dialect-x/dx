@@ -1,3 +1,6 @@
+(import std/array)
+(import std/option)
+(import std/order)
 (import std/pair)
 (import std/result)
 (import std/source-map :as sm)
@@ -40,7 +43,7 @@
 ; Resolves the path of a retained marker in first-use order.
 (import/fn source-index "map" "source" [i32/T] i32/T)
 
-(struct/private Builder [(rows (array/T Marker)) (source (-> i32/T i32/T)) (segments sm/T)])
+(struct/private Builder [(rows (array/T Marker)) (record (-> i32/T i32/T bool/T)) (mut previous i32/T)])
 
 (fn/private emit [(builder Builder) (first i32/T) (i i32/T) (start i32/T) (end i32/T)] (result/T i32/T text/T)
   (let/* [
@@ -55,54 +58,106 @@
         (let/* [
           (offset (+ start (get row offset)))
           (at (if (get row restore) first i))
-          (point (array/get rows at))
-          (source (get builder source))]
+          (point (array/get rows at))]
           (do
             (if (or (< offset start) (>= offset end)) (raise (text/format "Invalid instruction offset " offset)) ())
-            (if (or (get point restore)
-              (! (result/is-ok (sm/try-map (get builder segments) offset (source at) (get point line) (get point column)))))
-              (raise (text/format "Invalid source position at byte " offset)) ()))))
+            (if (or (get point restore) (< offset (get builder previous))
+              (< (get point line) 0) (< (get point column) 0) (! (apply (get builder record) offset at)))
+              (raise (text/format "Invalid source position at byte " offset))
+              (set builder previous offset)))))
       (if more (emit builder first next start end) (variant _ Ok next)))))
 
-(fn/private bodies [(b byte-array/T) (xs (array/T w/CodeBody)) (builder Builder) (i i32/T)] (result/T text/T text/T)
+(fn/private bodies [(b byte-array/T) (xs (array/T w/CodeBody)) (builder Builder) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length (get builder rows)))
-    (variant _ Ok (sm/mappings (get builder segments)))
+    (variant _ Ok ())
     (let/* [
       (ordinal (get (array/get (get builder rows) i) ordinal))
       (body (array/get xs ordinal))
       (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))
       (end (+ (get body offset) (get body length)))
-      (next (try/result (emit builder i i (get locals instructions-offset) end)))
-      (_ (try/result (sm/try-unmap (get builder segments) end)
-        :map-error (lambda [_] (text/format "Invalid function end at byte " end))))]
-      (bodies b xs builder next))))
+      (next (try/result (emit builder i i (get locals instructions-offset) end)))]
+      (do
+        (if (apply (get builder record) end -1) (set builder previous end)
+          (raise (text/format "Invalid function end at byte " end)))
+        (bodies b xs builder next)))))
+
+; Visits each mapped byte range and marks gaps with a negative row index.
+(fn/private visit [(data byte-array/T) (rows (array/T Marker)) (record (-> i32/T i32/T bool/T))] (result/T unit/T text/T)
+  (match (w/code-bodies data)
+    ((Ok xs) (bodies data xs (new Builder rows record 0) 0))
+    (_ (trap))))
 
 ; Maps the ordered markers to module offsets and returns the encoded mappings field.
 ; Requires a validated Wasm module and matching body ordinals.
 ; Asks for a source index only for rows that contribute to the result.
 (fn instructions [(data byte-array/T) (rows (array/T Marker)) (source (-> i32/T i32/T))] (result/T text/T text/T)
-  (match (w/code-bodies data)
-    ((Ok xs) (bodies data xs (new Builder rows source (sm/create)) 0))
-    (_ (trap))))
+  (let/* [
+    (segments (sm/create))
+    (_ (try/result (visit data rows (lambda [offset at]
+      (result/is-ok
+        (if (< at 0) (sm/try-unmap segments offset)
+          (let point (array/get rows at)
+            (sm/try-map segments offset (source at) (get point line) (get point column)))))))))]
+    (variant _ Ok (sm/mappings segments))))
 
-(fn/private prepare [(data byte-array/T) (rows (array/T Marker))] (pair/T bool/T text/T)
-  (match (instructions data rows source-index)
+(struct/private Frame [(number i32/T) (offset i32/T) (mut row i32/T)])
+(struct/private Cursor [(frames (array/T Frame)) (mut next i32/T) (mut row i32/T)])
+
+; A boundary closes the preceding half-open range.
+; Requests exactly on the boundary belong to the new row or gap.
+(fn/private assign [(cursor Cursor) (offset i32/T) (row i32/T)] bool/T
+  (let/* [
+    (frames (get cursor frames))
+    (next (get cursor next))]
+    (if (or (= next (array/length frames)) (>= (get (array/get frames next) offset) offset))
+      (do (set cursor row row) true)
+      (do
+        (set (array/get frames next) row (get cursor row))
+        (set cursor next (+ next 1))
+        (assign cursor offset row)))))
+
+(fn/private one-based [(n i32/T)] i64/T
+  (i64/+ (i64/from-i32 n) (i64/literal "1")))
+
+; Resolves one decimal byte offset per line against ordered compiler markers.
+; Requires a validated Wasm module and matching body ordinals.
+; Keeps frame numbers in their original order and omits invalid or unmapped offsets.
+(fn locations [(data byte-array/T) (rows (array/T Marker)) (frames text/T) (path (-> i32/T text/T))] (result/T text/T text/T)
+  (let/* [
+    (entries (text/lines frames))
+    (requests (array/init (array/length entries) (lambda [i]
+      (new Frame i (option/value-or (text/parse-i32 (array/get entries i)) -1) -1))))
+    ; Both arrays share the same frames so the sorted pass leaves the original order intact.
+    (sorted (array/sorted-with requests (order/by (lambda [frame] (get frame offset)))))
+    (cursor (new Cursor sorted 0 -1))
+    (_ (try/result (visit data rows (lambda [offset at] (assign cursor offset at)))))
+    (mapped (array/filter requests (lambda [frame] (>= (get frame row) 0))))
+    (lines (array/map mapped (lambda [frame]
+      (let/* [
+        (at (get frame row))
+        (point (array/get rows at))]
+        (text/format "  " (get frame number) ": " (path at) ":"
+          (one-based (get point line)) ":" (one-based (get point column)))))))]
+    (variant _ Ok (if (= (array/length lines) 0) ""
+      (text/format "dX source locations\n" (text/join lines "\n"))))))
+
+; Resolves the host path only for a frame that survives lookup.
+(import/fn source-path "map" "path" [i32/T] text/T)
+(export "decode-path" decode) ; Decodes a source path for reuse across frames.
+
+(fn/private reply [(answer (result/T text/T text/T))] (pair/T bool/T text/T)
+  (match answer
     ((Ok value) (pair/make true value))
     ((Err error) (pair/make false error))))
+
+(fn/private prepare [(data byte-array/T) (rows (array/T Marker))] (pair/T bool/T text/T)
+  (reply (instructions data rows source-index)))
 
 ; Returns success with mappings or failure with a diagnostic.
 (export/values "prepare" prepare)
 
-; Decodes the mappings for repeated frame lookups.
-(fn index [(mappings text/T)] sm/Index
-  (match (sm/try-decode mappings)
-    ((Ok table) table)
-    ((Err _) (trap))))
+(fn/private trace [(data byte-array/T) (rows (array/T Marker)) (frames byte-array/T)] (pair/T bool/T text/T)
+  (reply (locations data rows (utf8/decode-lossy frames) source-path)))
 
-(fn/private lookup [(table sm/Index) (offset i32/T)] (pair/T i32/T (pair/T i32/T i32/T))
-  (match (sm/maybe-lookup table offset)
-    ((Some {:source :line :column}) (pair/make source (pair/make line column)))
-    ((None) (pair/make -1 (pair/make 0 0)))))
-
-; Returns the source, line and column of an instruction or a negative source for an unmapped byte.
-(export/values "lookup" lookup)
+; Returns a trapped command's source locations or a diagnostic.
+(export/values "trace" trace)

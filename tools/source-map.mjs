@@ -4,10 +4,11 @@ import {transfer} from './transfer.mjs'
 
 /** Writes a paired module and source map or resolves a trapped command's frames. */
 export function sourceMap(reader, binary, positions, pathFor, output, frames) {
-  const api = new WebAssembly.Instance(reader, {map: {source: sourceIndex}}).exports
+  const sources = []
+  const mapImports = {source: sourceIndex, path: i => sources[sourceIndex(i)]}
+  const api = new WebAssembly.Instance(reader, {map: mapImports}).exports
   const {input, readText, readBytes} = transfer(api)
   const directory = frames ? process.cwd() : dirname(resolve(output))
-  const sources = []
   const sourceIndices = new Map()
   function sourceIndex(i) {
     // Cache compiler spellings while coalescing names that resolve to the same file.
@@ -18,7 +19,9 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
     let index = sourceIndices.get(path)
     if (index === undefined) {
       index = sources.length
-      sources.push(relative(directory, path).split(sep).map(encodeURIComponent).join('/'))
+      const url = relative(directory, path).split(sep).map(encodeURIComponent).join('/')
+      // A trace can reuse the same dX text for every frame in this file.
+      sources.push(frames ? api['decode-path'](input(Buffer.from(url))) : url)
       sourceIndices.set(path, index)
     }
     sourceIndices.set(name, index)
@@ -30,23 +33,17 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
     const [ordinal, offset, path, line = 0, column = 0] = positions[i]
     api.put(rows, i, ordinal, offset, path === undefined, line, column)
   }
-  const [ok, mappings] = api.prepare(input(binary), rows)
-  if (!ok) throw new Error(readText(mappings))
+  const data = input(binary)
+  const [ok, result] = frames ? api.trace(data, rows, input(readFileSync(frames))) : api.prepare(data, rows)
+  const text = readText(result)
+  if (!ok) throw new Error(text)
   if (frames) {
-    const index = api.index(mappings)
-    const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)
-    const lines = []
-    for (const [i, offset] of offsets.entries()) {
-      if (!Number.isInteger(offset) || offset < 0 || offset >= binary.length) continue
-      const [source, line, column] = api.lookup(index, offset)
-      if (source >= 0) lines.push(`  ${i}: ${sources[source]}:${line + 1}:${column + 1}`)
-    }
-    if (lines.length) console.error('dX source locations\n' + lines.join('\n'))
+    if (text) console.error(text)
     return
   }
 
   const name = basename(output)
-  const map = {version: 3, file: name, sources, names: [], mappings: readText(mappings)}
+  const map = {version: 3, file: name, sources, names: [], mappings: text}
   const encoded = api['url-section'](input(Buffer.from(encodeURIComponent(name + '.map'))))
   const section = readBytes(encoded)
 

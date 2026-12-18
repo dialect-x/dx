@@ -1,5 +1,6 @@
 (import source-map :as map)
 (import std/source-map :as sm)
+(import std/text)
 
 ; Both functions contain two nops and an end.
 ; The first function declares one i32 local, so their first instructions are bytes 26 and 31.
@@ -9,20 +10,21 @@
     3 3 2 0 0
     10 13 2 6 1 1 127 1 1 11 4 0 1 1 11))
 
+(fn/private markers [] (array/T map/Marker)
+  (array/literal map/Marker
+    (new map/Marker 0 0 false 9 3)
+    (new map/Marker 0 0 false 8 4)
+    (new map/Marker 0 1 true 0 0)
+    (new map/Marker 0 1 false 5 7)
+    (new map/Marker 0 1 false 2 9)
+    (new map/Marker 0 2 true 0 0)
+    (new map/Marker 1 0 false 1 0)
+    (new map/Marker 1 1 false 1 1)
+    (new map/Marker 1 2 true 0 0)))
+
 (test "coincident markers use the final instruction but retain the first fallback"
-  (let/* [
-    (rows (array/literal map/Marker
-      (new map/Marker 0 0 false 9 3)
-      (new map/Marker 0 0 false 8 4)
-      (new map/Marker 0 1 true 0 0)
-      (new map/Marker 0 1 false 5 7)
-      (new map/Marker 0 1 false 2 9)
-      (new map/Marker 0 2 true 0 0)
-      (new map/Marker 1 0 false 1 0)
-      (new map/Marker 1 1 false 1 1)
-      (new map/Marker 1 2 true 0 0)))
-    (source (lambda [(i i32/T)] (match i (2 (trap)) (3 (trap)) (_ i))))]
-    (match (map/instructions (binary) rows source)
+  (let source (lambda [(i i32/T)] (match i (2 (trap)) (3 (trap)) (_ i)))
+    (match (map/instructions (binary) (markers) source)
       ((Ok mappings)
         (match (sm/try-decode mappings)
           ((Ok index)
@@ -50,3 +52,42 @@
         ((Err "Invalid instruction offset 30") true) (_ false))
       (match (map/instructions (binary) (array/literal map/Marker (new map/Marker 0 0 false -1 0)) source)
         ((Err "Invalid source position at byte 26") true) (_ false)))))
+
+(test "trace frames preserve order, duplicates and gaps at coincident and restored markers"
+  (let/* [
+    (frames "33\n27\n29\n25\n26\n31\n28\ninvalid\n-1\n34\n2147483648\n27\n32\n")
+    (path (lambda [(i i32/T)] (text/format "file-" i)))]
+    (match (map/locations (binary) (markers) frames path)
+      ((Ok "dX source locations\n  0: file-6:2:1\n  1: file-4:3:10\n  4: file-1:9:5\n  5: file-6:2:1\n  6: file-0:10:4\n  11: file-4:3:10\n  12: file-7:2:2") true)
+      (_ false))))
+
+(test "trace body ordinals exclude imports and offsets include custom sections"
+  ; The first instruction is at byte 40 and the first marker is at the following instruction.
+  (let/* [
+    (data (byte-array/literal 0 97 115 109 1 0 0 0
+      0 3 1 120 7
+      1 4 1 96 0 0
+      2 7 1 1 109 1 102 0 0
+      3 3 2 0 0
+      10 13 2 6 1 1 127 1 1 11 4 0 1 1 11
+      0 3 1 121 8))
+    (rows (array/literal map/Marker (new map/Marker 0 1 false 2147483647 2147483647)))]
+    (and
+      (match (map/locations data rows "10\n42\n40\n41\n43\n47\n49" (lambda [_] "x"))
+        ((Ok "dX source locations\n  1: x:2147483648:2147483648\n  3: x:2147483648:2147483648") true)
+        (_ false))
+      (match (map/locations data rows "39\n40\n43\n45\n49" (lambda [_] (trap)))
+        ((Ok "") true)
+        (_ false)))))
+
+(test "trace validates all positions before resolving paths"
+  (let/* [
+    (invalid (array/literal map/Marker (new map/Marker 0 0 false 3 4) (new map/Marker 1 0 false 2 -1)))
+    (reversed (array/literal map/Marker (new map/Marker 0 2 false 3 4) (new map/Marker 0 1 false 2 3)))]
+    (and
+      (match (map/locations (binary) invalid "26" (lambda [_] (trap)))
+        ((Err "Invalid source position at byte 31") true)
+        (_ false))
+      (match (map/locations (binary) reversed "28" (lambda [_] (trap)))
+        ((Err "Invalid source position at byte 27") true)
+        (_ false)))))

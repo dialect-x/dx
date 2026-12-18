@@ -174,7 +174,9 @@ The reader, comment scanner and test-name checker share the predicate without im
 
 The [dX source mapper](tools/source-map.dx) resolves instruction markers, fallback positions and unmapped gaps between functions.
 Mapped builds transfer module bytes and encoded segments through linear memory in the same process that requested the build.
-Mapped runs defer this work until a trap.
+Mapped runs defer position lookup until a trap.
+The mapper sorts requested byte offsets, resolves them in one pass over the same validated markers and renders frames in their original order.
+Only frames with a source location need a path from the host.
 
 [Wasm recovery](tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
 The [recovery benchmark](bench/README.md#wasm-source-recovery) measures dX processing and the complete transfer separately.

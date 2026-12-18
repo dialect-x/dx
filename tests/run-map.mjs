@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx-run-map-'))
-const entry = 'entry #.dx'
+const entry = 'entry🙂 #.dx'
 const helper = join(cwd, 'math.dx')
 const divide = '(fn divide [(n i32/T)] i32/T\n  (+ 1\n    (i32// 42 n)))'
 const factory = '\n(fn make [(n i32/T)] (-> i32/T i32/T)\n  (lambda [x]\n    (i32// n x)))'
@@ -70,19 +70,19 @@ try {
     assert.equal(trap.stdout, message)
     assert.ok(trap.stderr.startsWith(message))
     assert.match(trap.stderr, /integer divide by zero/)
-    assert.match(trap.stderr.slice(message.length), /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:10:30\n$/)
+    assert.match(trap.stderr.slice(message.length), /dX source locations\n  0: math\.dx:3:5\n  1: entry%F0%9F%99%82%20%23\.dx:10:30\n$/)
     const other = run([...flags, ...mapped], 'other')
     assert.equal(other.status, plain.status)
-    assert.match(other.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:11:31\n$/)
+    assert.match(other.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%F0%9F%99%82%20%23\.dx:11:31\n$/)
     const closure = run([...flags, ...mapped], 'closure')
     assert.equal(closure.status, plain.status)
-    assert.match(closure.stderr, /dX source locations\n  0: math\.dx:6:5\n  1: entry%20%23\.dx:13:33\n$/)
+    assert.match(closure.stderr, /dX source locations\n  0: math\.dx:6:5\n  1: entry%F0%9F%99%82%20%23\.dx:13:33\n$/)
     const dispatch = run([...flags, ...mapped], 'dispatch')
     assert.equal(dispatch.status, plain.status)
-    assert.match(dispatch.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:15:11\n$/)
+    assert.match(dispatch.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%F0%9F%99%82%20%23\.dx:15:11\n$/)
     const empty = run([...flags, ...mapped], 'empty')
     assert.equal(empty.status, plain.status)
-    assert.match(empty.stderr, /dX source locations\n  0: entry%20%23\.dx:22:9\n  1: entry%20%23\.dx:16:31\n$/)
+    assert.match(empty.stderr, /dX source locations\n  0: entry%F0%9F%99%82%20%23\.dx:22:9\n  1: entry%F0%9F%99%82%20%23\.dx:16:31\n$/)
   }
   writeFileSync(helper, '\n\n' + divide + factory)
   assert.match(run(mapped, 'trap').stderr, /0: math\.dx:5:5/)
@@ -97,7 +97,7 @@ try {
       for (const flags of hosts) {
         const result = run([...flags, ...mapped], 'bounds')
         assert.notEqual(result.status, 0)
-        assert.ok(result.stderr.endsWith('dX source locations\n  0: entry%20%23.dx:2:' +
+        assert.ok(result.stderr.endsWith('dX source locations\n  0: entry%F0%9F%99%82%20%23.dx:2:' +
           (body.indexOf('(' + site) + 1) + '\n'), result.stderr)
       }
     }
