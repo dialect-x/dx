@@ -1,0 +1,71 @@
+(import std/ascii)
+(import std/iter)
+(import std/text)
+(import std/character)
+(import std/u16-array :as units)
+
+; This ordered fixture expands the White_Space rows in Unicode 17.0.0 PropList.txt.
+; The file's SHA-256 digest is 130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd.
+(fn/private whitespace [] text/T
+  (text/format "\t\n\u000b\u000c\r \u0085\u00a0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"))
+
+(fn/private matches-whitespace [(expected text/T) (code i32/T) (at i32/T)] bool/T
+  (if (= code 1114112) (= at (text/code-unit-length expected))
+    (if (character/is-whitespace code)
+      (if (and (< at (text/code-unit-length expected)) (= code (text/code-unit-at expected at)))
+        (matches-whitespace expected (+ code 1) (+ at 1)) false)
+      (matches-whitespace expected (+ code 1) at))))
+
+(test "Unicode whitespace agrees with PropList for every code point and rejects out-of-range values"
+  (and (matches-whitespace (whitespace) 0 0)
+    (! (character/is-whitespace -2147483648)) (! (character/is-whitespace -1))
+    (! (character/is-whitespace 1114112)) (! (character/is-whitespace 2147483647))))
+
+(test "Unicode trimming removes all 25 whitespace scalars at either end"
+  (let blank (whitespace)
+    (and (text/= (text/trim "") "")
+      (text/= (text/trim-start "") "")
+      (text/= (text/trim-end "") "")
+      (text/= (text/trim blank) "")
+      (text/= (text/trim-start blank) "")
+      (text/= (text/trim-end blank) ""))))
+
+(test "Unicode trimming keeps interior whitespace and supplementary characters intact"
+  (let s "\u0085\t\u00a0🙂 \u2003𐐀\u2028\r\u202f"
+    (and (text/= (text/trim s) "🙂 \u2003𐐀")
+      (text/= (text/trim-start s) "🙂 \u2003𐐀\u2028\r\u202f")
+      (text/= (text/trim-end s) "\u0085\t\u00a0🙂 \u2003𐐀")
+      (text/= (ascii/trim s) s))))
+
+(test "Unicode trimming stops at byte order marks and zero-width spaces"
+  (and (text/= (text/trim "\u3000\ufeff x \u200b\u2029") "\ufeff x \u200b")
+    (text/= (text/trim "\u180e\u00a0\u2060") "\u180e\u00a0\u2060")
+    (text/= (text/trim " \u0000 \u001c ") "\u0000 \u001c")))
+
+(test "Unicode trimming preserves every unpaired UTF-16 surrogate at the boundaries"
+  (iter/all (iter/range 0 1024) (lambda [i]
+    (let/* [
+      (high (+ 55296 i))
+      (low (+ 56320 i))
+      (source (ref/cast text/T (units/literal 8195 high 160 low 12288)))]
+      (and (text/= (text/trim source) (ref/cast text/T (units/literal high 160 low)))
+        (text/= (text/trim-start source) (ref/cast text/T (units/literal high 160 low 12288)))
+        (text/= (text/trim-end source) (ref/cast text/T (units/literal 8195 high 160 low)))
+        (text/= source (ref/cast text/T (units/literal 8195 high 160 low 12288))))))))
+
+(test "Unicode scalar values exclude both surrogate ranges and include noncharacters"
+  (and (! (character/is-scalar -2147483648))
+    (! (character/is-scalar -1))
+    (character/is-scalar 0)
+    (character/is-scalar 55295)
+    (! (character/is-scalar 55296))
+    (! (character/is-scalar 56319))
+    (! (character/is-scalar 56320))
+    (! (character/is-scalar 57343))
+    (character/is-scalar 57344)
+    (character/is-scalar 65535)
+    (character/is-scalar 1114111)
+    (! (character/is-scalar 1114112))
+    (! (character/is-scalar 2147483647))))

@@ -9,6 +9,13 @@
           (match (get entry leading) ((Some block) (text/= (get block markdown) "Runs.")) (_ false))))
       (_ false))))
 
+(test "Unicode spaces attach inline comments while CR and LF separate declarations"
+  (let source "; First.\r\n\u0085(a)\u3000; Tail.\r\u00a0; Second.\n\u2002(b)\n; Last."
+    (match (comment/declarations source)
+      ((:array {leading (Some {markdown "First."}) tail (Some {markdown "Tail."})}
+        {leading (Some {markdown "Second."}) tail (None)}) true)
+      (_ false))))
+
 (test "module headers keep fenced tags, indentation and UTF-16 source offsets"
   (let source "; @module\r\n; 🍋\r\n;\r\n; ```dx\r\n;   @param\r\n; ```\r\n\r\n(fn x [] unit/T ())"
     (match (comment/maybe-header source)

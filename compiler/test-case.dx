@@ -5,6 +5,7 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/character)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -15,11 +16,8 @@
 (struct T [(name text/T) (target symbol/Definition) (body reader/Form)])
 
 (fn/private blank [(name text/T) (at i32/T)] bool/T
-  (if (= at (text/code-unit-length name)) true
-    (match (text/code-unit-at name at)
-      ((:or (:range 9 13) 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288)
-        (blank name (+ at 1)))
-      (_ false))))
+  (or (= at (text/code-unit-length name))
+    (and (character/is-whitespace (text/code-unit-at name at)) (blank name (+ at 1)))))
 
 (fn/private symbol [(site reader/Form) (name text/T)] reader/Form
   (with site {value (variant _ Symbol name)}))

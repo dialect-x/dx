@@ -1,4 +1,5 @@
 (import std/array)
+(import std/character)
 (import std/decimal)
 (import std/f32)
 (import std/f64)
@@ -92,10 +93,7 @@
     (_ (raise (new LiteralError arg "expected a numeric literal")))))
 
 (fn/private separator [(c i32/T)] bool/T
-  ; Comma and Unicode White_Space.
-  (match c
-    ((:or 44 (:range 9 13) 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288) true)
-    (_ false)))
+  (or (= c 44) (character/is-whitespace c)))
 
 ; Finds the exclusive UTF-16 end of an atom without decoding its value.
 ; Returns the starting offset at a separator, a delimiter, a quote or a comment.

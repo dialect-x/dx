@@ -135,10 +135,14 @@ The [ASCII helpers](std/ascii.dx) trim space and codes 9 through 13 at either or
 Trimming and letter case conversion preserve all non-ASCII UTF-16 units, including unpaired surrogates from a host.
 The Unicode table generator and documentation tools share the same trimming rules.
 
+[Character predicates](std/character.dx) check scalar validity and the Unicode 17.0.0 `White_Space` property.
+`text/trim-start`, `text/trim-end` and `text/trim` use that property and preserve unpaired UTF-16 units.
+The reader, comment scanner and test-name checker share the predicate without importing the case or normalization tables.
+
 ## Next small milestone
 
-Add whitespace classification and trimming for Unicode text.
-Check all scalar values against the pinned Unicode version and keep the case and normalization tables out of whitespace-only programs.
+Move source-map instruction mapping into dX and reduce host transfers.
+Compare sidecar bytes, mapped diagnostics and build latency on small scripts and the compiler.
 
 ## Implementation notes
 

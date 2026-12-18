@@ -11,6 +11,7 @@
 ; ```
 
 (import std/array)
+(import std/character)
 (import std/list)
 (import std/vector)
 (import std/option)
@@ -85,10 +86,9 @@
 (struct Declaration [(start i32/T) (end i32/T) (leading (option/T Block)) (tail (option/T Block))])
 
 (fn/private skip-space [(s text/T) (i i32/T)] i32/T
-  (match (unit-at s i)
-    ((:or 9 11 12 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288)
-      (skip-space s (+ i 1)))
-    (_ i)))
+  (let code (unit-at s i)
+    (if (and (!= code 10) (!= code 13) (character/is-whitespace code))
+      (skip-space s (+ i 1)) i)))
 
 (fn/private quoted-end [(s text/T) (i i32/T)] i32/T
   (match (unit-at s i)

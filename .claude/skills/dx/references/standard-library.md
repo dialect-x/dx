@@ -2736,6 +2736,29 @@ Adjacent ASCII whitespace produces no empty tokens.
 For example, `"🙂  x"` yields spans [0, 1) and [3, 4).
 `text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.
 
+Use [std/character](../../../../std/character.dx) to classify an integer without constructing text.
+`character/is-scalar` accepts values from 0 through U+10FFFF except surrogates.
+`character/is-whitespace` checks the Unicode 17.0.0 [White_Space property](https://www.unicode.org/Public/17.0.0/ucd/PropList.txt).
+It includes U+0085 and nonbreaking spaces and excludes U+FEFF and U+200B.
+
+Use `text/trim-start`, `text/trim-end` and `text/trim` for Unicode whitespace at the edges of a string.
+They preserve interior whitespace and unpaired UTF-16 units.
+Use the corresponding `ascii` functions when a protocol specifies ASCII whitespace.
+
+```dx
+(import std/character)
+(import std/text)
+
+(test "Unicode trimming keeps nonbreaking spaces inside a name"
+  (and
+    (character/is-scalar 128578)
+    (! (character/is-scalar 55296))
+    (character/is-whitespace 133)
+    (text/= (text/trim "\u3000Ada\u00a0Lovelace\u0085") "Ada\u00a0Lovelace")
+    (text/= (text/trim-start "\u202fλ ") "λ ")
+    (text/= (text/trim-end " λ\u2003") " λ")))
+```
+
 Use [std/unicode](../../../../std/unicode.dx) for locale-independent full case conversion and folding with Unicode 17.0.0.
 Use `unicode/uppercase` and `unicode/lowercase` for display.
 Both preserve unpaired UTF-16 units and can change the length of valid text.

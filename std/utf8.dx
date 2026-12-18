@@ -1,3 +1,4 @@
+(import std/character)
 (import std/iter)
 (import std/option)
 (import std/result)
@@ -77,9 +78,7 @@
       (let n (if (< lead 224) 2 (if (< lead 240) 3 4))
         (if (< (- length at) n) (if (partial-prefix data at length lead) -2 -1)
           (let scalar (read-tail data (+ at 1) (- n 1) (i32/& lead (if (= n 2) 31 (if (= n 3) 15 7))))
-            (if (or (< scalar 0) (< (width scalar) n) (< 1114111 scalar)
-              (and (< 55295 scalar) (< scalar 57344)))
-              -1 scalar)))))
+            (if (and (character/is-scalar scalar) (= (width scalar) n)) scalar -1)))))
     (_ -1)))
 
 (fn/private decoded-size [(data byte-array/T) (at i32/T) (length i32/T) (total i32/T) (utf16 bool/T)]

@@ -1,5 +1,6 @@
 (import std/ascii)
 (import std/array)
+(import std/character)
 (import std/decimal)
 (import std/iter)
 (import std/list)
@@ -131,7 +132,7 @@
   (let/* [
     (units ((vector/create i32/T)))
     (_ (try/result (iter/try-fold items 0 (lambda [index scalar]
-      (if (or (i32/greater-unsigned scalar 1114111) (and (>= scalar 55296) (<= scalar 57343)))
+      (if (! (character/is-scalar scalar))
         (variant result/T Err index)
         (do
           (if (< scalar 65536) (vector/push units scalar)
@@ -140,6 +141,31 @@
                 (vector/push units (+ 56320 (i32/& payload 1023))))))
           (variant result/T Ok (+ index 1))))))))]
     (variant result/T Ok (text/from-code-units (array/of-vector units) 0 (vector/length units)))))
+
+; Every White_Space scalar fits in one UTF-16 unit, so neither scan can split a surrogate pair.
+(fn/private skip-whitespace [(s text/T) (at i32/T) (step i32/T)] i32/T
+  (if (and (i32/less-unsigned at (text/code-unit-length s)) (character/is-whitespace (text/code-unit-at s at)))
+    (skip-whitespace s (+ at step) step) at))
+
+(fn/private trim-sides [(s text/T) (leading bool/T) (trailing bool/T)] text/T
+  (let/* [
+    (size (text/code-unit-length s))
+    (start (if leading (skip-whitespace s 0 1) 0))
+    (end (if (and trailing (< start size)) (+ (skip-whitespace s (- size 1) -1) 1) size))
+    (length (- end start))]
+    (if (= length size) s
+      (let out (u16-array/repeat 0 length)
+        (do (u16-array/copy out 0 (ref/cast u16-array/T s) start length)
+          (ref/cast text/T out))))))
+
+; Removes leading Unicode whitespace and preserves unpaired UTF-16 units.
+(fn trim-start [(source text/T)] text/T (trim-sides source true false))
+
+; Removes trailing Unicode whitespace and preserves unpaired UTF-16 units.
+(fn trim-end [(source text/T)] text/T (trim-sides source false true))
+
+; Removes Unicode whitespace from both ends and preserves interior whitespace and unpaired UTF-16 units.
+(fn trim [(source text/T)] text/T (trim-sides source true true))
 
 ; Associates a token with its source position.
 ; Keeps the text and its half-open range of Unicode scalar offsets.

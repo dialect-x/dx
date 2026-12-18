@@ -43,6 +43,10 @@
   (boundary "true\u2003true? null null/x :λ"
     "boolean@0-4 symbol@5-10 null@11-15 symbol@16-22 keyword@23-25"))
 
+(test "next-line and no-break spaces split names while a byte order mark stays in a name"
+  (boundary "a\u0085b\u00a0c\ufeffd"
+    "symbol@0-1 symbol@2-3 symbol@4-7"))
+
 (test "shorthand fields occur once before expansion"
   (boundary "(new P {:x y [1]})"
     "symbol@1-4 symbol@5-6 keyword@8-10 symbol@11-12 number@14-15 brackets@13-16 braces@7-17 list@0-18"))

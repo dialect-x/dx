@@ -224,6 +224,7 @@ function checkModules(command) {
     ['(test "dup" [seed] true)\n(test "dup" false)', /2:2: duplicate test 'dup'/],
     [`(test "nested" (let make ${nested} true))`, /cannot infer array element type/],
     ['(test "   " true)', /expected .*boolean-expression/],
+    ['(test "\u0085\u00a0\u2003\u202f\u3000" true)', /expected .*boolean-expression/],
   ]) {
     const result = compile(source)
     assert.equal(result.status, 1)
