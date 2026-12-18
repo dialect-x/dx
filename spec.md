@@ -406,6 +406,10 @@ The [binary writer](compiler/binary.dx) attaches test locations and source diges
 [Compiler checks](compiler/pipeline.test.dx) compare data segments in large test suites and standalone modules.
 
 The [test runner](tools/test-runtime.mjs) can run independent cases from a large import-free suite on spare workers.
+For suites of at least 32 tests the runner requests one function table and indexes it in declaration order, even after filtering.
+Each case and property seed still gets a fresh instance.
+The ordinary standalone `tests` query keeps its named exports.
+The test cache uses `dx-tests-v3` to keep table indices separate from records consumed by older runners.
 [Runner checks](tests/dx-test.mjs) compare reports, property replay and fresh state across serial and concurrent execution.
 
 Wasm recovery uses the operand’s declared ancestry to reconstruct casts to a known record or array parent.
@@ -535,9 +539,9 @@ The [linker](tests/cli-recovery.mjs) and [runtime tests](tests/gc-recovery.mjs) 
 
 ## Next small milestone
 
-Reduce the cost of fresh Wasm instances in large `dx test` suites.
-Let the runner select a test by table index while retaining the named exports of the standalone `tests` command.
-Keep property seeds, source ranges, failure details and test isolation intact.
+Keep a single-element array in a Wasm local when every use is a direct read or write at index zero.
+Retain array storage when the reference escapes, a closure captures it or another access can trap.
+Check evaluation order and recovered continuation code on a runtime that cannot combine stack switching with GC.
 
 ## Implementation notes
 

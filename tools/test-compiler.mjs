@@ -9,7 +9,7 @@ import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, sourceLay
 import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
-const cacheDir = join(root, 'dx-tests-v2')
+const cacheDir = join(root, 'dx-tests-v3')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
@@ -57,17 +57,18 @@ function exportedTests(module) {
 function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
-  const rows = list ? report.tests : exportedTests(module)
+  const table = !list && WebAssembly.Module.customSections(module, 'dx.test-list')[0]
+  const rows = list ? report.tests : table ? JSON.parse(decoder.decode(table)) : exportedTests(module)
   if (!Array.isArray(rows)) throw new Error('Invalid test listing. Rebuild the standalone compiler from this checkout.')
   let offset = 0
-  const tests = rows.map(([name, start, end, line, column]) => {
+  const tests = rows.map(([name, start, end, line, column], index) => {
     if (!name.startsWith('dx.test:') || !Number.isInteger(start) || !Number.isInteger(end) ||
         start < offset || end <= start || end > source.length || !Number.isInteger(line) || line < 1 ||
         !Number.isInteger(column) || column < 1) {
       throw new Error('Invalid test range. Rebuild the standalone compiler from this checkout.')
     }
     offset = end
-    return [name.slice('dx.test:'.length), name, line, column, source.slice(start, end)]
+    return [name.slice('dx.test:'.length), table ? index : name, line, column, source.slice(start, end)]
   })
   const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
   const files = list ? report.inputs : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
@@ -87,13 +88,19 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}
 // Each invocation gets only the original entry's workspace and standard library grants.
 function compile({compiler, lowMemory}, group) {
   const {layout, list, block} = group[0]
-  const names = group.length === 1 ? [] : ['--', '--batch', ...group.slice(1).map(job => job.layout.file)]
+  const names = group.length === 1 ? [] : ['--batch', ...group.slice(1).map(job => job.layout.file)]
+  if (!list) names.unshift('--table')
+  if (names.length) names.unshift('--')
   const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, lowMemory})
   return new Promise((resolve, reject) => {
     const child = execFile('wasmtime', args, {encoding: 'buffer', maxBuffer: 256 * 1024 * 1024},
       (error, stdout, stderr) => {
-        if (error) reject(new Error(stderr.toString().trimEnd() || error.message))
-        else resolve(stdout)
+        if (error) {
+          const message = stderr.toString().trimEnd() || error.message
+          if (!list && error.code === 1 && !stdout.length && message === 'tests takes no names or --from') {
+            reject(new Error('Unsupported test runner. Rebuild the standalone compiler from this checkout.'))
+          } else reject(new Error(message))
+        } else resolve(stdout)
       })
     child.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error) })
     child.stdin.end(block && group.length > 1 ? JSON.stringify(group.map(job => job.source)) : block?.source)

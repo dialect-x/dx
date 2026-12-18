@@ -105,7 +105,7 @@
       (let data (try/result (read false path))
         (do (record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T)])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T)])
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
@@ -359,19 +359,12 @@
               (text/format "{\"inputs\":" (try/result (source-inputs original files)) "}")))
             (_ (array/map functions describe)))))))
       ((TestList)
-        (let/* [
-          (tests (try/result (suite/list input index) :map-error signature/format-error))
-          (rows (array/map tests (lambda [test]
-            (let/* [
-              (body (get test body))
-              (point (suite/position test))]
-              (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end)
-                "," (get point line) "," (get point column) "]")))))]
+        (let tests (try/result (suite/list input index) :map-error signature/format-error)
           (variant _ Ok (variant _ Lines (array/literal text/T
-            (text/format "{\"tests\":[" (text/join rows ",") "],\"inputs\":" (try/result (source-inputs original files)) "}"))))))
+            (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
       ((Tests)
         (let/* [
-          (bytes (try/result (suite/compile input index) :map-error signature/format-error))
+          (bytes (try/result (suite/compile input index (get request table)) :map-error signature/format-error))
           (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
@@ -759,6 +752,12 @@
     (_ (batch entry owner query names))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
+  (match names
+    ((:array "--table" :rest rest) :when (match query ((Tests) true) (_ false))
+      (dispatch (with entry {table true}) owner query rest))
+    (_ (dispatch entry owner query names))))
+
+(fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     ((:or (Tests) (TestList)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
       (match (get entry entry) ((Some _) true) (_ false))
@@ -788,7 +787,7 @@
           (cli/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
           (cli/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
           (cli/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
-          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false)))
+          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false)))
         (cli/flag "library" :help "Resolve imports through dx.lib beside the entry.")
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")

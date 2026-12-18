@@ -7,8 +7,11 @@
 (import test-case)
 (import std/array)
 (import std/byte-array)
+(import std/json)
 (import std/line-index)
 (import std/result)
+(import std/text)
+(import std/utf8)
 
 ; Locates the test body using the same one-based scalar coordinates as compiler diagnostics.
 (fn position [(test test-case/T)] line-index/Position
@@ -36,13 +39,29 @@
           (variant _ Ok ())))))
       (variant _ Ok tests))))
 
+; Lists export names and source locations in test declaration order.
+(fn listing [(tests (array/T test-case/T))] text/T
+  (let rows (array/map tests (lambda [test]
+    (let/* [
+      (body (get test body))
+      (point (position test))]
+      (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end)
+        "," (get point line) "," (get point column) "]"))))
+    (text/format "[" (text/join rows ",") "]")))
+
 ; Builds the tests declared in the entry file.
-; Exports boolean checks with their original source ranges and optional i32 seeds.
-(fn compile [(input source/Program) (index symbol/T)] (result/T byte-array/T signature/Error)
+; Each boolean check takes no arguments or one signed 32-bit seed.
+; When requested, large suites share a table in the same order as a listing.
+(fn compile [(input source/Program) (index symbol/T) (table bool/T :default false)] (result/T byte-array/T signature/Error)
   (let/* [
     (tests (try/result (test-case/declarations input)))
     (items (try/result (program/check input index)))
+    (compact (and table (>= (array/length tests) 32)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false)))
-      (variant _ Suite))))]
-    (variant _ Ok (binary/with-custom bytes "dx.tests" (ranges tests)))))
+      (variant _ Suite compact))))]
+    (variant _ Ok (if compact
+      (match (utf8/encode (listing tests))
+        ((Ok data) (binary/with-custom bytes "dx.test-list" data))
+        (_ (trap)))
+      (binary/with-custom bytes "dx.tests" (ranges tests))))))

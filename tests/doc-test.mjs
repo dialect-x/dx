@@ -17,7 +17,7 @@ const file = 'guide/notes.md'
 const entry = join(cwd, file)
 function cache(index, path = entry) {
   const key = createHash('sha256').update('standalone\0' + path + '\0' + index).digest('hex')
-  return join(cacheDir, 'dx-tests-v2', key + '.bin')
+  return join(cacheDir, 'dx-tests-v3', key + '.bin')
 }
 function run(status, ...args) {
   const r = spawnSync(join(repo, 'dx'), ['test', ...args], {cwd, encoding: 'utf8'})

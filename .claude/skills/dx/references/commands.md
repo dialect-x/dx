@@ -1504,7 +1504,7 @@ An explicit exit fails that test.
 Run trusted code only.
 Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
 
-`_build/dx-tests-v2` holds compiled modules and test locations.
+`_build/dx-tests-v3` holds compiled modules and test locations.
 A listing-only record contains no executable bytes and can serve only another listing.
 A cache hit checks the compiler, entry file, transitive file imports and saved record by content.
 Every selected test executes again.

@@ -418,6 +418,11 @@ A file error prevents all its tests from running.
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
 Use `test-list` in place of `tests` for a JSON report with `tests` rows of export name, start, end, line and column.
 The `dx.tests` section carries the four numbers as little-endian 32-bit words in export order.
+The runner requests `tests -- --table` or `tests -- --table --batch FILE ...` to reduce repeated instance startup in larger suites.
+When present, `dx.test-list` contains the same JSON rows as the listing and the first test name exports a table in declaration order.
+Use each case's original ordinal after filtering and instantiate the module separately for every seed.
+When changing cached test metadata, give incompatible readers separate cache versions and exercise both launchers against the same compiler and source path.
+Keep the ordinary `tests` query's named function exports for standalone users.
 Use `suite/position` for one-based scalar coordinates in both queries and slice the reported UTF-16 range to recover the expression.
 When changing this layout, rebuild from the seed and check the new command against `tests/self-host-suite.mjs` before using it with the runner.
 Its `inputs` field and the test module's `dx.inputs` custom section contain pairs of source paths and SHA-256 digests.
@@ -425,7 +430,8 @@ Library resolution records each manifest, every verified file and the lockfile w
 Record workspace paths starting with `std/` as `./std/...` so the host can distinguish them from its own standard library.
 Use `node tests/deps.mjs --compiler FILE.wasm` and `node tests/git-libraries.mjs --compiler FILE.wasm` for library cache checks.
 Hash the text used for compilation before view expansion so an edit during compilation cannot label old code with a new digest.
-Run `tests/commands.sh --compiler FILE.wasm dx-test doc-test` for cache reuse, edits and replay.
+Run `tests/commands.sh --compiler FILE.wasm dx-test doc-test local-compiler` for cache reuse, edits and replay.
+The local compiler check also verifies the runner's exact arguments after editing a shared dependency.
 
 Run `node tests/launcher.mjs --compiler FILE.wasm` for a warm run without Wasmtime and changes to compiler selection, standard sources and workspace grants.
 Both queries report half-open UTF-16 ranges and accept `--test-block`.

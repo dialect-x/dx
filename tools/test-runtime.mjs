@@ -61,7 +61,7 @@ function comparison(exports) {
 }
 
 // Keep every seed of one property together so a failure stops the property immediately.
-async function checkTest({module, firstSeed, cases}, label, wasi, start = 0) {
+async function checkTest({module, table, firstSeed, cases}, label, wasi, start = 0) {
   let property = start > 0
   let count = property ? cases : 1
   for (let i = start; i < count; i++) {
@@ -70,7 +70,7 @@ async function checkTest({module, firstSeed, cases}, label, wasi, start = 0) {
     let details = ''
     try {
       const instance = wasi ? await instantiateWasi(module) : new WebAssembly.Instance(module)
-      const check = instance.exports[label]
+      const check = table ? instance.exports[table].get(label) : instance.exports[label]
       // The test ABI has either no arguments or a single i32 seed.
       property = check.length === 1
       count = property ? cases : 1
@@ -98,6 +98,12 @@ if (import.meta.main) {
 /** Executes import-free test groups concurrently and reports in declaration order. */
 export async function runTests(request, workers, report) {
   const {module, labels} = request
+  if (typeof labels[0] === 'number') {
+    // The table's label belongs to the first declaration, even when a filter skips it.
+    const table = WebAssembly.Module.exports(module).find(e => e.kind === 'table' && e.name.startsWith('dx.test:'))
+    if (!table) throw new Error('Missing test table. Rebuild the standalone compiler from this checkout.')
+    request = {...request, table: table.name}
+  }
   const imports = WebAssembly.Module.imports(module)
   // Small modules need more tests to recover the cost of starting another isolate.
   const minimum = request.moduleBytes < 128 * 1024 ? 256 : 128
@@ -124,7 +130,7 @@ export async function runTests(request, workers, report) {
     await execute({...request, labels: labels.slice(0, size)}, false, report)
     for (const group of groups) {
       for await (const [result] of group.events) {
-        report(result.retry ? await checkTest(request, result.retry, false, result.start) : result)
+        report(result.retry !== undefined ? await checkTest(request, result.retry, false, result.start) : result)
         group.count--
       }
       if (group.count) throw new Error('Test worker exited before reporting all results')

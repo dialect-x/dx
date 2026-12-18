@@ -1607,7 +1607,7 @@ async function checkCommands() {
   write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(fn valid [] bool/T true)')
   assert.equal(invoke(['test', '--list', 'guide.md', 'guide.dx']), 'guide.md:4:3 bundle\nguide.dx:3:15 doc\n')
 
-  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v2'])
+  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v3'])
 }
 
 function checkDependencies() {

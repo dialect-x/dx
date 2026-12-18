@@ -15,7 +15,7 @@ const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx tests '))
 function cache(file) {
   const key = createHash('sha256').update('standalone\0' + join(cwd, file)).digest('hex')
-  return join(cacheDir, 'dx-tests-v2', key + '.bin')
+  return join(cacheDir, 'dx-tests-v3', key + '.bin')
 }
 const write = (file, source) => writeFileSync(join(cwd, file), source)
 function run(status, ...args) {
@@ -273,14 +273,19 @@ ${fillers.join('\n')}
 
   // Check isolation, replay information and failures across three groups of import-free tests.
   const many = Array.from({length: 390}, (_, i) => `(test "fresh ${i}" (fresh))`)
+  many[0] = '(test "fresh 🙂" (fresh))'
   many[130] = '(test "fresh cases" [seed] (fresh))'
   many[150] = '(test "wrap" [seed] (= seed 2147483647))'
   // Compare the runner's own stack limit without assuming a platform-specific recursion depth.
   many[200] = '(test "recursion" [seed] (if (= seed -2147483648) (< (depth 20000) 0) true))'
   many[260] = '(test "trap 🙂" (trap))'
   many[300] = '(test "comparison" (text/= "a🙂" "a🚀"))'
+  many[389] = '(test "fresh 389" (table/call slots 0 [] bool/T))'
   write('a.test.dx', `(global (mut n) i32/T 0)
 (memory heap 1)
+(export "dx.test:memory" (memory heap))
+(table slots funcref 1)
+(elements slots 0 [fresh])
 (fn/private initialize [] unit/T (global/set n 41))
 (start initialize)
 (fn/private depth [(n i32/T)] i32/T
@@ -293,12 +298,20 @@ ${fillers.join('\n')}
 ${many.join('\n')}`)
   const cases = ['--cases', '3', '--seed', '2147483647', 'a.test.dx']
   const sequential = run(1, '--jobs', '1', ...cases)
+  const compact = readArtifact(record)
+  assert.deepEqual(compact.metadata.tests.map(([, label]) => label), many.map((_, i) => i))
+  const table = WebAssembly.Module.exports(new WebAssembly.Module(compact.bytes)).filter(e => e.kind === 'table')
+  assert.deepEqual(table, [{name: 'dx.test:fresh 🙂', kind: 'table'}])
   assert.match(sequential.stdout, /fresh cases \(3 cases\).*fresh 389.*386 passed, 4 failed, 0 file errors/s)
   assert.match(sequential.stderr, /FAIL wrap.*case 2 of 3, replay with --seed -2147483648 --cases 1.*FAIL recursion.*case 2 of 3.*FAIL trap 🙂.*FAIL comparison.*UTF-16 offset 1/s)
   utimesSync(record, 100, 100)
   const grouped = run(1, '--jobs', '3', ...cases)
   assert.equal(grouped.stdout, sequential.stdout)
   assert.equal(grouped.stderr, sequential.stderr)
+  // A filter must keep the declaration's table slot even if every preceding test was skipped.
+  const wrapped = run(1, '--filter', 'wrap', '--cases', '1', '--seed', '-2147483648', 'a.test.dx')
+  assert.match(wrapped.stderr, /FAIL wrap .*\n  .*\n  expected: 2147483647\n    actual: -2147483648/)
+  assert.match(run(0, '--filter', 'fresh 389', 'a.test.dx').stdout, /fresh 389\n1 passed/)
   // A cached suite needs no child processes or permission to create workers.
   if (process.env.DX_COMPILER) {
     const tool = fileURLToPath(new URL('../tools/test.mjs', import.meta.url))

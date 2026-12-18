@@ -3903,7 +3903,26 @@
           (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
 
 ; Selects named functions, a test suite, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Suite) (Plain) (Component) (Command))
+(enum Mode (Selected) (Suite bool/T) (Plain) (Component) (Command))
+
+; Use a final table so the test host can materialize a single callable per fresh instance.
+; All user tables have their indices by this point.
+(fn/private test-table [(plan Plan) (slot i32/T) (indices (array/T binary/FunctionSlot))
+  (active (array/T binary/Elements))] (array/T binary/Elements)
+  (let/* [
+    (type (variant binary/Value Nullable -16))
+    (size (i64/from-i32 (array/length indices)))
+    (entries (array/map indices (lambda [item]
+      (let code ((vector/create i32/T))
+        (do (vector/push code 210)
+          (match item ((Local i) (binary/function-index code i)) (_ (trap)))
+          (array/of-vector code))))))
+    (segment (new binary/Elements slot type (array/literal i32/T 65 0) entries))
+    (count (array/length active))]
+    (do
+      (binary/add-table (get plan heap) type false size (variant _ Some size)
+        (variant _ Local (array/literal i32/T 208 112)))
+      (array/init (+ count 1) (lambda [i] (if (= i count) segment (array/get active i)))))))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
@@ -3924,7 +3943,7 @@
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
     (plan (new Plan command (match mode ((Component) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
-      (match mode ((Suite) (variant _ Some (vector/create))) (_ (variant _ None)))
+      (match mode ((Suite _) (variant _ Some (vector/create))) (_ (variant _ None)))
       (vector/create) (vector/create) (vector/create)))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
@@ -3964,12 +3983,17 @@
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
       (return (lower-module entry index checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)))) ()))
-    (_ (if (match mode ((:or (Selected) (Suite)) false) (_ true))
+    (_ (if (match mode ((:or (Selected) (Suite _)) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
-      ()))]
-    (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup slots (memory/with-passive (get plan memories) data)
-      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements
+      ()))
+    (table (match mode ((Suite true) (vector/length (get plan tables))) (_ -1)))
+    ; The first test name is already reserved against conflicting memory exports.
+    (published (if (< table 0) slots
+      (array/literal binary/External (new binary/External (array/get names 0) (variant _ Table) table))))]
+    (variant _ Ok (binary/module (if (< table 0) names (array/literal _)) functions (get plan heap) (array/of-vector (get plan globals))
+      (memory/layouts (get plan memories)) command (if (< table 0) indices (array/literal _)) startup published (memory/with-passive (get plan memories) data)
+      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment)))
+      (if (< table 0) elements (test-table plan table indices elements))
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping
         ((None) (variant _ None))

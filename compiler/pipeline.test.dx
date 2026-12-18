@@ -58,6 +58,27 @@
           (match (suite/position second) ({line 3 column 3} true) (_ false))))
       (_ false))))
 
+(test "the runner table follows active tables without changing standalone test exports"
+  (let/* [
+    (rows (array/init 32 (lambda [i] (text/format "(test \"case " i "\" (table/call slots 0 [] bool/T))"))))
+    (prepared (editor (text/format "(fn/private yes [] bool/T true) (table slots funcref 1) "
+      "(elements slots 0 [yes]) " (text/join rows " "))))
+    (graph (get prepared graph))
+    (index (get prepared index))]
+    (and
+      (match (suite/compile graph index)
+        ((Ok bytes)
+          (match (wasm/exports bytes)
+            ((Ok (Link {name "dx.test:case 0" kind (Function)} rest)) (= 31 (list/length rest)))
+            (_ false)))
+        (_ false))
+      (match (suite/compile graph index :table true)
+        ((Ok bytes)
+          (match (wasm/exports bytes)
+            ((Ok (Link {name "dx.test:case 0" kind (Table) index 1} (Empty))) true)
+            (_ false)))
+        (_ false)))))
+
 ; These fixtures use small single-byte data counts.
 (fn/private data-count [(bytes byte-array/T)] i32/T
   (match (wasm/sections bytes)

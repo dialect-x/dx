@@ -250,7 +250,7 @@ exec "$ENGINE" "$@"`)
     assert.equal(run(), output)
     const edits = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(edits.length, 2)
-    for (const call of edits) assert.match(call, / tests$/)
+    for (const call of edits) assert.match(call, / tests -- --table$/)
   }
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')
