@@ -1,4 +1,5 @@
 (import function)
+(import inference)
 (import signature)
 (import source)
 (import symbol)
@@ -158,4 +159,18 @@
     ((Ok {variables (:array binder)
       result {head (Alias _ {head (Alias _ {token use head (Substitution {head (Variable first _)})})})}})
       (and (ref/same first binder) (= (get use start) 19)))
+    (_ false)))
+
+(test "only the forwarded argument counts as growth after substitution"
+  (match (check "(fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
+    ((Ok {variables binders result (:as {args (:array _ {args (:array item)})} callback)})
+      (let/* [
+        (prior (array/literal _ item))
+        (state (inference/of-arguments binders prior))]
+        (match (get (inference/substitute state callback) args)
+          ((:array forwarded fixed)
+            (and (signature/same forwarded fixed)
+              (inference/grows prior (array/literal _ forwarded))
+              (! (inference/grows prior (array/literal _ fixed)))))
+          (_ false))))
     (_ false)))

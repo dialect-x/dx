@@ -61,6 +61,18 @@
   (let (n (type/of First Item (array/T i32/T))) 42
     (= (array/get (copy-first (array/literal _ n)) 0) n)))
 
+(fn/private (projected (T First)) [(xs T)] (type/of First Item T)
+  (match (copy-first xs)
+    ((:array item) item)
+    (_ (trap))))
+
+(test "projected pattern bindings preserve null and narrow non-null references"
+  (and (ref/is-null (projected (array/literal _ (ref/null text/T))))
+    (match (projected (array/literal funcref (ref/null-func)))
+      (null true)
+      (_ false))
+    (text/= (projected (array/literal _ "kept")) "kept")))
+
 (trait Inspect
   ((peek (S First)) [Self S] (type/of First Item S))
   ((map (S First) A) [Self (-> (type/of First Item S) A) S] A)

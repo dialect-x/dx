@@ -130,6 +130,13 @@
     ((Some i) (raise (array/get (get state binders) i)))
     (_ (variant _ Ok ()))))
 
+(fn/private substitute-rest [(state T) (source (array/T signature/Type)) (out (array/T signature/Type)) (i i32/T)]
+  (array/T signature/Type)
+  (if (= i (array/length source)) out
+    (do
+      (array/set out i (substitute state (array/get source i)))
+      (substitute-rest state source out (+ i 1)))))
+
 ; Substitute once.
 ; A recursive call can bind A to a caller type containing A.
 
@@ -155,8 +162,9 @@
           ((Substitution value) (variant signature/Head Substitution (substitute state value)))
           (_ (get type head))))
         ; Growth checks compare type identities, so share only the empty argument array.
-        (args (if (= (array/length (get type args)) 0) (get type args)
-          (array/map (get type args) (lambda [arg] (substitute state arg)))))]
+        (items (get type args))
+        (args (if (= (array/length items) 0) items
+          (substitute-rest state items (array/repeat (substitute state (array/get items 0)) (array/length items)) 1)))]
         (with type {head head args args})))))
 
 (fn/private known [(state T) (pattern signature/Type)] bool/T

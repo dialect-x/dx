@@ -706,12 +706,15 @@ The [`nth` selector](.claude/skills/dx/references/commands.md#structural-editing
 For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](std/array.dx).
 [Selector tests](tests/selector.test.dx) check nested groups and edits whose projected children appear in a different order from their parents.
 
+A [binding read](compiler/emit.dx) now specializes its type only for a local with nullable storage.
+[Projection tests](tests/projections.test.dx) cover null, non-null and function references loaded from a pattern.
+[Generic substitution](compiler/inference.dx) traverses argument arrays directly while retaining [fresh identities](compiler/signature.test.dx) for recursive growth checks.
+
 ## Next small milestone
 
-Avoid specializing the type of a local binding when a Wasm load already yields its declared type.
-Walk nonempty generic arguments without allocating a mapper closure.
-Preserve projected nullability and the type identities that distinguish forwarded arguments from fresh ones.
-Compare the resulting Wasm and measure repeated compiler edits.
+Speed up one-shot type, definition and reference queries on large modules by sharing declarations outside the file under inspection.
+Keep resolutions that reported an answer through a cyclic import separate.
+Compare source locations, errors and peak memory for ordinary and edited projects.
 
 ## Implementation notes
 

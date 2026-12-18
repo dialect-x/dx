@@ -858,12 +858,18 @@
 (fn/private conditional [(type binary/Value)] binary/Value
   (match type ((Ref i) (variant _ Nullable i)) (_ type)))
 
+; Loads the slot and reports whether a conditional local may require narrowing.
+; Parameters precede the locals and already have their declared types.
+(fn/private load-slot [(state State) (index i32/T)] bool/T
+  (let/* [
+    (locals (get state locals))
+    (i (- index (get state parameters)))]
+    (do (load (get state out) index)
+      (and (i32/less-unsigned i (vector/length locals))
+        (match (vector/get locals i) ((Nullable _) true) (_ false))))))
+
 (fn/private read-slot [(state State) (index i32/T)] unit/T
-  (let out (get state out)
-    (do (load out index)
-      (match (vector/maybe-get (get state locals) (- index (get state parameters)))
-        ((Some (Nullable _)) (vector/push out 212))
-        (_ ())))))
+  (if (load-slot state index) (vector/push (get state out) 212) ()))
 
 (fn/private local-cell [(state State) (token reader/Form)] bool/T
   (match (get state live)
@@ -872,9 +878,11 @@
 
 (fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
   (let index (try/result (slot state token type))
-    (variant _ Ok (match (concrete state type)
-      ({head (Builtin) name (:or "Nullable" "funcref")} (load (get state out) index))
-      (_ (read-slot state index))))))
+    (variant _ Ok (if (load-slot state index)
+      (match (concrete state type)
+        ({head (Builtin) name (:or "Nullable" "funcref")} ())
+        (_ (vector/push (get state out) 212)))
+      ()))))
 
 ; A direct binding captures the field before the guard without changing the accumulated test.
 (fn/private project-field [(state State) (part pattern/T)] (result/T unit/T signature/Error)
