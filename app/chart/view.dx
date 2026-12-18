@@ -80,25 +80,28 @@
         (font/draw c (- x 27) 569 2 (quiet) (time slot))
         (labels c (+ slot 6))))))
 
+(fn/private band [(c canvas/T) (y i32/T) (height i32/T) (color i32/T)] unit/T
+  (canvas/fill c 29 y (* 48 17) height color))
+
 (fn/private levels [(c canvas/T) (chart plot/T) (level i32/T) (cursor i32/T)] unit/T
   (if (> level (get chart top)) ()
     (let y (plot/row chart level)
       (do
-        (canvas/fill c 29 y 815 1 (grid))
+        (band c y 1 (grid))
         (if (and (> y (- cursor 23)) (< y (+ cursor 23))) ()
           (font/draw c 861 (- y 7) 2 (quiet) (price level)))
         (levels c chart (+ level (get chart step)) cursor)))))
 
 (fn/private axes [(c canvas/T) (chart plot/T) (slot i32/T) (cursor i32/T)] unit/T
   (do
-    (canvas/fill c 29 449 815 100 (rectangle/rgba 19 25 44 255))
-    (canvas/fill c 29 479 815 40 (rectangle/rgba 30 35 59 255))
+    (band c 449 100 (rectangle/rgba 19 25 44 255))
+    (band c 479 40 (rectangle/rgba 30 35 59 255))
     (canvas/fill c (- (center slot) 8) 121 17 429 (rectangle/rgba 40 56 78 255))
     (labels c 0)
     (levels c chart (get chart bottom) cursor)
-    (canvas/fill c 29 432 815 1 (grid))
-    (canvas/fill c 29 479 815 1 (grid))
-    (canvas/fill c 29 519 815 1 (grid))
+    (band c 432 1 (grid))
+    (band c 479 1 (grid))
+    (band c 519 1 (grid))
     (font/draw c 861 417 2 (quiet) "VOL")
     (font/draw c 861 447 2 (lilac) "RSI")
     (font/draw c 861 472 2 (quiet) "70")
@@ -237,3 +240,13 @@
       (painted items 46 (lilac) 449)
       (painted items 47 (gold) 375)
       (! (painted items 47 (lilac) 449)))))
+
+(test "the final selected interval ends at the right edge of the volume grid"
+  ; The unsigned tick 4294967279 selects slot 47.
+  (let items (draw (plot/session) 960 600 -17)
+    (match (array/find items (lambda [r] (= (get r y) 121)))
+      ((Some column)
+        (array/any items (lambda [r]
+          (and (= (get r rgba) (grid)) (= (get r y) 432)
+            (= (+ (get r x) (get r width)) (+ (get column x) (get column width)))))))
+      ((None) false))))
