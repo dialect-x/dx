@@ -46,6 +46,24 @@
         (array/set items size item))
       (set xs size (+ size 1)))))
 
+; Appends the original elements of another vector in order.
+; Appending a vector to itself duplicates its contents once.
+(fn (append Item) [(xs (T Item)) (other (T Item))] unit/T
+  (let/* [
+    (items (get xs items))
+    (size (get xs size))
+    (total (+ size (get other size)))
+    (capacity (array/length items))]
+    (do
+      (if (< total 0) (trap) ())
+      (if (> total capacity)
+        (let/* [
+          (next (next-capacity capacity))
+          (grown (array/repeat (array/get (get other items) 0) (if (> total next) total next)))]
+          (do (array/copy grown 0 items 0 size) (set xs items grown))) ())
+      (copy-into other (get xs items) size)
+      (set xs size total))))
+
 ; Reads an index that might be invalid.
 ; @returns `None` for negative indices and indices at or beyond the length.
 (fn (maybe-get Item) [(xs (T Item)) (index i32/T)] (option/T Item)

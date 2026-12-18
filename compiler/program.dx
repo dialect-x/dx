@@ -187,9 +187,6 @@
 (fn/private declarations [] Declarations
   (new Declarations (vector/create) (vector/create) (vector/create)))
 
-(fn/private (append A) [(out (vector/T A)) (items (vector/T A))] unit/T
-  (vector/fold items () (lambda [_ item] (vector/push out item))))
-
 (fn/private ordered-declarations [(units (array/T source/Unit)) (groups (map/T text/T Declarations))]
   (result/T Declarations signature/Error)
   (let out (declarations)
@@ -197,9 +194,9 @@
       (try/result (dependencies units (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (variant _ Ok (match (map/get groups (get (get unit body) owner))
           ((Some items)
-            (do (append (get out imports) (get items imports))
-              (append (get out segments) (get items segments))
-              (append (get out elements) (get items elements))))
+            (do (vector/append (get out imports) (get items imports))
+              (vector/append (get out segments) (get items segments))
+              (vector/append (get out elements) (get items elements))))
           ((None) (trap))))) 0 -1))
       (variant _ Ok out))))
 

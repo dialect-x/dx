@@ -55,6 +55,43 @@
 
 (struct/private Cell [(mut value i32/T)])
 
+(test "append copies only occupied slots across growth and into spare capacity"
+  (let/* [
+    (xs ((v/create i32/T)))
+    (empty ((v/create i32/T)))
+    (suffix (v/of-iter (cursor/range 2 9)))
+    (last ((v/create i32/T)))]
+    (do
+      (v/append xs empty)
+      (v/push xs 1)
+      (v/append xs suffix)
+      (v/push last 9)
+      (v/append xs last)
+      (v/append xs last)
+      (v/append xs empty)
+      (v/push suffix 42)
+      (and (= (v/length suffix) 8)
+        (= (v/length last) 1)
+        (equal/same xs (v/of-iter (cursor/chain (cursor/range 1 10) (cursor/range 9 10))))))))
+
+(test "appending to the same vector once preserves reference identity and cursor bounds"
+  (let/* [
+    (xs ((v/create Cell)))
+    (a (new Cell 1))
+    (b (new Cell 2))
+    (_ (v/append xs xs))
+    (_ (v/push xs a))
+    (_ (v/push xs b))
+    (prior (cursor/of-vector xs))]
+    (do (v/append xs xs)
+      (set a value 42)
+      (and (= (v/length xs) 4)
+        (= (v/length (v/of-iter prior)) 2)
+        (match (v/maybe-get xs 2)
+          ((Some item) (and (ref/same item a) (= (get item value) 42)))
+          (_ false))
+        (match (v/maybe-get xs 3) ((Some item) (ref/same item b)) (_ false))))))
+
 (test "vector cursors keep their own positions and initial length across growth"
   (let/* [
     (xs ((v/create Cell)))

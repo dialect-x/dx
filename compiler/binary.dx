@@ -49,7 +49,7 @@
 
 (fn/private sized [(out (vector/T i32/T)) (data (vector/T i32/T))] unit/T
   (do (unsigned out (vector/length data))
-    (vector/fold data () (lambda [_ b] (vector/push out b)))))
+    (vector/append out data)))
 
 (fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
   (do (vector/push out id) (sized out data)))
@@ -665,7 +665,7 @@
     (groups ((vector/create i32/T)))]
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
-      (vector/fold groups () (lambda [_ b] (vector/push body b)))
+      (vector/append body groups)
       (instructions body (get item instructions) hosts mapping ordinal (variant _ Some hints))
       (vector/push body 11)
       (sized out body))))
@@ -1037,7 +1037,7 @@
                 ((Local i) (or (< i 0) (>= i first-reader))))))))) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
-      (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
+      (vector/append entries (get heap entries))
       (array/for-each (map/entries-unsorted (get heap native-signatures))
         (lambda [item] (map/put indices (get item first) (get item second))))
       (unsigned imports import-count)

@@ -1941,7 +1941,7 @@
           (gc code 2 env) (binary/unsigned code i)
           (vector/push code 33) (binary/unsigned code (get item local))
           (+ i 1))))
-      (vector/fold (get inner out) () (lambda [_ b] (vector/push code b)))
+      (vector/append code (get inner out))
       (vector/push (get plan queue) (variant _ Callback
         (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))
         (match (get plan mapping)

@@ -279,6 +279,8 @@ Use `(let [keys values] (list/unzip entries) body)` to bind the lists.
 
 Import `std/vector` for an opaque growable `(vector/T Item)`.
 Start with `(vector/create)` and append in place with `(vector/push xs item)`.
+Use `(vector/append xs ys)` to append the elements of `ys` in order.
+Appending `xs` to itself duplicates its original elements once.
 Capacity grows geometrically.
 `vector/length` counts appended items, and `vector/maybe-get` returns `None` for a negative index or one beyond the last item.
 Import `std/array` to collect a snapshot.
@@ -299,10 +301,13 @@ Each search visits only the elements present at the start, even if a callback gr
 (import std/vector)
 
 (test "find the first negative reading"
-  (let readings ((vector/create i32/T))
+  (let/* [
+    (readings ((vector/create i32/T)))
+    (more ((vector/create i32/T)))]
     (do
       (vector/push readings 5)
-      (vector/push readings -2)
+      (vector/push more -2)
+      (vector/append readings more)
       (match (vector/find-index readings (lambda [n] (< n 0)))
         ((Some 1) true)
         (_ false)))))

@@ -202,7 +202,7 @@
                 ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
                   (variant _ Ok (vector/push exports (new emit/Export name (try/result (export-target index start name)) false))))
                 (_ (variant _ Ok ())))))))))
-      (vector/fold (get declared functions) () (lambda [_ item] (vector/push exports item)))
+      (vector/append exports (get declared functions))
       (result/map-error (emit/module start index items (array/of-vector exports)
         (if component (variant _ Component) (variant _ Plain)) (get declared externals))
         signature/format-error))))

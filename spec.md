@@ -220,10 +220,14 @@ The [in-memory compiler](compiler/adapter.dx) exchanges sources, signed offsets 
 Its [binding](tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
 Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
 
+[Vector append](std/vector.dx) copies the occupied part of another vector in order.
+The compiler uses it to assemble Wasm sections, callback bodies and declaration lists.
+The [vector tests](tests/vector.test.dx) cover self-appends across growth and preserve the length seen by existing cursors.
+
 ## Next small milestone
 
-Use bulk vector copies when assembling compiler output.
-Exercise self-appends, spare capacity and growth and compare emitted modules byte for byte.
+Avoid allocating an adapter closure for each array mapping operation.
+Keep evaluation in order and stop at the first error while retaining host effect checks.
 
 ## Implementation notes
 
@@ -1776,6 +1780,8 @@ The returned option distinguishes missing keys from stored `None` values.
 Arrays, lists and vectors of views implement `lookup/Lookup` and stop at the first hit.
 `vector/find-map` and `array/find-map` join the list and iterator operations for ordered searches that return a transformed value.
 
+`vector/append` extends the first vector in place with the original elements of the second.
+Appending a vector to itself duplicates its original contents once and preserves element identity.
 [Vector searches](tests/vector.test.dx) visit the original elements in order and ignore later appends.
 `vector/any`, `vector/all` and `vector/find` stop as soon as the result is known.
 `array/find-index` and `vector/find-index` return the zero-based position of the first match or `None`.
