@@ -5,6 +5,9 @@ import {createCompiler} from '../tools/in-memory.mjs'
 
 const module = new WebAssembly.Module(readFileSync(process.argv[2]))
 assert.deepEqual(WebAssembly.Module.imports(module), [])
+const {memory} = new WebAssembly.Instance(module).exports
+assert.equal(memory.buffer.byteLength, 65536)
+assert.throws(() => memory.grow(1), RangeError)
 const compiler = createCompiler(module)
 const entry = 'app.dx'
 const empty = compiler.compile({[entry]: ''}, entry)
@@ -13,6 +16,7 @@ assert.deepEqual(compiler.compile({[entry]: '; no exports\n'}, entry), empty)
 const emptyModule = new WebAssembly.Module(empty.bytes)
 assert.deepEqual(WebAssembly.Module.imports(emptyModule), [])
 assert.deepEqual(WebAssembly.Module.exports(emptyModule), [])
+assert.throws(() => createCompiler(emptyModule), /Rebuild compiler\/adapter\.dx/)
 new WebAssembly.Instance(emptyModule)
 
 const files = {
@@ -229,6 +233,47 @@ assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'app.dx:1:33: d
 assert.equal(instantiate(withLibrary.compile(caller, entry, 'run')).run(), 7)
 assert.match(compiler.compile(caller, entry, 'run').error, /std\/sample/)
 assert.equal(compiler.unpack(compiler.pack('a🙂λ')), 'a🙂λ')
+
+// Inputs validate complete strings even when a surrogate pair straddles a transfer boundary.
+// Foreign text can contain an unpaired code unit that unpack must preserve verbatim.
+const raw = instantiate(compiler.compile({[entry]: `(fn raw [(n i32/T)] text/T
+  (let units (u16-array/repeat 65 n)
+    (do (u16-array/set units (- n 1) 55296)
+      (ref/cast text/T units))))`}, entry)).raw
+const words = memory.buffer.byteLength / 4
+for (const end of [8192, words, 2 * words]) {
+  assert.equal(compiler.unpack(raw(end)), 'A'.repeat(end - 1) + '\uD800')
+  const prefix = '\uFEFF'.padEnd(end - 1, 'λ')
+  for (const invalid of ['\uD800', '\uDC00', '\uD800A', '\uD800\uD800']) {
+    assert.throws(() => compiler.pack(prefix + invalid), WebAssembly.RuntimeError)
+  }
+  const text = prefix + '🙂\0\uFEFF'
+  assert.equal(compiler.unpack(compiler.pack(text)), text)
+}
+
+// Retain offsets wider than 16 bits and a signed invalid coordinate on the next page.
+const wide = ';'.padEnd(65536) + '\n(fn run [] i32/T 1)'
+const batch = compiler.snapshot({[entry]: wide})
+const atRun = wide.indexOf('run')
+const positions = Array.from({length: words + 1}, (_, i) => i % 2 ? 0 : atRun)
+assert.deepEqual(batch.typesAtOffsets(entry, positions),
+  {ok: true, types: positions.map(at => at ? '(-> i32/T)' : null)})
+positions[words] = -1
+assert.deepEqual(batch.typesAtOffsets(entry, positions), {ok: false, diagnostic: 'UTF-16 offset outside source'})
+
+const missing = 'x'.repeat(2 * words + 1)
+assert.deepEqual(compiler.check({[entry]: `(fn run [] i32/T ${missing})`}, entry),
+  {ok: false, diagnostic: `app.dx:1:18: unbound name '${missing}'`})
+
+// Compare declared and selected exports across several full pages and a partial final page.
+const payload = 'λ🙂'.repeat(2 * words)
+const large = compiler.snapshot({[entry]: `(fn content [] text/T "${payload}") (fn count [] i32/T 42)`})
+const emitted = large.compile(entry)
+assert.ifError(emitted.error)
+assert.equal(emitted.bytes.constructor, Uint8Array)
+assert.ok(emitted.bytes.length > 2 * memory.buffer.byteLength)
+assert.deepEqual(large.compile(entry, ['content', 'count']), emitted)
+assert.equal(compiler.unpack(instantiate(emitted).content()), payload)
 
 // A command starts from main and explicit exports, while a plain module retains all public functions.
 const script = {

@@ -11,15 +11,44 @@
 export function createCompiler(module, standardLibrary) {
   const host = new WebAssembly.Instance(module).exports
 
+  if (!host.memory) throw new TypeError('Rebuild compiler/adapter.dx with --module for the in-memory transfer page')
+  const page = new Uint8Array(host.memory.buffer)
+  const view = new DataView(page.buffer)
+
+  function inputBuffer(items) {
+    const buffer = host.units(items.length)
+    const capacity = page.length / 4
+    for (let offset = 0; offset < items.length; offset += capacity) {
+      const count = Math.min(items.length - offset, capacity)
+      if (typeof items === 'string') {
+        for (let i = 0; i < count; i++) view.setInt32(4 * i, items.charCodeAt(offset + i), true)
+      } else {
+        for (let i = 0; i < count; i++) view.setInt32(4 * i, items[offset + i], true)
+      }
+      host['copy-input'](buffer, offset, count)
+    }
+    return buffer
+  }
+
   function pack(s) {
     if (typeof s !== 'string') throw new TypeError('Expected a string')
-    const text = host.units(s.length)
-    for (let i = 0; i < s.length; i++) host.write(text, i, s.charCodeAt(i))
-    return host.pack(text)
+    return host.pack(inputBuffer(s))
   }
 
   function unpack(text) {
-    return Array.from({length: host.length(text)}, (_, i) => String.fromCharCode(host.read(text, i))).join('')
+    const length = host.length(text)
+    // Limit the argument list and preserve individual UTF-16 units from foreign modules.
+    const capacity = 8192
+    const codes = new Array(Math.min(length, capacity))
+    let result = ''
+    for (let offset = 0; offset < length; offset += capacity) {
+      const count = Math.min(length - offset, capacity)
+      host['copy-text'](text, offset, count)
+      codes.length = count
+      for (let i = 0; i < count; i++) codes[i] = view.getUint16(2 * i, true)
+      result += String.fromCharCode(...codes)
+    }
+    return result
   }
 
   function table(sources) {
@@ -42,7 +71,11 @@ export function createCompiler(module, standardLibrary) {
     if (error) return {error}
     const data = host.bytes(result)
     const bytes = new Uint8Array(host.size(data))
-    for (let i = 0; i < bytes.length; i++) bytes[i] = host.byte(data, i)
+    for (let offset = 0; offset < bytes.length; offset += page.length) {
+      const count = Math.min(bytes.length - offset, page.length)
+      host['copy-bytes'](data, offset, count)
+      bytes.set(page.subarray(0, count), offset)
+    }
     return {bytes}
   }
 
@@ -86,9 +119,7 @@ export function createCompiler(module, standardLibrary) {
     if (field === 'matches') return host['query-selector'](input, pack(position[0]), Number(position[1]))
     if (field === 'details' && typeof position[0] === 'string') return host['selector-details'](input, pack(position[0]))
     if (field === 'types' || field === 'definitions' || field === 'details') {
-      const values = position[0]
-      const buffer = host.units(values.length)
-      values.forEach((n, i) => host.write(buffer, i, n))
+      const buffer = inputBuffer(position[0])
       if (field === 'details') return host['query-details'](input, buffer)
       return host['query-offsets'](input, buffer, Number(field === 'definitions'))
     }

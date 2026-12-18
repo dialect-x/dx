@@ -1011,6 +1011,8 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 
 Build [the compiler module](compiler/adapter.dx) once from a source checkout.
 The resulting WasmGC module has no host imports.
+It shares a fixed 64 KiB transfer page with the [JavaScript binding](tools/in-memory.mjs).
+Build the module and use the binding from the same checkout.
 A JavaScript host can supply source text and request functions by name without starting a process for each compilation.
 
 ```sh
@@ -1061,7 +1063,7 @@ console.log(updated.definitionAt('math.dx', 2, 5))
 ```
 
 Source errors return a diagnostic in `error`.
-A successful call returns the Wasm binary in `bytes` as a `Uint8Array`.
+A successful call returns the Wasm binary in `bytes` as a `Uint8Array` that remains valid across later requests.
 The compiled program can have its own host imports.
 
 Use the same snapshot to check a program or look up a symbol without generating Wasm.

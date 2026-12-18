@@ -216,10 +216,14 @@ Each entry belongs to one declaration and one caller namespace.
 Queries with explicit or inferred type arguments use their own specialization.
 The [position checks](compiler/position.test.dx) compare fresh and cached replies across specializations, opaque fields and edits.
 
+The [in-memory compiler](compiler/adapter.dx) exchanges sources, signed offsets and results through one fixed 64 KiB page.
+Its [binding](tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
+Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
+
 ## Next small milestone
 
-Move bulk transfers for the in-memory compiler onto a bounded Wasm memory page.
-Preserve raw text, validated inputs, signed offsets and byte-identical command and adapter builds.
+Use bulk vector copies when assembling compiler output.
+Exercise self-appends, spare capacity and growth and compare emitted modules byte for byte.
 
 ## Implementation notes
 
@@ -5407,7 +5411,7 @@ Downloads from the latest release channel check `dx.wasm.sha256` before executio
 The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.
-The [bootstrap tool](tools/bootstrap.mjs) also accepts a trusted local in-memory module that exports `compile-module` and `build-command` with no imports.
+The [bootstrap tool](tools/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
 It builds the WASI command by default or the import-free adapter with `--module`.
 An in-memory seed needs only Node.js for either output.
 A command seed runs under Wasmtime with a temporary copy of the dX sources.
@@ -5442,12 +5446,16 @@ An edit requires a fresh snapshot.
 The [host checks](tests/in-memory.mjs) cover independent snapshots, library access and recovery from rejected inputs.
 The clean bootstrap compares command bytes and executes the result with an argument supplied by the runtime.
 The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.
+Its fixed 64 KiB memory transfers source code units and signed offsets as little-endian 32-bit words.
+The adapter validates complete input strings after all pages arrive.
+The binding reads UTF-16LE replies in chunks of at most 8,192 code units and copies compiled bytes into independent `Uint8Array` values.
 A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sources from a temporary directory with an empty `PATH`.
 That module reads the same compiler and library sources through a callback and emits a second generation using the declared module interface.
-The second generation repeats the build by selecting the same exported functions by name.
+The second generation repeats that build with the same declared functions and memory.
 All three modules must be byte-identical and have no host imports.
 The final module builds `compiler/lookup.dx` from memory and must reproduce the standalone command that emitted the first module.
 The final generation must observe edits and deletions at the same path, report errors at the expected locations and compile a valid program again.
+The host checks compare declared and selected exports on a separate module whose bytes span multiple pages.
 The [tool checks](tests/compiler-tools.mjs) verify diagnostics against the same fixtures through the command and its rebuilt adapter.
 
 The rebuilt compiler also compiles the pure `sexp/json-view` function used by [the JSON adapter](tools/json-sexp.dx).

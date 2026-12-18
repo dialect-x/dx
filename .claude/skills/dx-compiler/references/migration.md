@@ -1157,7 +1157,8 @@ Keep a fresh WASI instance and private import tree per query.
 Use Wasmtime for depth checks and for the launcher and direct CLI assertions.
 Use the rebuilt command to emit the in-memory seed so that a successful rebuild also has to compile a different entry.
 Build the [host interface](../../../../compiler/adapter.dx) with `./dx build --module compiler/adapter.dx -o FILE.wasm`.
-Its public functions define the Wasm interface used by [the JavaScript binding](../../../../tools/in-memory.mjs).
+Its public functions and fixed transfer page define the Wasm interface used by [the JavaScript binding](../../../../tools/in-memory.mjs).
+After changing the transfer interface, use the command seed to rebuild the adapter before using it as an in-memory seed.
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
 Use `compiler.snapshot(files)` for repeated builds from fixed sources.
 The snapshot exposes `compile(entry, names)` for selected exports, `compile(entry)` for plain modules and `buildCommand(entry)` for WASI commands.
@@ -1171,9 +1172,10 @@ Check `WebAssembly.Module.imports` on the actual plain module because selecting 
 [Seed preparation](../../../../tests/seed.mjs) builds the module and captures source snapshots.
 The [fresh process](../../../../tests/self-host-check.mjs) runs from a temporary directory with an empty `PATH`.
 The two following generations take source text through the same in-memory loader.
-One uses the source exports and the other requests each function by name.
-Compare both with the original CLI output.
-Use [rebuild](../../../../tests/rebuild.mjs) to check the module bytes and reuse the last instance.
+Build both generations with the declared module interface so they export the transfer memory.
+Use [rebuild](../../../../tests/rebuild.mjs) to compare both generations with the original CLI output and reuse the last instance.
+Run `node tests/signatures.mjs --compiler COMMAND.wasm --core --adapter ADAPTER.wasm` to exercise this check with a specific pair.
+Use [the in-memory tests](../../../../tests/in-memory.mjs) to compare selected functions with declared exports on a module that exports only functions.
 Change the contents and imports at the same path across requests, remove a definition and follow failures with a successful request.
 This catches stale state that isolated compiler runs miss.
 

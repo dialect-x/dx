@@ -10,8 +10,8 @@ const entry = 'compiler/adapter.dx'
 export function rebuild({seed, sources, standardLibrary}) {
   let instance = loadAdapter({seed, sources, standardLibrary})
   for (let generation = 2; generation <= 3; generation++) {
-    // Verify both the declared module interface and the named-function route.
-    const {bytes, error} = instance.compiler.compile(entry, generation === 2 ? undefined : instance.names)
+    // Both generations need the declared memory export alongside the functions.
+    const {bytes, error} = instance.compiler.compile(entry)
     assert.ifError(error)
     assert.equal(Buffer.compare(bytes, seed), 0, `compiler generation ${generation} changed the module bytes`)
     instance = loadAdapter({seed: bytes, sources, standardLibrary})
@@ -26,7 +26,6 @@ export function loadAdapter({seed, sources, standardLibrary}) {
   const host = createCompiler(module, standardLibrary)
   const snapshot = host.snapshot(sources)
   return {
-    names: WebAssembly.Module.exports(module).map(item => item.name),
     compiler: snapshot,
     pack: host.pack,
     unpack: host.unpack,

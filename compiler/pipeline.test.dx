@@ -68,6 +68,18 @@
         (_ false))
       (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
 
+(test "adapter input keeps signed offsets and packs surrogate pairs across transfers"
+  (let items (adapter/units 3)
+    (do
+      ; The little-endian words hold A, a high surrogate and a negative offset.
+      (adapter/copy-bytes (byte-array/literal 0 65 0 0 0 61 216 0 0 255 255 255 255) 1 12)
+      (adapter/copy-input items 0 3)
+      (and
+        (= (array/get items 2) -1)
+        (do (adapter/copy-text "A🙂" 2 1)
+          (adapter/copy-input items 2 1)
+          (text/= (adapter/pack items) "A🙂"))))))
+
 (test "workspace branches parse only changes since the last complete load"
   (let/* [
     (files (adapter/files))
