@@ -1,6 +1,6 @@
 import {takeCompiler} from './standalone.mjs'
 import {fileURLToPath} from 'node:url'
-import {standaloneReader} from './reader.mjs'
+import {standaloneReader, writePreview} from './reader.mjs'
 import {sourceText, replaceFile} from './select.mjs'
 
 try {
@@ -13,7 +13,7 @@ try {
   if (write && path === '-') throw new Error('Cannot write to stdin')
   const source = sourceText(path === '-' ? 0 : path)
   const fixed = standaloneReader(compiler).repair(path === '-' ? '<stdin>' : path, source)
-  if (!write) process.stdout.write(fixed)
+  if (!write) writePreview(fixed)
   else if (fixed !== source) replaceFile(path, source, fixed)
 } catch (error) {
   console.error(error.message)

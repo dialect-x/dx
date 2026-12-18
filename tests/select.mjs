@@ -842,6 +842,17 @@ try {
   const streamFix = (...args) => spawnSync(dx, ['fix', ...flags, ...args, '-'],
     {cwd: dir, input: broken, encoding: 'utf8'})
   assert.equal(streamFix().stdout, fixed)
+  // A downstream reader can finish before it consumes the complete source.
+  for (const mode of ['fix', 'fmt']) {
+    const child = spawn(dx, [mode, ...flags, '-'], {cwd: dir})
+    child.stdout.destroy()
+    let errors = ''
+    child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
+    child.stdin.end(fixed)
+    const [status] = await once(child, 'close')
+    assert.equal(status, 1)
+    assert.equal(errors, '')
+  }
   assert.equal(streamFix('--write').status, 1)
   const preview = command('fix', 'code.dx')
   assert.equal(preview.status, 0, preview.stderr)

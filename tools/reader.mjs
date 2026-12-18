@@ -3,6 +3,17 @@ import {toolModule} from './standalone.mjs'
 import {transfer} from './transfer.mjs'
 
 /**
+ * Writes a complete preview and fails quietly if the downstream reader closes its pipe.
+ */
+export function writePreview(source) {
+  process.stdout.once('error', error => {
+    if (error.code !== 'EPIPE') throw error
+    process.exitCode = 1
+  })
+  process.stdout.write(source)
+}
+
+/**
  * Instantiates the cached dX reader for an editing session.
  * Rejects unpaired UTF-16 surrogates in labels, source text and selector requests.
  * @returns A source range provider shared by queries, files and replacement checks.

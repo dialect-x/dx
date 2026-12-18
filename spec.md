@@ -116,11 +116,15 @@ Large project checks, inspections and builds share a [compiler heap setting](ben
 The [launcher](dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
+Installed `dx fix` previews, `dx fmt -` and single-input formatting checks can run the [bundled dX formatter](tools/preview.dx) without Node or access to the source directory.
+[Launcher tests](tests/launcher.mjs) check file names, invalid input and unchanged files.
+The [editing tests](tests/select.mjs) cover a closed output pipe.
+
 ## Next small milestone
 
-Run installed `dx fix` previews and `dx fmt -` directly in dX.
-Preserve the live reader in a checkout, explicit compiler selection and the file checks for `--write`.
-Compare preview bytes, diagnostics, closed pipes and startup times.
+Reduce repeated enum case checks in the editor when a lookup contributes no information to the cursor.
+Preserve source locations and the answers to type, definition, reference and rename queries across revisions.
+Compare paired edit cycles and fresh checks on compiler sources.
 
 ## Bootstrap details
 
@@ -1437,8 +1441,10 @@ An omitted optional field or a `None` layer contributes no callback calls.
 The checker infers the field path for a direct return or a lambda forwarding its arguments to the field.
 For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 
-`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
-They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
+`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting).
+A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
+An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or a single `.dx` file.
+An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
 The host reads and writes files while the dX documentation reader selects and formats Markdown fences.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.

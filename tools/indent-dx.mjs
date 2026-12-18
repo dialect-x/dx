@@ -1,5 +1,5 @@
 // Normalize indentation, sequential bindings and the order of declaration modifiers.
-import {standaloneReader} from './reader.mjs'
+import {standaloneReader, writePreview} from './reader.mjs'
 import {takeCompiler} from './standalone.mjs'
 import {catalogReader} from './documentation.mjs'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -41,7 +41,7 @@ function formatSource(path, label, markdown) {
     ? (documentation ??= catalogReader(compiler)).formatExamples(source)
     : (session ??= standaloneReader(compiler)).format(label, source)
   if (path === 0 && !check) {
-    process.stdout.write(formatted)
+    writePreview(formatted)
     return
   }
   if (formatted === source) return

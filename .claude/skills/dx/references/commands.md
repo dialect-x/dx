@@ -519,7 +519,8 @@ Write mode reads and formats every input before changing any file.
 An input error leaves the entire batch untouched.
 A filesystem failure during writing can leave earlier files updated.
 
-Formatting uses the cached [dX formatter](standard-library.md#source-formatting) built with `lib/dx.wasm`.
+In a checkout, formatting uses the cached [dX formatter](standard-library.md#source-formatting) built with `lib/dx.wasm`.
+The installed command runs `dx fmt -` and `dx fmt --check` on stdin or a single `.dx` entry with a bundled dX formatter.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.
@@ -2769,7 +2770,8 @@ All clauses in a patch must agree on the file filter.
 ### Repairing missing closers
 
 `./dx fix FILE` prints the proposed source from [formatter/try-repair](standard-library.md#source-formatting).
-It uses the installed compiler by default so a broken compiler entry can itself be repaired.
+The installed command previews regular files and stdin with a bundled dX tool.
+A checkout uses the seed by default so a broken compiler entry can itself be repaired.
 It uses two-space indentation and inserts closing delimiters before a recognized top-level declaration or at EOF, ahead of any trailing comment.
 A `test` form at column one with a quoted name on the same line starts a new declaration.
 An unquoted argument or a qualified call such as `test/helper` does not establish a boundary.

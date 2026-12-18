@@ -159,6 +159,22 @@ large_inspection() {
 }
 wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
+# A bundled preview receives only the source stream and its diagnostic label.
+# Use the live reader for checkout edits, explicit compilers and writes.
+if [[ ( $mode == fix || $mode == fmt ) && ! -f $repo/tools/bootstrap.mjs && -f $repo/lib/preview.wasm ]]; then
+  input=
+  if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
+    preview=$mode
+    input=$1
+  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
+    preview=check
+    input=$2
+  fi
+  if [[ $input == - ]]; then exec "${plain_compiler[@]}" "$repo/lib/preview.wasm" "$preview" '<stdin>'; fi
+  if [[ $input != --* && -f $input && -r $input ]]; then
+    exec "${plain_compiler[@]}" "$repo/lib/preview.wasm" "$preview" "$input" < "$input"
+  fi
+fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # A plain source file with a supplied compiler needs no checkout selection.
   # Keep noncanonical paths, libraries and explicit workspaces in the layout helper.

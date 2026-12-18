@@ -1,0 +1,25 @@
+(import std/cli)
+(import std/formatter)
+(import std/reader)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private preview [(mode text/T) (label text/T) (source text/T)] unit/T
+  (match (if (text/= mode "fix") (formatter/try-repair source) (formatter/try-format source))
+    ((Ok result) :when (text/= mode "check") (if (text/= result source) () (fail label)))
+    ((Ok result) (cli/print result))
+    ((Err error) (fail (reader/diagnostic label source (get error offset) (get error message))))))
+
+; Repairs, formats or checks a source stream without opening files.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array (:as (:or "fix" "fmt" "check") mode) label)
+      (match (cli/read-stdin-text)
+        ((Err (InvalidUtf8 _))
+          (let message "The encoded data was not valid for encoding utf-8"
+            (fail (if (text/= mode "fix") message (text/format label ": " message)))))
+        ((Err _) (fail "cannot read source"))
+        ((Ok source) (preview mode label source))))
+    (_ (fail "Expected fix, fmt or check and a source label"))))

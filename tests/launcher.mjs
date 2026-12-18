@@ -1251,12 +1251,42 @@ function checkCatalog() {
   assert.equal(invoke(help, {selected: missing}), expected)
 }
 
+// Run before Node joins the path so a fallback cannot hide a missing preview.
+function checkSourcePreviews() {
+  const auto = {selected: ''}
+  const name = 'source 🙂.dx'
+  const input = '\ufeff(fn f [] i32/T 1\r\n'
+  const fixed = '\ufeff(fn f [] i32/T 1)\r\n'
+  write(name, input)
+  assert.equal(invoke(['fix', name], auto), fixed)
+  assert.equal(readFileSync(join(app, name), 'utf8'), input)
+  assert.equal(invoke(['fix', '-'], {...auto, input}), fixed)
+  assert.equal(invoke(['fmt', '-'], {...auto, input: '\ufeff(fn f [] i32/T\n1)\r\n'}), '\ufeff(fn f [] i32/T\n  1)\r\n')
+  const invalid = {...auto, status: 1}
+  const unformatted = '(fn f [] i32/T\n1)\n'
+  assert.equal(invoke(['fmt', '--check', '-'], {...auto, input: fixed}), '')
+  assert.equal(invoke(['fmt', '--check', '-'], {...invalid, input: unformatted}), '<stdin>\n')
+  writeFileSync(join(app, name), unformatted)
+  assert.equal(invoke(['fmt', '--check', name], invalid), name + '\n')
+  assert.equal(readFileSync(join(app, name), 'utf8'), unformatted)
+  writeFileSync(join(app, name), fixed)
+  assert.equal(invoke(['fmt', '--check', name], auto), '')
+  writeFileSync(join(app, name), '#!dx\r\n(🙂]')
+  assert.match(invoke(['fmt', '--check', name], invalid), /^source 🙂\.dx:2:3: expected/)
+  assert.match(invoke(['fix', name], invalid), /^source 🙂\.dx:2:3: expected/)
+  for (const mode of ['fix', 'fmt']) {
+    assert.match(invoke([mode, '-'], {...invalid, input: Buffer.from([0xc0, 0xaf])}), /not valid for encoding utf-8/)
+    assert.match(invoke([mode, '-'], {...invalid, input: '(f [x)'}), /^<stdin>:1:6: expected/)
+  }
+  rmSync(join(app, name))
+}
+
 async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'preview.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
@@ -1290,6 +1320,7 @@ async function checkLauncher() {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
+  checkSourcePreviews()
   symlinkSync(process.execPath, join(bin, 'node'))
   if (focus === '--previews') {
     await checkPreviews()
@@ -1580,6 +1611,9 @@ async function checkCommands() {
   assert.match(invoke(['check', 'main.dx'], {selected: missing, status: 2}), /DX_COMPILER/)
   assert.match(invoke(['check', 'main.dx'], {selected: 'dx.wasm', status: 2}), /absolute path/)
   assert.match(invoke(['check', '--compiler', missing, 'main.dx'], {status: 2}), /--compiler/)
+  for (const mode of ['fix', 'fmt']) {
+    assert.match(invoke([mode, '--compiler', missing, '-'], {status: 1, input: '()'}), /missing\.wasm/)
+  }
   writeFileSync(local, 'broken local compiler')
   invoke(['check', 'main.dx'])
   invoke(['check', '--compiler', compiler, 'main.dx'], auto)
