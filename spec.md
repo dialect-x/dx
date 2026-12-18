@@ -51,10 +51,13 @@ The [record checker](compiler/record.dx) accepts `:wasm/structural` on concrete 
 The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to an immutable numeric record.
 [Execution tests](tests/gc-recovery.mjs) exchange packed records between original and recovered modules and check that incompatible layouts still trap.
 
+The [effect checker](compiler/effect.dx) skips symbolic callback projections for a record when every field has a built-in type that cannot carry callbacks.
+[Pipeline tests](compiler/pipeline.test.dx) keep discarded callbacks out of recursive reports and retain both known imports and unresolved calls.
+
 ## Next small milestone
 
-Keep recursive effect reports precise when a helper discards a callback and passes fresh numeric records.
-Check direct and projected arguments while retaining real imports and unresolved callback calls.
+Avoid repeated checks for built-in operations when a plain call in the same namespace has already reached ordinary name resolution.
+Resolve the binding at each call site and verify local shadowing, aliases, pipeline stages and diagnostics.
 
 ## Bootstrap details
 

@@ -2797,6 +2797,15 @@
       (result-field (get sig body-context) type paths)
       (variant _ None))))
 
+; Avoid a distinct recursive visit for an input whose fields cannot supply callbacks.
+; Nested records, unavailable layouts and unknown field types keep their projections.
+(fn/private projects-input [(sig function/T) (owner text/T) (type signature/Type)] bool/T
+  (or (demand/callback-array type)
+    (and (record/is-record type)
+      (match (record/fields (get sig body-context) owner type (get type source) (get type token) :data-only true)
+        ((Ok fields) (array/any fields (lambda [field] (! (signature/row-value (get field type))))))
+        (_ true)))))
+
 ; Expand only the selected path, even when a branch also contributes a concrete record.
 ; Re-entering the same selection site at the same type can create unbounded paths.
 (fn/private input-field [(sig function/T) (owner text/T) (roots Targets) (type signature/Type)
@@ -2816,7 +2825,7 @@
                   (variant Target Unknown)
                   (variant _ Projected token (list/prepend (variant Step Field field site) path) "")))
               (_ (variant _ Unknown))))))]
-          (if (and (or (record/is-record child) (demand/callback-array child)) (! (contains paths (variant _ Unknown))))
+          (if (and (projects-input sig owner child) (! (contains paths (variant _ Unknown))))
             (aggregate child (variant _ Inputs sig owner paths (variant _ None)))
             (field-callback sig child paths))))
       (_ (variant _ None)))))
@@ -3993,7 +4002,7 @@
             (variant Target CaseInput (new signature/RowBinding slot (result-callback-case type))))
           (_ (variant _ Delegated token)))
           (variant _ Some (variant _ Direct (single target)))))
-      (_ :when (or (record/is-record type) (demand/callback-array type))
+      (_ :when (projects-input sig owner type)
         (aggregate type (variant _ Inputs sig owner (single (variant _ Projected token (list/empty) "")) (variant _ None))))
       (_ (variant _ None)))))
 

@@ -382,6 +382,51 @@
         ((Err message) (text/contains message "callback argument 'f' must be host-independent: cannot verify :effects []: run -> write -> env.write"))
         (_ false)))))
 
+(test "rebuilding plain data does not invoke a discarded callback during recursion"
+  (let/* [
+    (program (lambda [(action text/T) (bound text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Data [(n i32/T)]) (struct Box [(data Data)]) "
+      "(fn use [(f (-> i32/T))] i32/T " action ") "
+      "(fn run [(n i32/T) (d Data)] i32/T " bound " (if (< n 1) "
+      "  (use (lambda [] (read))) (run (- n 1) (new Data n)))) "
+      "(fn via [(n i32/T) (b Box)] i32/T (run n (get b data)))"))))
+    (prepared (program "0" ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run")) ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "via")) ((Ok "(effects)") true) (_ false))
+      (match (pipeline/check (program "0" ":effects []")) ((Ok _) true) (_ false))
+      (match (pipeline/effects (program "(f)" "") owner (array/literal _ "run"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))") true)
+        (_ false))
+      (match (pipeline/check (program "(f)" ":effects []"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false)))))
+
+(test "recursive dispatch retains both named imports and an unknown callback"
+  (let/* [
+    (program (lambda [(bound text/T)] (editor (text/format
+      "(import/fn alpha \"env\" \"alpha\" [] i32/T) (import/fn beta \"env\" \"beta\" [] i32/T) "
+      "(fn first [] i32/T (alpha)) (fn second [] i32/T (+ 1 (beta))) "
+      "(struct Data [(n i32/T)]) (struct Hooks [(mut f (-> i32/T))]) "
+      "(fn run [(n i32/T) (flag i32/T) (h Hooks) (d Data)] i32/T " bound " (if (< n 1) "
+      "  (apply (if (= flag 0) first (if (= flag 1) second (get h f)))) "
+      "  (run (- n 1) flag h (new Data n))))"))))
+    (prepared (program ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok report)
+          (text/= report (text/format "(effects"
+            "\n  (import/fn \"env\" \"alpha\" (path \"run\" \"first\" \"alpha\"))"
+            "\n  (import/fn \"env\" \"beta\" (path \"run\" \"second\" \"beta\"))"
+            "\n  (unresolved \"indirect call\" (path \"run\")))")))
+        (_ false))
+      (match (pipeline/check (program ":effects [alpha beta]"))
+        ((Err message) (text/contains message "cannot verify :effects [alpha beta]: run -> indirect call"))
+        (_ false)))))
+
 (test "recursive visits distinguish callbacks at the same case depth"
   (let/* [
     (program (lambda [(bound text/T)] (editor (text/format
