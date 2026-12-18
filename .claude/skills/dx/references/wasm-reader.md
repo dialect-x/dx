@@ -1062,6 +1062,10 @@ A Wasm `throw_ref` emits `rethrow`.
 A tagged `catch_ref` emits `catch/ref`, binding the payload first and the original exception last.
 A two-result block can receive different types, for example an i64 payload followed by a nullable exception reference.
 
+For `return_call`, `return_call_indirect` and `return_call_ref` under a handler, a labeled block carries the evaluated arguments and any dynamic target out of the protected expression.
+The call runs outside all handlers in the current function.
+An ordinary call followed by `return` still runs inside the handler.
+
 A reachable Wasm `throw` recovers as `(throw tagN operands...)`.
 Declaration recovery includes the exception tag even when its only use is a throw.
 Integer payloads retain their widths, and calls producing payload values execute once in source order.

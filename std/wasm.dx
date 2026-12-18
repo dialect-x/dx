@@ -2329,7 +2329,7 @@
 ; Control inputs are in operand stack order, with the last Wasm parameter first.
 (struct/private InputLayout [(slots (array/T SlotType)) (uniform bool/T)])
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
-(enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
+(enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression i32/T) (TableSlot text/T Expression CallSignature AddressType))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
 (enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
@@ -2460,14 +2460,14 @@
           (do (match target
             ((Direct label) (do (text/append out "(") (text/append out label)))
             ((Suspend tag) (do (text/append out "(cont/suspend ") (text/append out tag)))
-            ((TableSlot table slot shape)
+            ((TableSlot table slot shape _)
               (do (text/append out (if (> (get (get shape result) count) 1) "(table/call-values " "(table/call "))
                 (text/append out table)
                 (text/append out " ") (write-expression (list/prepend slot ((list/empty Expression))) out)
                 (text/append out " [") (write-parameter-types out (get shape parameters) 0)
                 (text/append out "] ") (write-result-type out (get shape result))
                 (if (text/= (get shape label) "") () (text/append out (text/format " :wasm/type " (get shape label))))))
-            ((Indirect callee) (do (text/append out "(apply ") (write-expression (list/prepend callee ((list/empty Expression))) out))))
+            ((Indirect callee _) (do (text/append out "(apply ") (write-expression (list/prepend callee ((list/empty Expression))) out))))
             (write-arguments args out) (write-expression rest out)))
         ((Bulk head args)
           (do (text/append out head) (write-arguments args out) (write-expression rest out)))
@@ -2493,7 +2493,7 @@
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
 (struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
-(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))])
+(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T)) (mut exits (list/T TailExit))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
 
@@ -5076,12 +5076,11 @@
     (push-results results (capture ctx position raw) remaining)))
 
 (fn/private call-opening [(ctx Reconstructor) (offset i32/T) (target CallTarget)
-  (params (option/T ParameterLayout)) (results ResultLayout)] (option/T text/T)
+  (layout ParameterLayout) (results ResultLayout)] (option/T text/T)
   (let/* [
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant _ None)))))
     (rows (match (map/get (get bindings predictions) offset) ((Some items) items) (_ (return (variant _ None)))))
     (_ (match target ((Direct _) (return (variant _ None))) (_ ())))
-    (layout (match params ((Some p) p) (_ (return (variant _ None)))))
     (shape (new CallSignature layout results ""))
     (names ((vector/create text/T)))]
     (do
@@ -5096,19 +5095,92 @@
         (variant _ Some (text/format "(call/targets [" (text/join (array/of-vector names) " ") "] "
           (match (instruction-frequency ctx offset) ((Some n) (text/format ":frequency " n " ")) (_ ""))))))))
 
+(struct/private TailExit [(offset i32/T) (values ResultLayout) (call Expression)])
+
+; A Wasm tail call removes every handler in the current function before invocation.
+(fn/private protected-call [(ctx Reconstructor)] bool/T
+  (match (get ctx resume)
+    ((Function) false)
+    ((Try _ _) true)
+    ((:or (Body join) (Then join _) (Else join)) (protected-call (get join parent)))))
+
+(fn/private invocation [(target CallTarget) (args (list/T Expression)) (opening (option/T text/T))] Expression
+  (let call (variant Expression Invoke target args)
+    (match opening
+      ((Some head) (variant Expression Unary (variant Operator Numeric head) call))
+      ((None) call))))
+
+; Transfer the arguments and any dynamic target in their original stack order.
+; The enclosing block binds them before the call, outside all protected scopes.
+(fn/private escape-call [(ctx Reconstructor) (position i32/T) (offset i32/T) (target CallTarget)
+  (args (list/T Expression)) (shape CallSignature) (opening (option/T text/T))] (result/T Expression ExpressionError)
+  (let/* [
+    (params (get shape parameters))
+    (arity (get params count))
+    (count (match target ((:or (Indirect _ _) (TableSlot _ _ _ _)) (+ arity 1)) (_ arity)))
+    (values (if (= count 0) (uniform-results 0 (variant SlotType Word))
+      (let slots (array/init count (lambda [i]
+        (if (< i arity) (parameter-type params i)
+          (match target
+            ((Indirect _ index)
+              (variant SlotType Callback (new CallbackType (new RefType false (variant _ TypeIndex index)) shape)))
+            ((TableSlot _ _ _ (Address64)) (variant SlotType Wide))
+            (_ (variant SlotType Word))))))
+        (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))
+    (field (lambda [(i i32/T)] Expression
+      (if (= count 1) (variant _ Temporary offset) (variant _ Fragment (block-field offset i)))))
+    (saved (match target
+      ((Indirect _ index) (variant CallTarget Indirect (field arity) index))
+      ((TableSlot name _ sig width) (variant CallTarget TableSlot name (field arity) sig width))
+      (_ target)))
+    (operands (list/reverse args))
+    (stack (match target
+      ((:or (Indirect value _) (TableSlot _ value _ _)) (list/prepend value operands))
+      (_ operands)))
+    (call (invocation saved (list/of-iter (iter/map (iter/range 0 arity) field)) opening))
+    (invoke (try/result (tail-result ctx (get shape result) call position)))
+    (info (get ctx branches))]
+    (do
+      (if (> count 1) (match (get ctx bindings) ((Some b) (require-pair b)) (_ ())) ())
+      (set info exits (list/prepend (new TailExit offset values invoke) (get info exits)))
+      (variant _ Ok (variant _ Unary (variant Operator Numeric (text/format "(leave :tail" offset " "))
+        (result-expression stack true))))))
+
+; Each exit has its own signature and instruction offset.
+; Write both sides in linear time even when many sites share the same handler.
+(fn/private tail-exits [(ctx Reconstructor) (source text/T)] text/T
+  (match (get (get ctx branches) exits)
+    ((Empty) source)
+    ((:as (Link _ _) exits)
+      (let out (text/builder)
+        (do
+          (list/for-each exits (lambda [exit]
+            (do (open-values (with ctx {output out start (text/builder-length out)}) (get exit offset) (get (get exit values) count))
+              (text/append out (text/format "(block :tail" (get exit offset) " "))
+              (write-result-type out (get exit values))
+              (text/append out " (return "))))
+          (text/append out source)
+          (list/for-each (list/reverse exits) (lambda [exit]
+            (do (text/append out ")))] ")
+              (write-expression (list/prepend (get exit call) (list/empty)) out)
+              (text/append out ")"))))
+          (text/of-builder out))))))
+
 (fn/private reconstruct-call [(offset i32/T) (target CallTarget) (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T)
-  (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))
+  (stack (list/T Expression)) (shape CallSignature) (tail bool/T)
   (callee (option/T CallSignature) :optional)] (result/T text/T ExpressionError)
   (let/* [
-    ([remaining args] (try/result (take-arguments ctx position stack count params (list/empty) :callee callee)))
+    (params (get shape parameters))
+    (results (get shape result))
+    ([remaining args] (try/result (take-arguments ctx position stack (get params count) (variant _ Some params) (list/empty) :callee callee)))
     (actual (option/map callee (lambda [signature] (get signature result))))
-    (call (variant Expression Invoke target args))
     (opening (match (call-opening ctx offset target params results)
       ((Some head) (variant (option/T text/T) Some head))
       (_ (option/map (instruction-frequency ctx offset) (lambda [n] (text/format "(call/frequency " n " "))))))
-    (raw (match opening
-      ((Some head) (variant Expression Unary (variant Operator Numeric head) call))
-      ((None) call)))
+    (_ (if (and tail (protected-call ctx))
+      (return (finish-expression ctx (try/result (escape-call ctx position offset target args (option/value-or callee shape) opening)) remaining))
+      ()))
+    (raw (invocation target args opening))
     ; Subsequent instructions see the declared call result even when the function is known.
     (raw (match actual
       ((Some layout) :when (and (! tail) (! (same-results layout results)))
@@ -5765,8 +5837,6 @@
       ((Some group) :when (callback-group types group)
         (try/result (resolved-group-callback ctx group target failure)))
       (_ (pair/make target (try/result (callback-layout types target sig use))))))
-    (params (get shape parameters))
-    (arity (get params count))
     (results (get shape result))]
     (match stack
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
@@ -5774,7 +5844,7 @@
         (let/* [
           (annotation (variant Expression CallbackAnnotation (new RefType false (variant _ TypeIndex target)) shape))
           (callee (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))]
-          (reconstruct-call offset (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant _ Some params))))
+          (reconstruct-call offset (variant CallTarget Indirect callee target) rest ctx position args shape tail)))
       ((Link (Reference (Dynamic ref value)) args)
         (let/* [
           (source (match (get ref heap)
@@ -5790,7 +5860,7 @@
               (variant Expression Unary (variant Operator Numeric (text/format "(as " (get base label) " ")) callee))
             (if (function-subtype use types source field-target shape) callee
               (raise (variant ExpressionError UnsupportedOperandType position)))))]
-          (reconstruct-call offset (variant CallTarget Indirect checked) rest ctx position args arity results tail (variant option/T Some params))))
+          (reconstruct-call offset (variant CallTarget Indirect checked target) rest ctx position args shape tail)))
       ((Link (Reference (Function index {heap (:or (TypeIndex ty) (Exact ty))})) args)
         (let/* [
           (bindings (try/result (result/of-option (get ctx bindings) failure)))
@@ -5802,7 +5872,7 @@
             (! (results-fit types results (get ctx result))))
             (raise (variant ExpressionError UnsupportedSignature)) ()))]
           (reconstruct-call offset (variant CallTarget Direct (source-function bindings index))
-            rest ctx position args arity results tail (variant _ Some params) :callee actual)))
+            rest ctx position args shape tail :callee actual)))
       ((Link (Reference (Null heap)) args) :when (match heap
         ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (known-call-subtype use types ty target shape)) (_ false))
         (trapping-call ctx position args shape tail
@@ -6559,7 +6629,6 @@
                       (_ ())))]
                     (if (text/= (get callback label) "") (return (raise failure)) callback)))
                 (_ (return (raise failure))))))
-            (params (get shape parameters))
             (results (get shape result))
             (_ (match (get ctx bindings)
               ((Some bindings) :when (> (get results count) 1) (require-pair bindings)) (_ ())))
@@ -6581,9 +6650,7 @@
                     (or (callback-accepts-heap use types from to) (callback-accepts-heap use types to from))))))
                 (do (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
                   (trapping-call ctx position args shape tail (variant Expression Fragment "(trap)"))))
-              (_ (reconstruct-call offset (variant CallTarget TableSlot name slot shape) rest ctx position args (get params count)
-                results tail
-                (variant option/T Some params))))))
+              (_ (reconstruct-call offset (variant CallTarget TableSlot name slot shape address) rest ctx position args shape tail)))))
         ((:or (CallRef offset target) (ReturnCallRef offset target))
           (recover-ref-call offset target (match op ((ReturnCallRef _ _) true) (_ false)) rest ctx position stack))
         ((:or (Call offset index) (ReturnCall offset index))
@@ -6593,7 +6660,7 @@
               (tail (match op ((ReturnCall _ _) true) (_ false)))]
               (if (and tail (!= (get (get ctx result) count) (get (get sig result) count)))
                 (variant result/T Err (variant ExpressionError UnsupportedSignature))
-                (reconstruct-call offset (variant CallTarget Direct (source-function bindings index)) rest ctx position stack (get (get sig parameters) count) (get sig result) tail (variant option/T Some (get sig parameters))))))
+                (reconstruct-call offset (variant CallTarget Direct (source-function bindings index)) rest ctx position stack sig tail))))
             ((None) (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
         ((GlobalGet i)
           (let operand (try/result (global-operand ctx i false position))
@@ -7590,7 +7657,7 @@
     (let/* [
       (cells (text/builder))
       (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
-        (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T))))
+        (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T)) (list/empty)))
       (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
         result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
         (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
@@ -7600,7 +7667,8 @@
           ((Some i) :when (match bindings ((None) true) ((Some b) (! (i32/less-unsigned i (get b data-count)))))
             (return (variant result/T Err (variant ExpressionError DataIndex i))))
           (_ ()))
-        (try/result (reconstruct ops ctx 0 ((list/empty Expression))))))]
+        (try/result (reconstruct ops ctx 0 ((list/empty Expression))))))
+      (source (tail-exits ctx source))]
       (if (= (text/builder-length cells) 0) (variant result/T Ok source)
         (do (text/append cells "] ") (text/append cells source) (text/append cells ")")
           (variant result/T Ok (text/of-builder cells)))))))
@@ -8138,7 +8206,7 @@
 (fn/private allocation-text [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
   (slot SlotType) (ops (list/T Instruction)) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [
-    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create)))
+    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create) (list/empty)))
     (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
       (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
       (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))]

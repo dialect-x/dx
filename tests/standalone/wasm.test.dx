@@ -101,6 +101,21 @@
       ((Err (Expression (UnsupportedOperandType 3))) true)
       (_ false))))
 
+; A direct return_call leaves the try table before invoking the function that throws.
+(test "a protected tail call invokes its target outside the handler"
+  (let bytes (binary (byte-array/literal
+    1 4 1 96 0 0
+    3 3 2 0 0
+    13 3 1 0 0
+    7 7 1 3 114 117 110 0 1
+    10 18 2 4 0 8 0 11 11 0 31 64 1 0 0 0 18 0 11 11))
+    (match (wasm/declaration bytes "run")
+      ((Ok source)
+        (and
+          (text/contains source "(try (leave :tail")
+          (text/contains source "] (f0)))")))
+      (_ false))))
+
 ; A read must see the declared callback type even when the initializer is more specific.
 (test "a callback global preserves its parent when only the caller is selected"
   (let bytes (binary (byte-array/literal

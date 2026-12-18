@@ -430,11 +430,15 @@ Each body keeps its own record of callback checks and helper calls.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
 The [launcher checks](tests/launcher.mjs) cover nested bags and the exact omission count for 2,147,483,647 copies.
 
+[Wasm recovery](std/wasm.dx) evaluates tail-call arguments and dynamic targets under the original handlers.
+A labeled block passes them to a call outside the handlers.
+The [recovery tests](tests/cli-recovery.mjs) check exception identity, ordinary returns and 100,000 recursive calls.
+
 ## Next small milestone
 
-Preserve exception propagation when recovering Wasm tail calls inside a `try_table`.
-Evaluate arguments under the original handlers and invoke the callee after leaving them.
-Compare direct, indirect and reference tail calls with ordinary calls followed by a return.
+Recover `br_on_non_null` across reference families, including external and exception references.
+Check all label operands even when the tested reference is statically null.
+Preserve object identity, reference widening and continuation signatures.
 
 ## Implementation notes
 
