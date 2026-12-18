@@ -413,6 +413,12 @@
     (if (< slot 0) (binary/defer-instructions out (- -1 slot))
       (do (vector/push out 35) (binary/unsigned out slot)))))
 
+(fn/private pack-text [(bytes byte-array/T) (s text/T) (offset i32/T) (i i32/T :default 0)] i32/T
+  (if (= i (text/code-unit-length s)) offset
+    (if (byte-array/write-i16-le bytes offset (text/code-unit-at s i))
+      (pack-text bytes s (+ offset 2) (+ i 1))
+      (trap))))
+
 ; Resolve all references after global initializers have claimed their shared literals.
 ; Small pools keep direct reads to avoid a separate loader.
 (fn/private finish-text [(plan Plan) (out (vector/T binary/Function))] unit/T
@@ -440,9 +446,7 @@
                 (vector/push code 16)
                 (binary/function-index code helper)
                 (binary/define-instructions (get plan heap) (array/of-vector code))
-                (iter/for-each (iter/range 0 count) (lambda [i]
-                  (if (byte-array/write-i16-le bytes (+ offset (* 2 i)) (text/code-unit-at s i)) () (trap))))
-                (pair/make (+ index 1) (+ offset (* 2 count)))))
+                (pair/make (+ index 1) (pack-text bytes s offset))))
             (do
               (vector/push code 35)
               (binary/unsigned code (if (< slot 0) (literal-slot plan s) slot))

@@ -292,7 +292,11 @@ ${fillers.join('\n')}
   // Compare the runner's own stack limit without assuming a platform-specific recursion depth.
   many[200] = '(test "recursion" [seed] (if (= seed -2147483648) (< (depth 20000) 0) true))'
   many[260] = '(test "trap 🙂" (trap))'
-  many[300] = '(test "comparison" (text/= "a🙂" "a🚀"))'
+  // Include the empty text and enough distinct strings to exercise delayed UTF-16 packing.
+  const labels = Array.from({length: 32}, (_, i) => `"${'λ'.repeat(i)}"`)
+  many[300] = `(test "comparison"
+  (let values (array/literal text/T ${labels.join(' ')} "a🙂")
+    (text/= (array/get values 32) "a🚀")))`
   many[389] = '(test "fresh 389" (table/call slots 0 [] bool/T))'
   write('a.test.dx', `(global (mut n) i32/T 0)
 (memory heap 1)
@@ -317,6 +321,7 @@ ${many.join('\n')}`)
   assert.deepEqual(table, [{name: 'dx.test:fresh 🙂', kind: 'table'}])
   assert.match(sequential.stdout, /fresh cases \(3 cases\).*fresh 389.*386 passed, 4 failed, 0 file errors/s)
   assert.match(sequential.stderr, /FAIL wrap.*case 2 of 3, replay with --seed -2147483648 --cases 1.*FAIL recursion.*case 2 of 3.*FAIL trap 🙂.*FAIL comparison.*UTF-16 offset 1/s)
+  assert.match(sequential.stderr, /expected: "a🚀"\n    actual: "a🙂"/)
   utimesSync(record, 100, 100)
   const grouped = run(1, '--jobs', '3', ...cases)
   assert.equal(grouped.stdout, sequential.stdout)

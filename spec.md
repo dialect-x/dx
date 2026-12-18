@@ -96,11 +96,15 @@ After a function body edit, the [resident checker](compiler/program.dx) reuses v
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
 An [editor regression](compiler/pipeline.test.dx) checks that renaming an imported type diagnoses an unused field in an unchanged file and that restoring the name clears the error.
 
+The [emitter](compiler/emit.dx) writes the UTF-16 code units of shared test literals into their final pool offsets.
+The [binary writer](compiler/binary.dx) writes ordinary literals directly into passive data segments.
+[Raw byte checks](compiler/binary.test.dx) and [command tests](tests/dx-test.mjs) cover empty text, non-ASCII values and surrogate pairs.
+
 ## Next small milestone
 
-Reduce the cost of emitting large text literals and compiling edited test suites.
-Preserve the exact UTF-16 code units in the Wasm data section and the shared literal pool.
-Compare the output of both paths, measure ordinary edited test runs and check cached launches separately.
+Avoid substituting type arguments for generic references that have no local body in the specialization graph.
+Keep the same expansion checks for direct calls, native references and methods, including collisions between declaration offsets.
+Measure compiler edit cycles and compare fresh diagnostics for growing recursive calls.
 
 ## Bootstrap details
 

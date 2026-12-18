@@ -869,6 +869,13 @@
 (fn/private data-bytes [(out (vector/T i32/T)) (bytes byte-array/T)] unit/T
   (do (unsigned out (byte-array/length bytes)) (append out bytes)))
 
+(fn/private append-text [(out (vector/T i32/T)) (s text/T) (i i32/T :default 0)] unit/T
+  (if (= i (text/code-unit-length s)) ()
+    (let unit (text/code-unit-at s i)
+      (do (vector/push out (i32/& unit 255))
+        (vector/push out (i32/>>> unit 8))
+        (append-text out s (+ i 1))))))
+
 (fn/private data-section [(out (vector/T i32/T)) (count i32/T) (items (array/T Data))
   (literals (array/T Segment))] unit/T
   (let data ((vector/create i32/T))
@@ -883,13 +890,10 @@
               (vector/push data 11)
               (data-bytes data bytes))))))
       (array/for-each literals (lambda [literal]
-        (let count (text/code-unit-length (get literal text))
+        (let s (get literal text)
           (do (vector/push data 1)
-            (unsigned data (* 2 count))
-            (iter/for-each (iter/range 0 count) (lambda [i]
-              (let unit (text/code-unit-at (get literal text) i)
-                (do (vector/push data (i32/& unit 255))
-                  (vector/push data (i32/>>> unit 8))))))))))
+            (unsigned data (* 2 (text/code-unit-length s)))
+            (append-text data s)))))
       (section out 11 data))))
 
 (fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
