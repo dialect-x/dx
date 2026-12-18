@@ -225,13 +225,13 @@
         (do
           (flush pending out)
           (vector/push out (variant _ Heading number level (inline body)))))
-      (let first (boundary line 0 true ascii/is-whitespace)
-        (if (= first (text/code-unit-length line)) (flush pending out)
+      (let content (ascii/trim line)
+        (if (= (text/code-unit-length content) 0) (flush pending out)
           (do
             (if (= (get pending first) 0)
               (set pending first number)
               (text/append (get pending body) " "))
-            (text/append (get pending body) (text/slice line first (trim-end line (text/code-unit-length line))))))))))
+            (text/append (get pending body) content)))))))
 
 ; Groups prose into paragraphs and ATX headings and preserves fenced code with LF line endings.
 ; Soft line breaks become spaces and equal-width backtick runs delimit inline code.

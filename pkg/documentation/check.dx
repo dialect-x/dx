@@ -17,15 +17,6 @@
 ; Separates module header diagnostics from the inventory of checked declarations.
 (struct Report [(header (option/T text/T)) (entries (array/T Entry))])
 
-(fn/private trim-range [(s text/T) (start i32/T) (end i32/T)] text/T
-  (if (>= start end) ""
-    (if (ascii/is-whitespace (text/code-unit-at s start)) (trim-range s (+ start 1) end)
-      (if (ascii/is-whitespace (text/code-unit-at s (- end 1))) (trim-range s start (- end 1))
-        (text/slice s start end)))))
-
-(fn/private trim [(s text/T)] text/T
-  (trim-range s 0 (text/code-unit-length s)))
-
 (fn/private value [(s text/T) (field comment/Field)] text/T
   (text/slice s (get field start) (get field end)))
 
@@ -72,7 +63,7 @@
 
 (fn/private header [(s text/T)] (option/T text/T)
   (match (comment/maybe-header s)
-    ((Some h) (problem s -1 (trim (get h markdown))))
+    ((Some h) (problem s -1 (ascii/trim (get h markdown))))
     (_ (if (or (text/= s "; @module") (text/starts-with s "; @module\n") (text/starts-with s "; @module\r"))
       (variant _ Some "expected a detached module header") (variant _ None)))))
 
@@ -83,7 +74,7 @@
       (array/any (text/split part "&") (lambda [word] (text/= word "private")))))))))
 
 (fn/private note [(block (option/T comment/Block))] text/T
-  (match block ((Some b) (trim (get b markdown))) (_ "")))
+  (match block ((Some b) (ascii/trim (get b markdown))) (_ "")))
 
 (fn/private inspect [(s text/T) (cursor location/T) (form comment/Declaration) (out (vector/T Entry))] unit/T
   (let/* [

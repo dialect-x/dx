@@ -1,37 +1,67 @@
+; @module
+; Recognizes ASCII digits and whitespace and converts ASCII letter case.
+; Trimming and case conversion preserve all non-ASCII UTF-16 units, including unpaired surrogates.
+
 ; Recognizes ASCII word separators.
 ; Accepts space and codes 9 through 13.
 (fn is-whitespace [(code i32/T)] bool/T
-  (match code ((:or (:range 9 13) 32) true) (_ false)))
+  (or (= code 32) (i32/less-unsigned (- code 9) 5)))
 
 ; Recognizes decimal digits in ASCII input.
 ; Accepts codes 48 through 57.
 (fn is-digit [(code i32/T)] bool/T
   (match code ((:range 48 57) true) (_ false)))
 
-(fn/private lower [(unit i32/T)] i32/T
-  (match unit ((:range 65 90) (+ unit 32)) (_ unit)))
+; A backward scan stops at -1 after consuming the entire input.
+(fn/private skip-whitespace [(s text/T) (at i32/T) (step i32/T)] i32/T
+  (if (and (i32/less-unsigned at (text/code-unit-length s)) (is-whitespace (text/code-unit-at s at)))
+    (skip-whitespace s (+ at step) step) at))
 
-(fn/private upper [(unit i32/T)] i32/T
-  (match unit ((:range 97 122) (- unit 32)) (_ unit)))
+(fn/private trimmed-end [(s text/T)] i32/T
+  (+ (skip-whitespace s (- (text/code-unit-length s) 1) -1) 1))
 
-(fn/private convert [(source text/T) (uppercase bool/T) (out (array/T i32/T)) (i i32/T)] text/T
-  (if (= i (array/length out)) (text/from-code-units out 0 i)
-    (let unit (text/code-unit-at source i)
-      (do
-        (array/set out i (if uppercase (upper unit) (lower unit)))
-        (convert source uppercase out (+ i 1))))))
+; Copy retained units directly so unpaired surrogates from a host survive trimming.
+(fn/private slice [(s text/T) (start i32/T) (end i32/T)] text/T
+  (let size (- end start)
+    (if (= size (text/code-unit-length s)) s
+      (let out (u16-array/repeat 0 size)
+        (do (u16-array/copy out 0 (ref/cast u16-array/T s) start size)
+          (ref/cast text/T out))))))
 
-; Converts ASCII A through Z to lowercase and preserves all other characters.
+; Removes leading ASCII whitespace.
+(fn trim-start [(source text/T)] text/T
+  (slice source (skip-whitespace source 0 1) (text/code-unit-length source)))
+
+; Removes trailing ASCII whitespace.
+(fn trim-end [(source text/T)] text/T
+  (slice source 0 (trimmed-end source)))
+
+; Removes ASCII whitespace from both ends without changing interior whitespace.
+(fn trim [(source text/T)] text/T
+  (let start (skip-whitespace source 0 1)
+    (slice source start (if (= start (text/code-unit-length source)) start (trimmed-end source)))))
+
+; The ASCII alphabets differ by one bit within their respective 26-unit ranges.
+(fn/private convert-unit [(unit i32/T) (first i32/T)] i32/T
+  (if (i32/less-unsigned (- unit first) 26) (i32/^ unit 32) unit))
+
+(fn/private convert [(source text/T) (first i32/T) (out u16-array/T) (i i32/T)] text/T
+  (if (= i (u16-array/length out)) (ref/cast text/T out)
+    (do
+      (u16-array/set out i (convert-unit (text/code-unit-at source i) first))
+      (convert source first out (+ i 1)))))
+
+; Converts ASCII A through Z to lowercase and preserves all other UTF-16 units.
 (fn lowercase [(source text/T)] text/T
-  (convert source false (array/new-default i32/T (text/code-unit-length source)) 0))
+  (convert source 65 (u16-array/repeat 0 (text/code-unit-length source)) 0))
 
-; Converts ASCII a through z to uppercase and preserves all other characters.
+; Converts ASCII a through z to uppercase and preserves all other UTF-16 units.
 (fn uppercase [(source text/T)] text/T
-  (convert source true (array/new-default i32/T (text/code-unit-length source)) 0))
+  (convert source 97 (u16-array/repeat 0 (text/code-unit-length source)) 0))
 
 (fn/private same [(left text/T) (right text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length left)) true
-    (if (= (lower (text/code-unit-at left i)) (lower (text/code-unit-at right i)))
+    (if (= (convert-unit (text/code-unit-at left i) 65) (convert-unit (text/code-unit-at right i) 65))
       (same left right (+ i 1)) false)))
 
 ; Compares text without allocating converted strings.

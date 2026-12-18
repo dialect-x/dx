@@ -17,19 +17,10 @@
 
 (fn/private ensure [(condition bool/T)] unit/T (if condition () (trap)))
 
-(fn/private skip [(s text/T) (at i32/T) (step i32/T)] i32/T
-  (if (and (i32/less-unsigned at (text/code-unit-length s)) (ascii/is-whitespace (text/code-unit-at s at)))
-    (skip s (+ at step) step) at))
-
-(fn/private trim [(s text/T)] text/T
-  (let start (skip s 0 1)
-    (if (= start (text/code-unit-length s)) ""
-      (text/slice s start (+ (skip s (- (text/code-unit-length s) 1) -1) 1)))))
-
 (fn/private rows [(source text/T) (visit (-> (array/T text/T) unit/T))] unit/T
   (array/for-each (text/lines source) (lambda [line]
     (let body (match (text/split-once line "#") ((Some [data _]) data) (_ line))
-      (if (text/= (trim body) "") () (visit (array/map (text/split body ";") trim)))))))
+      (if (text/= (ascii/trim body) "") () (visit (array/map (text/split body ";") ascii/trim)))))))
 
 (fn/private code [(s text/T)] i32/T
   (do (ensure (! (text/= s "")))

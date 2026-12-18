@@ -2786,6 +2786,10 @@ The character predicates in [std/ascii](../../../../std/ascii.dx) accept i32 cha
 `ascii/is-digit` recognizes the ten ASCII decimal digits.
 Both return false for values outside ASCII.
 
+Use `ascii/trim-start`, `ascii/trim-end` or `ascii/trim` to remove that whitespace from the start, end or both ends of text.
+Interior whitespace and non-ASCII spaces stay intact.
+Trimming and ASCII case conversion preserve unpaired UTF-16 units received from a host.
+
 Use `ascii/lowercase` and `ascii/uppercase` on text to convert only the English letters A through Z and a through z.
 Use `ascii/equal-ignore-case` for a direct comparison without constructing new strings.
 Non-ASCII characters remain distinct, including accented letters with different case.
@@ -2793,6 +2797,12 @@ Non-ASCII characters remain distinct, including accented letters with different 
 ```dx
 (import std/ascii)
 (import std/text)
+
+(test "trim ASCII whitespace but retain a nonbreaking space"
+  (and
+    (text/= (ascii/trim-start " \tname ") "name ")
+    (text/= (ascii/trim-end " name\r\n") " name")
+    (text/= (ascii/trim " \t\u00a0a  b\n") "\u00a0a  b")))
 
 (test "ASCII protocol comparison preserves Unicode distinctions"
   (and (ascii/equal-ignore-case "Host" "hOST")

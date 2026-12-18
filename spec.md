@@ -130,10 +130,14 @@ Direct functions can grant either callback case of a standard result beneath con
 The [effect checker](compiler/effect.dx) keeps `Ok` and `Err` separate through each `Some`, including the layer supplied by an optional argument.
 A returned closure can name the same cases independently of its construction.
 
+The [ASCII helpers](std/ascii.dx) trim space and codes 9 through 13 at either or both ends of text.
+Trimming and letter case conversion preserve all non-ASCII UTF-16 units, including unpaired surrogates from a host.
+The Unicode table generator and documentation tools share the same trimming rules.
+
 ## Next small milestone
 
-Use shared ASCII trimming in the Unicode generator and documentation tools.
-Preserve foreign UTF-16 units during trimming and ASCII case conversion.
+Add whitespace classification and trimming for Unicode text.
+Check all scalar values against the pinned Unicode version and keep the case and normalization tables out of whitespace-only programs.
 
 ## Implementation notes
 

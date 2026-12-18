@@ -1,5 +1,6 @@
 (import std/ascii)
 (import std/text)
+(import std/u16-array :as units)
 
 (test "ASCII conversion covers both alphabets and preserves adjacent punctuation"
   (let/* [
@@ -30,3 +31,40 @@
     (! (ascii/equal-ignore-case "x@" "X`"))
     (! (ascii/equal-ignore-case "[" "{"))
     (! (ascii/equal-ignore-case "a_" "A?"))))
+
+(test "ASCII whitespace excludes adjacent controls and values outside ASCII"
+  (and (! (ascii/is-whitespace 8)) (! (ascii/is-whitespace 14))
+    (! (ascii/is-whitespace 31)) (! (ascii/is-whitespace 33))
+    (! (ascii/is-whitespace 160)) (! (ascii/is-whitespace -1))
+    (! (ascii/is-whitespace -2147483648)) (! (ascii/is-whitespace 2147483647))))
+
+(test "ASCII trimming strips only the requested ends and keeps inner whitespace"
+  (let s " \t\n\u000b\u000c\r🙂 a\tb\n🙂\r\u000c\u000b\n\t "
+    (and (text/= (ascii/trim s) "🙂 a\tb\n🙂")
+      (text/= (ascii/trim-start s) "🙂 a\tb\n🙂\r\u000c\u000b\n\t ")
+      (text/= (ascii/trim-end s) " \t\n\u000b\u000c\r🙂 a\tb\n🙂"))))
+
+(test "ASCII trimming handles empty and all-whitespace text"
+  (let blank "\r\u000b\u000c\n\t "
+    (and (text/= (ascii/trim "") "")
+      (text/= (ascii/trim-start "") "")
+      (text/= (ascii/trim-end "") "")
+      (text/= (ascii/trim blank) "")
+      (text/= (ascii/trim-start blank) "")
+      (text/= (ascii/trim-end blank) ""))))
+
+(test "ASCII trimming stops at adjacent controls and non-ASCII spaces"
+  (and (text/= (ascii/trim "\t\u0008 a \u000e ") "\u0008 a \u000e")
+    (text/= (ascii/trim " \u0000 \u0000 ") "\u0000 \u0000")
+    (text/= (ascii/trim " \u00a0 x \u3000\n") "\u00a0 x \u3000")
+    (text/= (ascii/trim "\u0085 x \ufeff") "\u0085 x \ufeff")))
+
+(test "ASCII case conversion and trimming preserve unpaired UTF-16 units from a host"
+  (let source (ref/cast text/T (units/literal 9 55296 65 122 56320 13))
+    (and (text/= (ascii/lowercase source) (ref/cast text/T (units/literal 9 55296 97 122 56320 13)))
+      (text/= (ascii/uppercase source) (ref/cast text/T (units/literal 9 55296 65 90 56320 13)))
+      (text/= (ascii/trim-start source) (ref/cast text/T (units/literal 55296 65 122 56320 13)))
+      (text/= (ascii/trim-end source) (ref/cast text/T (units/literal 9 55296 65 122 56320)))
+      (text/= (ascii/trim source) (ref/cast text/T (units/literal 55296 65 122 56320)))
+      (ascii/equal-ignore-case source (ref/cast text/T (units/literal 9 55296 97 90 56320 13)))
+      (text/= source (ref/cast text/T (units/literal 9 55296 65 122 56320 13))))))
