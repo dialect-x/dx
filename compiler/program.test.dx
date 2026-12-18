@@ -5232,6 +5232,29 @@
         (_ false))
       (! (result/is-ok (run "first (variant _ Run local)"))))))
 
+(test "a guaranteed alternative covers the arm without hiding earlier callbacks"
+  (let/* [
+    (run (lambda [(first text/T) (second text/T) (third text/T) (guard text/T) (fallback text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(enum State (On) (Off)) (enum Pair (Both State (-> i32/T) State (-> i32/T) State (-> i32/T))) "
+        "(fn root [(x State) (flag bool/T)] i32/T :effects [] "
+        "  (let item (variant Pair Both x " first " (variant _ On) " second " (variant _ On) " third ") "
+        "    (let chosen (match item "
+        "      ((:or (Both (On) f _ _ _ _) (Both _ _ (On) f _ _) (Both _ _ _ _ (On) f)) " guard " f) "
+        "      (_ " fallback ")) (let alias chosen (alias)))))") "")))
+    (denied (lambda [(first text/T) (second text/T) (guard text/T) (fallback text/T)]
+      (match (run first second "local" guard fallback)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "local" "local" "read" "" "read"))
+      (result/is-ok (run "local" "local" "read" ":when true" "read"))
+      (denied "read" "local" "" "local")
+      (denied "local" "read" "" "local")
+      (denied "local" "local" ":when flag" "read")
+      (denied "local" "local" ":when (do (read) false)" "local"))))
+
 (test "host effects align callback names across alternatives with different binding orders"
   (let helpers (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "

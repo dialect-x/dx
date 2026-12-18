@@ -327,11 +327,15 @@ The [nestedCases model](verify/README.md) compares guard calls, setup, early ret
 An unknown field or payload cannot prevent a later immutable mismatch from ruling out a pattern.
 The [partialPatterns model](verify/README.md) exercises both field orders, writes through mutable fields and callbacks returned from the match.
 
+For an ordered `:or` pattern, the effect checker keeps every possible binding up to the first alternative that must match.
+That alternative guarantees coverage even when an earlier alternative might supply the callback.
+The [orderedAlternatives model](verify/README.md) checks unknown guards, shadowed callbacks and aliases of match results against emitted Wasm.
+
 ## Next small milestone
 
-Distinguish coverage from binding selection for ordered `:or` patterns in the effect checker.
-If a later alternative must match, keep the possible earlier bindings but exclude the arm’s fallback when there is no guard.
-Verify precedence, unknown guards and callbacks that escape through an alias.
+Stop following later match arms once an unguarded arm is certain to match after an earlier undecided pattern or guard.
+Keep the earlier arm’s possible effects and the setup of the subject.
+Verify guard calls, callbacks returned through aliases and early returns.
 
 ## Implementation notes
 
@@ -451,8 +455,9 @@ A later successful test still leaves the earlier field undecided.
 The [recordArms model](verify/README.md) checks 320 programs against emitted Wasm.
 
 Nested enum matches keep their inferred host effects through `:as` aliases.
-For overlapping `:or` alternatives the first proven match supplies the bindings, using the original tokens shared by the guard and body.
-If an earlier alternative is unresolved the checker keeps all possible callback targets.
+For overlapping `:or` alternatives the checker retains the original binding tokens shared by the guard and body.
+An unresolved alternative can still supply a callback, while a definite match rules out every later alternative.
+If a guard rejects those bindings the next arm runs without retrying the alternatives.
 The [aliasedEnumArms and alternativeEnumArms models](verify/README.md) exercise 640 programs across direct calls, captured messages and repeated invocations.
 
 Returned closures can defer unguarded nested enum matches on immutable captures or their own inputs.

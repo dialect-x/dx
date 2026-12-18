@@ -1708,6 +1708,44 @@ ${type}
   }
 }
 
+// A guaranteed later alternative can cover the arm while an earlier one can still supply its callback.
+function* orderedAlternatives() {
+  const cases = ['x11', 'x01', 'x00', '01x', '0x1', '1x1']
+  const pattern = '(:or (Pack (On) f _ _ _ _) (Pack _ _ (On) f _ _) (Pack _ _ _ _ (On) f))'
+  for (const tags of cases) for (const denied of [-1, 0, 1, 2, 3]) {
+    const target = i => denied === i ? 'read' : 'local'
+    const args = [...tags].map((tag, i) =>
+      (tag === 'x' ? 'x' : tag === '1' ? '(variant State On)' : '(variant State Off)') + ' ' + target(i))
+    for (const guard of ['', ' :when true', ' :when (do (tick) (>= n 2))']) {
+      for (const mode of ['call', 'invoke', 'discard']) {
+        const use = f => mode === 'call' ? '(' + f + ')' : f
+        const select = '(match item (' + pattern + guard + ' ' + use('f') + ') (_ ' + use(target(3)) + '))'
+        const body = mode === 'call' ? select
+          : '(let chosen ' + select + ' (let alias chosen ' + (mode === 'invoke' ? '(alias)' : '0') + '))'
+        const replay = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(enum State (On) (Off))
+(enum Message (Pack State (-> i32/T) State (-> i32/T) State (-> i32/T)))
+(fn root [(n i32/T)] i32/T
+  (let/* [(x (if (= (i32/& n 1) 1) (variant State On) (variant State Off)))
+          (item (do (tick) (variant Message Pack ${args.join(' ')})))]
+    ${body}))`
+        const text = replay.replace('i32/T\n  (let/*', 'i32/T :effects [tick]\n  (let/*')
+        const dynamic = guard.includes('tick')
+        const runs = (dynamic ? [0, 1, 2, 3] : [0, 1]).map(input => {
+          const first = tags.replace('x', String(input & 1)).indexOf('1')
+          const selected = first < 0 || (dynamic && input < 2) ? 3 : first
+          const calls = Number(mode !== 'discard' && selected === denied)
+          return {input, calls, ticks: 1 + Number(dynamic && first >= 0), result: mode === 'discard' ? 0 : 3 + 4 * calls}
+        })
+        const witness = runs.find(run => run.calls)
+        yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: '', replay}
+      }
+    }
+  }
+}
+
 function* catchAllGuards() {
   for (const left of ['read', 'local']) for (const right of ['local', 'read']) {
     for (const dead of ['local', 'read']) for (let mask = 0; mask < 8; mask++) {
@@ -6532,7 +6570,7 @@ const models = [
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [eventRows, 360, '(join out extra)', '()'],
-  [alternativeEnumArms, 320, '((Selected choice) (array/literal _ choice))', '((Selected _) (array/literal _ (array/get choices 0)))'],
+  [alternativeEnumArms, 320, '(vector/push out choice)', '(vector/push out (array/get choices 0))'],
   [catchAllGuards, 256, '(with arm {reordered true})', 'arm'],
   [unknownGuards, 96, '((Some {op (Bool false)}) false)', '((Some _) false)'],
   [literalGuards, 326, '((Some {guard (Some {op (Bool false)})}) (nested-arm value arms (+ i 1)))',
@@ -6541,6 +6579,7 @@ const models = [
   [aliasedEnumArms, 320, '((Alias child _) (nested-case value child))', '((Alias _ _) (variant _ Some true))'],
   [dispatchedEnumArms, 80, '(same-callbacks (get entry args) actual)', 'true'],
   [delayedEnumArms, 160, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
+  [orderedAlternatives, 270, '(match-choices source choices (+ i 1) true kept)', '(variant _ Some true)'],
   [partialPatterns, 144, '((None) (if certain (variant _ Some true) (variant _ None)))', '((None) (variant _ Some true))'],
   [nestedCases, 256, '((Some true) (match cases ((Link _ (Empty)) (variant _ Some true)) (_ (variant _ None))))',
     '((Some true) (variant _ Some true))'],
@@ -6863,7 +6902,7 @@ try {
   if (build) build(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])

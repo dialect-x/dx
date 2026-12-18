@@ -241,17 +241,24 @@
         (if (get shape partial) value
           (variant _ Aggregate (with shape {partial true})))))))
 
-(enum/private Choice (Selected pattern/Alternative) (NoMatch) (Undecided))
-
-; Stop at the first uncertain pattern because it may hide a later match.
-(fn/private selected-choice [(source Known) (choices (array/T pattern/Alternative)) (i i32/T)] Choice
+; A definite match covers the arm even when an earlier alternative could supply the bindings.
+; Collect every possible first match up to and including the first definite match.
+(fn/private match-choices [(source Known) (choices (array/T pattern/Alternative)) (i i32/T)
+  (uncertain bool/T) (kept (option/T (vector/T pattern/Alternative)))] (option/T bool/T)
   (match (array/maybe-get choices i)
+    ((None) (if uncertain (variant _ None) (variant _ Some false)))
     ((Some choice)
-      (match (nested-case source (get choice pattern))
-        ((Some true) (variant _ Selected choice))
-        ((Some false) (selected-choice source choices (+ i 1)))
-        (_ (variant _ Undecided))))
-    (_ (variant _ NoMatch))))
+      (let outcome (nested-case source (get choice pattern))
+        (match outcome
+          ((Some false) (match-choices source choices (+ i 1) uncertain kept))
+          (_
+            (do
+              (match kept
+                ((Some out) (vector/push out choice))
+                (_ ()))
+              (match outcome
+                ((Some true) (variant _ Some true))
+                (_ (match-choices source choices (+ i 1) true kept))))))))))
 
 ; Each alternative has its own tokens but the guard and body refer to the first set.
 ; An unknown alternative must not disappear behind an earlier known callback.
@@ -260,9 +267,9 @@
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     ; Keep the original binder tokens even when only a later alternative can match.
-    (choices (match (selected-choice source choices 0)
-      ((Selected choice) (array/literal _ choice))
-      (_ choices)))
+    (kept ((vector/create pattern/Alternative)))
+    (_ (match-choices source choices 0 false (variant _ Some kept)))
+    (choices (if (= (vector/length kept) 0) choices (array/of-vector kept)))
     (scopes (array/map choices (lambda [choice]
       (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project))
         (do (project local (get choice pattern) source) local)))))
@@ -2401,11 +2408,7 @@
   (if (accepts-all part) (variant _ Some true)
     (match (get part op)
       ((Alias child _) (nested-case value child))
-      ((Or choices)
-        (match (selected-choice value choices 0)
-          ((Selected _) (variant _ Some true))
-          ((NoMatch) (variant _ Some false))
-          ((Undecided) (variant _ None))))
+      ((Or choices) (match-choices value choices 0 false (variant _ None)))
       ((Record _ members)
         (match value
           ((Aggregate {partial false content (Record entries)}) (nested-fields members entries 0))

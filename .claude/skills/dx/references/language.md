@@ -2548,6 +2548,8 @@ An `:as` binding preserves the nested pattern and makes the matched value availa
 When the constructor tags establish which `:or` alternative matches first, only its bindings supply callback targets.
 For example, `(:or (Mail (Run f) _) (Mail _ (Run f)))` uses the left callback when both tasks are runnable.
 When several alternatives remain possible, the report includes the union of their callback targets.
+A guaranteed match rules out later alternatives even when an earlier alternative is uncertain.
+A guard that can reject the selected binding keeps the next arm reachable.
 Any unknown callback among them keeps the call unresolved.
 
 You can bind the whole record when the alternatives use the same field.

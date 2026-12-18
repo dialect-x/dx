@@ -613,6 +613,11 @@ Match the enclosing message, a nested task and a callback under aliases.
 Reverse the alternatives when both tasks can run and check the first matching callback against the emitted Wasm.
 The mutations accept an alias without checking its child or project bindings from the wrong alternative.
 
+Run `node verify/effect.mjs --model orderedAlternatives --mutate` for 270 programs and 720 executions.
+An unknown constructor can precede a guaranteed match, a mismatch or both.
+Count setup and guard calls and compare the first selected callback with a direct call or a call through an alias.
+Prematurely treating the unknown alternative as certain must expose a forbidden call.
+
 Run `node verify/effect.mjs --model recordArms --mutate` for 320 programs matching two immutable task fields.
 Compare positional and reordered named construction, reversing the alternatives while keeping the declaration order fixed.
 The mutation assumes a field always matches and must expose a forbidden fallback call when both tasks stop.
