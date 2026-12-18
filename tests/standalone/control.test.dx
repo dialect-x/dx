@@ -5,6 +5,12 @@
     (global/set visits (+ (global/get visits) 1))
     (< (global/get visits) 4)))
 
+(test "an operator resolves before, inside and after a lexical overload"
+  (let/* [
+    (before (+ 41 1))
+    (during (let + (lambda [(x i32/T)] (- 0 x)) (+ before)))]
+    (= (+ 41 during) -1)))
+
 (test "an immediate read and a later branch share one effectful initializer"
   (do
     (global/set visits 0)

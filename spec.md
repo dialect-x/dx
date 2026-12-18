@@ -54,10 +54,14 @@ The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches fr
 The [effect checker](compiler/effect.dx) skips symbolic callback projections for a record when every field has a built-in type that cannot carry callbacks.
 [Pipeline tests](compiler/pipeline.test.dx) keep discarded callbacks out of recursive reports and retain both known imports and unresolved calls.
 
+The [body checker](compiler/body.dx) remembers when a call with arguments in the same namespace can skip the built-in operation tables.
+It still looks up each binding in the current scope, including [locally shadowed operators](tests/standalone/control.test.dx).
+
 ## Next small milestone
 
-Avoid repeated checks for built-in operations when a plain call in the same namespace has already reached ordinary name resolution.
-Resolve the binding at each call site and verify local shadowing, aliases, pipeline stages and diagnostics.
+Add a map operation that updates an existing value or inserts an initial one on a miss.
+Let the callback change the same map and preserve its other writes, even when the map grows.
+Use it to count groups and summarize files and check the cost of repeated updates.
 
 ## Bootstrap details
 

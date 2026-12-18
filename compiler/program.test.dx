@@ -1198,6 +1198,13 @@
     "    (array/literal _ (variant (result/T i32/T bool/T) Ok 1))))")
     "2:37: expected bool/T in type argument, got i32/T"))
 
+(test "ordinary calls and intrinsic aliases with the same spelling keep their own scopes"
+  (result/is-ok (check
+    "(import dep :as m) (fn run [] bool/T (and (m/count-leading-zeros true) (= (m/get-n) 31)))"
+    (text/format
+      "(import std/i32 :as m) (fn count-leading-zeros [(n bool/T)] bool/T n) "
+      "(fn get-n [] i32/T (m/count-leading-zeros 1))"))))
+
 (test "declared call signatures respect shadowing, namespace and checking pass"
   (let/* [
     (input (load-program (text/format

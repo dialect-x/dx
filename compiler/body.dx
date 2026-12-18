@@ -5463,13 +5463,23 @@
         (_
           (match (simd/maybe-find name)
             ((Some op) (simd-operation scope form items name op))
-            (_ (ordinary-call scope form items written expected guide))))))))
+            (_
+              (do
+                (if (and (! stage) (> (array/length items) 1))
+                  (symbol/remember-ordinary (get scope index) (get scope owner) written) ())
+                (ordinary-call scope form items written expected guide)))))))))
 
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (written text/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (stage bool/T :default false)]
   (result/T Expr signature/Error)
   (let/* [
     (token (array/get items 0))
+    ; Pipeline stages and empty calls can skip special forms below.
+    ; For all other calls only the owner's imports and the spelling affect dispatch.
+    ; Resolve the binding again even for operators such as `+` that locals may shadow.
+    (_ (if (and (! stage) (> (array/length items) 1)
+      (symbol/ordinary-call (get scope index) (get scope owner) written))
+      (return (ordinary-call scope form items written expected guide)) ()))
     (resolved (match (symbol/scalar (get scope index) (get scope owner) written)
       ((Some value) value)
       (_ (return (ordinary-call scope form items written expected guide)))))
