@@ -976,8 +976,9 @@ Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
 [XML tokenization](.claude/skills/dx/references/standard-library.md#xml) preserves original source spans and resolves namespaces without host access.
 
-`./dx search -i` matches Unicode case folds while reporting original lines.
-The default scanner still matches literal bytes.
+[`./dx search -i`](tools/search.dx) matches Unicode case folds while reporting original lines.
+The scanner keeps the byte offsets of each line, folds an ASCII prefix directly and decodes the remaining UTF-8 with replacement.
+The default scanner matches literal bytes and omits Unicode conversion.
 
 Immutable local copies reuse the original Wasm slot.
 Calls through a local closure or native callback use that slot directly.

@@ -4,6 +4,7 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:f
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
+import {search} from '../tools/search.mjs'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx search '))
@@ -45,6 +46,18 @@ try {
   check(['-l', '-i', '𐐀', '-'], 0, '-\n', '𐐨\n𐐨')
   check(['-i', '-l', 'AAAAB', 'tree'], 0, 'tree/z\ntree/🙂 folder/β\n')
   check(['-i', 'é', '-'], 1, '', 'e\u0301')
+  // The ASCII prefix may end in the middle of a match completed by a Unicode expansion.
+  check(['-i', 'ASSB', '-'], 0, '-:2:aAßB🙂\n-:3:ASSBΓ\n', 'x\r\naAßB🙂\rASSBΓ')
+  check(['-i', '𐐀i\u0307', '-'], 0, '-:2:x𐐨İ!\n', '🙂\nx𐐨İ!')
+  const boundary = 'a'.repeat(65535) + 'K😀'
+  check(['-i', 'ak😀', '-'], 0, '-:1:' + boundary + '\n', boundary)
+  assert.throws(() => search([...flags, '-i', '\udfff', '-']), /Unpaired UTF-16 surrogate in search term/)
+  const broken = Buffer.from([65, 226, 130, 66, 13, 10, 237, 160, 128, 13, 240, 144, 128])
+  check(['-i', '�', '-'], 0, '-:1:A�B\n-:2:���\n-:3:�\n', broken)
+  check(['�', '-'], 1, '', broken)
+  check(['-i', 'a�b', '-'], 0, '-:1:A�B\n', broken)
+  check(['-i', 'match', '-'], 1, '', 'MATCH\n\x00')
+  check(['-i', '-l', 'aaaab', '.'], 0, 'a b.dx\ntree/z\ntree/🙂 folder/β\nx.txt\n')
   check(['--', '-i', '-'], 0, '-:2:-i\n', '-I\n-i')
   check(['no results'], 1, '')
   check(['missing', 'absent'], 2, '')

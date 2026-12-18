@@ -2808,12 +2808,13 @@ It handles LF, CR and CRLF.
 Use `-l` for one path per matching file, `--` before a literal flag and `-` as a path to read stdin.
 Use `-i` or `--ignore-case` to match a substring of each line after Unicode full case folding.
 For example, `./dx search -i STRASSE` finds `Straße` and prints its original spelling.
-This mode decodes UTF-8 with replacement for invalid sequences and leaves normalization unchanged.
+This mode replaces each maximal subpart of malformed UTF-8 with U+FFFD and leaves normalization unchanged.
+Literal search compares the original bytes, so searching for U+FFFD without `-i` finds only the encoded character.
 Exit codes are 0 for matches, 1 for none and 2 for errors.
 
 With no paths the command searches the current directory and its `.claude/skills` if present.
 Search and the file finder share `tools/repository.dx`.
-The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules`, and symlinks.
+The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules` and symlinks.
 Explicit files bypass traversal filters.
 The host supplies one directory listing at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
