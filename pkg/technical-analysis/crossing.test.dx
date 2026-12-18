@@ -1,0 +1,183 @@
+(import bar)
+(import crossing)
+(import series)
+(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/option)
+
+(type/alias/private Values (array/T (option/T f64/T)))
+
+(fn/private value [(x f64/T)] (option/T f64/T)
+  (variant _ Some x))
+
+(fn/private numbers [(items (array/T i32/T))] Values
+  (array/map items (lambda [x] (value (f64/from-i32 x)))))
+
+(test "a level marks departures from equality and direct changes of side"
+  (let input (numbers (array/literal i32/T -1 0 0 1 2 0 1 -1 -2 0 -1 1))
+    (match (crossing/level input (f64/literal 0))
+      ((Ok (:array (Quiet) (Quiet) (Quiet) (Up) (Quiet) (Quiet)
+        (Up) (Down) (Quiet) (Quiet) (Down) (Up))) true)
+      (_ false))))
+
+(test "a moving reference can cross a constant series in either direction"
+  (let/* [
+    (left (array/repeat (value (f64/literal 2)) 8))
+    (right (numbers (array/literal i32/T 3 1 2 2 3 4 1 3)))]
+    (and
+      (match (crossing/pair left right)
+        ((Ok (:array (Quiet) (Up) (Quiet) (Quiet) (Down) (Quiet) (Up) (Down))) true)
+        (_ false))
+      (match (crossing/pair right left)
+        ((Ok (:array (Quiet) (Down) (Quiet) (Quiet) (Up) (Quiet) (Down) (Up))) true)
+        (_ false))
+      (match (crossing/pair right right)
+        ((Ok events) (array/all events (lambda [event] (equal/same event (variant crossing/T Quiet)))))
+        (_ false)))))
+
+(test "empty and singleton inputs retain their lengths and mismatches report both counts"
+  (let/* [
+    (empty (array/literal (option/T f64/T)))
+    (one (numbers (array/literal i32/T 3)))
+    (two (numbers (array/literal i32/T 1 2)))]
+    (and
+      (match (crossing/level empty (f64/literal 1)) ((Ok (:array)) true) (_ false))
+      (match (crossing/level one (f64/literal 1)) ((Ok (:array (Quiet))) true) (_ false))
+      (match (crossing/pair empty empty) ((Ok (:array)) true) (_ false))
+      (match (crossing/pair one one) ((Ok (:array (Quiet))) true) (_ false))
+      (match (crossing/pair empty one) ((Err (LengthMismatch 0 1)) true) (_ false))
+      (match (crossing/pair two one) ((Err (LengthMismatch 2 1)) true) (_ false)))))
+
+(fn/private breaks-history [(gap (option/T f64/T))] bool/T
+  (let/* [
+    (low (value (f64/literal -1)))
+    (high (value (f64/literal 1)))
+    (input (array/literal _ low gap high low gap low high))
+    (zero (array/repeat (value (f64/literal 0)) (array/length input)))]
+    (and
+      (match (crossing/level input (f64/literal 0))
+        ((Ok (:array (Quiet) (Quiet) (Quiet) (Down) (Quiet) (Quiet) (Up))) true)
+        (_ false))
+      (match (crossing/pair input zero)
+        ((Ok (:array (Quiet) (Quiet) (Quiet) (Down) (Quiet) (Quiet) (Up))) true)
+        (_ false))
+      (match (crossing/pair zero input)
+        ((Ok (:array (Quiet) (Quiet) (Quiet) (Up) (Quiet) (Quiet) (Down))) true)
+        (_ false)))))
+
+(test "a missing value on either side interrupts both adjacent comparisons"
+  (breaks-history (variant _ None)))
+
+(test "NaN and both infinities interrupt observations and fail as levels even on empty input"
+  (let/* [
+    (zero (f64/literal 0))
+    (infinity (f64// (f64/literal 1) zero))
+    (invalid (array/literal f64/T (f64// zero zero) infinity (f64/neg infinity)))]
+    (array/all invalid (lambda [x]
+      (and (breaks-history (value x))
+        (match (crossing/level (array/literal (option/T f64/T)) x)
+          ((Err (InvalidLevel)) true) (_ false))
+        (match (crossing/level (numbers (array/literal i32/T -1 1)) x)
+          ((Err (InvalidLevel)) true) (_ false)))))))
+
+(test "both signs of zero are equal and the smallest nonzero values still cross"
+  (let/* [
+    (zero (f64/literal 0))
+    (tiny (f64/reinterpret-i64 (i64/from-i32 1)))
+    (input (array/literal _ (value (f64/neg zero)) (value zero) (value tiny)
+      (value zero) (value (f64/neg tiny)) (value tiny)))]
+    (array/all (array/literal f64/T zero (f64/neg zero)) (lambda [threshold]
+      (match (crossing/level input threshold)
+        ((Ok (:array (Quiet) (Quiet) (Up) (Quiet) (Down) (Up))) true)
+        (_ false))))))
+
+(test "opposite finite extremes can cross even when their difference would overflow"
+  (let/* [
+    (limit (f64/reinterpret-i64 (i64/literal "9218868437227405311")))
+    (high (value limit))
+    (low (value (f64/neg limit)))
+    (left (array/literal _ high low low high))
+    (right (array/literal _ low high low low))]
+    (match (crossing/pair left right)
+      ((Ok (:array (Quiet) (Down) (Quiet) (Up))) true)
+      (_ false))))
+
+(fn/private bucket [(start i32/T) (price i32/T) (samples i32/T)] bar/Bucket
+  (let tick (i64/from-i32 price)
+    (new bar/Bucket (i64/from-i32 start) tick tick tick tick (i64/from-i32 0) samples)))
+
+(test "real moving averages restart comparisons after warmup, partial buckets and absent intervals"
+  (let buckets (array/literal bar/Bucket
+    (bucket 0 10 2) (bucket 2 10 2) (bucket 4 16 2) (bucket 6 4 2) (bucket 8 99 1)
+    (bucket 10 20 2) (bucket 12 20 2) (bucket 14 14 2)
+    (bucket 18 4 2) (bucket 20 4 2) (bucket 22 20 2))
+    (match (series/sma buckets 2 2)
+      ((Ok mean)
+        (and
+          (match (crossing/level mean (f64/literal 11))
+            ((Ok (:array (Quiet) (Quiet) (Up) (Down) (Quiet)
+              (Quiet) (Quiet) (Quiet) (Quiet) (Quiet) (Up))) true)
+            (_ false))
+          (match (series/ema buckets 2 2)
+            ((Ok smooth)
+              (match (crossing/pair mean smooth)
+                ((Ok (:array (Quiet) (Quiet) (Down) (Up) (Quiet)
+                  (Quiet) (Quiet) (Up) (Quiet) (Quiet) (Down))) true)
+                (_ false)))
+            (_ false))))
+      (_ false))))
+
+(fn/private unchanged [(items Values) (original Values)] bool/T
+  (iter/all (iter/range 0 (array/length items))
+    (lambda [i] (ref/same (array/get items i) (array/get original i)))))
+
+(test "crossings leave both inputs untouched and each call owns its output slots"
+  (let/* [
+    (left (numbers (array/literal i32/T 1 4 2)))
+    (right (numbers (array/literal i32/T 5 2 3)))
+    (a (array/clone left))
+    (b (array/clone right))
+    (level (crossing/level left (f64/literal 3)))
+    (pair (crossing/pair left right))]
+    (match level
+      ((Ok events)
+        (do
+          (array/set events 1 (variant _ Quiet))
+          (and (unchanged left a) (unchanged right b)
+            (match pair ((Ok (:array (Quiet) (Up) (Down))) true) (_ false)))))
+      (_ false))))
+
+; Generated prices range from -3 to 3 and the code 4 represents a gap.
+(fn/private observations [(codes (array/T i32/T))] Values
+  (array/map codes (lambda [x]
+    (if (= x 4) (variant (option/T f64/T) None) (value (f64/from-i32 x))))))
+
+; Recompute each transition independently from two small integer differences.
+(fn/private expected [(left (array/T i32/T)) (right (array/T i32/T)) (i i32/T)] crossing/T
+  (if (= i 0) (variant _ Quiet)
+    (let/* [
+      (a (array/get left (- i 1)))
+      (b (array/get right (- i 1)))
+      (c (array/get left i))
+      (d (array/get right i))
+      (before (- a b))
+      (after (- c d))]
+      (if (or (= a 4) (= b 4) (= c 4) (= d 4)) (variant _ Quiet)
+        (if (and (<= before 0) (> after 0)) (variant _ Up)
+          (if (and (>= before 0) (< after 0)) (variant _ Down) (variant _ Quiet)))))))
+
+(test "generated levels and pairs agree with independent integer transitions at every index" [seed]
+  (let/* [
+    (codes (gen/repeat (gen/integer -3 4) 48))
+    ([threshold [left right]] (gen/sample (gen/both (gen/integer -3 3) (gen/both codes codes)) seed))
+    (fixed (array/repeat threshold (array/length left)))
+    (values (observations left))]
+    (and
+      (match (crossing/level values (f64/from-i32 threshold))
+        ((Ok events) (equal/same events (array/init 48 (lambda [i] (expected left fixed i)))))
+        (_ false))
+      (match (crossing/pair values (observations right))
+        ((Ok events) (equal/same events (array/init 48 (lambda [i] (expected left right i)))))
+        (_ false)))))

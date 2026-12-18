@@ -1,0 +1,56 @@
+; @module
+; Marks crossings of a fixed level or a second aligned series.
+; Each result has one entry per input slot and the first is always `Quiet`.
+; A missing or nonfinite observation in either series breaks the comparison at that slot and the next.
+
+(import std/array)
+(import std/equal)
+(import std/f64)
+(import std/option)
+(import std/result)
+
+; Records a move from at or below to strictly above (`Up`) or from at or above to strictly below (`Down`).
+; All other transitions yield `Quiet`, including a move onto the reference.
+(enum T (Quiet) (Up) (Down) :derive [equal/Eq])
+
+; Identifies a nonfinite level or reports the left and right lengths when they differ.
+(enum Error (InvalidLevel) (LengthMismatch i32/T i32/T) :derive [equal/Eq])
+
+(type/alias/private Values (array/T (option/T f64/T)))
+(type/alias/private Reference (-> i32/T (option/T f64/T)))
+
+; Equality allows either direction on the next observation and a gap allows neither.
+(fn/private scan [(values Values) (reference Reference) (events (array/T T)) (i i32/T)
+  (can-rise bool/T) (can-fall bool/T)] (array/T T)
+  (if (= i (array/length events)) events
+    (match (array/get values i)
+      ((Some x) :when (f64/is-finite x)
+        (match (reference i)
+          ((Some y) :when (f64/is-finite y)
+            (do
+              (if (and can-rise (f64/> x y)) (array/set events i (variant _ Up))
+                (if (and can-fall (f64/< x y)) (array/set events i (variant _ Down)) ()))
+              (scan values reference events (+ i 1) (f64/<= x y) (f64/>= x y))))
+          (_ (scan values reference events (+ i 1) false false))))
+      (_ (scan values reference events (+ i 1) false false)))))
+
+(fn/private detect [(values Values) (reference Reference)] (result/T (array/T T) Error)
+  (let events (array/repeat (variant T Quiet) (array/length values))
+    (variant _ Ok (scan values reference events 0 false false))))
+
+; Marks crossings of a finite `threshold` between consecutive observations in `values`.
+; Returns `InvalidLevel` for NaN or either infinity even when the input is empty.
+(fn level [(values (array/T (option/T f64/T))) (threshold f64/T)] (result/T (array/T T) Error)
+  (if (f64/is-finite threshold)
+    (let fixed (variant option/T Some threshold)
+      (detect values (lambda [_] fixed)))
+    (variant _ Err (variant _ InvalidLevel))))
+
+; Marks crossings of `left` relative to `right` at corresponding indices.
+; Both inputs must cover the same buckets in the same order.
+; Returns `LengthMismatch` when the arrays have different lengths.
+(fn pair [(left (array/T (option/T f64/T))) (right (array/T (option/T f64/T)))]
+  (result/T (array/T T) Error)
+  (if (= (array/length left) (array/length right))
+    (detect left (lambda [i] (array/get right i)))
+    (variant _ Err (variant _ LengthMismatch (array/length left) (array/length right)))))

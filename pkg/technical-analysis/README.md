@@ -1,6 +1,6 @@
 # Technical analysis
 
-Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar`, `ta/tape`, `ta/series` or `ta/indicator`.
+Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar`, `ta/tape`, `ta/series`, `ta/crossing` or `ta/indicator`.
 
 ## One-minute bars
 
@@ -135,6 +135,54 @@ Starts must increase strictly and be multiples of the width.
 Each sample count must be between one and the width inclusive.
 Bucket errors carry the zero-based index of the first invalid entry.
 Temporary price storage scales with the longest complete run and never with the duration of a gap or an oversized period.
+
+## Directional crossings
+
+The [crossing module](crossing.dx) marks changes in the position of an indicator relative to a reference.
+Pass the optional values from `series` to `(crossing/level values threshold)` for a fixed level or to `(crossing/pair left right)` for a moving reference.
+For a pair, use the same buckets in the same order for both series.
+The functions return `Ok` with a fresh array of `crossing/T` events and leave the inputs unchanged.
+Each event belongs to the bucket at its index.
+
+| Event | Previous position | Current position |
+| --- | --- | --- |
+| `Up` | At or below the reference | Above it |
+| `Down` | At or above the reference | Below it |
+
+All other transitions yield `Quiet`, including moves onto the reference.
+The first slot is always `Quiet`.
+A missing value (`None`), NaN or infinity on either side makes that slot and the next `Quiet`.
+Keep missing observations in place so the comparison cannot span a gap.
+The functions compare values directly and treat both signs of zero as equal.
+
+Here the two-bucket average drops below three at index 2.
+It crosses above the three-bucket average at index 3 and back below it at index 5.
+
+```dx
+(import bar)
+(import crossing)
+(import series)
+(import std/array)
+
+(test "two moving averages cross only after both have values in consecutive buckets"
+  (let/* [
+    (closes (array/literal i32/T 4 2 0 7 2 3))
+    (buckets (array/init (array/length closes) (lambda [i]
+      (let tick (i64/from-i32 (array/get closes i))
+        (new bar/Bucket (i64/from-i32 i) tick tick tick tick (i64/from-i32 1) 1)))))
+    (short (match (series/sma buckets 1 2) ((Ok values) values) (_ (return false))))
+    (long (match (series/sma buckets 1 3) ((Ok values) values) (_ (return false))))]
+    (and
+      (match (crossing/level short (f64/literal 3))
+        ((Ok (:array (Quiet) (Quiet) (Down) (Up) (Quiet) (Down))) true)
+        (_ false))
+      (match (crossing/pair short long)
+        ((Ok (:array (Quiet) (Quiet) (Quiet) (Up) (Quiet) (Down))) true)
+        (_ false)))))
+```
+
+A nonfinite threshold returns `(Err (InvalidLevel))` even with empty input.
+Different lengths return `(Err (LengthMismatch left-count right-count))` in input order.
 
 ## Paired technical indicators
 
