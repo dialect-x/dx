@@ -33,7 +33,7 @@ if bash < "$repo/install.sh"; then exit 1; fi
 rm "$bin"
 bash < "$repo/install.sh"
 current=$(readlink "$bin")
-dx help std/array/map | grep -F 'Transforms every array element.'
+dx help --sexp std/array/map | grep -F '(member "std/array/map"'
 dx upgrade --help | grep -F 'dx upgrade'
 dx upgrade
 [[ $(readlink "$bin") == "$current" ]]
