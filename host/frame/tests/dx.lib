@@ -1,0 +1,4 @@
+(library "frame-probe"
+  (depend frame (path "../../../pkg/frame"))
+  (target probe (component "probe.dx")
+    (world "dx:frame/scene@0.1.0" (path "../../../wit/frame/0.1.0"))))

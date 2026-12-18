@@ -58,6 +58,7 @@ async function verify() {
     'dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md',
     '.claude-plugin/marketplace.json', 'plugins/dx-language/plugin.json', 'plugins/dx-language/skills/dx/SKILL.md',
   ]
+  if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml')
   for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit', 'host'] : []), guides]) {
     const options = {
       recursive: true, errorOnExist: true, force: false,
@@ -66,6 +67,7 @@ async function verify() {
         file.endsWith('.md') || hostChecks.has(file) ||
         (path === 'tools' && (file.endsWith('.mjs') || basename(file) === 'check-docs.sh')) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
+        (includeNative && path === 'host' && (file.endsWith('.rs') || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
@@ -194,6 +196,7 @@ async function verify() {
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
   await runChecks([
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
+    ['dusk', './dx', 'test', '--workspace', '.', 'app/dusk/harbor.dx'],
     ['documentation', './dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx'],
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],

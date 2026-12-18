@@ -2,6 +2,7 @@
 
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
+The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 
 ## Supervise asynchronous jobs
 

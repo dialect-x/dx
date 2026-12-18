@@ -1,0 +1,130 @@
+; @module
+; Builds a pixel landscape in a 320 by 200 grid.
+
+(import frame/rectangle)
+(import std/array)
+(import std/iter)
+(import std/vector)
+
+(struct/private Canvas [(width i32/T) (height i32/T) (items (vector/T rectangle/T))])
+
+; Scaling the two edges independently keeps adjacent fills flush.
+(fn/private box [(c Canvas) (x i32/T) (y i32/T) (w i32/T) (h i32/T) (ink i32/T)] unit/T
+  (let/* [
+    (left (i32// (* x (get c width)) 320))
+    (right (i32// (* (+ x w) (get c width)) 320))
+    (top (i32// (* y (get c height)) 200))
+    (bottom (i32// (* (+ y h) (get c height)) 200))]
+    (vector/push (get c items) (new rectangle/T left top (- right left) (- bottom top) ink))))
+
+(fn/private sky [(c Canvas) (i i32/T)] unit/T
+  (if (= i 40) ()
+    (do
+      (box c 0 (* i 3) 320 3 (rectangle/rgba (+ 20 (* 6 i)) (+ 23 (* 2 i)) (+ 70 i) 255))
+      (sky c (+ i 1)))))
+
+(fn/private radius [(half i32/T) (y i32/T)] i32/T
+  (if (<= (+ (* half half) (* y y)) 1296) half (radius (- half 1) y)))
+
+(fn/private sun [(c Canvas) (y i32/T)] unit/T
+  (if (= y 36) ()
+    (let half (radius 36 y)
+      (do
+        (box c (- 204 half) (+ 83 y) (* 2 half) 2
+          (rectangle/rgba 255 (- 203 y) (- 121 y) 255))
+        (sun c (+ y 2))))))
+
+(fn/private wave [(x i32/T) (span i32/T)] i32/T
+  (let offset (i32/% x (* span 2))
+    (if (< offset span) offset (- (* span 2) offset))))
+
+(fn/private ridge [(c Canvas) (x i32/T)] unit/T
+  (if (= x 320) ()
+    (let/* [
+      (h (+ (wave (+ x 14) 46) (wave (* x 2) 13)))
+      (height (i32// (* h (wave (+ x 116) 160)) 170))]
+      (do
+        (box c x (- 120 height) 4 height (rectangle/rgba 66 42 94 255))
+        (ridge c (+ x 4))))))
+
+(fn/private water [(c Canvas) (tick i32/T) (i i32/T)] unit/T
+  (if (= i 40) ()
+    (let/* [
+      (y (+ 120 (* i 2)))
+      (drift (wave (+ (* i 29) (i32// tick 2)) 12))
+      (spread (+ (- 38 i) (i32// drift 2)))
+      (half (if (< spread 0) 0 spread))]
+      (do
+        (box c 0 y 320 2 (rectangle/rgba (- 136 (* 3 i)) (- 71 i) (- 123 i) 255))
+        (box c (- (+ 198 drift) half) y (* half 2) 1
+          (rectangle/rgba 255 166 102 (- 224 (* i 5))))
+        (water c tick (+ i 1))))))
+
+(fn/private boat [(c Canvas) (tick i32/T)] unit/T
+  (let/* [
+    (x (+ 68 (i32// (wave tick 240) 8)))
+    (y (+ 132 (i32// (wave tick 72) 24)))
+    (dark (rectangle/rgba 25 19 61 255))
+    (light (rectangle/rgba 255 229 175 255))]
+    (do
+      (box c (- x 29) (+ y 9) 62 2 (rectangle/rgba 255 170 156 126))
+      (box c (- x 20) y 42 3 dark)
+      (box c (- x 17) (+ y 3) 34 3 dark)
+      (box c (- x 14) (+ y 6) 28 2 dark)
+      (box c x (- y 39) 2 39 dark)
+      (box c (+ x 2) (- y 37) 6 4 (rectangle/rgba 252 101 83 255))
+      (sail c x y 1 light))))
+
+(fn/private sail [(c Canvas) (x i32/T) (y i32/T) (i i32/T) (ink i32/T)] unit/T
+  (if (= i 16) ()
+    (do
+      (box c (- x (+ 2 i)) (+ (- y 33) (* i 2)) i 2 ink)
+      (if (< i 5) ()
+        (box c (+ x 4) (+ (- y 33) (* i 2)) (- i 4) 2 (rectangle/rgba 255 166 114 255)))
+      (sail c x y (+ i 1) ink))))
+
+; Paints one replayable frame for a viewport between 1 and 16384 pixels on each axis.
+(fn draw [(width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
+  (if (or (< width 1) (> width 16384) (< height 1) (> height 16384)) (trap)
+    (let/* [
+      (c (new Canvas width height ((vector/create rectangle/T))))
+      (time (i32/rem-unsigned tick 1440))]
+      (do
+        (sky c 0)
+        (sun c -36)
+        (ridge c 0)
+        (water c time 0)
+        (boat c time)
+        (array/of-vector (get c items))))))
+
+(fn/private same [(a rectangle/T) (b rectangle/T)] bool/T
+  (and (= (get a x) (get b x)) (= (get a y) (get b y))
+    (= (get a width) (get b width)) (= (get a height) (get b height))
+    (= (get a rgba) (get b rgba))))
+
+(fn/private matches [(left (array/T rectangle/T)) (right (array/T rectangle/T)) (i i32/T)] bool/T
+  (if (= i (array/length left)) (= i (array/length right))
+    (and (< i (array/length right))
+      (same (array/get left i) (array/get right i))
+      (matches left right (+ i 1)))))
+
+(test "the animation loops at the shared period of its independent motions"
+  (let first (draw 320 200 0)
+    (and (matches first (draw 320 200 1440) 0)
+      (! (matches first (draw 320 200 48) 0))
+      (matches (draw 320 200 -1) (draw 320 200 (i32/rem-unsigned -1 1440)) 0))))
+
+(fn/private fits [(w i32/T) (h i32/T) (tick i32/T)] bool/T
+  (let items (draw w h tick)
+    (and (> (array/length items) 0) (<= (array/length items) 3276)
+      (array/all items (lambda [r]
+        (and (>= (get r x) 0) (>= (get r y) 0)
+          (>= (get r width) 0) (>= (get r height) 0)
+          (<= (+ (get r x) (get r width)) w)
+          (<= (+ (get r y) (get r height)) h)))))))
+
+(test "scaled fills fit tiny, odd and large viewports"
+  (and (fits 1 1 999) (fits 317 201 999) (fits 16384 16384 999)))
+
+(test "the last water reflection keeps a nonnegative width throughout its cycle"
+  (iter/all (iter/range 0 48) (lambda [tick] (fits 320 200 tick))))

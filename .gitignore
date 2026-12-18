@@ -1,4 +1,5 @@
 /_build/
+/target/
 /lib/dx.wasm
 /lib/tzdata/
 /.mooncakes/

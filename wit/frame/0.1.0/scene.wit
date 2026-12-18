@@ -1,0 +1,23 @@
+package dx:frame@0.1.0;
+
+/// Describes an ordered frame with no access to host devices.
+world scene {
+  /// Fills the half-open pixel bounds from (x, y) to (x + width, y + height).
+  record rectangle {
+    /// Measures the left edge from the viewport's left edge.
+    x: s32,
+    /// Measures the top edge from the viewport's top edge.
+    y: s32,
+    /// Gives the horizontal extent in pixels.
+    width: u32,
+    /// Gives the vertical extent in pixels.
+    height: u32,
+    /// Packs straight red, green, blue and alpha bytes from least to most significant.
+    rgba: u32,
+  }
+
+  /// Returns at most 3276 rectangles in back-to-front order for this logical tick.
+  /// The width and height must each be between 1 and 16384 pixels.
+  /// Clip to the viewport and composite source over destination on transparent black in the supplied color space.
+  export render: func(width: u32, height: u32, tick: u32) -> list<rectangle>;
+}

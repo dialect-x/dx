@@ -17,6 +17,7 @@ Pass their shared parent to `--workspace` when using a standalone compiler.
 - [Code analysis](analysis) checks local names and links nested results to parameter slots in compiler snapshots.
 - [Technical analysis](technical-analysis) computes paired moving averages and relative strength indices using SIMD.
 - [Physics](physics/motion.dx) advances independent points under gravity with a floor and fixed time steps.
+- [Frame](frame/rectangle.dx) packs RGBA colors and [encodes a rectangle list](frame/batch.dx) for the scene world.
 - [HTML](html) builds escaped fragments, local links and standalone documents.
 - [Documentation](documentation) identifies Markdown fences, tags and runnable examples in dX source.
 
