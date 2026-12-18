@@ -2576,11 +2576,13 @@
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
-; Retain both alternatives so a concrete result can join a projected field case by case.
+; Classify the innermost result but retain each option when joining concrete and projected fields.
 (fn/private result-field [(ctx signature/Context) (type signature/Type) (paths Targets)] (option/T Known)
-  (let paired (propagation/callback-pair type)
+  (let/* [
+    (leaf (default/row-leaf type))
+    (paired (propagation/callback-pair leaf))]
     (match (result-input ctx type (lambda [tag]
-      (if (or paired (text/= tag (result-callback-case type)))
+      (if (or paired (text/= tag (result-callback-case leaf)))
         (variant Known Direct (list/map paths (lambda [target]
           (match target
             ((Projected token steps "") (variant Target Projected token steps tag))
@@ -2592,7 +2594,7 @@
 ; Reports and explicit field grants must agree on which payloads can be invoked.
 (fn/private field-callback [(sig function/T) (type signature/Type) (paths Targets)] (option/T Known)
   (if (callback-parameter type) (variant _ Some (variant _ Direct paths))
-    (if (and (propagation/is-result type) (row-parameter sig type))
+    (if (and (propagation/is-result (default/row-leaf type)) (row-parameter sig type))
       (result-field (get sig body-context) type paths)
       (variant _ None))))
 

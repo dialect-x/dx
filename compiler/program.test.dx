@@ -5617,6 +5617,63 @@
       (reject "[(task A)" "[(mut task A)" "mutable callback field task")
       (reject "(call (get box task))" "(call (get box task)) (call (get box task))" "duplicate callback effect"))))
 
+(test "optional result field grants select only standard wrappers and callable cases"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(struct Box [(task (o/T (r/T i32/T (-> i32/T))))]) "
+      "(fn invoke [(box Box)] i32/T :effects [(call (get box task))] "
+      "  (match (get box task) ((Some (Err f)) (f)) (_ 0)))"))
+    (grant (lambda [(tag text/T)] (text/replace code "task))]" (text/format "task) " tag ")]"))))
+    (reject (lambda [(input text/T) (dependency text/T) (reason text/T)] bool/T
+      (match (check input dependency)
+        ((Err {message message}) (text/= message reason))
+        (_ false))))
+    (fake (lambda [(name text/T) (decl text/T)] bool/T
+      (let copy (lambda [(input text/T)] (text/format "(import dep) " (text/replace input name "dep/T")))
+        (and
+          (reject (copy code) decl "task is not a callback field")
+          (reject (copy (grant "Err")) decl "expected a result field with a callback in Err")))))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "invoke")
+        "(effects\n  (callback \"box\" \"task\" (case \"Err\") (path \"invoke\")))")
+      (result/is-ok (check (grant "Err") ""))
+      (reject (grant "Ok") "" "expected a result field with a callback in Ok")
+      (reject (grant "Some") "" "expected Ok or Err in a callback field permission")
+      (fake "o/T" "(enum (T A) (None) (Some A))")
+      (fake "r/T" "(enum (T A B) (Ok A) (Err B))"))))
+
+(test "a delayed optional result field keeps absent and unresolved callbacks distinct"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o) (import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (o/T (o/T (r/T (-> i32/T) (FnRef i32/T))))) "
+      "(struct Box [(task Task)]) (struct Outer [(inner Box)]) "
+      "(fn delay [(box Outer)] (-> i32/T :effects [(call (get (get box inner) task) Ok)]) :effects [] "
+      "  (lambda [] (match (get (get box inner) task) ((Some (Some (Ok f))) (f)) (_ 0)))) "
+      "(fn root [(flag bool/T) (other (-> i32/T))] i32/T :effects [] (apply (delay (new Outer (new Box VALUE)))))"))
+    (input (lambda [(value text/T)] (text/replace code "VALUE" value)))
+    (absent (input "(variant _ None)"))
+    (some (lambda [(value text/T)] (input (text/format "(variant _ Some (variant _ Some (variant _ " value ")))"))))
+    (reject (lambda [(source text/T) (reason text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check absent ""))
+      (result/is-ok (check (input "(variant _ Some (variant _ None))") ""))
+      (result/is-ok (check (some "Err (ref/func read)") ""))
+      (reject (some "Ok read") "root -> read -> env.read")
+      (reject (some "Err (do (read) (ref/func read))") "root -> read -> env.read")
+      (reject (input "(if flag (variant _ None) (variant _ Some (variant _ Some (variant _ Ok other))))")
+        "root -> indirect call")
+      (reject (text/replace absent "task) Ok)" "task) Err)") "delay -> indirect call")
+      (reject (text/replace absent "task) Ok)" "task) Ok) (call (get (get box inner) task))")
+        "duplicate callback effect (get (get box inner) task)")
+      (reject (text/replace absent "(inner Box)" "(mut inner Box)") "mutable callback field inner")
+      (reject (text/replace absent "(task Task)" "(mut task Task)") "mutable callback field task"))))
+
 (test "projected result cases remain distinct when joined with a concrete record"
   (let code (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

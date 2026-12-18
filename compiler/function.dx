@@ -440,8 +440,10 @@
           ((Link (Field field site) _)
             (do
               (if (get field checked) (raise (signature/error ctx site "a bounded callback field needs no call permission")) ())
-              (let tag (try/result (call-case ctx (get field type) entry "field"))
-                (match (signature/underlying (row-input ctx (get field type)))
+              (let/* [
+                (leaf (default/row-leaf (get field type)))
+                (tag (try/result (call-case ctx leaf entry "field")))]
+                (match (signature/underlying (row-input ctx leaf))
                   ({head (Builtin) name (:or "->" "FnRef")} (new signature/RowBinding slot tag))
                   (_ (raise (signature/error ctx site (text/format (get field name) " is not a callback field"))))))))))]
         (variant _ Ok (new signature/Dependency binding entry steps))))

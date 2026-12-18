@@ -2307,9 +2307,9 @@ Every field along the path must be immutable.
 If any branch returns an unknown callback, the checker leaves the returned arrow unannotated.
 
 Each field can hold a function, a native function reference or either wrapped in consecutive `option/T` layers.
-A field can also hold a standard result with a callback in either or both cases.
+A field can also hold a standard result with a callback in either or both cases, directly or inside consecutive standard options.
 An unqualified `(call (get box task))` covers both callbacks in that field.
-A known data case contributes no callback calls.
+A known data case or absent option contributes no callback calls.
 
 ```dx
 (import std/result)
@@ -2329,23 +2329,26 @@ A known data case contributes no callback calls.
 
 Append `Ok` or `Err` to grant only the callback in that case.
 The helper below can invoke the recovery callback.
+Omitting the optional field in a named initializer supplies `None`.
 Calling the success callback would fail the check even if every caller supplied a pure function.
 
 ```dx
+(import std/option)
 (import std/result)
 
-(struct Box [(task (result/T (-> i32/T) (-> i32/T)))])
+(struct Box [(task (option/T (result/T (-> i32/T) (-> i32/T))) :optional)])
 
 (fn/private recover [(box Box)] i32/T
   :effects [(call (get box task) Err)]
   (match (get box task)
-    ((Ok _) 0)
-    ((Err retry) (retry))))
+    ((Some (Err retry)) (retry))
+    (_ 0)))
 
 (test "a case grant permits only recovery"
   (and
-    (= (recover (new Box (variant _ Ok (lambda [] (trap))))) 0)
-    (= (recover (new Box (variant _ Err (lambda [] 7)))) 7)))
+    (= (recover (new Box {})) 0)
+    (= (recover (new Box {task (variant _ Ok (lambda [] (trap)))})) 0)
+    (= (recover (new Box {task (variant _ Err (lambda [] 7))})) 7)))
 ```
 
 The selected case must carry a callback.

@@ -714,14 +714,16 @@ Run `node verify/effect.mjs --model delayedFields --mutate` for 64 programs and 
 Check the returned type and the caller’s host access for direct and nested result fields.
 Switch the permitted case while keeping the body fixed and verify that granting both cases would admit a forbidden host call.
 
-Run `node verify/effect.mjs --model resultFieldCases --mutate` for 768 programs and 1,536 executions.
+Run `node verify/effect.mjs --model resultFieldCases --mutate` for 960 programs and 2,304 executions.
 Check each case permission separately and both orders of complementary permissions.
 Diagnose a missing grant on the helper with an unrestricted caller and replay the same body with a whole-field grant.
 Require both orders of complementary permissions to emit identical Wasm.
 Widening a single case to the entire field must allow an executable forbidden read.
 
-Run `node verify/effect.mjs --model resultFieldPaths --mutate` for 192 programs and 384 executions.
+Run `node verify/effect.mjs --model resultFieldPaths --mutate` for 240 programs and 576 executions.
 Select one or both result callbacks through a direct or nested field using a read or a record pattern.
+Both field models also wrap a closure and a native function reference in a result under two options.
+Replay both result cases and each absent layer, which must make no host calls.
 Check the reported field and case against each selected arm and compare the caller’s bound with the observed host calls.
 Dropping one branch from a merged result must expose a forbidden read.
 

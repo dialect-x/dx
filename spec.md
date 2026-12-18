@@ -201,6 +201,10 @@ The launcher checks both types and definitions in the same snapshot and exercise
 The checker validates the fixed callback at the call site even if the receiver ignores it.
 Only the other case can supply a row, including when the caller supplies the payload of an optional argument.
 
+A grant on an immutable result field can select either callback through consecutive standard options.
+The [effect checker](compiler/effect.dx) keeps both the field path and the case when the function passes that grant to a returned closure.
+The [field tests](compiler/program.test.dx) distinguish absent options from unresolved callbacks and reject mutable paths.
+
 [Word iteration](std/text.dx) consumes both units of a valid surrogate pair and counts an isolated surrogate as one position.
 The [word tests](tests/text.test.dx) cover every surrogate value next to a separator, another surrogate or the end of the input.
 
@@ -876,7 +880,8 @@ Each case keeps a shortest call path even when both bind the same effect row.
 For a visible immutable result field, the report includes the field path before the case.
 Direct parameters accept `(call task Ok)` or `(call task Err)` in the function bound and in a returned callback bound.
 A helper can grant both cases with `(call (get box task))` or only the error callback with `(call (get box task) Err)`.
-Returned callbacks can use the same grants through nested immutable fields.
+Returned callbacks can use the same grants through nested immutable fields and consecutive standard options.
+An omitted optional field or a `None` layer contributes no callback calls.
 The checker infers the field path for a direct return or a lambda forwarding its arguments to the field.
 For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 

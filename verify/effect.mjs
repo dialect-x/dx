@@ -541,7 +541,11 @@ function* resultFieldPaths(caseGrants = false) {
   // Start the mutation replay with a reachable host call in either case.
   const candidates = caseGrants ? [...targets].reverse() : targets
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const ok of ['->', 'FnRef']) for (const err of ['->', 'FnRef']) {
+  // Check both absent layers and a mixed callback pair before the direct results.
+  for (const [ok, err, optional] of [['->', 'FnRef', true], ['->', '->'], ['->', 'FnRef'], ['FnRef', '->'], ['FnRef', 'FnRef']]) {
+    const result = `(result/T (${ok} i32/T) (${err} i32/T))`
+    const task = optional ? `(option/T (option/T ${result}))` : result
+    const arm = pattern => optional ? `(Some (Some ${pattern}))` : pattern
     for (const nested of [false, true]) for (const pattern of [false, true]) {
       const fields = nested ? '"inner" "task"' : '"task"'
       const field = nested ? '(get (get box inner) task)' : '(get box task)'
@@ -551,22 +555,27 @@ function* resultFieldPaths(caseGrants = false) {
         const cases = [mask & 2 && 'Err', mask & 1 && 'Ok'].filter(Boolean)
         const rows = cases.map(name => `(callback "box" ${fields} (case "${name}") (path "helper"))`)
         const reports = {helper: `(effects\n  ${rows.join('\n  ')})`}
-        const match = `(match ${pattern ? 'task' : field} ((Ok f) ${mask & 1 ? '(apply f)' : '0'}) ((Err g) ${mask & 2 ? '(apply g)' : '0'}))`
+        const match = `(match ${pattern ? 'task' : field} (${arm('(Ok f)')} ${mask & 1 ? '(apply f)' : '0'}) (${arm('(Err g)')} ${mask & 2 ? '(apply g)' : '0'})${optional ? ' (_ 0)' : ''})`
         const body = pattern ? `(match ${source} ({task task} ${match}))` : match
-        const value = `(new Box (if flag (variant _ Ok ${ref(ok, success)}) (variant _ Err ${ref(err, failure)})))`
-        const text = `(import std/result)
+        const choice = `(if ${optional ? '(= flag 1)' : 'flag'} (variant _ Ok ${ref(ok, success)}) (variant _ Err ${ref(err, failure)}))`
+        const selected = optional
+          ? `(if (= flag 2) (variant _ None) (variant _ Some (if (= flag 3) (variant _ None) (variant _ Some ${choice}))))`
+          : choice
+        const value = `(new Box ${selected})`
+        const text = `(import std/result)${optional ? ' (import std/option)' : ''}
 (import/fn read "env" "read" [] i32/T)
-(struct Box [(task (result/T (${ok} i32/T) (${err} i32/T)))])
+(struct Box [(task ${task})])
 (struct Outer [(inner Box)])
 (fn local [] i32/T 42)
 (fn helper [(box ${tag})] i32/T :effects [(call ${field})]
   ${body})
-(fn root [(flag bool/T)] i32/T :effects []
+(fn root [(flag ${optional ? 'i32/T' : 'bool/T'})] i32/T :effects []
   (helper ${nested ? `(new Outer ${value})` : value}))`
         const runs = [failure, success].map((name, input) => {
           const called = mask & (input ? 1 : 2)
           return {input, calls: Number(!!called && name === 'read'), result: !called ? 0 : name === 'read' ? 7 : 42}
         })
+        if (optional) runs.push({input: 2, calls: 0, result: 0}, {input: 3, calls: 0, result: 0})
         const expected = runs.some(run => run.calls)
         const path = expected ? ['root', 'helper', 'read'] : null
         if (caseGrants) {
@@ -6358,8 +6367,8 @@ const models = [
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))'],
   [inferredFields, 256, '(same-field (get item field) field)', 'true'],
   [delayedFields, 64, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
-  [resultFieldCases, 768, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
-  [resultFieldPaths, 192, '(list/append shared extras)', 'shared'],
+  [resultFieldCases, 960, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
+  [resultFieldPaths, 240, '(list/append shared extras)', 'shared'],
   [paths, 128, '(same-field (get x field) (get y field))',
     '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
   [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',

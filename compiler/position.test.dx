@@ -1603,6 +1603,19 @@
 (test "optional host rows preserve slot numbers and reject higher-order callbacks"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
 
+(test "optional result field grants display their path and case on delayed and immediate calls"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/option) (import std/result)\n"
+      "(struct Box [(task (option/T (result/T (-> i32/T) (FnRef i32/T))))]) (struct Outer [(inner Box)])\n"
+      "(fn delay [(box Outer)] (-> i32/T :effects [(call (get (get box inner) task) Err)]) :effects []\n"
+      "  (lambda [] (match (get (get box inner) task) ((Some (Err g)) (apply g)) (_ 0))))\n"
+      "(fn use [(box Outer)] i32/T (apply (delay box)))")))
+    (row "(row (get (get 0 inner) task) Err)")]
+    (and
+      (text/= (query 3 5) (text/format "(-> Outer (-> i32/T :effects [" row "]) :effects [])"))
+      (text/= (query 5 5) (text/format "(-> Outer i32/T :effects [" row "])")))))
+
 (test "optional result rows preserve both wrappers and the callback position"
   (let query (wrapper-query (text/format
     "(import std/option :as o) (import std/result :as r)\n"
