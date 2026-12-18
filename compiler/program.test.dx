@@ -3603,6 +3603,56 @@
         "(fn ok [(v eq/T)] bool/T (match v ((:is (-> (array/T dep/Row) Step) _) true) (_ false)))")
         "(struct Row [(n i32/T)])")))))
 
+(test "structural record casts retain distinct source types and declared parents"
+  (let/* [
+    (base "(struct Base [(left i32/T :packed 8)] :wasm/open :wasm/structural) ")
+    (child "(struct Child [(x i32/T :packed 8) (y f64/T)] :wasm/parent Base :wasm/structural) ")
+    (point "(struct Point [(x i32/T)] :wasm/structural) ")
+    (cast "(fn f [(v eq/T)] Point (ref/cast Point v))")
+    (valid (lambda [(input text/T)] (result/is-ok (check input ""))))]
+    (and
+      (valid (text/format point cast))
+      (valid (text/format base child "(fn f [(v any/T)] bool/T (ref/test (Nullable Child) v))"))
+      (valid (text/format base "(struct Extra [(x i32/T :packed 8) (ref text/T)] :wasm/parent Base)"))
+      (! (valid (text/format point "(import/fn read \"host\" \"read\" [Point] i32/T)")))
+      (valid "(struct/private Empty [] :wasm/structural) (fn f [(v eq/T)] bool/T (ref/test Empty v))")
+      (valid (text/format "(struct Row [(a i32/T) (b i64/T) (c f32/T) (d f64/T) (e v128/T)] :wasm/structural) "
+        "(fn f [(v eq/T)] i32/T (match v ((:is Row r) (get r a)) (_ 0)))"))
+      (! (valid (text/format "(struct Point [(x i32/T)]) " cast)))
+      (! (valid (text/format point "(struct Other [(x i32/T)] :wasm/structural) "
+        "(fn bad [(x Other)] Point x)"))))))
+
+(test "structural identity permits direct reads without granting identity to nested uses"
+  (let/* [
+    (record "(struct Shape [(n i32/T)] :wasm/structural) ")
+    (nested (lambda [(type text/T) (heap text/T) (target text/T)]
+      (let input (text/format type "(fn probe [(x " heap ")] bool/T (ref/test " target " x))")
+        (match (check input record)
+          ((Err {message message}) (text/starts-with message "invalid cast target"))
+          (_ false)))))]
+    (and
+      (nested record "eq/T" "(array/T Shape)")
+      (nested (text/format record "(type/alias Buffer (array/T Shape)) ") "eq/T" "Buffer")
+      (nested record "funcref" "(FnRef Shape bool/T)")
+      (nested record "eq/T" "(-> Shape i32/T)")
+      (nested record "eq/T" "(Nullable (array/T (Nullable Shape)))")
+      (nested "(import dep) " "eq/T" "(array/T dep/Shape)")
+      (nested "(import dep) " "funcref" "(FnRef dep/Shape bool/T)")
+      (result/is-ok (check "(import dep) (fn f [(x any/T)] dep/Shape (ref/cast dep/Shape x))" record)))))
+
+(test "structural layouts exclude unchecked representations and unrelated type groups"
+  (let reject (lambda [(code text/T)] (! (result/is-ok (check code ""))))
+    (and
+      (array/all (array/literal text/T "bool/T" "unit/T" "text/T" "(Nullable eq/T)" "(FnRef i32/T)" "(array/T i32/T)")
+        (lambda [type] (reject (text/format "(struct R [(field " type ")] :wasm/structural)"))))
+      (reject "(struct R [(mut x i32/T)] :wasm/structural)")
+      (reject "(struct/opaque R [] :wasm/structural)")
+      (reject "(struct (R A) [(x i32/T)] :wasm/structural)")
+      (reject "(struct R [] :wasm/structural :wasm/structural)")
+      (reject "(struct R [] :wasm/structural :wasm/open)")
+      (reject "(struct R [] :wasm/structural) (struct S []) (wasm/rec [R S])")
+      (reject "(struct R [] :wasm/open) (struct S [] :wasm/parent R :wasm/structural)"))))
+
 (test "cast targets need runtime identity through every array and callback layer"
   (let/* [
     (prefix "(struct Local []) (enum (Token A) (Only))\n")

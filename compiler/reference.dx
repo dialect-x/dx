@@ -68,7 +68,7 @@
           (_ false))))))
 
 ; Checks whether a type retains its identity across modules.
-; Local declarations lack a nominal marker even when the entry file has a name.
+; Local and structural records have no package marker for use inside another type.
 (fn identifiable [(entry text/T) (type signature/Type)] bool/T
   (match (signature/underlying type)
     ((:as {head (Named _)} base) (> (array/length (identity/marker entry base)) 0))
@@ -106,10 +106,12 @@
       (contains-checked (symbol/for-pass index) type (set/create)))))
 
 ; Validates a concrete cast or a checked pattern.
-; Requires runtime identity for each component of an array or function type.
+; A structural record supports direct field reads only.
+; An array or callback can consume a value, so each component still needs its own runtime identity.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (and (match (signature/underlying type)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
     ({head (Builtin) name label} (signature/array-heap label))
     (_ false))
-    (identifiable (signature/entry ctx) type) (! (guarded ctx type))))
+    (or (signature/structural-layout type) (identifiable (signature/entry ctx) type))
+    (! (guarded ctx type))))

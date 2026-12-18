@@ -477,6 +477,20 @@ Place `:wasm/open` after the field list and before an optional `:derive [traits]
 The annotation changes Wasm type identity even when all fields match.
 It leaves dX field visibility, construction and nominal type checking unchanged.
 
+For an external Wasm record with no dX package marker, use `(struct Sample [(n i32/T)] :wasm/structural)` to test its layout explicitly.
+Put `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options and before `:derive`.
+The record must have visible fields, no type parameters and no explicit `wasm/rec` group.
+Every field must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+Packed integers retain their storage widths.
+A structural child needs a structural parent.
+
+The [cast tests](../../../../tests/reference-cast.test.dx) cover equivalent field layouts with different dX names.
+A direct `ref/test`, `ref/cast` or `:is` can use this layout even when the declaration comes from another module.
+A matching object can come from any source with the same Wasm layout.
+Use named dX types to distinguish ordinary assignments.
+Array elements and callback signatures still require stable identities for checked casts.
+A structural record does not supply one for a surrounding type.
+
 To declare a final child, place `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` if another record will extend this one.
 Every parent must be open and a chain can have at most 63 links.

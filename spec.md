@@ -45,11 +45,14 @@ The [launcher tests](tests/local-compiler.mjs) compare this path with explicit w
 The [pattern emitter](compiler/emit.dx) uses a conditional branch per alternative when no values need binding.
 [Pattern tests](tests/standalone/pattern.test.dx) check that nested choices keep an outer alias and evaluate the guard once.
 
+The [record checker](compiler/record.dx) accepts `:wasm/structural` on concrete records with immutable numeric fields.
+[Cast tests](tests/reference-cast.test.dx) exercise direct layout checks, nulls, subtyping and distinct source names.
+
 ## Next small milestone
 
-Represent the Wasm shape of an immutable numeric record explicitly for dynamic casts.
-Keep ordinary records nominal and check parent layouts, local identity and cross-module links.
-Use the explicit layout only where [Wasm recovery](std/wasm.dx) needs to test or cast an erased reference.
+Recover dynamic tests, casts and conditional branches on erased references to immutable numeric Wasm records.
+Check parent and child layouts, packed fields and both branch outcomes against the original module.
+Keep rejecting targets whose layouts the compiler cannot check.
 
 ## Bootstrap details
 
@@ -1224,6 +1227,14 @@ Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root
 Ordinary records remain final.
 A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
+
+Use `:wasm/structural` after any parent options and before `:derive` to match an external Wasm layout without a package marker.
+Only a concrete `struct` or `struct/private` outside an explicit `wasm/rec` group can opt in.
+All fields must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+Packed fields retain their storage widths.
+A structural child requires a structural parent.
+Distinct declarations retain their own dX types even when their layouts match.
+
 The checker and reader support chains of up to 63 parent links.
 The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
 Inherited fields support numbers, vectors and references to GC data, functions, continuations, host values or exceptions.
@@ -6496,8 +6507,10 @@ After a failed guard, the checker discards exclusions that depend on mutable fie
 [Runtime type checks](tests/reference-cast.test.dx) can distinguish named records from other namespaces even when they have identical fields.
 Use `eq/of-ref` to widen a GC reference without changing identity or nullability.
 Use `ref/test` to check the target type and `ref/cast` to narrow the value or trap.
-Casts require runtime identity for the concrete target, including the components of array and function types.
-The entry namespace’s own unmarked records and enums cannot serve as cast targets.
+Nominal casts require runtime identity for the concrete target, including the components of array and function types.
+The entry namespace’s own unmarked nominal records and enums cannot serve as cast targets.
+A record with `:wasm/structural` can serve directly as a target, including under `Nullable`.
+Its layout alone cannot identify an array or function type for a checked cast.
 [Checked patterns](tests/checked-patterns.test.dx) test the type before projecting a payload or field.
 A concrete record pattern covers only that type, while `(struct _)` covers the entire struct class.
 The other equality reference classes are `array` and `i31`.

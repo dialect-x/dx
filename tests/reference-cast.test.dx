@@ -12,6 +12,36 @@
       (! (ref/test arrayref value))
       (ref/same row (ref/cast model/Row value)))))
 
+(struct/private Value [(n i32/T)] :wasm/structural)
+(struct/private Cell [(value i32/T)] :wasm/structural)
+(struct/private Short [(value i32/T :packed 16)] :wasm/structural)
+(struct/private Header [(code i32/T)] :wasm/open :wasm/structural)
+(struct/private Result [(kind i32/T) (value i64/T)] :wasm/parent Header :wasm/structural)
+
+(test "structural record casts respect storage, finality and package identity"
+  (let/* [
+    (v (new Value 42))
+    (erased (eq/of-ref v))
+    (cell (ref/cast Cell erased))]
+    (and
+      (ref/same erased (eq/of-ref cell))
+      (= (get cell value) 42)
+      (ref/test Cell erased)
+      (! (ref/test Header erased))
+      (! (ref/test Short erased))
+      (! (ref/test model/Row erased))
+      (! (ref/test Value (eq/of-ref (new model/Row 42))))
+      (ref/is-null (ref/cast (Nullable Cell) (ref/null eq/T))))))
+
+(test "an erased structural subtype exposes its immutable prefix"
+  (let value (eq/of-ref (new Result 7 (i64/literal "99")))
+    (and
+      (= (get (ref/cast Header value) code) 7)
+      (! (ref/test Result (eq/of-ref (new Header 7))))
+      (match value
+        ((:is Result {:kind}) (= kind 7))
+        (_ false)))))
+
 (test "erasing a nullable reference preserves absence"
   (let value (eq/of-ref (ref/null model/Row))
     (and (ref/is-null value)

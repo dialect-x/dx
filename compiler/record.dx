@@ -38,11 +38,17 @@
     (let token (array/get forms at)
       (match (get token value)
         ((Keyword "derive") :when (= (+ at 2) (array/length forms)) (variant _ Ok ()))
+        ((Keyword "wasm/structural") :when (or (= (+ at 1) (array/length forms))
+          (and (= (+ at 3) (array/length forms))
+            (match (get (array/get forms (+ at 1)) value) ((Keyword "derive") true) (_ false))))
+          (match forms
+            ((:array {value (Symbol (:or "struct" "struct/private"))} {value (Symbol _)} :rest) (variant _ Ok ()))
+            (_ (raise (signature/problem (get item source) token ":wasm/structural requires a concrete record with visible fields")))))
         ((Keyword "wasm/open") :when (= at 3) (check-options item forms (+ at 1)))
         ((Keyword "wasm/parent") :when (or (= at 3) (= at 4))
           (if (< (+ at 1) (array/length forms)) (check-options item forms (+ at 2))
             (raise (signature/problem (get item source) token "expected a type after :wasm/parent"))))
-        (_ (raise (signature/problem (get item source) token "expected :wasm/open, :wasm/parent Base or :derive [traits] in that order")))))))
+        (_ (raise (signature/problem (get item source) token "expected :wasm/open, :wasm/parent Base, :wasm/structural or :derive [traits] in that order")))))))
 
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
 (fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
@@ -113,6 +119,8 @@
         (item (heap-declaration type))
         (key (symbol/result-key item))
         (token (array/get items (+ i 1)))
+        (_ (if (signature/structural-layout type)
+          (raise (signature/problem file token "a structural record cannot belong to an explicit recursion group")) ()))
         (_ (if (map/contains groups key)
           (raise (signature/problem file token "type already belongs to a Wasm recursion group")) ()))
         ; The layout pass can omit this group entirely when no export needs it.
@@ -418,8 +426,17 @@
               (slots (try/result (array/try-init (- (array/length items) 1)
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only)))))]
               (do
+                (if (signature/structural-layout type)
+                  (try/result (array/try-for-each slots (lambda [slot]
+                    (match (signature/underlying (get slot type))
+                      ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} :when (! (get slot mutable)) (variant _ Ok ()))
+                      (_ (raise (signature/problem (get item source) (get slot token) "a structural record requires immutable numeric fields")))))))
+                  ())
                 (match bases
-                  ((Link base rest) (try/result (check-prefix ctx item base slots data-only rest)))
+                  ((Link base rest)
+                    (if (and (signature/structural-layout type) (! (signature/structural-layout base)))
+                      (raise (signature/problem (get item source) (get base token) "a structural record requires a structural Wasm parent"))
+                      (try/result (check-prefix ctx item base slots data-only rest))))
                   (_ ()))
                 (symbol/remember-members ctx type data-only (variant _ Fields slots) before)
                 (variant _ Ok slots)))))

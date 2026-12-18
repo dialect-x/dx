@@ -58,6 +58,44 @@ try {
   const producerWat = type => `(module ${type}
     (func (export "make") (result (ref $record))
       (struct.new $record (i32.const 42))))`
+  // Structural declarations keep their raw Wasm layout when a library supplies the name.
+  const exposed = directions(compile => {
+    const points = new Map([['app/raw', '(struct Point [(x i32/T)] :wasm/structural)']])
+    const provider = new WebAssembly.Module(compile(`
+      (import app/raw :as p)
+      (fn make [] p/Point (new p/Point 42))`, points))
+    const client = new WebAssembly.Module(compile(`
+      (struct Cell [(value i32/T)] :wasm/structural)
+      (fn accepts [(v (Nullable any/T))] bool/T (ref/test Cell v))
+      (fn cast [(v any/T)] i32/T (get (ref/cast Cell v) value))`))
+    return {provider, client}
+  })
+  const raw = assemble(`(module ${layout}
+    (func (export "make") (result (ref $record)) (struct.new $record (i32.const 37))))`)
+  const packed = assemble(`(module (type $byte (struct (field i8)))
+    (func (export "make") (result (ref $byte)) (struct.new $byte (i32.const 37))))`)
+  const marked = assemble(producerWat(first))
+  const reader = assemble(`(module ${layout}
+    (import "provider" "make" (func $make (result (ref $record))))
+    (func (export "read") (result i32) call $make struct.get $record 0))`)
+  for (const [{provider}, {client}] of exposed) {
+    for (const [module, expected] of [[provider, 42], [raw, 37]]) {
+      const exports = new WebAssembly.Instance(module).exports
+      const use = new WebAssembly.Instance(client).exports
+      assert.equal(new WebAssembly.Instance(reader, {provider: exports}).exports.read(), expected)
+      assert.equal(use.accepts(exports.make()), 1)
+      assert.equal(use.cast(exports.make()), expected)
+      assert.equal(use.accepts(null), 0)
+      for (const other of [marked, packed]) {
+        const value = new WebAssembly.Instance(other).exports.make()
+        assert.equal(use.accepts(value), 0)
+        assert.throws(() => use.cast(value), WebAssembly.RuntimeError)
+        assert.throws(() => new WebAssembly.Instance(reader, {provider: new WebAssembly.Instance(other).exports}),
+          WebAssembly.LinkError)
+      }
+    }
+  }
+
   const producer = producerWat(first)
   const consumer = (type, reversed) => {
     const declarations = [

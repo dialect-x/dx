@@ -167,6 +167,12 @@ For byte literal changes, run `node bench/byte-size.mjs`.
 Compare constant reads with the expected integer command for both signed and unsigned access.
 Comparing two literal reads can hide a redundant conversion shared by both.
 
+When changing record identity, run `node verify/nominal-records.mjs --compiler FILE.wasm`.
+The explicit path also works in an archive without a checkout seed.
+Check both direct casts and nested array or callback targets.
+A matching immutable layout permits reads while a surrounding array or function may also consume values.
+With Binaryen 132 available, use `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to check mixed links.
+
 For enum layout changes, run `node verify/nominal-enums.mjs` before and after editing the emitter.
 Compare matching aliases with mismatched owners, names, case counts and phantom arguments.
 Check linking, casts and fresh allocations independently.

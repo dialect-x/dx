@@ -86,8 +86,9 @@
       (_ false))))
 
 ; Distinguishes imported nominal types across Wasm modules.
-; Encodes the defining namespace, declaration and type arguments or returns an empty marker for local types.
+; Local types and explicit structural layouts use no package marker.
 (fn marker [(entry text/T) (type signature/Type)] (array/T i32/T)
-  (let out ((vector/create i32/T))
-    (if (encode out entry (signature/underlying type) false)
-      (array/of-vector out) (array/literal i32/T))))
+  (if (signature/structural-layout type) (array/literal i32/T)
+    (let out ((vector/create i32/T))
+      (if (encode out entry (signature/underlying type) false)
+        (array/of-vector out) (array/literal i32/T)))))
