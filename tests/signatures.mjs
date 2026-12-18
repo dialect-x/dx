@@ -2323,6 +2323,45 @@ function checkPackedFields() {
 }
 
 function checkReferenceTables() {
+  // A slot above 2^32 must trap even if its low word names a valid entry.
+  compareEmission(`
+(fn/private step [(x i32/T)] i32/T (+ x 1))
+(table slots i64/T funcref 2)
+(elements slots (i64/literal "1") [step])
+(fn f [(p i64/T)] i32/T (table/call slots p [i32/T] i32/T 41))`,
+    [[1n]], {results: [42], traps: [[0n], [2n], [4294967297n], [-1n]], rejected: [[1]]})
+  compareEmission(`
+(import std/pair)
+(fn/private split [(x i32/T)] (pair/T i32/T i64/T) (pair/make x (i64/literal "2")))
+(table slots i64/T funcref 1)
+(elements slots (i64/literal "0") [(ref/values split)])
+(fn f [(p i64/T)] i32/T
+  (let [x y] (table/call-values slots p [i32/T] (pair/T i32/T i64/T) 40)
+    (+ x (i64/low-bits y))))`, [[0n]], {standard: true, results: [42], traps: [[4294967296n]]})
+
+  const build = input => new WebAssembly.Module(query(input, 0, {kind: 'module', name: []}))
+  const provider = new WebAssembly.Instance(build(`
+(table slots i64/T funcref 1 2)
+(export "callbacks" (table slots))`)).exports
+  const consumer = build(`
+(import/table slots "host" "callbacks" i64/T funcref 1 2)
+(export "again" (table slots))
+(fn grow [] i64/T (table/grow slots (ref/null-func) (i64/literal "1")))`)
+  const instance = new WebAssembly.Instance(consumer, {host: provider}).exports
+  assert.equal(instance.again, provider.callbacks)
+  assert.equal(instance.grow(), 1n)
+  assert.equal(provider.callbacks.length, 2n)
+  const narrow = new WebAssembly.Table({element: 'anyfunc', initial: 1, maximum: 2})
+  assert.throws(() => new WebAssembly.Instance(consumer, {host: {callbacks: narrow}}), WebAssembly.LinkError)
+
+  // Validate the full unsigned range without allocating the table.
+  const large = query(`
+(table huge i64/T funcref (i64/literal "-9223372036854775808") (i64/literal "-1"))
+(export "huge" (table huge))`, 0, {kind: 'module', name: []})
+  execFileSync('wasm-tools', ['validate', '-'], {input: large})
+  const layout = execFileSync('wasm-tools', ['print', '-'], {input: large, encoding: 'utf8'})
+  assert.match(layout, /i64 9223372036854775808 18446744073709551615 funcref/)
+
   compareEmission(`
 (fn/private step [(x i32/T)] i32/T (+ x 1))
 (fn/private wide [(x i64/T)] i64/T x)

@@ -2041,7 +2041,7 @@
             ((Local expr) (variant binary/TableOrigin Local (try/result (constant-code state expr))))
             ((Host owner name) (variant binary/TableOrigin Host owner name))))]
           (do (vector/push tables token)
-            (binary/add-table (get plan heap) type (get target minimum) (get target maximum) init)
+            (binary/add-table (get plan heap) type (get target wide) (get target minimum) (get target maximum) init)
             (variant _ Ok i)))))))
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
@@ -2055,7 +2055,7 @@
     (parts (get type args))
     (multiple (vector-result parts))
     (_ (try/result (expression state (array/get args 0) false)))
-    (slot (save state (variant _ I32)))]
+    (slot (save state (if (get target wide) (variant _ I64) (variant _ I32))))]
     (do
       (try/result (iter/try-for-each (iter/range 1 (array/length args))
         (lambda [i] (expression state (array/get args i) false))))

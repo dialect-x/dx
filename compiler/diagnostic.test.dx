@@ -1918,7 +1918,7 @@
       (rejects (text/format base "(struct/private State [(n i32/T)]) (import/fn leak \"env\" \"leak\" [(FnRef State i32/T)] i32/T)")
         190 "private type in public signature: State"))))
 
-(test "table bounds are ordered unsigned 32-bit integers"
+(test "default table bounds are ordered unsigned 32-bit integers"
   (and
     (rejects "(table t externref 1)" 10 "unknown type 'externref'")
     (rejects "(table t funcref)" 1 "invalid table declaration")
@@ -1928,6 +1928,28 @@
     (rejects "(table t funcref 4294967296)" 18 "expected a table limit in 0 through 4294967295")
     (rejects "(table t funcref 2147483648 2147483647)" 29 "table maximum below minimum")
     (rejects "(table t funcref 0) (table t funcref 0)" 28 "duplicate name t")))
+
+(test "wide table limits preserve all bits and reject rounded numbers"
+  (let prefix "(table t i64/T funcref "
+    (and
+      (marked prefix "|9007199254740992)" "use i64/literal for table limits above 9007199254740991")
+      (marked prefix "|1.00000000000000001)" "expected an unsigned table limit or i64/literal")
+      (marked prefix "|-1)" "expected an unsigned table limit or i64/literal")
+      (marked prefix "(i64/literal |\"9223372036854775808\"))" "expected a signed decimal i64 literal")
+      (marked prefix "(i64/literal \"-1\") |(i64/literal \"0\"))" "table maximum below minimum")
+      (marked prefix "(i64/literal \"-2\") |(i64/literal \"-3\"))" "table maximum below minimum"))))
+
+(test "table operations check each index and count at its own width"
+  (let prefix "(table a i64/T funcref 2) (table b funcref 2) (passive-elements s []) (fn f [(x i64/T) (y i32/T)] unit/T "
+    (and
+      (marked prefix "(table/copy a b |y y y))" "argument 1 of 'table/copy' expects i64/T, got i32/T")
+      (marked prefix "(table/copy b a y |y y))" "argument 2 of 'table/copy' expects i64/T, got i32/T")
+      (marked prefix "(table/copy a a x x |y))" "argument 3 of 'table/copy' expects i64/T, got i32/T")
+      (marked prefix "(table/copy a b x y |x))" "argument 3 of 'table/copy' expects i32/T, got i64/T")
+      (marked prefix "(table/init a s x |x y))" "argument 2 of 'table/init' expects i32/T, got i64/T")
+      (marked prefix "(table/init a s x y |x))" "argument 3 of 'table/init' expects i32/T, got i64/T")
+      (marked prefix "(table/fill a x (ref/null-func) |y))" "argument 3 of 'table/fill' expects i64/T, got i32/T")
+      (marked prefix "(table/call a |y [] unit/T))" "table index expects i64/T, got i32/T"))))
 
 (test "table exports use a single target and a unique external name"
   (and

@@ -1239,7 +1239,7 @@ See the [host table tests](../../../../tests/extern-references.mjs).
 
 Declare a local Wasm32 function table with `(table callbacks funcref 2 8)` and read its size with `(table/size callbacks)`.
 The minimum and optional maximum count entries.
-Each bound must be an integer from 0 through 4294967295.
+With the default `i32/T` index type each bound must be an integer from 0 through 4294967295.
 The maximum must be at least the minimum.
 A host can impose a lower allocation limit.
 Each entry initially contains a null function reference unless the declaration ends with `:init (ref/func name)`.
@@ -1258,13 +1258,33 @@ The compiler applies active segments to imported tables before user startup.
 An importer can overwrite slots initialized by a dependency.
 Changes to a shared table are visible to every instance that imports it.
 
+Put the index type before the element type to select 64-bit addressing.
+For example, `(import/table slots "host" "slots" i64/T funcref 1 4)` requires a 64-bit table.
+The table index type determines the slot and size types, including the result of `table/grow`.
+Use an `i64/literal` bit pattern for a limit above 9007199254740991.
+For instance, `(i64/literal "-1")` denotes the maximum unsigned 64-bit bound.
+
+```dx
+(fn/private step [(value i32/T)] i32/T (+ value 1))
+(table slots i64/T funcref 2)
+(elements slots (i64/literal "1") [step])
+
+(test "a wide slot can dispatch a callback with narrow arguments"
+  (= (table/call slots (i64/literal "1") [i32/T] i32/T 41) 42))
+```
+
+The two offsets in `table/copy` use their respective table index types.
+The count is `i64/T` when both tables have 64-bit indices and `i32/T` otherwise.
+For `table/init` only the destination offset uses the table index type.
+Both the source offset and count are `i32/T`.
+
 Declare tables, host table bindings and named passive element segments under local names.
 After `(import app/callbacks :as cb)`, use `(table/size cb/slots)`, `(export "handlers" (table cb/slots))` or `(elements/drop cb/initial)`.
 In `(table/copy dst/slots src/slots 0 0 1)` both names refer to tables.
 In `(table/init dst/slots src/initial 0 0 1)` the second name refers to a passive element segment.
 
 Populate a table before the start function with `(elements callbacks 1 [first second])`.
-The compiler accepts a literal slot, an immutable i32 global or arithmetic such as `(+ (global/get base) 4)`.
+Use a constant offset matching the table index type, such as an immutable global or `(+ (global/get base) 4)` for a 32-bit table.
 For example, `(elements cb/slots (global/get base) [handler])` uses the caller’s global and callback with the imported table.
 When two imports share a host table, a later segment can overwrite entries installed through either import.
 List named functions in slot order.
@@ -1306,7 +1326,7 @@ Use `(table/fill callbacks start value count)` to set a range to one function re
 Pass `(ref/null-func)` to clear the range.
 Bounds are checked before the first write.
 To append entries use `(table/grow callbacks value count)`.
-Its i32 result is the previous size, or −1 if growth failed.
+The result is the previous size or −1 if growth failed.
 A zero count returns the current size.
 
 Use `(ref/values f)` to take the native entry of a function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two or more Wasm results in field order).
@@ -1349,7 +1369,7 @@ dX normalizes boolean results used in expressions.
 Tail calls forward results directly, so hand-written Wasm entries must return 0 or 1 for booleans.
 On an erased table a `unit/T` result denotes a Wasm function with zero results unless an explicit named signature declares a single unit slot.
 For example, `(table/call callbacks slot [] unit/T)` runs a host callback and produces dX unit.
-The i32 slot evaluates before the arguments.
+The slot evaluates before the arguments.
 A runtime signature mismatch, null entry or out-of-range slot traps after the arguments run.
 Single-result tail calls through tables use bounded Wasm call-stack space.
 In an ordinary dX function, a zero-result call supplies the dX unit value on return.

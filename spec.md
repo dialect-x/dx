@@ -385,11 +385,17 @@ Folding a null test keeps the producer of the reference and any traps from compu
 Dropping an operand above a live reference preserves its type and the order of evaluation.
 [Round trips](tests/cli-recovery.mjs) compare these results, traps and reference identities with the original module.
 
+[Wasm tables](.claude/skills/dx/references/wasm-interop.md#function-tables-and-element-segments) accept an optional index type before the element type.
+The default is `i32/T`.
+Wide tables use `i64/T` for slots, sizes, growth and active element offsets.
+[Table tests](tests/standalone/table.test.dx) cover mixed-width copies and initialization from 32-bit segment positions.
+[Emission checks](tests/signatures.mjs) validate the full unsigned range and reject width mismatches at link time.
+
 ## Next small milestone
 
-Support Wasm tables with 64-bit indices in declarations, imports and exports.
-Preserve the address type and limits through recovery.
-Check width mismatches at link time and validate large bounds without allocating a large table.
+Recover Wasm tables with 64-bit indices, including imported tables, active element offsets and indirect calls.
+Preserve each operand width in mixed-table copies and passive segment initialization.
+Compare the rebuilt modules with their originals for linking, shared updates and bounds traps.
 
 ## Implementation notes
 
@@ -1099,10 +1105,10 @@ An initializer can use a private type alias without exposing it in a public glob
 The checker rejects cycles through those reads and suggests a local alias for an [unresolved qualified name](.claude/skills/dx/references/commands.md) when exactly one import matches.
 [Typed table calls](.claude/skills/dx/references/wasm-interop.md) report signature mismatches at the parameter list, individual parameter or result annotation.
 The checker reports incompatible table and element transfers at the source operand with both element types.
-It distinguishes a table bound outside the unsigned 32-bit range from a maximum below the minimum.
+It distinguishes a table bound outside the declared index range from a maximum below the minimum.
 [Integer literals](.claude/skills/dx/references/language.md#reader) must denote whole numbers before binary64 rounding.
 This also applies to memory limits, static offsets, alignment hints, table limits and data bytes.
-A Memory64 offset above 2⁵³−1 requires an explicit `i64/literal` bit pattern.
+A memory64 offset or a 64-bit table limit above 2⁵³−1 requires an explicit `i64/literal` bit pattern.
 [Literal defaults](.claude/skills/dx/references/language.md#parameter-defaults) resolve aliases where the parameter or field is declared.
 An alias for `std/i64` also works in exact patterns, alternatives and range endpoints.
 Vector literal and shuffle diagnostics point to the first invalid element or to the whole list when its length is wrong.

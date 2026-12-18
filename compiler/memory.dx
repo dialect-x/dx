@@ -67,7 +67,7 @@
 
 ; Numeric literals are exact up to 2^53 - 1.
 ; An i64 literal supplies all 64 bits, including words with the sign bit set.
-(fn/private immediate [(context Address) (form reader/Form)] (result/T i64/T signature/Error)
+(fn/private immediate [(context Address) (form reader/Form) (table bool/T :default false)] (result/T i64/T signature/Error)
   (let/* [
     (wide (get context wide))
     (file (get context file))]
@@ -76,14 +76,23 @@
         (f64/< n (if wide (f64/literal 9007199254740992.0) (f64/literal 4294967296.0))))
         (variant _ Ok (i64/truncate-f64 n)))
       ((Number _ n) :when (and wide (f64/>= n (f64/literal 9007199254740992.0)))
-        (raise (signature/problem file form "use i64/literal for memory immediates above 9007199254740991")))
+        (raise (signature/problem file form (if table
+          "use i64/literal for table limits above 9007199254740991"
+          "use i64/literal for memory immediates above 9007199254740991"))))
       ((Group 40 (:array {value (Symbol name)} arg)) :when wide
         (match (symbol/scalar (get context symbols) (get context owner) name)
           ((Some "i64/literal") (match (reader/maybe-i64 arg)
             ((Some bits) (variant _ Ok bits))
             (_ (raise (signature/problem file arg "expected a signed decimal i64 literal")))))
           (_ (raise (signature/problem file form "expected an i64 literal")))))
+      (_ :when table (raise (signature/problem file form (if wide "expected an unsigned table limit or i64/literal"
+        "expected a table limit in 0 through 4294967295"))))
       (_ (raise (signature/problem file form "invalid memory immediate"))))))
+
+; Reads a table bound with the same address width and literal rules as a memory immediate.
+(fn table-limit [(symbols symbol/T) (item symbol/Definition) (form reader/Form) (wide bool/T)]
+  (result/T i64/T signature/Error)
+  (immediate (new Address symbols (get item owner) (get item source) wide) form :table true))
 
 (fn/private pages [(context Address) (form reader/Form) (exponent i32/T)] (result/T i64/T signature/Error)
   (let limit (try/result (immediate context form))
@@ -153,8 +162,8 @@
         (variant _ Ok (option/value-or (try/result (explicit-type symbols item items at)) "i32/T"))))
     (_ (raise (signature/problem (get item source) (get item form) "invalid memory declaration")))))
 
-; Preserve the exact page count with the same literal convention as Wasm recovery.
-(fn/private page-count [(count i64/T)] text/T
+; Renders an unsigned memory or table limit without losing bits in numeric literals.
+(fn limit-text [(count i64/T)] text/T
   (if (i64/greater-unsigned count (i64/literal "9007199254740991"))
     (text/format "(i64/literal \"" count "\")")
     (text/of-i64 count)))
@@ -163,13 +172,13 @@
   (let/* [
     (width (if (get memory wide) "i64/T" "i32/T"))
     (upper (match (get memory maximum)
-      ((Some n) (text/format " " (page-count n)))
+      ((Some n) (text/format " " (limit-text n)))
       ((None) "")))
     (page (match (get memory page-exponent)
       (0 " :page-size 1")
       (16 " :page-size 65536")
       (_ "")))]
-    (text/format "(memory " width " " (page-count (get memory minimum)) upper page
+    (text/format "(memory " width " " (limit-text (get memory minimum)) upper page
       (if (get memory shared) " :shared)" ")"))))
 
 ; Validates a memory declaration before assigning its index.

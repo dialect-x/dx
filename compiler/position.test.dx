@@ -1221,6 +1221,14 @@
       (at code 3 31 "(global (mut i32/T))" false)
       (at code 3 31 "sample.dx:2:14"))))
 
+(test "wide table queries preserve the index type and exact unsigned limits"
+  (let/* [
+    (code "(table slots i64/T funcref 4294967296 (i64/literal \"-1\"))\n(fn run [] i64/T (table/size slots))")
+    (expected "(table i64/T funcref 4294967296 (i64/literal \"-1\"))")]
+    (and (at code 1 8 expected false)
+      (at code 2 30 expected false)
+      (at code 2 30 "sample.dx:1:8"))))
+
 (test "tag signatures distinguish empty payloads and single or multiple replies"
   (let code "(tag stop [])\n(tag ask [i32/T] i64/T)\n(import/tag many \"host\" \"event\" [i64/T i32/T] [i32/T i64/T])\n(export \"many\" (tag many))"
     (and (at code 1 6 "(tag [])" false)

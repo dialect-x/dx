@@ -614,17 +614,23 @@
 (struct Passive [(type Value) (entries (array/T (array/T i32/T)))])
 ; Distinguishes a host table from a local constant initializer.
 (enum TableOrigin (Host text/T text/T) (Local (array/T i32/T)))
-(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)])
+(struct/private Table [(type Value) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)])
 
 ; Registers tables in index order so active segments can address both host and local tables.
-(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)] unit/T
-  (vector/push (get heap tables) (new Table type minimum maximum origin)))
+(fn add-table [(heap Heap) (type Value) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)] unit/T
+  (vector/push (get heap tables) (new Table type wide minimum maximum origin)))
+
+; Memories and tables share the width bit and the optional unsigned upper bound.
+(fn/private limits [(out (vector/T i32/T)) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (flags i32/T)] unit/T
+  (let bounded (match maximum ((Some _) 1) (_ 0))
+    (do
+      (vector/push out (+ flags (+ bounded (if wide 4 0))))
+      (unsigned64 out minimum)
+      (match maximum ((Some limit) (unsigned64 out limit)) (_ ())))))
 
 (fn/private table-type [(out (vector/T i32/T)) (item Table)] unit/T
   (do (value out (get item type))
-    (match (get item maximum)
-      ((None) (do (vector/push out 0) (unsigned out (get item minimum))))
-      ((Some limit) (do (vector/push out 1) (unsigned out (get item minimum)) (unsigned out limit))))))
+    (limits out (get item wide) (get item minimum) (get item maximum) 0)))
 
 (fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (hosts (array/T i32/T)) (first i32/T)] unit/T
   (let data ((vector/create i32/T))
@@ -862,13 +868,9 @@
 (fn/private memory-type [(out (vector/T i32/T)) (item Memory)] unit/T
   (let/* [
     (power (get item page-exponent))
-    (bounded (match (get item maximum) ((Some _) 1) (_ 0)))
-    (flags (+ (+ bounded (if (get item shared) 2 0))
-      (+ (if (get item wide) 4 0) (if (>= power 0) 8 0))))]
+    (flags (+ (if (get item shared) 2 0) (if (>= power 0) 8 0)))]
     (do
-      (vector/push out flags)
-      (unsigned64 out (get item minimum))
-      (match (get item maximum) ((Some limit) (unsigned64 out limit)) (_ ()))
+      (limits out (get item wide) (get item minimum) (get item maximum) flags)
       (if (>= power 0) (unsigned out power) ()))))
 
 (fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory)) (first i32/T)] unit/T

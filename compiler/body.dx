@@ -11,7 +11,6 @@
 (import propagation)
 (import std/bool)
 (import std/reader)
-(import std/decimal)
 (import record)
 (import reference)
 (import function)
@@ -56,7 +55,8 @@
 ; Selects a local initializer or the host table supplied at instantiation.
 (enum TableOrigin (Local Expr) (Host text/T text/T))
 ; Describes a reference table with its limits and active segments.
-(struct Table [(item symbol/Definition) (type signature/Type) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)])
+(struct Table [(item symbol/Definition) (type signature/Type) (wide bool/T)
+  (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)])
 ; Identifies a tag with its payload and the reply types expected after suspension.
 (struct Tag [(item symbol/Definition) (payload (array/T signature/Type)) (replies (array/T signature/Type))])
 ; Binds a suspension payload and its remaining continuation to the handler body.
@@ -2935,7 +2935,7 @@
     (item (new symbol/Definition file owner token form false))
     (ctx (signature/context index item owner))
     (scope (table-scope index item ctx (get target type)))
-    (start (try/result (memory/offset index owner file offset)))
+    (start (try/result (memory/offset index owner file offset :wide (get target wide))))
     (type (match (get form value)
       ((Group 40 (:array _ _ _ annotation _))
         (let declared (try/result (reference-type ctx annotation))
@@ -2945,31 +2945,39 @@
     (variant _ Ok (new Elements target start type (try/result (entries scope items type))))))
 
 (enum/private TableSource (Local (option/T reader/Form)) (Host text/T text/T))
-(struct/private TableHeader [(annotation reader/Form) (minimum reader/Form) (maximum (option/T reader/Form)) (source TableSource)])
+(struct/private TableHeader [(wide bool/T) (annotation reader/Form) (minimum reader/Form)
+  (maximum (option/T reader/Form)) (source TableSource)])
 
-(fn/private table-header [(ctx signature/Context) (form reader/Form)] (result/T TableHeader signature/Error)
-  (match (get form value)
-    ((Group 40 (:array {value (Symbol "import/table")} _ {value (Text owner)} {value (Text name)} type min))
-      (variant _ Ok (new TableHeader type min (variant _ None) (variant _ Host owner name))))
-    ((Group 40 (:array {value (Symbol "import/table")} _ {value (Text owner)} {value (Text name)} type min max))
-      (variant _ Ok (new TableHeader type min (variant _ Some max) (variant _ Host owner name))))
-    ((Group 40 (:array {value (Symbol "table")} _ type min))
-      (variant _ Ok (new TableHeader type min (variant _ None) (variant _ Local (variant _ None)))))
-    ((Group 40 (:array {value (Symbol "table")} _ type min max))
-      (variant _ Ok (new TableHeader type min (variant _ Some max) (variant _ Local (variant _ None)))))
-    ((Group 40 (:array {value (Symbol "table")} _ type min {value (Keyword "init")} init))
-      (variant _ Ok (new TableHeader type min (variant _ None) (variant _ Local (variant _ Some init)))))
-    ((Group 40 (:array {value (Symbol "table")} _ type min max {value (Keyword "init")} init))
-      (variant _ Ok (new TableHeader type min (variant _ Some max) (variant _ Local (variant _ Some init)))))
+(fn/private table-fields [(ctx signature/Context) (form reader/Form) (source TableSource)
+  (wide bool/T) (fields (array/T reader/Form))] (result/T TableHeader signature/Error)
+  (match fields
+    ((:array type min)
+      (variant _ Ok (new TableHeader wide type min (variant _ None) source)))
+    ((:array type min max)
+      (variant _ Ok (new TableHeader wide type min (variant _ Some max) source)))
+    ((:array type min {value (Keyword "init")} init) :when (match source ((Local _) true) (_ false))
+      (variant _ Ok (new TableHeader wide type min (variant _ None) (variant _ Local (variant _ Some init)))))
+    ((:array type min max {value (Keyword "init")} init) :when (match source ((Local _) true) (_ false))
+      (variant _ Ok (new TableHeader wide type min (variant _ Some max) (variant _ Local (variant _ Some init)))))
     (_ (raise (signature/error ctx form "invalid table declaration")))))
 
-; Keep all 32 bits for the unsigned LEB128 writer.
-(fn/private table-limit [(ctx signature/Context) (form reader/Form)] (result/T i32/T signature/Error)
-  (match (get form value)
-    ((Number raw n) :when (and (decimal/is-integer raw)
-      (f64/>= n (f64/literal 0.0)) (f64/< n (f64/literal 4294967296.0)))
-      (variant _ Ok (i32/truncate-saturating-f64-unsigned n)))
-    (_ (raise (signature/error ctx form "expected a table limit in 0 through 4294967295")))))
+(fn/private table-header [(index symbol/T) (item symbol/Definition) (ctx signature/Context)]
+  (result/T TableHeader signature/Error)
+  (let/* [
+    (form (get item form))
+    ([source args] (match (get form value)
+      ((Group 40 (:array {value (Symbol "import/table")} _ {value (Text owner)} {value (Text name)} :rest args))
+        (pair/make (variant TableSource Host owner name) args))
+      ((Group 40 (:array {value (Symbol "table")} _ :rest args))
+        (pair/make (variant TableSource Local (variant _ None)) args))
+      (_ (raise (signature/error ctx form "invalid table declaration")))))]
+    (match args
+      ((:array {value (Symbol name)} :rest rest)
+        (match (symbol/scalar index (get item owner) name)
+          ((Some (:as (:or "i32/T" "i64/T") width))
+            (table-fields ctx form source (text/= width "i64/T") rest))
+          (_ (table-fields ctx form source false args))))
+      (_ (table-fields ctx form source false args)))))
 
 ; Resolves table limits and initializers in the declaring namespace.
 (fn resolve-table [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
@@ -2983,16 +2991,17 @@
     (_ (symbol/refer index source token (get item source) (get item token)))
     (ctx (signature/context index item (get item owner)))
     (form (get item form))
-    (header (try/result (table-header ctx form)))
+    (header (try/result (table-header index item ctx)))
+    (wide (get header wide))
     (annotation (get header annotation))
     (minimum (get header minimum))
     (type (try/result (reference-type ctx annotation)))
     (scope (table-scope index item ctx type))
-    (min (try/result (table-limit ctx minimum)))
+    (min (try/result (memory/table-limit index item minimum wide)))
     (max (match (get header maximum)
       ((Some token)
-        (let n (try/result (table-limit ctx token))
-          (if (i32/less-unsigned n min)
+        (let n (try/result (memory/table-limit index item token wide))
+          (if (i64/less-unsigned n min)
             (raise (signature/error ctx token "table maximum below minimum"))
             (variant option/T Some n))))
       ((None) (variant option/T None))))
@@ -3006,12 +3015,12 @@
       (match (symbol/cursors-at index source token false)
         ((Some cursors)
           (let upper (match max
-            ((Some n) (text/format " " (i64/from-i32-unsigned n)))
+            ((Some n) (text/format " " (memory/limit-text n)))
             ((None) ""))
-            (symbol/report cursors (text/format "(table " (signature/render-in index owner type)
-              " " (i64/from-i32-unsigned min) upper ")"))))
+            (symbol/report cursors (text/format "(table " (if wide "i64/T " "") (signature/render-in index owner type)
+              " " (memory/limit-text min) upper ")"))))
         (_ ()))
-      (variant _ Ok (new Table item type min max origin)))))
+      (variant _ Ok (new Table item type wide min max origin)))))
 
 ; Checks the explicit signature before inspecting the value arguments.
 (fn/private check-dispatch [(scope Scope) (items (array/T reader/Form))
@@ -3096,6 +3105,9 @@
     (if (get scope in-table) (raise (error scope form "expected a constant table initializer")) ())
     (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 1))))
 
+(fn/private table-index [(scope Scope) (form reader/Form) (table Table)] signature/Type
+  (builtin scope form (if (get table wide) "i64/T" "i32/T")))
+
 (fn/private table-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (match items
@@ -3110,7 +3122,7 @@
         (start (match annotation ((Some _) 7) (_ 5)))
         (target (try/result (table-target scope form items name start count)))
         (type (get target type))
-        (index (builtin scope form "i32/T"))
+        (index (table-index scope form target))
         (slot (try/result (infer scope position (variant _ Some index))))
         (_ (try/result (require-type scope index slot "table index")))
         (ctx (get scope context))
@@ -3134,20 +3146,25 @@
       (_ 5)))
     (target (try/result (table-target scope form items name 1 count)))
     (type (get target type))
-    (index (builtin scope form "i32/T"))]
+    (index (table-index scope form target))]
     (match name
       ("table/init"
         (let/* [
           (segment (try/result (element-source scope (array/get items 2))))
           (_ (try/result (check-transfer scope (array/get items 2) name type (get segment type))))
-          (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
+          (args (try/result (arguments scope items 3 name 3 (lambda [i]
+            (if (= i 0) index (builtin scope form "i32/T"))))))]
           (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableInit target segment args) args))))
       ("table/copy"
         (let/* [
           (token (array/get items 2))
           (from (try/result (resolve-table (get scope index) (get scope owner) (get scope source) token)))
           (_ (try/result (check-transfer scope token name type (get from type))))
-          (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
+          (source (table-index scope form from))
+          ; Copy counts use the narrower of the two index types.
+          (length (if (get from wide) index source))
+          (args (try/result (arguments scope items 3 name 3 (lambda [i]
+            (match i (0 index) (1 source) (_ length))))))]
           (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableCopy target from args) args))))
       (_ (let/* [
         (args (try/result (arguments scope items 2 name (- count 1) (lambda [i]

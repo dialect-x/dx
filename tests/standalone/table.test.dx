@@ -48,6 +48,43 @@
 (fn/private increment [(n i32/T)] i32/T (+ n 1))
 (fn/private twice [(n i32/T)] i32/T (* n 2))
 
+(table large i64/T Step 3 5 :init (ref/func increment))
+(elements large (i64/literal "1") [twice])
+(table narrow i32/T Step 1 :init (ref/func twice))
+
+(test "wide tables use 64-bit slots and growth returns the old size or all ones"
+  (let/* [
+    (zero (i64/literal "0"))
+    (one (i64/literal "1"))
+    (two (i64/literal "2"))]
+    (and
+      (= (table/call large one [i32/T] i32/T 21) 42)
+      (i64/= (table/grow large (ref/func twice) two) (i64/literal "3"))
+      (i64/= (table/grow large (ref/func increment) one) (i64/literal "-1"))
+      (i64/= (table/size large) (i64/literal "5"))
+      (= (apply (table/get large (i64/literal "4")) 21) 42)
+      (do
+        (table/set large zero (ref/func twice))
+        (table/fill large one (ref/func increment) two)
+        (and (= (table/call large zero [i32/T] i32/T 21) 42)
+          (= (table/call large two [i32/T] i32/T 41) 42))))))
+
+(test "table copies use the narrower count and segment positions stay 32-bit"
+  (let/* [
+    (zero (i64/literal "0"))
+    (one (i64/literal "1"))
+    (two (i64/literal "2"))]
+    (do
+      (table/init large handlers zero 0 2)
+      (table/copy large large one zero two)
+      (table/copy narrow large 0 two 1)
+      (table/copy large narrow zero 0 1)
+      (and
+        (= (apply (table/get narrow 0) 41) 42)
+        (= (apply (table/get large zero) 41) 42)
+        (= (apply (table/get large one) 21) 42)
+        (= (apply (table/get large two) 41) 42)))))
+
 (type/alias MaybeStep (Nullable Step))
 
 (passive-elements steps Step [increment twice])
