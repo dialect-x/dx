@@ -201,6 +201,27 @@
       "(child (form Aa) (form Aa) (atom x))" "(child (form Aa) (atom Aa))"
       "(enclosing (form Aa) (child (form BB) (atom x)))" "(inside (form Aa) (child (form BB) (atom x)))"))))
 
+(test "one-shot scopes keep nearest owners, direct children and projections in source order"
+  (let source (text/format
+    "(box (outer T) [x] (box inner (get x)) (get y)) (box \"quoted\" (get z)) "
+    "(other (box empty) (new Item {:field})) (get outside)")
+    (and
+      (agrees-with-scans source (array/literal _
+        "(inside (form box outer) (form get))"
+        "(child (form box outer) (form get))"
+        "(inside (form box) (form box))"
+        "(inside (form box \"quoted\") (atom z))"
+        "(child (any (form box) (form other)) (form box))"
+        "(nth (child (form box) (form get)) -1)"
+        "(name (enclosing (form box) (any (atom x) (form get))))"
+        "(inside (form new) (atom :field))"
+        "(child (form new) (atom :field))"
+        "(enclosing (form box empty) (atom outside))"))
+      (match (selector/try-select-source (parse "(inside (form box) (form get))")
+        "broken" (text/format source " ["))
+        ((Err _) true)
+        (_ false)))))
+
 (test "indexed alternatives visit each colliding atom and head once in source order"
   (let source "(Aa a (BB BB) (Aa a Aa)) (BB Aa) (g Aa (BB x))"
     (agrees-with-scans source (array/literal _

@@ -73,10 +73,14 @@ The [effect checker](compiler/effect.dx) follows known closures and native funct
 [Pipeline tests](compiler/pipeline.test.dx) cover delegated callbacks and unknown alternatives.
 The [nullable callback model](verify/README.md#host-access-through-callbacks) checks setup, selection and invocation against executed Wasm.
 
+The [selector](std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
+[Selector tests](tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
+
 ## Next small milestone
 
-Speed up scoped source searches with [`dx select`](.claude/skills/dx/references/commands.md#structural-editing).
-Compare one-shot and resident queries on large files and preserve match order, patch ranges and diagnostics for invalid input.
+Reduce repeated map lookups and small vector allocations while grouping items by key.
+Use the operation for [folds](std/fold.dx), [command options](std/argument.dx) and [branch hints](compiler/binary.dx).
+Check growth, collisions, shared vectors and emitted Wasm.
 
 ## Bootstrap details
 

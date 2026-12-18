@@ -429,9 +429,16 @@
           (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))]
     (collect forms selected 0 out)))
 
+; Atoms and disjoint groups already arrive in source order.
+(fn/private ordered [(forms (array/T reader/Form)) (i i32/T)] bool/T
+  (or (>= i (array/length forms))
+    (and (< (get (array/get forms (- i 1)) start) (get (array/get forms i) start))
+      (ordered forms (+ i 1)))))
+
 (fn/private source-order [(forms (array/T reader/Form))] (array/T reader/Form)
   (do
-    (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
+    (if (ordered forms 1) ()
+      (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start)))))
     forms))
 
 (fn/private scan [(query T) (doc Document)] (array/T reader/Form)
@@ -668,19 +675,11 @@
             (variant _ None))))
       (_ (variant _ None)))))
 
-; Only nested groups can put their projected children out of source order.
-(fn/private ordered [(forms (array/T reader/Form)) (i i32/T)] bool/T
-  (or (>= i (array/length forms))
-    (and (< (get (array/get forms (- i 1)) start) (get (array/get forms i) start))
-      (ordered forms (+ i 1)))))
-
 (fn/private project [(query T) (forms (array/T reader/Form))] (array/T reader/Form)
   (match (get query projection)
     ((Whole) forms)
     ((Name) (array/filter-map forms maybe-name))
-    ((Nth indices)
-      (let hits (array/filter-map forms (lambda [form] (nth form indices 0)))
-        (if (ordered hits 1) hits (source-order hits))))))
+    ((Nth indices) (source-order (array/filter-map forms (lambda [form] (nth form indices 0)))))))
 
 ; Returns matching forms in source order or a diagnostic for an incompatible table.
 ; Treat nested arrays as read-only because they belong to the indexed document.
@@ -688,6 +687,29 @@
   (match (get query table)
     ((Some table) (select-rows table doc))
     (_ (variant _ Ok (project query (structural query doc))))))
+
+(fn/private read-matches [(label text/T) (source text/T) (keep (-> reader/Form bool/T))]
+  (result/T (array/T reader/Form) text/T)
+  (match (reader/read-filtered source keep)
+    ((Err error) (raise (reader/format-error label source error)))
+    ((Ok forms) (variant _ Ok forms))))
+
+; Keep only candidate groups and items while the reader checks the whole source.
+; The indexed sweep resolves containment, direct children and nearest owners in source order.
+(fn/private read-related [(query T) (label text/T) (source text/T) (owner Pattern) (item Step) (enclosing bool/T)]
+  (result/T (array/T reader/Form) text/T)
+  (let/* [
+    (groups ((vector/create reader/Form)))
+    (items (try/result (read-matches label source (lambda [form]
+      (do
+        (match (get form value)
+          ((Group 40 _) :when (matches source form owner) (vector/push groups form))
+          (_ ()))
+        (matches source form (get item pattern)))))))
+    (_ (if (or (= (array/length items) 0) (= (vector/length groups) 0))
+      (return (variant _ Ok (array/literal reader/Form))) ()))
+    (parents (source-order (array/of-vector groups)))]
+    (variant _ Ok (project query (related (get item direct) parents (source-order items) enclosing)))))
 
 ; Selects forms in source order for a single query and checks the entire input for reader errors.
 ; Use `try-read` and `try-select-forms` for repeated queries on the same source.
@@ -700,9 +722,14 @@
           ((Group 40 _) (matches source form rule))
           (_ false)))
         (lambda [(form reader/Form)] (matches source form rule)))
-        (match (reader/read-filtered source keep)
-          ((Err error) (raise (reader/format-error label source error)))
-          ((Ok forms) (variant _ Ok (project query (source-order forms)))))))
+        (variant _ Ok (project query (source-order (try/result (read-matches label source keep)))))))
+    ; A choice of descendants can be expensive outside the matched scopes.
+    ; Keep those alternatives behind the parent checks in the document scan.
+    ({steps (:array {pattern owner} item) scope (None)}
+      :when (and (groups-only owner) (indexed-pattern owner) (! (text/= (indexed-key (get item pattern)) "")))
+      (read-related query label source owner item false))
+    ({steps (:array item) scope (Some owner)} :when (indexed-query query)
+      (read-related query label source owner item true))
     (_ (try-select-forms query (try/result (try-read label source))))))
 
 ; Returns unique spans in source order or a diagnostic for an incompatible table.
