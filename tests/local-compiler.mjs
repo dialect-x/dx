@@ -147,6 +147,30 @@ exec "$ENGINE" "$@"`)
     assert.match(result.stderr, /first/)
     assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   }
+  // The fake compiler reports its generation on the first request.
+  for (const [args, input] of [
+    [['eval', '42']], [['eval', '--stdio'], '42\n'], [['recover', local]],
+    [['check', '--stdio', 'app.dx'], 'check\n'], [['build', '--stdio', 'app.dx'], 'build\n'],
+    [['build', '--module', '--stdio', 'app.dx'], 'build\n'],
+  ]) {
+    writeFileSync(launches, '')
+    const result = spawnSync(dx, args, {cwd: app, env, input, encoding: 'utf8'})
+    if (args[0] === 'check' || args[0] === 'build') {
+      assert.equal(result.status, 0, result.stderr)
+      assert.deepEqual(JSON.parse(result.stdout), {ok: false, diagnostic: 'first'})
+    } else {
+      assert.equal(result.status, 1, result.stderr)
+      assert.equal(result.stderr, 'first\n')
+    }
+    assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+  }
+  const linked = join(app, 'linked.wasm')
+  linkSync(initial, linked)
+  const denied = spawnSync(dx, ['build', '--stdio', 'app.dx', '-o', linked], {cwd: app, env, encoding: 'utf8'})
+  assert.equal(denied.status, 2, denied.stderr)
+  assert.match(denied.stderr, /Invalid output path/)
+  assert.deepEqual(readFileSync(initial), original)
+  rmSync(linked)
   writeFileSync(initial, 'damaged')
   check(1, /^first\n$/, hit)
   assert.deepEqual(readFileSync(initial), original)
@@ -161,12 +185,28 @@ exec "$ENGINE" "$@"`)
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
-  for (const args of [['test', 'app.dx'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5']]) {
+  for (const args of [['test', 'app.dx'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
+    ['eval', '--stdio'], ['recover', local], ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, 1, result.stderr)
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
   }
+  // Invalid session arguments should fail before a broken checkout can obscure the error.
+  for (const [args, message] of [
+    [['check', '--stdio', '-'], /Source on stdin cannot share stdin/],
+    [['build', '--stdio', 'app.dx', '-o', 'app.dx'], /Invalid output path/],
+  ]) {
+    const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, message)
+  }
+  // A startup failure must flush more than one pipe buffer before exiting.
+  const missing = 'missing' + 'x'.repeat(160000)
+  writeFileSync(entry, '(fn main [] unit/T ' + missing + ')')
+  const failure = spawnSync(dx, ['eval', '--stdio'], {cwd: app, env, encoding: 'utf8'})
+  assert.equal(failure.status, 1)
+  assert.ok(failure.stderr.includes(missing))
   writeFileSync(entry, program)
   check(1, /^local\n$/)
   rmSync(dependency)

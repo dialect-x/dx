@@ -1,7 +1,7 @@
 import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {toolModule, takeCompiler} from './standalone.mjs'
+import {toolModule, takeCommandCompiler} from './standalone.mjs'
 
 /** Builds a reusable reader with a single transfer page for input, labels and output. */
 export function buildReader(compiler) {
@@ -82,7 +82,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2)
   let compiler
   try {
-    compiler = takeCompiler(args)
+    compiler = await takeCommandCompiler(args)
   } catch (error) {
     console.error(error.message)
     process.exit(2)

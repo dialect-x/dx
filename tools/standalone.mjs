@@ -15,6 +15,25 @@ export function takeCompiler(args) {
   return resolve(path)
 }
 
+/** Parses a compiler flag and skips checkout selection for a standalone help request. */
+export async function takeCommandCompiler(args) {
+  const selected = takeCompiler(args)
+  if (selected || (args.length === 1 && ['-h', '--help'].includes(args[0]))) return selected
+  return checkoutCompiler()
+}
+
+/** Selects the checkout compiler or exits after reporting a rebuild failure. */
+export async function checkoutCompiler() {
+  try {
+    const {localCompiler} = await import('./local-compiler.mjs')
+    return localCompiler()
+  } catch (error) {
+    // Flush the entire diagnostic even when stderr is a pipe.
+    await new Promise(resolve => process.stderr.write(error.message + '\n', resolve))
+    process.exit(1)
+  }
+}
+
 /** Resolves a compiler workspace independently of the script's runtime grants. */
 export function sourceLayout(entry, workspace) {
   const dir = realpathSync(dirname(resolve(entry)))

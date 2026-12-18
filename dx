@@ -72,7 +72,7 @@ case $mode in
           local_seed=$repo/lib/dx.wasm
           # Keep checkout compiler selection in the tool process whenever possible.
           case $mode in
-            search|test|type|definition|references|rename|effects|calls|bindings) ;;
+            eval|recover|search|test|type|definition|references|rename|effects|calls|bindings) ;;
             check|build|run|locate) set -- --compiler "$local_seed" "$@" ;;
             *)
               compiler=$(node "$repo/tools/local-compiler.mjs")
@@ -180,7 +180,8 @@ if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
   [[ $# -gt 0 && $1 != --* ]] || { usage; exit 2; }
 fi
 if (( stdio )) && [[ -n $local_seed ]]; then
-  standalone=$(node "$repo/tools/local-compiler.mjs")
+  # Let the session select the checkout compiler before consuming stdin.
+  standalone=
 fi
 if [[ $mode == check ]]; then
   if [[ $1 == --target ]]; then

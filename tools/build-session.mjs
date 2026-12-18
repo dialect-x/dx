@@ -3,11 +3,27 @@ import {lstatSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync} fro
 import {dirname, join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {standaloneSession} from './standalone-session.mjs'
-import {printWat, validateWithWasmtime} from './standalone.mjs'
+import {checkoutCompiler, printWat, validateWithWasmtime} from './standalone.mjs'
 
-const [entry, output, format, standalone, workspace, seed, mode] = process.argv.slice(2)
+const [entry, output, format, selected, workspace, seed, mode] = process.argv.slice(2)
+const standalone = selected || await checkoutCompiler()
+// The shell checked the seed, but only this process knows the rebuilt compiler path.
+if (seed) {
+  let previous
+  // Leave inaccessible paths to the per-request output check.
+  try { previous = statSync(output, {bigint: true, throwIfNoEntry: false}) } catch {}
+  if (previous && sameFile(previous, standalone)) {
+    console.error('Invalid output path: ' + output)
+    process.exit(2)
+  }
+}
 const session = standaloneSession(standalone, entry, workspace)
 const plain = mode === '--module'
+
+function sameFile(previous, path) {
+  const input = statSync(path, {bigint: true})
+  return previous.dev === input.dev && previous.ino === input.ino
+}
 
 async function build() {
   const reply = await session.build(plain)
@@ -23,13 +39,10 @@ async function build() {
     writeFileSync(binary, bytes, {flag: 'wx'})
     if (!WebAssembly.validate(bytes)) validateWithWasmtime(binary, bytes)
     if (format === 'wat') printWat(binary, path)
-    const previous = lstatSync(output, {throwIfNoEntry: false})
+    const previous = lstatSync(output, {bigint: true, throwIfNoEntry: false})
     if (previous) {
       if (seed) inputs.push(seed)
-      if (!previous.isFile() || inputs.some(file => {
-        const input = statSync(file)
-        return previous.dev === input.dev && previous.ino === input.ino
-      })) {
+      if (!previous.isFile() || inputs.some(file => sameFile(previous, file))) {
         throw new Error('Invalid output path: ' + output)
       }
     }

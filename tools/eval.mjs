@@ -3,7 +3,7 @@ import {createInterface} from 'node:readline'
 import {Worker} from 'node:worker_threads'
 import {execute} from './eval-runtime.mjs'
 import {evaluationSession, validEvaluationImport} from './standalone-session.mjs'
-import {takeCompiler} from './standalone.mjs'
+import {takeCommandCompiler} from './standalone.mjs'
 
 // Terminal input must stay responsive while Wasm is running.
 // Each worker handles one request at a time and can be discarded independently of the compiler.
@@ -108,7 +108,7 @@ async function interact(session, lines, terminal) {
 }
 
 async function main(args) {
-  const compiler = takeCompiler(args)
+  const compiler = await takeCommandCompiler(args)
   const imports = []
   let timeout, typeOnly = false
   while (args.length) {

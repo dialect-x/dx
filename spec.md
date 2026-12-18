@@ -158,10 +158,14 @@ The [effect checker](compiler/effect.dx) stops inferring a display row once an u
 It still infers independent result rows and follows all reachable calls for permission checks and effect reports.
 The [program tests](compiler/program.test.dx) count body resolutions for both operations.
 
+Checkout evaluation, recovery and resident checks and builds select the compiler in the command process.
+The [startup tests](tests/local-compiler.mjs) count launches, check complete rebuild diagnostics and protect compiler aliases from session output.
+The shell rejects invalid session input and output paths before rebuilding.
+
 ## Next small milestone
 
-Remove redundant process startup from checkout evaluation, recovery and resident check and build commands.
-Compare one-shot and resident launch counts, compiler selection, diagnostics and output protection.
+Use the dX Wasm reader for imports of validated modules that the host engine cannot inspect directly.
+Check capability selection after memory64 imports and keep the ordinary build path fast.
 
 ## Implementation notes
 
