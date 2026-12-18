@@ -1479,10 +1479,15 @@
     (arity scope token (match (get token value) ((Symbol "apply") "apply") (_ name))
       count (- (array/length items) start))))
 
+; Format argument labels only when reporting a type error.
+(fn/private argument-label [(scope Scope) (name text/T) (i i32/T)] text/T
+  (if (and (get scope in-lambda) (text/= name "return"))
+    "lambda result" (text/format "argument " (+ i 1) " of '" name "'")))
+
 (fn/private check-argument [(scope Scope) (name text/T) (i i32/T) (expected signature/Type) (arg Expr)]
   (result/T unit/T signature/Error)
-  (require-type scope expected arg (if (and (get scope in-lambda) (text/= name "return"))
-    "lambda result" (text/format "argument " (+ i 1) " of '" name "'"))))
+  (if (signature/accepts expected (get arg type)) (variant _ Ok ())
+    (raise (type-error scope expected arg (argument-label scope name i)))))
 
 (fn/private arguments [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T)
   (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)
@@ -1913,12 +1918,11 @@
 
 (fn/private check-input [(scope Scope) (name text/T) (input call/Input) (type signature/Type) (value Expr)]
   (result/T unit/T signature/Error)
-  (do
-    (try/result (match (get input label)
-      ((Some {value (Keyword label)})
-        (require-type scope type value (text/format "argument :" label " of '" name "'")))
-      (_ (check-argument scope name (get input slot) type value))))
-    (check-forwarder scope type value)))
+  (if (signature/accepts type (get value type))
+    (check-forwarder scope type value)
+    (raise (type-error scope type value (match (get input label)
+      ((Some {value (Keyword label)}) (text/format "argument :" label " of '" name "'"))
+      (_ (argument-label scope name (get input slot))))))))
 
 ; Only written values participate in inference.
 ; Append omissions after specialization so an empty default never binds a generic parameter.
