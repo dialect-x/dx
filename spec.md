@@ -253,6 +253,9 @@ The [JSON decoder](std/json.dx) shares one string scanner across standalone toke
 It validates a plain prefix before copying it and decodes escapes into a packed UTF-16 buffer.
 The [decoder tests](tests/json-decode.test.dx) cover a surrogate pair across buffer growth and the offset of an earlier unmatched surrogate.
 
+The [source reader](std/reader.dx) recognizes a lone minus as a symbol and single decimal digits directly.
+The [reader tests](tests/reader.test.dx) check their behavior in field shorthand and preserve the original UTF-16 spans around decoded strings.
+
 ## Next small milestone
 
 Allow a returned standard result beneath consecutive standard options to delegate each callback’s permissions to the producing function’s inputs.

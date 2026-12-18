@@ -92,8 +92,9 @@
         (_ (raise (new LiteralError arg "expected a decimal f32/T string literal")))))
     (_ (raise (new LiteralError arg "expected a numeric literal")))))
 
+; No ASCII code above space is Unicode whitespace.
 (fn/private separator [(c i32/T)] bool/T
-  (or (= c 44) (character/is-whitespace c)))
+  (or (= c 44) (and (or (<= c 32) (>= c 128)) (character/is-whitespace c))))
 
 ; Finds the exclusive UTF-16 end of an atom without decoding its value.
 ; Returns the starting offset at a separator, a delimiter, a quote or a comment.
@@ -115,14 +116,20 @@
 (fn/private source-start [(s text/T)] i32/T
   (if (text/starts-with s "#!") (comment-end s 2) 0))
 
-(fn/private string-form [(s text/T) (start i32/T) (at i32/T)] (result/T Form Error)
+; Find the closing quote before reporting syntax errors so an unfinished string can continue.
+; Plain strings need only one slice of the unquoted text.
+(fn/private string-form [(s text/T) (start i32/T) (at i32/T) (plain bool/T :default true)] (result/T Form Error)
   (if (>= at (text/code-unit-length s)) (raise (variant Error UnterminatedString start))
     (match (text/code-unit-at s at)
-      (92 (string-form s start (+ at 2)))
-      (34 (match (json/read-string (text/slice s start (+ at 1)))
-        ((Ok value) (variant _ Ok (new Form start (+ at 1) (variant Value Text value))))
-        ((Err offset) (raise (variant Error InvalidString (+ start offset))))))
-      (_ (string-form s start (+ at 1))))))
+      (92 (string-form s start (+ at 2) false))
+      (34
+        (let value (if plain (text/slice s (+ start 1) at)
+          (match (json/read-string (text/slice s start (+ at 1)))
+            ((Ok value) value)
+            ((Err offset) (raise (variant Error InvalidString (+ start offset))))))
+          (variant _ Ok (new Form start (+ at 1) (variant Value Text value)))))
+      ((:range 0 31) (string-form s start (+ at 1) false))
+      (_ (string-form s start (+ at 1) plain)))))
 
 ; Stop at the first test head so an unfinished test still reaches the normal parser.
 (fn/private test-head [(s text/T) (at i32/T) (depth i32/T) (head bool/T)] bool/T
@@ -168,23 +175,21 @@
   (let value (i32/truncate-saturating-f64 number)
     (if (f64/= (f64/from-i32 value) number) (variant _ Some value) (variant _ None))))
 
+; A lone minus is a symbol and one digit is already an exact number.
 (fn/private atom [(token text/T)] Value
   (match (text/code-unit-at token 0)
     (58 (variant Value Keyword (text/slice token 1 (text/code-unit-length token))))
-    ((:or 45 (:range 48 57)) (numeric token))
-    (_ (if (text/= token "true") (variant Value Boolean true)
-      (if (text/= token "false") (variant Value Boolean false)
-        (if (text/= token "null") (variant Value Null) (variant Value Symbol token)))))))
+    (45 (if (= (text/code-unit-length token) 1) (variant Value Symbol token) (numeric token)))
+    ((:as (:range 48 57) c) (if (= (text/code-unit-length token) 1)
+      (variant Value Number token (f64/from-i32 (- c 48))) (numeric token)))
+    (116 :when (text/= token "true") (variant Value Boolean true))
+    (102 :when (text/= token "false") (variant Value Boolean false))
+    (110 :when (text/= token "null") (variant Value Null))
+    (_ (variant Value Symbol token))))
 
 ; Checks whether a token without its leading colon can stand for a binding name.
 (fn is-symbol [(token text/T)] bool/T
   (and (! (text/= token "")) (match (atom token) ((Symbol _) true) (_ false))))
-
-(fn/private leaf [(s text/T) (at i32/T) (c i32/T)] (result/T Form Error)
-  (if (= c 34) (string-form s at (+ at 1))
-    (let end (atom-end s (+ at 1))
-      (if (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at))
-        (variant _ Ok (new Form at end (atom (text/slice s at end))))))))
 
 ; A pipeline supplies the receiver before the first written update argument.
 (fn/private pipeline-stage [(parents (list/T Frame))] bool/T
@@ -221,18 +226,10 @@
       (new Frame at close fields items))))
 
 ; A shorthand label and its reference have distinct occurrences at one span.
-(fn/private add-leaf [(frame Frame) (item Form)] (result/T unit/T Error)
-  (let items (get frame items)
-    (match (get item value)
-      ((Keyword name)
-        (if (and (get frame fields) (= (i32/& (vector/length items) 1) 1))
-          (match (atom name)
-            ((Symbol field)
-              (do (vector/push items (new Form (get item start) (get item end) (variant Value Symbol field)))
-                (variant _ Ok (vector/push items (new Form (get item start) (get item end) (variant Value Symbol field))))))
-            (_ (raise (variant Error InvalidKeyword (get item start)))))
-          (variant _ Ok (vector/push items item))))
-      (_ (variant _ Ok (vector/push items item))))))
+(fn/private add-field [(items (vector/T Form)) (item Form) (name text/T)] unit/T
+  (do
+    (vector/push items (new Form (get item start) (get item end) (variant Value Symbol name)))
+    (vector/push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 (fn/private scan [(s text/T) (at i32/T) (frame Frame) (parents (list/T Frame)) (out (vector/T Form)) (single bool/T)]
   (result/T Document Error)
@@ -243,7 +240,7 @@
     (let c (text/code-unit-at s at)
       (match c
         (59 (scan s (comment-end s (+ at 1)) frame parents out single))
-        (_ :when (separator c) (scan s (+ at 1) frame parents out single))
+        (_ :when (or (= c 32) (separator c)) (scan s (+ at 1) frame parents out single))
         (_ :when (and single (= (get frame close) 0) (> (vector/length (get frame items)) 0))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
@@ -261,10 +258,20 @@
                     (scan s (+ at 1) parent rest out single)))
                 (raise (variant Error UnexpectedClose at c))))
             ((Empty) (raise (variant Error UnexpectedClose at c)))))
-        (_ (let item (try/result (leaf s at c))
-          (do (try/result (add-leaf frame item))
-            (vector/push out item)
-            (scan s (get item end) frame parents out single))))))))
+        (_
+          (let/* [
+            (items (get frame items))
+            (item (if (= c 34) (try/result (string-form s at (+ at 1)))
+              (let end (atom-end s (+ at 1))
+                (if (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at))
+                  (new Form at end (atom (text/slice s at end)))))))]
+            (do
+              (match (get item value)
+                ((Keyword name) :when (and (get frame fields) (= (i32/& (vector/length items) 1) 1))
+                  (if (is-symbol name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
+                (_ (vector/push items item)))
+              (vector/push out item)
+              (scan s (get item end) frame parents out single))))))))
 
 ; Parses dX source.
 ; @returns a document with occurrence spans or the first reader error.

@@ -143,3 +143,28 @@
         (match (reader/maybe-i32-literal c) ((None) true) (_ false))
         (match (reader/maybe-i32-literal d) ((None) true) (_ false))))
     (_ false)))
+
+(test "plain quoted spans and decoded escapes share the original UTF-16 offsets"
+  (and
+    (match (reader/read "\"\" \"😊 \\\"ok\\\"\" \"λ;\"")
+      ((Ok {written (:array {start 0 end 2 value (Text "")}
+        {start 3 end 14 value (Text "😊 \"ok\"")} {start 15 end 19 value (Text "λ;")})}) true)
+      (_ false))
+    (match (reader/read "  \"plain\\q") ((Err (UnterminatedString 2)) true) (_ false))
+    (match (reader/read "  \"plain\\q\"") ((Err (InvalidString 9)) true) (_ false))
+    (match (reader/read "  \"a\nb") ((Err (UnterminatedString 2)) true) (_ false))
+    (match (reader/read "  \"a\nb\"") ((Err (InvalidString 4)) true) (_ false))))
+
+(test "single-digit numbers and minus keep their token roles in fields"
+  (and
+    (match (reader/read "0 9 - -1 01 true? null/x falsehood")
+      ((Ok {roots (:array {value (Number "0" zero)} {value (Number "9" nine)}
+        {value (Symbol "-")} {value (Number "-1" _)} {value (Symbol "01")}
+        {value (Symbol "true?")} {value (Symbol "null/x")} {value (Symbol "falsehood")})})
+        (and (f64/= zero (f64/from-i32 0)) (f64/= nine (f64/from-i32 9))))
+      (_ false))
+    (match (reader/read "(new T {:- :x})")
+      ((Ok {written (:array _ _ _ _ {value (Group 123 (:array _
+        {value (Symbol "-")} {value (Symbol "-")} {value (Symbol "x")} {value (Symbol "x")}))} _)}) true)
+      (_ false))
+    (match (reader/read "(new T {:9})") ((Err (InvalidKeyword 8)) true) (_ false))))
