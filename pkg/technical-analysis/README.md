@@ -1,6 +1,6 @@
 # Technical analysis
 
-Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar` or `ta/indicator`.
+Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar`, `ta/tape` or `ta/indicator`.
 
 ## One-minute bars
 
@@ -54,6 +54,43 @@ Minutes must increase strictly and volume must be nonnegative.
 Both open and close must lie between low and high inclusive.
 The aligned start and total volume must each fit a signed 64-bit integer.
 The input stays unchanged.
+
+## Local CSV
+
+The [tape module](tape.dx) reads one series with the required header `minute,open,high,low,close,volume`.
+Each field after the header accepts an optional minus sign and decimal digits in the signed 64-bit range.
+Convert prices to whole ticks before writing the CSV.
+Quoted fields, CRLF across chunks and a final row without a newline are supported.
+Empty records, spaces around integers, decimal points and leading plus signs are rejected.
+
+Pass successive text chunks to `tape/read`.
+It returns a complete array in input order or the first error.
+Pass that array to `bar/resample` to validate the series and combine observations.
+Use width one to check a series at its original resolution.
+
+```dx
+(import bar)
+(import tape)
+(import std/iter)
+
+(test "one bucket combines two CSV records across a chunk boundary"
+  (let chunks (array/literal text/T
+    "minute,open,high,low,close,volume\r" "\n12,50,54,47,52,9\n13,52,53,48,51,3")
+    (match (tape/read (iter/of-array chunks))
+      ((Ok rows)
+        (match (bar/resample rows 5)
+          ((Ok (:array {:start :volume samples 2}))
+            (and (i64/= start (i64/from-i32 10)) (i64/= volume (i64/from-i32 12))))
+          (_ false)))
+      (_ false))))
+```
+
+`ExpectedHeader` reports missing or reordered column names.
+`Syntax` reports a zero-based UTF-16 offset from the beginning of the document.
+`FieldCount` and `InvalidInteger` report the record number starting at one for the header.
+The first gives the actual width and the second names the column.
+For a fallible source such as `(cli/stdin-chunks)`, `tape/try-read` distinguishes `Input` failures from `Data` errors.
+`tape/write` emits the header and plain decimal records terminated by LF.
 
 ## Paired technical indicators
 
