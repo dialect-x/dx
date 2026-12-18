@@ -6,7 +6,7 @@ import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -152,7 +152,20 @@ try {
   writeFileSync(record, stale)
   assert.equal(readArtifact(record), undefined)
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
-  rmSync(join(cwd, 'helper.dx'))
+  // Even a filtered-out suite must reject an identical import moved outside its directory.
+  const helper = join(cwd, 'helper.dx')
+  const outside = mkdtempSync(join(tmpdir(), 'dx import '))
+  try {
+    const target = join(outside, 'helper.dx')
+    writeFileSync(target, readFileSync(helper), {flag: 'wx'})
+    utimesSync(target, stamp, stamp)
+    rmSync(helper)
+    symlinkSync(target, helper)
+    assert.match(run(1, '--filter', 'after').stderr, /helper\.dx: cannot read file/)
+  } finally {
+    rmSync(outside, {recursive: true, force: true})
+  }
+  rmSync(helper)
   assert.match(run(1, 'a.test.dx').stderr, /helper.dx/)
   assert.match(run(1, '--filter', 'after').stderr, /helper.dx/)
   write('a.test.dx', `(global (mut n) i32/T 0)

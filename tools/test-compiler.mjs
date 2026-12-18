@@ -26,7 +26,7 @@ function cached(artifact, entry, compiler, list, block, layout, matchesFilter, i
         continue
       }
       // A symlink can now point outside the compiler's WASI grants even if the bytes match.
-      if (realpathSync(file) !== file) return
+      if (realpathSync.native(file) !== file) return
       const shared = file !== entry && file.endsWith('.dx')
       if (shared && imports.get(file) === expected) continue
       const digest = hash(file === entry && block ? block.source : readFileSync(file))

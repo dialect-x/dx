@@ -691,11 +691,14 @@ A [recursive group](.claude/skills/dx/references/wasm-reader.md#recursive-functi
 The reader keeps unused siblings in binary order because removing one changes the group's type.
 [Link tests](tests/continuation-recovery.mjs) exchange the grouped continuation between original and rebuilt modules.
 
+The [test runner](tools/test-compiler.mjs) uses the native filesystem resolver to check every cached input path.
+Even a [filtered-out suite](tests/dx-test.mjs) reports a dependency moved outside the compiler's directory grant when the new file has the same contents and timestamp.
+
 ## Next small milestone
 
-Reduce the cost of canonical path checks on a warm `dx test --filter` run across the checkout.
-Keep validating each recorded dependency even for a filtered-out suite.
-Verify that moving an import outside the compiler's directory grant still fails when its bytes and timestamp match.
+Recover continuation groups with a callback that inherits from an earlier function in the same group.
+Preserve the order and identity of all siblings and check the parent links, function variance and signature limits.
+Exercise both valid and invalid group layouts and repeat the stack-switching corpus.
 
 ## Implementation notes
 
