@@ -642,14 +642,7 @@
       (matches-row doc table cells indices (+ i 1)))))
 
 (fn/private project [(query T) (forms (array/T reader/Form))] (array/T reader/Form)
-  (if (! (get query names)) forms
-    (let out ((vector/create reader/Form))
-      (do
-        (array/for-each forms (lambda [form]
-          (match (maybe-name form)
-            ((Some name) (vector/push out name))
-            (_ ()))))
-        (array/of-vector out)))))
+  (if (get query names) (array/filter-map forms maybe-name) forms))
 
 ; Returns matching forms in source order or a diagnostic for an incompatible table.
 ; Treat nested arrays as read-only because they belong to the indexed document.

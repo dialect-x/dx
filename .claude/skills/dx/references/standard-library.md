@@ -1743,6 +1743,11 @@ It sees changes to later slots.
 `(array/filter-indexed items keep)` also passes the original zero-based index before the element.
 Use `iter/filter` when consumption should be lazy.
 
+`(array/filter-map items transform)` calls `transform` once per slot in index order.
+It collects the contents of `Some` and skips `None` in a single traversal.
+For example, `(array/filter-map (array/literal _ "42" "?" "-7") text/parse-i32)` yields an array containing `42` and `-7`.
+Use `iter/filter-map` for a lazy stream.
+
 Use `array/for-each` for a unit-returning callback and `array/try-for-each` for a callback returning `(result/T unit/T E)`.
 Both read slots in ascending order, so a change to a later slot is visible when the traversal reaches it.
 `array/try-fold` takes the accumulator first in its callback.

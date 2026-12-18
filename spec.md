@@ -694,6 +694,10 @@ The reader keeps unused siblings in binary order because removing one changes th
 The [test runner](tools/test-compiler.mjs) uses the native filesystem resolver to check every cached input path.
 Even a [filtered-out suite](tests/dx-test.mjs) reports a dependency moved outside the compiler's directory grant when the new file has the same contents and timestamp.
 
+[`array/filter-map`](.claude/skills/dx/references/standard-library.md#array-traversal) transforms each element once, collecting the values in `Some` and skipping `None`.
+[Traversal tests](tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
+The [selector](std/selector.dx) uses it to collect written declaration names.
+
 ## Next small milestone
 
 Recover continuation groups with a callback that inherits from an earlier function in the same group.

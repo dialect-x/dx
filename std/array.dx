@@ -77,6 +77,23 @@
 (fn (filter T) [(items (array/T T)) (keep (-> T bool/T))] (array/T T)
   (filter-indexed items (lambda [_ item] (keep item))))
 
+(fn/private (filter-map-from A B) [(items (array/T A)) (transform (-> A (option/T B)))
+  (out (array/T B)) (index i32/T) (count i32/T)] (array/T B)
+  (if (= index (array/length items))
+    (if (= count (array/length out)) out (copy-range out 0 count))
+    (match (transform (array/get items index))
+      ((None) (filter-map-from items transform out (+ index 1) count))
+      ((Some value)
+        (if (= count 0)
+          (filter-map-from items transform (array/repeat value (- (array/length items) index)) (+ index 1) 1)
+          (do (array/set out count value)
+            (filter-map-from items transform out (+ index 1) (+ count 1))))))))
+
+; Transforms elements once in index order and collects the values returned in Some.
+; Skips None and keeps the remaining values in fresh array slots.
+(fn (filter-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (array/T B)
+  (filter-map-from items transform (array/literal B) 0 0))
+
 (fn/private (try-init-rest B E) [(make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
   (if (= index (array/length out)) (variant result/T Ok out)

@@ -146,6 +146,35 @@
       (match (array/find-map (array/literal i32/T) (lambda [_] (option/T bool/T) (trap)))
         ((None) true) (_ false)))))
 
+(test "filter-map reads each slot once in order and collects only successful conversions"
+  (let/* [
+    (items (array/literal _ "1" "x" "3" "4"))
+    (seen (array/literal _ ""))
+    (out (array/filter-map items (lambda [item]
+      (do
+        (array/set seen 0 (text/format (array/get seen 0) item))
+        (if (text/= item "x") (array/set items 2 "1") ())
+        (text/parse-i32 item)))))]
+    (and (text/= (array/get seen 0) "1x14")
+      (match out ((:array 1 1 4) true) (_ false)))))
+
+(test "filter-map keeps a present null and gives retained references independent slots"
+  (let/* [
+    (row (array/literal _ 42))
+    (items (array/literal (Nullable (array/T i32/T)) (ref/null (array/T i32/T)) (ref/nullable row)))
+    (out (array/filter-map items (lambda [item] (variant (option/T _) Some item))))]
+    (do
+      (array/set items 1 (ref/null (array/T i32/T)))
+      (and (= 2 (array/length out))
+        (ref/is-null (array/get out 0))
+        (ref/same row (ref/require-non-null (array/get out 1)))))))
+
+(test "filter-map skips callbacks for empty input and handles long rejected runs"
+  (let items (array/literal i32/T)
+    (and (! (ref/same items (array/filter-map items (lambda [_] (option/T i32/T) (trap)))))
+      (= 0 (array/length (array/filter-map (array/repeat 0 100000)
+        (lambda [_] (variant (option/T text/T) None))))))))
+
 (test "indexed filtering keeps original positions after discarding elements"
   (let/* [
     (items (array/literal _ 9 1 9 3 9))
