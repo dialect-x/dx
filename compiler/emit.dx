@@ -1599,28 +1599,37 @@
             (variant _ Ok (new Fragment (save state (variant _ Ref type)) (variant _ None)))))
         (_ (raise (signature/problem (get state source) (get arg form) "unsupported format argument")))))))
 
+(fn/private fragment-length [(state State) (part Fragment)] unit/T
+  (let out (get state out)
+    (do (load out (get part slot))
+      (match (get part decimal)
+        ((Some wide) (call state (variant _ DecimalLength wide) false))
+        ((None) (do (vector/push out 251) (vector/push out 15)))))))
+
 (fn/private measure [(state State) (parts (array/T Fragment))] i32/T
   (let/* [
     (out (get state out))
-    (_ (constant out 0))
+    (_ (fragment-length state (array/get parts 0)))
     (cursor (save state (variant _ I32)))]
-    (do (array/for-each parts (lambda [part]
+    ; Only a single decimal reaches this path without a second fragment.
+    (if (= (array/length parts) 1) cursor
       (do (load out cursor)
-        (load out (get part slot))
-        (match (get part decimal)
-          ((Some wide) (call state (variant _ DecimalLength wide) false))
-          ((None) (do (vector/push out 251) (vector/push out 15))))
-        (vector/push out 106)
-        (vector/push out 34)
-        (binary/unsigned out cursor)
-        ; The sum of two nonnegative signed lengths overflows precisely when the sign bit is set.
+        (iter/for-each (iter/range 1 (array/length parts)) (lambda [i]
+          (do (load out cursor)
+            (fragment-length state (array/get parts i))
+            (vector/push out 106)
+            (vector/push out 34)
+            (binary/unsigned out cursor)
+            ; Every length is nonnegative, so the first overflow sets the sign bit.
+            ; OR keeps it set even if a later addition wraps back to a positive total.
+            (vector/push out 114))))
         (constant out 0)
         (vector/push out 72)
         (vector/push out 4)
         (vector/push out 64)
         (vector/push out 0)
-        (vector/push out 11))))
-      cursor)))
+        (vector/push out 11)
+        cursor))))
 
 ; Fill from the end so decimal conversion needs no temporary text or per-field size local.
 (fn/private fill-text [(state State) (type i32/T) (target i32/T) (cursor i32/T)

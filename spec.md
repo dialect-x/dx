@@ -202,6 +202,9 @@ The [text tests](tests/text.test.dx) exercise isolated units and surrogate pairs
 `text/slice-code-units` preserves every selected unit even when a boundary splits a surrogate pair.
 The checked primitives `text/slice` and `text/from-code-units` still require valid UTF-16.
 
+The [emitter](compiler/emit.dx) uses one overflow check for all fragments of a `text/format` expression.
+The [emission tests](tests/signatures.mjs) exercise both the signed length limit and a sum that wraps back to zero.
+
 The [editor checker](compiler/position.dx) finishes recording position reports before a checked snapshot becomes available for queries.
 Inspecting a type cannot append reports through an earlier signature context.
 Display inference skips record fields that cannot expose a callback through a visible immutable path.
@@ -6144,6 +6147,7 @@ Slices validate the selected UTF-16 range.
 The backend formats text, signed 32-bit and 64-bit integers, booleans and unit directly.
 Other arguments to `text/format` call the receiver’s `text/Display` implementation.
 It evaluates arguments in order, measures the output and fills one packed array from the end.
+The emitter checks the sign bits of all partial lengths together before allocation, so a later wraparound cannot hide an overflow.
 The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
 Ordinary modules and commands share equal literals through one immutable global holding a non-null array allocated by `array.new_default`.
 The module initializer fills each array with `array.init_data` from a passive little-endian data segment before calling the user start function.

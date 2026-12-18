@@ -498,6 +498,16 @@ function checkFormatting(min, max, pack, read) {
     [[pack(''), pack('')], [pack('hello'), pack('🙂')], [pack('\ud83d'), pack('\ude42')]],
     {results: ['', 'hello🙂', '🙂'], traps: [[pack('\ud800'), pack('a')], [pack(''), pack('\udc00')], [pack('x'), pack('\ud800')]]})
   assert.doesNotMatch(listing(joined), /i32\.(div_s|rem_s)/)
+  // Reusing one fragment reaches the signed limit and wraps a full 32-bit sum with small inputs.
+  const repeated = compare(`(fn f [(n i32/T)] text/T
+    (let part (ref/cast text/T (u16-array/repeat 97 n))
+      (text/format ${'part '.repeat(1024)})))`, [[1]],
+    {results: ['a'.repeat(1024)], traps: [[1 << 21], [1 << 22]]})
+  // One overflow branch keeps V8's peak memory low on long argument lists.
+  // Check the accumulated sign before allocation since an oversized allocation or copy can also trap.
+  const measure = listing(repeated).split('array.new_default')[0]
+  assert.equal(measure.match(/\bunreachable\b/g)?.length, 1)
+  assert.match(measure, /i32\.or\s+i32\.const 0\s+i32\.lt_s\s+if\b/)
   compare(`(struct Counter [(mut n i32/T)])
     (fn/private next [(c Counter)] i32/T (do (set c n (+ (get c n) 1)) (get c n)))
     (fn f [] text/T
