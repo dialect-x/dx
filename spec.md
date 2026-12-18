@@ -190,10 +190,15 @@ An empty separator keeps each valid surrogate pair together.
 The [text tests](tests/text.test.dx) exercise isolated units and surrogate pairs formed across chunk boundaries.
 The checked primitives `text/slice` and `text/from-code-units` still require valid UTF-16.
 
+The [editor checker](compiler/position.dx) finishes recording position reports before a checked snapshot becomes available for queries.
+Inspecting a type cannot append reports through an earlier signature context.
+Display inference skips record fields that cannot expose a callback through a visible immutable path.
+The [position tests](compiler/position.test.dx) cover recursive paths, opaque records and fixed permissions on other parameters.
+
 ## Next small milestone
 
-Avoid unnecessary callback inference on inaccessible record fields and prevent display queries from adding answers to an already completed editor check.
-Compare repeated positions and mixed queries across imports, aliases and opaque records.
+Shorten the first resident check of large files without restarting the checker when an edit changes their size.
+Compare cold and warm results for ordinary inputs, unsaved source and large expressions.
 
 ## Implementation notes
 

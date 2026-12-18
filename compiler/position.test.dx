@@ -1940,6 +1940,43 @@
       (see "(lambda [] (let saved (do (mark) h) (let h other (apply (get saved run)))))" later)
       (see "(get (do (mark) h) run)" "(-> Box Box (-> i32/T :effects [(row (get 0 run))]) :effects [mark])"))))
 
+(test "type queries cannot append reports to a completed editor check"
+  (let/* [
+    (code (text/format
+      "(type/alias Task (-> i32/T))\n"
+      "(struct Box [(run Task)])\n"
+      "(fn invoke [(box Box)] i32/T (apply (get box run)))"))
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (prepared (match (pipeline/prepare input "function" "" :editor true) ((Ok p) p) (_ (trap))))
+    (_ (match (pipeline/check prepared) ((Ok _) ()) (_ (trap))))
+    (state (match (get prepared positions) ((Some cache) cache) (_ (trap))))
+    (index (match (position/saved state) ((Some pass) (get pass index)) (_ (trap))))
+    (before (symbol/report-count index))]
+    (and (> before 0)
+      (match (pipeline/query prepared 3 5 false)
+        ((Ok "(-> Box i32/T :effects [(row (get 0 run))])") true)
+        (_ false))
+      (= before (symbol/report-count index)))))
+
+(test "record projections follow aliases beyond a recursive field and respect the query namespace"
+  (let code (text/format
+    "(namespace lib :as m\n"
+    "  (type/alias Task (-> i32/T))\n"
+    "  (struct/opaque Jobs [(next Jobs) (mut count i32/T) (run Task)])\n"
+    "  (fn invoke [(jobs Jobs)] i32/T (apply (get (get jobs next) run))))\n"
+    "(fn use [(jobs m/Jobs)] i32/T (m/invoke jobs))")
+    (and
+      (at code 4 7 "(-> Jobs i32/T :effects [(row (get (get 0 next) run))])" false)
+      (at code 5 5 "(-> m/Jobs i32/T)" false)
+      (at code 5 32 "(-> m/Jobs i32/T)" false))))
+
+(test "a mutable data field keeps fixed callback cases visible on another input"
+  (let query (wrapper-query (text/format
+    "(import std/result :as r)\n"
+    "(struct State [(mut n i32/T)])\n"
+    "(fn run [(s State) (task (r/T (-> i32/T :effects []) (-> i32/T :effects [])))] i32/T (get s n))"))
+    (text/= (query 3 5) "(-> State (r/T (-> i32/T :effects []) (-> i32/T :effects [])) i32/T :effects [])")))
+
 (test "inferred field rows combine with callback slots and hide incomplete choices"
   (let/* [
     (box "(struct Box [(run (-> i32/T)) (mut edit (-> i32/T))])\n")

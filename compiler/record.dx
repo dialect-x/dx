@@ -25,6 +25,13 @@
       (_ false)))
     (_ false)))
 
+; Reports whether the caller cannot inspect the fields of an opaque record.
+(fn opaque [(owner text/T) (type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Named {owner scope form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}})}
+      (! (text/= owner scope)))
+    (_ false)))
+
 (fn/private check-options [(item symbol/Definition) (forms (array/T reader/Form)) (at i32/T)]
   (result/T unit/T signature/Error)
   (if (= at (array/length forms)) (variant _ Ok ())
@@ -364,7 +371,7 @@
           (raise (signature/problem source use "expected an array storage type")))
         ((Group 40 (:as (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest) forms))
-          (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
+          (if (opaque owner type)
             (raise (signature/problem source use (text/format "opaque record '"
               (option/value-or-else label (lambda [] (signature/render-type type))) "'")))
             (let/* [

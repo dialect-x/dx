@@ -38,7 +38,7 @@
 ; Preserve the order of overlapping reports from inference and specialization.
 ; Delay formatting definition locations until the corresponding name is requested.
 (enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
-(struct/private Recording [(file source/Source) (events (vector/T Report))])
+(struct/private Recording [(file source/Source) (events (vector/T Report)) (mut complete bool/T)])
 
 (struct/private ResolutionKey [(owner text/T) (name text/T) (display text/T) (checked bool/T)] :derive [equal/Eq hash/Hash])
 
@@ -74,7 +74,13 @@
 
 ; Starts an isolated checking pass that retains reports for one editor document.
 (fn recording [(index T) (file source/Source)] T
-  (with (for-pass index) {recording (variant _ Some (new Recording file (vector/create)))}))
+  (with (for-pass index) {recording (variant _ Some (new Recording file (vector/create) false))}))
+
+; Stops saved signature contexts from appending reports during later inspections.
+(fn finish-recording [(index T)] unit/T
+  (match (get index recording)
+    ((Some log) (set log complete true))
+    (_ ())))
 
 ; Shares inferred results without recording more answers during export validation.
 ; Keep silent member and callee resolutions out of recording and cursor passes.
@@ -170,7 +176,7 @@
 ; Checks whether the current pass needs inferred types for a cursor.
 (fn wants-type [(index T)] bool/T
   (match (get index recording)
-    ((Some _) true)
+    ((Some log) (! (get log complete)))
     (_ (match (get index cursors)
       ((:array first :rest) (! (get first definition)))
       (_ false)))))
@@ -181,7 +187,7 @@
 ; Finds all requested positions within the same written name or label, including duplicates.
 (fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (option/T (array/T Cursor))
   (match (get index recording)
-    ((Some log) :when (and (ref/same (get log file) file) (query-token use))
+    ((Some log) :when (and (! (get log complete)) (ref/same (get log file) file) (query-token use))
       (let cursor (new Cursor file (get use start) definition "" -1 (variant _ None))
         (do
           (vector/push (get log events) (variant _ Answer use cursor))
@@ -226,7 +232,7 @@
   (local bool/T :default false)] unit/T
   (match (get index recording)
     ((Some log)
-      (if (and (ref/same (get log file) file) (query-token use))
+      (if (and (! (get log complete)) (ref/same (get log file) file) (query-token use))
         (vector/push (get log events) (variant _ Destination use source (get target start) local)) ()))
     (_ (match (cursors-at index file use true)
       ((Some cursors) (destination cursors source (get target start) local))

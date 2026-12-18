@@ -23,6 +23,7 @@
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 (struct/private Target [(item symbol/Definition) (types (array/T signature/Type))])
 (struct/private Alias [(token reader/Form) (target Target)])
@@ -190,6 +191,31 @@
         (if (signature/bounded failure) failure (with-row failure (get rows failure))))}))
     (_ type)))
 
+(fn/private callback [(type signature/Type)] bool/T
+  (match (signature/underlying (row-type type))
+    ({head (Builtin) name (:or "->" "FnRef")} true)
+    (_ false)))
+
+; Display rows can follow only visible, immutable fields and immutable callback arrays.
+; An exact cycle adds no fields, but another specialization or an uncertain layout still needs inference.
+(fn/private projected-input [(ctx signature/Context) (type signature/Type) (seen (vector/T signature/Type))] bool/T
+  (let base (signature/underlying type)
+    (match base
+      ({head (:or (Variable _ _) (Projection _ _ _))} true)
+      (_ :when (record/opaque (signature/display-owner ctx) base) false)
+      (_ :when (record/is-record base)
+        (match (vector/find seen (lambda [prior] (signature/same-head prior base)))
+          ((Some prior) (! (signature/same prior base)))
+          ; Keep the same traversal limit as the data-only check.
+          (_ :when (>= (vector/length seen) 128) true)
+          (_ (do
+            (vector/push seen base)
+            (match (record/fields ctx (signature/display-owner ctx) base (get base source) (get base token) :data-only true)
+              ((Ok fields) (array/any fields (lambda [field]
+                (and (! (get field mutable)) (projected-input ctx (get field type) seen)))))
+              (_ true))))))
+      (_ (or (demand/callback-array base) (callback base))))))
+
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
@@ -199,17 +225,19 @@
       (match (signature/underlying input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
         (_ false))))
-    (factory (match (signature/underlying (row-type result))
-      ({head (Builtin) name (:or "->" "FnRef")} true)
-      (_ false)))
+    (factory (callback result))
     (row-input (lambda [(input signature/Type)] bool/T
       (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
-    ; A record proven to contain only data cannot contribute a projected callback row.
+    ; Data-only records cannot project callbacks.
+    ; Other records may still hide every path, so inspect them without emitting cursor reports.
     (projected (array/any inputs (lambda [input]
       (or (demand/callback-array input)
         (and (record/is-record (signature/underlying input))
           (! (function/row-data (signature/for-body (signature/context (get q index) item (get q owner))) input)))))))
-    (_ (if (or projected factory (array/any inputs row-input)) ()
+    (_ (if (or factory (array/any inputs row-input)
+      (and projected
+        (let ctx (signature/for-body (signature/context (symbol/without-cursors (get q index)) item (get q owner)))
+          (array/any inputs (lambda [input] (projected-input ctx input (vector/create))))))) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
@@ -614,7 +642,10 @@
       (input (get state input))
       (file (get (array/get (get input units) 0) source))
       (pass (try/result (apply run input (symbol/recording (get state index) file) (get state previous))))]
-      (do (set state saved (variant _ Some pass)) (variant _ Ok pass))))))
+      (do
+        (symbol/finish-recording (get pass index))
+        (set state saved (variant _ Some pass))
+        (variant _ Ok pass))))))
 
 (fn/private check-bodies [(input source/Program) (index symbol/T) (previous (array/T body/Function))]
   (result/T Checked signature/Error)
