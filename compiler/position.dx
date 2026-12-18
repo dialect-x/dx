@@ -183,6 +183,7 @@
 
 (fn/private mark-cases [(type signature/Type) (rows effect/CaseRows)] signature/Type
   (match (propagation/parts type)
+    (_ :when (function/option-result type) (default/with-row-leaf type (mark-cases (default/row-leaf type) rows)))
     ((Some {type base success success failure failure})
       (with base {args (array/literal _
         (if (signature/bounded success) success (with-row success (get rows success)))

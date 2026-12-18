@@ -126,10 +126,14 @@ The [command](tools/unicode.dx) checks each input digest before decoding.
 Use [the launcher](tools/unicode.sh) with a local UCD directory to work offline.
 It compares the generated file by default and replaces the source atomically only with `--write`.
 
+Direct functions can grant either callback case of a standard result beneath consecutive standard options.
+The [effect checker](compiler/effect.dx) keeps `Ok` and `Err` separate through each `Some`, including the layer supplied by an optional argument.
+A returned closure can name the same cases independently of its construction.
+
 ## Next small milestone
 
-Keep the effects of two callback payloads distinct when a standard result is nested inside standard options.
-Check inferred and declared rows, omitted arguments and delayed invocation.
+Use shared ASCII trimming in the Unicode generator and documentation tools.
+Preserve foreign UTF-16 units during trimming and ASCII case conversion.
 
 ## Implementation notes
 
@@ -4800,7 +4804,8 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
-A parameter can also wrap a standard result in consecutive standard options when exactly one case carries a callback and the other carries data.
+A direct function parameter can also wrap a standard result in consecutive standard options.
+One case can carry data and the other a callback, or both cases can carry callbacks with shared or independent rows.
 The outer option may be required, optional or defaulted to `None`.
 A supplied `:optional` argument gains exactly one `Some` layer and a defaulted parameter accepts the whole option.
 A bare result with a named callback row still requires a supplied argument.

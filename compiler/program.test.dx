@@ -9443,6 +9443,54 @@
       (reject "(dep/invoke :task (variant _ Err (read)))" "root -> read -> env.read")
       (reject "(dep/recover :task (variant _ Some (variant _ Ok (read))))" "root -> read -> env.read"))))
 
+(test "nested option grants distinguish a named row from its sibling and detect duplicate permissions"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(fn run [(task (o/T (o/T (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))) "
+      "  :default (variant _ None))] i32/T :effects [(row E)] "
+      "  (match task ((Some (Some (Ok f))) (f)) (_ 0)))"))
+    (app "(import dep) (fn root [] i32/T :effects [] (dep/run))")
+    (grant (lambda [(entries text/T)]
+      (check app (text/replace dep "[(row E)] " (text/format "[" entries "] ")))))
+    (reject (lambda [(entries text/T) (reason text/T)]
+      (match (grant entries)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (grant "(row E)"))
+      (result/is-ok (grant "(call task Ok)"))
+      (result/is-ok (grant "(call task Err) (row E)"))
+      (result/is-ok (grant "(row E) (call task Err)"))
+      (reject "(row F)" "run -> indirect call")
+      (reject "(call task Err)" "run -> indirect call")
+      (reject "(row E) (call task Ok)" "duplicate callback effect task")
+      (reject "(call task Err) (row F)" "duplicate callback row F")
+      (reject "(call task) (row E)" "duplicate callback row E"))))
+
+(test "a delayed optional result excludes the sibling callback while preserving setup and unknown targets"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(fn delay [(task (o/T (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))) :optional)] "
+      "  (-> i32/T :effects [(row E)]) :effects [] "
+      "  (lambda [] (match task ((Some (Ok f)) (f)) (_ 0))))"))
+    (run (lambda [(arg text/T)]
+      (check (text/format
+        "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn root [(flag bool/T) (other (-> i32/T))] i32/T :effects [] (apply (dep/delay" arg ")))") dep)))
+    (reject (lambda [(arg text/T) (reason text/T)]
+      (match (apply run arg)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run ""))
+      (result/is-ok (run " :task (variant _ Err read)"))
+      (result/is-ok (run " :task (if flag (variant _ Ok (lambda [] 2)) (variant _ Err other))"))
+      (reject " :task (variant _ Ok read)" "root -> read -> env.read")
+      (reject " :task (variant _ Err (do (read) other))" "root -> read -> env.read")
+      (reject " :task (if flag (variant _ Ok other) (variant _ Err read))" "root -> indirect call"))))
+
 (test "bare result callback rows still require a supplied argument"
   (let bad (lambda [(mode text/T)]
     (match (check (text/format

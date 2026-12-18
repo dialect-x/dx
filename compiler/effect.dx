@@ -638,7 +638,7 @@
 
 ; A missing Some in a complete option summary proves absence.
 ; A present case without a payload summary leaves the invocation unresolved.
-(fn/private optional-result-targets [(shape Shape)] Targets
+(fn/private optional-result-targets [(shape Shape) (tag text/T)] Targets
   (match shape
     ({partial false content (Choices cases)}
       (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Some")))
@@ -646,8 +646,8 @@
         ((Some {slots (Link {slot 0 value (Direct items)} _)}) items)
         ((Some {slots (Link {slot 0 value (Aggregate inner)} _)})
           (if (propagation/is-result (get inner type))
-            (result-input-targets inner)
-            (optional-result-targets inner)))
+            (result-input-targets inner tag)
+            (optional-result-targets inner tag)))
         (_ (single (variant _ Unknown)))))
     (_ (single (variant _ Unknown)))))
 
@@ -660,13 +660,9 @@
         (option/map (list/find args (lambda [arg] (= (get arg slot) (get (get dep binding) slot)))) (lambda [arg] (get arg value)))
         (get dep steps))
         ((Some (Direct actual)) (union items (list/map actual dependency)))
-        ((Some (Aggregate shape)) :when (function/option-result (get shape type))
-          (union items (list/map (optional-result-targets shape) dependency)))
-        ((Some (:as (Aggregate shape) actual)) :when (propagation/is-result (get shape type))
-          (let tag (get (get dep binding) tag)
-            (if (text/= tag "")
-              (union items (list/map (result-input-targets shape) dependency))
-              (union items (list/map (case-targets (variant _ Some actual) tag) dependency)))))
+        ((Some (Aggregate shape))
+          :when (or (propagation/is-result (get shape type)) (function/option-result (get shape type)))
+          (union items (list/map (result-input-targets shape (get (get dep binding) tag)) dependency)))
         (_ (union items (single (variant _ Unknown))))))))))
 
 ; Only a written or synthesized None proves that a callback is absent.
@@ -1952,10 +1948,9 @@
       ((RowInput slot tag)
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
-          ((Some {value (:as (Aggregate shape) value)}) :when (propagation/is-result (get shape type))
-            (if (text/= tag "")
-              (invoke search work (result-input-targets shape) (list/empty))
-              (invoke search work (case-targets (variant _ Some value) tag) (list/empty))))
+          ((Some {value (Aggregate shape)})
+            :when (or (propagation/is-result (get shape type)) (function/option-result (get shape type)))
+            (invoke search work (result-input-targets shape tag) (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual :indices indices))
       ((:or (Closure) (Predicate _) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _)) ())
@@ -2732,9 +2727,15 @@
   (result/T Known signature/Error)
   (let/* [
     (cases (try/result (variant/cases ctx type (get type source) (get type token))))
+    (child (match (default/payload type)
+      ((Some inner) (variant (option/T Known) Some (try/result (result-input ctx inner select))))
+      (_ (variant _ None))))
     (entries (array/map cases (lambda [item]
-      (let target (apply select (get item name))
-        (new Payload item (list/prepend (new Callback 0 target) (list/empty)))))))]
+      (let slots (match child
+        ((Some _) :when (text/= (get item name) "None") (list/empty))
+        ((Some value) (list/prepend (new Callback 0 value) (list/empty)))
+        (_ (list/prepend (new Callback 0 (apply select (get item name))) (list/empty))))
+        (new Payload item slots)))))]
     (let content (variant Content Choices (list/of-array entries))
       (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) content false (case-depth content)))))))
 
@@ -2776,8 +2777,8 @@
       ((None)
         (let value (if (text/= tag "") allowed (try/result (case-grant (get sig body-context) (get param type) tag allowed)))
           (variant _ Ok (list/prepend (new Callback slot value) acc))))
-      ((Some {value (:as (Aggregate {content (Choices _)}) previous)}) :when (! (text/= tag ""))
-        (match (case-targets (variant _ Some previous) tag)
+      ((Some {value (Aggregate (:as {content (Choices _)} previous))}) :when (! (text/= tag ""))
+        (match (result-input-targets previous tag)
           ((Link (Unknown) (Empty))
             (variant _ Ok (list/prepend (new Callback slot allowed)
               (list/filter acc (lambda [arg] (!= (get arg slot) slot))))))
@@ -3711,7 +3712,7 @@
             (_ (variant _ None)))))
       (_ :when (signature/bounded type) (variant _ None))
       (_ :when (match mode
-        ((TraceCases) (propagation/callback-pair type))
+        ((TraceCases) (propagation/callback-pair (default/row-leaf type)))
         ((DisplayRows) (function/distinct-rows type))
         ((WholeSlots) false))
         (match (result-input (get sig body-context) type (lambda [tag]
@@ -3796,11 +3797,15 @@
 (fn/private result-callback-case [(type signature/Type)] text/T
   (if (propagation/error-callback type) "Err" "Ok"))
 
-(fn/private result-input-targets [(shape Shape)] Targets
-  (let value (variant (option/T Known) Some (variant _ Aggregate shape))
-    (if (propagation/callback-pair (get shape type))
-      (union (case-targets value "Ok") (case-targets value "Err"))
-      (case-targets value (result-callback-case (get shape type))))))
+(fn/private result-input-targets [(shape Shape) (tag text/T)] Targets
+  (let/* [
+    (type (get shape type))
+    (value (variant (option/T Known) Some (variant _ Aggregate shape)))]
+    (match tag
+      (_ :when (function/option-result type) (optional-result-targets shape tag))
+      ("" :when (propagation/callback-pair type) (union (case-targets value "Ok") (case-targets value "Err")))
+      ("" (case-targets value (result-callback-case type)))
+      (_ (case-targets value tag)))))
 
 ; Propagation always unwraps Ok, independently of which input delegates a row.
 (fn/private success-targets [(value (option/T Known))] Targets

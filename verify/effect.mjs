@@ -2747,9 +2747,10 @@ function* returnedCases() {
 
 // Direct case grants and named rows should agree on the inferred type and the entire Wasm module.
 function* caseCalls() {
-  for (const delayed of [false, true]) {
-    const named = casePermissions(delayed)
-    for (const direct of casePermissions(delayed, true)) {
+  // Exercise both option layers in the first forbidden call reached by the mutation.
+  for (const depth of [2, 1, 0]) for (const delayed of [false, true]) {
+    const named = casePermissions(delayed, depth)
+    for (const direct of casePermissions(delayed, depth, true)) {
       yield direct
       yield {...named.next().value, sameAsPrevious: true}
     }
@@ -2757,14 +2758,18 @@ function* caseCalls() {
   }
 }
 
-function* casePermissions(delayed, direct = false) {
+function* casePermissions(delayed, depth = 0, direct = false) {
+  const wrap = type => optionLayers(type, depth, child => `(o/T ${child})`)
+  const present = pattern => optionLayers(pattern, depth, child => `(Some ${child})`)
+  const mode = ['', ' :optional', ' :default (variant _ None)'][depth]
   const label = name => direct ? `(call task ${name === 'E' ? 'Ok' : 'Err'})` : `(row ${name})`
   const binder = name => direct ? '' : ` :effects [(row ${name})]`
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
   for (const yes of ['->', 'FnRef']) for (const no of ['->', 'FnRef']) for (const ok of [true, false]) {
     const active = ok ? 'E' : 'F'
-    const type = `(r/T (${yes} i32/T :effects [(row 0 Ok)]) (${no} i32/T :effects [(row 0 Err)]))`
-    const arms = ok ? '((Ok f) (apply f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (apply g))'
+    const type = wrap(`(r/T (${yes} i32/T :effects [(row 0 Ok)]) (${no} i32/T :effects [(row 0 Err)]))`)
+    const arms = depth ? `(${present(ok ? '(Ok f)' : '(Err f)')} (apply f)) (_ 0)` :
+      ok ? '((Ok f) (apply f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (apply g))'
     const input = Number(ok)
     const denied = [ok ? 'read' : 'tick']
     const runs = [0, 1].map(flag => ({
@@ -2780,11 +2785,14 @@ function* casePermissions(delayed, direct = false) {
       const arrow = `(-> ${type} ${output(grant)})`
       const queries = [['4 5', arrow], [delayed ? '8 11' : '8 4', arrow]]
       const body = `(match task ${arms})`
-      const call = `(helper (if flag (variant _ Ok ${ref(yes, 'read')}) (variant _ Err ${ref(no, 'tick')})))`
-      const program = effects => `(import std/result :as r)
+      const choice = `(if flag (variant _ Ok ${ref(yes, 'read')}) (variant _ Err ${ref(no, 'tick')}))`
+      const value = optionLayers(choice, depth === 1 ? 0 : depth, child => `(variant _ Some ${child})`)
+      const call = `(helper ${depth ? ':task ' : ''}${value})`
+      const task = wrap(`(r/T (${yes} i32/T${binder('E')}) (${no} i32/T${binder('F')}))`)
+      const program = effects => `(import std/result :as r)${depth ? ' (import std/option :as o)' : ''}
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn helper [(task (r/T (${yes} i32/T${binder('E')}) (${no} i32/T${binder('F')})))]
+(fn helper [(task ${task}${mode})]
   ${output(effects)}
   ${delayed ? `(lambda [] ${body})` : body})
 (fn root [(flag bool/T)] i32/T
@@ -6009,6 +6017,8 @@ function* pipelineExits() {
   }
 }
 
+const invokeResult = '(invoke search work (result-input-targets shape tag) (list/empty))'
+const resultDependency = '(result-input-targets shape (get (get dep binding) tag))'
 const models = [
   [pipelineExits, 64, '(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))',
     '(need operand rest)', 'compiler/demand.dx'],
@@ -6092,7 +6102,7 @@ const models = [
   [inlineRelays, 60, '(ref/same saved expr)', 'false'],
   [relayRows, 96, '(invoke search work items actual (index-arguments scope args actual items))',
     '(match (get target op) ((Local _) ()) (_ (invoke search work items actual (index-arguments scope args actual items))))'],
-  [mixedForwardRows, 256, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
+  [mixedForwardRows, 256, invokeResult, '()'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
   [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
     '(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))'],
@@ -6101,10 +6111,9 @@ const models = [
   [slotRows, 160, '(variant Target RowInput slot (signature/row-case bound slot))', '(variant Target RowInput 0 (signature/row-case bound slot))'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
-  [mixedHelperRows, 256, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
-  [caseHelperRows, 128, '(invoke search work (case-targets (variant _ Some value) tag) (list/empty))', '()'],
-  [resultHelperRows, 768, '(invoke search work (result-input-targets shape) (list/empty))',
-    '(if (propagation/error-callback (get shape type)) () (invoke search work (result-input-targets shape) (list/empty)))'],
+  [mixedHelperRows, 256, invokeResult, '()'],
+  [caseHelperRows, 128, invokeResult, '()'],
+  [resultHelperRows, 768, invokeResult, `(if (propagation/error-callback (get shape type)) () ${invokeResult})`],
   [optionalHelperRows, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [aggregateRows, 96, '(join out extra)', '()'],
@@ -6215,7 +6224,7 @@ const models = [
   [delayedEnumArms, 160, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
   [nestedEnumArms, 80, '(match (nested-case (get entry value) part)', '(match (variant (option/T bool/T) Some true)'],
   [nestedFallbackRows, 160, '((Some false) (nested-arm value arms (+ i 1)))', '((Some false) (variant _ Some arm))'],
-  [delayedResultRows, 320, '(union items (list/map (optional-result-targets shape) dependency))', 'items'],
+  [delayedResultRows, 320, '(optional-result-targets shape tag)', '(list/empty)'],
   [omittedResultRows, 160, '(supplied-option bindings scope value "Some" (array/literal _ child) stack)',
     '(supplied-option bindings scope value "None" (array/literal _) stack)'],
   [nestedOptions, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -6238,12 +6247,11 @@ const models = [
   [independentResults, 160, '(result-targets grant args)',
     '(if (text/= name "Err") (variant Known Direct (list/empty)) (result-targets grant args))'],
   [delegatedResults, 80, '(result-targets grant args)', '(variant Known Direct (list/empty))'],
-  [caseCalls, 224, '(text/= name tag) allowed', 'true allowed'],
-  [returnedCases, 56, '(case-targets (variant _ Some actual) tag)', '(list/empty)'],
+  [caseCalls, 672, '(text/= name tag) allowed', 'true allowed'],
+  [returnedCases, 56, resultDependency, '(list/empty)'],
   [distinctRows, 56, '(text/= name tag) allowed', 'true allowed'],
   [pairedRows, 576, '(union (case-targets value "Ok") (case-targets value "Err"))', '(case-targets value "Err")'],
-  [namedResultRows, 384, '(union items (list/map (result-input-targets shape) dependency))',
-    '(if (propagation/error-callback (get shape type)) items (union items (list/map (result-input-targets shape) dependency)))'],
+  [namedResultRows, 384, resultDependency, `(if (propagation/error-callback (get shape type)) (list/empty) ${resultDependency})`],
   [namedRows, 72, '(same-target item target)',
     '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [delegation, 144, '(same-target item target)',

@@ -1040,7 +1040,8 @@ Two callback positions share a row name and receive arguments in reverse label o
 Each pair must agree on the displayed type, caller permissions, Wasm bytes, result and host calls.
 The mutation checks that an abstract callback permission cannot authorize an unrelated concrete host call.
 
-Run `node verify/effect.mjs --model caseCalls --mutate` to compare direct case permissions with named rows across 224 programs.
+Run `node verify/effect.mjs --model caseCalls --mutate` to compare direct case permissions with named rows across 672 programs.
+The same choices flow through a bare result, an optional result argument and a defaulted parameter with two option layers.
 The model compares emitted Wasm for equivalent contracts and checks host calls for both immediate and delayed invocations.
 
 Run `node verify/effect.mjs --model distinctRows --mutate` for 56 programs with independently named result callbacks.

@@ -1531,6 +1531,20 @@
       (text/= (query 2 5) "(-> i32/T (o/T (r/T (-> i32/T :effects [(row 1)]) i32/T)) i32/T :effects [(row 1)])")
       (text/= (query 4 5) "(-> (o/T (o/T (r/T i32/T (-> i32/T :effects [(row 0)])))) i32/T :effects [(row 0)])"))))
 
+(test "nested option queries keep separate or explicitly shared result callback rows"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/option :as o) (import std/result :as r)\n"
+      "(fn run [(x i32/T) (task (o/T (o/T (r/T (-> i32/T) (FnRef i32/T)))) :optional)] i32/T\n"
+      "  (match task ((Some (Some (Err f))) (apply f)) (_ x)))\n"
+      "(fn both [(task (o/T (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row E)]))))]\n"
+      "  i32/T :effects [(row E)] (match task ((Some (Ok f)) (f)) ((Some (Err g)) (g)) (_ 0)))")))
+    (separate (text/format "(-> i32/T (o/T (o/T (r/T (-> i32/T :effects [(row 1 Ok)]) "
+      "(FnRef i32/T :effects [(row 1 Err)])))) i32/T :effects [(row 1 Err)])"))
+    (shared (text/format "(-> (o/T (r/T (-> i32/T :effects [(row 0)]) "
+      "(-> i32/T :effects [(row 0)]))) i32/T :effects [(row 0)])"))]
+    (and (text/= (query 2 5) separate) (text/= (query 4 5) shared))))
+
 (test "nested options preserve the innermost callback row and the original parameter slot"
   (let/* [
     (code (text/format "(import std/option :as o)\n"

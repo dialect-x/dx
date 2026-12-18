@@ -1351,7 +1351,7 @@ If computing its value calls a host function, the caller still needs permission 
 `dx type` displays `(row 0)` on the error callback and the enclosing function.
 Aliases of the standard result work and a different enum with the same case names cannot supply this row.
 
-A required result can also carry a callback in both cases.
+A result can also carry a callback in both cases, including when a direct function receives the result inside standard options.
 Bind the same row name on both arrows to grant both cases together.
 The helper can call whichever callback it receives.
 
@@ -1380,6 +1380,29 @@ For positional permissions, omit both names and use `(call task)` on the functio
 
 Use `(call task Ok)` or `(call task Err)` to permit just one callback in a function body or a returned callback.
 The caller pays for the selected callback when the returned closure runs.
+A case permission follows every `Some` layer of a direct function parameter.
+In this example construction has no host effects and only a present `Ok` can invoke its callback.
+
+```dx
+(import std/option)
+(import std/result)
+
+(fn/private later [(task (option/T (result/T (-> i32/T) (-> i32/T))) :optional)]
+  (-> i32/T :effects [(call task Ok)]) :effects []
+  (lambda []
+    (match task
+      ((Some (Ok run)) (run))
+      (_ 0))))
+
+(test "only a present success callback runs after construction"
+  (and
+    (= (apply (later)) 0)
+    (= (apply (later :task (variant _ Ok (lambda [] 42)))) 42)
+    (= (apply (later :task (variant _ Err (lambda [] (trap))))) 0)))
+```
+
+Use different row names on the two callbacks to refer to the same cases by name.
+A required parameter can use the same contract.
 
 ```dx
 (import std/result)
