@@ -54,8 +54,12 @@ function start(program, args, stdin = 'ignore') {
   }
 }
 
-async function echo(port, body, path = '/upload', expected = body) {
-  const req = httpRequest({host, port, method: 'POST', path, agent: false,
+function echo(port, body, path = '/upload', expected = body) {
+  return checkHttp(port, 'POST', path, body, 200, expected)
+}
+
+async function checkHttp(port, method, path, body, status, expected) {
+  const req = httpRequest({host, port, method, path, agent: false,
     headers: {'Content-Length': body.length}})
   req.setTimeout(5000, () => req.destroy(new Error('HTTP response timed out')))
   const response = once(req, 'response')
@@ -66,9 +70,9 @@ async function echo(port, body, path = '/upload', expected = body) {
     const [res] = await response
     const chunks = []
     for await (const chunk of res) chunks.push(chunk)
-    assert.equal(res.statusCode, 200)
+    assert.equal(res.statusCode, status)
     assert.equal(res.headers.connection, 'close')
-    assert.equal(res.headers['content-length'], String(expected.length))
+    assert.equal(res.headers['content-length'], status === 204 ? undefined : String(expected.length))
     assert.deepEqual(Buffer.concat(chunks), expected)
   } finally {
     req.destroy()
@@ -271,6 +275,28 @@ try {
   assert.equal((await exchange(port, post + '10\r\n\r\npartial', false)).length, 0)
   await echo(port, Buffer.from('fresh'))
   await resume.finish(0, 'peer timed out\n')
+
+  // Each request uses a fresh connection to the same two bounded subscriptions.
+  const changes = [
+    ['POST', '/changes', 202, 'src/🙂.dx'],
+    ['POST', '/lint', 200, '', 'src/🙂.dx'],
+    ['POST', '/changes', 503, 'next.dx'],
+    ['POST', '/lint', 204],
+    ['DELETE', '/test', 204],
+    ['POST', '/changes', 202, 'next.dx'],
+    ['PUT', '/test', 204],
+    ['POST', '/test', 204],
+    ['POST', '/lint', 200, '', 'next.dx'],
+    ['POST', '/lint', 204],
+  ]
+  const feed = start('./dx', ['run', ...grant, 'app/change-feed.dx', port, '--count', String(changes.length + 1)])
+  await feed.ready(ready)
+  const partial = 'POST /changes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc'
+  assert.match((await exchange(port, partial)).toString(), /^HTTP\/1\.1 400 /)
+  for (const [method, path, status, input = '', expected = ''] of changes) {
+    await checkHttp(port, method, path, Buffer.from(input), status, Buffer.from(expected))
+  }
+  await feed.finish()
 
   // Rebind inside the same Wasm instance so process exit cannot hide a leaked socket.
   const fixture = join(work, 'repeat.dx')

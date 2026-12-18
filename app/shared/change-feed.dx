@@ -1,0 +1,87 @@
+; @module
+; Relays file change labels from one watcher to local lint and test workers.
+; The publisher keeps any rejected change and decides when to retry.
+
+(import std/broadcast :as bus)
+(import std/http)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Worker [(mut key (option/T (bus/Subscription text/T)))])
+
+; Holds independent subscriptions for the lint and test workers.
+(struct/opaque T [(mut state (bus/T text/T)) (lint Worker) (test Worker)])
+
+(type/alias/private Reply (result/T byte-array/T text/T))
+
+(fn/private reply [(method text/T) (status i32/T) (label text/T :default "") (allow text/T :default "")] Reply
+  (let/* [
+    (body (try/result (utf8/encode label) :map-error (lambda [_] "cannot encode label")))
+    (headers (match status
+      (200 (array/literal http/Header (new http/Header "Content-Type" "text/plain; charset=utf-8")))
+      (405 (array/literal http/Header (new http/Header "Allow" allow)))
+      (_ (array/literal http/Header))))]
+    (result/map-error (http/write-response method status body :headers headers)
+      (lambda [_] "cannot encode response"))))
+
+; A second PUT must preserve a pending change.
+(fn/private join [(feed T) (worker Worker)] unit/T
+  (match (get worker key)
+    ((Some _) ())
+    ((None)
+      (match (bus/subscribe (get feed state) 1)
+        ((Subscribed key next) (do (set feed state next) (set worker key (variant _ Some key))))
+        (_ (trap))))))
+
+(fn/private publish [(feed T) (request http/Request)] Reply
+  (let/* [
+    (method (get request method))
+    (body (get request body))
+    (size (byte-array/length body))
+    (_ (if (text/= method "POST") () (return (reply method 405 :allow "POST"))))
+    (_ (if (> size 1024) (return (reply method 413)) ()))
+    (_ (if (= size 0) (return (reply method 400)) ()))
+    (label (match (utf8/decode body) ((Ok label) label) (_ (return (reply method 400)))))]
+    (match (bus/publish (get feed state) label)
+      ((Published next) (do (set feed state next) (reply method 202)))
+      (_ (reply method 503)))))
+
+(fn/private control [(feed T) (worker Worker) (request http/Request)] Reply
+  (let method (get request method)
+    (match method
+      ((:or "PUT" "DELETE" "POST") :when (> (byte-array/length (get request body)) 0)
+        (reply method 400))
+      ("PUT" (do (join feed worker) (reply method 204)))
+      ("DELETE"
+        (do
+          (match (get worker key)
+            ((Some key) (do (set feed state (bus/cancel (get feed state) key)) (set worker key (variant _ None))))
+            ((None) ()))
+          (reply method 204)))
+      ("POST"
+        (match (get worker key)
+          ((None) (reply method 404))
+          ((Some key)
+            (match (bus/receive (get feed state) key)
+              ((Received label next) (do (set feed state next) (reply method 200 :label label)))
+              ((Empty) (reply method 204))
+              (_ (trap))))))
+      (_ (reply method 405 :allow "POST, PUT, DELETE")))))
+
+; Creates an independent feed with a one-event queue for each worker.
+(fn create [] T :effects []
+  (let feed (new T (bus/create) (new Worker (variant _ None)) (new Worker (variant _ None)))
+    (do
+      (join feed (get feed lint))
+      (join feed (get feed test))
+      feed)))
+
+; Handles a complete HTTP request and commits before the transport writes the response.
+(fn handle [(feed T) (request http/Request)] (result/T byte-array/T text/T) :effects []
+  (match (get request target)
+    ("/changes" (publish feed request))
+    ("/lint" (control feed (get feed lint) request))
+    ("/test" (control feed (get feed test) request))
+    (_ (reply (get request method) 404))))

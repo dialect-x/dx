@@ -144,6 +144,55 @@ A stop request clears outstanding waits and prevents another launch.
 If no retry fits before the deadline, the job fails with its last error.
 If time has already expired when the worker reports back, the timeout wins.
 
+## Relay file changes to local workers
+
+The [change feed](change-feed.dx) lets a file watcher notify a linter and a test runner over loopback HTTP.
+Each worker starts with its own one-slot [subscription](../.claude/skills/dx/references/standard-library.md#broadcasting-events).
+Use it with trusted local clients because anyone who can reach the port can read or cancel either subscription.
+
+```sh
+./dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 6 --timeout 30000
+```
+
+Once the server prints `listening on 127.0.0.1:9000`, run these six requests in another terminal.
+
+```sh
+change_feed_request() {
+  curl --silent --show-error --noproxy '*' --write-out ' [%{http_code}]\n' \
+    --request "$1" --data-raw "$3" "http://127.0.0.1:9000/$2"
+}
+change_feed_request POST changes src/first.dx
+change_feed_request POST lint ''
+change_feed_request POST changes src/second.dx
+change_feed_request DELETE test ''
+change_feed_request POST changes src/second.dx
+change_feed_request POST lint ''
+```
+
+The first publication returns 202 and the linter receives `src/first.dx`.
+The second publication returns 503 because the test worker has yet to take the first change.
+After the supervisor cancels that worker, the watcher retries and the linter receives `src/second.dx` once.
+The server exits after the sixth request.
+
+| Request | Result |
+| --- | --- |
+| `POST /changes` | 202 queues the label for every active worker while 503 rejects it for all if any queue is full or no workers are active. |
+| `POST /lint` or `POST /test` | 200 takes the pending label, 204 means empty and 404 means canceled. |
+| `DELETE /lint` or `DELETE /test` | 204 discards the subscription and any queued label. |
+| `PUT /lint` or `PUT /test` | 204 joins for future changes or preserves the current subscription and its backlog. |
+
+Send a nonempty UTF-8 label of at most 1,024 bytes to `/changes` and leave worker request bodies empty.
+The server never opens or resolves a path.
+The publisher owns retries after a 503 response.
+
+An incomplete request leaves the queues unchanged.
+A complete request commits before the server sends its reply.
+If a worker disconnects during the reply, the consumed label stays removed and the subscription stays active.
+If the publisher loses its reply, retrying can duplicate a change.
+
+The [request handler](shared/change-feed.dx) needs no host imports.
+Run `./dx test app/change-feed.test.dx` without a socket grant or `tests/commands.sh --native listener` for the loopback exchange.
+
 ## Format a directory of JSON files
 
 [format-json](format-json.dx) previews the quoted path and proposed contents of each changed file.

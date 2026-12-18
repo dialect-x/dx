@@ -551,11 +551,16 @@ The [source](compiler/source.test.dx) and [revision tests](compiler/revision.tes
 An internal parent keeps its slot and an external parent keeps its identity even when a sibling has an identical signature.
 The [callback tests](tests/callback-recovery.mjs) link rebuilt children through both declarations, check wider parameters and narrower results and keep null calls trapping at runtime.
 
+The [loopback change feed](app/README.md#relay-file-changes-to-local-workers) notifies lint and test workers through two bounded subscriptions.
+The publisher can retry a rejected change after a slow reader drains its queue or cancels its subscription.
+The [handler tests](app/change-feed.test.dx) cover lost replies and rejoining without replay.
+The [listener checks](tests/listener.mjs) drive the same state across independent HTTP connections.
+
 ## Next small milestone
 
-Connect bounded subscriptions to a loopback change feed.
-Let a linter and a test runner consume change notices independently and make backpressure visible to the publisher.
-Cover cancellation, retries and disconnected readers in pure dX and over HTTP.
+Encode Base64 straight into the packed storage used for text.
+Keep streamed output stable when callers reuse input buffers.
+Check the full alphabet, padding and compiler output bytes and measure ordinary compiler edits.
 
 ## Implementation notes
 

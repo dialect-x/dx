@@ -1,0 +1,98 @@
+(import shared/change-feed)
+(import std/http)
+(import std/option)
+(import std/text)
+(import std/utf8)
+
+(fn/private bytes [(label text/T)] byte-array/T
+  (match (utf8/encode label) ((Ok body) body) (_ (trap))))
+
+(fn/private expect [(feed change-feed/T) (method text/T) (path text/T) (status i32/T)
+  (input (option/T byte-array/T) :optional) (output text/T :default "")] bool/T
+  (match (change-feed/handle feed
+    (new http/Request method path (array/literal _) (option/value-or input (byte-array/literal))))
+    ((Ok wire)
+      (match (http/read-response method wire)
+        ((Ok response)
+          (and (= (get response status) status)
+            (match status
+              (200 (match (http/header-values response "Content-Type")
+                ((:array "text/plain; charset=utf-8") true)
+                (_ false)))
+              (405 (match (http/header-values response "Allow")
+                ((:array methods) (text/= methods (if (text/= path "/changes") "POST" "POST, PUT, DELETE")))
+                (_ false)))
+              (_ true))
+            (match (utf8/decode (get response body))
+              ((Ok label) (text/= label output))
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+(test "a slow test worker blocks all delivery until cancellation and a publisher retry"
+  (let feed (change-feed/create)
+    (and
+      (expect feed "POST" "/changes" 202 :input (bytes "a.dx"))
+      (expect feed "POST" "/lint" 200 :output "a.dx")
+      (expect feed "POST" "/changes" 503 :input (bytes "b.dx"))
+      (expect feed "POST" "/lint" 204)
+      (expect feed "DELETE" "/test" 204)
+      (expect feed "POST" "/test" 404)
+      (expect feed "POST" "/changes" 202 :input (bytes "b.dx"))
+      (expect feed "PUT" "/test" 204)
+      (expect feed "POST" "/test" 204)
+      (expect feed "POST" "/lint" 200 :output "b.dx")
+      (expect feed "POST" "/lint" 204))))
+
+(test "joining and leaving are idempotent and no change is retained without readers"
+  (let feed (change-feed/create)
+    (and
+      (expect feed "DELETE" "/lint" 204)
+      (expect feed "DELETE" "/test" 204)
+      (expect feed "DELETE" "/test" 204)
+      (expect feed "POST" "/changes" 503 :input (bytes "no-reader"))
+      (expect feed "PUT" "/lint" 204)
+      (expect feed "POST" "/lint" 204)
+      (expect feed "POST" "/changes" 202 :input (bytes "kept"))
+      (expect feed "PUT" "/lint" 204)
+      (expect feed "POST" "/lint" 200 :output "kept"))))
+
+(test "losing a poll reply consumes the label and leaves the subscription active"
+  (let feed (change-feed/create)
+    (and
+      (expect feed "POST" "/changes" 202 :input (bytes "first"))
+      (match (change-feed/handle feed (new http/Request "POST" "/lint" (array/literal _) (byte-array/literal)))
+        ((Ok _) true)
+        (_ false))
+      (expect feed "POST" "/lint" 204)
+      (expect feed "POST" "/test" 200 :output "first")
+      (expect feed "POST" "/changes" 202 :input (bytes "second"))
+      (expect feed "DELETE" "/test" 204)
+      (expect feed "POST" "/lint" 200 :output "second"))))
+
+(test "labels are bounded by UTF-8 bytes and never interpreted as paths"
+  (let/* [
+    (feed (change-feed/create))
+    (limit (text/join (array/repeat "🙂" 256) ""))]
+    (and
+      (expect feed "POST" "/changes" 400)
+      (expect feed "POST" "/changes" 400 :input (byte-array/literal 255))
+      (expect feed "POST" "/changes" 413 :input (bytes (text/format limit "a")))
+      (expect feed "POST" "/changes" 202 :input (bytes limit))
+      (expect feed "POST" "/test" 200 :output limit)
+      (expect feed "POST" "/lint" 200 :output limit)
+      (expect feed "POST" "/changes" 202 :input (bytes "../not a file"))
+      (expect feed "POST" "/lint" 200 :output "../not a file"))))
+
+(test "an unrelated feed and invalid controls cannot take or discard an update"
+  (let feed (change-feed/create)
+    (and
+      (expect feed "POST" "/changes" 202 :input (bytes "file.dx"))
+      (expect (change-feed/create) "POST" "/lint" 204)
+      (expect feed "HEAD" "/lint" 405)
+      (expect feed "GET" "/changes" 405)
+      (expect feed "POST" "/lint?next" 404)
+      (expect feed "DELETE" "/lint" 400 :input (bytes "x"))
+      (expect feed "POST" "/test" 400 :input (bytes "x"))
+      (expect feed "POST" "/lint" 200 :output "file.dx")
+      (expect feed "POST" "/test" 200 :output "file.dx"))))

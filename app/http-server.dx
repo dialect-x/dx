@@ -7,25 +7,32 @@
 (import std/tcp)
 (import std/text)
 
-(fn/private receive [(reader http/Reader) (chunk byte-array/T)] (result/T (option/T byte-array/T) text/T)
+; Handles one complete request and returns the response bytes.
+(type/alias Handler (-> http/Request (result/T byte-array/T text/T)))
+
+(fn/private receive [(handler Handler) (reader http/Reader) (chunk byte-array/T)] (result/T (option/T byte-array/T) text/T)
   (let response (if (= (byte-array/length chunk) 0) (router/reject 400)
     (match (http/feed reader chunk)
       ((Ok (More)) (return (variant _ Ok (variant _ None))))
-      ((Ok (Complete request _)) (router/route request))
+      ((Ok (Complete request _)) (handler request))
       ((Err (HeaderLimit)) (router/reject 431))
       ((Err (BodyLimit)) (router/reject 413))
       ((Err (UnsupportedExpectation)) (router/reject 417))
       ((Err _) (router/reject 400))))
     (variant _ Ok (variant _ Some (try/result response)))))
 
-(fn/private listen [(port i32/T) (count i32/T) (timeout i32/T)] unit/T
-  (match (tcp/serve-chunks-loopback port http/reader receive count timeout
+(fn/private listen [(handler Handler) (port i32/T) (count i32/T) (timeout i32/T)] unit/T
+  (match (tcp/serve-chunks-loopback port http/reader (lambda [reader chunk] (receive handler reader chunk)) count timeout
     :on-peer-error (lambda [error _]
       (cli/eprintln (match error ((Timeout) "peer timed out") (_ "peer disconnected"))))
     :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
     ((Ok _) ())
     ((Err error) (do (cli/eprintln (serve/describe port error)) (cli/exit 1)))))
 
+; Serves requests in sequence with a fresh HTTP reader per connection and one shared handler.
+(fn launch [(name text/T) (summary text/T) (handler Handler)] unit/T
+  (serve/launch name summary (lambda [port count timeout] (listen handler port count timeout))))
+
 ; Serves JSON-RPC, form normalization and binary echo on loopback.
 (fn main [] unit/T
-  (serve/launch "http-server" "Serve /rpc, /query and binary echo on 127.0.0.1." listen))
+  (launch "http-server" "Serve /rpc, /query and binary echo on 127.0.0.1." router/route))

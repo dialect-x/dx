@@ -1,0 +1,8 @@
+(import http-server)
+(import shared/change-feed :as changes)
+
+; Serves a bounded file change feed over loopback HTTP.
+(fn main [] unit/T
+  (let feed (changes/create)
+    (http-server/launch "change-feed" "Send changed paths to local lint and test workers."
+      (lambda [request] (changes/handle feed request)))))

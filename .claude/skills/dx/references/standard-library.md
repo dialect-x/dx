@@ -456,6 +456,7 @@ A retry targets the subscribers present at the time of that retry.
 `size` counts retained subscriptions and `pending` returns the queued count for a handle or `None` if absent.
 These operations use an ordered array of queues, so publishing and receiving take time linear in the number of subscribers plus queue work.
 The caller supplies scheduling and retry policy.
+The [loopback change feed](../../../../app/README.md#relay-file-changes-to-local-workers) returns HTTP 503 when either worker falls behind and lets the publisher retry after cancellation.
 
 ```dx
 (import std/broadcast :as bus)
