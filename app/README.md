@@ -5,6 +5,37 @@ Build the [text extension](extension.dx) with `./dx build --module app/extension
 The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.
 
+## Inspect a synthetic price chart
+
+The [chart](chart/scene.dx) uses the same scene interface as Dusk.
+It combines 233 [synthetic one-minute observations](chart/sample.dx) into five-minute candles.
+The time grid spans 09:30 through 13:30 UTC, excluding the end time.
+Drag the slider to inspect one interval while keeping the full session visible.
+
+Choose a new path for the offline page and run these commands from the checkout root.
+
+```sh
+(
+  set -euC
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  ./dx build --workspace . --module app/chart/scene.dx -o "$work/chart.wasm"
+  ./dx run --read-dir host/gpu host/gpu/web/page.dx --ticks 48 --rate 3 < "$work/chart.wasm" > chart.html
+)
+```
+
+The large number is the selected close in currency units.
+The second row shows the open, high, low, volume, five-bucket simple moving average and seven-change relative strength index.
+The [indicators](../pkg/technical-analysis/README.md#indicators-aligned-to-buckets) restart after missing or incomplete intervals.
+A double dash marks an unavailable value.
+
+Tick 17 selects the missing 10:55 interval.
+Tick 47 selects the amber candle with only three observed minutes.
+The slider measures playback time and the chart header shows the selected interval's start time.
+
+For a native snapshot, follow the [GPU renderer instructions](../host/README.md#rendering-a-frame) with `app/chart` and target `chart`.
+Run `./dx test --workspace . app/chart/sample.dx app/chart/plot.dx app/chart/view.dx` for the dX checks.
+
 ## Supervise asynchronous jobs
 
 Build the [dX supervisor](supervise.dx) and run it with the [Node adapter](supervise.mjs).

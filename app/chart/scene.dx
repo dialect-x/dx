@@ -1,0 +1,7 @@
+(import frame/batch)
+(import plot)
+(import view)
+
+; Selects a five-minute interval and renders the whole synthetic series for inspection.
+(fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
+  (batch/encode (view/draw (plot/session) width height tick)))

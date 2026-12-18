@@ -1,0 +1,91 @@
+; @module
+; Aligns the sample to a fixed time grid so an absent bucket still occupies a slot.
+
+(import sample)
+(import std/array)
+(import std/option)
+(import ta/bar)
+(import ta/series)
+
+; Holds one observed candle and the closing indicators ready at the end of its interval.
+(struct Point [(bucket bar/Bucket) (average (option/T f64/T)) (strength (option/T f64/T))])
+
+; Describes the visible grid in integer cents and whole volume units.
+(struct T [(slots (array/T (option/T Point))) (bottom i32/T) (top i32/T) (step i32/T) (peak i64/T)])
+
+(fn/private place [(items (array/T bar/Bucket)) (averages (array/T (option/T f64/T)))
+  (strengths (array/T (option/T f64/T))) (slots (array/T (option/T Point))) (i i32/T)] unit/T
+  (if (= i (array/length items)) ()
+    (let/* [
+      (item (array/get items i))
+      (slot (i32// (- (i64/low-bits (get item start)) 570) 5))
+      (point (new Point item (array/get averages i) (array/get strengths i)))]
+      (do
+        (array/set slots slot (variant _ Some point))
+        (place items averages strengths slots (+ i 1))))))
+
+; Choose a multiple of one, two or five cents per power of ten.
+(fn/private spacing [(span i32/T) (unit i32/T)] i32/T
+  (if (<= span (* unit 5)) unit
+    (if (<= span (* unit 10)) (* unit 2)
+      (if (<= span (* unit 25)) (* unit 5)
+        (spacing span (* unit 10))))))
+
+(fn/private scale [(slots (array/T (option/T Point))) (items (array/T bar/Bucket))
+  (i i32/T) (low i32/T) (high i32/T) (peak i64/T)] T
+  (if (= i (array/length items))
+    (let/* [
+      (step (spacing (- high low) 1))
+      (bottom (* step (i32// low step)))
+      (top (* step (i32// (+ high (- step 1)) step)))]
+      (new T slots bottom (if (= top bottom) (+ top step) top) step peak))
+    (let/* [
+      (item (array/get items i))
+      (floor (i64/low-bits (get item low)))
+      (ceiling (i64/low-bits (get item high)))
+      (volume (get item volume))]
+      (scale slots items (+ i 1)
+        (if (< floor low) floor low) (if (> ceiling high) ceiling high)
+        (if (i64/> volume peak) volume peak)))))
+
+; The sample spans 09:30 to 13:30 UTC with prices between 0 and 99999 cents.
+(fn/private prepare [(items (array/T bar/Bucket))] T
+  (let slots (array/repeat (variant (option/T Point) None) 48)
+    (match (series/sma items 5 5)
+      ((Ok averages)
+        (match (series/rsi items 5 7)
+          ((Ok strengths)
+            (do
+              (place items averages strengths slots 0)
+              (scale slots items 0 99999 0 (i64/from-i32 1))))
+          ((Err _) (trap))))
+      ((Err _) (trap)))))
+
+; Computes the chart scales, candles and aligned indicators for the synthetic session.
+(fn session [] T (prepare (sample/buckets)))
+
+; Projects a whole-cent value onto the price panel with higher prices above lower prices.
+(fn row [(plot T) (cents i32/T)] i32/T
+  (+ 130 (i32// (* 228 (- (get plot top) cents)) (- (get plot top) (get plot bottom)))))
+
+(test "the plot keeps warmup, missing intervals and partial candles distinct"
+  (let slots (get (session) slots)
+    (and
+      (match (array/get slots 3) ((Some {average (None)}) true) (_ false))
+      (match (array/get slots 4) ((Some {average (Some _) strength (None)}) true) (_ false))
+      (match (array/get slots 7) ((Some {strength (Some _)}) true) (_ false))
+      (match (array/get slots 17) ((None) true) (_ false))
+      (match (array/get slots 18) ((Some {average (None) strength (None)}) true) (_ false))
+      (match (array/get slots 22) ((Some {average (Some _)}) true) (_ false))
+      (match (array/get slots 25) ((Some {strength (Some _)}) true) (_ false))
+      (match (array/get slots 47)
+        ((Some {bucket {samples 3} average (None) strength (None)}) true)
+        (_ false)))))
+
+(test "flat prices and zero volume still have finite scales"
+  (let/* [
+    (price (i64/from-i32 10327))
+    (item (new bar/Bucket (i64/from-i32 570) price price price price (i64/from-i32 0) 5))
+    (plot (prepare (array/literal bar/Bucket item)))]
+    (and (= (row plot 10327) 358) (= (row plot 10328) 130)
+      (i64/= (get plot peak) (i64/from-i32 1)))))

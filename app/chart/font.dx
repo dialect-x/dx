@@ -1,0 +1,80 @@
+; @module
+; Draws fixed-width labels from five columns of seven pixels per character.
+
+(import frame/canvas)
+
+; Each low bit starts at the top of its column.
+(fn/private glyph [(unit i32/T)] byte-array/T
+  (match unit
+    (32 (byte-array/literal 0 0 0 0 0))
+    (45 (byte-array/literal 8 8 8 8 8))
+    (46 (byte-array/literal 0 0 96 96 0))
+    (47 (byte-array/literal 64 48 8 6 1))
+    (48 (byte-array/literal 62 65 65 65 62))
+    (49 (byte-array/literal 0 66 127 64 0))
+    (50 (byte-array/literal 98 81 73 73 70))
+    (51 (byte-array/literal 34 65 73 73 54))
+    (52 (byte-array/literal 24 20 18 127 16))
+    (53 (byte-array/literal 39 69 69 69 57))
+    (54 (byte-array/literal 62 73 73 73 50))
+    (55 (byte-array/literal 1 97 17 9 7))
+    (56 (byte-array/literal 54 73 73 73 54))
+    (57 (byte-array/literal 38 73 73 73 62))
+    (58 (byte-array/literal 0 0 54 54 0))
+    (65 (byte-array/literal 126 9 9 9 126))
+    (66 (byte-array/literal 127 73 73 73 54))
+    (67 (byte-array/literal 62 65 65 65 34))
+    (68 (byte-array/literal 127 65 65 65 62))
+    (69 (byte-array/literal 127 73 73 73 65))
+    (70 (byte-array/literal 127 9 9 9 1))
+    (71 (byte-array/literal 62 65 73 73 58))
+    (72 (byte-array/literal 127 8 8 8 127))
+    (73 (byte-array/literal 0 65 127 65 0))
+    (74 (byte-array/literal 32 64 65 63 1))
+    (75 (byte-array/literal 127 8 20 34 65))
+    (76 (byte-array/literal 127 64 64 64 64))
+    (77 (byte-array/literal 127 2 12 2 127))
+    (78 (byte-array/literal 127 6 8 48 127))
+    (79 (byte-array/literal 62 65 65 65 62))
+    (80 (byte-array/literal 127 9 9 9 6))
+    (81 (byte-array/literal 62 65 81 33 94))
+    (82 (byte-array/literal 127 9 25 41 70))
+    (83 (byte-array/literal 38 73 73 73 50))
+    (84 (byte-array/literal 1 1 127 1 1))
+    (85 (byte-array/literal 63 64 64 64 63))
+    (86 (byte-array/literal 31 32 64 32 31))
+    (87 (byte-array/literal 63 64 56 64 63))
+    (88 (byte-array/literal 99 20 8 20 99))
+    (89 (byte-array/literal 3 4 120 4 3))
+    (90 (byte-array/literal 97 81 73 69 67))
+    (_ (trap))))
+
+; Coalesce consecutive pixels to keep the entire diagram inside one ABI page.
+(fn/private column [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T) (bits i32/T)] unit/T
+  (if (= bits 0) ()
+    (let/* [
+      (skip (i32/count-trailing-zeros bits))
+      (run (i32/count-trailing-zeros (i32/^ (i32/>>> bits skip) -1)))
+      (top (+ y (* size skip)))
+      (height (* size run))]
+      (do
+        (canvas/fill c x top size height ink)
+        (column c x (+ top height) size ink (i32/>>> bits (+ skip run)))))))
+
+(fn/private letter [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T)
+  (bits byte-array/T) (i i32/T)] unit/T
+  (if (= i 5) ()
+    (do
+      (column c (+ x (* i size)) y size ink (byte-array/get bits i))
+      (letter c x y size ink bits (+ i 1)))))
+
+(fn/private line [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T)
+  (value text/T) (i i32/T)] unit/T
+  (if (= i (text/code-unit-length value)) ()
+    (do
+      (letter c x y size ink (glyph (text/code-unit-at value i)) 0)
+      (line c (+ x (* 6 size)) y size ink value (+ i 1)))))
+
+; Draws uppercase ASCII letters, digits, spaces and the punctuation in "-./:" at a six-unit pitch.
+(fn draw [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T) (value text/T)] unit/T
+  (line c x y size ink value 0))
