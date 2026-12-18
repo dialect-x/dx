@@ -415,6 +415,12 @@
           (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))]
     (collect forms selected 0 out)))
 
+(fn/private source-order [(out (vector/T reader/Form))] (array/T reader/Form)
+  (let forms (array/of-vector out)
+    (do
+      (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
+      forms)))
+
 (fn/private scan [(query T) (doc Document)] (array/T reader/Form)
   (let out ((vector/create reader/Form))
     (do
@@ -424,10 +430,7 @@
             (array/for-each (get doc forms) (lambda [form]
               (if (matches (get doc source) form rule) (vector/push out form) ())))))
         (_ (collect-chain query doc out)))
-      (let forms (array/of-vector out)
-        (do
-          (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
-          forms)))))
+      (source-order out))))
 
 ; Prepend from right to left so every bucket visits written atoms in source order.
 (fn/private index-tokens [(doc Document) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
@@ -443,21 +446,20 @@
 
 ; Only a written first child can supply a parenthesized form head.
 (fn/private candidates [(doc Document) (rule Pattern) (next (array/T i32/T)) (i i32/T)
-  (out (vector/T reader/Form))] (array/T reader/Form)
+  (out (vector/T reader/Form)) (atoms bool/T) (groups bool/T)] unit/T
   (let forms (get doc forms)
-    (if (= i (array/length forms)) (array/of-vector out)
+    (if (= i (array/length forms)) ()
       (let form (array/get forms i)
         (do
-          (match rule
-            ((Atom _) (if (matches (get doc source) form rule) (vector/push out form) ()))
-            (_
-              (let parent (array/get (get doc parents) i)
-                (if (= parent (array/length forms)) ()
-                  (match (array/get forms parent)
-                    ((:as {value (Group 40 (:array first :rest))} group)
-                      :when (and (ref/same first form) (matches (get doc source) group rule)) (vector/push out group))
-                    (_ ()))))))
-          (candidates doc rule next (array/get next i) out))))))
+          (if (and atoms (matches (get doc source) form rule)) (vector/push out form) ())
+          (if groups
+            (let parent (array/get (get doc parents) i)
+              (if (= parent (array/length forms)) ()
+                (match (array/get forms parent)
+                  ((:as {value (Group 40 (:array first :rest))} group)
+                    :when (and (ref/same first form) (matches (get doc source) group rule)) (vector/push out group))
+                  (_ ())))) ())
+          (candidates doc rule next (array/get next i) out atoms groups))))))
 
 ; Each parent advances through its immediate children once, even when many candidates are grandchildren.
 (fn/private direct-child [(positions (array/T i32/T)) (owner i32/T) (group reader/Form) (item reader/Form)] bool/T
@@ -510,11 +512,39 @@
     ((:or (Atom key) (Head key) (Named key _) (Quoted key _)) key)
     (_ "")))
 
+(fn/private indexed-pattern [(rule Pattern)] bool/T
+  (match rule
+    ((Any rules) (array/all rules indexed-pattern))
+    (_ (! (text/= (indexed-key rule) "")))))
+
 (fn/private indexed-query [(query T)] bool/T
   (and
-    (match (get query scope) ((Some owner) (! (text/= (indexed-key owner) ""))) (_ true))
-    (array/all (get query steps) (lambda [step]
-      (! (text/= (indexed-key (get step pattern)) ""))))))
+    (match (get query scope) ((Some owner) (indexed-pattern owner)) (_ true))
+    (array/all (get query steps) (lambda [step] (indexed-pattern (get step pattern))))))
+
+; Search each bucket once even when alternatives overlap or different words have the same hash.
+; One written atom can match both itself and its enclosing form.
+(fn/private indexed-hits [(doc Document) (rule Pattern) (heads (array/T i32/T)) (next (array/T i32/T))]
+  (array/T reader/Form)
+  (let/* [
+    (out ((vector/create reader/Form)))
+    (atoms (! (groups-only rule)))
+    (groups (! (atoms-only rule)))]
+    (match rule
+      ((Any rules)
+        (let seen (array/repeat false (array/length heads))
+          (do
+            (array/for-each rules (lambda [item]
+              (let slot (i32/rem-unsigned (hash/of (indexed-key item)) (array/length heads))
+                (if (array/get seen slot) ()
+                  (do
+                    (array/set seen slot true)
+                    (candidates doc rule next (array/get heads slot) out atoms groups))))))
+            (source-order out))))
+      (_ (let slot (i32/rem-unsigned (hash/of (indexed-key rule)) (array/length heads))
+        (do
+          (candidates doc rule next (array/get heads slot) out atoms groups)
+          (array/of-vector out)))))))
 
 (fn/private descendants [(steps (array/T Step)) (find (-> Pattern (array/T reader/Form)))
   (i i32/T) (hits (array/T reader/Form))] (array/T reader/Form)
@@ -537,9 +567,7 @@
           (lookup query doc))))
     ((Indexed heads next)
       (let/* [
-        (find (lambda [(rule Pattern)]
-          (let slot (i32/rem-unsigned (hash/of (indexed-key rule)) (array/length heads))
-            (candidates doc rule next (array/get heads slot) (vector/create)))))
+        (find (lambda [(rule Pattern)] (indexed-hits doc rule heads next)))
         (steps (get query steps))
         (hits (descendants steps find 1 (find (get (array/get steps 0) pattern))))]
         (match (get query scope)
