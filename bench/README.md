@@ -470,9 +470,13 @@ Run `node bench/test-runner.mjs 3` with a trusted seed at `lib/dx.wasm`.
 The benchmark copies the sources into a temporary directory, builds once and alternates the order of one and four workers by default.
 Append distinct worker counts to compare other configurations, for example `node bench/test-runner.mjs 3 4 8 16`.
 Use an odd sample count and keep other compiler jobs idle during the run.
-It changes a diagnostic in the checker to force a real compiler rebuild and invalidate the test cache.
+The benchmark changes a diagnostic in the checker to force a compiler rebuild and invalidate the test cache.
 It then runs the same suite unchanged and after appending a comment to `tests/argument.test.dx`.
 Each invocation must produce exactly the same test output.
+
+The child processes use a private home directory and private dX and Wasmtime caches.
+This keeps an earlier run of the same edit from precompiling the measured compiler.
+The unchanged and test-edit phases reuse the engine code from their compiler-edit phase.
 
 ### Full runtime suite
 

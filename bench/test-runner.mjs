@@ -15,7 +15,11 @@ assert.ok(configurations.every(n => Number.isInteger(n) && n > 0 && n <= 2147483
 assert.equal(new Set(configurations).size, configurations.length, 'Expected distinct worker counts')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-test-bench-'))
-const env = {...process.env, DX_CACHE_DIR: join(work, '.cache')}
+// The same diagnostic edit in another run produces the same Wasm bytes.
+// Keep engine code from an earlier invocation out of the compiler-edit measurement.
+const home = join(work, '.home')
+const env = {...process.env, HOME: home, DX_CACHE_DIR: join(work, '.cache'),
+  XDG_CACHE_HOME: join(home, '.cache'), XDG_CONFIG_HOME: join(home, '.config')}
 delete env.DX_COMPILER
 const rows = new Map(configurations.map(jobs => [jobs, [[], [], []]]))
 let expected
@@ -34,6 +38,7 @@ function measure(jobs) {
 }
 
 try {
+  mkdirSync(home)
   for (const item of ['dx', 'std', 'tools', 'pkg', 'app']) {
     cpSync(join(root, item), join(work, item), {recursive: true})
   }
