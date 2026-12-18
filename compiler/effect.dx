@@ -28,7 +28,10 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
-(enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr) (Absence body/Expr))
+(enum/private Exit
+  (Propagate body/Expr body/Expr (option/T body/Expr))
+  (Fallback body/Expr body/Expr)
+  (Absence body/Expr text/T))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
@@ -217,6 +220,12 @@
   (match (default/payload type)
     ((Some inner) (callable (default/row-leaf inner)))
     (_ false)))
+
+; A following propagation can inspect another standard option or result.
+(fn/private option-or-result [(type signature/Type)] bool/T
+  (match (default/payload type)
+    ((Some _) true)
+    (_ (propagation/is-result type))))
 
 (fn/private tracked [(expr body/Expr)] bool/T
   (or (callable (get expr type)) (optional-callback (get expr type))))
@@ -662,19 +671,19 @@
     ((Dependency _) target)
     (_ (variant _ Dependency target))))
 
-; Only a complete summary without Some proves that the payload is unreachable.
+; Only a complete summary without the success case proves that its payload is unreachable.
 ; An unknown payload must keep the invocation unresolved.
-(fn/private optional-payload [(shape Shape)] (option/T Known)
+(fn/private success-payload [(shape Shape) (name text/T)] (option/T Known)
   (match shape
     ({:partial content (Choices cases)}
-      (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Some")))
+      (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) name)))
         ((None) :when (! partial) (variant _ Some (variant _ Excluded)))
         ((Some {slots (Link {slot 0 :value} _)}) (variant _ Some (with-unknown value partial)))
         (_ (variant _ None))))
     (_ (variant _ None))))
 
 (fn/private optional-result-targets [(shape Shape) (tag text/T)] Targets
-  (match (optional-payload shape)
+  (match (success-payload shape "Some")
     ((Some (Excluded)) (list/empty))
     ((Some (Direct items)) items)
     ((Some (Aggregate inner))
@@ -1056,11 +1065,11 @@
   (Argument Invocation i32/T Callbacks)
   (Remember body/Expr)
   (Success)
-  (Present)
+  (Unwrap text/T)
   (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
   (Exits signature/Type (list/T Exit))
-  (Missing signature/Type Known)
+  (Missing signature/Type Known text/T)
   (Failure signature/Type (option/T body/Expr) Known)
   (Mapped Scope signature/Type variant/Case Known)
   (Restore inference/T Scope Key Summary)
@@ -1209,9 +1218,9 @@
   (option/T Known)
   (match stack
     ((Empty) value)
-    ((Link (Present) rest)
+    ((Link (Unwrap name) rest)
       (resume-value bindings scope rest (match value
-        ((Some (Aggregate shape)) (optional-payload shape))
+        ((Some (Aggregate shape)) (success-payload shape name))
         (_ value))))
     ((Link (Success) rest)
       (resume-value bindings scope rest (variant _ Some (variant _ Direct (success-targets value)))))
@@ -1233,10 +1242,10 @@
                     (list/prepend (variant _ Mapped scope type item normal) (list/prepend (variant _ Exits type more) rest))))
                 (_ (resume-value bindings scope rest (variant _ None)))))
             (_ (resume-value bindings scope rest value))))
-        ((Link (Absence operand) more)
+        ((Link (Absence operand failure) more)
           (match value
             ((Some normal) (descend bindings scope operand
-              (list/prepend (variant _ Missing type normal) (list/prepend (variant _ Exits type more) rest))))
+              (list/prepend (variant _ Missing type normal failure) (list/prepend (variant _ Exits type more) rest))))
             (_ (resume-value bindings scope rest value))))
         ((Link (Propagate _ operand mapper) more)
           (match value
@@ -1244,15 +1253,15 @@
               (list/prepend (variant _ Failure type mapper normal) (list/prepend (variant _ Exits type more) rest))))
             (_ (resume-value bindings scope rest value))))
         (_ (resume-value bindings scope rest value))))
-    ; An early None belongs to the outermost result even if the operand has more option layers.
-    ; Only a complete summary of present values rules out the caller's None arm.
-    ((Link (Missing type normal) rest)
-      (let present (match value
+    ; Only a complete summary of successful operands rules out the caller's failure arm.
+    ; The failure tag belongs to the enclosing return type even when the operand has a different type.
+    ((Link (Missing type normal failure) rest)
+      (let succeeds (match value
         ((Some (Aggregate {partial false content (Choices cases)}))
           (list/all cases (lambda [item] (text/= (get (get item tag) name) "Some"))))
         (_ false))
-        (resume-value bindings scope rest (if present (variant _ Some normal)
-          (option/and-then (case-named scope type "None") (lambda [tag]
+        (resume-value bindings scope rest (if succeeds (variant _ Some normal)
+          (option/and-then (case-named scope type failure) (lambda [tag]
             (merge-exit type normal tag (list/empty))))))))
     ; The operand's success never reaches the caller through this exit.
     ((Link (Failure type mapper normal) rest)
@@ -1266,7 +1275,10 @@
                 ((Some target)
                   (mapped-result bindings scope target slots
                     (list/prepend (variant _ Mapped scope type tag normal) rest)))))))
-        (_ (resume-value bindings scope rest (variant _ None)))))
+        ; A data error of unknown shape still leaves the normal callback intact.
+        (_ (resume-value bindings scope rest (if (propagation/error-callback type) (variant _ None)
+          (option/and-then (case-named scope type "Err") (lambda [tag]
+            (merge-exit type normal tag (list/empty)))))))))
     ((Link (Mapped caller type tag normal) rest)
       ; Preserve explicit unknowns so merging another Err keeps its known targets too.
       (let slots (match value
@@ -1488,20 +1500,22 @@
           (variant _ None)))))
     ((Get _ _ {checked true type type})
       (resume-value bindings scope stack (variant _ Some (stored-permission scope type))))
-    ; Direct callbacks need no projection.
-    ; Results keep their two cases and lose only the outermost option at each step.
+    ; Unwrap one layer at a time so a nested success retains its own tag.
     ((TryOption _ operand _)
-      (match (get operand type)
-        ((:as _ type) :when (optional-callback type) (descend bindings scope operand stack))
-        ((:as _ type) :when (function/option-result type)
-          (descend bindings scope operand (list/prepend (variant _ Present) stack)))
+      (match (get value type)
+        (_ :when (optional-callback (get operand type)) (descend bindings scope operand stack))
+        ((:as _ type) :when (option-or-result type)
+          (descend bindings scope operand (list/prepend (variant _ Unwrap "Some") stack)))
         (_ (resume-value bindings scope stack (variant _ None)))))
     ((TryResult _ operand _)
-      (if (callable (get value type))
+      (match (get value type)
         ; Learn the same success target that the construction walk sees after simplifying Err.
-        (let source (match (get scope project) ((Some project) (apply project operand)) (_ operand))
-          (descend bindings scope source (list/prepend (variant _ Success) stack)))
-        (resume-value bindings scope stack (variant _ None))))
+        ((:as _ type) :when (callable type)
+          (let source (match (get scope project) ((Some project) (apply project operand)) (_ operand))
+            (descend bindings scope source (list/prepend (variant _ Success) stack))))
+        ((:as _ type) :when (option-or-result type)
+          (descend bindings scope operand (list/prepend (variant _ Unwrap "Ok") stack)))
+        (_ (resume-value bindings scope stack (variant _ None)))))
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
@@ -3712,11 +3726,18 @@
     (do
       (demand/inspect expr (lambda [node]
         (match (get node op)
-          ; Neither absence nor a checked data error can contribute a successful callback.
-          ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
+          ; A propagated data error carries no callback but can still select the caller's Err arm.
+          ((TryResult _ operand mapper) :when allow-error
+            (match collect
+              ((Some view) (set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated))))
+              (_ ())))
+          ((TryOption _ operand _) :when allow-error
+            (match collect
+              ((Some view) (set view propagated (list/prepend (variant _ Absence operand "Err") (get view propagated))))
+              (_ ())))
           ((TryOption type operand (None)) :when (function/option-result type)
             (match collect
-              ((Some view) (set view propagated (list/prepend (variant _ Absence operand) (get view propagated))))
+              ((Some view) (set view propagated (list/prepend (variant _ Absence operand "None") (get view propagated))))
               (_ (array/set early 0 true))))
           ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
             (match collect
@@ -4362,7 +4383,7 @@
                   allowed "returned callback" failure tag)))
               (_ (match errors
                 ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
-                  (let site (match exit ((:or (Propagate value _ _) (Fallback value _) (Absence value)) value))
+                  (let site (match exit ((:or (Propagate value _ _) (Fallback value _) (Absence value _)) value))
                     (apply verify site (variant _ Some exit)))))))
                 (_ ())))]
               (array/try-for-each values (lambda [value] (apply verify value (variant _ None))))))))))

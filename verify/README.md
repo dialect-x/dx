@@ -475,6 +475,11 @@ Execute the inner failure, outer failure and success paths.
 Check that only the latter two perform the later setup and only the outer failure uses its mapper.
 Keeping just one error exit must allow a forbidden call.
 
+Run `node verify/effect.mjs --model dataFailures --mutate` for 27 programs where only the successful result carries a callback.
+Propagate a data error with `try/result`, `:map-error` or `try/option :error` and inspect the factory row and both effect reports.
+Place the host call in the caller’s error arm, its guard or a discarded success callback and execute known and conditional outcomes.
+Forgetting the propagated error tag must permit a forbidden call.
+
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
 Execute all three paths while invoking only the success callback, only the error callback or neither.
 The first operand also carries a host callback in its intermediate success case that must never reach the caller.
@@ -483,7 +488,8 @@ Dropping the early failures must expose a forbidden host call.
 Run `node verify/effect.mjs --model genericResults --mutate` for 60 programs calling one generic factory at two different error types.
 Compare the generic declaration and both call-site rows in both orders.
 Run each program on success and on a propagated failure with a callable error.
-Ignoring type arguments in the body cache must allow a forbidden import through the error payload.
+Ignoring type arguments in the body cache must reject a safe discarded callback after a change in error type.
+Dropping the early failure must expose a forbidden import through its payload.
 
 Run `node verify/effect.mjs --model enumResults --mutate` for 256 programs using enum errors and success callbacks.
 Compare direct propagation with conversion from a specialized generic enum to another enum or an immutable error record.

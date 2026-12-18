@@ -484,6 +484,10 @@ An edit between top-level forms or inline namespace members can [reuse independe
 The checker refreshes the edited namespaces and their importers so positions refer to the current text.
 Use the [editor benchmark](bench/README.md#editor-check-latency) with `--site gap` to compare every reply with a fresh session.
 
+A [callback factory](compiler/effect.dx) can return a plain data error before constructing its success callback.
+The effect checker tracks that exit through `try/result`, `:map-error` and `try/option :error` so the caller pays for host calls in reachable error arms and guards.
+The [dataFailures model](verify/README.md) checks the factory and caller separately and runs both outcomes.
+
 ## Next small milestone
 
 Have the dX search scanner batch complete output rows for the command line.
@@ -3182,6 +3186,10 @@ For a generic factory, apply the rule after substituting the call’s type argum
 Keep the declaration conservative when that payload is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
 Only the failure case flows to the caller through this early exit.
+Even when only success carries a callback, a plain data failure can select an effectful arm of the caller.
+Keep the failure possible unless the operand is known to succeed on every path.
+Project one `Some` or `Ok` payload for each successful unwrap and preserve known nested cases when an error passes through unchanged.
+If a condition is unknown, the checker can charge both outcomes to the caller.
 For `try/option`, inspect the option operand and any setup in `:error` during construction.
 When the factory can track the returned error callback, use the same forwarding targets for the fallback and the caller’s error case.
 An immutable alias used as a fallback counts as a return even when the function discards the unwrapped value.

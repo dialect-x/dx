@@ -486,6 +486,9 @@ Test a dependency edit that adds an unused callback-bearing case and then remove
 For callback results inside `result/T`, recognize the standard declaration through `propagation/parts` and project the callback case from the enum summary.
 Keep the success projection for the value unwrapped by `try/result`.
 Merge early failures from `try/result` and `try/option :error` into the returned error before reporting a row.
+Test a plain data error with a host call in the caller’s error arm or guard, even when only success carries a callback.
+Run `node verify/effect.mjs --model dataFailures --mutate` to check both the allowed path and the missed call when the error is dropped.
+For nested propagation, test an all-success chain and a failure at each layer separately.
 When deferring a fallback, use the same checked expression for the construction walk and the returned target.
 Match the original expression by identity so a nested lambda keeps its own return destination.
 For a propagated result, pass the projected operand to both the mapper and the construction walk.

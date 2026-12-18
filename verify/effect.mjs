@@ -5175,6 +5175,40 @@ function* nestedPropagation() {
   }
 }
 
+// A propagated data error selects a caller arm even when only success carries a callback.
+function* dataFailures() {
+  const task = '(-> i32/T :effects [(row 1)])'
+  for (const form of ['result', 'mapped', 'option']) {
+    const option = form === 'option'
+    const type = option ? '(option/T i32/T)' : '(result/T i32/T i32/T)'
+    const propagate = option ? '(try/option v :error 5)' : form === 'mapped'
+      ? '(try/result v :map-error (lambda [n] (+ n 1)))' : '(try/result v)'
+    const ok = option ? '(variant _ Some 1)' : '(variant _ Ok 1)'
+    const err = option ? '(variant _ None)' : '(variant _ Err 4)'
+    const choices = [[err, [0]], [ok, [1]], [`(if flag ${ok} ${err})`, [0, 1]]]
+    for (const [arg, inputs] of choices) for (const use of ['arm', 'guard', 'discard']) {
+      const discard = use === 'discard'
+      const failure = discard ? '((Err e) e)' : use === 'arm' ? '((Err _) (read))' : '((Err _) :when (= (read) 7) 7) (_ 0)'
+      const text = `(import std/result) (import std/option)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(v ${type}) (f (-> i32/T))] (result/T (-> i32/T) i32/T)
+  (do ${propagate} (variant _ Ok f)))
+(fn root [(flag bool/T)] i32/T :effects []
+  (match (make ${arg} ${discard ? 'read' : 'local'}) ((Ok h) ${discard ? '0' : '(h)'}) ${failure}))`
+      const runs = inputs.map(input => {
+        if (input) return {input, calls: 0, result: discard ? 0 : 3}
+        if (!discard) return {input, calls: 1, result: 7}
+        return {input, calls: 0, result: form === 'result' ? 4 : 5}
+      })
+      const expected = runs.some(run => run.calls)
+      const queries = [['4 5', `(-> ${type} ${task} (result/T ${task} i32/T) :effects [])`]]
+      yield {text, replay: text.replace(' :effects []', ''), queries, runs, expected,
+        path: expected ? ['root', 'read'] : null, reports: {make: '(effects)'}}
+    }
+  }
+}
+
 // Each early failure can independently produce the callback invoked by the caller.
 // An intermediate success carrying read never escapes through the final Ok.
 function* failureResults() {
@@ -5240,7 +5274,9 @@ function* genericResults() {
         const path = failureCall || host ? ['root', 'read'] : null
         const runs = [{input: 0, calls: Number(failureCall), result: failureCall ? 7 : 0},
           {input: 1, calls: Number(host), result: mode === 'discard' ? 0 : host ? 7 : 3}]
-        yield {text, replay, queries, runs, path, expected: failureCall || host, input: Number(host)}
+        // Checking the discarded scalar result after the callable error needs a fresh specialization.
+        const cacheProbe = !wrapped && reverse && type === 'i32/T' && target === 'read' && mode === 'discard'
+        yield {text, replay, queries, runs, path, expected: failureCall || host, input: Number(host), cacheProbe}
       }
     }
   }
@@ -6540,6 +6576,8 @@ function excludePayload(name) {
     `((Some entry) (if (text/= (get expected name) "${name}") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) ${project}))`]
 }
 
+const specialization = '(signature/same-types (get view types) types)'
+const forwardFailure = '(set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))'
 const models = [
   [pipelineExits, 64, '(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))',
     '(need operand rest)', 'compiler/demand.dx'],
@@ -6586,12 +6624,13 @@ const models = [
   [splitResults, 320, ...excludePayload('Err')],
   [optionalSplit, 640, ...excludePayload('Some')],
   [savedSplit, 384, ...excludePayload('Ok')],
-  [forwardedOptions, 480, '(set view propagated (list/prepend (variant _ Absence operand) (get view propagated)))', '()'],
+  [forwardedOptions, 480, '(set view propagated (list/prepend (variant _ Absence operand "None") (get view propagated)))', '()'],
   [nativeSplit, 1344, '((:or (Function item types) (Native item types))',
     '((Native _ _) (list/empty)) ((Function item types)'],
   [nestedPropagation, 256, '(get (get call view) propagated)) next)', '(list/take (get (get call view) propagated) 1)) next)'],
-  [failureResults, 24, '(set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))', '()'],
-  [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
+  [dataFailures, 27, '(set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated)))', '()'],
+  [failureResults, 24, forwardFailure, '()'],
+  [genericResults, 60, forwardFailure, '()'],
   [enumResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
   [propagatedResults, 256, '(variant _ Direct (success-targets value))',
@@ -6819,6 +6858,7 @@ function checkSite(name, file, before) {
 }
 for (const [source, , before, , file = effectFile] of models) checkSite(source.name, file, before)
 checkSite('reporting', effectFile, reporting)
+checkSite('genericResults', effectFile, specialization)
 if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
 
 const fixtures = {}
@@ -7143,7 +7183,7 @@ try {
   if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
@@ -7170,6 +7210,21 @@ try {
       const silent = join(work, 'silent.wasm')
       compile.command(missing, silent)
       await verify(silent, callbacks, 784, 'report')
+    }
+    if (inputs.has(genericResults)) {
+      // Sharing one view across type arguments can now reject safe code even when propagation retains the error.
+      const stale = join(work, 'stale.wasm')
+      compile.command(original.replace(specialization, 'true'), stale)
+      const file = inputs.get(genericResults)
+      const probe = Array.from(genericResults()).find(item => item.cacheProbe)
+      assert.ok(!probe.expected && probe.runs.every(run => run.calls === 0))
+      writeFileSync(file, probe.text)
+      await withSession(stale, file, null, async request => {
+        const answer = await request('check')
+        assert.equal(answer.ok, false)
+        assert.ok(answer.diagnostic.endsWith('cannot verify :effects []: root -> make -> read -> env.read'), answer.diagnostic)
+      })
+      console.log('Mutation rejected a safe discarded callback after changing the error type')
     }
     if (substituted.size) {
       const site = '(discharged index cache search work resolve)'
