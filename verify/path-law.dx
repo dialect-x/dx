@@ -1,0 +1,15 @@
+(import std/array)
+(import std/cli)
+(import std/path)
+(import std/text)
+
+; Prints each normalized argument or reports the first change on a second pass.
+(fn main [] unit/T
+  (array/for-each (cli/args) (lambda [input]
+    (let/* [
+      (once (path/normalize input))
+      (twice (path/normalize once))]
+      (if (text/= once twice) (cli/println once)
+        (do
+          (cli/eprintln (text/format "path/normalize changed on replay " input " -> " once " -> " twice))
+          (cli/exit 1)))))))

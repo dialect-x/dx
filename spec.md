@@ -457,11 +457,15 @@ Long overlapping matches use slices of the original source at UTF-16 offsets.
 JSON replies and resident queries retain their structured fields.
 The [selector tests](tests/select.mjs) check output across page boundaries, removals, read failures and closed pipes.
 
+The [lexical path argument](verify/README.md#lexical-paths) establishes idempotence of `path/normalize` by induction on the current component stack.
+The [path tests](tests/path.test.dx) cover 15,624 generated paths and all 65,536 single-unit components.
+Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of the implementation.
+
 ## Next small milestone
 
-Establish idempotence of lexical path normalization from the current dX definitions.
-Check single-unit path components across the entire UTF-16 range.
-Use the standalone command to replay a counterexample after mutating the implementation in a temporary directory.
+Reduce repeated specialization work during editor checks.
+Reuse references only when the earlier checked body is still valid and rerun dispatch and growth checks against the current program.
+Compare diagnostics and generated code across changing callers and dependencies.
 
 ## Implementation notes
 
@@ -5352,7 +5356,7 @@ Retain a path to any offending import and compare emitted Wasm and host traces w
 
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
-For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
+The [path law](verify/README.md#lexical-paths) distinguishes a source argument about idempotence from finite checks of the compiled program.
 The [effect model](verify/README.md#host-access-through-callbacks) checks record patterns inside enum payloads against reachable host calls.
 
 Prefer checks over the actual dX definitions or emitted Wasm.

@@ -29,18 +29,7 @@ for pair in 'base|leaf|base/leaf' '|leaf|leaf' 'base||base' '||' '/|leaf|/leaf';
   IFS= read -r first < out
   [[ $first == "$joined" ]]
 done
-cat > normalize.dx <<'DX'
-(import std/array)
-(import std/cli)
-(import std/path)
-(fn main [] unit/T
-  (array/fold (cli/args) () (lambda [_ path]
-    (let normalized (path/normalize path)
-      (do
-        (if (text/= normalized (path/normalize normalized)) () (cli/exit 1))
-        (cli/println normalized))))))
-DX
-"$repo/dx" run normalize.dx '' '.' '///' '/../../' 'a//./b/..' 'a/../..' \
+"$repo/dx" run "$repo/verify/path-law.dx" '' '.' '///' '/../../' 'a//./b/..' 'a/../..' \
   '../../a/../c' '/a/../../δ/🙂//' '.hidden/.../..' 'a\b/./c' 'x/../' > out
 printf '%s\n' '.' '.' '/' '/' 'a' '..' '../../c' '/δ/🙂' '.hidden' 'a\b/c' '.' > expected
 cmp expected out

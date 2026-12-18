@@ -1,8 +1,10 @@
 (import std/array)
+(import std/iter)
 (import std/list)
 (import std/path)
 (import std/option)
 (import std/text)
+(import std/u16-array :as units)
 
 (test "an extension belongs to the final component and preserves case"
   (and (text/= (option/value-or (path/extension "dir.name/data.tar.GZ///") "") "GZ")
@@ -65,6 +67,13 @@
 
 (test "absolute normalization agrees with root-clamped cancellation and is idempotent"
   (check-paths true))
+
+(test "only slash and dot disappear as single-unit components"
+  (iter/all (iter/range 0 65536) (lambda [unit]
+    (let/* [
+      (input (ref/cast text/T (units/literal 47 47 unit 47 47)))
+      (wanted (if (or (= unit 46) (= unit 47)) "/" (ref/cast text/T (units/literal 47 unit))))]
+      (normalizes input wanted)))))
 
 (test "resolution normalizes the joined path and lets an absolute child replace its base"
   (and
