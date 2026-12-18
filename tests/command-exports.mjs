@@ -1314,24 +1314,25 @@ function checkIndirect(compile) {
   assert.equal(api.predicate(-2), 1)
 }
 
+// Keep one session for the same entry and directory grants across all emission groups.
+const compiler = standaloneSession(selected[1], entry)
+let firstGroup = true
 async function residentBuilds(check) {
-  const compiler = standaloneSession(selected[1], entry)
-  let first = true
-  try {
-    await check(async program => {
-      writeFileSync(entry, program)
-      const reply = await compiler.build()
-      assert.equal(reply.ok, true, reply.diagnostic)
-      const bytes = Buffer.from(reply.wasm, 'base64')
-      if (first) {
-        assert.deepEqual(bytes, build(selected, 'cold.wasm'))
-        first = false
-      }
-      return bytes
-    })
-  } finally {
-    compiler.close()
-  }
+  // A fresh command checks the first result of every group.
+  // Use the public launcher for the first group and keep Wasmtime's stack for deep inputs.
+  let compare = firstGroup || check === checkConditionalDepth ? () => build(selected, 'cold.wasm') : emit
+  firstGroup = false
+  await check(async program => {
+    writeFileSync(entry, program)
+    const reply = await compiler.build()
+    assert.equal(reply.ok, true, reply.diagnostic)
+    const bytes = Buffer.from(reply.wasm, 'base64')
+    if (compare) {
+      assert.deepEqual(bytes, compare())
+      compare = undefined
+    }
+    return bytes
+  })
 }
 
 async function checkConditionalDepth(build) {
@@ -1453,5 +1454,6 @@ try {
     await check()
   }
 } finally {
+  compiler.close()
   rmSync(cwd, {recursive: true, force: true})
 }
