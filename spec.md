@@ -132,11 +132,15 @@ A [helper contract](#row-polymorphic-host-effects) can give a closure or native 
 The [effect model](verify/README.md#host-access-through-callbacks) checks both input orders and compares named rows with positional permissions.
 [Revision tests](compiler/revision.test.dx) check edits to an imported callback bound.
 
+[Structural search](tools/select.mjs) can reject a document that lacks a required head or declaration name.
+The [reader](std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.
+[Command tests](tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
+
 ## Next small milestone
 
-Shorten structural searches across many files when a required token is absent.
-Keep reader diagnostics, source positions and earlier matches intact for one-shot and resident queries.
-Check ordinary compilation and test discovery alongside selector timings.
+Let a command handle standard output errors through the same writer it uses for files.
+Exercise partial writes, closed pipes, retries and file grants.
+Use the writer in the [copy command](app/copy.dx) and compare its standalone Wasm size.
 
 ## Bootstrap details
 

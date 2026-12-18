@@ -225,6 +225,21 @@
     ((Clause key _ _) (text/format ":" key))
     ((Named key name) (longer key name))))
 
+(fn/private collect-required [(out (vector/T text/T)) (rule Pattern)] unit/T
+  (match rule
+    ((Named head name) (do (vector/push out head) (vector/push out name)))
+    (_ (let token (required-by rule)
+      (if (text/= token "") () (vector/push out token))))))
+
+; Lists literal substrings every match requires somewhere in the document.
+; Keeps both head and name for unquoted forms and one shared token for alternatives.
+(fn required-tokens [(query T)] (array/T text/T)
+  (let out ((vector/create text/T))
+    (do
+      (match (get query scope) ((Some rule) (collect-required out rule)) (_ ()))
+      (array/for-each (get query steps) (lambda [step] (collect-required out (get step pattern))))
+      (array/of-vector out))))
+
 ; Returns the longest literal token every match requires somewhere in the document.
 ; Returns empty text for unrestricted groups and excludes names subject to string escaping.
 (fn required-token [(query T)] text/T

@@ -2566,7 +2566,8 @@ A top-level gap yields an empty path.
 Use `selector/try-select-forms` for the corresponding parsed forms and treat their nested arrays as read-only.
 For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
 An empty token permits every input.
-Check syntax before skipping a file when diagnostics matter.
+Use `selector/required-tokens` to check both the head and the written name before matching a declaration.
+Use `reader/try-validate` before skipping a file to report the same syntax errors as `reader/read` without retaining its forms.
 The library supports structural selectors and [table queries](#typed-tables).
 All three selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
 File filters remain a command operation.

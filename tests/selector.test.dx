@@ -403,6 +403,15 @@
       ((Err message) (text/contains message "bad.dx"))
       (_ false))))
 
+(test "required tokens retain written names and common alternatives but omit escaped strings"
+  (and
+    (match (selector/required-tokens (parse "(inside (form fn/private f) (atom g))"))
+      ((:array "fn/private" "f" "g") true) (_ false))
+    (match (selector/required-tokens (parse "(any (form fn a) (form fn/private a))"))
+      ((:array "a") true) (_ false))
+    (match (selector/required-tokens (parse "(form test \"\\u0061\")"))
+      ((:array "test") true) (_ false))))
+
 (test "required tokens skip quoted names and account for enclosing groups"
   (and
     (text/= "" (selector/required-token (parse "(form)")))

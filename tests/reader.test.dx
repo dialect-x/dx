@@ -80,6 +80,20 @@
       (match (skip "new x y z {:true}") ((Ok (:array)) true) (_ false))
       (match (skip "|> x y z (with {:true})") ((Err (InvalidKeyword 16)) true) (_ false)))))
 
+(test "validation distinguishes ordinary keywords from invalid field shorthands"
+  (and
+    (match (reader/try-validate "(new T {:x :y}) {:true :9} ::alias") ((Ok _) true) (_ false))
+    (match (reader/try-validate "(new T {:true})") ((Err (InvalidKeyword 8)) true) (_ false))
+    (match (reader/try-validate "|> v (with {:9})") ((Err (InvalidKeyword 12)) true) (_ false))
+    (match (reader/try-validate "new {::x}") ((Err (InvalidKeyword 5)) true) (_ false))))
+
+(test "validation follows quoted strings and comments and reports the first reader error"
+  (and
+    (match (reader/try-validate "#! [\n(\"\\u005d\" ; }\r\n [ok])") ((Ok _) true) (_ false))
+    (match (reader/try-validate "x (a [") ((Err (Unclosed 5 93)) true) (_ false))
+    (match (reader/try-validate "([) :") ((Err (UnexpectedClose 2 41)) true) (_ false))
+    (match (reader/try-validate " \"a\\q") ((Err (UnterminatedString 1)) true) (_ false))))
+
 (test "completed siblings retain their children through growth and empty groups"
   (match (reader/read "(a) (b c d e f g h i) () z")
     ((Ok {roots (:array
@@ -233,6 +247,7 @@
             (text/= (reader/format-error "file.dx" token error) "file.dx:1:2: unpaired UTF-16 surrogate in atom"))
           (_ false))
         (match (reader/read-one keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
+        (match (reader/try-validate keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
         (match (reader/maybe-i64 (new reader/Form 0 3 (variant reader/Value Text digits)))
           ((None) true)
           (_ false)))))))

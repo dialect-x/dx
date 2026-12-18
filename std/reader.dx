@@ -4,6 +4,7 @@
 (import std/f32)
 (import std/f64)
 (import std/json)
+(import std/list)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -264,12 +265,15 @@
     ((Open _ start _ _ true) (= (i32/& (- (get items size) start) 1) 1))
     (_ false)))
 
+(fn/private closer [(c i32/T)] i32/T
+  (match c (40 41) (91 93) (_ 125)))
+
 ; Synthetic heads are anchored to the opener and absent from written ranges.
 (fn/private open-group [(items Pending) (parent Frame) (at i32/T) (c i32/T)] Frame
   (let/* [
     (base (get items size))
     (fields (and (= c 123) (field-context items parent)))
-    (close (match c (40 41) (91 93) (_ 125)))]
+    (close (closer c))]
     (do
       (if (= c 40) ()
         (let head (if fields (variant Value Keyword "fields")
@@ -360,6 +364,37 @@
 ; Treat each form and its nested arrays as read-only.
 (fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Filter keep))) written)))
+
+; A balanced source with complete tokens is valid if every keyword could be a field shorthand.
+; Leave ambiguous keywords and the first error location to the ordinary reader.
+(fn/private balanced [(s text/T) (at i32/T) (stack (list/T i32/T))] bool/T
+  (if (= at (text/code-unit-length s))
+    (match stack ((Empty) true) (_ false))
+    (let c (text/code-unit-at s at)
+      (match c
+        (59 (balanced s (comment-end s (+ at 1)) stack))
+        (34 (match (json/try-read-string-at s at)
+          ((Ok [_ end]) (balanced s end stack))
+          (_ false)))
+        ((:or 40 91 123) (balanced s (+ at 1) (list/prepend (closer c) stack)))
+        ((:or 41 93 125)
+          (match stack
+            ((Link close rest) :when (= c close) (balanced s (+ at 1) rest))
+            (_ false)))
+        (_ (if (separator c) (balanced s (+ at 1) stack)
+          (let end (atom-limit s at true)
+            (and (> end at)
+              (or (!= c 58)
+                (and (> end (+ at 1)) (symbol-name (text/slice-code-units s (+ at 1) end))))
+              (balanced s end stack)))))))))
+
+; Checks the same syntax as `read` without retaining a document.
+(fn try-validate [(source text/T)] (result/T unit/T Error)
+  (if (balanced source (source-start source) (list/empty))
+    (variant _ Ok ())
+    (do
+      (try/result (read-filtered source (lambda [_] false)))
+      (variant _ Ok ()))))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.

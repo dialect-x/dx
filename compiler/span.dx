@@ -132,8 +132,11 @@
 (fn query-error [(value (result/T selector/Request text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
+(fn/private required [(plan selector/T)] text/T
+  (text/format "[" (text/join (array/map (selector/required-tokens plan) json/quote) ",") "]"))
+
 ; Describes file filtering and the original replacement text for host previews.
-; A single selector can skip matching documents that lack its required token.
+; A single selector can skip matching documents that lack a required token.
 (fn query-info [(value (result/T selector/Request text/T))] text/T
   (match value
     ((Ok request)
@@ -143,10 +146,10 @@
           (_ ""))
         (match (get request action)
           ((Files) "\"metadata\":true")
-          ((Select plan) (text/format "\"required\":" (json/quote (selector/required-token plan))))
+          ((Select plan) (text/format "\"required\":" (required plan)))
           ((Replace rules)
-            (let token (match rules ((:array rule) (selector/required-token (get rule query))) (_ ""))
-              (text/format "\"required\":" (json/quote token) ",\"replacement\":["
+            (let tokens (match rules ((:array rule) (required (get rule query))) (_ "[]"))
+              (text/format "\"required\":" tokens ",\"replacement\":["
                 (text/join (array/map rules (lambda [rule] (json/quote (option/value-or (get rule replacement) "")))) ",") "]"))))
         "}"))
     (_ (trap))))
@@ -159,7 +162,7 @@
 (fn validate [(value (result/T Document text/T))] text/T
   (match value
     ((Ok {tree (None) :label :source})
-      (match (reader/read-filtered source (lambda [_] false))
+      (match (reader/try-validate source)
         ((Err error) (reader/format-error label source error))
         (_ "")))
     (_ (document-error value))))

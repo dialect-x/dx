@@ -380,6 +380,18 @@ async function checkProjections() {
   assert.equal(skipped.stderr, partial.stderr)
   assert.equal(skipped.stdout, '')
 
+  // A file without the requested literal must still report its own first syntax error.
+  writeFileSync(file, '(test "\\u0061" true)')
+  writeFileSync(broken, '; ignored )\r\n  [value')
+  const missing = command('select', '--forms', '(form test "a")', name, broken)
+  assert.equal(missing.status, 2)
+  assert.equal(missing.stdout, '(test "\\u0061" true)\n')
+  assert.equal(missing.stderr, broken + ':2:3: unclosed delimiter, expected ]\n')
+  writeFileSync(broken, '(new T {:true})')
+  const shorthand = command('select', '(atom absent)', broken)
+  assert.equal(shorthand.status, 2)
+  assert.equal(shorthand.stderr, broken + ":1:9: expected a name after ':'\n")
+
   // A long original can sit between an earlier row and its own replacement suffix.
   const long = '(g "' + '🙂'.repeat(17000) + '")'
   const before = '(f) 🙂 ' + long + '\r\n  (g 2)'

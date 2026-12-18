@@ -201,7 +201,7 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
     const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), deferred)
     const {source} = input
     // One-shot queries normally parse while matching, so skipped files still need validation.
-    if (required && !source.includes(required)) {
+    if (required.some(token => !source.includes(token))) {
       if (deferred) session.validate(input.roots)
       return 0
     }
