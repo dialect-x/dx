@@ -1,0 +1,90 @@
+; @module
+; Aligns closing-price indicators to the buckets returned by `bar/resample`.
+; Supply the original positive width in minutes and a period of at least two.
+; An absent or partial interval breaks the history and starts a new warmup.
+; The result has one slot per input bucket with `None` for partial intervals and warmup.
+; All closes become finite binary64 ticks and large integers may round.
+
+(import bar)
+(import indicator)
+(import std/array)
+(import std/f64x2)
+(import std/option)
+(import std/result)
+
+; Identifies an invalid width or period, or the zero-based index of the first inconsistent bucket.
+(enum Error (InvalidWidth) (InvalidPeriod) (NonIncreasingStart i32/T)
+  (MisalignedStart i32/T) (InvalidSamples i32/T))
+
+(type/alias/private Values (array/T (option/T f64/T)))
+(type/alias/private Kernel (-> indicator/Series i32/T indicator/Series i32/T))
+(struct/private Plan [(width i32/T) (period i32/T) (warmup i32/T) (kernel Kernel)])
+
+(fn/private follows [(previous i64/T) (start i64/T) (step i64/T)] bool/T
+  (and (i64/<= previous (i64/- (i64/literal "9223372036854775807") step))
+    (i64/= start (i64/+ previous step))))
+
+(fn/private save [(output Values) (prices indicator/Series) (offset i32/T) (count i32/T) (i i32/T)] unit/T
+  (if (= i count) ()
+    (do
+      (array/set output (+ offset i) (variant _ Some (f64x2/lane (array/get prices i) 0)))
+      (save output prices offset count (+ i 1)))))
+
+; Run the paired kernel in place on two copies of the same price series.
+; Its compact output ends at the last complete bucket in this run.
+(fn/private emit [(plan Plan) (buckets (array/T bar/Bucket)) (output Values)
+  (first i32/T) (end i32/T)] unit/T
+  (let length (- end first)
+    (if (<= length (get plan warmup)) ()
+      (let/* [
+        (prices (array/init length (lambda [i]
+          (f64x2/splat (f64/from-i64 (get (array/get buckets (+ first i)) close))))))
+        (count (apply (get plan kernel) prices (get plan period) prices))]
+        (save output prices (- end count) count 0)))))
+
+(fn/private scan [(plan Plan) (buckets (array/T bar/Bucket)) (output Values)
+  (first i32/T) (i i32/T) (previous i64/T)] (result/T Values Error)
+  (if (= i (array/length buckets))
+    (do
+      (emit plan buckets output first i)
+      (variant _ Ok output))
+    (let/* [
+      ({:start :samples} (array/get buckets i))
+      (width (get plan width))
+      (step (i64/from-i32 width))
+      (_ (if (and (> i 0) (i64/<= start previous))
+        (return (variant _ Err (variant _ NonIncreasingStart i))) ()))
+      (_ (if (i64/is-zero (i64/% start step)) ()
+        (return (variant _ Err (variant _ MisalignedStart i)))))
+      (_ (if (or (< samples 1) (> samples width))
+        (return (variant _ Err (variant _ InvalidSamples i))) ()))
+      (partial (< samples width))
+      (reset (or partial (and (> i first) (! (follows previous start step)))))
+      (next (if partial (+ i 1) (if reset i first)))]
+      (do
+        (if reset (emit plan buckets output first i) ())
+        (scan plan buckets output next (+ i 1) start)))))
+
+(fn/private align [(buckets (array/T bar/Bucket)) (width i32/T) (period i32/T)
+  (changes bool/T) (kernel Kernel)] (result/T Values Error)
+  (if (< width 1) (variant _ Err (variant _ InvalidWidth))
+    (if (< period 2) (variant _ Err (variant _ InvalidPeriod))
+      (let/* [
+        (plan (new Plan width period (if changes period (- period 1)) kernel))
+        (output (array/repeat (variant (option/T f64/T) None) (array/length buckets)))]
+        (scan plan buckets output 0 0 (i64/from-i32 0))))))
+
+; Returns simple moving averages after `period` consecutive complete buckets.
+(fn sma [(buckets (array/T bar/Bucket)) (width i32/T) (period i32/T)]
+  (result/T (array/T (option/T f64/T)) Error)
+  (align buckets width period false indicator/sma))
+
+; Seeds each exponential moving average with the mean of `period` consecutive complete buckets.
+(fn ema [(buckets (array/T bar/Bucket)) (width i32/T) (period i32/T)]
+  (result/T (array/T (option/T f64/T)) Error)
+  (align buckets width period false indicator/ema))
+
+; Returns Wilder's relative strength index after `period` changes between consecutive complete buckets.
+(fn rsi [(buckets (array/T bar/Bucket)) (width i32/T) (period i32/T)]
+  (result/T (array/T (option/T f64/T)) Error)
+  (align buckets width period true indicator/rsi))

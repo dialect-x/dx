@@ -1,0 +1,153 @@
+(import bar)
+(import series)
+(import std/array)
+(import std/f64)
+(import std/gen)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+(type/alias/private Input (array/T bar/Bucket))
+(type/alias/private Output (result/T (array/T (option/T f64/T)) series/Error))
+(type/alias/private Run (-> Input i32/T i32/T Output))
+
+(fn/private point [(start i64/T) (close i64/T) (samples i32/T)] bar/Bucket
+  (new bar/Bucket start close close close close (i64/from-i32 0) samples))
+
+(fn/private bucket [(start i32/T) (close i32/T) (samples i32/T)] bar/Bucket
+  (point (i64/from-i32 start) (i64/from-i32 close) samples))
+
+(fn/private near [(value f64/T) (expected f64/T)] bool/T
+  (f64/<= (f64/abs (f64/- value expected)) (f64/literal 1e-11)))
+
+(test "the mean starts at the last close in its seed window and EMA carries that seed forward"
+  (let input (array/literal bar/Bucket (bucket -10 -5 5) (bucket -5 10 5) (bucket 0 7 5)
+    (bucket 5 19 5) (bucket 10 1 5))
+    (and
+      (match (series/sma input 5 3)
+        ((Ok (:array (None) (None) (Some a) (Some b) (Some c)))
+          (and (near a (f64/literal 4)) (near b (f64/literal 12)) (near c (f64/literal 9))))
+        (_ false))
+      (match (series/ema input 5 3)
+        ((Ok (:array (None) (None) (Some a) (Some b) (Some c)))
+          (and (near a (f64/literal 4)) (near b (f64/literal 11.5)) (near c (f64/literal 6.25))))
+        (_ false)))))
+
+(fn/private sparse [] Input
+  (array/literal bar/Bucket
+    (bucket -10 2 5) (bucket -5 6 5) (bucket 0 4 5) (bucket 5 99 3)
+    (bucket 10 20 5) (bucket 15 16 5) (bucket 20 22 5)
+    (bucket 30 7 5) (bucket 35 7 5) (bucket 40 7 5) (bucket 45 105 1)))
+
+(test "partial buckets and absent intervals restart averages without adding rows"
+  (let input (sparse)
+    (and
+      (match (series/sma input 5 2)
+        ((Ok (:array (None) (Some a) (Some b) (None) (None) (Some c)
+          (Some d) (None) (Some e) (Some f) (None)))
+          (and (near a (f64/literal 4)) (near b (f64/literal 5)) (near c (f64/literal 18))
+            (near d (f64/literal 19)) (near e (f64/literal 7)) (near f (f64/literal 7))))
+        (_ false))
+      (match (series/ema input 5 2)
+        ((Ok (:array (None) (Some a) (Some b) (None) (None) (Some c)
+          (Some d) (None) (Some e) (Some f) (None)))
+          (and (near a (f64/literal 4)) (near b (f64/literal 4)) (near c (f64/literal 18))
+            (near d (f64// (f64/literal 62) (f64/literal 3)))
+            (near e (f64/literal 7)) (near f (f64/literal 7))))
+        (_ false)))))
+
+(test "RSI needs a fresh period of changes after each break and gives 50 on a flat run"
+  (match (series/rsi (sparse) 5 2)
+    ((Ok (:array (None) (None) (Some a) (None) (None) (None)
+      (Some b) (None) (None) (Some c) (None)))
+      (and (near a (f64// (f64/literal 200) (f64/literal 3)))
+        (near b (f64/literal 60)) (near c (f64/literal 50))))
+    (_ false)))
+
+(test "Wilder smoothing uses both earlier gains and losses after the first value"
+  (let input (array/literal bar/Bucket (bucket 0 0 1) (bucket 1 4 1) (bucket 2 2 1)
+    (bucket 3 5 1) (bucket 4 2 1))
+    (match (series/rsi input 1 2)
+      ((Ok (:array (None) (None) (Some a) (Some b) (Some c)))
+        (and
+          (near a (f64// (f64/literal 200) (f64/literal 3)))
+          (near b (f64// (f64/literal 250) (f64/literal 3)))
+          (near c (f64// (f64/literal 125) (f64/literal 3)))))
+      (_ false))))
+
+; Recompute one window directly from small integer observations at width two.
+(fn/private check-mean [(input Input) (period i32/T) (i i32/T) (actual (option/T f64/T))] bool/T
+  (let/* [
+    (first (- (+ i 1) period))
+    (end (+ i 1))
+    (ready (and (>= first 0)
+      (i64/= (i64/- (get (array/get input i) start) (get (array/get input first) start))
+        (i64/from-i32 (* 2 (- period 1))))
+      (iter/all (iter/range first end) (lambda [j] (= 2 (get (array/get input j) samples))))))]
+    (match actual
+      ((None) (! ready))
+      ((Some value)
+        (and ready
+          (let total (iter/fold (iter/range first end) (i64/from-i32 0)
+            (lambda [sum j] (i64/+ sum (get (array/get input j) close))))
+            (near value (f64// (f64/from-i64 total) (f64/from-i32 period)))))))))
+
+(test "generated rolling means match independently summed windows" [seed]
+  (let/* [
+    ([period closes] (gen/sample (gen/both (gen/integer 2 8) (gen/repeat (gen/integer -500 500) 48)) seed))
+    (input (array/init 48 (lambda [i]
+      (let price (array/get closes i)
+        (bucket (* 2 (- (+ i (i32// i 11)) 23)) price (if (= 0 (i32/% price 7)) 1 2))))))]
+    (match (series/sma input 2 period)
+      ((Ok values)
+        (and (= (array/length values) 48)
+          (iter/all (iter/range 0 48) (lambda [i] (check-mean input period i (array/get values i))))))
+      (_ false))))
+
+(test "the two signed minute limits stay separated even when both are present"
+  (let/* [
+    (lo (i64/literal "-9223372036854775808"))
+    (hi (i64/literal "9223372036854775807"))
+    (one (i64/from-i32 1))
+    (input (array/literal bar/Bucket (point lo lo 1) (point (i64/+ lo one) lo 1)
+      (point (i64/- hi one) hi 1) (point hi hi 1)))]
+    (and
+      (match (series/sma input 1 2)
+        ((Ok (:array (None) (Some a) (None) (Some b)))
+          (and (f64/is-finite a) (f64/is-finite b) (f64/= a (f64/from-i64 lo)) (f64/= b (f64/from-i64 hi))))
+        (_ false))
+      (match (series/rsi input 1 2)
+        ((Ok (:array (None) (None) (None) (None))) true)
+        (_ false))
+      (match (series/sma (array/literal bar/Bucket (point hi hi 1) (point lo lo 1)) 1 2)
+        ((Err (NonIncreasingStart 1)) true)
+        (_ false)))))
+
+(fn/private boundaries [(run Run)] bool/T
+  (let/* [
+    (empty (array/literal bar/Bucket))
+    (input (array/literal bar/Bucket (bucket 0 5 1) (bucket 1 6 1)))]
+    (and
+      (match (apply run empty 1 2) ((Ok (:array)) true) (_ false))
+      (match (apply run empty 0 2) ((Err (InvalidWidth)) true) (_ false))
+      (match (apply run input -2147483648 2) ((Err (InvalidWidth)) true) (_ false))
+      (match (apply run empty 1 1) ((Err (InvalidPeriod)) true) (_ false))
+      (match (apply run input 1 -2147483648) ((Err (InvalidPeriod)) true) (_ false))
+      (match (apply run input 1 2147483647) ((Ok (:array (None) (None))) true) (_ false)))))
+
+(test "invalid requests fail even with empty input and huge periods only leave warmup slots"
+  (and (boundaries series/sma) (boundaries series/ema) (boundaries series/rsi)))
+
+(test "bucket order, alignment and sample counts are checked even without enough history"
+  (let first (bucket 0 1 1)
+    (and
+      (match (series/ema (array/literal _ first first) 5 7)
+        ((Err (NonIncreasingStart 1)) true) (_ false))
+      (match (series/rsi (array/literal _ first (bucket -5 1 5)) 5 7)
+        ((Err (NonIncreasingStart 1)) true) (_ false))
+      (match (series/sma (array/literal _ (bucket -3 1 1)) 5 7)
+        ((Err (MisalignedStart 0)) true) (_ false))
+      (match (series/sma (array/literal _ first (bucket 5 2 0)) 5 7)
+        ((Err (InvalidSamples 1)) true) (_ false))
+      (match (series/sma (array/literal _ first (bucket 5 2 6)) 5 7)
+        ((Err (InvalidSamples 1)) true) (_ false)))))
