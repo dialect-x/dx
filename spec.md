@@ -199,9 +199,13 @@ The [resident checker](tools/standalone-session.mjs) considers the entry size an
 Large inputs can use more space when memory is available.
 Later edits keep the same worker and the [launcher tests](tests/local-compiler.mjs) check the threshold and low-memory behavior.
 
+The [type-query checks](tests/type-query.mjs) compare batched command output with individual resident answers at the same source locations.
+Raw lookups share compiled code in fresh instances and compare granted and denied reads with the Wasmtime command.
+
 ## Next small milestone
 
-Group repeated type-query checks while retaining independent CLI and resident answers, diagnostics and workspace grant checks.
+Add Unicode letter and decimal digit predicates to the character module.
+Verify every code point, measure standalone sizes and keep the existing scalar and whitespace clients independent of the new tables.
 
 ## Implementation notes
 

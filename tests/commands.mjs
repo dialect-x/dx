@@ -37,7 +37,7 @@ for (const [name, checks] of Object.entries(standaloneEditGroups)) {
     ...checks.map(check => '--' + check)])
 }
 for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
-  const node = name === 'script' || name === 'command-exports' ? wasi : [process.execPath]
+  const node = ['script', 'type-query', 'command-exports'].includes(name) ? wasi : [process.execPath]
   groups.set(name, [...node, `tests/${name}.mjs`, '--compiler', command])
 }
 for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'median', 'search-cache', 'source-ranges', 'supervise', 'format-errors', 'test-report', 'tree-tools']) {

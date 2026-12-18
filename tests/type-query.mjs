@@ -7,6 +7,7 @@ import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} fro
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {commandResult} from './fixture.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const [, , flag, seed] = process.argv
@@ -36,6 +37,7 @@ async function closeChecker() {
   assert.deepEqual(await closed, [0, null])
 }
 async function request(path, mode, line, column) {
+  path = resolve(cwd, path)
   if (active?.path !== path) {
     await closeChecker()
     const proc = spawn(join(repo, 'dx'), ['check', '--compiler', standalone, '--stdio', path],
@@ -49,7 +51,8 @@ async function request(path, mode, line, column) {
   const reply = JSON.parse(value)
   assert.equal(reply.ok, true, value)
   if (mode.includes('--sexp')) return reply.forms
-  if (mode === 'type --with-definition') return reply.matches
+  if (mode === 'type --with-definition' || line === '--select') return reply.matches
+  if (line === '--offsets') return reply[mode + 's']
   assert.ok(reply[mode] === null || typeof reply[mode] === 'string', value)
   return reply[mode] ?? ''
 }
@@ -127,6 +130,11 @@ try {
     [6, 14, 'bool/T'], [6, 36, 'i32/T'], [6, 41, 'i32/T'],
     [7, 28, 'i32/T'], [7, 30, 'bool/T'],
   ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
+  const definitionAt = (line, column) => position(join(cwd, file), 'definition', line, column)
+  for (const [line, column, row, col] of [
+    [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
+    [6, 41, 6, 36], [7, 52, 7, 30],
+  ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
   const calls = join(cwd, 'calls.dx')
   const helper = join(cwd, 'helper.dx')
   const local = '(fn/private value [] i32/T 1)'
@@ -240,17 +248,19 @@ try {
     for (const mode of ['type', 'definition']) {
       const expected = run(0, mode, ...args, calls, '3', String(imported)).stdout
       assert.equal(run(0, mode, ...args, calls, '--offset', String(hit.start)).stdout, expected)
-      const batch = run(0, mode, ...args, calls, '--offsets', String(hit.start + 1), '0', String(hit.start))
-      assert.deepEqual(JSON.parse(batch.stdout), [expected.trimEnd(), null, expected.trimEnd()])
-      const answers = JSON.parse(run(0, mode, ...args, calls, '--offsets', ...spans.map(s => String(s.start))).stdout)
+      const batch = run(0, mode, ...args, calls, '--offsets', String(hit.start + 1), '0', String(hit.start),
+        ...spans.map(s => String(s.start)))
+      const [inside, miss, first, ...answers] = JSON.parse(batch.stdout)
+      assert.equal(answers.length, spans.length)
+      assert.deepEqual([inside, miss, first], [expected.trimEnd(), null, expected.trimEnd()])
       const selected = JSON.parse(run(0, mode, ...args, calls, '--select', selector).stdout)
       assert.deepEqual(selected, spans.map(({start, end}, i) => ({start, end, [mode]: answers[i]})))
       const alternatives = '(any (atom value) (atom h/value) (atom value))'
       const combined = [...selected, {start: hit.start, end: hit.end, [mode]: expected.trimEnd()}]
-      assert.deepEqual(JSON.parse(run(0, mode, ...args, calls, '--select', alternatives).stdout),
+      assert.deepEqual(await request(calls, mode, '--select', alternatives),
         combined.sort((a, b) => a.start - b.start))
       const scoped = '(inside (form fn use) (atom h/value))'
-      assert.deepEqual(JSON.parse(run(0, mode, ...args, calls, '--select', scoped).stdout),
+      assert.deepEqual(await request(calls, mode, '--select', scoped),
         [{start: hit.start, end: hit.end, [mode]: expected.trimEnd()}])
     }
     assert.equal(run(0, 'type', ...args, calls, '--select', '(atom missing)').stdout, '[]\n')
@@ -258,9 +268,10 @@ try {
     assert.match(run(1, 'type', ...args, calls, '--select', '(any (atom value) (form missing))').stderr, /returns atoms/)
     assert.match(run(2, 'definition', ...args, calls, '--select').stderr, /Usage: dx definition/)
     const references = (...anchor) => JSON.parse(run(0, 'references', ...args, calls, ...anchor).stdout)
-    const definitions = spans.map(({start, end, line, column}) => ({
-      start, end, definition: run(0, 'definition', ...args, calls, String(line), String(column)).stdout.trimEnd(),
-    }))
+    const definitions = []
+    for (const {start, end, line, column} of spans) {
+      definitions.push({start, end, definition: await request(calls, 'definition', line, column)})
+    }
     assert.deepEqual(references('2', '13'), definitions.slice(0, 2))
     assert.deepEqual(references('--offset', String(spans[3].start + 1)), definitions.slice(2))
     assert.deepEqual(references('--select', '(inside (form fn use) (atom h/value))'),
@@ -287,12 +298,13 @@ try {
       ['--offsets', String(hit.start), '0', String(spans[3].start), String(hit.start)],
       ['--select', '(any (atom value) (atom h/value))'],
     ]) {
-      const types = JSON.parse(run(0, 'type', ...args, calls, ...query).stdout)
-      const paths = JSON.parse(run(0, 'definition', ...args, calls, ...query).stdout)
+      const positions = query.slice(1).join(' ')
+      const types = await request(calls, 'type', query[0], positions)
+      const paths = await request(calls, 'definition', query[0], positions)
       const expected = types.map((type, i) => query[0] === '--offsets'
         ? {type, definition: paths[i]} : {...type, ...paths[i]})
       assert.deepEqual(JSON.parse(run(0, ...both, ...query).stdout), expected)
-      assert.deepEqual(await request(calls, 'type --with-definition', query[0], query.slice(1).join(' ')), expected)
+      assert.deepEqual(await request(calls, 'type --with-definition', query[0], positions), expected)
     }
     assert.match(run(1, ...both, '--offsets', '0', String(split)).stderr, /splits a surrogate pair/)
     assert.match(run(2, ...both, '1', '1').stderr, /--with-definition/)
@@ -312,64 +324,69 @@ try {
   writeFileSync(helper, '\n  (fn value [] i32/T 2)')
   assert.equal(await position(calls, 'definition', 3, imported), helper + ':2:7')
   assert.equal(run(0, 'definition', 'calls.dx', '4', '41').stdout, calls + ':4:14\n')
-  const definitionAt = (line, column) => position(join(cwd, file), 'definition', line, column)
-  for (const [line, column, row, col] of [
-    [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
-    [6, 41, 6, 36], [7, 52, 7, 30],
-  ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
   assert.match(run(1, 'definition', 'calls.dx', '3', '1').stderr, /no definition at this position/)
   assert.match(run(2, 'definition', 'calls.dx', '0', '1').stderr, /Usage: dx definition/)
   assert.match(run(0, 'definition', '--help').stdout, /Usage: dx definition/)
   const pair = join(repo, 'std/pair.dx')
   const pairLine = readFileSync(pair, 'utf8').split('\n').findIndex(line => line.startsWith('(fn (make ')) + 1
   assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')
-  // Anchor queries in live sources to the token under test.
-  // Keep literal positions in the fixture above to check the coordinate convention.
-  function locate(path, fragment, token) {
-    const target = join(repo, path)
-    const lines = readFileSync(target, 'utf8').split('\n')
-    const rows = lines.flatMap((line, i) => line.includes(fragment) ? [i] : [])
-    assert.equal(rows.length, 1, fragment)
-    const column = lines[rows[0]].indexOf(token, lines[rows[0]].indexOf(fragment))
-    assert.ok(column >= 0, token)
-    return [rows[0] + 1, column + 1]
-  }
-  async function checkMember(path, fragment, token, expected, cli = true) {
-    const target = join(repo, path)
-    const [line, column] = locate(path, fragment, token)
-    if (cli) assert.equal(run(0, 'type', target, String(line), String(column)).stdout, expected + '\n')
-    assert.equal(await position(target, 'type', line, column), expected)
-  }
-  await checkMember('tools/find-files.dx', '(Err problem)', 'problem', 'directory/WalkError')
-  await checkMember('std/fold.dx', '((fold Acc)', 'fold',
-    '(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)')
-  await checkMember('std/fold.dx', '(fold array/fold)', 'fold',
-    '(-> (array/T E) Acc (-> Acc E Acc) Acc)')
-  await checkMember('std/fold.dx', '(fold fold-pair)', 'fold',
-    '(-> (pair/T E E) Acc (-> Acc E Acc) Acc)')
-  await checkMember('std/map.dx', '(fn (get ', 'get', '(-> (T K V) K (option/T V))', false)
-  await checkMember('std/map.dx', 'i32/T (get table size))', 'size', 'i32/T', false)
-  await checkMember('std/lookup.dx', '(fn (get ', 'get', '(-> Source K (option/T V))', false)
-  await checkMember('std/lookup.dx', '(get [Self Key]', 'get',
-    '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))')
-  await checkMember('std/lookup.dx', '(get get-array)', 'get',
-    '(-> (array/T (pair/T K V)) K (option/T V))')
-  await checkMember('std/fold.dx', '(type Item)', 'Item', '(type/of Foldable Item Self)')
-  await checkMember('std/fold.dx', '(type Item E) (fold array/fold)', 'Item', 'E')
-  await checkMember('std/lookup.dx', '(get map/get)', 'get', '(-> (map/T K V) K (option/T V))')
-  for (const [path, fragment, token, declaration, name] of [
-    ['std/fold.dx', '((fold Acc)', 'Self', '(trait Foldable', 'Foldable'],
-    ['std/fold.dx', '[Self Acc (-> Acc Item Acc', 'Acc', '((fold Acc)', 'Acc'],
-    ['std/fold.dx', '((fold Acc)', 'Item', '(type Item)', 'Item'],
-    ['std/fold.dx', '(type Item E) (fold array/fold)', 'E', '(impl Foldable array/T', 'E'],
-    ['std/fold.dx', '(impl Foldable (pair/T', 'E', ':params [E] (type Item E) (fold fold-pair)', 'E'],
-    ['std/lookup.dx', '(get [Self Key]', 'Value', '(type Value)', 'Value'],
-    ['std/lookup.dx', '(Source (Lookup', 'Key', '(type Key)', 'Key'],
-    ['std/fold.dx', '(type Item E) (fold array/fold)', 'Item', '(type Item)', 'Item'],
+  // Compare one batched CLI query per source with independent line and column requests.
+  // Anchor each position to a unique fragment so nearby edits do not move the test.
+  for (const [path, types, definitions = []] of [
+    ['tools/find-files.dx', [
+      ['(Err problem)', 'problem', 'directory/WalkError'],
+    ]],
+    ['std/map.dx', [
+      ['(fn (get ', 'get', '(-> (T K V) K (option/T V))'],
+      ['i32/T (get table size))', 'size', 'i32/T'],
+    ]],
+    ['std/fold.dx', [
+      ['((fold Acc)', 'fold', '(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)'],
+      ['(fold array/fold)', 'fold', '(-> (array/T E) Acc (-> Acc E Acc) Acc)'],
+      ['(fold fold-pair)', 'fold', '(-> (pair/T E E) Acc (-> Acc E Acc) Acc)'],
+      ['(type Item)', 'Item', '(type/of Foldable Item Self)'],
+      ['(type Item E) (fold array/fold)', 'Item', 'E'],
+    ], [
+      ['((fold Acc)', 'Self', '(trait Foldable', 'Foldable'],
+      ['[Self Acc (-> Acc Item Acc', 'Acc', '((fold Acc)', 'Acc'],
+      ['((fold Acc)', 'Item', '(type Item)', 'Item'],
+      ['(type Item E) (fold array/fold)', 'E', '(impl Foldable array/T', 'E'],
+      ['(impl Foldable (pair/T', 'E', ':params [E] (type Item E) (fold fold-pair)', 'E'],
+      ['(type Item E) (fold array/fold)', 'Item', '(type Item)', 'Item'],
+    ]],
+    ['std/lookup.dx', [
+      ['(fn (get ', 'get', '(-> Source K (option/T V))'],
+      ['(get [Self Key]', 'get', '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))'],
+      ['(get get-array)', 'get', '(-> (array/T (pair/T K V)) K (option/T V))'],
+      ['(get map/get)', 'get', '(-> (map/T K V) K (option/T V))'],
+    ], [
+      ['(get [Self Key]', 'Value', '(type Value)', 'Value'],
+      ['(Source (Lookup', 'Key', '(type Key)', 'Key'],
+    ]],
   ]) {
     const target = join(repo, path)
-    assert.equal(await position(target, 'definition', ...locate(path, fragment, token)),
-      [target, ...locate(path, declaration, name)].join(':'))
+    const text = readFileSync(target, 'utf8')
+    function locate(fragment, token) {
+      const at = text.indexOf(fragment)
+      assert.ok(at >= 0 && at === text.lastIndexOf(fragment), fragment)
+      const offset = text.indexOf(token, at)
+      assert.ok(offset >= 0 && !text.slice(at, offset).includes('\n'), token)
+      const prefix = text.slice(0, offset).split('\n')
+      return {offset, line: prefix.length, column: [...prefix.at(-1)].length + 1}
+    }
+    const cases = [...types, ...definitions].map(([fragment, token, expected, name]) => {
+      const cursor = locate(fragment, token)
+      if (!name) return {...cursor, mode: 'type', expected}
+      const {line, column} = locate(expected, name)
+      return {...cursor, mode: 'definition', expected: target + ':' + line + ':' + column}
+    })
+    const offsets = cases.map(c => String(c.offset))
+    const matches = JSON.parse(run(0, 'type', '--with-definition', target, '--offsets', ...offsets).stdout)
+    assert.equal(matches.length, cases.length)
+    for (const [i, {line, column, mode, expected}] of cases.entries()) {
+      assert.equal(matches[i][mode], expected)
+      assert.equal(await position(target, mode, line, column), expected)
+    }
   }
   const holeFile = join(cwd, 'holeFile.dx')
   const code = [
@@ -627,16 +644,16 @@ try {
     assert.equal(await definitionAt(8, column(8, name) + name.length + 1), path + ':' + row + ':14')
   }
   // Compare declaration tokens, including a generic head and a sibling alias used before its target.
-  // The dX lookup command has no filesystem grant.
-  const lookupWasm = standalone
-  function runLookup(status, input, grants, args) {
-    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', ...grants, lookupWasm, ...args],
-      {cwd, encoding: 'utf8', input})
-    assert.equal(result.status, status, result.stderr)
-    assert.equal(status ? result.stdout : result.stderr, '')
-    return (status ? result.stderr : result.stdout).trimEnd()
+  // Reuse compiled code while giving each dX lookup a fresh instance and its own grants.
+  const command = new WebAssembly.Module(readFileSync(standalone))
+  function runLookup(status, input, args, root) {
+    const preopens = root ? {'.': root} : {}
+    const result = commandResult(command, cwd, args, {input, preopens})
+    assert.equal(result.status, status, result.stderr.toString())
+    assert.equal((status ? result.stdout : result.stderr).length, 0)
+    return (status ? result.stderr : result.stdout).toString().trimEnd()
   }
-  const lookup = (status, input, ...args) => runLookup(status, input, [], args)
+  const lookup = (status, input, ...args) => runLookup(status, input, args)
   const inline = [
     '(namespace client (import pkg/lib :as x) (fn use [] i32/T (x/id 42)))',
     '(namespace pkg/lib :as m',
@@ -676,8 +693,17 @@ try {
   create(branch, '(import leaf :as l) (fn go [] i32/T (l/id 42))')
   create(join(project, 'src', 'other.dx'), '(fn (id A) [(v A)] A v)')
   create(app, '(import leaf :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
-  const projectLookup = (status, ...args) => runLookup(status, '', ['--dir', project + '::.'],
-    ['--entry', 'src/app.dx', ...args])
+  const projectLookup = (status, ...args) => runLookup(status, '', ['--entry', 'src/app.dx', ...args], project)
+  // Check both sides of the directory grant with the ordinary Wasmtime host.
+  const probe = ['--entry', 'src/app.dx', 'fn', 'x/id']
+  for (const root of [undefined, project]) {
+    const grants = root ? ['--dir', root + '::.'] : []
+    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', ...grants, standalone, ...probe],
+      {cwd, encoding: 'utf8'})
+    assert.equal(result.status, root ? 0 : 1, result.stderr)
+    assert.equal(root ? result.stderr : result.stdout, '')
+    assert.equal((root ? result.stdout : result.stderr).trimEnd(), runLookup(result.status, '', probe, root))
+  }
   async function checkProject(name) {
     const line = readFileSync(app, 'utf8').split('\n')[1]
     const expected = await position(app, 'definition', 2, line.indexOf(name) + 1)
