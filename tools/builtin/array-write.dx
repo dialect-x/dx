@@ -1,0 +1,48 @@
+; @module
+; Demonstrates operations that require mutable arrays.
+
+; Supplies one little-endian integer.
+(passive-data seed [42 0 0 0])
+
+(fn/private identity-seed [(x i32/T)] i32/T x)
+
+; Supplies a typed callback.
+(passive-elements steps (FnRef i32/T i32/T) [identity-seed])
+
+; Writes a zero-based index and traps if it is out of bounds.
+(fn (example-set A) [(items (array/T A)) (index i32/T) (value A)] unit/T
+  (array/set items index value))
+
+; Writes count copies of value starting at start.
+(fn (example-fill A) [(items (array/T A)) (start i32/T) (value A) (count i32/T)] unit/T
+  (array/fill items start value count))
+
+; Copies count elements from source at start to target at offset, allowing overlap.
+(fn (example-copy A) [(target (array/T A)) (offset i32/T) (source (array/T A)) (start i32/T) (count i32/T)] unit/T
+  (array/copy target offset source start count))
+
+; Copies numeric elements from a passive data segment at a byte offset into existing slots.
+(fn example-init-data [(target (array/T i32/T)) (start i32/T) (offset i32/T) (count i32/T)] unit/T
+  (array/init-data seed target start offset count))
+
+; Copies references from a passive element segment into existing slots.
+(fn example-init-elements [(target (array/T (FnRef i32/T i32/T))) (start i32/T) (offset i32/T) (count i32/T)] unit/T
+  (array/init-elements steps target start offset count))
+
+(fn/private increment [(x i32/T)] i32/T (+ x 1))
+
+(fn/private check [] bool/T
+  (let/* [
+    (items (array/repeat 0 4))
+    (callbacks (array/repeat (ref/func increment) 1))
+    (_ (example-set items 0 7))
+    (_ (example-fill items 1 8 2))
+    (_ (example-copy items 1 items 0 2))
+    (_ (example-init-data items 3 0 1))
+    (_ (example-init-elements callbacks 0 0 1))]
+    (and (= (array/get items 0) 7) (= (array/get items 1) 7)
+      (= (array/get items 2) 8) (= (array/get items 3) 42)
+      (= (apply (array/get callbacks 0) 9) 9))))
+
+; Exercises every displayed call with concrete arguments.
+(export "check" check)

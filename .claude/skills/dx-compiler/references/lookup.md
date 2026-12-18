@@ -29,6 +29,9 @@ Build the checkout reader and packaged reader as modules so the exports in `pkg/
 After changing fence or example handling, run `tests/commands.sh doc-test launcher` to cover both the source checkout and the package without its build sources.
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
 The launcher test compares the full output, including source signatures, documentation and built-ins.
+Write built-in help as [example modules](../../../../tools/builtin) with one direct qualified call per public function.
+The reader derives each signature from the typed parameters, result and call.
+Run `node tests/help.mjs BUNDLE` after packaging to compile all the examples and exercise the generic array operations.
 Check selection for a caller with its own `lib/dx.wasm`.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.
 In a source checkout, [localCompiler](../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.

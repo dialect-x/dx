@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {builtins} from '../tools/builtin-help.mjs'
 import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
 
 const root = resolve(process.argv[2] || '.')
 function run(args, status = 0, input = '') {
@@ -113,7 +113,8 @@ for (const args of [[], ['run'], ['std/array/copy-range'], ['std/../dx'], ['--se
 }
 
 // A local file can share a standard module name without inheriting its built-ins.
-const local = mkdtempSync(join(tmpdir(), 'dx local help-'))
+// Directory names may include words that are hidden in the rendered declarations.
+const local = mkdtempSync(join(tmpdir(), 'dx builtin helper-'))
 let localCatalog
 try {
   const path = join(local, 'array.dx')
@@ -133,7 +134,7 @@ try {
   const summary = run(['help', '--file', path])
   assert.ok(summary.startsWith(path + '\n\nLocal **tools**.\n'))
   assert.ok(summary.includes('(fn count [] i32/T)\n  Counts items.'))
-  assert.doesNotMatch(summary, /@returns|secret|helper|Built-in|unavailable|private test/)
+  assert.doesNotMatch(summary.slice(path.length), /@returns|secret|helper|Built-in|unavailable|private test/)
   const signature = '(fn (keep A) [(x A)] A :effects [])'
   const markdown = 'Keeps `x` unchanged.\n@returns a value like (fn pretend [] i32/T)'
   assert.equal(run(['help', '--file', path, 'keep']), signature + '\n\n' + markdown + '\n')
@@ -148,12 +149,12 @@ try {
   assert.equal(run(['help', '--sexp', '--file', path, 'keep']), header + '\n' + member + ')\n')
   localCatalog = run(['help', '--sexp', '--file', path])
   assert.ok(localCatalog.includes(member))
-  assert.equal(run(['help', '--sexp', '--file', '-'], 0, input),
-    localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
+  const stdinCatalog = run(['help', '--sexp', '--file', '-'], 0, input)
+  assert.equal(stdinCatalog, localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
   assert.equal(run(['help', '--file', '-', 'keep'], 0, input), signature + '\n\n' + markdown + '\n')
   assert.match(run(['help', '--file', '-'], 2, Buffer.from([0xff])), /<stdin>: invalid UTF-8/)
   assert.match(localCatalog, /\(struct\/opaque Box\)/)
-  assert.doesNotMatch(localCatalog, /secret|helper|builtin|unavailable|private test/)
+  assert.doesNotMatch(stdinCatalog, /secret|helper|builtin|unavailable|private test/)
   assert.match(run(['help', '--file', path, 'helper'], 2), /Unknown symbol helper/)
   assert.match(run(['help', '--file', path + '.missing'], 2), /Failed to read file/)
   assert.match(run(['help', '--file', local], 2), /directory/i)
@@ -187,37 +188,9 @@ assert.equal(run(['help', '--file', '-'], 0, partial),
 
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
-if (process.argv[2]) checkExamples()
+if (process.argv[2]) checkExamples(await import(pathToFileURL(join(root, 'tools/builtin-help.mjs'))))
 
-function checkExamples() {
-  // Keep examples advertised as import-free in a module with no imports.
-  const groups = new Map([['standalone', [
-    '(passive-data seed [42 0 0 0])',
-    '(fn identity [(x i32/T)] i32/T x)',
-    '(passive-elements steps (FnRef i32/T i32/T) [identity])',
-  ]]])
-  for (const name of modules) {
-    const entries = builtins(name)
-    if (!entries.length) continue
-    const {requiresImport} = entries[0]
-    // Each module has one heading for its built-in operations.
-    assert.ok(entries.every(entry => entry.requiresImport === requiresImport))
-    if (requiresImport) groups.set(name, ['(import std/' + name + ')'])
-    const samples = groups.get(requiresImport ? name : 'standalone')
-    for (const {parameters, call, result} of entries) {
-      const id = 'sample-' + samples.length
-      const args = Object.entries(parameters).map(([arg, type]) => '(' + arg + ' ' + type + ')')
-      const signature = '[' + args.join(' ') + '] ' + result
-      const generic = /\bA\b/.test(signature)
-      const fn = generic ? '(' + id + ' A)' : id
-      samples.push(`(fn ${fn} ${signature} ${call})`)
-      // A concrete caller forces code generation for each generic array operation.
-      if (generic) {
-        const concrete = signature.replace(/\bA\b/g, 'i32/T')
-        samples.push(`(fn use-${id} ${concrete} (${id} ${Object.keys(parameters).join(' ')}))`)
-      }
-    }
-  }
+function checkExamples({builtins}) {
   const work = mkdtempSync(join(tmpdir(), 'dx-help-'))
   try {
     const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
@@ -243,13 +216,22 @@ function checkExamples() {
     for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
     assert.equal(select('(child (form member "std/f64//") (form builtin))'),
       '(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n')
-    for (const [name, samples] of groups) {
-      const path = join(work, name + '-examples.dx')
-      writeFileSync(path, samples.join('\n'), {flag: 'wx'})
-      const wasm = join(work, name + '-examples.wasm')
-      execFileSync(join(root, 'dx'), ['check', path], options)
-      execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
-      assert.ok(WebAssembly.validate(readFileSync(wasm)))
+    for (const name of modules) {
+      const examples = builtins(name)
+      if (!examples.length) continue
+      // Each array module exports a concrete check of its generic functions and passive segments.
+      const mutable = name === 'array'
+      const files = mutable ? examples : [examples.join('\n')]
+      for (const [i, source] of files.entries()) {
+        assert.equal(source.includes('(import std/'), name === 'text')
+        const path = join(work, name + '-' + i + '.dx')
+        const wasm = path + '.wasm'
+        writeFileSync(path, source, {flag: 'wx'})
+        execFileSync(join(root, 'dx'), ['check', path], options)
+        execFileSync(join(root, 'dx'), ['build', '--module', path, '-o', wasm], options)
+        const module = new WebAssembly.Module(readFileSync(wasm))
+        if (mutable || name === 'immutable-array') assert.equal(new WebAssembly.Instance(module).exports.check(), 1)
+      }
     }
   } finally {
     rmSync(work, {recursive: true, force: true})

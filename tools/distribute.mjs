@@ -27,13 +27,16 @@ const tools = [
   'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
 ]
+for (const entry of readdirSync(join(root, 'tools/builtin'), {withFileTypes: true})) {
+  if (entry.isFile() && entry.name.endsWith('.dx')) tools.push(join('builtin', entry.name))
+}
 const standard = readdirSync(join(root, 'std'), {withFileTypes: true})
   .filter(entry => entry.isFile() && entry.name.endsWith('.dx') && !entry.name.endsWith('.test.dx'))
   .map(entry => join('std', entry.name))
 
 mkdirSync(destination)
 try {
-  for (const dir of ['std', 'tools', 'compiler', 'lib']) mkdirSync(join(destination, dir))
+  for (const dir of ['std', 'tools', 'tools/builtin', 'compiler', 'lib']) mkdirSync(join(destination, dir))
   for (const file of ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'compiler/span.dx', ...standard, ...tools.map(name => join('tools', name))]) {
     copyFileSync(join(root, file), join(destination, file), constants.COPYFILE_EXCL)
   }

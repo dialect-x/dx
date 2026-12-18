@@ -14,10 +14,11 @@
     (detail (catalog/catalog "" "std/text" "format" "" false false))
     (overview (catalog/catalog "" "std/text" "" "" false false))
     (example "(text/format \"score \" 1)  text/T")
-    (doc "Requires (import std/text).")]
+    (doc "Requires (import std/text).")
+    (source (text/format "(import std/text)\n; " doc "\n(fn message [] text/T (text/format \"score \" 1))"))]
     (do
-      (catalog/builtin detail "format" example doc true)
-      (catalog/builtin overview "format" example doc true)
+      (catalog/operations detail source)
+      (catalog/operations overview source)
       (and
         (text/= (catalog/render detail) (text/format "Built-in operation\n\n" example "\n\n" doc))
         (! (text/contains (catalog/render overview) "no import required"))))))
@@ -27,7 +28,7 @@
     (source "; Summary.\n; More about ΟΣ.\n(fn first [] i32/T 1)\n(fn second [] i32/T 2)")
     (page (catalog/catalog source "std/demo" "" "ος" false false))]
     (do
-      (catalog/builtin page "third" "(demo/third x)" "Uses ΟΣ." false)
+      (catalog/operations page "; Uses ΟΣ.\n(fn sample [(x i32/T)] i32/T (demo/third x))")
       (and
         (text/= (catalog/render page) "std/demo/first  Summary.\nstd/demo/third  Uses ΟΣ.")
         (text/= (catalog/render (catalog/catalog source "std/demo" "" "οσ" true false)) "")))))
@@ -37,8 +38,19 @@
     (source "(fn f [] i32/T 1) ; First.\n(fn f [] bool/T true) ; Second.")
     (page (catalog/catalog source "std/example" "f" "" false false))]
     (do
-      (catalog/builtin page "other" "(example/other)" "Hidden." false)
-      (catalog/builtin page "f" "(example/f)" "Third." false)
+      (catalog/operations page (text/format
+        "; Hidden.\n(fn skip [] i32/T (example/other))\n"
+        "; Third.\n(fn emit [] i32/T (example/f))"))
       (text/= (catalog/render page)
         (text/format "(fn f [] i32/T)\n\nFirst.\n(fn f [] bool/T)\n\nSecond.\n"
-          "Built-in operation (no import required)\n\n(example/f)\n\nThird.")))))
+          "Built-in operation (no import required)\n\n(example/f)  i32/T\n\nThird.")))))
+
+(test "built-in calls keep nested types and operands that do not name parameters"
+  (let page (catalog/catalog "" "std/array" "from-elements" "" false false)
+    (do
+      (catalog/operations page (text/format
+        "(fn/private hidden [] i32/T (array/from-elements bogus))\n"
+        "; Reads callbacks.\n(fn load [(offset i32/T) (n i32/T)] (array/T (FnRef i32/T i32/T))\n"
+        "  (array/from-elements steps offset n))"))
+      (text/= (catalog/render page) (text/format "Built-in operation (no import required)\n\n"
+        "(array/from-elements steps offset n)  (-> i32/T i32/T (array/T (FnRef i32/T i32/T)))\n\nReads callbacks.")))))

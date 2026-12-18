@@ -32,11 +32,14 @@ The [effect checker](compiler/effect.dx) skips a direct call once its checked de
 The [effect checker](compiler/effect.dx) records [local helper uses](compiler/demand.dx) once per checked body when recursive calls require eager traversal.
 Every visit [binds the captures](compiler/program.test.dx) to its own arguments so a changed callback still contributes its effects.
 
+[Checked dX examples](tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](pkg/catalog.dx).
+The [release checks](tests/help.mjs) compile the examples and exercise the generic array calls with concrete types.
+
 ## Next small milestone
 
-Derive built-in help from checked dX examples.
-Keep declaration lookup available before installing a compiler and compare it with installed help.
-Measure checkout latency and package size.
+Measure adjacent local stores and reads in emitted Wasm.
+Use `local.tee` where it preserves the result and the instruction positions used for source mapping.
+Check the local index encoding boundary and compare the self-built compiler size and execution time.
 
 ## Bootstrap details
 

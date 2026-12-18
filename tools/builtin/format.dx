@@ -1,0 +1,10 @@
+; @module
+; Demonstrates the variadic text formatter.
+
+(import std/text)
+
+; Formats zero or more arguments and requires `(import std/text)`.
+; This variadic form renders each argument in order without separators.
+; Text passes through directly and other values must implement `text/Display`.
+; The example returns `"score 1"` and `(text/format)` returns `""`.
+(fn example-format [] text/T (text/format "score " 1))

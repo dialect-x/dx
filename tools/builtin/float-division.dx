@@ -1,0 +1,5 @@
+; @module
+; Demonstrates floating-point division.
+
+; Divides left by right.
+(fn example-divide [(left f32/T) (right f32/T)] f32/T (f32// left right))

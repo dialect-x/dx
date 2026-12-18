@@ -1,0 +1,5 @@
+; @module
+; Demonstrates signed integer division.
+
+; Divides signed integers toward zero and traps on zero or overflow.
+(fn example-divide [(left i32/T) (right i32/T)] i32/T (i32// left right))

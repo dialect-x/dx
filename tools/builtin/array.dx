@@ -1,0 +1,53 @@
+; @module
+; Demonstrates operations shared by mutable and immutable arrays.
+
+; Supplies one little-endian integer.
+(passive-data seed [42 0 0 0])
+
+(fn/private identity-seed [(x i32/T)] i32/T x)
+
+; Supplies a typed callback.
+(passive-elements steps (FnRef i32/T i32/T) [identity-seed])
+
+; Returns the number of elements.
+(fn (example-length A) [(items (array/T A))] i32/T
+  (array/length items))
+
+; Reads a zero-based index and traps if it is out of bounds.
+; Use array/maybe-get for a checked lookup.
+(fn (example-get A) [(items (array/T A)) (index i32/T)] A
+  (array/get items index))
+
+; Creates an array from zero or more values in order.
+; Use _ for the element type when it can be inferred.
+(fn (example-literal A) [(first A) (second A)] (array/T A)
+  (array/literal A first second))
+
+; Evaluates the value once and stores it in every slot.
+(fn (example-repeat A) [(value A) (count i32/T)] (array/T A)
+  (array/repeat value count))
+
+; Allocates slots with the default value of the element type.
+; This example uses zero-initialized i32/T slots.
+(fn example-new-default [(count i32/T)] (array/T i32/T) (array/new-default i32/T count))
+
+; Reads numeric elements from a passive data segment.
+; The offset counts bytes and the count measures elements.
+(fn example-from-data [(offset i32/T) (count i32/T)] (array/T i32/T)
+  (array/from-data i32/T seed offset count))
+
+; Copies references from a passive element segment.
+; This example uses a segment of (FnRef i32/T i32/T) callbacks.
+(fn example-from-elements [(offset i32/T) (count i32/T)] (array/T (FnRef i32/T i32/T))
+  (array/from-elements steps offset count))
+
+(fn/private check [] bool/T
+  (and
+    (= (example-length (example-repeat 7 3)) 3)
+    (= (example-get (example-literal 7 8) 1) 8)
+    (= (example-get (example-new-default 1) 0) 0)
+    (= (example-get (example-from-data 0 1) 0) 42)
+    (= (apply (example-get (example-from-elements 0 1) 0) 9) 9)))
+
+; Exercises every displayed call with concrete arguments.
+(export "check" check)

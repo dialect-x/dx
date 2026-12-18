@@ -1,0 +1,37 @@
+; @module
+; Demonstrates unsigned comparisons and bitwise operations.
+
+; Compares unsigned integers and returns true when left is less than right.
+(fn example-unsigned-less [(left i32/T) (right i32/T)] bool/T (i32/less-unsigned left right))
+
+; Compares unsigned integers and returns true when left is less than or equal to right.
+(fn example-unsigned-less-equal [(left i32/T) (right i32/T)] bool/T
+  (i32/less-equal-unsigned left right))
+
+; Compares unsigned integers and returns true when left is greater than right.
+(fn example-unsigned-greater [(left i32/T) (right i32/T)] bool/T (i32/greater-unsigned left right))
+
+; Compares unsigned integers and returns true when left is greater than or equal to right.
+(fn example-unsigned-greater-equal [(left i32/T) (right i32/T)] bool/T
+  (i32/greater-equal-unsigned left right))
+
+; Returns the signed remainder and traps on a zero divisor.
+(fn example-remainder [(left i32/T) (right i32/T)] i32/T (i32/% left right))
+
+; Computes bitwise AND.
+(fn example-bit-and [(left i32/T) (right i32/T)] i32/T (i32/& left right))
+
+; Computes bitwise OR.
+(fn example-bit-or [(left i32/T) (right i32/T)] i32/T (i32/| left right))
+
+; Computes bitwise XOR.
+(fn example-bit-xor [(left i32/T) (right i32/T)] i32/T (i32/^ left right))
+
+; Shifts left.
+(fn example-shift-left [(left i32/T) (right i32/T)] i32/T (i32/<< left right))
+
+; Shifts right with sign extension.
+(fn example-shift-right [(left i32/T) (right i32/T)] i32/T (i32/>> left right))
+
+; Shifts right with zero fill.
+(fn example-shift-unsigned [(left i32/T) (right i32/T)] i32/T (i32/>>> left right))

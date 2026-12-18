@@ -1,0 +1,20 @@
+; @module
+; Demonstrates comparisons of numeric values.
+
+; Tests equality.
+(fn example-equal [(left i32/T) (right i32/T)] bool/T (i32/= left right))
+
+; Tests inequality.
+(fn example-different [(left i32/T) (right i32/T)] bool/T (i32/!= left right))
+
+; Tests whether left is smaller.
+(fn example-less [(left i32/T) (right i32/T)] bool/T (i32/< left right))
+
+; Tests whether left is smaller or equal.
+(fn example-less-equal [(left i32/T) (right i32/T)] bool/T (i32/<= left right))
+
+; Tests whether left is greater.
+(fn example-greater [(left i32/T) (right i32/T)] bool/T (i32/> left right))
+
+; Tests whether left is greater or equal.
+(fn example-greater-equal [(left i32/T) (right i32/T)] bool/T (i32/>= left right))

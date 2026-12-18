@@ -124,9 +124,40 @@
             ()))))
       page)))
 
-; Includes a matching built-in call in the same order as the other operations.
-(fn builtin [(page Page) (symbol text/T) (signature text/T) (doc text/T) (requires-import bool/T)] unit/T
-  (if (selected page symbol doc) (member page symbol signature doc true "" :requires-import requires-import) ()))
+(fn/private written [(source text/T) (field comment/Field)] text/T
+  (compact source (get field start) (get field end)))
+
+; An example with no parameters shows the value's type directly.
+; Other examples describe their input types in declaration order.
+(fn/private operation-type [(source text/T) (parameters comment/Field) (result comment/Field)] text/T
+  (let/* [
+    (inputs (array/map (comment/fields source (get parameters start)) (lambda [parameter]
+      (written source (array/get (comment/fields source (get parameter start)) 1)))))
+    (output (written source result))]
+    (if (= (array/length inputs) 0) output (text/format "(-> " (text/join inputs " ") " " output ")"))))
+
+; Adds built-in signatures and documentation from a module of checked example functions.
+; Each public function takes named, typed parameters and calls one qualified operation.
+(fn operations [(page Page) (source text/T)] unit/T
+  (let/* [
+    (forms (comment/declarations source))
+    (requires-import (array/any forms (lambda [form]
+      (match (comment/fields source (get form start) :limit 1)
+        ((:array kind) (text/= (written source kind) "import"))
+        (_ false)))))]
+    (array/for-each forms (lambda [form]
+      (match (comment/fields source (get form start))
+        ((:array kind _ inputs output body) :when (text/= (written source kind) "fn")
+          (let/* [
+            (target (written source (array/get (comment/fields source (get body start) :limit 1) 0)))
+            (name (match (text/index-of target "/")
+              ((Some at) (text/slice-code-units target (+ at 1) (text/code-unit-length target)))
+              (_ target)))
+            (doc (match (get form leading) ((Some note) (get note markdown)) (_ "")))]
+            (if (selected page name doc)
+              (member page name (text/format (written source body) "  " (operation-type source inputs output))
+                doc true "" :requires-import requires-import) ())))
+        (_ ()))))))
 
 ; Renders the module or returns empty text for a query with no matching declarations.
 (fn render [(page Page)] text/T
