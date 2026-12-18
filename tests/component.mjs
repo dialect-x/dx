@@ -37,6 +37,7 @@ function booleans() {
   mkdirSync(cwd)
   const run = (...args) => execFileSync(resolve('dx'), args, {cwd})
   const source = join(cwd, 'flag.dx')
+  const helper = join(cwd, 'logic.dx')
   const contract = join(cwd, 'flag.wit')
   const output = join(cwd, 'flag.component.wasm')
   writeFileSync(join(cwd, 'dx.lib'), `(library "flags"
@@ -46,10 +47,12 @@ world probe {
   export signal: func(enabled: bool);
   export invert: func(value: bool) -> bool;
 }`, {flag: 'wx'})
-  writeFileSync(source, `(fn/private signal [(enabled bool/T)] unit/T ())
+  writeFileSync(helper, '(fn flip [(value bool/T)] bool/T (! value))', {flag: 'wx'})
+  writeFileSync(source, `(import logic)
+(fn/private signal [(enabled bool/T)] unit/T ())
 (export/values "signal" signal)
 (fn invert [(value bool/T)] bool/T
-  (do (apply (ref/values signal) value) (! value)))`, {flag: 'wx'})
+  (do (apply (ref/values signal) value) (logic/flip value)))`, {flag: 'wx'})
   run('check', '--target', 'flag')
   run('build', '--target', 'flag')
   execFileSync('wasm-tools', ['validate', output])
@@ -58,6 +61,9 @@ world probe {
   assert.equal(invoke('signal(false)'), '()')
   assert.equal(invoke('invert(true)'), 'false')
   assert.equal(invoke('invert(false)'), 'true')
+  writeFileSync(helper, '(fn flip [(value bool/T)] bool/T value)')
+  run('build', '--target', 'flag')
+  assert.equal(invoke('invert(true)'), 'true')
 
   // Lowering a WIT import also needs a structural signature when dX takes a typed reference to it.
   writeFileSync(contract, `package dx:probe@0.1.0;
@@ -80,12 +86,26 @@ function targets() {
   const output = join(app, 'motion.component.wasm')
   const dx = resolve('dx')
   const flags = ['--workspace', '..', '--target', 'motion']
-  const run = (status, ...args) => {
-    const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8'})
+  const launcher = env => (status, ...args) => {
+    const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8', env})
     assert.equal(result.status, status, result.stdout + result.stderr)
     assert.equal(status ? result.stdout : result.stderr, '')
     return status ? result.stderr : result.stdout
   }
+  const run = launcher(process.env)
+  // Keep target discovery and WIT validation live while forbidding a second dX compilation.
+  const bin = join(dir, 'warm')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
+for arg do
+  if [ "$arg" = component-inputs ]; then
+    echo "Unexpected component compilation" >&2
+    exit 1
+  fi
+done
+PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
+`, {flag: 'wx', mode: 0o755})
+  const hit = launcher({...process.env, PATH: bin + ':' + process.env.PATH, DX_ORIGINAL_PATH: process.env.PATH})
   mkdirSync(app, {recursive: true})
   mkdirSync(api)
   const config = readFileSync('app/motion/dx.lib', 'utf8').replace('../../' + wit, '../local wit')
@@ -101,21 +121,23 @@ function targets() {
   assert.match(run(1, 'check', '--target', 'motion'), /outside the granted workspace/)
   run(0, 'check', ...flags)
   assert.equal(existsSync(output), false)
-  run(0, 'build', ...flags)
+  hit(0, 'build', ...flags)
   const good = readFileSync(component)
   assert.deepEqual(readFileSync(output), good)
   assert.match(run(2, 'run', ...flags), /component host/)
   for (const extra of [['--format', 'native'], ['--format', 'wat'], ['--source-map']]) {
     assert.match(run(2, 'build', ...flags, ...extra), /Component targets/)
   }
-  for (const path of [manifest, contract]) {
+  for (const path of [manifest, source, contract]) {
     const alias = join(app, 'alias.wasm')
     linkSync(path, alias)
-    assert.match(run(1, 'build', ...flags, '-o', alias), /Invalid output path/)
+    // The launcher checks the entry before the component builder checks the other inputs.
+    assert.match(hit(path === source ? 2 : 1, 'build', ...flags, '-o', alias), /Invalid output path/)
     rmSync(alias)
   }
   writeFileSync(contract, definition.replace('ticks: s32', 'ticks: s64'))
-  for (const mode of ['check', 'build']) assert.match(run(1, mode, ...flags), /type mismatch.*position/)
+  for (const mode of ['check', 'build']) assert.match(hit(1, mode, ...flags), /type mismatch.*position/)
+  assert.deepEqual(readFileSync(output), good)
   writeFileSync(contract, definition)
   writeFileSync(source, '(fn position [] i32/T 0)')
   assert.match(run(1, 'build', ...flags), /type mismatch.*position/)

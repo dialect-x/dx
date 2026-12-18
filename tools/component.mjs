@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {copyFileSync, lstatSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
-import {compileStandalone, definitionPath, sourceDiagnostic, sourceLayout} from './standalone.mjs'
+import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout} from './standalone.mjs'
 
 const [compiler, workspace, entry, world, directory, output] = process.argv.slice(2)
 
@@ -54,8 +54,8 @@ let layout
 try {
   layout = sourceLayout(entry, workspace)
   const files = snapshot(layout.root, work)
-  const {wasm, inputs} = JSON.parse(compileStandalone(compiler, entry, 'component-inputs', {layout}))
-  const embedded = tool(['component', 'embed', '--world', world, work, '-'], Buffer.from(wasm, 'base64'))
+  const {bytes: core, inputs} = componentSnapshot(compiler, entry, layout)
+  const embedded = tool(['component', 'embed', '--world', world, work, '-'], core)
   const bytes = tool(['component', 'new', '-'], embedded)
   tool(['validate', '-'], bytes)
   if (output) {
