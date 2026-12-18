@@ -299,26 +299,41 @@
                 (byte-array/set classes i (order/max value (byte-array/get classes i))))))))))
       (transitions "case-classes" classes 2 0))))
 
+; Sets a candidate bit for subsequent exact lookups.
+(fn/private mark [(blocks (array/T i32/T)) (bit i32/T)] unit/T
+  (let at (i32/>>> bit 4)
+    (array/set blocks at (i32/| (array/get blocks at) (i32/<< 1 (i32/& bit 15))))))
+
+(fn/private masks [(name text/T) (blocks (array/T i32/T))] text/T
+  ; A mask in the surrogate range can conservatively request all sixteen checks.
+  (let values (iter/map (iter/of-array blocks) (lambda [mask]
+    (if (i32/less-unsigned (- mask 55296) 2048) 65535 mask)))
+    (literal name (vector/of-iter values))))
+
+; Share page and expansion filters across all three casing operations.
+(fn/private case-blocks [(fold Mapping) (upper Mapping) (lower Mapping)] text/T
+  (let blocks (array/new-default i32/T 64)
+    (do
+      (array/for-each (array/literal Mapping fold upper lower) (lambda [mapping]
+        (array/for-each (map/entries mapping) (lambda [[c targets]]
+          (do
+            (mark blocks (i32/>>> c 8))
+            (if (> (array/length targets) 1)
+              (mark blocks (+ 512 (i32/& (i32/^ c (i32/>>> c 3)) 511))) ()))))))
+      (masks "case-blocks" blocks))))
+
 ; Mark every block containing a nonstarter or a Quick_Check No or Maybe.
 ; Each bit covers 16 basic-plane units or the 1024 supplementary scalars sharing one high surrogate.
 (fn/private mark-blocks [(quick byte-array/T) (combining byte-array/T) (blocks (array/T i32/T)) (i i32/T)] unit/T
   (if (= i (byte-array/length quick)) ()
     (do
       (if (and (= (byte-array/get quick i) 0) (= (byte-array/get combining i) 0)) ()
-        (let/* [
-          (block (if (< i 65536) (i32/>>> i 4) (+ 4096 (i32/>>> (- i 65536) 10))))
-          (at (i32/>>> block 4))]
-          (array/set blocks at (i32/| (array/get blocks at) (i32/<< 1 (i32/& block 15))))))
+        (mark blocks (if (< i 65536) (i32/>>> i 4) (+ 4096 (i32/>>> (- i 65536) 10)))))
       (mark-blocks quick combining blocks (+ i 1)))))
 
 (fn/private block-table [(name text/T) (quick byte-array/T) (combining byte-array/T)] text/T
-  (let/* [
-    (blocks (array/new-default i32/T 320))
-    (_ (mark-blocks quick combining blocks 0))
-    ; A mask in the surrogate range can conservatively request all sixteen checks.
-    (masks (iter/map (iter/of-array blocks) (lambda [mask]
-      (if (i32/less-unsigned (- mask 55296) 2048) 65535 mask))))]
-    (literal name (vector/of-iter masks))))
+  (let blocks (array/new-default i32/T 320)
+    (do (mark-blocks quick combining blocks 0) (masks name blocks))))
 
 (fn/private quick-check [(source text/T) (excluded byte-array/T) (combining byte-array/T)] text/T
   (let/* [
@@ -408,7 +423,7 @@
     (basic (iter/map (iter/range 768 832) (lambda [c] (byte-array/get combining c))))]
     (text/join (array/literal text/T
       (tables "fold" fold) (tables "upper" upper) (tables "lower" lower)
-      (case-classes core) quick
+      (case-blocks fold upper lower) (case-classes core) quick
       (literal "combining-basic" (vector/of-iter basic))
       (transitions "combining-classes" combining 8 832)
       (decompositions "canonical" canonical) (decompositions "compatibility" compatibility)

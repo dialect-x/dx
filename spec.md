@@ -278,6 +278,8 @@ The [traversal tests](tests/array-traversal.test.dx) exercise changes to later e
 The [recursion checks](compiler/program.test.dx) distinguish growing specializations from recursive calls that reset a type to a fixed value or an array of that value.
 
 [Unicode case conversion](std/unicode.dx) reuses unchanged input and copies the prefix before the first mapped scalar in one operation.
+Uppercase, lowercase and case folding share a filter for pages with mappings and units that may expand.
+Only candidate units need a table lookup to size the result.
 The [case tests](tests/unicode.test.dx) cover expansion after this prefix, contextual Greek sigma and unpaired units in foreign text.
 
 [Unicode normalization](std/unicode.dx) checks small per-form bitsets before allocating a decomposition buffer.
