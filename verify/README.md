@@ -680,6 +680,11 @@ Count calls in the subject and guard separately from invoking or discarding the 
 An earlier match skips guard setup and a guard that returns true excludes later arms.
 The mutation assumes that an unknown result is true and must expose a forbidden fallback call.
 
+Run `node verify/effect.mjs --model rejectedGuards --mutate` for 320 programs and 640 executions.
+A guard with setup and a false result can call the host before rejecting the arm.
+Vary early returns around the guard and count calls when an earlier match skips it.
+The mutation removes the guard together with the body and must admit an actual forbidden call.
+
 Run `node verify/effect.mjs --model catchAllGuards --mutate` for 256 programs with a literal true guard on a wildcard.
 Vary early returns before, at and after the wildcard, then invoke or discard the chosen callback.
 Compare both inputs and count host calls during subject evaluation separately from callback calls.

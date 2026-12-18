@@ -361,11 +361,15 @@ A matching guard that ends in `true` after setup can rule out later arms.
 The [setupGuards model](verify/README.md) checks that the setup still runs when the selected callback is discarded.
 An unresolved result or a possible early exit keeps the fallback eligible.
 
+A guard that ends in `false` can still call the host before rejecting its arm.
+The checker retains that setup when the pattern can match and excludes the arm’s body from both the result and any continuation.
+The [rejectedGuards model](verify/README.md) compares bounds, results and host calls for both invoked and discarded callbacks.
+
 ## Next small milestone
 
-Exclude the body of a guard that runs setup and then returns a known false value.
-Retain the guard’s calls only when its pattern can match and keep later arms eligible.
-Verify reported effects, checked bounds and executed calls for both invoked and discarded callbacks.
+Omit unreachable match arms from command builds when a literal guard or an unconditional catch-all settles reachability.
+Keep subject evaluation and type checking intact, including diagnostics in unreachable arms.
+Check the emitted function imports and host calls in both command and library builds.
 
 ## Implementation notes
 
@@ -467,7 +471,7 @@ An irrefutable arm with a literal `:when true` ends the reachable part of a matc
 Earlier branches and subject evaluation still count, even when the guarded arm returns a callback and an earlier arm continues.
 The [catchAllGuards model](verify/README.md) checks both boolean inputs across 256 programs with early returns, discarded closures and setup calls.
 
-The host effect checker ignores bodies guarded by literal `false` even when the subject is unknown.
+The host effect checker ignores bodies guarded by a known `false` even when the subject is unknown.
 It still checks the subject and computed guards for calls, including expressions that end in `false`.
 The ordinary type checker still checks unreachable bodies.
 The [unknownGuards model](verify/README.md) compares both input values across 96 programs, including early returns and discarded callbacks.

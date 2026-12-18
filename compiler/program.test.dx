@@ -9521,6 +9521,45 @@
       (reject "(let x (tick) flag)" "local" "read")
       (reject "(do (if flag (return (read)) ()) true)" "local" "local"))))
 
+(test "a false guard after setup excludes the body and keeps the guard only on a possible pattern"
+  (let/* [
+    (run (lambda [(subject text/T) (guard text/T) (yes text/T) (no text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(enum Action (Run (-> i32/T)) (Skip)) "
+        "(fn local [] i32/T 3) "
+        "(fn root [] i32/T :effects [tick] (let f (match " subject
+        "  ((Run task) :when " guard " " yes ") (_ " no ")) (f)))") "")))
+    (reject (lambda [(guard text/T) (no text/T)]
+      (match (run "(variant Action Run read)" guard "local" no)
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (run "(variant Action Run read)" "(do (tick) false)" "task" "local"))
+      (result/is-ok (run "(variant Action Run read)" "(let x (tick) false)" "(do (task) task)" "local"))
+      (result/is-ok (run "(variant Action Skip)" "(do (task) false)" "read" "local"))
+      (reject "(do (task) false)" "local")
+      (reject "(do (tick) false)" "read"))))
+
+(test "an impossible continuing arm cannot carry the suffix past a later return"
+  (let run (lambda [(guard text/T) (suffix text/T)]
+    (check (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) "
+      "(fn choose [(flag bool/T)] (-> i32/T) "
+      "  (let h (match flag (_ :when " guard " local) (_ (return local))) " suffix ")) "
+      "(fn root [(flag bool/T)] i32/T :effects [tick] (apply (choose flag)))") ""))
+    (and
+      (result/is-ok (run "(do (tick) false)" "read"))
+      (match (run "(do (tick) flag)" "read")
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))
+      (match (run "(do (read) false)" "local")
+        ((Err {message "cannot verify :effects [tick]: root -> choose -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "selecting a match arm keeps the subject and guard effects"
   (let/* [
     (input (text/format

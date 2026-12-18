@@ -2517,11 +2517,25 @@
     (_ (each-reachable input source (lambda [i arm]
       (do
         (array/set live i true)
-        (if (returns-value (get arm body)) () (array/set live resume true))))))]
+        (if (ends-branch (get arm body)) () (array/set live resume true))))))]
     (array/for-each arms (lambda [arm]
       (match (get arm order)
         ((Projected _ i) (if (array/get live i) (vector/push kept arm) ()))
         (_ (trap)))))))
+
+; A guard that computes false still runs after its pattern matches.
+; A trap in the effect view supplies no callback, aggregate value or continuation.
+(fn/private guard-bodies [(source (array/T body/Arm)) (arms (array/T body/Arm)) (i i32/T)] (array/T body/Arm)
+  (if (= i (array/length arms)) arms
+    (let arm (array/get arms i)
+      (match (get arm guard)
+        ((Some condition) :when (! (option/value-or (constant-boolean condition) true))
+          (let/* [
+            (copy (if (ref/same source arms) (array/clone arms) arms))
+            (dead (with (get arm body) {op (variant _ Trap)}))
+            (_ (array/set copy i (with arm {body dead})))]
+            (guard-bodies source copy (+ i 1))))
+        (_ (guard-bodies source arms (+ i 1)))))))
 
 ; Calls within a sequence all run and cannot rule one another out.
 ; Preserve the original match when no branch is known to remain.
@@ -2534,7 +2548,8 @@
         ((Projected source _) (projected-arms input source arms kept))
         (_ (each-reachable input arms (lambda [_ arm] (vector/push kept arm))))))
       (n (vector/length kept))]
-      (if (or (= n 0) (= n (array/length arms))) arms (array/of-vector kept))))))
+      (if (= n 0) arms
+        (guard-bodies arms (if (= n (array/length arms)) arms (array/of-vector kept)) 0))))))
 
 ; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
 ; Retain the subject so its setup and the selected payload bindings are still inspected.
@@ -3026,14 +3041,10 @@
             (restored parent value (variant _ Match subject updated))) rest))))
     (_ (trap))))
 
-; A conditional return ends one arm while the other continues through the remaining steps.
-; Build the continuation once per guard without copying the suffix for each earlier guard.
-(fn/private returns-value [(expr body/Expr)] bool/T
-  (match (get expr op)
-    ((Return _) true)
-    ((Let _ value) (returns-value value))
-    ((Do steps) :when (> (array/length steps) 0)
-      (returns-value (array/get steps (- (array/length steps) 1))))
+; Neither a return nor a trap can reach the remaining steps of a sequence.
+(fn/private ends-branch [(expr body/Expr)] bool/T
+  (match (get (result-tail expr) op)
+    ((:or (Return _) (Trap)) true)
     (_ false)))
 
 (fn/private sequence-result [(parent body/Expr) (start i32/T) (end i32/T) (tail body/Expr)] body/Expr
@@ -3072,7 +3083,7 @@
     (source (reachable-arms (variant _ Whole (variant _ None)) arms))
     (_ (iter/for-each (iter/range 0 (array/length source)) (lambda [slot]
       (let arm (array/get source slot)
-        (vector/push (if (returns-value (get arm body)) early continuing)
+        (vector/push (if (ends-branch (get arm body)) early continuing)
           (with arm {order (variant _ Projected source slot)}))))))
     (join (with step {op (variant _ Match read (array/of-vector continuing))}))
     (next (continue-arm parent i join rest))
@@ -3093,16 +3104,16 @@
       ((Do steps) (array/get steps i))
       (_ (trap)))
       (match (get step op)
-        ((If condition yes no) :when (or (returns-value yes) (returns-value no))
+        ((If condition yes no) :when (or (ends-branch yes) (ends-branch no))
           (let/* [
             (rest (sequence-result parent (+ i 1) end tail))
-            (choice (if (returns-value yes)
+            (choice (if (ends-branch yes)
               (variant body/Op If condition yes (continue-arm parent i no rest))
               (variant body/Op If condition (continue-arm parent i yes rest) no)))]
             (guarded-result parent (- i 1) i (with step {type (get parent type) op choice}))))
         ((Match subject arms)
-          :when (and (array/any arms (lambda [arm] (returns-value (get arm body))))
-            (array/any arms (lambda [arm] (! (returns-value (get arm body))))))
+          :when (and (array/any arms (lambda [arm] (ends-branch (get arm body))))
+            (array/any arms (lambda [arm] (! (ends-branch (get arm body))))))
           (let rest (sequence-result parent (+ i 1) end tail)
             (guarded-result parent (- i 1) i (guarded-match parent i step subject arms rest))))
         (_ (guarded-result parent (- i 1) end tail))))))

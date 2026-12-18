@@ -140,9 +140,12 @@ A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` str
 Use `arm-outcome` to distinguish a definite mismatch from a possible match and a certain selection.
 Use `constant-boolean` to recognize a true result after setup without dropping calls made by the guard.
 Run `setupGuards` with `--mutate` to check that an unknown result keeps the fallback reachable.
+A computed false guard can still call the host, so replace only the body in the effect view.
+Run `rejectedGuards` to check the guard’s calls, the fallback and the continuation.
 Use `literalGuards` to compare nested guard selection at direct calls, closure construction and invocation.
 Use `unknownGuards` to compare both input values when no subject summary selects a single arm.
-Keep reachability filtering in the effect view so the type checker still enforces restrictions on unreachable bodies.
+Check every source arm before pruning so the type checker still enforces restrictions on unreachable bodies.
+Inspect imports on a command when testing tree shaking because a library retains all its declared imports.
 Apply `reachable-arms` before `guarded-match` separates early returns from continuing arms.
 Keep the original arm array and source index in `Projected` so that a moved return cannot hide a possible continuation.
 Use `catchAllGuards` to check that neither tag selection nor a catch-all hides the continuation.
