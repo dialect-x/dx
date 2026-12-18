@@ -76,10 +76,12 @@
 (struct/private Index [(slot i32/T) (value i32/T)])
 (struct/private BoundIndex [(token reader/Form) (value i32/T)])
 (type/alias/private Indices (list/T Index))
+; The declaration controls recursion and the callback key narrows the search among completed calls.
+(type/alias/private SummaryKey (pair/T Key i32/T))
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
   (indices Indices) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
-  (active (map/T Key (list/T (option/T Shape)))) (results (map/T Key (list/T Summary))) (capture bool/T) (recursive bool/T)])
+  (active (map/T Key (list/T (option/T Shape)))) (results (map/T SummaryKey (list/T Summary))) (capture bool/T) (recursive bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
@@ -842,7 +844,8 @@
       (countdown (list/any args (lambda [arg]
         (match (get arg value) ((Aggregate {content (Choices _)}) true) (_ false)))))
       (indices (index-arguments scope (get call args) args :countdown countdown))
-      (prior (option/value-or (map/get (get factory results) key) (list/empty)))]
+      (bucket (pair/make key (callback-key args)))
+      (prior (option/value-or (map/get (get factory results) bucket) (list/empty)))]
       (match (list/find prior (lambda [entry]
         (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
           (same-indices (get entry indices) indices) (same-callbacks (get entry args) args))))
@@ -852,7 +855,7 @@
             (inner (substitutions sig types))
             (active (if (get (get call view) dispatch) (with factory {capture true}) factory))
             (inputs (new Summary expr types args indices (variant _ None)))
-            (next (list/prepend (variant Parent Restore bindings scope key inputs) stack))
+            (next (list/prepend (variant Parent Restore bindings scope bucket inputs) stack))
             (local (environment (get sig body-context) active (get sig parameters) args
               :project (fallback-view (get call view)) :indices indices))]
             (descend inner local expr
@@ -912,21 +915,32 @@
         (callback-depth (get entry slots) depth)))))
     (_ 0)))
 
-; Each argument slot and case occurs once but can arrive in any order.
-; Combine their keys by addition and check the full contents on a collision.
+; Mix each position with its child before summing so argument, field and case order does not matter.
+; An odd multiplier keeps all bits of a recursive child while the shift folds high bits into map buckets.
+(fn/private part-key [(index i32/T) (code i32/T)] i32/T
+  (let mixed (* -1640531527 (i32/^ (* 31 index) code))
+    (i32/^ mixed (i32/>>> mixed 16))))
+
+; Read cached child keys once, including when several fields share a subtree.
+; Exact comparisons still distinguish targets and resolve collisions.
+(fn/private slot-key [(index i32/T) (value Known)] i32/T
+  (part-key index (match value
+    ((Aggregate shape) (+ (* 31 (get shape case-key)) (if (get shape partial) 2 1)))
+    ((Direct _) 3)
+    ((Excluded) 4))))
+
 (fn/private callback-key [(args Callbacks)] i32/T
   (list/fold args 0 (lambda [key slot]
-    (let value (match (get slot value)
-      ((Aggregate shape) (+ (* 31 (get shape case-key)) (if (get shape partial) 2 1)))
-      ((Direct _) 3)
-      ((Excluded) 4))
-      (+ key (* (+ 31 (get slot slot)) value))))))
+    (+ key (slot-key (get slot slot) (get slot value))))))
 
 (fn/private case-key [(content Content)] i32/T
   (match content
     ((Choices cases)
       (list/fold cases 0 (lambda [key entry]
-        (+ key (* (+ 31 (get (get entry tag) index)) (+ 1 (callback-key (get entry slots))))))))
+        (+ key (part-key (get (get entry tag) index) (+ 1 (callback-key (get entry slots))))))))
+    ((Record fields)
+      (list/fold fields 0 (lambda [key entry]
+        (+ key (slot-key (get (get entry field) index) (get entry value))))))
     (_ 0)))
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
@@ -1066,7 +1080,7 @@
   (Missing signature/Type Known (option/T body/Expr))
   (Failure signature/Type (option/T body/Expr) Known)
   (Mapped Scope signature/Type variant/Case Known)
-  (Restore inference/T Scope Key Summary)
+  (Restore inference/T Scope SummaryKey Summary)
   (Read reader/Form record/Field)
   (Element body/Expr)
   (Branches (array/T body/Expr) i32/T (option/T Known))
@@ -1293,7 +1307,7 @@
         (results (get factory results))
         (prior (option/value-or (map/get results key) (list/empty)))]
         (do
-          (leave-summary factory key)
+          (leave-summary factory (get key first))
           (map/put results key (list/prepend (with inputs {value value}) prior))
           (resume-value outer caller rest value))))
     ((Link (Producers choices args prior) rest)

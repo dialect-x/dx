@@ -661,6 +661,8 @@ A statically known constructor can select one alternative before the merge runs.
 Use `--model alternatives --mutate` to check the shared binding on both paths.
 Use `--model patterns --mutate` to check nested record selection and `--model mutable --mutate` for aliased writes.
 When a refactor moves a mutation site, update the verifier and replay that mutation to confirm it still produces an executable counterexample.
+After changing effect lookup keys, run `node verify/effect.mjs --model partial --model payloads --mutate`.
+Force a collision and check the original answers before removing an exact comparison that a new key can mask.
 
 For `:or`, isolate bindings in a separate scope per alternative.
 The guard and body use the first alternative’s tokens.

@@ -722,6 +722,11 @@ The [Wasm reader](std/wasm.dx) preserves nullability when recovering these instr
 The reader preserves the declared type and the remaining nullability on a failed cast.
 The [callback checks](tests/callback-recovery.mjs) exercise a literal function and a host call through both branch instructions.
 
+The [effect checker](compiler/effect.dx) groups visits and completed factory calls by the cases and fields of their arguments.
+An active call still guards against recursion by declaration.
+The [factory tests](compiler/program.test.dx) check that collisions keep named callbacks distinct.
+The [recursive record tests](compiler/pipeline.test.dx) check shortest paths through field reordering.
+
 ## Next small milestone
 
 Recover a continuation whose callback is a sibling in the same recursive group even when the callback does not mention that continuation.

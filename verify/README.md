@@ -871,7 +871,8 @@ A callback copied before the write observes the original value.
 Check the return value and host call count for both representations and verify that discarding either callback runs neither host function.
 
 Run `node verify/effect.mjs --model payloads --mutate` for 130 programs that select callbacks from an enum.
-The [case collision example](../tests/fixtures/case-collision.dx) uses case index pairs 0 and 3 versus 1 and 2 with the same sum.
+The [case collision example](../tests/fixtures/case-collision.dx) uses case index pairs 0 and 3 versus 1 and 2.
+The verifier reruns the checks with constant shape keys before it disables case comparison.
 The verifier exercises both invocation orders and both branches so that a broken case comparison can suppress the call to the host.
 The remaining 128 programs give each case the same two callbacks separated by an integer.
 One case invokes the first callback and the other invokes the last one.
@@ -919,7 +920,9 @@ The verifier runs both inputs of every module and checks all 256 results and hos
 
 Run `node verify/effect.mjs --model partial --mutate` for 17 programs that first call a helper with a known record or enum.
 The second call can use either the same value or a value read through a mutable field.
-The [nested task](../tests/fixtures/partial-collision.dx) puts both calls in the same index entry, so the checker must compare the completeness of the field itself.
+The [nested task](../tests/fixtures/partial-collision.dx) places the distinguishing completeness flag inside a field.
+The verifier checks all 17 programs with constant shape keys and exact comparisons intact.
+It then removes the comparison too and must expose a reachable host call.
 All 17 must report the second call as unresolved and reject an empty host bound.
 Running each unbounded module on both inputs checks the conservative rejection even when the particular mutable field holds a local function.
 

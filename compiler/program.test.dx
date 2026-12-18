@@ -7712,6 +7712,23 @@
       (reads (program safe host))
       (reads (program host safe)))))
 
+(test "factory summaries distinguish named callbacks in the same bucket"
+  (let/* [
+    (program (lambda [(name text/T) (bound text/T)] (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+      "(enum Job (Run (-> i32/T))) "
+      "(fn wrap [(f (-> i32/T))] Job (variant _ Run f)) "
+      "(fn run [] i32/T " bound
+      "  (let/* [(a (wrap local)) (b (wrap read))] (match " name " ((Run f) (f)))))")))
+    (report (lambda [(name text/T)] (report-effects (program name "") "run")))]
+    (and
+      (text/= (report "a") "(effects)")
+      (text/= (report "b") "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (result/is-ok (check (program "a" ":effects []") ""))
+      (match (check (program "b" ":effects []") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
 (test "shared enum branches preserve different leaves at equal depths"
   (let/* [
     (steps (array/repeat 0 24))

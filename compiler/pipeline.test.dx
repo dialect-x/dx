@@ -378,6 +378,31 @@
         ((Err message) (text/contains message "cannot verify :effects [read]: run -> visit -> visit -> write -> env.write"))
         (_ false)))))
 
+(test "recursive record states keep their shortest effect paths across field orders"
+  (let/* [
+    (program (lambda [(bound text/T)] (editor (text/format
+      "(import/fn next \"env\" \"next\" [] i32/T) (import/fn hit \"env\" \"hit\" [] i32/T) "
+      "(import/fn invalid \"env\" \"invalid\" [] i32/T) "
+      "(enum Bit (On) (Off) (Invalid)) (struct Window [(a Bit) (b Bit) (c Bit)]) "
+      "(fn scan [(n i32/T) (w Window)] i32/T (if (< n 1) "
+      "  (match (get w a) ((On) (hit)) ((Off) 0) ((Invalid) (invalid))) "
+      "  (if (= (next) 0) "
+      "    (scan (- n 1) (new Window {c (variant _ On) a (get w b) b (get w c)})) "
+      "    (scan (- n 1) (new Window (get w b) (get w c) (variant _ Off)))))) "
+      "(fn run [(n i32/T)] i32/T " bound " (let off (variant Bit Off) (scan n (new Window off off off))))"))))
+    (prepared (program ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok report)
+          (text/= report (text/format "(effects"
+            "\n  (import/fn \"env\" \"hit\" (path \"run\" \"scan\" \"scan\" \"scan\" \"scan\" \"hit\"))"
+            "\n  (import/fn \"env\" \"next\" (path \"run\" \"scan\" \"next\")))")))
+        (_ false))
+      (match (pipeline/check (program ":effects [next]"))
+        ((Err message) (text/contains message "cannot verify :effects [next]: run -> scan -> scan -> scan -> scan -> hit -> env.hit"))
+        (_ false)))))
+
 (test "effect batches preserve duplicate roots and isolate paths in one editor pass"
   (let/* [
     (prepared (editor (text/format

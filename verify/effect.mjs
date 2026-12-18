@@ -6919,6 +6919,8 @@ const effectFile = 'compiler/effect.dx'
 const originals = new Map([effectFile, 'compiler/demand.dx'].map(file => [file, readFileSync(file, 'utf8')]))
 const original = originals.get(effectFile)
 const reporting = '(record-finding report work kind (array/literal _ module field))'
+const shapeKey = '(i32/^ mixed (i32/>>> mixed 16))'
+const collisionModels = new Set([partial, payloads])
 const staleSites = []
 function checkSite(name, file, before) {
   const count = originals.get(file).split(before).length - 1
@@ -6926,6 +6928,7 @@ function checkSite(name, file, before) {
 }
 for (const [source, , before, , file = effectFile] of models) checkSite(source.name, file, before)
 checkSite('reporting', effectFile, reporting)
+checkSite('shape key', effectFile, shapeKey)
 checkSite('genericResults', effectFile, specialization)
 if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
 
@@ -7309,11 +7312,20 @@ try {
         console.log(`Matched ${baseline.replies.length} checker replies and ${count} Wasm modules with row substitution disabled`)
       })
     }
+    // Check the same answers with constant shape keys before testing the exact comparisons.
+    const collisions = original.replace(shapeKey, '0')
+    const probes = chosen.filter(([source]) => collisionModels.has(source))
+    if (probes.length) {
+      const path = join(work, 'collisions.wasm')
+      compile.command(collisions, path)
+      for (const [source, count] of probes) await verify(path, source, count)
+    }
     // Compile identical edits only once but still check and execute a witness for every model.
     const edits = []
     for (const [file, models] of Map.groupBy(chosen, ([, , , , file = effectFile]) => file)) {
       const content = originals.get(file)
-      const groups = Map.groupBy(models, ([, , before, after]) => content.replace(before, after))
+      const groups = Map.groupBy(models, ([source, , before, after]) =>
+        (collisionModels.has(source) ? collisions : content).replace(before, after))
       for (const [mutant, members] of groups) {
         assert.notEqual(mutant, content, 'Unchanged mutation for ' + members.map(([source]) => source.name).join(', '))
         edits.push({file, text: mutant, members})
