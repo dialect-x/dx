@@ -646,11 +646,15 @@ A [standalone continuation](.claude/skills/dx/references/wasm-reader.md#continua
 Recovery preserves the callback’s declared parent and the continuation’s own finality.
 The [link tests](tests/continuation-recovery.mjs) resume a child callback through a parent signature and reject widening between unrelated continuations.
 
+The [reader](.claude/skills/dx/references/wasm-reader.md#continuations) retains declared parents of standalone continuations.
+It checks the callback at every step, keeps ancestors visible through exported records and widens a child at its use site.
+The [recovery tests](tests/continuation-recovery.mjs) link independently compiled providers and consumers and check the nesting limit for parent chains.
+
 ## Next small milestone
 
-Recover a continuation with a declared parent.
-Check callback compatibility before emitting the parent chain and keep equivalent named roots shared.
-Verify construction, binding and resumption through a parent in a separate consumer.
+Keep checkout and seed builds of a shared tool module available when alternating structural selection with formatting or repair.
+Use a bounded cache and retain compiler, source and export checks on every hit.
+Exercise the alternating commands with distinct compilers and verify that equal compilers can share a hit.
 
 ## Implementation notes
 

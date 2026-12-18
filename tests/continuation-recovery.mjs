@@ -617,8 +617,13 @@ export function checkContinuations(path, reverse, compile) {
     (type $before (cont $from)) (type $after (cont $to))
     (func (export "bind") (param (ref $before)) local.get 0 cont.bind $before $after drop))`)
   // A zero-prefix bind may be the only reference to a private record.
+  const childTask = '(type $step (func)) (type $base (sub (cont $step))) (type $task (sub $base (cont $step)))'
   const cell = '(type $cell (struct (field i32)))'
   for (const [source, target, declarations, needed] of [
+    ['(param anyref)', '(param (ref $cell))', childTask + ' (type $cell (struct (field (ref $task))))',
+      /\(cont\/type\/private \w+ \(FnRef \[\]\) :wasm\/open :wasm\/parent /],
+    ['(param (ref $base)) (result (ref $task))', '(param (ref $task)) (result (ref $base))',
+      childTask, /:wasm\/parent /],
     ['(param anyref)', '(param (ref $cell))', cell, /\(struct\/private /],
     ['(param anyref)', '(param (ref $cell))',
       '(type $step (sub (func))) (type $task (sub (cont $step))) (type $cell (struct (field (ref $task))))',
@@ -640,11 +645,10 @@ export function checkContinuations(path, reverse, compile) {
       validate()
     }
   }
-  // Keep unrelated recursion groups and continuation parents out of the standalone root path.
+  // Keep unrelated recursion groups out of the standalone continuation path.
   for (const types of [
     '(rec (type $step (func)) (type (func))) (type $task (sub (cont $step)))',
     '(type $step (func)) (rec (type $task (sub (cont $step))) (type (func)))',
-    '(type $step (func)) (type $base (sub (cont $step))) (type $task (sub $base (cont $step)))',
   ]) {
     bind('(param anyref)', '(param (ref $cell))', types + ' (type $cell (struct (field (ref $task))))')
     validate()
@@ -659,6 +663,7 @@ export function checkContinuations(path, reverse, compile) {
     ['(result i32 funcref i64)', '(result i32 (ref func) i64)'],
     ['(result (ref $a))', '(result (ref $b))',
       '(type $step (func)) (type $a (sub (cont $step))) (type $b (cont $step))'],
+    ['(param (ref $task))', '(param (ref $base))', childTask],
     // Identical signatures in different slots of one recursion group remain distinct.
     ['(result (ref $a))', '(result (ref $b))', '(rec (type $a (func)) (type $b (func)))'],
   ]) {
@@ -1190,6 +1195,42 @@ export function checkContinuations(path, reverse, compile) {
   assert.deepEqual(reverse('run'), {status: 1, stdout: '',
     stderr: 'unsupported function signature or mismatched tail call results\n'})
 
+  // The client's duplicate root must accept the host's child through both parent links.
+  const hierarchy = `${namedTask}
+    (type $parent (sub (cont $step)))
+    (type $mid (sub $parent (cont $work)))
+    (type $child (sub final $mid (cont $work)))`
+  crossLink(`(module ${hierarchy}
+    (func $answer (type $work) i32.const 42) (elem declare func $answer)
+    (func (export "create") (result (ref $child)) ref.func $answer cont.new $child))`, 'create',
+    `(module ${hierarchy} (type $alias (sub (cont $step)))
+      (import "host" "create" (func $create (result (ref $child))))
+      (func $arg (type $input)) (elem declare func $arg)
+      (func (export "run") (result i32)
+        ref.func $arg call $create resume $alias))`)
+
+  // An exported record exposes both a stored child and its otherwise private ancestors.
+  assemble(`(module ${hierarchy} (type $box (struct (field (ref null $child))))
+    (func (export "run") (param (ref $box))))`)
+  validate()
+  const box = reverse('run')
+  assert.equal(box.status, 0, box.stderr)
+  assert.equal(box.stdout.match(/\(cont\/type /g)?.length, 3)
+  assemble(compile(box.stdout))
+  validate()
+
+  // Reject a final parent, a non-continuation parent and a cycle.
+  for (const declarations of [
+    '(type $f (func)) (type $base (cont $f)) (type $bad (sub final $base (cont $f)))',
+    '(type $f (sub (func))) (type $bad (sub final $f (cont $f)))',
+    '(type $f (func)) (type $bad (sub $bad (cont $f)))',
+  ]) {
+    assemble(`(module ${declarations} (func (export "run") (param (ref $bad))))`)
+    assert.equal(spawnSync('wasm-tools', ['validate', '--features', 'stack-switching', path]).status, 1)
+    assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+      stderr: 'unsupported function signature or mismatched tail call results\n'})
+  }
+
   // The producer and consumer must agree on the reverse order and both open flags.
   const recursive = `(rec (type $task (sub (cont $step)))
     (type $step (sub (func (param (ref null $task)) (result i32)))))`
@@ -1394,6 +1435,24 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.deepEqual(mixed(17), {status: 1, stdout: '',
     stderr: 'callback nesting exceeds the recovery limit of 16 signatures\n'})
+
+  // The parent chain consumes the same nesting allowance even when all callbacks are equal.
+  for (const depth of [16, 17]) {
+    const chain = Array.from({length: depth}, (_, i) =>
+      `(type $k${i} (sub ${i ? '$k' + (i - 1) : ''} (cont $f)))`)
+    assemble(`(module (type $f (func)) ${chain.join(' ')}
+      (func (export "run") (param (ref $k${depth - 1}))))`)
+    validate()
+    const result = reverse('run')
+    if (depth === 16) {
+      assert.equal(result.status, 0, result.stderr)
+      assemble(compile(result.stdout))
+      validate()
+    } else {
+      assert.deepEqual(result, {status: 1, stdout: '',
+        stderr: 'callback nesting exceeds the recovery limit of 16 signatures\n'})
+    }
+  }
 
   // Each member charges the shared signature, including a cached reference through its sibling.
   for (const extra of ['', '(ref $k)', '(ref $f)']) {

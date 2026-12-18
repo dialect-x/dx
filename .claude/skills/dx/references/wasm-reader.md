@@ -167,6 +167,25 @@ This relationship alone does not make a continuation over the child a subtype of
     (cont/resume (as Job (cont/new worker)) (ref/func argument))))
 ```
 
+A standalone continuation can extend an earlier open continuation with [`:wasm/parent`](types.md#named-continuations).
+Its callback must be equivalent to the parent’s callback or have a declared chain to it.
+Recovery preserves each parent and widens a child explicitly when the consumer expects an ancestor.
+For example, the inner ascription constructs a `Task` and the outer one passes it to `run` as a `Job`.
+
+```dx
+(fn/type/private Work (FnRef i32/T) :wasm/open)
+(fn/type/private Answer (FnRef i32/T) :wasm/parent Work)
+(cont/type/private Job Work :wasm/open)
+(cont/type/private Task Answer :wasm/parent Job)
+
+(fn/private work [] i32/T :wasm/type Answer 42)
+(fn/private run [(job Job)] i32/T (cont/resume job))
+
+; Resumes a final child through the open parent.
+(fn answer [] i32/T
+  (run (as Job (as Task (cont/new (ref/func work))))))
+```
+
 A single callback result uses its bare type.
 For multiple results, recovery writes an ordered list such as `[i32/T i64/T]`, selects named targets with `ref/values` and binds all fields from one resume.
 For zero results, recovery writes `[]` in the result slot, uses `ref/values` for a named function and retains the resume for its effects without pushing a value.
@@ -1888,6 +1907,7 @@ A recursive callback can also refer directly to its own record.
 A function underlying a singleton continuation must precede the continuation.
 Within a recursive pair either member can come first.
 A continuation and its underlying function occupy one level together.
+Each standalone continuation parent adds one level of nesting.
 Repeated uses of a named continuation still count against the enclosing signature’s expansion limit.
 At level 16, scalar and supported abstract reference slots still work.
 

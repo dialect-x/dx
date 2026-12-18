@@ -3088,7 +3088,7 @@
           ((Some (:or (Struct) (Array))) (callback-aggregate types i first))
           ; Earlier functions are resolved through the ordinary callback path with their full group identity.
           ((Some (Func)) true)
-          ((Some (Cont)) (or (continuation-root types i) (paired-member types i)))
+          ((Some (Cont)) (or (standalone-continuation types i) (paired-member types i)))
           (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
@@ -3535,7 +3535,7 @@
     ((Continuation {type {heap (TypeIndex index)}})
       :when (! (singleton-group (get (get bindings interface) types) index)) ())
     ((Continuation {:shape})
-      (do (expose-continuation bindings shape)
+      (do (expose-continuation bindings (get shape label))
         (expose-signature bindings shape)))
     (_ ())))
 
@@ -5140,7 +5140,7 @@
       (if (and (get target nullable) (! (get ref nullable)))
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
-; Ascribe the parent so its field labels resolve even when the child uses different names.
+; Ascribe the parent when a child reference crosses a declared type boundary.
 (fn/private widen-slot [(ref RefType) (target RefType) (label text/T) (operand Expression)] Expression
   (let widened (widen-gc ref target operand)
     (match (get target heap)
@@ -5562,6 +5562,10 @@
           (match to
             ((Gc {heap (TypeIndex parent)} _) (indexed-subtype types child parent use))
             (_ false)))
+        ((Continuation {:shape})
+          (match to
+            ((Continuation {shape base}) (continuation-extends use (get shape label) (get base label)))
+            (_ false)))
         ((Callback {type {heap (TypeIndex child)}})
           (match to
             ((Callback {type {heap (TypeIndex parent)}}) (indexed-subtype types child parent use))
@@ -5800,57 +5804,73 @@
     (resolve-continuation (variant SignatureScope Module types (signature-budget) (body-aggregates ctx))
       types index failure)))
 
-(fn/private continuation-root [(types TypeSection) (index i32/T)] bool/T
+(fn/private standalone-continuation [(types TypeSection) (index i32/T)] bool/T
   (and (singleton-group types index)
     (match (array/get (get types types) index)
-      ({supertype (None) composite (Continuation target)} (i32/less-unsigned target index))
+      ({composite (Continuation target)} (i32/less-unsigned target index))
       (_ false))))
 
-(fn/private expose-continuation [(bindings DeclarationBindings) (shape CallSignature)] unit/T
-  (if (text/= (get shape label) "") ()
-    (do (set/insert (get (get bindings continuations) exposed) (get shape label)) ())))
+; A private parent must also become visible when a later export exposes its child.
+(fn/private expose-continuation [(bindings DeclarationBindings) (name text/T)] unit/T
+  (let names (get bindings continuations)
+    (if (and (! (text/= name "")) (set/insert (get names exposed) name))
+      (match (map/get (get names parents) name)
+        ((Some parent) (expose-continuation bindings parent))
+        (_ ())) ())))
+
+; Follow only validated parent declarations, using canonical names across aliases.
+(fn/private continuation-extends [(use AggregateUse) (child text/T) (base text/T)] bool/T
+  (match use
+    ((:or (Body b) (TableCall b) (Exposed b _) (Tag b))
+      (match (map/get (get (get b continuations) parents) child)
+        ((Some parent) (or (text/= parent base) (continuation-extends use parent base)))
+        (_ false)))
+    (_ false)))
 
 (fn/private continuation-bindings [(use AggregateUse) (failure ExpressionError)] (result/T DeclarationBindings ExpressionError)
   (match use
     ((:or (Body b) (TableCall b) (Exposed b _) (Tag b)) (variant _ Ok b))
     (_ (raise failure))))
 
-; A standalone root inherits the canonical callback name and has its own finality.
+; The canonical callback, finality and parent determine a standalone continuation.
 ; Resolve the full signature at each use to charge its expansion and check any external boundary.
-(fn/private named-continuation [(scope SignatureScope) (index i32/T) (shape CallSignature) (final bool/T) (failure ExpressionError)]
+(fn/private named-continuation [(scope SignatureScope) (index i32/T) (shape CallSignature)
+  (final bool/T) (parent text/T) (failure ExpressionError)]
   (result/T CallSignature ExpressionError)
   (let/* [
     (use (match scope
       ((:or (Module _ _ use) (Inside _ _ _ _ use)) use)
       (_ (return (raise failure)))))
     (bindings (try/result (continuation-bindings use failure)))
-    (roots (get bindings continuations))
+    (names (get bindings continuations))
     (out (text/builder))
     (key (do
       (if (text/= (get shape label) "") (write-native-signature out "(FnRef " shape)
         (text/append out (get shape label)))
       (if final () (text/append out " :wasm/open"))
+      (if (text/= parent "") () (text/append out (text/format " :wasm/parent " parent)))
       (text/of-builder out)))
-    (base (match (map/get (get roots canonical) key)
+    (base (match (map/get (get names canonical) key)
       ((Some canonical) canonical)
-      (_ (do (map/put (get roots canonical) key index)
-        (map/put (get roots signatures) index key)
+      (_ (do (map/put (get names canonical) key index)
+        (map/put (get names signatures) index key)
         index))))
-    (named (with shape {label (source-aggregate bindings base)}))]
-    (do (match use
-      ((:or (Exposed _ _) (Tag _)) (expose-continuation bindings named))
-      (_ ()))
-      (variant _ Ok named))))
+    (name (source-aggregate bindings base))]
+    (do (if (text/= parent "") () (map/put (get names parents) name parent))
+      (match use
+        ((:or (Exposed _ _) (Tag _)) (expose-continuation bindings name))
+        (_ ()))
+      (variant _ Ok (with shape {label name})))))
 
 (fn/private write-continuations [(bindings DeclarationBindings)] unit/T
-  (let roots (get bindings continuations)
-    (array/for-each (map/keys (get roots signatures))
+  (let names (get bindings continuations)
+    (array/for-each (map/keys (get names signatures))
       (lambda [index]
         (let/* [
           (name (source-aggregate bindings index))
-          (signature (match (map/get (get roots signatures) index) ((Some value) value) (_ (trap))))]
+          (signature (match (map/get (get names signatures) index) ((Some value) value) (_ (trap))))]
           (text/append (get bindings source)
-            (text/format (if (set/contains (get roots exposed) name) "(cont/type " "(cont/type/private ")
+            (text/format (if (set/contains (get names exposed) name) "(cont/type " "(cont/type/private ")
               name " " signature ")\n")))))))
 
 ; A named callback and its continuation use the same expansion budget and boundary checks.
@@ -5891,17 +5911,38 @@
       (let ref (new RefType true (variant HeapType TypeIndex index))
         (variant _ Ok (new CallbackType ref (try/result (resolve-signature scope ref failure))))))))
 
+; Resolve each earlier parent under the same expansion limits as a nested callback.
+; Its function must be identical or an ancestor of the child's declared callback.
+(fn/private continuation-parent [(scope SignatureScope) (types TypeSection) (index i32/T)
+  (callback CallbackType) (parent i32/T) (failure ExpressionError)] (result/T text/T ExpressionError)
+  (let/* [
+    (_ (if (and (i32/less-unsigned parent index) (singleton-group types parent)
+      (! (get (array/get (get types types) parent) final))) () (raise failure)))
+    ([outer use] (match scope
+      ((Module _ budget use) (pair/make (variant SignatureScope Inside types index 1 budget use) use))
+      ((Inside _ _ d budget use) (pair/make (variant SignatureScope Inside types index (+ d 1) budget use) use))
+      (_ (return (raise failure)))))
+    (base (try/result (resolve-continuation outer types parent failure)))
+    (bindings (try/result (continuation-bindings use failure)))]
+    (if (signature-slot-fits (variant _ Body bindings) types
+      (variant _ Callback callback) (variant _ Callback (get base callback)))
+      (variant _ Ok (get (get base shape) label))
+      (raise failure))))
+
 (fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T ContinuationLayout ExpressionError)
-  (if (! (continuation-root types index)) (paired-continuation scope types index failure)
+  (if (! (standalone-continuation types index)) (paired-continuation scope types index failure)
     (match (array/get (get types types) index)
-      ({:final composite (Continuation target)}
+      ({:final :supertype composite (Continuation target)}
         (let/* [
           (cb (try/result (standalone-callback scope types target failure)))
-          (shape (get cb shape))]
+          (shape (get cb shape))
+          (parent (match supertype
+            ((Some base) (try/result (continuation-parent scope types index cb base failure)))
+            (_ "")))]
           (variant _ Ok (new ContinuationLayout cb
-            (if (and final (text/= (get shape label) "")) shape
-              (try/result (named-continuation scope index shape final failure)))))))
+            (if (and final (text/= parent "") (text/= (get shape label) "")) shape
+              (try/result (named-continuation scope index shape final parent failure)))))))
       (_ (raise failure)))))
 
 ; Keep the continuation's own index and nullability at the call boundary.
@@ -5939,9 +5980,17 @@
     (_ (return (raise bad))))
     (match heap
       ((NoCont) (variant _ Ok expr))
-      ((TypeIndex actual) :when (or (= actual index)
-        (same-signature shape (get (try/result (continuation-callback ctx actual bad)) shape)))
-        (variant _ Ok expr))
+      ((TypeIndex actual) :when (= actual index) (variant _ Ok expr))
+      ((TypeIndex actual)
+        (let source (get (try/result (continuation-callback ctx actual bad)) shape)
+          (match operand
+            (_ :when (same-signature source shape) (variant _ Ok expr))
+            (_ :when (! (continuation-extends (body-aggregates ctx) (get source label) (get shape label))) (raise bad))
+            ((Reference (Dynamic ref _))
+              (let target (new RefType (get ref nullable) (variant _ TypeIndex index))
+                (variant _ Ok (widen-slot ref target (get shape label) expr))))
+            ; A literal null was already constructed at the destination type.
+            (_ (variant _ Ok expr)))))
       (_ (raise bad)))))
 
 (fn/private annotate-continuation [(shape CallSignature) (call Expression)] Expression
@@ -7970,9 +8019,10 @@
   (info (map/T i32/T FunctionGroupInfo))
   (canonical (map/T text/T i32/T)) (source text/Builder)])
 
-(struct/private ContinuationRoots [(canonical (map/T text/T i32/T)) (signatures (map/T i32/T text/T)) (exposed (set/T text/T))])
+(struct/private ContinuationDeclarations [(canonical (map/T text/T i32/T)) (signatures (map/T i32/T text/T))
+  (parents (map/T text/T text/T)) (exposed (set/T text/T))])
 
-(struct/private DeclarationBindings [(functions FunctionGroups) (continuations ContinuationRoots)
+(struct/private DeclarationBindings [(functions FunctionGroups) (continuations ContinuationDeclarations)
   (mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints)
   (predictions (map/T i32/T (array/T Prediction))) (retained (map/T i32/T CallSignature)) (mut unresolved bool/T)
   (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
@@ -9018,7 +9068,7 @@
           (data-section (try/result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try/result (declared-data-count bytes directory (get data-section count))))
           (bindings (new DeclarationBindings (new FunctionGroups (map/create) (map/create) (map/create) (text/builder))
-            (new ContinuationRoots (map/create) (map/create) (set/create)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
+            (new ContinuationDeclarations (map/create) (map/create) (map/create) (set/create)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
             (new InstructionHints
               (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.branch_hint")
                 (vector/length (get interface imports)) bodies)
