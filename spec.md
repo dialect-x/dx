@@ -612,11 +612,16 @@ The reader now recovers `cont.new` when its operand is a dynamic null-only funct
 It ascribes the nullable callback type from the continuation without duplicating the operand.
 The [trap tests](tests/continuation-recovery.mjs) check that a table bounds failure precedes construction and a callback-producing call runs exactly once.
 
+A [named continuation](.claude/skills/dx/references/types.md#named-continuations) can extend an open continuation with `:wasm/parent`.
+The checker requires the same callback or a declared callback subtype and checks the full parent chain even for unused declarations.
+It also checks parent order in an explicit `wasm/rec` group before any member reaches layout.
+The [execution tests](tests/signatures.mjs) cover parent retention, widening across modules and binding in mutually recursive hierarchies.
+
 ## Next small milestone
 
-Support a declared parent on a named continuation type.
-Require an open continuation parent and a matching or declared subtype of its callback.
-Exercise explicit widening, construction and binding across module boundaries and reject invalid parent chains before emission.
+Use the ordinary dX enum planner for option and result previews in `dx eval`.
+Preserve the public display, evaluate payloads only in their active branch and share the existing depth and slot limits.
+Measure compiler size, recursive previews and startup costs.
 
 ## Implementation notes
 
@@ -2789,6 +2794,8 @@ A literal with an inferred element requires an array context or enough evidence 
 The standalone compiler supports `cont/T`, `cont/new`, `cont/bind` and direct `cont/resume`.
 Use `cont/type` or `cont/type/private` for a [named continuation](.claude/skills/dx/references/types.md#named-continuations) with a declared layout.
 The expected type can select that declaration for construction, binding or a suspension handler.
+A continuation can name an open parent with `:wasm/parent` if its callback matches or extends the parent callback.
+Use `as` to widen an existing continuation explicitly.
 A fresh generic callback can learn from the supplied arguments and the expected remaining signature.
 Bindings consume their input even when they bind no arguments.
 A destination signature may narrow the remaining parameter types and widen the native result types without changing either count.

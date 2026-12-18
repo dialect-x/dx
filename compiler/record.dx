@@ -47,20 +47,24 @@
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
 (fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
   (match type
-    ((:or {head (Named item)} {name "FnRef" native-id (Some item)})
+    ; A continuation inferred from a named callback does not inherit the callback's parent.
+    ({name "cont/T"} :when (! (signature/named-continuation type)) (variant _ Ok (variant _ None)))
+    ((:or {head (Named item)} {native-id (Some item)})
       (match (get (get item form) value)
         ((Group 40 (:or
           (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
           (:array {value (Symbol tag)} head _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} token :rest)))
           (let/* [
-            (declaration (try/result (signature/declaration-context ctx item head (or (text/= tag "struct") (text/= tag "array/type") (text/= tag "fn/type")))))
+            (declaration (try/result (signature/declaration-context ctx item head (or (text/= tag "struct") (text/= tag "array/type") (text/= tag "fn/type") (text/= tag "cont/type")))))
             (base (signature/underlying (try/result (signature/annotation declaration token))))]
             (match type
               ({native-id (Some _)}
-                (match base
-                  ({name "FnRef" native-id (Some _)} :when (signature/open-layout base)
-                    (variant _ Ok (variant _ Some (with base {source (get item source) token token}))))
-                  (_ (raise (signature/error declaration token "WasmGC parent must be a function declared with :wasm/open")))))
+                (if (and (signature/open-layout base)
+                  (if (signature/named-continuation type) (signature/named-continuation base) (named-callback base)))
+                  (variant _ Ok (variant _ Some (with base {source (get item source) token token})))
+                  (raise (signature/error declaration token (if (signature/named-continuation type)
+                    "WasmGC parent must be a continuation declared with :wasm/open"
+                    "WasmGC parent must be a function declared with :wasm/open")))))
               (_ (if (or (!= (array/length (get type args)) 0) (!= (array/length (get base args)) 0))
                 (raise (signature/error declaration token "WasmGC parent and child must be non-generic"))
                 (if (and (signature/open-layout base) (if (signature/named-array type) (signature/named-array base) (is-record base)))
@@ -77,12 +81,18 @@
 ; Maps local type declarations to explicit Wasm recursion groups.
 (type/alias Groups (map/T (pair/T text/T text/T) GroupMember))
 
+(fn/private heap-declaration [(type signature/Type)] symbol/Definition
+  (match type
+    ((:or {head (Named item)} {native-id (Some item)}) item)
+    (_ (trap))))
+
 ; Registers a group of concrete declarations in their written order.
 (fn register-group [(groups Groups) (index symbol/T) (owner text/T) (file source/Source)
   (form reader/Form) (items (array/T reader/Form))] (result/T unit/T signature/Error)
   (let/* [
     (count (- (array/length items) 1))
     (_ (if (< count 2) (raise (signature/problem file form "wasm/rec expects at least two types")) ()))
+    (positions ((map/create (pair/T text/T text/T) i32/T)))
     (members (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
       (let/* [
         (token (array/get items (+ i 1)))
@@ -90,6 +100,7 @@
         (name (match (get token value) ((Symbol name) name) (_ (raise invalid))))
         (item (try/result (symbol/lookup index owner (variant _ Type) name) :map-error (lambda [_] invalid)))
         (_ (if (text/= owner (get item owner)) () (raise invalid)))
+        (_ (map/put positions (symbol/result-key item) i))
         (ctx (signature/context index item owner))
         (type (try/result (signature/annotation ctx token)))]
         (match (signature/underlying type)
@@ -99,12 +110,20 @@
     (iter/try-for-each (iter/range 0 count) (lambda [i]
       (let/* [
         (type (array/get members i))
-        (item (match type ({head (Named item)} item) ({native-id (Some item)} item) (_ (trap))))
-        (key (symbol/result-key item))]
-        (if (map/contains groups key)
-          (raise (signature/problem file (get type token) "type already belongs to a Wasm recursion group"))
-          (variant _ Ok (map/put groups key (new GroupMember members
-            (array/get members (if (= (+ i 1) count) 0 (+ i 1))))))))))))
+        (item (heap-declaration type))
+        (key (symbol/result-key item))
+        (token (array/get items (+ i 1)))
+        (_ (if (map/contains groups key)
+          (raise (signature/problem file token "type already belongs to a Wasm recursion group")) ()))
+        ; The layout pass can omit this group entirely when no export needs it.
+        (_ (match (try/result (parent (signature/context index item owner) type))
+          ((Some base)
+            (match (map/get positions (symbol/result-key (heap-declaration base)))
+              ((Some at) :when (> at i) (raise (signature/problem file token "wasm/rec requires the parent before its child")))
+              (_ ())))
+          (_ ())))]
+        (variant _ Ok (map/put groups key (new GroupMember members
+          (array/get members (if (= (+ i 1) count) 0 (+ i 1)))))))))))
 
 ; Follow resolved declarations so aliases cannot hide a cycle.
 (fn/private chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)
@@ -113,7 +132,7 @@
   (match (try/result (parent ctx type))
     ((None) (variant _ Ok (list/reverse seen)))
     ((Some base)
-      (let file (match type ((:or {head (Named item)} {native-id (Some item)}) (get item source)) (_ (trap)))
+      (let file (get (heap-declaration type) source)
         (if (or (signature/same-head origin base) (list/any seen (lambda [t] (signature/same-head t base))))
           (raise (signature/problem file (get base token) "cycle in WasmGC parents"))
           (if (= depth 63)
@@ -224,7 +243,7 @@
 (fn/private named-callback [(type signature/Type)] bool/T
   (match type ({name "FnRef" native-id (Some _)} true) (_ false)))
 
-; Checks whether an explicit view can widen a record, array or named function reference.
+; Checks whether an explicit view can widen a record, array, named function or named continuation.
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
@@ -233,7 +252,8 @@
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
       (if (array-reference source) (signature/same source target)
         (and (or (and (is-record source) (is-record target)) (and (signature/named-array source) (signature/named-array target))
-          (and (named-callback source) (named-callback target)))
+          (and (named-callback source) (named-callback target))
+          (and (signature/named-continuation source) (signature/named-continuation target)))
           (or (signature/same source target)
             (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))))
 
@@ -283,10 +303,18 @@
               "function parameter must accept the parent parameter type"
               "function result must fit the parent result type"))))))))))
 
-; Checks every declaration even if no function uses the child.
-(fn check-callback [(ctx signature/Context) (type signature/Type)] (result/T unit/T signature/Error)
+; Checks the declared parent of a function or continuation even when no function uses the child.
+(fn check-native [(ctx signature/Context) (type signature/Type)] (result/T unit/T signature/Error)
   (match (try/result (ancestors ctx type))
     ((Empty) (variant _ Ok ()))
+    ((Link base _) :when (signature/named-continuation type)
+      (let/* [
+        (child (try/result (signature/continuation-callback (signature/index ctx) type)))
+        (parent (try/result (signature/continuation-callback (signature/index ctx) base)))]
+        (if (or (signature/same child parent) (try/result (widens ctx parent child)))
+          (variant _ Ok ())
+          (raise (signature/problem (get base source) (get base token)
+            "continuation callback must match or extend the parent callback")))))
     ((Link base _) (check-native-slots ctx type base))))
 
 ; Both views can read a callback, and a mutable field also permits writes through either view.

@@ -1864,6 +1864,49 @@
       (reject "(fn/type/private F (FnRef [])) (cont/type Bad F)")
       (reject "(cont/type/private Secret (FnRef [])) (fn expose [(job Secret)] Secret job)"))))
 
+(test "continuation parents require matching callbacks or a declared callback subtype"
+  (let/* [
+    (prefix (text/format
+      "(fn/type Op (FnRef eq/T any/T) :wasm/open) "
+      "(fn/type Step (FnRef any/T eq/T) :wasm/parent Op) "
+      "(fn/type Other (FnRef any/T eq/T)) "
+      "(cont/type Base Op :wasm/open) (cont/type Plain (FnRef i32/T) :wasm/open) "))
+    (accept (lambda [child] (result/is-ok (check (text/format prefix child) ""))))]
+    (and
+      (accept "(cont/type Child Op :wasm/parent Base)")
+      (accept "(cont/type Child Step :wasm/parent Base)")
+      (accept "(cont/type Child (FnRef i32/T) :wasm/parent Plain)")
+      (! (accept "(cont/type Child Other :wasm/parent Base)"))
+      (! (accept "(cont/type Child (FnRef eq/T any/T) :wasm/parent Base)"))
+      (! (accept "(cont/type Child (FnRef bool/T) :wasm/parent Plain)"))
+      (! (accept "(cont/type Child Step :wasm/parent Op)"))
+      (! (accept "(cont/type Child Step :wasm/parent (Nullable Base))"))
+      (! (accept "(cont/type Child Step :wasm/parent (cont/T eq/T any/T))"))
+      (! (accept "(cont/type Child Step :wasm/parent Base) (cont/type Leaf Step :wasm/parent Child)"))
+      (! (accept "(cont/type/private Secret Op :wasm/open) (cont/type Child Step :wasm/parent Secret)"))
+      (! (accept "(cont/type Child Step :wasm/open :wasm/parent)"))
+      (! (accept "(cont/type Child Step :wasm/parent Base :wasm/open)"))
+      (! (accept "(cont/type Child Step :wasm/open :wasm/parent Child)"))
+      (! (accept (text/format "(type/alias Alias Child) (cont/type Child Step :wasm/open :wasm/parent Leaf) "
+        "(cont/type Leaf Step :wasm/open :wasm/parent Alias)"))))))
+
+(test "continuations widen explicitly along parent chains across aliases and modules"
+  (let/* [
+    (library (text/format "(fn/type Op (FnRef i32/T) :wasm/open) (cont/type Root Op :wasm/open) "
+      "(type/alias Base Root) (cont/type Mid Op :wasm/open :wasm/parent Base)"))
+    (accept (lambda [body] (result/is-ok (check (text/format
+      "(import dep) (fn/type Step (FnRef i32/T) :wasm/parent dep/Op) "
+      "(cont/type Leaf Step :wasm/parent dep/Mid) (cont/type Free Step) " body) library))))]
+    (and
+      (accept "(fn up [(k Leaf)] dep/Root (as dep/Base k))")
+      (accept "(fn up [(k (Nullable Leaf))] (Nullable dep/Root) (as (Nullable dep/Root) k))")
+      (accept "(fn up [(k Leaf)] (Nullable dep/Mid) (as (Nullable dep/Mid) k))")
+      (! (accept "(fn up [(k (Nullable Leaf))] dep/Root (as dep/Root k))"))
+      (! (accept "(fn up [(k Leaf)] dep/Root k)"))
+      (! (accept "(fn up [(k Free)] dep/Root (as dep/Root k))"))
+      (! (accept "(fn down [(k dep/Root)] Leaf (as Leaf k))"))
+      (! (accept "(fn up [(f Step)] dep/Root (let k (cont/new f) (as dep/Root k)))")))))
+
 (test "continuation creation requires the declared callback or a declared subtype"
   (let accept (lambda [callback]
     (result/is-ok (check (text/format
@@ -2046,6 +2089,21 @@
       (! (accept "(wasm/rec [A Alias])"))
       (! (accept "(wasm/rec [A Box])"))
       (! (accept "(wasm/rec [A i32/T])")))))
+
+(test "explicit Wasm groups check parent order even for unused declarations and aliases"
+  (let valid (lambda [declaration]
+    (let accept (lambda [group] (result/is-ok (check (text/format declaration " " group) "")))
+      (and (accept "(wasm/rec [Parent Child])")
+        (! (accept "(wasm/rec [Child Parent])")))))
+    (and
+      (valid "(struct Parent [] :wasm/open) (struct Child [] :wasm/parent Parent)")
+      (valid "(array/type Parent byte-array/T :wasm/open) (array/type Child byte-array/T :wasm/parent Parent)")
+      (valid "(fn/type Parent (FnRef []) :wasm/open) (fn/type Child (FnRef []) :wasm/parent Parent)")
+      (valid (text/format "(cont/type Parent (FnRef []) :wasm/open) (type/alias Base Parent) "
+        "(cont/type Child (FnRef []) :wasm/parent Base)"))
+      (result/is-ok (check (text/format
+        "(cont/type Child (FnRef []) :wasm/parent Parent) (struct Peer []) (wasm/rec [Child Peer]) "
+        "(cont/type Parent (FnRef []) :wasm/open)") "")))))
 
 (test "declared arrays and records cannot inherit across heap kinds"
   (and

@@ -51,8 +51,9 @@
     (ctx (signature/for-body (signature/context index item owner)))
     (type (get (try/result (signature/constructor ctx token :contract (variant _ Some function/alias-contract))) type))]
     (match tag
-      ((:or "fn/type" "fn/type/private") (record/check-callback ctx (signature/underlying type)))
-      ((:or "type/alias" "type/alias/private" "cont/type" "cont/type/private") (variant _ Ok ()))
+      ((:or "fn/type" "fn/type/private" "cont/type" "cont/type/private")
+        (record/check-native ctx (signature/underlying type)))
+      ((:or "type/alias" "type/alias/private") (variant _ Ok ()))
       ((:or "enum" "enum/private" "enum/opaque")
         (let cases (try/result (variant/cases ctx type file token))
           (do (array/for-each cases (lambda [item]

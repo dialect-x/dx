@@ -175,6 +175,30 @@ A [typed suspension binder](wasm-interop.md#typing-a-captured-continuation) can 
 Each declaration has its own dX identity even when two Wasm signatures have the same shape.
 Use `type/alias` to give the same type another name.
 
+Use `:wasm/parent` to let a client resume a child through an open parent type.
+The child must use the same callback as its parent or a declared subtype of that callback.
+An unrelated named callback with compatible parameters and results does not satisfy this requirement.
+
+```dx
+(fn/type/private Operation (FnRef i32/T i32/T) :wasm/open)
+(fn/type/private Increment (FnRef i32/T i32/T) :wasm/parent Operation)
+(cont/type/private Task Operation :wasm/open)
+(cont/type/private Next Increment :wasm/parent Task)
+
+(fn/private increment [(n i32/T)] i32/T :wasm/type Increment (+ n 1))
+(fn/private prepare [] Next (cont/new (ref/func increment)))
+
+; Resumes a more specific continuation through its parent.
+(fn answer [] i32/T
+  (let task (as Task (prepare))
+    (cont/resume task 41)))
+```
+
+Widen an existing continuation explicitly with `as`.
+Widening keeps the same one-shot continuation and cannot remove nullability.
+Use `:wasm/open :wasm/parent Task` in that order when the child can itself have children.
+Inside a `wasm/rec` group, put every parent before its children.
+
 A named callback lets you control the order of both declarations in a recursion group.
 For example, a step can take an optional next continuation.
 

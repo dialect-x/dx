@@ -187,6 +187,8 @@ For record finality, put two identical field layouts in one module and vary only
 Check the recovery key in `std/wasm.dx` and the grouped and standalone encoders in `compiler/binary.dx`.
 Exchange values with the original module and test a subtype from a separate provider against both records.
 For `:wasm/parent`, check child-only reachability and two equal child field lists with different parents.
+Reverse a parent and child in `wasm/rec` and run `./dx check` with the group entirely unused.
+Validate declaration order when registering the group because layout only visits reachable members.
 Recover an inherited field whose child label differs from the parent label and rebuild the result.
 This exercises the parent view during field lookup even when both storage types match.
 For a recursive layout, let a field point to a child with a shorter name and leave the parent declaration as the only edge back.
@@ -218,6 +220,9 @@ For shared tags, pair each rebuilt module with its original counterpart and chan
 For generic binding, infer one type solely from the bound prefix and another solely from the remaining signature.
 Check empty and full prefixes and a single type parameter that specializes to a nested pair.
 Repeat with a named continuation destination so its identity cannot hide an input needed for inference.
+For continuation parents, test an unrelated callback with the same slots as well as a declared callback subtype.
+An inferred continuation can carry its callback’s declaration for layout lookup.
+Only a declared continuation inherits a continuation parent.
 A callback can return a continuation whose slots are stored only on the declaration.
 Restore one signature layer on the operand before handlers and raw result emission inspect those slots.
 Test a nullable return with exception injection and an immediate multi-result pattern.

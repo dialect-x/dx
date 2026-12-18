@@ -17,7 +17,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Shape (Continuation signature/Type) (Native (array/T signature/Type) (option/T signature/Type)) (Closure (array/T signature/Type)) (Array signature/Type) (Fields (array/T record/Field) (option/T signature/Type)) (Cases (array/T variant/Case)))
+(enum/private Shape (Continuation signature/Type (option/T signature/Type)) (Native (array/T signature/Type) (option/T signature/Type)) (Closure (array/T signature/Type)) (Array signature/Type) (Fields (array/T record/Field) (option/T signature/Type)) (Cases (array/T variant/Case)))
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
 
@@ -90,13 +90,13 @@
 
 (fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
   (match type
-    ({head (Builtin) name "cont/T"}
-      (variant _ Ok (variant _ Continuation (try/result (signature/continuation-callback (get state symbols) type)))))
-    ({head (Builtin) name "FnRef"}
+    ({head (Builtin) name (:or "cont/T" "FnRef")}
       (let parent (match (get type native-id)
         ((Some item) (try/result (record/parent (signature/context (get state symbols) item (get item owner)) type)))
         (_ (variant option/T None)))
-        (variant _ Ok (variant _ Native (record/callback-slots type) parent))))
+        (variant _ Ok (if (text/= (get type name) "cont/T")
+          (variant _ Continuation (try/result (signature/continuation-callback (get state symbols) type)) parent)
+          (variant _ Native (record/callback-slots type) parent)))))
     ({head (Builtin) name "->" args parts} (variant _ Ok (variant _ Closure parts)))
     ({head (Builtin) name label} :when (name/recursive-array label)
       (variant _ Ok (variant _ Array (array-type/recursive-element type))))
@@ -172,9 +172,10 @@
 
 (fn/private member [(state T) (node Node)] binary/Member
   (let shape (match (get node shape)
-    ((Continuation callback)
+    ((Continuation callback parent)
       (match (assigned state callback)
-        ((Ref index) (variant binary/Shape Continuation index (signature/open-layout (get node type))))
+        ((Ref index) (variant binary/Shape Continuation index (signature/open-layout (get node type))
+          (parent-index state parent)))
         (_ (trap))))
     ((Native parts parent)
       (variant binary/Shape Native (- (array/length (get (get node type) args)) 1)
@@ -203,7 +204,7 @@
 (fn/private reserve-member [(state T) (members (vector/T Node)) (index i32/T) (node Node)] i32/T
   (if (>= (get node index) 0) index
     (let next (match (get node shape)
-      ((:or (Fields _ (Some parent)) (Native _ (Some parent)))
+      ((:or (Fields _ (Some parent)) (Native _ (Some parent)) (Continuation _ (Some parent)))
         (match (known state parent)
           ((Some base) (reserve-member state members index base))
           (_ (trap))))
@@ -228,20 +229,12 @@
           (_ (if (= (array/length types) (array/length nodes)) ()
             (raise (signature/problem (get first source) (get first token) "wasm/rec must contain the entire recursive component"))))
           (ordered (array/map types (lambda [type] (match (known state type) ((Some node) node) (_ (trap))))))
-          (_ (try/result (array/try-fold ordered (binary/next-index heap)
-            (lambda [index node]
-              (match (get node shape)
-                ((:or (Fields _ (Some base)) (Native _ (Some base))) :when (match (known state base)
-                  ((Some parent) (< (get parent index) 0))
-                  (_ true))
-                  (let type (get node type)
-                    (raise (signature/problem (get type source) (get type token) "wasm/rec requires the parent before its child"))))
-                (_ (variant _ Ok (reserve index node))))))))]
+          (_ (array/fold ordered (binary/next-index heap) reserve))]
           (variant _ Ok (binary/group heap (array/map ordered (lambda [node] (member state node))) :register-native false))))
       ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
         (let item (member state root)
           (set root index (match (get item shape)
-            ((:or (Closure _) (Native _ _ _ _) (Continuation _ _)) (trap))
+            ((:or (Closure _) (Native _ _ _ _) (Continuation _ _ _)) (trap))
             ((Aggregate is-array fields open parent)
               (binary/aggregate-type heap fields (get item marker) :is-array is-array :open open :parent parent))
             ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
@@ -265,7 +258,10 @@
     ((Closure parts) (list/of-array parts))
     ((Native parts parent)
       (match parent ((Some base) (list/prepend base (list/of-array parts))) (_ (list/of-array parts))))
-    ((:or (Continuation part) (Array part)) (list/prepend part (list/empty)))
+    ((Continuation callback parent)
+      (let parts (list/prepend callback (list/empty))
+        (match parent ((Some base) (list/prepend base parts)) (_ parts))))
+    ((Array part) (list/prepend part (list/empty)))
     ((Fields fields parent)
       (let parts (list/map (list/of-array fields) (lambda [field] (get field type)))
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
@@ -287,7 +283,7 @@
       (_ (list/prepend type path))))
     (order (get state count))
     (marker (match shape
-      ((:or (Array _) (Continuation _)) (array/literal i32/T))
+      ((:or (Array _) (Continuation _ _)) (array/literal i32/T))
       ((:or (Closure parts) (Native parts _))
         (let codes (array/map parts (lambda [part]
           (match (signature/underlying part)
@@ -296,7 +292,7 @@
             (_ 127))))
           (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
       (_ (identity/marker (get state entry) type))))
-    (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _)) true) (_ false)) -1))]
+    (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _ _)) true) (_ false)) -1))]
     (do (set state count (+ order 1))
       (let head (signature/type-key type)
         (map/put (get state nodes) head (list/prepend node

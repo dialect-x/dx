@@ -3771,6 +3771,39 @@ function checkContinuations() {
   assert.match(print(finalJob), /\(sub \(func /)
   assert.doesNotMatch(print(finalJob), /\(sub \(cont /)
 
+  // Selecting only the child retains its unused parent through the heap layout.
+  const childJob = run(`(cont/type/private Root (FnRef i32/T i32/T) :wasm/open)
+(cont/type/private Child (FnRef i32/T i32/T) :wasm/parent Root)
+(fn/private inc [(n i32/T)] i32/T (+ n 1))
+(fn f [] i32/T (cont/resume (as Child (cont/new (ref/func inc))) 41))`)
+  assert.match(print(childJob), /\(sub \(cont (\d+)\)\)[\s\S]*\(sub final \d+ \(cont \1\)\)/)
+
+  // Both the callback and the continuation have a declared parent in another module.
+  run(`(import jobs)
+(fn/type/private Step (FnRef non-null-funcref (FnRef [])) :wasm/parent jobs/Op)
+(cont/type/private Child Step :wasm/parent jobs/Root)
+(fn/private marker [] unit/T ())
+(fn/private work [(f non-null-funcref)] (FnRef []) :wasm/type Step (ref/values marker))
+(fn/private make [] Child (cont/new (ref/func work)))
+(fn f [] i32/T
+  (let job (as jobs/Root (make))
+    (if (ref/test (FnRef []) (cont/resume job (ref/values marker))) 42 0)))`, null, {
+    jobs: `(fn/type Op (FnRef (FnRef []) non-null-funcref) :wasm/open)
+(cont/type Root Op :wasm/open)`
+  })
+
+  // Each returned continuation refers back to the callback that constructs it.
+  run(`(fn/type/private Head (FnRef Parent) :wasm/open)
+(fn/type/private Step (FnRef Child) :wasm/parent Head)
+(cont/type/private Parent Head :wasm/open)
+(cont/type/private Child Step :wasm/parent Parent)
+(wasm/rec [Head Step Parent Child])
+(fn/private next [] Child :wasm/type Step (cont/new (ref/func next)))
+(fn/private rebind [(k Child)] Parent (cont/bind k))
+(fn f [] i32/T
+  (let job (cont/resume (rebind (next)))
+    (if (ref/is-null (ref/nullable job)) 0 42)))`)
+
   // The destination supplies the remaining generic argument and must stay open across a call.
   const boundJob = run(`(import std/pair)
 (cont/type/private Job (FnRef i32/T [i32/T i32/T]) :wasm/open)

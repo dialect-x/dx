@@ -296,6 +296,23 @@
     ((Some item) :when (named-continuation type) (declared-callback index item))
     (_ (variant _ Ok (with type {name "FnRef"})))))
 
+; Both native declarations accept an optional open flag followed by an optional parent.
+(fn/private native-options [(item symbol/Definition) (forms (array/T reader/Form))] (result/T unit/T Error)
+  (match forms
+    ((:or (:array _ _ _)
+      (:array _ _ _ {value (Keyword "wasm/open")})
+      (:array _ _ _ {value (Keyword "wasm/parent")} _)
+      (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _)) (variant _ Ok ()))
+    ((:or (:array _ _ _ (:as {value (Keyword "wasm/parent")} token))
+      (:array _ _ _ {value (Keyword "wasm/open")} (:as {value (Keyword "wasm/parent")} token)))
+      (raise (problem (get item source) token "expected a type after :wasm/parent")))
+    ((:or (:array _ _ _ {value (Keyword "wasm/parent")} _ extra :rest)
+      (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _ extra :rest))
+      (raise (problem (get item source) extra "unexpected option after WasmGC parent")))
+    ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
+      (raise (problem (get item source) extra "unexpected option after :wasm/open")))
+    (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open or :wasm/parent Base")))))
+
 (fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (option/T Contract))] (result/T Head Error)
   (let item (try/result (lookup-type ctx token name))
@@ -313,14 +330,7 @@
                   (match forms
                     ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body) :rest)
                       (do
-                        (match forms
-                          ((:or (:array _ _ _)
-                            (:array _ _ _ {value (Keyword "wasm/open")})
-                            (:array _ _ _ {value (Keyword "wasm/parent")} _)
-                            (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _)) ())
-                          ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
-                            (raise (problem (get item source) extra "expected :wasm/parent Base after :wasm/open")))
-                          (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open or :wasm/parent Base after FnRef signature"))))
+                        (try/result (native-options item forms))
                         (let value (if (list/any (get ctx aliases) native-alias)
                           (make (get item source) (get item token) "FnRef" (variant _ Builtin) (array/literal Type))
                           (let nested (with ctx {aliases (list/empty)})
@@ -331,16 +341,13 @@
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
                 ((:or "cont/type" "cont/type/private")
                   (match forms
-                    ((:or (:array _ {value (Symbol _)} _)
-                      (:array _ {value (Symbol _)} _ {value (Keyword "wasm/open")}))
+                    ((:array _ {value (Symbol _)} _ :rest)
                       (let/* [
+                        (_ (try/result (native-options item forms)))
                         (slots (if (list/any (get ctx aliases) native-alias) (array/literal Type)
                           (get (try/result (declared-callback (get ctx index) item)) args)))
                         (value (make (get item source) (get item token) "cont/T" (variant _ Builtin) slots))]
                         (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)})))))
-                    ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
-                      (raise (problem (get item source) extra "unexpected option after :wasm/open")))
-                    ((:array _ _ _ extra :rest) (raise (problem (get item source) extra "expected :wasm/open after the continuation callback")))
                     (_ (raise (error ctx token "cont/type expects a name and a callback type")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
