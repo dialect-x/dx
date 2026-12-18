@@ -1218,9 +1218,27 @@
             (match (callee index) ((Some sig) (ref/same first sig)) (_ false))
             (match (callee (symbol/for-pass index)) ((None) true) (_ false))
             (match (callee (symbol/focus index cursor)) ((None) true) (_ false))
+            (result/is-ok (program/check input (symbol/without-cursors recording)))
+            (match (callee recording) ((None) true) (_ false))
             (result/is-ok (program/check input recording))
             (match (callee recording) ((None) true) (_ false)))))
       (_ false))))
+
+(test "recording an imported callee preserves every call site"
+  (let/* [
+    (prefix "(import dep :as d) (fn f [] i32/T (")
+    (input (load-program (text/format prefix "d/id (d/id 42)))") "(fn id [(n i32/T)] i32/T n)"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (file (get (array/get (get input units) 0) source))
+    (recording (symbol/recording index file))
+    (at (text/code-unit-length prefix))
+    (first (new symbol/Cursor file at true "" -1 (variant _ None)))
+    (second (new symbol/Cursor file (+ at (text/code-unit-length "d/id (")) true "" -1 (variant _ None)))]
+    (and
+      (result/is-ok (program/check input recording))
+      (match (symbol/callee recording (get input entry) "d/id") ((Some _) true) (_ false))
+      (do (symbol/replay recording (array/literal _ second first))
+        (and (text/= (get first answer) "dep.dx:1:5") (text/= (get second answer) "dep.dx:1:5"))))))
 
 (test "private recursion points at the unresolved result of the original declaration"
   (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
@@ -6578,17 +6596,46 @@
     (tags (cases ctx))
     (fresh (signature/context (symbol/for-pass index) item owner))
     (recording (signature/context (symbol/recording index (get item source)) item owner))
+    (library (match (get record-type head) ((Named target) (get target source)) (_ (trap))))
+    (observed (signature/context (symbol/recording index library) item owner))
     (cursor (new symbol/Cursor (get item source) 0 true "" -1 (variant _ None)))
     (focused (signature/context (symbol/focus index cursor) item owner))]
     (and
       (ref/same slots (fields ctx)) (ref/same tags (cases ctx))
       (! (ref/same slots (fields fresh))) (! (ref/same tags (cases fresh)))
-      (! (ref/same (fields recording) (fields recording))) (! (ref/same (cases recording) (cases recording)))
+      (ref/same (fields recording) (fields recording)) (ref/same (cases recording) (cases recording))
+      (! (ref/same (fields observed) (fields observed))) (! (ref/same (cases observed) (cases observed)))
       (! (ref/same slots (fields focused))) (! (ref/same tags (cases focused)))
       (match slots ((:array {type {name "d/Value"}}) true) (_ false))
       (match tags ((:array {payload (:array {name "d/Value"})}) true) (_ false))
       (match (fields other) ((:array {type {name "Value"}}) true) (_ false))
       (match (cases other) ((:array {payload (:array {name "Value"})}) true) (_ false)))))
+
+(test "imported signatures that revisit recorded annotations cannot hide reports"
+  (let/* [
+    (input (load-program (text/format
+      "(import dep) (struct (Box A) [(value A)]) (type/alias (Alias A) (Box A)) "
+      "(fn f [(r dep/R) (e dep/E)] unit/T ())")
+      (text/format "(import app) (struct R [(value (app/Alias i32/T))]) "
+        "(enum E (Found (app/Alias i32/T)))")))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (file (get item source))
+    (recording (symbol/recording index file))
+    (decl (match (function/check recording item) ((Ok sig) sig) (_ (trap))))
+    (ctx (get decl body-context))
+    (record-type (get (array/get (get decl parameters) 0) type))
+    (enum-type (get (array/get (get decl parameters) 1) type))
+    (fields (lambda []
+      (match (record/fields ctx owner record-type file (get item token))
+        ((Ok slots) slots) (_ (trap)))))
+    (cases (lambda []
+      (match (choice/cases ctx enum-type file (get item token))
+        ((Ok tags) tags) (_ (trap)))))]
+    (and
+      (! (ref/same (fields) (fields)))
+      (! (ref/same (cases) (cases))))))
 
 (test "closed members keep data proofs and opaque access checks separate from checked storage"
   (let/* [

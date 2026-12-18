@@ -55,6 +55,8 @@ Use `--propagation` for option, result and raise diagnostics.
 Use `--items` for associated type constraints and edits to imported implementations.
 
 Add repeated position assertions to the resident checker in `tests/type-query.mjs` so edits also test cache invalidation.
+When sharing imported signatures, test two call sites and a dependency whose annotations resolve back into the recorded file.
+Check that both calls retain their destinations and the annotations still produce reports.
 Keep one-shot commands for output formatting, exit codes and launcher diagnostics.
 Use `--growth` when changing specialization through trait defaults.
 Use `--derivations` for inherited requirements on derived implementations, including unused declarations and partially specialized receivers.

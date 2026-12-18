@@ -68,6 +68,7 @@
             (_ (match (symbol/members ctx base data-only)
               ((Some (Cases items)) (return (variant _ Ok items)))
               (_ ())))
+            (before (symbol/report-count (signature/index ctx)))
             (child (try/result (signature/member-context ctx item head (get base args) (text/= tag "enum"))))
             (seen ((set/create text/T)))
             (size (array/length forms))
@@ -77,7 +78,7 @@
               (let items (try/result (array/try-init count (lambda [i]
                 (read-case child item seen (array/get forms (+ i 2)) i data-only))))
                 (do
-                  (symbol/remember-members ctx base data-only (variant _ Cases items))
+                  (symbol/remember-members ctx base data-only (variant _ Cases items) before)
                   (variant _ Ok items)))))))
       (_ (raise (signature/problem source use (text/format "expected an enum, got " (signature/render-type base))))))))
 

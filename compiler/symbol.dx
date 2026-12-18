@@ -77,8 +77,12 @@
   (with (for-pass index) {recording (variant _ Some (new Recording file (vector/create)))}))
 
 ; Shares inferred results without recording more answers during export validation.
+; Keep silent member and callee resolutions out of recording and cursor passes.
 (fn without-cursors [(index T)] T
-  (with index {recording (variant _ None) cursors (array/literal Cursor)}))
+  (match index
+    ({recording (None) cursors (:array)} index)
+    (_ (with index {recording (variant _ None) cursors (array/literal Cursor)
+      members (map/create) callees (map/create)}))))
 
 ; Keeps the checked results and isolates any further resolution to one cursor.
 (fn focus [(index T) (cursor Cursor)] T
@@ -101,9 +105,22 @@
 (fn remember-alias [(index T) (item Definition) (display text/T) (checked bool/T) (value signature/Type)] unit/T
   (map/put (get index aliases) (resolution-key item display checked) value))
 
-; Cursor passes must still report every occurrence inside annotations.
+; Counts cursor reports in this recording pass.
+; A dependency may revisit the recorded file through an alias or another import.
+(fn report-count [(index T)] i32/T
+  (match (get index recording)
+    ((Some log) (vector/length (get log events)))
+    (_ 0)))
+
+(fn/private observed [(index T) (file source/Source)] bool/T
+  (match (get index recording)
+    ((Some log) (ref/same (get log file) file))
+    (_ false)))
+
+; Direct cursor queries need every occurrence.
+; Recording passes can share declarations outside the document when resolution emitted no reports.
 (fn/private can-share [(index T)] bool/T
-  (match index ({recording (None) cursors (:array)} true) (_ false)))
+  (= (array/length (get index cursors)) 0))
 
 ; Retrieves a declared function after lexical lookup in the caller's namespace.
 ; The caller and written spelling fix import visibility and the display names in its signature.
@@ -112,8 +129,10 @@
 
 ; Shares only completed call signatures within a pass.
 ; Each body check still owns its mutable flags for callback contracts and helper calls.
-(fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig function/T)] unit/T
-  (if (can-share index) (map/put (get index callees) (pair/make owner spelling) sig) ()))
+; @param before Counts reports after recording the call site and before resolving the signature.
+(fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig function/T) (before i32/T)] unit/T
+  (if (and (can-share index) (! (observed index (get (get sig definition) source))) (= before (report-count index)))
+    (map/put (get index callees) (pair/make owner spelling) sig) ()))
 
 ; Member contexts resolve names in the declaring scope and keep only the caller's display namespace.
 ; Keep plain data proofs separate from checked storage even for closed declarations.
@@ -121,7 +140,7 @@
   (let index (signature/index ctx)
     (match type
       ({head (Named item) args (:array)}
-        :when (can-share index)
+        :when (and (can-share index) (! (observed index (get item source))))
         (variant _ Some (resolution-key item (signature/display-owner ctx) (! data-only))))
       (_ (variant _ None)))))
 
@@ -132,9 +151,12 @@
     (_ (variant _ None))))
 
 ; Shares only successful member checks within the current pass and display namespace.
-(fn remember-members [(ctx signature/Context) (type signature/Type) (data-only bool/T) (value Members)] unit/T
+; @param before Counts reports before resolving member annotations.
+(fn remember-members [(ctx signature/Context) (type signature/Type) (data-only bool/T) (value Members)
+  (before i32/T)] unit/T
   (match (member-key ctx type data-only)
-    ((Some key) (map/put (get (signature/index ctx) members) key value))
+    ((Some key) :when (= before (report-count (signature/index ctx)))
+      (map/put (get (signature/index ctx) members) key value))
     (_ ())))
 
 ; Retrieves a completed result from the current checking pass.

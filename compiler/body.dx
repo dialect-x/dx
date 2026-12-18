@@ -1435,18 +1435,21 @@
   (let/* [
     (index (get scope index))
     (owner (get scope owner))
-    (_ (match (symbol/callee index owner name)
-      ((Some sig) (return (variant _ Ok (variant _ Declared sig))))
-      (_ ())))
-    (item (match (symbol/lookup index owner (variant _ Function) name)
-      ((Ok item) item)
-      ((Err (Unknown _)) (return (variant _ Ok (variant _ Missing))))
-      ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
-      (_ (raise (unbound scope token name)))))
+    (cached (symbol/callee index owner name))
+    (item (match cached
+      ((Some sig) (get sig definition))
+      (_ (match (symbol/lookup index owner (variant _ Function) name)
+        ((Ok item) item)
+        ((Err (Unknown _)) (return (variant _ Ok (variant _ Missing))))
+        ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
+        (_ (raise (unbound scope token name)))))))
+    ; Each written call keeps its destination even when the signature is shared.
     (_ (symbol/refer index (get scope source) token (get item source) (get item token)))
+    (_ (match cached ((Some sig) (return (variant _ Ok (variant _ Declared sig)))) (_ ())))
     ; An incomplete private result can request another declaration before resolution succeeds.
+    (before (symbol/report-count index))
     (sig (try/result (resolve-in index item owner (get scope request))))]
-    (do (symbol/remember-callee index owner name sig)
+    (do (symbol/remember-callee index owner name sig before)
       (variant _ Ok (variant _ Declared sig)))))
 
 (fn/private target [(scope Scope) (token reader/Form) (name text/T)

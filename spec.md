@@ -146,10 +146,14 @@ Mapped runs defer this work until a trap.
 [Wasm recovery](tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
 The [recovery benchmark](bench/README.md#wasm-source-recovery) measures dX processing and the complete transfer separately.
 
+The [editor checker](compiler/symbol.dx) shares imported call signatures and closed record and enum members within a recording pass when resolving them emitted no reports for the current document.
+Each written call records its own destination.
+A [cyclic import test](compiler/program.test.dx) checks that resolving an alias back in the observed file still visits its annotations.
+
 ## Next small milestone
 
-Reduce repeated signature and member resolution during editor queries.
-Verify imported definitions, aliases that refer back to the source under inspection and saved and unsaved diagnostics.
+Support `(remove SELECTOR)` alongside `(replace SELECTOR FORM)` for structural editing.
+Preserve comments and surrounding source, reject token merges and verify checked edits through the command, resident checker and JSON-RPC.
 
 ## Implementation notes
 
