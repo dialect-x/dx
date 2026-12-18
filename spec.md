@@ -334,11 +334,16 @@ For an ordered `:or` pattern, the effect checker keeps every possible binding up
 That alternative guarantees coverage even when an earlier alternative might supply the callback.
 The [orderedAlternatives model](verify/README.md) checks unknown guards, shadowed callbacks and aliases of match results against emitted Wasm.
 
+The [effect checker](compiler/effect.dx) retains possible arms in order through the first arm that must run if reached.
+An unknown pattern or guard leaves the following arms eligible and a known mismatch excludes the guard as well as the body.
+The [armPrefixes model](verify/README.md) counts setup and guard effects and checks the selected callback after a match.
+In the effect view, a moved return or a call within a sequence cannot exclude later paths.
+
 ## Next small milestone
 
-Stop following later match arms once an unguarded arm is certain to match after an earlier undecided pattern or guard.
-Keep the earlier arm’s possible effects and the setup of the subject.
-Verify guard calls, callbacks returned through aliases and early returns.
+Preserve the original arm order when a match returns early after an earlier arm that continues.
+Use the known subject to rule out an unreachable fallback before joining continuing callback bindings.
+Keep the continuation shared and verify both return paths against emitted Wasm.
 
 ## Implementation notes
 

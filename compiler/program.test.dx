@@ -5232,6 +5232,30 @@
         (_ false))
       (! (result/is-ok (run "first (variant _ Run local)"))))))
 
+(test "a guaranteed arm cuts off only the suffix after an undecided pattern or guard"
+  (let/* [
+    (run (lambda [(setup text/T) (first text/T) (second text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(enum State (On) (Off)) (enum Pair (Both State State)) "
+        "(fn root [(x State) (flag bool/T)] i32/T :effects [] "
+        "  (let f (match (do " setup " (variant Pair Both x (variant _ On))) "
+        "    " first " ((Both _ (On)) " second ") (_ read)) (let alias f (alias))))") "")))
+    (bad (lambda [(setup text/T) (first text/T) (second text/T)]
+      (match (run setup first second)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))
+    (maybe "((Both (On) _) local)")
+    (guarded "((Both _ (On)) :when flag local)")]
+    (and
+      (result/is-ok (run "()" maybe "local"))
+      (result/is-ok (run "()" guarded ":when true local"))
+      (bad "(read)" maybe "local")
+      (bad "()" "((Both (On) _) read)" "local")
+      (bad "()" "((Both _ (On)) :when (do (read) flag) local)" "local")
+      (bad "()" guarded "read")
+      (bad "()" maybe ":when flag local"))))
+
 (test "a guaranteed alternative covers the arm without hiding earlier callbacks"
   (let/* [
     (run (lambda [(first text/T) (second text/T) (third text/T) (guard text/T) (fallback text/T)]

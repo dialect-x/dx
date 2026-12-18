@@ -446,6 +446,8 @@ Distinguish a callback passed through unchanged from a factory whose result supp
 When specializing a final match by enum case, first check that the tag alone determines the arm.
 Keep payload slots separate from ordinary parameters and populate each arm in its own scope before computing the fallback.
 Test a guard that can reject a known tag and isolate a setup effect by making every returned callback pure.
+In the effect view, nonexclusive arms represent a moved return or one call in a sequence.
+When trimming unreachable arms, run `node verify/effect.mjs --model armPrefixes --model catchAllGuards --model resultSequences --mutate` to check both cases.
 
 When a lambda forwards part of an argument, identify the parameter by its binder and slot and replay the selected fields at the call site.
 Check the same saved lambda with reversed inputs in both call orders.

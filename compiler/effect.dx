@@ -1587,7 +1587,7 @@
 ; Guards and refutable subpatterns still use the ordinary union of possible results.
 (fn/private by-tag [(arm body/Arm)] bool/T
   (match arm
-    ((:or {reordered true} {guard (Some _)}) false)
+    ((:or {nonexclusive true} {guard (Some _)}) false)
     (_ (match (get (get arm pattern) op)
       ((Case _ _ _ parts) (array/all parts accepts-all))
       ((Wildcard) true)
@@ -2426,45 +2426,44 @@
           (_ (variant _ None))))
       (_ (variant _ None)))))
 
-(fn/private nested-arm [(value Known) (arms (array/T body/Arm)) (i i32/T)] (option/T body/Arm)
-  (match (array/maybe-get arms i)
-    ((Some {guard (Some {op (Bool false)})}) (nested-arm value arms (+ i 1)))
-    ((Some (:as {pattern part guard guard} arm))
-      (match (nested-case value part)
-        ((Some true)
-          (match guard
-            ((:or (None) (Some {op (Bool true)})) :when (! (get arm reordered)) (variant _ Some arm))
-            (_ (variant _ None))))
-        ((Some false) (nested-arm value arms (+ i 1)))
-        (_ (variant _ None))))
-    (_ (variant _ None))))
+; An arm is impossible, certain to run if reached or still undecided.
+; A return moved before an earlier continuing arm cannot rule out its synthetic fallback.
+(fn/private arm-outcome [(value (option/T Known)) (arm body/Arm)] (option/T bool/T)
+  (match (get arm guard)
+    ((Some {op (Bool false)}) (variant _ Some false))
+    ((:as _ guard)
+      (let/* [
+        (part (get arm pattern))
+        (outcome (match value
+          ((Some known) (nested-case known part))
+          (_ (if (accepts-all part) (variant _ Some true) (variant _ None)))))]
+        (match outcome
+          ((Some true)
+            (match guard
+              ((:or (None) (Some {op (Bool true)})) :when (! (get arm nonexclusive)) (variant _ Some true))
+              (_ (variant _ None))))
+          (_ outcome))))))
+
+; Keep every possible arm up to and including the first certain one.
+(fn/private collect-arms [(value (option/T Known)) (arms (array/T body/Arm)) (i i32/T)
+  (kept (vector/T body/Arm))] unit/T
+  (if (= i (array/length arms)) ()
+    (let arm (array/get arms i)
+      (do
+        (match (arm-outcome value arm)
+          ((Some false) ())
+          ((Some true) (return (vector/push kept arm)))
+          (_ (vector/push kept arm)))
+        (collect-arms value arms (+ i 1) kept)))))
 
 ; Trim in source order before separating early returns from continuing arms.
-; A moved return can no longer prove that its synthetic fallback is unreachable.
-(fn/private reachable-prefix [(arms (array/T body/Arm))] (array/T body/Arm)
-  (match (array/find-index arms (lambda [arm]
-    (match arm
-      ({guard (Some {op (Bool true)}) reordered false pattern part} (accepts-all part))
-      (_ false))))
-    ((Some i) :when (< (+ i 1) (array/length arms))
-      (array/init (+ i 1) (lambda [slot] (array/get arms slot))))
-    (_ arms)))
-
-; A false guard or a disjoint pattern rules out its own arm even after an undecided arm.
-; Keep the subject in place and share unchanged matches with the ordinary walk.
-(fn/private possible-match [(expr body/Expr) (subject body/Expr) (arms (array/T body/Arm))
-  (value (option/T Known) :optional)] body/Expr
-  (let possible (lambda [(arm body/Arm)]
-    (match (get arm guard)
-      ((Some {op (Bool false)}) false)
-      (_ (match value
-        ((Some known) (match (nested-case known (get arm pattern)) ((Some false) false) (_ true)))
-        (_ true)))))
-    (let/* [
-      (prefix (reachable-prefix arms))
-      (kept (if (array/all prefix possible) prefix (array/filter prefix possible)))]
-      (if (or (ref/same kept arms) (= (array/length kept) 0)) expr
-        (with expr {op (variant _ Match subject kept)})))))
+; Preserve the original match when no branch is known to remain.
+(fn/private reachable-arms [(value (option/T Known)) (arms (array/T body/Arm))] (array/T body/Arm)
+  (let/* [
+    (kept ((vector/create body/Arm)))
+    (_ (collect-arms value arms 0 kept))
+    (n (vector/length kept))]
+    (if (or (= n 0) (= n (array/length arms))) arms (array/of-vector kept))))
 
 ; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
 ; Retain the subject so its setup and the selected payload bindings are still inspected.
@@ -2481,11 +2480,9 @@
               (_ false))))
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
             (_ expr)))
-        ((Some value)
-          (match (nested-arm value arms 0)
-            ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
-            (_ (possible-match expr subject arms :value value))))
-        (_ (possible-match expr subject arms))))
+        ((:as _ value)
+          (let kept (reachable-arms value arms)
+            (if (ref/same kept arms) expr (with expr {op (variant _ Match subject kept)}))))))
     (_ expr)))
 
 ; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
@@ -3001,9 +2998,9 @@
     (read (with subject {op (variant _ Local token)}))
     (early ((vector/create body/Arm)))
     (continuing ((vector/create body/Arm)))
-    (_ (array/for-each (reachable-prefix arms) (lambda [arm]
+    (_ (array/for-each (reachable-arms (variant _ None) arms) (lambda [arm]
       (if (returns-value (get arm body))
-        (vector/push early (if (= (vector/length continuing) 0) arm (with arm {reordered true})))
+        (vector/push early (if (= (vector/length continuing) 0) arm (with arm {nonexclusive true})))
         (vector/push continuing arm)))))
     (join (with step {op (variant _ Match read (array/of-vector continuing))}))
     (next (continue-arm parent i join rest))
@@ -3319,7 +3316,7 @@
       (and (array/get complete 0) (row-targets aliases (list/of-array (array/of-vector calls)) targets)))))
 
 ; A sequence has the union of its invocation effects.
-; Represent this join in the effect view using the same target union as a match.
+; Each synthetic wildcard arm contributes a target without excluding the following calls.
 (fn/private forwarding-body [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
   (match (forwarding-target uses params value)
     ((Some target) target)
@@ -3341,7 +3338,7 @@
         (subject (new body/Expr site unit (variant _ Unit)))
         (wildcard (new pattern/T site unit (variant _ Wildcard)))
         (arms (array/map (array/of-vector targets) (lambda [target]
-          (new body/Arm wildcard (variant _ None) target false))))]
+          (new body/Arm wildcard (variant _ None) target true))))]
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 

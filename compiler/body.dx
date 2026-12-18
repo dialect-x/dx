@@ -104,8 +104,8 @@
   (contract (option/T function/Parameter))])
 ; Lowers a checked match branch.
 ; Pairs the resolved pattern with its optional guard and typed body.
-; The effect view marks returns moved ahead of earlier branches so they cannot shadow those branches.
-(struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr) (reordered bool/T)])
+; In the effect view a moved return or one call in a sequence cannot rule out the remaining branches.
+(struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr) (nonexclusive bool/T)])
 ; Preserves record initialization order.
 ; Associates each expression with its destination field and optional label.
 (struct Initializer [(field record/Field) (label (option/T reader/Form)) (value Expr)])

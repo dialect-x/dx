@@ -2486,6 +2486,8 @@ If the pattern accepts every input, the checker excludes all later arms from inf
 For example, `(match flag (true 1) (_ :when true 3) (_ (read)))` needs no permission for `read`.
 A computed guard or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
+The checker keeps earlier uncertain arms and stops at the first arm that must run if reached.
+A computed guard can still reject a matching pattern.
 Calls used to construct the message still count.
 
 ```dx

@@ -519,7 +519,7 @@ The mutation ignores invocation arguments when reusing a previous visit and must
 Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
 Compare a directly returned sequence with a closure saved and returned through an alias.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
-The mutation drops all but one target and must expose a reachable host call.
+The mutation treats the first call as an exclusive match, dropping later targets and exposing a reachable host call.
 
 Run `node verify/effect.mjs --model arrayClosures --mutate` for 180 programs that return a closure selecting an immutable array element.
 The cases include local index copies, shadowing and calls in computed initializers.
@@ -613,6 +613,11 @@ Run `node verify/effect.mjs --model aliasedEnumArms --model alternativeEnumArms 
 Match the enclosing message, a nested task and a callback under aliases.
 Reverse the alternatives when both tasks can run and check the first matching callback against the emitted Wasm.
 The mutations accept an alias without checking its child or project bindings from the wrong alternative.
+
+Run `node verify/effect.mjs --model armPrefixes --mutate` for 240 programs and 1,920 executions.
+An uncertain pattern, guard or both can precede a guaranteed match.
+Compare setup and guard calls, early returns and immediate, saved or discarded callbacks.
+Stopping at the uncertain arm must expose a forbidden call in a later arm.
 
 Run `node verify/effect.mjs --model orderedAlternatives --mutate` for 270 programs and 720 executions.
 An unknown constructor can precede a guaranteed match, a mismatch or both.
