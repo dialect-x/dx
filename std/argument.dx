@@ -116,13 +116,6 @@
   (help text/T :default "") (required bool/T :default false)] Spec
   (with (integer name short label min max :help help :required required) {repeatable true}))
 
-(fn/private (append A) [(entries (Occurrences A)) (name text/T) (value A)] unit/T
-  (let items (option/value-or-else (map/get entries name)
-    (lambda []
-      (let vs ((vector/create A))
-        (do (map/put entries name vs) vs))))
-    (vector/push items value)))
-
 (fn/private (snapshot A) [(entries (Occurrences A)) (name text/T)] (array/T A)
   (match (map/get entries name)
     ((None) (array/literal A))
@@ -151,10 +144,10 @@
 (fn/private (record-typed A) [(store (option/T (Occurrences A))) (name text/T) (item A)]
   (option/T (Occurrences A))
   (match store
-    ((Some entries) (do (append entries name item) store))
+    ((Some entries) (do (map/push entries name item) store))
     ((None)
       (let entries ((map/create text/T (vector/T A)))
-        (do (append entries name item) (variant _ Some entries))))))
+        (do (map/push entries name item) (variant _ Some entries))))))
 
 (fn/private (typed-values A) [(store (option/T (Occurrences A))) (name text/T)] (array/T A)
   (match store
@@ -683,7 +676,7 @@
         ((Text _) ()))
       (if (! (accepts spec arg))
         (raise (variant Error InvalidChoice (label spec) arg (array/clone choices)))
-        (do (append entries name arg) (variant result/T Ok ()))))))
+        (do (map/push entries name arg) (variant result/T Ok ()))))))
 
 (fn/private lookup [(p Parser) (key text/T)] (result/T Spec Error)
   (match (map/get (get p options) key)

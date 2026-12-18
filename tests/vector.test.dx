@@ -31,6 +31,22 @@
 (impl equal/Eq Item (equal same))
 (impl order/Ord Item (compare compare))
 
+(test "a single item keeps its identity as the vector grows independently"
+  (let/* [
+    (a (new Item 1))
+    (b (new Item 2))
+    (xs (v/single a))
+    (ys (v/single a))]
+    (do
+      (v/push xs b)
+      (v/push xs a)
+      (and (= (v/length ys) 1)
+        (ref/same (v/get ys 0) a)
+        (= (v/length xs) 3)
+        (ref/same (v/get xs 0) a)
+        (ref/same (v/get xs 1) b)
+        (ref/same (v/get xs 2) a)))))
+
 (fn/private triple [(middle i32/T)] (v/T Item)
   (let xs ((v/create Item))
     (do (v/push xs (new Item 1))

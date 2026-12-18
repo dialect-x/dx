@@ -76,11 +76,15 @@ The [nullable callback model](verify/README.md#host-access-through-callbacks) ch
 The [selector](std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
 [Selector tests](tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
+[Maps](std/map.dx) append values to per-key vectors with `map/push`.
+A missing key starts with [`vector/single`](std/vector.dx) and subsequent pushes preserve the vector.
+[Map tests](tests/map.test.dx) cover colliding keys, growth and removal.
+
 ## Next small milestone
 
-Reduce repeated map lookups and small vector allocations while grouping items by key.
-Use the operation for [folds](std/fold.dx), [command options](std/argument.dx) and [branch hints](compiler/binary.dx).
-Check growth, collisions, shared vectors and emitted Wasm.
+Allow a helper to declare a dependence on a nullable callback parameter.
+Keep the callback inside its wrapper in type queries and follow immutable field paths when computing effects.
+Compare allowed calls and rejected bounds with executed programs, including absent callbacks and mixed targets.
 
 ## Bootstrap details
 

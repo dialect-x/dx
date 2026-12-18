@@ -83,19 +83,12 @@
 (fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
   (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))
 
-(fn/private (add-item (K hash/Hash) A) [(groups (map/T K (vector/T A))) (k K) (item A)] unit/T
-  (match (map/get groups k)
-    ((Some items) (vector/push items item))
-    ((None)
-      (let items ((vector/create A))
-        (do (vector/push items item) (map/put groups k items))))))
-
 ; Groups items in fresh vectors, preserving traversal order within each key.
 (fn (group-by A (T (Foldable (Item A))) (K hash/Hash))
   [(xs T) (key (-> A K))] (map/T K (vector/T A))
   (let groups ((map/create K (vector/T A)))
     (do
-      (for-each xs (lambda [item] (add-item groups (key item) item)))
+      (for-each xs (lambda [item] (map/push groups (key item) item)))
       groups)))
 
 ; Counts items by key without storing group members.
@@ -154,7 +147,7 @@
   (let groups ((map/create K (vector/T A)))
     (do
       (try/result (try-for-each xs (lambda [(item A)] (result/T unit/T E)
-        (variant _ Ok (add-item groups (try/result (key item)) item)))))
+        (variant _ Ok (map/push groups (try/result (key item)) item)))))
       (variant _ Ok groups))))
 
 ; Counts items without retaining group members and stops at the first key error.

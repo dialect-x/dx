@@ -2,6 +2,9 @@
 (import std/array)
 (import std/iter)
 (import std/text)
+(import std/equal)
+(import std/hash)
+(import std/vector)
 
 (struct/private Payload [(value i32/T)])
 
@@ -49,6 +52,52 @@
           (_ false))
         (= (map/size table) 5)
         (match (map/keys table) ((:array 16 48 80 96 112) true) (_ false))))))
+
+(struct/private Key [(id i32/T)] :derive [equal/Eq])
+(fn/private collide [(_ Key)] i32/T 0)
+(impl hash/Hash Key (hash collide))
+
+(test "pushing to equal keys preserves the first key and its vector across collisions and growth"
+  (let/* [
+    (table ((map/create Key (vector/T Payload))))
+    (first (new Key 0))
+    (a (new Payload 1))
+    (b (new Payload 2))
+    (_ (map/push table first a))
+    (before (map/get table first))]
+    (do
+      (iter/for-each (iter/range 1 18) (lambda [i] (map/push table (new Key i) b)))
+      (map/push table (new Key 0) b)
+      (and (= (map/size table) 18)
+        (array/any (map/keys-unsorted table) (lambda [key] (ref/same key first)))
+        (match before
+          ((Some items)
+            (and
+              (match (map/get table (new Key 0))
+                ((Some after) (ref/same items after))
+                (_ false))
+              (match (array/of-vector items)
+                ((:array x y) (and (ref/same x a) (ref/same y b)))
+                (_ false))))
+          (_ false))))))
+
+(test "pushing extends a supplied vector and starts fresh after removal"
+  (let/* [
+    (table ((map/create text/T (vector/T (Nullable Payload)))))
+    (items ((vector/create (Nullable Payload))))
+    (item (new Payload 42))]
+    (do
+      (map/put table "x" items)
+      (map/push table "x" (ref/null Payload))
+      (map/remove table "x")
+      (map/push table "x" (ref/nullable item))
+      (and (= (vector/length items) 1)
+        (ref/is-null (vector/get items 0))
+        (match (map/get table "x")
+          ((Some fresh)
+            (and (= (vector/length fresh) 1)
+              (ref/same (ref/require-non-null (vector/get fresh 0)) item)))
+          (_ false))))))
 
 (test "an update inserts the initial value on a miss and runs once on a hit"
   (let/* [

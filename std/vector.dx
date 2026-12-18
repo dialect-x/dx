@@ -13,6 +13,10 @@
 (fn (create Item) [] (T Item)
   (new T (array/literal Item) 0))
 
+; Creates a fresh vector containing just `item`.
+(fn (single Item) [(item Item)] (T Item)
+  (new T (array/literal Item item) 1))
+
 ; Collects a stream for later extension.
 ; Consumes the remaining items into a fresh vector in order.
 (fn (of-iter Item) [(items (iter/T Item))] (T Item)

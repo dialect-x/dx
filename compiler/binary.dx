@@ -523,10 +523,7 @@
   (vector/push out (if likely 258 257)))
 
 (fn/private record-hint [(hints HintTable) (index i32/T) (offset i32/T) (value Payload)] unit/T
-  (let entries (option/value-or-else (map/get hints index) (lambda []
-    (let rows ((vector/create Hint))
-      (do (map/put hints index rows) rows))))
-    (vector/push entries (new Hint offset value))))
+  (map/push hints index (new Hint offset value)))
 
 ; Records one reachable local function before its final import offset is known.
 (fn priority [(heap Heap) (ordinal i32/T) (values (array/T i32/T))] unit/T

@@ -278,7 +278,8 @@ Use `(let [keys values] (list/unzip entries) body)` to bind the lists.
 [Pair library](../../../../std/pair.dx) · [List library](../../../../std/list.dx)
 
 Import `std/vector` for an opaque growable `(vector/T Item)`.
-Start with `(vector/create)` and append in place with `(vector/push xs item)`.
+Start with `(vector/create)` for an empty vector or `(vector/single item)` for a fresh vector with one element.
+Append in place with `(vector/push xs item)`.
 Use `(vector/append xs ys)` to append the elements of `ys` in order.
 Appending `xs` to itself duplicates its original elements once.
 Use `(vector/append-range xs items start end)` to copy the array slots in `[start, end)` while sharing the elements.
@@ -2404,6 +2405,28 @@ The [group counters](../../../../std/fold.dx) and [file summary](../../../../app
       (map/update-or-insert visits "index" 1 increment)
       (map/update-or-insert visits "index" 1 increment)
       (match (map/get visits "index") ((Some 2) true) (_ false)))))
+```
+
+Use `(map/push table key item)` to group items as they arrive.
+A missing key gets a fresh vector and an existing vector grows in place.
+Use [`fold/group-by`](../../../../std/fold.dx) to group a whole collection by a key function.
+
+```dx
+(import std/map)
+(import std/vector)
+
+(test "grouping keeps the original vector"
+  (let/* [
+    (bins ((map/create text/T (vector/T i32/T))))
+    (sizes (vector/single 12))]
+    (do
+      (map/put bins "large" sizes)
+      (map/push bins "small" 3)
+      (map/push bins "large" 15)
+      (and (= (vector/get sizes 1) 15)
+        (match (map/get bins "small")
+          ((Some items) (= (vector/get items 0) 3))
+          (_ false))))))
 ```
 
 For a record key, base both operations on the same identifying fields.

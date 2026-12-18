@@ -6,6 +6,7 @@
 (import std/order)
 (import std/result)
 (import std/pair)
+(import std/vector)
 
 (type/alias/private (Chain K V) (Nullable (Entry K V)))
 (struct/private (Entry K V) [(key K) (code i32/T) (mut value V) (mut next (Chain K V))])
@@ -96,6 +97,17 @@
     (chain (find-entry (array/get buckets (slot buckets code)) key code))]
     (if (ref/is-null chain) (insert table key code value)
       (set (ref/require-non-null chain) value value))))
+
+; Appends `item` to the vector stored at `key`.
+; Creates a fresh vector for a missing key and extends an existing one in place.
+(fn (push (K hash/Hash) A) [(table (T K (vector/T A))) (key K) (item A)] unit/T
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))
+    (chain (find-entry (array/get buckets (slot buckets code)) key code))]
+    (if (ref/is-null chain)
+      (insert table key code (vector/single item))
+      (vector/push (get (ref/require-non-null chain) value) item))))
 
 ; Updates an existing value with `change` or inserts `initial` for a missing key.
 ; Calls `change` exactly once on a hit and skips it on a miss.
