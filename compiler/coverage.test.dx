@@ -154,6 +154,26 @@
               (and (contains c n) (! (contains a n)) (! (contains b n)))))
               (if uncovered (coverage/useful rows c) (! (coverage/useful rows c)))))))))))))
 
+(test "root text literals respect alternatives, exact UTF-16 lengths and mutable prefixes"
+  (let/* [
+    (empty (variant coverage/Pattern Text ""))
+    (prefix (variant coverage/Pattern Array "u16-array/T"
+      (array/literal _ (either (span 97 98) (span 122 122))) true))
+    (face (variant coverage/Pattern Array "u16-array/T"
+      (array/literal _ (span 55357 55357) (span 56832 56832)) false))
+    (rows (array/literal coverage/Pattern (either empty (either prefix face))))
+    (after (coverage/after-guard rows (any)))]
+    (and
+      (! (coverage/useful rows empty))
+      (! (coverage/useful rows (variant _ Text "a")))
+      (! (coverage/useful rows (variant _ Text "bc")))
+      (! (coverage/useful rows (variant _ Text "z")))
+      (coverage/useful rows (variant _ Text "c"))
+      (! (coverage/useful rows (variant _ Text "😀")))
+      (coverage/useful rows (variant _ Text "😀x"))
+      (coverage/useful after (variant _ Text "a"))
+      (! (coverage/useful after empty)))))
+
 (test "text alternatives and defaults constrain only their own suffix"
   (let/* [
     (x (variant coverage/Pattern Text "x"))

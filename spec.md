@@ -235,10 +235,14 @@ The [generator](tools/unicode-table.dx) marks every block that can require decom
 Long disordered runs use stable counting sort by combining class.
 The [normalization tests](tests/unicode.test.dx) check raw host text, ordering across skipped blocks and both sorting paths.
 
+[Pattern coverage](compiler/coverage.dx) checks a single integer or text literal directly against earlier arms when the pattern has no sibling fields.
+Nested patterns still use the full coverage matrix.
+The [coverage tests](compiler/coverage.test.dx) check signed limits, guarded UTF-16 prefixes and alternatives with shared suffixes.
+
 ## Next small milestone
 
-Speed up exhaustiveness checks for large groups of literal patterns.
-Keep range boundaries, guards, aliases and nested patterns consistent with the general coverage algorithm.
+Reduce repeated launcher work during native integration.
+Preserve exact printed previews, callback diagnostics, independent compiler comparisons and cache invalidation checks.
 
 ## Implementation notes
 

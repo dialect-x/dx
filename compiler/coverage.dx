@@ -143,9 +143,7 @@
 (fn/private at-point [(rows (list/T (list/T Pattern))) (point i64/T)] (list/T (list/T Pattern))
   (list/filter-map rows (lambda [items]
     (match items
-      ((Link (Any) rest) (variant _ Some rest))
-      ((Link (Interval low high _) rest) :when (and (i64/<= low point) (i64/<= point high))
-        (variant _ Some rest))
+      ((Link item rest) :when (accepts-point item point) (variant _ Some rest))
       (_ (variant _ None))))))
 
 ; The active rows stay constant until the next start or inclusive end.
@@ -174,31 +172,37 @@
     (interval rows rest (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807") true)
     (interval rows rest (i64/from-i32 -2147483648) (i64/from-i32 2147483647) false)))
 
-(fn/private accepts-unit [(item Pattern) (point i64/T)] bool/T
+(fn/private accepts-point [(item Pattern) (point i64/T)] bool/T
   (match item
     ((Any) true)
     ((Interval low high _) (and (i64/<= low point) (i64/<= point high)))
-    ((Or choices) (array/any choices (lambda [choice] (accepts-unit choice point))))
+    ((Or choices) (array/any choices (lambda [choice] (accepts-point choice point))))
     (_ false)))
 
 ; A short prefix must not expand an arbitrarily long literal into pattern columns.
-(fn/private accepts-text [(fields (array/T Pattern)) (value text/T) (i i32/T)] bool/T
+(fn/private accepts-units [(fields (array/T Pattern)) (value text/T) (i i32/T)] bool/T
   (or (= i (array/length fields))
-    (and (accepts-unit (array/get fields i) (i64/from-i32 (text/code-unit-at value i)))
-      (accepts-text fields value (+ i 1)))))
+    (and (accepts-point (array/get fields i) (i64/from-i32 (text/code-unit-at value i)))
+      (accepts-units fields value (+ i 1)))))
+
+(fn/private accepts-text [(item Pattern) (value text/T)] bool/T
+  (match item
+    ((Any) true)
+    ((Text prior) (text/= value prior))
+    ((Array "u16-array/T" fields more)
+      (let n (text/code-unit-length value)
+        (and (or (= n (array/length fields)) (and more (> n (array/length fields))))
+          (accepts-units fields value 0))))
+    ((Or choices) (array/any choices (lambda [part] (accepts-text part value))))
+    (_ false)))
 
 (fn/private strings [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (candidate (option/T text/T))] (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
     (match items
       ((Link (Any) tail) (variant _ Some tail))
-      ((Link (Text value) tail) :when (match candidate
-        ((Some s) (text/= s value)) (_ false)) (variant _ Some tail))
-      ((Link (Array "u16-array/T" fields more) tail) :when (match candidate
-        ((Some s)
-          (let n (text/code-unit-length s)
-            (and (or (= n (array/length fields)) (and more (> n (array/length fields))))
-              (accepts-text fields s 0))))
+      ((Link item tail) :when (match candidate
+        ((Some s) (accepts-text item s))
         (_ false)) (variant _ Some tail))
       (_ (variant _ None)))))
     (match active
@@ -384,8 +388,9 @@
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
         (_ (prefix "" 0 (search (list/map rows (lambda [items] (list/tail items))) rest)))))))
 
+; Construct and expand the first column in one pass.
 (fn/private matrix [(previous (array/T Pattern))] (list/T (list/T Pattern))
-  (list/map (list/of-array previous) (lambda [pattern] (row pattern))))
+  (array/fold previous (list/empty) (lambda [rows pattern] (add-row rows (row pattern)))))
 
 (fn/private tests-mutable [(item Pattern)] bool/T
   (match item
@@ -431,12 +436,17 @@
 ; Checks whether the candidate matches a value left uncovered by earlier patterns.
 (fn useful [(previous (array/T Pattern)) (candidate Pattern)] bool/T
   (or (= (array/length previous) 0)
-    (match (search (matrix previous) (row candidate)) ((Some _) true) ((None) false))))
+    ; A literal at the root has no sibling columns, so any matching row covers it.
+    (match candidate
+      ((Text value) (! (array/any previous (lambda [prior] (accepts-text prior value)))))
+      ((Interval low high _) :when (i64/= low high)
+        (! (array/any previous (lambda [prior] (accepts-point prior low)))))
+      (_ (match (search-column (matrix previous) (row candidate)) ((Some _) true) ((None) false))))))
 
 ; Verifies match coverage.
 ; Finds a missing case given the subject type and its constructor names.
 (fn missing [(previous (array/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
-  (let rows (expand (matrix previous))
+  (let rows (matrix previous)
     (if (or (text/= type "i32/T") (text/= type "i64/T"))
       (match (full-range rows (list/empty) (text/= type "i64/T"))
         ((Some _) (variant _ Some (gap type "_")))
