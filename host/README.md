@@ -28,6 +28,33 @@ The [tests](frame/tests/component.rs) keep a frame alive across later calls, fil
 They also reject a component that requires a viewport import.
 See the [frame contract](../wit/README.md#frame) to build the guest separately.
 
+## Rendering a frame
+
+The [GPU renderer](gpu/src/lib.rs) submits the rectangle list as a single instanced draw.
+It keeps device resources across frames and clips the integer edges before converting them to floating point.
+The [shader](gpu/rectangle.wgsl) accepts the same 20-byte layout as the dX guest.
+The host supplies the target texture and owns the device.
+
+The [snapshot example](gpu/examples/snapshot.rs) uses an offscreen Vulkan or Metal adapter.
+It prints the adapter name and writes a 960 by 600 PNG without opening a window.
+Run these commands from the checkout root with the [Rust host prerequisites](#rust-workspace).
+Choose an unused destination path for the PNG.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/dusk && ../../dx build --workspace ../.. --target dusk -o "$work/dusk.wasm")
+  cargo run --locked -p dx-gpu --example snapshot -- "$work/dusk.wasm" 40 dusk.png
+)
+```
+
+Run `cargo test --locked -p dx-gpu --example snapshot -- --include-ignored` on a machine with an adapter.
+The device test checks clipping at both signed extremes, zero extents, translucent layers and transparent pixels.
+It allows a one-unit rounding difference on blended channels.
+The normal workspace tests need no GPU.
+
 ## Viewport
 
 The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.
