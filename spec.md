@@ -357,11 +357,15 @@ An overlapping `:or` pattern or an alias of the subject sees just the constructo
 The [remainingCases model](verify/README.md) checks that a guard which can fail leaves its constructor available to later bindings.
 The [checker](compiler/effect.dx) shares identical lists of cases across arms and retains each arm’s source position across early returns.
 
+A matching guard that ends in `true` after setup can rule out later arms.
+The [setupGuards model](verify/README.md) checks that the setup still runs when the selected callback is discarded.
+An unresolved result or a possible early exit keeps the fallback eligible.
+
 ## Next small milestone
 
-Recognize a guard that performs setup and then returns a known true value.
-Retain the setup effects, exclude an unreachable fallback and check the result against emitted Wasm.
-Keep guards with an unresolved result conservative.
+Exclude the body of a guard that runs setup and then returns a known false value.
+Retain the guard’s calls only when its pattern can match and keep later arms eligible.
+Verify reported effects, checked bounds and executed calls for both invoked and discarded callbacks.
 
 ## Implementation notes
 
@@ -491,7 +495,7 @@ The checker keeps argument setup immediate and checks each invocation against it
 The [delayedEnumArms and dispatchedEnumArms models](verify/README.md) compare 240 programs with host calls at runtime.
 
 The host effect checker selects the first proven arm of a nested enum match using constructor identity and declared payload positions.
-A missing child summary or a guard prevents it from assuming that an arm matches.
+A missing child summary or a guard with an unresolved result prevents it from assuming that an arm matches.
 The [nestedEnumArms model](verify/README.md) checks 80 programs with two callback positions separated by a scalar.
 
 A declared callback row on a returned closure now follows nested options to the selected result case.

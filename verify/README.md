@@ -674,6 +674,12 @@ Run both input values and count subject setup, guard calls and callback invocati
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
 
+Run `node verify/effect.mjs --model setupGuards --mutate` for 352 programs and 704 executions.
+Compare reports and bounds after nested setup with a constant or input-dependent result.
+Count calls in the subject and guard separately from invoking or discarding the chosen callback.
+An earlier match skips guard setup and a guard that returns true excludes later arms.
+The mutation assumes that an unknown result is true and must expose a forbidden fallback call.
+
 Run `node verify/effect.mjs --model catchAllGuards --mutate` for 256 programs with a literal true guard on a wildcard.
 Vary early returns before, at and after the wildcard, then invoke or discard the chosen callback.
 Compare both inputs and count host calls during subject evaluation separately from callback calls.

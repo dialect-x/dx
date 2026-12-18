@@ -9499,6 +9499,28 @@
       (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
         "(relay (lambda [] (read)))"))))
 
+(test "a true guard after setup keeps eager calls and rules out only an unreachable fallback"
+  (let/* [
+    (program (lambda [(guard text/T) (yes text/T) (no text/T)]
+      (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(fn local [] i32/T 3) "
+        "(fn run [(flag bool/T)] i32/T :effects [tick] "
+        "  (let f (match flag (_ :when " guard " " yes ") (_ " no ")) (f)))")))
+    (reject (lambda [(guard text/T) (yes text/T) (no text/T)]
+      (match (check (program guard yes no) "")
+        ((Err {message "cannot verify :effects [tick]: run -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (check (program "(do (tick) true)" "local" "read") ""))
+      (result/is-ok (check (program "(let x (tick) (do (tick) true))" "local" "read") ""))
+      (reject "(do (read) true)" "local" "local")
+      (reject "(do (read) false)" "local" "local")
+      (reject "(do (tick) true)" "read" "local")
+      (reject "(let x (tick) flag)" "local" "read")
+      (reject "(do (if flag (return (read)) ()) true)" "local" "local"))))
+
 (test "selecting a match arm keeps the subject and guard effects"
   (let/* [
     (input (text/format
@@ -9511,7 +9533,10 @@
     (and
       (result/is-ok (check input ""))
       (reject "(variant Event Stop)" "(do (read) (variant Event Stop))")
-      (reject "((Go) (read))" "((Stop) :when (= (read) 0) 4)"))))
+      (reject "((Go) (read))" "((Stop) :when (= (read) 0) 4)")
+      (result/is-ok (check (text/replace input "((Go) (read)) (_ 5)"
+        "((Stop) :when (let x 3 true) 5) (_ (read))") ""))
+      (reject "((Go) (read))" "((Stop) :when (do (read) true) 4)"))))
 
 (test "a copied captured result preserves the selected callback and the scope of its arm"
   (let/* [

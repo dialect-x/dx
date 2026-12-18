@@ -137,13 +137,14 @@ Only a complete option summary without `Some` establishes absence.
 Use the `delayedResultRows` model to compare invocation and discard with and without declared bounds.
 Keep eligibility for moving a nested match with absent or literal guards in the effect view separate from selecting a single arm.
 A `Some` tag cannot by itself settle a nested `Ok` pattern, so keep `by-tag` strict.
-Use `nested-arm` to select the first proven match through complete singleton cases and stop at computed guards or missing evidence.
-Check the guard node itself for a boolean literal because even a constant result can follow a host call.
+Use `arm-outcome` to distinguish a definite mismatch from a possible match and a certain selection.
+Use `constant-boolean` to recognize a true result after setup without dropping calls made by the guard.
+Run `setupGuards` with `--mutate` to check that an unknown result keeps the fallback reachable.
 Use `literalGuards` to compare nested guard selection at direct calls, closure construction and invocation.
 Use `unknownGuards` to compare both input values when no subject summary selects a single arm.
 Keep reachability filtering in the effect view so the type checker still enforces restrictions on unreachable bodies.
-Apply `reachable-prefix` before `guarded-match` separates early returns from continuing arms.
-A return moved ahead of an earlier continuing branch must keep its `reordered` flag through subsequent transformations.
+Apply `reachable-arms` before `guarded-match` separates early returns from continuing arms.
+Keep the original arm array and source index in `Projected` so that a moved return cannot hide a possible continuation.
 Use `catchAllGuards` to check that neither tag selection nor a catch-all hides the continuation.
 Check the callback targets and the ordinary effect walk together with `nestedFallbackRows`.
 Use `nestedEnumArms` to check source order and payload positions across user-defined constructors.

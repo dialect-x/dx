@@ -2447,6 +2447,7 @@
       (_ (variant _ None)))))
 
 ; An arm is impossible, certain to run if reached or still undecided.
+; Dropping a guard that computes false could hide its setup, so only skip a literal false here.
 (fn/private arm-outcome [(value (option/T Known)) (arm body/Arm)] (option/T bool/T)
   (match (get arm guard)
     ((Some {op (Bool false)}) (variant _ Some false))
@@ -2459,8 +2460,8 @@
         (match outcome
           ((Some true)
             (match guard
-              ((:or (None) (Some {op (Bool true)})) (variant _ Some true))
-              (_ (variant _ None))))
+              ((None) outcome)
+              ((Some condition) (if (option/value-or (constant-boolean condition) false) outcome (variant _ None)))))
           (_ outcome))))))
 
 ; Keep every possible arm up to and including the first certain one.
