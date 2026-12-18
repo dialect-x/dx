@@ -107,6 +107,10 @@ For a recovered conditional, compare bytes after the first and second rebuilds.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closures` for host results, signature inference and closure behavior.
 
+Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches` after changing `fold/control`.
+Pass the rewritten operation into `locals` for ordinary and multiple results.
+Scheduling the original match after lowering it to a sequence can reenter the same rewrite indefinitely.
+
 Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
 Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.
 When scheduling an inner condition in `branch-steps`, preserve scalar folding before adding the outer `Open` frame.

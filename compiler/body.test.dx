@@ -1224,6 +1224,34 @@
       (reports (source (text/format "apply " receiver))
         "input.dx:7:60: argument 1 of 'apply' expects i32/T, got (-> i32/T i32/T)" true))))
 
+(test "literal match guards preserve diagnostics in unreachable arms"
+  (and
+    (reports "(fn f [(flag bool/T)] i32/T (match flag (_ :when false (missing)) (_ 3)))"
+      "unbound name 'missing'")
+    (reports "(fn f [(flag bool/T)] i32/T (match flag (_ :when true 3) (_ \"bad\")))"
+      "match arm 2 expects i32/T, got text/T")))
+
+(test "command matches ignore dead guards and retain subject and live arm reads"
+  (let/* [
+    (source (text/format
+      "(fn f [(input bool/T)] i32/T "
+      "  (let/* [(flag input) (skipped 1) (kept 2) (later 3)] "
+      "    (match flag (_ :when false skipped) ((:as _ value) :when true kept) (_ later))))"))
+    (index (index-of source))]
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token flag} {token skipped} {token kept} {token later}) _)} expr))
+        (let/* [
+          (command (demand/analyze expr (lambda [_] false) true))
+          (library (demand/analyze expr (lambda [_] false)))]
+          (and
+            (demand/reads command flag)
+            (! (demand/reads command skipped))
+            (demand/reads command kept)
+            (! (demand/reads command later))
+            (demand/reads library skipped)
+            (demand/reads library later))))
+      (_ false))))
+
 (test "discarded branches read only locals needed to select or perform an effect"
   (let/* [
     (check (lambda [arms needed]

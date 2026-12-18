@@ -7,6 +7,7 @@
 (import std/list)
 (import std/option)
 (import std/text)
+(import std/vector)
 
 ; Keep a closure's lexical environment even if a later binding shadows one of its names.
 (enum/private Value (Int i32/T) (Bool bool/T) (Text text/T) (Closure body/Expr (list/T Binding)) (Unknown))
@@ -162,20 +163,53 @@
         (array/init (+ i 1) (lambda [index] (array/get args index)))
         (prefix args (+ i 1) both)))))
 
+(fn/private literal-guard [(arm body/Arm)] bool/T
+  (match (get arm guard) ((Some {op (Bool _)}) true) (_ false)))
+
+; The checker has already validated every arm, including any that cannot run.
+(fn/private guarded [(arms (array/T body/Arm)) (i i32/T) (out (vector/T body/Arm))] (array/T body/Arm)
+  (if (= i (array/length arms)) (array/of-vector out)
+    (let arm (array/get arms i)
+      (do
+        (match (get arm guard)
+          ((Some {op (Bool false)}) ())
+          ((Some {op (Bool true)})
+            (do
+              (vector/push out (with arm {guard (variant _ None)}))
+              (if (pattern/accepts-all (get arm pattern)) (return (array/of-vector out)) ())))
+          (_ (vector/push out arm)))
+        (guarded arms (+ i 1) out)))))
+
+; Keep the subject even when only a wildcard survives.
+(fn/private simplify-match [(op body/Op)] body/Op
+  (match op
+    ((Match subject arms)
+      (match (array/find-index arms literal-guard)
+        ((Some i)
+          (let/* [
+            (out ((vector/create body/Arm)))
+            (_ (vector/append-range out arms 0 i))]
+            (match (guarded arms i out)
+              ((:array {pattern {op (Wildcard)} guard (None) body value})
+                (variant _ Do (array/literal body/Expr subject value)))
+              ((:as _ kept) (variant _ Match subject kept)))))
+        (_ op)))
+    (_ op)))
+
 ; Complementary literals have no bindings and cannot fall through to another arm.
 ; Keep guards and aliases on the general matching path.
 (fn/private conditional [(op body/Op)] body/Op
   (match op
     ((Match subject (:array
       {pattern {op (Bool first)} guard (None) body a}
-      {pattern {op (Bool second)} guard (None) body b})) :when (bool/!= first second)
+      {pattern {op (Bool second)} guard (None) body b} :rest)) :when (bool/!= first second)
       (if first (variant _ If subject a b) (variant _ If subject b a)))
     (_ op)))
 
 ; Shares command branch selection between local reads, closure captures and Wasm emission.
 ; The checker still sees every operand and both arms.
 (fn control [(input body/Op) (command bool/T)] body/Op
-  (let op (conditional input)
+  (let op (conditional (if command (simplify-match input) input))
     (if (! command) op
       (match op
         ((If {op (Bool _)} _ _) op)

@@ -1595,20 +1595,13 @@
         (_ (variant _ Closure))))
     (_ (variant _ Closure))))
 
-(fn/private accepts-all [(part pattern/T)] bool/T
-  (match (get part op)
-    ((:or (Wildcard) (Bind)) true)
-    ((Alias child _) (accepts-all child))
-    ((Record _ fields) (array/all fields (lambda [field] (accepts-all (get field pattern)))))
-    (_ false)))
-
 ; A summary can select a single arm by tag only when the payload always matches.
 ; Guards and refutable subpatterns still use the ordinary union of possible results.
 (fn/private by-tag [(arm body/Arm)] bool/T
   (match arm
     ({order (Source) guard (None)}
       (match (get (get arm pattern) op)
-        ((Case _ _ _ parts) (array/all parts accepts-all))
+        ((Case _ _ _ parts) (array/all parts pattern/accepts-all))
         ((Wildcard) true)
         (_ false)))
     (_ false)))
@@ -2396,7 +2389,7 @@
   (if (= i (array/length parts)) (if certain (variant _ Some true) (variant _ None))
     (let/* [
       (part (array/get parts i))
-      (known (if (accepts-all part) certain
+      (known (if (pattern/accepts-all part) certain
         (match (list/find slots (lambda [entry] (= (get entry slot) i)))
           ((Some entry)
             (match (nested-case (get entry value) part)
@@ -2412,7 +2405,7 @@
   (match (array/maybe-get members i)
     ((None) (if certain (variant _ Some true) (variant _ None)))
     ((Some {field key pattern part})
-      (let known (if (accepts-all part) certain
+      (let known (if (pattern/accepts-all part) certain
         (if (get key mutable) false
           (match (list/find entries (lambda [entry] (same-field key (get entry field))))
             ((Some field)
@@ -2425,7 +2418,7 @@
 
 ; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
 (fn/private nested-case [(value Known) (part pattern/T)] (option/T bool/T)
-  (if (accepts-all part) (variant _ Some true)
+  (if (pattern/accepts-all part) (variant _ Some true)
     (match (get part op)
       ((Alias child _) (nested-case value child))
       ((Or choices) (match-choices value choices 0 false (variant _ None)))
@@ -2456,7 +2449,7 @@
         (part (get arm pattern))
         (outcome (match value
           ((Some known) (nested-case known part))
-          (_ (if (accepts-all part) (variant _ Some true) (variant _ None)))))]
+          (_ (if (pattern/accepts-all part) (variant _ Some true) (variant _ None)))))]
         (match outcome
           ((Some true)
             (match guard
@@ -3446,7 +3439,7 @@
     ((Record _ members) (array/all members (lambda [member]
       (and (! (get (get member field) mutable)) (deferred-pattern (get member pattern))))))
     ((Case _ _ _ parts) (array/all parts deferred-pattern))
-    (_ (accepts-all part))))
+    (_ (pattern/accepts-all part))))
 
 (fn/private deferred-arm [(arm body/Arm)] bool/T
   (match (get arm guard)

@@ -365,11 +365,15 @@ A guard that ends in `false` can still call the host before rejecting its arm.
 The checker retains that setup when the pattern can match and excludes the arm’s body from both the result and any continuation.
 The [rejectedGuards model](verify/README.md) compares bounds, results and host calls for both invoked and discarded callbacks.
 
+Command builds [discard impossible match arms](compiler/fold.dx) after checking every arm.
+A literal false guard excludes its arm and a literal true guard on a catch-all excludes the following arms.
+[Emission checks](tests/known-branch.mjs) verify that the subject runs once and the command omits unused imports.
+
 ## Next small milestone
 
-Omit unreachable match arms from command builds when a literal guard or an unconditional catch-all settles reachability.
-Keep subject evaluation and type checking intact, including diagnostics in unreachable arms.
-Check the emitted function imports and host calls in both command and library builds.
+Apply the same command pruning when a guard runs setup before returning a known boolean.
+Keep setup inside the matching pattern and preserve binding scope, call order and early exits.
+Compare emitted imports and executable results for both scalar and multiple results.
 
 ## Implementation notes
 
@@ -1088,7 +1092,7 @@ An alias for `std/i64` also works in exact patterns, alternatives and range endp
 Vector literal and shuffle diagnostics point to the first invalid element or to the whole list when its length is wrong.
 A mismatched [literal pattern](.claude/skills/dx/references/types.md#enums-and-matching) reports the expected field type and the type of the literal.
 The subject type distinguishes a nullable presence test from an enum constructor named `non-null`.
-An unguarded match on `true` and `false` lowers to a single conditional in either arm order.
+A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.
 The checker still validates both arms before the command compiler removes unreachable code.
 A block that supplies fresh pairs to `[[a b] [c d]]` can pass all four fields directly to the binding.
 [Native exports](.claude/skills/dx/references/wasm-interop.md) still expose the left pair as one reference followed by the two right fields.

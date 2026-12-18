@@ -619,6 +619,10 @@
   (Operands (array/T body/Expr) i32/T i32/T)
   (Drop))
 
+; Local emission schedules the expression again, so retain any control-flow rewrite.
+(fn/private with-op [(expr body/Expr) (op body/Op)] body/Expr
+  (if (ref/same (get expr op) op) expr (with expr {op op})))
+
 (fn/private locals [(state State) (expr body/Expr) (tail bool/T) (results Results)]
   (result/T bool/T signature/Error)
   (let scope (match (get state live)
@@ -1081,8 +1085,8 @@
                 (if (= count 2) (expression state rest false)
                   (emit-results state rest (ordinary (array/init (- count 1)
                     (lambda [i] (array/get (get results slots) (+ i 1)))))))))))
-        ((:or (Let _ _) (Do _)) :when (> count 1)
-          (do (try/result (locals state expr tail results)) (variant _ Ok ())))
+        ((:as (:or (Let _ _) (Do _)) op) :when (> count 1)
+          (do (try/result (locals state (with-op expr op) tail results)) (variant _ Ok ())))
         ((Match subject arms) :when (> count 1)
           (branches state (get expr type) subject arms tail :results results))
         ((If _ _ _) :when (> count 1)
@@ -2833,8 +2837,8 @@
     (let (emitted (result/T unit/T signature/Error)) (match (fold/control (get expr op) (get (get state plan) command))
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
-      ((:or (Let _ _) (Do _) (Interrupted _ _))
-        (return (locals state expr tail (ordinary))))
+      ((:as (:or (Let _ _) (Do _) (Interrupted _ _)) op)
+        (return (locals state (with-op expr op) tail (ordinary))))
       ((Call {op (Lambda _ _)} (:array {value {op (Call {op (Lambda _ _)} _)}}))
         (return (locals state expr tail (ordinary))))
       ((TestEqual comparison renderer) (compare-test state comparison renderer))

@@ -44,6 +44,14 @@
 (struct/opaque Subject [(ctx signature/Context) (source source/Source) (type signature/Type)
   (mut cases (option/T (array/T variant/Case)))])
 
+; Recognizes wildcards, bindings and record patterns that accept every subject, including through aliases.
+(fn accepts-all [(part T)] bool/T
+  (match (get part op)
+    ((:or (Wildcard) (Bind)) true)
+    ((Alias child _) (accepts-all child))
+    ((Record _ fields) (array/all fields (lambda [field] (accepts-all (get field pattern)))))
+    (_ false)))
+
 ; Starts a match without inspecting opaque types consumed only by wildcards.
 (fn subject [(ctx signature/Context) (source source/Source) (type signature/Type)] Subject
   (new Subject ctx source type (variant _ None)))

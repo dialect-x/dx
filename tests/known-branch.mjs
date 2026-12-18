@@ -24,9 +24,31 @@ export async function checkKnownBranches(build) {
   {
     const direct = await choose(`(if flag ${yes} ${no})`)
     for (const bytes of matches) assert.deepEqual(bytes, direct)
+    assert.deepEqual(await choose(`(match flag (true :when true ${yes}) (false ${no}) (_ ${no}))`), direct)
+    assert.deepEqual(await choose(`(match flag (_ :when false ${no}) (_ ${yes}))`), await choose(`(do flag ${yes})`))
     assert.deepEqual(await build(`(import/fn missing "absent" "missing" [] unit/T)
 (fn main [] unit/T (match false (true (missing)) (false ())))`), folded)
   }
+
+  // Guards still require a pattern match and the subject is evaluated exactly once.
+  const guarded = await build(`(import/fn missing "absent" "missing" [] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
+(fn choose [(n i32/T)] i32/T
+  (match (mark n)
+    (0 :when false (missing))
+    (1 :when true 41)
+    (2 :when (= (mark 20) 0) 42)
+    ((:as _ x) :when true (+ x 3))
+    (_ (missing))))
+(export "choose" choose)
+(fn main [] unit/T (match (mark 30) (_ :when true (do (mark 31) ())) (_ (do (missing) ()))))`)
+  const observedGuards = []
+  const {instance: guardedMatch} = await WebAssembly.instantiate(guarded, {
+    host: {mark(n) { observedGuards.push(n); return n }},
+  })
+  assert.deepEqual([0, 1, 2, 3].map(n => guardedMatch.exports.choose(n)), [3, 41, 5, 6])
+  guardedMatch.exports._start()
+  assert.deepEqual(observedGuards, [0, 1, 2, 20, 3, 30, 31])
 
   // The host supplies only the reachable prefix, even through a local callback.
   const logical = await build(`(import/fn observe "host" "observe" [i32/T] bool/T)
