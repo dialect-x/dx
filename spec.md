@@ -413,11 +413,16 @@ The host slices the original source at those offsets so overlapping forms retain
 Source-only edits return the count and revised text without reporting individual ranges.
 [Projection tests](tests/select.mjs) check quoted file names, ordered output, partial failures and closed pipes.
 
+The [test compiler](tools/test-compiler.mjs) can warm distinct Wasmtime heap configurations together before starting multiple workers.
+Preparation respects the requested job count and runs serially under memory pressure.
+The [example checks](tests/doc-test.mjs) preserve locations across LF, CRLF and CR input.
+Addresses and escaped examples in test strings no longer trigger a catalog build.
+
 ## Next small milestone
 
-Shorten the first test run after editing the compiler.
-Avoid unnecessary documentation parsing and redundant engine startup.
-Check discovery order, example locations, cache invalidation and constrained worker settings.
+Use the existing packed integer formatter for standard signed decimal conversions.
+Check both signed limits, base-ten boundaries and unreferenced imports.
+Compare the emitted modules and fresh compiler builds.
 
 ## Implementation notes
 

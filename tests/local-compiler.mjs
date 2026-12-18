@@ -197,12 +197,21 @@ exec "$ENGINE" "$@"`)
     const log = join(work, 'workers')
     const dependency = join(app, 'input.dx')
     const files = ['one.test.dx', 'two.test.dx']
-    for (const file of files) {
-      writeFileSync(join(app, file), '(import input) (test "ready" (input/ready))', {flag: 'wx'})
+    // This checkout has no catalog, and neither an address nor escaped source needs one.
+    for (const [index, file] of files.entries()) {
+      const title = index ? 'user@example.org' : 'source @example\\n'
+      writeFileSync(join(app, file), '(import input) (test "' + title + '" (input/ready))', {flag: 'wx'})
+    }
+    // Compiler suites use a second heap and stay in separate processes.
+    for (const file of ['a.test.dx', 'b.test.dx']) {
+      const path = join(root, 'compiler', file)
+      writeFileSync(path, '(test "compiler" true)', {flag: 'wx'})
+      files.push(path)
     }
     // A compiler that supports tests but rejects --help still runs normally.
     const run = () => {
-      const result = spawnSync(dx, ['test', '--compiler', resolve(seed), '--jobs', '2', ...files],
+      // Give every input a slot so adjacent ordinary files form distinct worker groups.
+      const result = spawnSync(dx, ['test', '--compiler', resolve(seed), '--jobs', String(files.length), ...files],
         {cwd: app, env: {...env, NO_HELP: '1', SESSION_LOG: log}, encoding: 'utf8'})
       assert.equal(result.status, 0, result.stderr)
       assert.equal(result.stderr, '')
@@ -210,12 +219,19 @@ exec "$ENGINE" "$@"`)
     }
     writeFileSync(dependency, '(fn ready [] bool/T true)', {flag: 'wx'})
     const output = run()
-    assert.match(output, /2 passed/)
+    assert.match(output, /4 passed/)
     const calls = readFileSync(log, 'utf8').trim().split('\n')
-    assert.equal(calls.length, 3)
-    assert.match(calls[0], / --help$/)
-    assert.doesNotMatch(calls[0], / --dir /)
-    assert.equal(new Set(calls.map(call => call.match(/gc-heap-initial-size=\d+/)[0])).size, 1)
+    assert.equal(calls.length, 6)
+    const probes = calls.slice(0, 2)
+    for (const call of probes) {
+      assert.match(call, / --help$/)
+      assert.doesNotMatch(call, / --dir /)
+    }
+    const heap = call => call.match(/gc-heap-initial-size=\d+/)[0]
+    assert.equal(new Set(probes.map(heap)).size, 2)
+    for (const probe of probes) {
+      assert.equal(calls.slice(2).filter(call => heap(call) === heap(probe)).length, 2)
+    }
     // Editing a shared dependency must recompile both suites without another probe.
     writeFileSync(log, '')
     writeFileSync(dependency, '(fn ready [] bool/T (! false))')

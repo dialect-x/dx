@@ -6,7 +6,7 @@ import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
 import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, sourceLayout, testHeap} from './standalone.mjs'
-import {execFile, spawnSync} from 'node:child_process'
+import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
 const cacheDir = join(root, 'dx-tests-v2')
@@ -163,20 +163,25 @@ function groups(queue, jobs) {
   return pending
 }
 
-// Wasmtime compiles identical modules separately for each initial GC heap.
-// Load each configuration once before several workers race to populate the same cache entry.
+// Wasmtime caches compiled code separately for each initial GC heap.
+// Prepare independent configurations together before workers race for the same entry.
 // Grant no directories and leave diagnostics to the actual suites.
-function prepareWorkers(compiler, groups, ready) {
+async function prepareWorkers(compiler, groups, ready, jobs) {
   const seen = new Set()
+  const shared = new Set()
   for (const [{heap}] of groups) {
     if (ready.has(heap)) continue
-    if (seen.has(heap)) {
-      spawnSync('wasmtime', ['run', '-W', compilerFeatures, '-O', heap, resolve(compiler), '--help'], {stdio: 'ignore'})
-      ready.add(heap)
-    }
+    if (seen.has(heap)) shared.add(heap)
     seen.add(heap)
   }
   for (const heap of seen) ready.add(heap)
+  for (const batch of batches(shared, jobs)) {
+    await Promise.all(batch.map(heap => new Promise(done => {
+      const args = ['run', '-W', compilerFeatures, '-O', heap, resolve(compiler), '--help']
+      const child = spawn('wasmtime', args, {stdio: 'ignore'})
+      child.on('error', done).on('close', done)
+    })))
+  }
 }
 
 /**
@@ -214,7 +219,9 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
       } catch (error) { item.error = error.message }
     }
     const pending = groups(queue, jobs)
-    if (jobs > 1) prepareWorkers(standalone.compiler, pending, ready)
+    if (jobs > 1 && pending.length) {
+      await prepareWorkers(standalone.compiler, pending, ready, standalone.lowMemory ? 1 : jobs)
+    }
     // A completed compiler worker leaves a slot for executing the next available suite.
     let idle = jobs
     async function work() {

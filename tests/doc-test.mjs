@@ -133,6 +133,11 @@ try {
   const listing = run(0, '--list', module).stdout
   assert.match(listing, /example.dx:5:18 header/)
   assert.match(run(0, module).stdout, /4 passed/)
+  for (const newline of ['\n', '\r']) {
+    writeFileSync(path, overview.replaceAll('\r\n', newline))
+    assert.equal(run(0, '--list', module).stdout, listing)
+  }
+  writeFileSync(path, overview)
 
   // Compare a separate dX consumer's example spans with the actual test locations.
   const lines = [...listing.matchAll(/:(\d+):\d+ (?:header|double|zero)$/gm)].map(match => Number(match[1]))

@@ -104,7 +104,9 @@ function* suites() {
         }
       } else {
         const source = file.endsWith('.dx') ? readFile(file) : undefined
-        const example = source?.includes('@example') && documentation().exampleSource(source)
+        // A runnable example needs a marker line followed by a fence.
+        // Leave comment and fence recognition to the dX reader.
+        const example = source && /@example[\r\n]/.test(source) && documentation().exampleSource(source)
         yield example ? {file, block: {index: 0, source: example}} : {file}
       }
     } catch (error) {
