@@ -576,11 +576,14 @@ The [command checks](tests/cli-recovery.mjs) keep the open group during whole-mo
 Each pass still resolves the trait names against its current imports.
 The [scope tests](compiler/symbol.test.dx) replace a private trait, change its signature and remove it while reusing the importing file.
 
+[Continuation binding](.claude/skills/dx/references/wasm-interop.md#continuation-argument-inference) can now name a compatible destination through an expected type.
+The checker shares parameter and result variance rules with declared native callbacks.
+The [execution checks](tests/commands/proposals.sh) pass a bound continuation across a function boundary before resuming it.
+
 ## Next small milestone
 
-Use the expected continuation type to select a compatible result for `cont/bind`.
-Check the remaining parameters contravariantly and the results covariantly.
-Keep bound arguments and result counts exact and verify the emitted destination type with Wasmtime.
+Recover `cont.bind` instructions whose destination changes the remaining parameter or result types.
+Write a type annotation when the inferred suffix differs and verify the rebuilt module with Wasmtime.
 
 ## Implementation notes
 
@@ -2753,6 +2756,7 @@ A literal with an inferred element requires an array context or enough evidence 
 The standalone compiler supports `cont/T`, `cont/new`, `cont/bind` and direct `cont/resume`.
 A fresh generic callback can learn from the supplied arguments and the expected remaining signature.
 Bindings consume their input even when they bind no arguments.
+A destination signature may narrow the remaining parameter types and widen the native result types without changing either count.
 The [runtime requirements](.claude/skills/dx/references/commands.md#running-commands) depend on the host and the Wasm features used by the callback.
 
 Suspension tags can carry a payload and return zero, one or several values.

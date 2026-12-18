@@ -2535,14 +2535,22 @@
       ({head (Exit _)} (variant _ Ok value))
       (_ (raise (error scope token "expected a typed function reference"))))))
 
-(fn/private continuation-result [(scope Scope) (type signature/Type) (count i32/T) (bind bool/T)]
+(fn/private continuation-result [(scope Scope) (type signature/Type) (count i32/T) (bind bool/T)
+  (expected (option/T signature/Type) :default (variant _ None))]
   (result/T signature/Type signature/Error)
   (let parts (get type args)
     (if (! bind) (signature/packed (get scope index) (array/get parts count))
       ; A shorter continuation no longer has its original callback's declared signature.
-      (if (= count 0) (variant _ Ok type)
-        (variant _ Ok (with type {native-id (variant _ None) args
-          (array/init (- (array/length parts) count) (lambda [i] (array/get parts (+ i count))))}))))))
+      (let suffix (if (= count 0) type (with type {native-id (variant _ None) args
+        (array/init (- (array/length parts) count) (lambda [i] (array/get parts (+ i count))))}))
+        ; The bind instruction names its own destination independently of the source.
+        (variant _ Ok (match expected
+          ((Some hint) (match (reference/heap hint)
+            ((:as {head (Builtin) name "cont/T" native-id (None)} target)
+              :when (and (! (signature/same suffix target))
+                (result/is-ok (record/check-native-slots (get scope context) suffix target))) target)
+            (_ suffix)))
+          (_ suffix)))))))
 
 (fn/private continuation-arity [(scope Scope) (items (array/T reader/Form)) (name text/T) (size i32/T)]
   (result/T unit/T signature/Error)
@@ -2572,7 +2580,7 @@
               (_ (try/result (continuation-arity scope items name (- (array/length types) 1))))
               (bind (text/= name "cont/bind"))
               (values (text/= kind "ref/values"))
-              (expected (match expected
+              (hint (match expected
                 ((Some type) :when (and values bind) (variant option/T Some (try/result (packed-hint scope type))))
                 (_ expected)))
               (guide (match guide
@@ -2582,9 +2590,9 @@
               (pattern (with (builtin scope site "cont/T") {args types}))
               (output (try/result (continuation-result scope pattern count bind)))
               (state (inference/create sig))
-              (args (try/result (infer-inputs scope state output expected count
+              (args (try/result (infer-inputs scope state output hint count
                 (lambda [i] (array/get items (+ i 2))) (lambda [i] (array/get types i)) :guide guide :receiver true)))
-              (_ (inference/collect-result state output expected guide))
+              (_ (inference/collect-result state output hint guide))
               (_ (if (function/restricted sig)
                 (raise (error scope token "a function requiring a bounded callback cannot be a continuation")) ()))
               (callee (try/result (specialize scope token id sig types state)))
@@ -2596,12 +2604,12 @@
               (_ (try/result (validate scope (operation-label items) (get type args) args 0)))
               (job (new Expr site type (variant Op Primitive "cont/new" (array/literal Expr native))))
               (operands (array/init (+ count 1) (lambda [i] (if (= i 0) job (array/get args (- i 1))))))
-              (result (try/result (continuation-result scope type count bind)))]
+              (result (try/result (continuation-result scope type count bind expected)))]
               (variant _ Ok (variant _ Some (strict form result name operands)))))
           (_ (variant _ Ok (variant _ None)))))
       (_ (variant _ Ok (variant _ None))))))
 
-; Binding consumes a prefix and preserves the native result vector.
+; Binding consumes a prefix and checks the requested native signature.
 (fn/private continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
@@ -2624,7 +2632,7 @@
           (arg (try/result (infer scope (array/get items (+ i 1)) (variant _ Some type))))]
           (do (try/result (check-argument scope (operation-label items) (- i 1) type arg))
             (variant _ Ok arg))))))))
-    (result (try/result (continuation-result scope type count (text/= name "cont/bind"))))]
+    (result (try/result (continuation-result scope type count (text/= name "cont/bind") expected)))]
     (variant _ Ok (strict form result name args))))
 
 (fn/private nullable-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)

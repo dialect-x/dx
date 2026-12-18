@@ -3825,6 +3825,15 @@ function checkContinuations() {
 (fn f [] i32/T
   (let [x y] (cont/resume (begin-job) (i64/literal "2"))
     (+ x (i64/low-bits y))))`)
+  run(`(import std/pair)
+(fn/private answer [] i32/T 40)
+(fn/private (both A) [(n A) (f non-null-funcref)] (pair/T (FnRef i32/T) A)
+  (pair/make (ref/cast (FnRef i32/T) f) n))
+(fn/private prepare [] (cont/T (FnRef i32/T) [non-null-funcref i32/T])
+  (cont/bind (cont/new (ref/values both)) 2))
+(fn f [] i32/T
+  (let [callback n] (cont/resume (prepare) (ref/func answer))
+    (+ (apply (ref/cast (FnRef i32/T) callback)) n)))`)
   run(`(fn/private (id A) [(x A)] A x)
 (fn/private make [] (cont/T i32/T i32/T)
   (cont/bind (cont/new (ref/nullable (ref/func id)))))

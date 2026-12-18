@@ -263,27 +263,31 @@
           (if (< i count) (array/get parts i) (array/get slots (- i count))))))
       (_ parts))))
 
+; Checks contravariant parameters and covariant results for two native signatures.
+(fn check-native-slots [(ctx signature/Context) (type signature/Type) (base signature/Type)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (count (- (array/length (get type args)) 1))
+    (child (callback-slots type))
+    (parent (callback-slots base))]
+    (if (or (!= (array/length (get base args)) (+ count 1)) (!= (array/length child) (array/length parent)))
+      (raise (signature/problem (get type source) (get type token) "WasmGC function subtype requires matching parameter and result counts"))
+      (iter/try-for-each (iter/range 0 (array/length child)) (lambda [i]
+        (let/* [
+          (slot (array/get child i))
+          (other (array/get parent i))]
+          (if (or (signature/same slot other)
+            (if (< i count) (try/result (refines ctx slot other)) (try/result (refines ctx other slot))))
+            (variant _ Ok ())
+            (raise (signature/problem (get slot source) (get slot token) (if (< i count)
+              "function parameter must accept the parent parameter type"
+              "function result must fit the parent result type"))))))))))
+
 ; Checks every declaration even if no function uses the child.
 (fn check-callback [(ctx signature/Context) (type signature/Type)] (result/T unit/T signature/Error)
   (match (try/result (ancestors ctx type))
     ((Empty) (variant _ Ok ()))
-    ((Link base _)
-      (let/* [
-        (count (- (array/length (get type args)) 1))
-        (child (callback-slots type))
-        (parent (callback-slots base))]
-        (if (or (!= (array/length (get base args)) (+ count 1)) (!= (array/length child) (array/length parent)))
-          (raise (signature/problem (get type source) (get type token) "WasmGC function subtype requires matching parameter and result counts"))
-          (iter/try-for-each (iter/range 0 (array/length child)) (lambda [i]
-            (let/* [
-              (slot (array/get child i))
-              (other (array/get parent i))]
-              (if (or (signature/same slot other)
-                (if (< i count) (try/result (refines ctx slot other)) (try/result (refines ctx other slot))))
-                (variant _ Ok ())
-                (raise (signature/problem (get slot source) (get slot token) (if (< i count)
-                  "function parameter must accept the parent parameter type"
-                  "function result must fit the parent result type"))))))))))))
+    ((Link base _) (check-native-slots ctx type base))))
 
 ; Both views can read a callback, and a mutable field also permits writes through either view.
 (fn/private accepts-field-bound [(required Field) (offered Field)] bool/T

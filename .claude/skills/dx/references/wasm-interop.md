@@ -289,9 +289,24 @@ For example, if `k` has type `(cont/T bool/T i64/T text/T)`, then `(cont/bind k 
 Binding evaluates `k` first, then each argument in order.
 The callback runs when the resulting continuation is resumed.
 Binding consumes the input even when the prefix is empty.
-A continuation made from a [named callback](types.md#named-native-callbacks) retains the declared callback type through an empty bind.
-Binding one or more arguments produces an ordinary `cont/T` with only the remaining parameters and the original results.
+With no expected type, an empty bind keeps the original continuation type, including a [named callback](types.md#named-native-callbacks).
+Binding one or more arguments infers an ordinary `cont/T` with the remaining parameters and the original results.
 Binding or resuming a consumed continuation traps.
+
+A result annotation or `as` can select a different compatible signature for the new continuation.
+Each remaining parameter must accept every value allowed by the new parameter type.
+Each original result must fit the corresponding new result type.
+The parameter and result counts must match.
+
+```dx
+(fn bind-count [(k (cont/T i32/T non-null-funcref (FnRef i32/T)))]
+  (cont/T (FnRef i32/T) non-null-funcref)
+  (cont/bind k 41))
+```
+
+The caller of `bind-count` gets a continuation that requires a specific callback and returns a function reference with an erased signature.
+The same conversion works with an empty prefix when the original continuation has only the callback parameter.
+Assigning the original continuation directly still requires a matching continuation type.
 
 When binding a fresh continuation, the supplied prefix and the expected type of the remaining continuation can specialize a generic callback together.
 Here `40` determines `A`, and the remaining input type determines `B`.

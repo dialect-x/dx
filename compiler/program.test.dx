@@ -1330,6 +1330,34 @@
         (array/all ops (lambda [c]
           (specialization-agrees choices (array/literal i32/T a b c))))))))))
 
+(test "continuation binding can narrow remaining inputs and widen native results"
+  (let/* [
+    (accepts (lambda [(source text/T) (target text/T)]
+      (result/is-ok (check (text/format "(fn make [(k (cont/T i32/T " source "))] (cont/T " target ") (cont/bind k 1))") ""))))
+    (precise "(FnRef i32/T)")
+    (general "non-null-funcref")]
+    (and
+      (accepts "non-null-funcref (FnRef i32/T)" "(FnRef i32/T) non-null-funcref")
+      (accepts precise general)
+      (accepts "funcref []" "(FnRef i32/T) []")
+      (accepts "[(FnRef i32/T) i32/T]" "[funcref i32/T]")
+      (! (accepts general precise))
+      (! (accepts "(FnRef i32/T) []" "non-null-funcref []"))
+      (! (accepts "non-null-funcref []" "funcref []"))
+      (! (accepts "funcref []" "[]"))
+      (! (accepts "[]" "unit/T"))
+      (! (accepts "unit/T" "[]"))
+      (! (accepts "i32/T" "bool/T"))
+      (! (accepts "[(FnRef i32/T) i32/T]" "[funcref i64/T]"))
+      (! (accepts "[(FnRef i32/T) i32/T]" "funcref")))))
+
+(test "an empty bind can select a new signature without enabling implicit continuation casts"
+  (let accepts (lambda [(body text/T)]
+    (result/is-ok (check (text/format
+      "(fn make [(k (cont/T (FnRef i32/T)))] (cont/T funcref) " body ")") "")))
+    (and (accepts "(cont/bind k)") (accepts "(as (cont/T funcref) (cont/bind k))")
+      (! (accepts "k")) (! (accepts "(as (cont/T funcref) k)")))))
+
 (test "generic continuation callbacks infer packed inputs from native results"
   (let build (lambda [(first text/T)]
     (check (text/format "(import std/pair) (import std/cont :as c) (fn (id A) [(x A)] A x) "
