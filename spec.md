@@ -499,11 +499,16 @@ It copies the path prefix and writes the line number alongside the original byte
 Oversized rows, path listings and custom printers keep individual callbacks.
 Use the [search benchmark](bench/README.md#cached-repository-search) to compare path listings with dense output.
 
+The [clean bootstrap](tests/bootstrap.mjs) builds the standalone adapter while the first example warms the launcher.
+The launcher then builds the other adapter alongside the remaining examples.
+Both phases respect `--check-jobs` and wait for active work to finish before editing or removing sources.
+The bootstrap still compares both adapters and reproduces the command from the pinned seed.
+
 ## Next small milestone
 
-Overlap independent adapter builds with example compilation during the clean bootstrap.
-Keep the three isolated compiler builds, byte comparisons and failure diagnostics intact.
-Verify the serial path and bound parallel work by the requested job count.
+Share a dX-generated text reader across evaluations in the same worker.
+Read large results one page at a time and preserve all UTF-16 units across page boundaries.
+Keep expression instances fresh and retain the existing preview budgets.
 
 ## Implementation notes
 
@@ -725,7 +730,7 @@ Ordinary calls and pipeline stages share the same query path.
 An intrinsic has no source definition, while an identically named function in a local namespace keeps its own declaration.
 
 The [clean bootstrap](tests/bootstrap.mjs) chooses up to 16 workers based on available CPUs and a budget of one GiB of available memory per worker.
-Use `--check-jobs N` to override the limit for example builds, independent checks and native command groups.
+Use `--check-jobs N` to override the limit for example and adapter builds, independent checks and native command groups.
 Each pool starts at most one worker per task.
 Use `--check-jobs 1` to isolate failures within these pools.
 Each suite gets its own temporary directory and dX cache.

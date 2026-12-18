@@ -1121,8 +1121,11 @@ Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
-The editor, frontend, propagation, compiler tools, discovery and documentation checks run independently after source restoration and compiler reproduction.
-Example builds, these six checks, Wasm fixtures and native command groups use separate pools with the same concurrency limit.
+Build the standalone adapter alongside the first `hello.dx` build that warms the launcher.
+Use the warm launcher for the second adapter and the remaining examples.
+Drain both build pools before the failure check edits `compiler/adapter.dx` so every process sees a consistent source tree.
+Discovery, application suites, documentation and compiler checks run independently after source restoration and compiler reproduction.
+The builds, independent checks, Wasm fixtures and native command groups use separate pools with the same concurrency limit.
 The default uses up to 16 available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Pass `--check-jobs N` to select a positive limit or `--check-jobs 1` to run each pool serially.
 The nested `dx test` invocations retain their own scheduling.

@@ -119,26 +119,42 @@ async function verify() {
     .filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx')).sort()
   const directory = join(work, 'examples')
   mkdirSync(directory)
+  const adapter = join(work, 'adapter.wasm')
+  const standaloneSeed = join(work, 'standalone-seed.wasm')
   const start = performance.now()
+  async function build(name, command, ...args) {
+    const child = spawn(command, args, {cwd, env, stdio: 'inherit'})
+    const [code, signal] = await once(child, 'close')
+    assert.equal(code, 0, `Building ${name} failed with ${signal ?? code}`)
+  }
   async function buildExample(name) {
     const base = name.slice(0, -3)
     const output = join(directory, base + '.wasm')
     const flags = name === 'hello.dx' ? ['--source-map'] : moduleExamples.has(base) ? ['--module'] : []
-    const child = spawn('./dx', ['build', ...flags, join('app', name), '-o', output], {cwd, env, stdio: 'inherit'})
-    const [code, signal] = await once(child, 'close')
-    assert.equal(code, 0, `Building ${name} failed with ${signal ?? code}`)
+    await build(name, './dx', 'build', ...flags, join('app', name), '-o', output)
     if (name === 'supervise.dx') run('node', 'tests/supervise.mjs', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
       assert.equal(greeting, 'bootstrap\n')
     }
   }
-  // Warm the launcher once before sharing its compiler across independent builds.
+  // The standalone bootstrap copies its inputs and can run while hello warms the launcher.
   assert.ok(examples.includes('hello.dx'))
-  await buildExample('hello.dx')
-  const pending = examples.filter(name => name !== 'hello.dx')
-  await runPool(pending, jobs, buildExample)
-  console.log(`Example builds with ${Math.min(jobs, pending.length)} workers ${((performance.now() - start) / 1000).toFixed(3)}s`)
+  await runPool([
+    () => buildExample('hello.dx'),
+    async () => {
+      const since = performance.now()
+      await build('standalone adapter', 'node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler)
+      console.log('Command to adapter ' + ((performance.now() - since) / 1000).toFixed(3) + 's')
+    },
+  ], jobs, task => task())
+  // Both adapter builds finish before the failure test edits compiler/adapter.dx.
+  const pending = examples.filter(name => name !== 'hello.dx').map(name => () => buildExample(name))
+  pending.unshift(() => build('launcher adapter', './dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter))
+  await runPool(pending, jobs, task => task())
+  const workers = Math.min(jobs, pending.length)
+  const elapsed = ((performance.now() - start) / 1000).toFixed(3)
+  console.log(`Example and adapter builds with ${workers} ${workers === 1 ? 'worker' : 'workers'} ${elapsed}s`)
   run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
@@ -152,10 +168,6 @@ async function verify() {
     })
     assert.equal(replay, `(replay (ticks "${ticks}") (checksum "${checksum}"))\n`)
   }
-  const adapter = join(work, 'adapter.wasm')
-  run('./dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter)
-  const standaloneSeed = join(work, 'standalone-seed.wasm')
-  timed('Command to adapter', () => run('node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler))
   assert.ok(readFileSync(standaloneSeed).equals(readFileSync(adapter)), 'Bootstrap and launcher modules differ')
   const fromMemory = join(work, 'from-memory.wasm')
   const isolated = {cwd, env: {PATH: ''}, stdio: 'inherit'}
