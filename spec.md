@@ -210,10 +210,15 @@ The [Unicode verifier](verify/unicode.mjs) compares all four character predicate
 The [rule generator](tools/grapheme-rule.dx) compiles the Unicode 17 rules into a forward scan with bounded state.
 The verifier checks all 766 boundary vectors and [library tests](tests/grapheme.test.dx) exercise unpaired surrogates and long joining sequences.
 
+[Editor type queries](compiler/position.dx) reuse inferred callback rows within a completed check.
+Each entry belongs to one declaration and one caller namespace.
+Queries with explicit or inferred type arguments use their own specialization.
+The [position checks](compiler/position.test.dx) compare fresh and cached replies across specializations, opaque fields and edits.
+
 ## Next small milestone
 
-Reuse inferred callback rows within a checked editor snapshot.
-Keep distinct declarations, namespaces and generic instantiations independent and compare answers across reordered queries and edits.
+Reduce the cost of checking repeated callback case layouts at the same recursion depth.
+Keep effect reports stable under argument reordering and prove that distinct callbacks survive index collisions.
 
 ## Implementation notes
 

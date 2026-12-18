@@ -21,14 +21,19 @@
 (import trait)
 (import std/array)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/vector)
 
 (struct/private Target [(item symbol/Definition) (types (array/T signature/Type))])
 (struct/private Alias [(token reader/Form) (target Target)])
+(struct/private SavedRows [(item symbol/Definition) (owner text/T) (rows effect/Rows)])
+(type/alias/private RowMap (map/T (pair/T text/T text/T) SavedRows))
+
 (struct/private Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
-  (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))])
+  (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))
+  (rows (option/T RowMap))])
 
 (fn/private offset [(file source/Source) (line i32/T) (column i32/T)] i32/T
   (option/value-or (line-index/maybe-offset (source/lines file) line column) -1))
@@ -216,6 +221,25 @@
               (_ true))))))
       (_ (or (demand/callback-array base) (callback base))))))
 
+; Keep at most one completed display summary per declaration in the saved pass.
+; Specializations can differ in permissions even when their nominal types agree.
+(fn/private display-rows [(q Query) (item symbol/Definition) (types (array/T signature/Type))]
+  (result/T effect/Rows signature/Error)
+  (let/* [
+    (owner (get q owner))
+    (cache (match (get q rows)
+      ((Some saved) :when (= (array/length types) 0) saved)
+      (_ (return (effect/infer-rows (get q index) (get q items) owner item program/check-definition types)))))
+    (key (symbol/result-key item))]
+    (match (map/get cache key)
+      ((Some entry) :when (and (ref/same (get entry item) item) (text/= (get entry owner) owner))
+        (variant _ Ok (get entry rows)))
+      (_ (let index (symbol/without-cursors (get q index))
+        (let rows (try/result (effect/infer-rows index (get q items) owner item program/check-definition types))
+          (do
+            (map/put cache key (new SavedRows item owner rows))
+            (variant _ Ok rows))))))))
+
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
@@ -239,7 +263,7 @@
         (let ctx (signature/for-body (signature/context (symbol/without-cursors (get q index)) item (get q owner)))
           (array/any inputs (lambda [input] (projected-input ctx input (vector/create))))))) ()
       (return (arrow q inputs result))))
-    (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
+    (rows (match (display-rows q item types)
       ((Ok rows) rows)
       (_ (new effect/Rows (variant _ None) (variant _ None) (variant _ None)))))
     (supported (lambda [(row signature/Effects)] bool/T
@@ -625,11 +649,11 @@
 
 ; Holds at most one completed checking pass for an immutable program.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
-  (previous (array/T body/Function)) (mut saved (option/T Checked))])
+  (previous (array/T body/Function)) (mut saved (option/T Checked)) (rows RowMap)])
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
 (fn cache [(input source/Program) (index symbol/T) (previous (array/T body/Function) :default (array/literal _))]
-  Cache (new Cache input index previous (variant _ None)))
+  Cache (new Cache input index previous (variant _ None) (map/create)))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
@@ -671,9 +695,13 @@
     (requests (cursors file offsets definition))
     (pass (try/result (checked input index requests cache)))
     (items (get pass functions))
-    (local (source-functions items requests))]
+    (local (source-functions items requests))
+    (rows (match cache
+      ((Some {saved (Some prior) rows saved}) :when (and (! definition) (ref/same prior pass))
+        (variant (option/T RowMap) Some saved))
+      (_ (variant _ None))))]
     (array/try-map requests (lambda [cursor]
-      (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor))
+      (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows))
         (variant _ Ok (get hit answer)))))))
 
 ; Keep the declaration order and avoid allocating a result for every miss.
@@ -693,12 +721,13 @@
     (_ items)))
 
 (fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
-  (local (array/T body/Function)) (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T Resolution signature/Error)
+  (local (array/T body/Function)) (tests (array/T body/Function)) (cursor symbol/Cursor)
+  (rows (option/T RowMap) :default (variant _ None))] (result/T Resolution signature/Error)
   (let/* [
     (file (get cursor source))
     (at (get cursor at))
     (definition (get cursor definition))
-    (q (new Query index (get input entry) file at cursor definition "" -1 items (map/create)))]
+    (q (new Query index (get input entry) file at cursor definition "" -1 items (map/create) rows))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (if (ref/same file (get unit source))

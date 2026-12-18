@@ -1295,9 +1295,13 @@
         ("std/list.dx" (variant _ Ok "(enum (T A) (Empty) (Link A (T A))) (fn (empty A) [] (T A) (variant _ Empty))"))
         (_ (variant _ Err path)))) :standard true))
     (input (match loaded ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (cache (variant option/T Some (position/cache input index)))]
     (lambda [(line i32/T) (column i32/T)] text/T
-      (match (position/query input index line column false) ((Ok answer) answer) (_ (trap))))))
+      (let fresh (match (position/query input index line column false) ((Ok answer) answer) (_ (trap)))
+        (match (position/query input index line column false :cache cache)
+          ((Ok cached) :when (text/= cached fresh) cached)
+          (_ (trap)))))))
 
 (test "fixed result permissions are displayed on the selected callback"
   (let query (wrapper-query (text/format
@@ -1969,6 +1973,47 @@
       (at code 4 7 "(-> Jobs i32/T :effects [(row (get (get 0 next) run))])" false)
       (at code 5 5 "(-> m/Jobs i32/T)" false)
       (at code 5 32 "(-> m/Jobs i32/T)" false))))
+
+(fn/private editor [(history pipeline/History) (code text/T)] pipeline/Prepared
+  (let input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
+    (match (pipeline/prepare-edit history input "function" "") ((Ok prepared) prepared) (_ (trap)))))
+
+(fn/private display [(prepared pipeline/Prepared) (line i32/T) (column i32/T) (expected text/T)] bool/T
+  (match (pipeline/query prepared line column false)
+    ((Ok actual) (text/= actual expected))
+    (_ false)))
+
+(test "a cached helper row respects the caller's access to opaque fields"
+  (let/* [
+    (prepared (editor (pipeline/history) (text/format
+      "(namespace lib :as m\n"
+      "  (type/alias Task (-> i32/T))\n"
+      "  (struct/opaque Jobs [(run Task)])\n"
+      "  (fn invoke [(jobs Jobs) (f Task)] i32/T (do (f) (apply (get jobs run)))))\n"
+      "(fn use [(jobs m/Jobs)] i32/T (m/invoke jobs (lambda [] 0)))")))
+    (local "(-> Jobs (-> i32/T :effects [(row 1)]) i32/T :effects [(row (get 0 run)) (row 1)])")
+    (outer "(-> m/Jobs (-> i32/T) i32/T)")]
+    (and
+      (display prepared 4 7 local)
+      (display prepared 5 32 outer)
+      (display prepared 4 8 local))))
+
+(test "recursive helpers reuse display rows across calls and discard them after edits"
+  (let/* [
+    (history (pipeline/history))
+    (check (lambda [(branch text/T) (expected text/T)] bool/T
+      (let prepared (editor history (text/format
+        "(fn probe [(n i32/T) (f (-> i32/T))] i32/T (if (= n 0) " branch " (probe (- n 1) f)))\n"
+        "(fn root [] i32/T (probe 0 (lambda [] 2)))"))
+        (and
+          (display prepared 1 5 expected)
+          (result/is-ok (pipeline/calls prepared true))
+          (display prepared 2 20 expected)))))
+    (delegated "(-> i32/T (-> i32/T :effects [(row 1)]) i32/T :effects [(row 1)])")]
+    (and
+      (check "(f)" delegated)
+      (check "42" "(-> i32/T (-> i32/T) i32/T :effects [])")
+      (check "(f)" delegated))))
 
 (test "a mutable data field keeps fixed callback cases visible on another input"
   (let query (wrapper-query (text/format
