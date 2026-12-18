@@ -1,0 +1,31 @@
+(import catalog)
+(import std/text)
+
+(test "structured local help quotes Markdown and preserves UTF-16 locations"
+  (let/* [
+    (source "; 🦊 \"(fn sample)\"\r\n  (fn (keep T) [(x T)] T x)")
+    (page (catalog/catalog source "local" "keep" "" true true))]
+    (text/= (catalog/render page)
+      (text/format "(module \"local\"\n  (member \"local/keep\"\n    (fn (keep T) [(x T)] T)\n"
+        "    (location 2 22 27)\n    (doc \"🦊 \\\"(fn sample)\\\"\")))"))))
+
+(test "help searches the full documentation and prints the first line"
+  (let/* [
+    (source "; Summary.\n; More about ΟΣ.\n(fn first [] i32/T 1)\n(fn second [] i32/T 2)")
+    (page (catalog/catalog source "std/demo" "" "ος" false false))]
+    (do
+      (catalog/builtin page "third" "(demo/third x)" "Uses ΟΣ.")
+      (and
+        (text/= (catalog/render page) "std/demo/first  Summary.\nstd/demo/third  Uses ΟΣ.")
+        (text/= (catalog/render (catalog/catalog source "std/demo" "" "οσ" true false)) "")))))
+
+(test "symbol lookup keeps duplicate declarations in source order before built-in operations"
+  (let/* [
+    (source "(fn f [] i32/T 1) ; First.\n(fn f [] bool/T true) ; Second.")
+    (page (catalog/catalog source "std/example" "f" "" false false))]
+    (do
+      (catalog/builtin page "other" "(example/other)" "Hidden.")
+      (catalog/builtin page "f" "(example/f)" "Third.")
+      (text/= (catalog/render page)
+        (text/format "(fn f [] i32/T)\n\nFirst.\n(fn f [] bool/T)\n\nSecond.\n"
+          "Built-in operation (no import required)\n\n(example/f)\n\nThird.")))))

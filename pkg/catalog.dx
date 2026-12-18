@@ -12,6 +12,7 @@
 (import std/pair)
 (import std/text)
 (import std/transfer)
+(import std/unicode)
 (import std/utf16)
 (import std/vector)
 
@@ -57,20 +58,89 @@
         (text/format (text/slice s at (+ at 1)) (text/join children " ") (text/slice s (- end 1) end))))
     (_ (text/slice s at end))))
 
-(fn/private member [(entry declaration/T)] text/T
-  (let/* [
-    (signature (get entry signature))
-    (doc (if (text/= (get entry markdown) "") (get entry tail) (get entry markdown)))]
-    (text/format "{\"symbol\":" (json/quote (get entry name))
-      ",\"signature\":" (json/quote (compact signature 0 (text/code-unit-length signature)))
-      ",\"line\":" (get entry line)
-      ",\"offset\":" (get entry offset)
-      ",\"nameOffset\":" (get entry name-offset)
-      ",\"doc\":" (json/quote doc) "}")))
+(enum/private Query (Overview) (Detail text/T) (Search text/T))
 
-; Reads a source snapshot and returns the module overview and public members in source order.
-(fn catalog [(source text/T)] text/T
+; Collects the selected declarations of one module, followed by any built-in operations.
+(struct/opaque Page [(name text/T) (query Query) (structured bool/T) (local bool/T)
+  (header text/T) (lines (vector/T text/T)) (mut builtins bool/T)])
+
+(fn/private selected [(page Page) (name text/T) (doc text/T)] bool/T
+  (match (get page query)
+    ((Overview) true)
+    ((Detail symbol) (text/= name symbol))
+    ((Search term)
+      (text/contains (unicode/lowercase (text/format (get page name) "/" name " " doc)) term))))
+
+(fn/private summary [(doc text/T)] text/T
+  (match (text/index-of doc "\n")
+    ((Some end) (text/slice-code-units doc 0 end))
+    (_ doc)))
+
+; Keep declarations queryable while quoting Markdown so examples cannot create matches.
+(fn/private member [(page Page) (name text/T) (written text/T) (doc text/T) (builtin bool/T)
+  (location text/T)] unit/T
+  (let/* [
+    (lines (get page lines))
+    (_ (match page
+      ({structured false query (Search _)}
+        (return (vector/push lines (text/format (get page name) "/" name "  " (summary doc)))))
+      (_ ())))
+    (signature (if builtin written (compact written 0 (text/code-unit-length written))))]
+    (match page
+      ({structured true}
+        (vector/push lines (text/format "  (member " (json/quote (text/format (get page name) "/" name))
+          "\n    " (if builtin (text/format "(builtin " signature ")") signature) location
+          "\n    (doc " (json/quote doc) "))")))
+      ({query (Detail _)}
+        (vector/push lines (text/format (if builtin "Built-in operation (no import required)\n\n" "")
+          signature "\n\n" doc)))
+      (_ (do
+        (if (and builtin (! (get page builtins)))
+          (do (set page builtins true)
+            (vector/push lines "\nBuilt-in operations (no import required)\n")) ())
+        (vector/push lines (text/format signature "\n  " (summary doc))))))))
+
+; Reads one module for a symbol lookup, a documentation search or a complete overview.
+; A nonempty symbol selects an exact name and an empty symbol enables search by term.
+; Structured local output includes the original line and UTF-16 offsets.
+(fn catalog [(source text/T) (name text/T) (symbol text/T) (term text/T) (structured bool/T) (local bool/T)] Page
   (let/* [
     (header (match (comment/maybe-header source) ((Some h) (get h markdown)) (_ "")))
-    (entries (array/map (declaration/entries source) member))]
-    (text/format "{\"header\":" (json/quote header) ",\"members\":[" (text/join entries ",") "]}")))
+    (query (match symbol
+      ("" (if (text/= term "") (variant Query Overview) (variant Query Search (unicode/lowercase term))))
+      (_ (variant Query Detail symbol))))
+    (page (new Page name query structured local header (vector/create) false))]
+    (do
+      (array/for-each (declaration/entries source) (lambda [entry]
+        (let/* [
+          (name (get entry name))
+          (doc (if (text/= (get entry markdown) "") (get entry tail) (get entry markdown)))]
+          (if (selected page name doc)
+            (member page name (get entry signature) doc false
+              (if (and local structured)
+                (text/format "\n    (location " (get entry line) " " (get entry offset) " " (get entry name-offset) ")")
+                ""))
+            ()))))
+      page)))
+
+; Includes a matching built-in call in the same order as the other operations.
+(fn builtin [(page Page) (symbol text/T) (signature text/T) (doc text/T)] unit/T
+  (if (selected page symbol doc) (member page symbol signature doc true "") ()))
+
+; Renders the module or returns empty text for a query with no matching declarations.
+(fn render [(page Page)] text/T
+  (let/* [
+    (header (get page header))
+    (filtered (match (get page query) ((Overview) false) (_ true)))
+    (empty (= (vector/length (get page lines)) 0))
+    (body (text/join (array/of-vector (get page lines)) "\n"))]
+    (match page
+      (_ :when (and filtered empty) "")
+      ({structured true}
+        (text/format "(module " (json/quote (get page name))
+          (if (text/= header "") "" (text/format "\n  (doc " (json/quote header) ")"))
+          (if empty "" "\n") body ")"))
+      (_ :when filtered body)
+      (_ (text/format (if (get page local) (get page name) (text/format "(import " (get page name) ")"))
+        "\n" (if (text/= header "") "" (text/format "\n" header "\n"))
+        (if empty "" "\n") body)))))

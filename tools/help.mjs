@@ -47,60 +47,27 @@ if (topic === '--file' || topic === '--search' || topic?.startsWith('std/') || (
   catalog = catalogReader()?.catalog ?? (await import('./checkout-catalog.mjs')).catalog
 }
 
-function library(name) {
-  const {header, members} = catalog(readFileSync(new URL(name + '.dx', root), 'utf8'))
-  return {header, members: members.concat(builtins(name))}
-}
-
-// Keep declarations as queryable forms and quote prose so examples cannot create matches.
-function moduleForm(name, header, members, locations = false) {
-  const lines = ['(module ' + JSON.stringify(name)]
-  if (header) lines.push('  (doc ' + JSON.stringify(header) + ')')
-  for (const {symbol, signature, doc, call, line, offset, nameOffset} of members) {
-    lines.push('  (member ' + JSON.stringify(name + '/' + symbol),
-      '    ' + (call ? '(builtin ' + signature + ')' : signature))
-    if (locations) lines.push(`    (location ${line} ${offset} ${nameOffset})`)
-    lines.push('    (doc ' + JSON.stringify(doc) + '))')
-  }
-  return lines.join('\n') + ')'
+function library(name, symbol, term) {
+  return catalog(readFileSync(new URL(name + '.dx', root), 'utf8'), 'std/' + name,
+    {sexp, symbol, term, extra: builtins(name)})
 }
 
 function showLibrary(name, symbol) {
   if (!modules.includes(name)) fail('Unknown module std/' + name + '. Try dx help std.')
-  showModule('std/' + name, library(name), symbol, '(import std/' + name + ')', 'std/' + name)
+  const text = library(name, symbol)
+  if (!text) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
+  console.log(text)
 }
 
 function showFile(path, symbol) {
   try {
-    const name = path === '-' ? '<stdin>' : path
     const source = readFile(path === '-' ? 0 : path)
-    showModule(name, catalog(source), symbol, name, '--file ' + JSON.stringify(path), true)
+    const text = catalog(source, path === '-' ? '<stdin>' : path, {sexp, symbol, local: true})
+    if (!text) fail('Unknown symbol ' + symbol + '. Try dx help --file ' + JSON.stringify(path) + '.')
+    console.log(text)
   } catch (error) {
     if (error instanceof SourceError) fail(error.message)
     throw error
-  }
-}
-
-function showModule(name, mod, symbol, heading, topic, locations = false) {
-  const members = symbol ? mod.members.filter(item => item.symbol === symbol) : mod.members
-  if (symbol && !members.length) fail('Unknown symbol ' + symbol + '. Try dx help ' + topic + '.')
-  if (sexp) return console.log(moduleForm(name, mod.header, members, locations))
-  if (symbol) {
-    for (const item of members) {
-      if (item.call) console.log('Built-in operation (no import required)\n')
-      console.log(item.signature + '\n\n' + item.doc)
-    }
-    return
-  }
-  console.log(heading + '\n')
-  if (mod.header) console.log(mod.header + '\n')
-  let builtIn = false
-  for (const item of members) {
-    if (item.call && !builtIn) {
-      console.log('\nBuilt-in operations (no import required)\n')
-      builtIn = true
-    }
-    console.log(item.signature + '\n  ' + item.doc.split('\n')[0])
   }
 }
 
@@ -119,18 +86,14 @@ function help() {
     return
   }
   if (topic === '--search' && arg && topics.length === 2) {
-    const term = arg.toLowerCase()
-    let hits = 0
+    let matched = false
     for (const name of modules) {
-      const {header, members} = library(name)
-      const found = members.filter(({symbol, doc}) =>
-        ('std/' + name + '/' + symbol + ' ' + doc).toLowerCase().includes(term))
-      if (!found.length) continue
-      hits += found.length
-      if (sexp) console.log(moduleForm('std/' + name, header, found))
-      else for (const {symbol, doc} of found) console.log('std/' + name + '/' + symbol + '  ' + doc.split('\n')[0])
+      const text = library(name, '', arg)
+      if (!text) continue
+      matched = true
+      console.log(text)
     }
-    if (!hits) fail('No standard library documentation matches ' + arg + '.')
+    if (!matched) fail('No standard library documentation matches ' + arg + '.')
     return
   }
   if (topic === 'std' && topics.length === 1) {

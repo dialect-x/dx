@@ -13,8 +13,7 @@ function overview(source) {
   return lines[row] ? '' : body.join('\n')
 }
 
-/** Reads offline help before a compiler or packaged documentation reader is installed. */
-export function catalog(source) {
+function declarations(source) {
   const members = []
   const stack = []
   let line = 1, lastForm = 0, nextLine = 0
@@ -71,4 +70,41 @@ export function catalog(source) {
     if (value.startsWith('"')) line += value.match(/\r\n?|\n/g)?.length ?? 0
   }
   return {header: overview(source), members}
+}
+
+/** Supplies offline help before the packaged dX documentation reader is available. */
+export function catalog(source, name, {symbol, term, sexp, local, extra = []} = {}) {
+  const {header, members} = declarations(source)
+  const needle = !symbol && term?.toLowerCase()
+  const found = members.concat(extra).filter(item => (!symbol || item.symbol === symbol) &&
+    (!needle || (name + '/' + item.symbol + ' ' + item.doc).toLowerCase().includes(needle)))
+  if ((symbol || needle) && !found.length) return ''
+  const lines = []
+  if (sexp) {
+    lines.push('(module ' + JSON.stringify(name))
+    if (header) lines.push('  (doc ' + JSON.stringify(header) + ')')
+    for (const item of found) {
+      lines.push('  (member ' + JSON.stringify(name + '/' + item.symbol),
+        '    ' + (item.call ? '(builtin ' + item.signature + ')' : item.signature))
+      if (local) lines.push(`    (location ${item.line} ${item.offset} ${item.nameOffset})`)
+      lines.push('    (doc ' + JSON.stringify(item.doc) + '))')
+    }
+    return lines.join('\n') + ')'
+  }
+  if (!symbol && !needle) {
+    lines.push(local ? name : '(import ' + name + ')', '')
+    if (header) lines.push(header, '')
+  }
+  for (const item of found) {
+    if (symbol) {
+      if (item.call) lines.push('Built-in operation (no import required)', '')
+      lines.push(item.signature, '', item.doc)
+    } else if (needle) {
+      lines.push(name + '/' + item.symbol + '  ' + item.doc.split('\n')[0])
+    } else {
+      if (item === extra[0]) lines.push('', 'Built-in operations (no import required)', '')
+      lines.push(item.signature, '  ' + item.doc.split('\n')[0])
+    }
+  }
+  return lines.join('\n')
 }

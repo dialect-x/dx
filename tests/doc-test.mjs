@@ -1,3 +1,5 @@
+import {builtins} from '../tools/builtin-help.mjs'
+import {catalog as checkoutCatalog} from '../tools/checkout-catalog.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
@@ -46,9 +48,22 @@ try {
   }
   assert.throws(() => reader.examples(markdown, 'x\ud800'),
     {name: 'Error', message: 'unpaired UTF-16 surrogate in term at offset 1'})
-  assert.throws(() => reader.catalog({length: -1}), TypeError)
+  assert.throws(() => reader.catalog({length: -1}, 'std/example'), TypeError)
+  assert.throws(() => reader.catalog('', 'std/example', {term: 'x\ud800'}),
+    {name: 'Error', message: 'unpaired UTF-16 surrogate in term at offset 1'})
   assert.throws(() => reader.examples(markdown, 42), TypeError)
   assert.deepEqual(reader.examples(markdown, 'missing'), [])
+
+  // Keep the pre-seed renderer in sync even when a query includes both source and built-in operations.
+  const doc = '; @module\r\n; Index.\r\n\r\n; Keeps "x".\r\n; Uses ΟΣ.\r\n(fn get [] i32/T 1)\r\n'
+  const extra = builtins('array')
+  for (const query of [{local: true}, {extra}, {extra, symbol: 'get'}, {extra, term: 'STD/array/G'},
+    {term: 'ος'}, {term: 'οσ'}, {term: 'missing'}]) {
+    for (const sexp of [false, true]) {
+      const options = {...query, sexp}
+      assert.equal(reader.catalog(doc, 'std/array', options), checkoutCatalog(doc, 'std/array', options))
+    }
+  }
 
   const check = (...paths) => spawnSync(join(repo, 'tools/check-docs.sh'), paths, {cwd, encoding: 'utf8'})
   writeFileSync(join(cwd, 'valid.dx'), '#!/usr/bin/env dx\n; Reads.\n(fn read [] i32/T 1)', {flag: 'wx'})

@@ -20,7 +20,11 @@ export function catalogReader(compiler) {
     return text
   }
   return {
-    catalog: source => JSON.parse(readText(api.catalog(checked(source)))),
+    catalog(source, name, {symbol = '', term = '', sexp = false, local = false, extra = []} = {}) {
+      const page = api.catalog(checked(source), checked(name), checked(symbol), checked(term, true), sexp, local)
+      for (const op of extra) api.builtin(page, checked(op.symbol), checked(op.signature), checked(op.doc))
+      return readText(api.render(page))
+    },
     formatExamples: source => readText(api['format-examples'](checked(source))) || source,
     examples: (source, term = '') => JSON.parse(readText(api.examples(checked(source), checked(term, true)))),
     exampleSource: source => readText(api['example-source'](checked(source))) || undefined,

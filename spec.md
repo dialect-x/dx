@@ -677,9 +677,10 @@ The [effect model](verify/README.md#host-access-through-callbacks) checks closur
 The [editor checks](tests/check-session.mjs) change a dependency from plain recursive data to a type carrying a callback and back.
 They also compare inferred types, runtime host calls and missing permissions for `list/map` and `list/filter`.
 
-Packaged offline help reads standard library sources with [a dX Wasm module](pkg/catalog.dx) built alongside the distribution.
+Packaged offline help uses [a dX Wasm module](pkg/catalog.dx) to select declarations and render plain text and S-expressions.
 The module imports no host functions.
-Offline help in a fresh checkout loads a [JavaScript reader](tools/checkout-catalog.mjs) only for declaration queries so help works before the first compiler download.
+It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
+Offline help in a fresh checkout loads a [JavaScript fallback](tools/checkout-catalog.mjs) only for declaration queries so help works before the first compiler download.
 The distribution omits this fallback.
 The [launcher checks](tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 

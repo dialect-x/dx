@@ -509,6 +509,7 @@ A filesystem failure during writing can leave earlier files updated.
 
 Formatting uses the cached [dX formatter](standard-library.md#source-formatting) built with `lib/dx.wasm`.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
+Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.
 An unexpected, mismatched or unclosed delimiter or an unterminated string in dX source prevents all writes.
 Both modes return status 1 with a path, one-based line and Unicode scalar column in the original input.
