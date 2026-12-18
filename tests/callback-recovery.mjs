@@ -15,6 +15,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkFunctionCycles(compile, assemble, recover, recoverAll)
   checkGroupSubtypes(compile, assemble, recover, recoverAll)
+  checkRecordGroupSubtypes(compile, assemble, recover, recoverAll)
   checkGroupVariance(compile, assemble, recover, recoverAll)
   checkGroupParents(compile, assemble, recover)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
@@ -885,6 +886,63 @@ function checkGroupSubtypes(compile, assemble, recover, recoverAll) {
   }
 }
 
+function checkRecordGroupSubtypes(compile, assemble, recover, recoverAll) {
+  // Duplicate parent groups give the same child two different raw parent indices.
+  const pair = label => `(rec
+    (type $p${label} (sub (func (result i32))))
+    (type $r${label} (sub (struct (field (ref $p${label}))))))`
+  const group = (label, field = '') => `(rec
+    (type $g${label} (sub final $p${label} (func (result i32))))
+    (type (sub final $r${label} (struct (field (ref $g${label})) ${field}))))`
+  const types = pair('a') + pair('b') + group('a') + group('b')
+  const provider = assemble(`(module ${types} ${pair('c')} ${group('c', '(field i32)')}
+    (func $f (export "f") (type $gb) i32.const 42)
+    (func (export "other") (type $gc) i32.const 7)
+    (global (export "alias") (ref $ga) (ref.func $f)))`)
+  const client = assemble(`(module ${types}
+    (import "api" "f" (func $child (type $ga)))
+    (import "api" "f" (func $parent (type $pb)))
+    (func (export "run") (result i32) call $parent)
+    (func (export "same") (param funcref) (result i32) local.get 0 ref.test (ref $gb)))`)
+  const source = recoverAll(provider)
+  assert.equal(source.match(/\(wasm\/rec /g)?.length, 3)
+  const rebuilt = compile(source)
+  const clients = [client, compile(recoverAll(client))].map(input => new WebAssembly.Module(input))
+  for (const bytes of [provider, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.alias.value, api.f)
+    for (const module of clients) {
+      const {run, same} = new WebAssembly.Instance(module, {api}).exports
+      assert.equal(run(), 42)
+      assert.equal(same(api.f), 1)
+      assert.equal(same(api.other), 0)
+      assert.throws(() => new WebAssembly.Instance(module, {api: {f: api.other}}), WebAssembly.LinkError)
+    }
+  }
+  // The companion record affects identity but the function signature controls what can cross a boundary.
+  const probe = shape => assemble(`(module (rec (type $f (func ${shape})) (type $r (struct (field (ref $f)))))
+    (func (export "is") (param funcref) (result i32) local.get 0 ref.test (ref $f)))`)
+  const plain = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+    (rec (type $f (func)) (type (struct (field (ref $f)))))
+    (func (export "member") (type $f)))`))).exports
+  const target = probe('')
+  for (const bytes of [target, compile(recover(target, 'is'))]) {
+    const {is} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(is(plain.member), 1)
+    assert.equal(is(null), 0)
+  }
+  const hidden = probe('(param (ref $r))')
+  assert.ok(WebAssembly.validate(hidden))
+  assert.equal(recover(hidden, 'is'), 'invalid')
+
+  // A sibling cannot change a mutable field's type when it inherits from a record.
+  const bad = assemble(`(module ${pair('a').replace('(field (ref $pa))', '(field (mut (ref $pa)))')}
+    ${group('a').replace('(field (ref $ga))', '(field (mut (ref $ga)))')}
+    (func (export "f") (type $ga) i32.const 42))`)
+  assert.equal(WebAssembly.validate(bad), false)
+  assert.equal(recover(bad, 'f'), 'signature')
+}
+
 function checkGroupVariance(compile, assemble, recover, recoverAll) {
   // The child widens the argument and narrows the result along a concrete parent chain.
   for (const [layout, make, setup = ''] of [
@@ -894,9 +952,15 @@ function checkGroupVariance(compile, assemble, recover, recoverAll) {
   ]) {
     // An earlier use can intern an equivalent parent with a different index.
     const aliases = `(type $a (sub ${layout})) (type $copy (sub ${layout})) (type $b (sub final $copy ${layout}))`
-    const pair = `(type $parent (sub (func (param (ref $b)) (result (ref null $a)))))
-      (type $child (sub final $parent (func (param (ref null $a)) (result (ref $b)))))`
+    const parent = '(type $parent (sub (func (param (ref $b)) (result (ref null $a)))))'
+    const child = '(type $child (sub final $parent (func (param (ref null $a)) (result (ref $b)))))'
+    const pair = `${parent} ${child}`
     const groups = [`${aliases} (rec ${pair})`]
+    // The inherited field narrows to its own sibling even when the callback switches position.
+    const root = '(type $owner (sub (struct (field (ref $parent)))))'
+    const leaf = '(type (sub final $owner (struct (field (ref $child)))))'
+    groups.push(`${aliases} (rec ${parent} ${root}) (rec ${leaf} ${child})`,
+      `${aliases} (rec ${root} ${parent}) (rec ${child} ${leaf})`)
     // A later sibling must be checked without reentering the unfinished group.
     if (layout === '(func)') groups.push(`(rec ${pair} (type $a (sub (func))) (type $b (sub final $a (func))))`)
     for (const types of groups) {

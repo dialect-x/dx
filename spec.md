@@ -568,11 +568,16 @@ The checker follows one layer of a declared signature at a time and still reject
 A [recursive singleton](tests/wasm-recovery.test.dx) stays distinct from a separate callback with the same visible slots.
 The [linking tests](tests/callback-recovery.mjs) also cover recursive result references through a table and reject hidden record types at dynamic casts.
 
+[Mixed recursion groups](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can pair a record with an open or derived native callback whose signature uses earlier types.
+[Independent clients](tests/callback-recovery.mjs) check that equivalent parent groups share a declaration and a different companion field prevents linking.
+The [command checks](tests/cli-recovery.mjs) keep the open group during whole-module recovery and omit it when selecting an unrelated function.
+
 ## Next small milestone
 
-Recover open and derived native callbacks grouped with a companion record.
-Preserve the record's contribution to type identity even when only its callback is exported.
-Check inherited fields, equivalent parent groups and cross-module calls.
+Reuse storage declarations and implementation sites from unchanged scopes during editor checks.
+Resolve every implementation against the latest set of imported traits.
+Measure repeated edits, short sessions and ordinary builds.
+Compare resident results with fresh checks.
 
 ## Implementation notes
 

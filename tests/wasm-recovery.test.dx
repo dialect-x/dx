@@ -20,3 +20,17 @@
   (match (wasm/declaration (recursive-call 1) "get")
     ((Err (Expression (UnsupportedOperandType 1))) true)
     (_ false)))
+
+; The exported function has an open signature followed by a record with a field of that type.
+(test "selecting an open function preserves its companion record"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    1 13 1 78 2 80 0 96 0 0 95 1 100 0 0
+    3 2 1 0
+    7 6 1 2 103 111 0 0
+    10 4 1 2 0 11)
+    (match (wasm/declaration bytes "go")
+      ((Ok source)
+        (and (text/contains source "(struct ")
+          (text/contains source "(FnRef []) :wasm/open")
+          (text/contains source "(wasm/rec [")))
+      (_ false))))

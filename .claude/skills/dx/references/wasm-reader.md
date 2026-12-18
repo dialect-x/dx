@@ -658,6 +658,12 @@ The [linking tests](../../../../tests/cli-array-recovery.mjs) invoke a recovered
 For zero or multiple results, recovery emits `ref/values` for the named function and `export/values` for its exports.
 The tests check the exact i64 result and count side effects across direct and indirect calls.
 
+In a two-member group the callback can be open or extend an earlier open callback if its signature uses neither member of the group.
+Its slots can refer to earlier declared functions.
+The [group checks](../../../../tests/callback-recovery.mjs) link duplicate parent groups and distinguish callbacks whose companion records differ by one field.
+An immutable field can narrow to the child callback while a mutable field keeps its inherited type.
+A dynamic cast can target the callback when its parameters, results and ancestors preserve identity across modules.
+
 A trailing callback can also follow a chain of records where each record extends its immediate predecessor.
 When a parameter or result refers to the last record, the reader emits the trailing callback inline.
 That reference can appear in any position.
@@ -670,7 +676,7 @@ Selecting an export that exposes only `Node` also exposes `Point` through the co
 The [continuation tests](../../../../tests/continuation-recovery.mjs) resume the returned continuation with a record and check its field value.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
-The callback must be final and have no parent.
+A callback whose signature refers back to the record must be final and have no parent.
 The first record can extend an earlier open record outside the group.
 At least one field must refer to the callback.
 The field can be nullable or mutable, and the record can have other supported fields.
