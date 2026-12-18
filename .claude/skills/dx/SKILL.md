@@ -33,7 +33,8 @@ The second reply reports the type and definition in `forms`.
 The third returns the checked revision in `source` and leaves the file unchanged.
 To apply a [structural edit](references/commands.md#structural-editing), review the matches and run `./dx select --check --write QUERY FILE`.
 Send `check` after saving and run the affected tests.
-Check named component targets separately with `./dx check --target NAME` from the library directory.
+Check each named component target from its library directory with a workspace that includes the WIT files.
+From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. --target label)` for the label component.
 
 ## File names
 
