@@ -520,11 +520,15 @@ Each open group remembers its starting index so a closing delimiter can replace 
 The [reader tests](tests/reader.test.dx) check child identity across array growth and shorthand fields in nested pipelines.
 `reader/read-one` skips collecting the separate list of written occurrences.
 
+The effect checker follows successful records and enum values through nested `try/result` and `try/option` expressions.
+When a fallback itself uses propagation, its inner failure returns directly and its inner success supplies the outer failure.
+The [nestedDataFallbacks model](verify/README.md) checks both paths independently against the actual host calls.
+
 ## Next small milestone
 
-Follow immutable records and enum values through the success path of nested `try/result` and `try/option`.
-Use their known fields or tags when checking a later pattern.
-Keep an unknown sibling and any mapped failure visible to the caller.
+Recover [Wasm tags](std/wasm.dx) that pass typed continuations as payloads and replies.
+Preserve nullability and check that each referenced type has a supported recursion group.
+Link recovered tag imports and exports across modules.
 
 ## Implementation notes
 

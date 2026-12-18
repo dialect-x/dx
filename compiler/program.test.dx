@@ -10548,6 +10548,33 @@
       (reject mutable "run -> read -> env.read")
       (reject setup "run -> make -> read -> env.read"))))
 
+(test "nested propagation carries successes into fallback fields and keeps separate failures"
+  (let/* [
+    (failure "(variant _ Closed)")
+    (safe "(variant _ Some (variant _ Closed))")
+    (code (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum State (Closed) (Open)) (struct Cause [(tag State)]) "
+      "(fn make [(x (o/T i32/T)) (y (r/T (o/T State) State))] (r/T (-> i32/T) Cause) "
+      "  (do (try/option x :error (new Cause (try/option "
+      "    (try/result y :map-error (lambda [s] (new Cause s))) :error (new Cause " failure ")))) "
+      "    (variant _ Ok local))) "
+      "(fn run [(x (o/T i32/T)) (other (o/T State))] i32/T :effects [] "
+      "  (match (make x (variant _ Ok " safe ")) "
+      "    ((Ok f) (f)) ((Err {tag (Open)}) (read)) (_ 0)))"))
+    (reject (lambda [(source text/T)]
+      (match (check source "")
+        ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "run") "(effects)")
+      (reject (text/replace code safe "(variant _ Some (variant _ Open))"))
+      (reject (text/replace code safe "other"))
+      (reject (text/replace code (text/format "(variant _ Ok " safe ")") "(variant _ Err (variant _ Open))"))
+      (reject (text/replace (text/replace code safe "(variant _ None)") failure "(variant _ Open)")))))
+
 (test "guaranteed propagation skips the success callback and keeps earlier errors and setup"
   (let/* [
     (argument "(variant _ Ok (variant _ None))")

@@ -490,6 +490,10 @@ Compare two option fallbacks with a fallback followed by a mapped result.
 Run both failure paths and the successful callback after swapping the error arguments of a discarded call.
 Dropping an option fallback must expose a forbidden call in an arm or guard.
 
+Run `node verify/effect.mjs --model nestedDataFallbacks --mutate` for 48 programs where the fallback is itself a `try/result`, a mapped result or a `try/option`.
+Exercise the inner failure, the outer failure carrying the inner success and the final callback.
+Selecting the error payload in place of a successful record must hide a reachable host call from the checker.
+
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
 Execute all three paths while invoking only the success callback, only the error callback or neither.
 The first operand also carries a host callback in its intermediate success case that must never reach the caller.

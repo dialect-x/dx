@@ -221,12 +221,6 @@
     ((Some inner) (callable (default/row-leaf inner)))
     (_ false)))
 
-; A following propagation can inspect another standard option or result.
-(fn/private option-or-result [(type signature/Type)] bool/T
-  (match (default/payload type)
-    ((Some _) true)
-    (_ (propagation/is-result type))))
-
 (fn/private tracked [(expr body/Expr)] bool/T
   (or (callable (get expr type)) (optional-callback (get expr type))))
 
@@ -1515,6 +1509,13 @@
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     (_ (descend bindings scope tail stack))))
 
+; Preserve the successful value so a later match can inspect its fields and tags.
+(fn/private unwrap-data [(bindings inference/T) (scope Scope) (value body/Expr) (operand body/Expr)
+  (name text/T) (stack (list/T Parent))] (option/T Known)
+  (if (aggregate-result bindings value)
+    (descend bindings scope operand (list/prepend (variant _ Unwrap name) stack))
+    (resume-value bindings scope stack (variant _ None))))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
@@ -1546,22 +1547,15 @@
           (variant _ None)))))
     ((Get _ _ {checked true type type})
       (resume-value bindings scope stack (variant _ Some (stored-permission scope type))))
-    ; Unwrap one layer at a time so a nested success retains its own tag.
     ((TryOption _ operand _)
-      (match (get value type)
-        (_ :when (optional-callback (get operand type)) (descend bindings scope operand stack))
-        ((:as _ type) :when (option-or-result type)
-          (descend bindings scope operand (list/prepend (variant _ Unwrap "Some") stack)))
-        (_ (resume-value bindings scope stack (variant _ None)))))
+      (if (optional-callback (get operand type)) (descend bindings scope operand stack)
+        (unwrap-data bindings scope value operand "Some" stack)))
     ((TryResult _ operand _)
-      (match (get value type)
+      (if (callable (get value type))
         ; Learn the same success target that the construction walk sees after simplifying Err.
-        ((:as _ type) :when (callable type)
-          (let source (match (get scope project) ((Some project) (apply project operand)) (_ operand))
-            (descend bindings scope source (list/prepend (variant _ Success) stack))))
-        ((:as _ type) :when (option-or-result type)
-          (descend bindings scope operand (list/prepend (variant _ Unwrap "Ok") stack)))
-        (_ (resume-value bindings scope stack (variant _ None)))))
+        (let source (match (get scope project) ((Some project) (apply project operand)) (_ operand))
+          (descend bindings scope source (list/prepend (variant _ Success) stack)))
+        (unwrap-data bindings scope value operand "Ok" stack)))
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
