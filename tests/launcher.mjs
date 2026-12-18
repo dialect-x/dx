@@ -885,6 +885,12 @@ function checkWarmInputs(mode) {
     rmSync(node)
     writeFileSync(node, '#!/bin/bash\necho "node fallback" >&2\nexit 91\n', {flag: 'wx', mode: 0o755})
     assert.equal(invoke([mode, './main.dx']), output)
+    if (mode === 'check') {
+      const input = '(import std/array) (fn size [] i32/T (array/length (array/literal i32/T 1)))'
+      assert.equal(invoke(['check', '-'], {input, selected: ''}), '')
+      assert.equal(invoke(['check', '--compiler', compiler, '-'], {input, selected: 'invalid'}), '')
+      assert.equal(invoke(['check', '-'], {input: '(import answer)', status: 1}), '<stdin>:1:1: answer.dx: not found\n')
+    }
     for (const path of [...records, compiler, join(app, 'main.dx'), join(app, 'answer.dx'), join(checkout, 'std/cli.dx')]) {
       const bytes = readFileSync(path)
       const changed = Buffer.from(bytes)
@@ -1408,6 +1414,12 @@ async function checkCommands() {
     assert.match(invoke(check, {input: '', status: 1}), /<stdin>: empty source stream/)
     assert.match(invoke(check, {input: Buffer.from([255]), status: 1}), /<stdin>: invalid UTF-8 at byte 0/)
     assert.match(invoke(check, {input: '\n(fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
+
+    const broken = join(checkout, 'std/stream-error.dx')
+    writeFileSync(broken, '(', {flag: 'wx'})
+    assert.equal(invoke(check, {input: '(import std/stream-error)', status: 1}),
+      broken + ':1:1: unclosed delimiter, expected )\n')
+    rmSync(broken)
 
     const input = '(fn root [(x i32/T)] i32/T (+ x 1))\n'
     const location = '<stdin>:1:12'

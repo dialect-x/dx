@@ -314,5 +314,8 @@ if (import.meta.main) {
     const work = args[1]
     const {compiler, layout, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
     await mapCommand(compiler, layout, readFileSync(join(work, 'command.wasm')), positions, null, join(work, 'frames'))
+  } else if (args.length === 3 && args[0] === '--stdin-error') {
+    const message = readFileSync(0, 'utf8').trimEnd() || 'Command failed: ' + args[2]
+    console.error(sourceDiagnostic(message, {stdin: true, root: args[1], file: '<stdin>'}))
   } else await runStandalone(...args)
 }

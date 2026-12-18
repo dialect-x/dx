@@ -84,11 +84,15 @@ A [callback row](.claude/skills/dx/references/language.md#passing-a-nullable-cal
 [Type queries](compiler/position.test.dx) keep the wrapper around the callback.
 The [checker](compiler/program.test.dx) distinguishes an absent option from a present null callback when a helper chooses a fallback.
 
+With a packaged or explicitly selected compiler, [`dx check -`](dx) sends piped input straight to the dX command.
+The [launcher tests](tests/launcher.mjs) check access to the standard library, isolation from nearby files and source locations for broken imports.
+An explicit workspace keeps the ordinary layout and import rules.
+
 ## Next small milestone
 
-Reduce startup time for `./dx check -` with an installed command or an explicit compiler.
-Keep standard library imports available and the input isolated from workspace files.
-Check diagnostics, failed setup and repeated small edits against the existing path.
+Allow a nullable closure or native function reference to promise a fixed set of host effects.
+Check arguments even when the receiving function ignores them.
+Keep the contract visible in type queries and test assignments, null values and rejected calls through the ordinary compiler entry points.
 
 ## Bootstrap details
 

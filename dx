@@ -131,6 +131,7 @@ if [[ $mode == deps ]]; then
 fi
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
 if [[ $mode == search ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
+plain_compiler=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # A plain source file with a supplied compiler needs no checkout selection.
   # Keep noncanonical paths, libraries, workspaces and special heap sizes in the layout helper.
@@ -145,7 +146,7 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
           $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]]; then
       # Successful replies go directly to stdout.
       # Render failures once with the same usage and source paths as other layouts.
-      if { message=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728 \
+      if { message=$("${plain_compiler[@]}" \
         --dir "$dir::." --dir "$repo/std::std" "$2" --std-preopen --entry "${entry##*/}" inspect -- \
         "$dir" "$repo" "$3" "$mode" "${@:4}" </dev/null 2>&1 >&3 3>&-); } 3>&1; then exit 0; else status=$?; fi
       if [[ $status == 3 ]]; then printf '%s\n' "$message" >&2; exit 1; fi
@@ -383,7 +384,28 @@ if [[ $mode == check ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
   if [[ $format == check ]] && cached_inputs 2>/dev/null; then exit 0; fi
-  exec node "${runner[@]}" "" "$workspace" "$entry" "" "$format"
+  runner+=("" "$workspace" "$entry" "" "$format")
+  # Only a supplied or packaged command can skip checkout selection.
+  # Keep the first preopen empty and the diagnostic in its private parent.
+  tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
+  if [[ $entry == - && -z $local_seed && -z $workspace && /$standalone != */../* &&
+        $repo != *::* && ! -L $repo/tools/standalone.mjs && $tmp == /* ]] &&
+     type -P wasmtime mktemp cat rm >/dev/null &&
+     work=$({ cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]] && cd -P -- "$tmp" &&
+       [[ $PWD != *::* ]] && mktemp -d "${PWD%/}/dx-stdin-XXXXXXXX"; } 2>/dev/null); then
+    trap 'rm -rf -- "$work"' EXIT
+    case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
+    if ! root=$(mktemp -d "$work/root.XXXXXXXX" 2>/dev/null); then node "${runner[@]}"; exit; fi
+    args=("${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen check)
+    if "${args[@]}" >/dev/null 2>"$work/error"; then exit 0; fi
+    if IFS= read -r -n 8 prefix < "$work/error" && [[ $prefix == '<stdin>:' ]]; then
+      cat "$work/error" >&2
+    else
+      node "$repo/tools/standalone.mjs" --stdin-error "$root" "${args[*]}" < "$work/error"
+    fi
+    exit 1
+  fi
+  exec node "${runner[@]}"
 fi
 output=
 case $mode in
