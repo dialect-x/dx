@@ -146,14 +146,16 @@ Check alias identity and host calls in addition to inspecting export names.
 Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
 
-The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through shared memory.
+The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through a fixed 64 KiB page.
+Build the whole module so its re-exported memory and transfer functions are available.
+Validate UTF-16 after the last page of each field because a surrogate pair can cross a page boundary.
 The adapter returns written forms in closing order for syntax inspection.
 For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
 Use `query-info` for the file scope, required literal and original replacement strings.
 Check a file-scoped patch against both the selector library and the installed command after changing request handling.
 Only matches cross the host callback in source order, with optional head and name ranges.
 The patch adapter reports matches after validation and copies edited text to shared memory only for writes.
-Size the buffer for the output before copying and reacquire its view after memory growth.
+Copy at most 32,768 UTF-16 units per page and finish reading each result before reusing the page.
 The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
 Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
 When timing repeated queries, alternate requests between two resident processes on the same files and compare the replies byte for byte.

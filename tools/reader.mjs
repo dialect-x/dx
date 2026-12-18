@@ -1,16 +1,15 @@
 import {fileURLToPath} from 'node:url'
 import {toolModule} from './standalone.mjs'
+import {transfer} from './transfer.mjs'
 
 /**
  * Instantiates the cached dX reader for an editing session.
+ * Rejects unpaired UTF-16 surrogates in labels, source text and selector requests.
  * @returns A source range provider shared by queries, files and replacement checks.
  */
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
-  const module = toolModule(compiler, path, [
-    'ranges', 'length', 'copy-text', 'json-view', 'query', 'query-error', 'query-info', 'document', 'document-error',
-    'find-matches', 'format', 'repair', 'edit-error', 'edit-source',
-  ])
+  const module = toolModule(compiler, path)
   let hits, file, replacements
   const api = new WebAssembly.Instance(module, {
     reader: {
@@ -27,25 +26,22 @@ export function standaloneReader(compiler) {
       },
     },
   }).exports
-  function reserve(bytes) {
-    const extra = bytes - api.memory.buffer.byteLength
-    if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
-    return Buffer.from(api.memory.buffer, 0, bytes)
-  }
-  function load(source, label = '') {
-    reserve((source.length + label.length) * 2).write(source + label, 'utf16le')
-  }
-  function decode(value) {
-    const buffer = reserve(api.length(value) * 2)
-    api['copy-text'](value)
-    return buffer.toString('utf16le')
+  const page = Buffer.from(api.memory.buffer)
+  const capacity = page.length / 2
+  const {readText: decode} = transfer(api)
+  function load(text) {
+    const input = api.buffer(text.length)
+    for (let offset = 0; offset < text.length; offset += capacity) {
+      const units = page.write(text.slice(offset, offset + capacity), 'utf16le') / 2
+      api['copy-input'](input, offset, units)
+    }
+    return input
   }
   function check(message) {
-    if (api.length(message)) throw new Error(decode(message))
+    if (api.units(message)) throw new Error(decode(message))
   }
   function edit(operation, label, source) {
-    load(source, label)
-    const result = operation(source.length, label.length)
+    const result = operation(load(source), load(label))
     check(api['edit-error'](result))
     return decode(api['edit-source'](result))
   }
@@ -53,8 +49,7 @@ export function standaloneReader(compiler) {
     compiler,
     form_ranges(label, source) {
       hits = []
-      load(source, label)
-      check(api.ranges(source.length, label.length))
+      check(api['edit-error'](api.ranges(load(source), load(label))))
       return hits
     },
     format(label, source) {
@@ -64,25 +59,21 @@ export function standaloneReader(compiler) {
       return edit(api.repair, label, source)
     },
     jsonView(label, source, maxBytes = 64 * 1024 * 1024) {
-      load(source)
-      const result = api['json-view'](source.length)
-      const error = api['edit-error'](result)
-      if (api.length(error)) throw new Error(label + ': ' + decode(error))
+      const result = api['json-view'](load(source), load(label))
+      check(api['edit-error'](result))
       // Include the final newline in the same output budget as the JSON command.
       const value = api['edit-source'](result)
-      const view = api.length(value) < maxBytes ? decode(value) + '\n' : undefined
+      const view = api.units(value) < maxBytes ? decode(value) + '\n' : undefined
       if (view === undefined || Buffer.byteLength(view) > maxBytes) throw new Error(label + ': JSON view exceeds output limit')
       return view
     },
     compileRequest(source) {
-      load(source)
-      const plan = api.query(source.length)
+      const plan = api.query(load(source))
       check(api['query-error'](plan))
       return {plan, ...JSON.parse(decode(api['query-info'](plan)))}
     },
     document(label, source) {
-      load(source, label)
-      const doc = api.document(source.length, label.length)
+      const doc = api.document(load(source), load(label))
       check(api['document-error'](doc))
       return doc
     },

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
+import {toolModule} from '../tools/standalone.mjs'
 import {rangesOf, standaloneReader} from '../tools/reader.mjs'
 
 const seed = process.env.DX_COMPILER || localCompiler()
@@ -36,6 +37,60 @@ function compare(label, source) {
 
 try {
   execFileSync('./dx', ['build', 'compiler/range.dx', '-o', wasm])
+
+  // Retaining a document must prevent further writes through either input handle.
+  {
+    const reader = toolModule(seed, resolve('compiler/span.dx'))
+    const api = new WebAssembly.Instance(reader, {reader: {range() {}, hit() {}}}).exports
+    const input = api.buffer(1)
+    const name = api.buffer(1)
+    const page = new DataView(api.memory.buffer)
+    page.setUint16(0, 97, true)
+    for (const field of [input, name]) api['copy-input'](field, 0, 1)
+    const parsed = api.document(input, name)
+    assert.equal(api.units(api['document-error'](parsed)), 0)
+    page.setUint16(0, 41, true)
+    for (const field of [input, name]) {
+      assert.throws(() => api['copy-input'](field, 0, 1), WebAssembly.RuntimeError)
+    }
+    assert.equal(api.memory.buffer.byteLength, 65536)
+    assert.throws(() => api.memory.grow(1), RangeError)
+  }
+
+  // The host can supply units that no UTF-8 source file can contain.
+  // A source and its label must never complete one another's surrogate pair.
+  for (const method of ['form_ranges', 'document', 'format', 'repair']) {
+    assert.throws(() => compiler[method]('input.dx', 'x\r\n;🙂\ud800\nok'),
+      {name: 'Error', message: 'input.dx:2:3: unpaired UTF-16 surrogate'})
+    assert.throws(() => compiler[method]('bad\udc00', 'ok'),
+      {name: 'Error', message: '<label>:1:4: unpaired UTF-16 surrogate'})
+    assert.throws(() => compiler[method]('\udc00', 'x\ud800'),
+      {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
+  }
+  assert.throws(() => compiler.compileRequest('(replace (atom a) "x\udc00")'),
+    {name: 'Error', message: '<selector>:1:21: unpaired UTF-16 surrogate'})
+  assert.throws(() => compiler.jsonView('input.json', '"🙂\udfff"'),
+    {name: 'Error', message: 'input.json: unpaired UTF-16 surrogate at offset 3'})
+  assert.throws(() => compiler.jsonView('\ud800', 'null'),
+    {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
+
+  // Split a valid pair at the edge of a transfer page in both input and output.
+  const prefix = ';'.padEnd(32767, '.') + '🙂\r\n'
+  const label = 'p'.repeat(32767) + '𐐷.dx'
+  const source = prefix + '(λ x)'
+  const roots = compiler.document(label, source)
+  const offset = prefix.length
+  assert.deepEqual(compiler.form_ranges(label, source),
+    [[offset + 1, offset + 2], [offset + 3, offset + 4], [offset, offset + 5]])
+  assert.equal(compiler.format(label, source), source)
+  assert.throws(() => compiler.form_ranges(label, prefix + ')'),
+    {message: label + ':2:1: unexpected closing delimiter )'})
+  const replace = compiler.compileRequest(prefix + '(replace (atom x) "🙂")')
+  const patch = compiler.matches(replace, {source, label, roots}, true, true)
+  assert.equal(patch.updated, prefix + '(λ "🙂")')
+  assert.deepEqual(patch.nodes, [{path: label, line: 2, column: 4, start: offset + 3, end: offset + 4,
+    text: 'x', replacement: '"🙂"'}])
+
   const nested = '; ]\r\n(😀 ["a\\"b" -0])'
   const written = [[6, 8], [10, 16], [17, 19], [9, 20], [5, 21]]
   assert.deepEqual(rangesOf(compiler, 'nested', nested), written)
