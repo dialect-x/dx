@@ -1,3 +1,5 @@
+import {catalogReader} from '../tools/documentation.mjs'
+import {localCompiler} from '../tools/local-compiler.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -31,6 +33,23 @@ const source = [
   '(test "same" [seed]', '  (= (value) (+ 4 seed)))', '  ~~~~',
 ].join('\r\n')
 try {
+  const reader = catalogReader(process.env.DX_COMPILER || localCompiler())
+  const padded = 'x'.repeat(32767) + '🙂'
+  const opening = padded + '\r\n~~~dx\r\n'
+  const body = '(test "' + padded + '"\r\ntrue)\r\n'
+  const markdown = opening + body + '~~~\r\n'
+  assert.deepEqual(reader.examples(markdown, padded), [[1, 2, opening.length, opening.length + body.length]])
+  assert.equal(reader.formatExamples(markdown), markdown.replace('true)', '  true)'))
+  for (const operation of ['catalog', 'formatExamples', 'examples', 'exampleSource']) {
+    assert.throws(() => reader[operation]('🙂\udfff'),
+      {name: 'Error', message: 'unpaired UTF-16 surrogate in source at offset 2'})
+  }
+  assert.throws(() => reader.examples(markdown, 'x\ud800'),
+    {name: 'Error', message: 'unpaired UTF-16 surrogate in term at offset 1'})
+  assert.throws(() => reader.catalog({length: -1}), TypeError)
+  assert.throws(() => reader.examples(markdown, 42), TypeError)
+  assert.deepEqual(reader.examples(markdown, 'missing'), [])
+
   const check = (...paths) => spawnSync(join(repo, 'tools/check-docs.sh'), paths, {cwd, encoding: 'utf8'})
   writeFileSync(join(cwd, 'valid.dx'), '#!/usr/bin/env dx\n; Reads.\n(fn read [] i32/T 1)', {flag: 'wx'})
   const valid = check('valid.dx')

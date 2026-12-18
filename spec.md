@@ -175,8 +175,10 @@ The shell rejects invalid session input and output paths before rebuilding.
 
 The launcher uses [the dX import reader](tools/host-import.dx) after fallback validation for modules the host engine cannot inspect directly.
 It decodes the full import section before reporting any functions, including those after memory64 limits and custom page sizes.
-The compiler adapter, source reader, host import reader, source mapper and recovery tool use [one fixed transfer page per instance](std/transfer.dx).
-The [source reader](compiler/span.dx) validates each complete label, source and selector before retaining its packed UTF-16 storage.
+The compiler adapter, source and documentation readers, host import reader, source mapper and recovery tool use [one fixed transfer page per instance](std/transfer.dx).
+`transfer/seal-text` shares the packed input as text and prevents further writes through the original handle.
+The compiler and both readers validate the sealed text before accepting it, including pairs that cross page boundaries.
+The [source reader](compiler/span.dx) reports invalid labels, source files and selectors separately.
 The [range tests](tests/source-ranges.mjs) exercise surrogate pairs across page boundaries and isolated units in separate fields.
 
 [Higher-order helpers](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) can name the callback cases of a standard result beneath consecutive standard options.

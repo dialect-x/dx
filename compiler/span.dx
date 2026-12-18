@@ -17,28 +17,17 @@
 ; Reports the matched range, optional head and name ranges, rule index and one-based source position.
 (import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
 
-(export "memory" (memory transfer/page)) ; Exchanges one page at a time with the reader host.
+(export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
+(export "text-buffer" transfer/text-buffer) ; Allocates a complete text input.
+(export "copy-units" transfer/read-text) ; Loads one page of input.
 (export "units" transfer/unit-count) ; Counts UTF-16 units in a reply.
 (export "copy-text" transfer/write-text) ; Copies a page of a reply.
 
-; Owns packed UTF-16 while the host supplies pages for one complete field.
-(struct/opaque Input [(data u16-array/T) (mut sealed bool/T)])
-
-; Allocates a fresh buffer for one complete source or label.
-(fn buffer [(size i32/T)] Input (new Input (u16-array/repeat 0 size) false))
-
-; Writes the next page without allowing later mutation of parsed text.
-(fn copy-input [(input Input) (offset i32/T) (count i32/T)] unit/T
-  (if (get input sealed) (trap) (transfer/read-units (get input data) offset count)))
-
 ; The formatter and selectors slice original text, including comments and quoted spellings.
 ; Check each complete field separately before any operation can retain it.
-(fn/private checked [(input Input) (label text/T) (json bool/T :default false)] (result/T text/T text/T)
-  (let/* [
-    (_ (set input sealed true))
-    (units (get input data))
-    (source (ref/cast text/T units))]
-    (match (utf16/scalar-count units)
+(fn/private checked [(input transfer/TextInput) (label text/T) (json bool/T :default false)] (result/T text/T text/T)
+  (let source (transfer/seal-text input)
+    (match (utf16/scalar-count (ref/cast u16-array/T source))
       ((Ok _) (variant _ Ok source))
       ((Err at)
         (raise (if json (text/format label ": unpaired UTF-16 surrogate at offset " at)
@@ -46,14 +35,14 @@
 
 (struct/private File [(label text/T) (source text/T)])
 
-(fn/private file [(data Input) (name Input) (json bool/T :default false)] (result/T File text/T)
+(fn/private file [(data transfer/TextInput) (name transfer/TextInput) (json bool/T :default false)] (result/T File text/T)
   (let/* [
     (label (try/result (checked name "<label>")))
     (source (try/result (checked data label json)))]
     (variant _ Ok (new File label source))))
 
 ; Reports written forms after the entire source parses successfully.
-(fn ranges [(data Input) (name Input)] (result/T text/T text/T)
+(fn ranges [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
   (let {:label :source} (try/result (file data name))
     (match (reader/read source)
       ((Ok doc)
@@ -63,19 +52,19 @@
       ((Err error) (raise (reader/format-error label source error))))))
 
 ; Converts the JSON input buffer to a read-only S-expression view.
-(fn json-view [(data Input) (name Input)] (result/T text/T text/T)
+(fn json-view [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
   (let {:label :source} (try/result (file data name :json true))
     (result/map-error (sexp/json-view source) (lambda [message] (text/format label ": " message)))))
 
 ; Compiles a listing, source selector or patch for reuse across files.
-(fn query [(data Input)] (result/T selector/Request text/T)
+(fn query [(data transfer/TextInput)] (result/T selector/Request text/T)
   (selector/try-parse-request (try/result (checked data "<selector>"))))
 
 ; Keeps a parsed source and builds its line index only for detailed matches.
 (struct/opaque Document [(source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
 
 ; Reads one document for reuse across queries.
-(fn document [(data Input) (name Input)] (result/T Document text/T)
+(fn document [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
   (let/* [
     ({:label :source} (try/result (file data name)))
     (tree (try/result (selector/try-read label source)))]
@@ -156,13 +145,13 @@
             (variant _ Ok (get patch source))))))))
 
 ; Formats the original source and reports errors with its file label.
-(fn format [(data Input) (name Input)] (result/T text/T text/T)
+(fn format [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
   (let {:label :source} (try/result (file data name))
     (result/map-error (formatter/try-format source) (lambda [error]
       (reader/diagnostic label source (get error offset) (get error message))))))
 
 ; Repairs an unreadable source and reports errors against its original text.
-(fn repair [(data Input) (name Input)] (result/T text/T text/T)
+(fn repair [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
   (let {:label :source} (try/result (file data name))
     (result/map-error (formatter/try-repair source) (lambda [error]
       (reader/diagnostic label source (get error offset) (get error message))))))

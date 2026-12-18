@@ -1649,6 +1649,11 @@ Use `transfer/read-units` to receive up to 32,768 little-endian UTF-16 units int
 For output, pair `transfer/byte-count` with `transfer/write-bytes` or `transfer/unit-count` with `transfer/write-text`.
 Text uses little-endian UTF-16 and a page holds up to 32,768 code units, including a possible trailing high surrogate.
 
+For a complete text input, allocate `transfer/text-buffer` with its total length in UTF-16 code units.
+Call `transfer/read-text` for each page and then `transfer/seal-text` to share the packed storage as text without copying.
+Sealing preserves unpaired surrogates and makes later writes through the input handle trap.
+To require valid UTF-16, call `utf16/scalar-count` on `(ref/cast u16-array/T source)` after sealing so a pair can span two pages.
+
 ### Packed 16-bit arrays
 
 Use `u16-array/T` for mutable 16-bit slots in the self-hosted compiler.

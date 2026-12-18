@@ -32,8 +32,8 @@ Use the name offset with `dx type --with-definition FILE --offsets N` on the sam
 A name can appear on a later line than its declaration.
 
 ```sh
-./dx help --file pkg/catalog.dx length
-./dx help --sexp --file pkg/catalog.dx length | ./dx select --forms '(child (form member) (form location))' -
+./dx help --file pkg/catalog.dx catalog
+./dx help --sexp --file pkg/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
 ./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
 ./dx help --sexp std/immutable-array
 ./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -

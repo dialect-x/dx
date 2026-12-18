@@ -1,7 +1,7 @@
 ; @module
 ; Adapts the documentation reader for help, formatting and tests.
 ;
-; The host writes one document into the shared buffer and reads the result as UTF-16.
+; The host exchanges UTF-16 text one page at a time.
 
 (import doc/declaration)
 (import doc/markdown)
@@ -9,35 +9,44 @@
 (import std/array)
 (import std/comment)
 (import std/json)
+(import std/pair)
 (import std/text)
+(import std/transfer)
+(import std/utf16)
 (import std/vector)
 
-; Stores source and output text at separate times during a query.
-(memory scratch 1)
-; Shares the scratch buffer with the help command.
-(export "memory" (memory scratch))
+(export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
+(export "text-buffer" transfer/text-buffer) ; Allocates a complete text input.
+(export "copy-units" transfer/read-text) ; Loads one page of input.
+(export "units" transfer/unit-count) ; Counts UTF-16 units in a reply.
+(export "copy-text" transfer/write-text) ; Copies a page of a reply.
 
-(fn/private input [(size i32/T) (base i32/T :default 0)] text/T
-  (let units (array/init size (lambda [i] (memory/load-u16 scratch (* (+ base i) 2))))
-    (text/from-code-units units 0 size)))
+(fn/private checked [(input transfer/TextInput) (term bool/T)] (pair/T i32/T text/T)
+  (let source (transfer/seal-text input)
+    (match (utf16/scalar-count (ref/cast u16-array/T source))
+      ((Ok _) (pair/make 0 source))
+      ((Err at) (pair/make 1 (text/format "unpaired UTF-16 surrogate in "
+        (if term "term" "source") " at offset " at))))))
+
+; Seals one complete input and returns a status with its text or diagnostic.
+(export/values "checked" checked)
 
 ; Formats the documentation fragments and returns empty text if the source was unchanged.
-(fn format-examples [(size i32/T)] text/T
-  (let source (input size)
-    (let edited (markdown/format-examples source)
-      (if (ref/same edited source) "" edited))))
+(fn format-examples [(source text/T)] text/T
+  (let edited (markdown/format-examples source)
+    (if (ref/same edited source) "" edited)))
 
 ; Reports the fence number, opening line and UTF-16 body range for each matching dX example.
-(fn examples [(size i32/T) (count i32/T)] text/T
+(fn examples [(source text/T) (term text/T)] text/T
   (let out ((vector/create text/T))
     (do
-      (markdown/for-each-example (input size) (input count size) (lambda [index block]
+      (markdown/for-each-example source term (lambda [index block]
         (vector/push out (text/format "[" index "," (get block line) "," (get block start) "," (get block end) "]"))))
       (text/format "[" (text/join (array/of-vector out) ",") "]"))))
 
 ; Returns the test module with its examples exposed or empty text if there are none.
-(fn example-source [(size i32/T)] text/T
-  (match (tag/example-source (input size)) ((Some source) source) (_ "")))
+(fn example-source [(source text/T)] text/T
+  (match (tag/example-source source) ((Some source) source) (_ "")))
 
 ; Keeps the original spelling of each token while removing comments and line breaks.
 (fn/private compact [(s text/T) (at i32/T) (end i32/T)] text/T
@@ -60,21 +69,8 @@
       ",\"doc\":" (json/quote doc) "}")))
 
 ; Reads a source snapshot and returns the module overview and public members in source order.
-(fn catalog [(size i32/T)] text/T
+(fn catalog [(source text/T)] text/T
   (let/* [
-    (source (input size))
     (header (match (comment/maybe-header source) ((Some h) (get h markdown)) (_ "")))
     (entries (array/map (declaration/entries source) member))]
     (text/format "{\"header\":" (json/quote header) ",\"members\":[" (text/join entries ",") "]}")))
-
-; Counts UTF-16 units before the host reserves output space.
-(fn length [(s text/T)] i32/T (text/code-unit-length s))
-
-(fn/private copy-rest [(s text/T) (at i32/T)] unit/T
-  (if (= at (text/code-unit-length s)) ()
-    (do
-      (memory/store-i16 scratch (* 2 at) (text/code-unit-at s at))
-      (copy-rest s (+ at 1)))))
-
-; Copies the result into the resized buffer.
-(fn copy-text [(s text/T)] unit/T (copy-rest s 0))

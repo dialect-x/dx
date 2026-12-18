@@ -1,4 +1,3 @@
-import {catalogExports} from './documentation.mjs'
 import {compileStandalone} from './standalone.mjs'
 import {constants, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -39,8 +38,7 @@ try {
     copyFileSync(join(root, file), join(destination, file), constants.COPYFILE_EXCL)
   }
   writeFileSync(join(destination, 'lib/dx.wasm'), bytes, {flag: 'wx'})
-  const catalog = compileStandalone(compiler, join(root, 'pkg/catalog.dx'), 'emit',
-    {names: catalogExports})
+  const catalog = compileStandalone(compiler, join(root, 'pkg/catalog.dx'), 'module')
   writeFileSync(join(destination, 'lib/catalog.wasm'), catalog, {flag: 'wx'})
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})

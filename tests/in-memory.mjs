@@ -267,6 +267,12 @@ for (const end of [8192, words, 2 * words, 4 * words]) {
   assert.throws(() => adapter['copy-units'](input, 0, 1), WebAssembly.RuntimeError)
   assert.throws(() => adapter['copy-units'](packed, 0, 1), TypeError)
   assert.equal(compiler.unpack(packed), source)
+  // Failed validation seals the input as well.
+  const invalid = adapter.units(1)
+  page.setUint16(0, 0xdfff, true)
+  adapter['copy-units'](invalid, 0, 1)
+  assert.throws(() => adapter.pack(invalid), WebAssembly.RuntimeError)
+  assert.throws(() => adapter['copy-units'](invalid, 0, 1), WebAssembly.RuntimeError)
   const checked = adapter.check(adapter.open(path, adapter.loader(files, adapter.files()), 0))
   assert.equal(compiler.unpack(adapter.diagnostic(checked)), '')
 }

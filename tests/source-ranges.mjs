@@ -42,16 +42,16 @@ try {
   {
     const reader = toolModule(seed, resolve('compiler/span.dx'))
     const api = new WebAssembly.Instance(reader, {reader: {range() {}, hit() {}}}).exports
-    const input = api.buffer(1)
-    const name = api.buffer(1)
+    const input = api['text-buffer'](1)
+    const name = api['text-buffer'](1)
     const page = new DataView(api.memory.buffer)
     page.setUint16(0, 97, true)
-    for (const field of [input, name]) api['copy-input'](field, 0, 1)
+    for (const field of [input, name]) api['copy-units'](field, 0, 1)
     const parsed = api.document(input, name)
     assert.equal(api.units(api['document-error'](parsed)), 0)
     page.setUint16(0, 41, true)
     for (const field of [input, name]) {
-      assert.throws(() => api['copy-input'](field, 0, 1), WebAssembly.RuntimeError)
+      assert.throws(() => api['copy-units'](field, 0, 1), WebAssembly.RuntimeError)
     }
     assert.equal(api.memory.buffer.byteLength, 65536)
     assert.throws(() => api.memory.grow(1), RangeError)

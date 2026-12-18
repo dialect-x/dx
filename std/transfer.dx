@@ -51,6 +51,24 @@
         (u16-array/set items (+ at 1) (i32/>>> pair 16))
         (read-units items offset i))))))
 
+; Owns a packed text buffer until the host has supplied every page.
+(struct/opaque TextInput [(data u16-array/T) (mut sealed bool/T)])
+
+; Allocates space for `size` UTF-16 code units and initializes them to zero.
+(fn text-buffer [(size i32/T)] TextInput
+  (new TextInput (u16-array/repeat 0 size) false))
+
+; Copies a page of UTF-16 code units at the given offset in the text buffer.
+; Traps if the input has already been sealed.
+(fn read-text [(input TextInput) (offset i32/T) (count i32/T)] unit/T
+  (if (get input sealed) (trap) (read-units (get input data) offset count)))
+
+; Prevents further writes through the input and shares its contents as text without copying.
+; Preserves all UTF-16 code units, including unpaired surrogates.
+(fn seal-text [(input TextInput)] text/T
+  (do (set input sealed true)
+    (ref/cast text/T (get input data))))
+
 ; Counts the UTF-16 code units in a text result.
 (fn unit-count [(s text/T)] i32/T (text/code-unit-length s))
 

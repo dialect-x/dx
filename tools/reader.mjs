@@ -26,17 +26,7 @@ export function standaloneReader(compiler) {
       },
     },
   }).exports
-  const page = Buffer.from(api.memory.buffer)
-  const capacity = page.length / 2
-  const {readText: decode} = transfer(api)
-  function load(text) {
-    const input = api.buffer(text.length)
-    for (let offset = 0; offset < text.length; offset += capacity) {
-      const units = page.write(text.slice(offset, offset + capacity), 'utf16le') / 2
-      api['copy-input'](input, offset, units)
-    }
-    return input
-  }
+  const {inputText: load, readText: decode} = transfer(api)
   function check(message) {
     if (api.units(message)) throw new Error(decode(message))
   }

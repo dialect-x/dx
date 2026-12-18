@@ -1,6 +1,7 @@
 /** Exchanges packed bytes and text through the fixed page of a dX tool. */
 export function transfer(api) {
   const page = Buffer.from(api.memory.buffer)
+  const capacity = page.length / 2
 
   function input(bytes) {
     const target = api.buffer(bytes.length)
@@ -10,9 +11,19 @@ export function transfer(api) {
     return target
   }
 
+  // Split by unit count so a pair may straddle adjacent pages in either direction.
+  function inputText(text) {
+    if (typeof text !== 'string') throw new TypeError('Expected a string')
+    const target = api['text-buffer'](text.length)
+    for (let offset = 0; offset < text.length; offset += capacity) {
+      const count = page.write(text.slice(offset, offset + capacity), 'utf16le') / 2
+      api['copy-units'](target, offset, count)
+    }
+    return target
+  }
+
   function readText(value) {
     const length = api.units(value)
-    const capacity = page.length / 2
     let result = ''
     for (let offset = 0; offset < length; offset += capacity) {
       const count = Math.min(length - offset, capacity)
@@ -32,5 +43,5 @@ export function transfer(api) {
     return bytes
   }
 
-  return {input, readText, readBytes}
+  return {input, inputText, readText, readBytes}
 }

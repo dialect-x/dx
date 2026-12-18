@@ -214,7 +214,7 @@ Pass a symbol for its full documentation or pipe the public signatures into a se
 
 ```sh
 ./dx help --file pkg/catalog.dx
-./dx help --file pkg/catalog.dx length
+./dx help --file pkg/catalog.dx catalog
 ./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
 ```
 

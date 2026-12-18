@@ -1,4 +1,5 @@
 (import std/equal)
+(import std/text)
 (import std/transfer)
 
 (test "byte transfers honor each offset and preserve untouched bytes"
@@ -33,3 +34,27 @@
       (and (= (u16-array/get units 0) 10) (= (u16-array/get units 1) 955)
         (= (u16-array/get units 2) 55357) (= (u16-array/get units 3) 56898)
         (= (u16-array/get units 4) 10)))))
+
+(test "sealing a text input joins split pairs and preserves the packed data across page reuse"
+  (let/* [
+    (input (transfer/text-buffer 4))
+    (_ (transfer/write-text "A🙂B" 0 2))
+    (_ (transfer/read-text input 0 2))
+    (_ (transfer/write-text "A🙂B" 2 2))
+    (_ (transfer/read-text input 2 2))
+    (source (transfer/seal-text input))
+    (_ (transfer/write-text "xxxx" 0 4))]
+    (and (text/= source "A🙂B")
+      (ref/same source (transfer/seal-text input))
+      (text/= (transfer/seal-text (transfer/text-buffer 0)) ""))))
+
+(test "sealing preserves raw UTF-16 units even when they are not Unicode scalars"
+  (let/* [
+    (input (transfer/text-buffer 3))
+    (_ (transfer/write-bytes (byte-array/literal 0 216 0 0 255 223) 0 6))
+    (_ (transfer/read-text input 0 3))
+    (source (transfer/seal-text input))]
+    (and (= (text/code-unit-length source) 3)
+      (= (text/code-unit-at source 0) 55296)
+      (= (text/code-unit-at source 1) 0)
+      (= (text/code-unit-at source 2) 57343))))

@@ -1172,6 +1172,23 @@ async function checkLauncher() {
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
+  // A sealed input can no longer mutate the text returned by the bundled reader.
+  const api = new WebAssembly.Instance(catalog).exports
+  assert.equal(api.memory.buffer.byteLength, 65536)
+  assert.throws(() => api.memory.grow(1), RangeError)
+  const input = api['text-buffer'](2)
+  const page = new DataView(api.memory.buffer)
+  page.setUint16(0, 0xd83d, true)
+  api['copy-units'](input, 0, 1)
+  page.setUint16(0, 0xde42, true)
+  api['copy-units'](input, 1, 1)
+  const [failed, text] = api.checked(input, false)
+  assert.equal(failed, 0)
+  page.setUint16(0, 0, true)
+  assert.throws(() => api['copy-units'](input, 0, 1), WebAssembly.RuntimeError)
+  assert.throws(() => api['copy-units'](text, 0, 1), TypeError)
+  api['copy-text'](text, 0, api.units(text))
+  assert.equal(Buffer.from(api.memory.buffer, 0, 4).toString('utf16le'), '🙂')
   for (const file of ['LICENSE', 'AUTHORS.md']) {
     assert.deepEqual(readFileSync(join(checkout, file)), readFileSync(join(repo, file)))
   }

@@ -198,22 +198,14 @@
 (export "offsets" transfer/word-buffer) ; Reserves space for signed offsets.
 (export "copy-offsets" transfer/read-words) ; Loads one page of signed offsets.
 
-; Owns a mutable input buffer until validation seals it as text.
-(struct/opaque Input [(data u16-array/T) (mut sealed bool/T)])
+(export "units" transfer/text-buffer) ; Reserves packed slots for a complete UTF-16 string.
+(export "copy-units" transfer/read-text) ; Loads one page of UTF-16 units.
 
-; Reserves packed slots for a complete UTF-16 string.
-(fn units [(count i32/T)] Input (new Input (u16-array/repeat 0 count) false))
-
-; Loads one page of UTF-16 units.
-(fn copy-units [(input Input) (offset i32/T) (count i32/T)] unit/T
-  (if (get input sealed) (trap)
-    (transfer/read-units (get input data) offset count)))
-
-; Validates all pages together and prevents further writes before sharing the packed buffer.
-(fn pack [(input Input)] text/T
-  (let items (get input data)
-    (match (utf16/scalar-count items)
-      ((Ok _) (do (set input sealed true) (ref/cast text/T items)))
+; Seals the packed buffer and validates all its pages together before returning the text.
+(fn pack [(input transfer/TextInput)] text/T
+  (let source (transfer/seal-text input)
+    (match (utf16/scalar-count (ref/cast u16-array/T source))
+      ((Ok _) source)
       (_ (trap)))))
 
 (export "length" transfer/unit-count) ; Counts UTF-16 code units in a reply.

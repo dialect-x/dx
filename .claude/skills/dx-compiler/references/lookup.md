@@ -25,7 +25,7 @@ Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution 
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
 The distributor builds `lib/catalog.wasm` from [the dX documentation reader](../../../../pkg/catalog.dx) using the supplied compiler.
-Keep the checkout and packaged export lists together in `tools/documentation.mjs`.
+Build the checkout reader and packaged reader as modules so the exports in `pkg/catalog.dx` include the shared transfer page and its helpers.
 After changing fence or example handling, run `tests/commands.sh doc-test launcher` to cover both the source checkout and the package without its build sources.
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
 The launcher test compares the full output, including source signatures, documentation and built-ins.
