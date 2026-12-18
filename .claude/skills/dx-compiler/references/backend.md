@@ -5,6 +5,8 @@
 When changing an enum payload in the emitter, search for the case name in tests as well as the qualified type.
 Inferred constructors such as `(variant _ Record ...)` can appear only in fixtures.
 Run `./dx test compiler/binary.test.dx compiler/pipeline.test.dx` before starting the clean bootstrap.
+When eliminating enum field loads, retain the payload cast for an arm that ignores every field.
+Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a foreign value with the right tag and the wrong payload layout still traps.
 
 When testing deep type graphs, expose the root in a reachable function signature.
 An unused declaration can disappear before layout and a successful type check alone does not exercise emission.

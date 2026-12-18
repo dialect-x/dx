@@ -1018,6 +1018,8 @@ The checker reports the type at the hole and checks that it supports the request
 [Dense matches](.claude/skills/dx/references/types.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
 The emitter limits tables to 256 entries with at least half the slots occupied.
 Guards, sparse labels and nested payload tests keep ordered matching.
+Ordered matches skip wildcard field reads while retaining the enum tag and payload cast checks.
+Direct bindings save their field before the guard runs without testing the saved value.
 Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.
 An initializer can use a private type alias without exposing it in a public global’s signature.
 [Global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) can read immutable globals through direct imports.

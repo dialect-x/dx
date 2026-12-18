@@ -2256,6 +2256,21 @@ function checkJumpTables() {
   const nested = compareEmission(source.replace('((C x) (- 0 x))', '((C -3) 3)') + '(_ 2))))',
     [[-3], [-4], [0], [1], [7]], {results: [3, 2, 2, 4, 7]})
   assert.doesNotMatch(listing(nested), /br_table/)
+
+  const fields = compareEmission(`
+(enum Row (Pair i32/T i32/T) (Single i32/T))
+(fn f [(n i32/T)] i32/T
+  (let item (if (< n 0) (variant Row Single n) (variant Row Pair 7 n))
+    (match item
+      ((Pair _ x) :when (> x 0) x)
+      ((Pair _ _) 42)
+      ((Single _) -1))))`, [[-3], [0], [5]], {results: [-1, 42, 5]})
+  const wat = listing(fields)
+  assert.doesNotMatch(wat, /struct\.get \d+ 1\b|i32\.and\b/)
+  assert.match(wat, /struct\.get \d+ 2\b/)
+  // A foreign module can supply Pair fields with the tag of Single.
+  const malformed = assemble(wat.replace(/i32\.const 0(?=\s+i32\.const 7\s+local\.get 0\s+struct\.new)/, 'i32.const 1'))
+  assert.throws(() => malformed.f(5), WebAssembly.RuntimeError)
 }
 
 function checkWidePatterns() {

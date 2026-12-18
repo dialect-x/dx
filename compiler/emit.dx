@@ -798,8 +798,7 @@
             (_ (do (read-slot state index)
               (constant out i)
               (gc out load type)
-              (try/result (project state part))
-              (vector/push out 113))))
+              (try/result (project-field state part)))))
             (variant _ Ok (+ i 1))))))
       (match rest
         ((Capture token) (capture-rest state index type (array/length parts) load token))
@@ -816,10 +815,11 @@
     (do (constant out 1)
       (array/try-for-each members (lambda [(member pattern/Projection)] (result/T unit/T signature/Error)
         (let part (get member pattern)
-          (do (read-slot state index)
-            (access out 2 entry (get member field))
-            (try/result (project state part))
-            (variant _ Ok (vector/push out 113)))))))))
+          (match (get part op)
+            ((Wildcard) (variant _ Ok ()))
+            (_ (do (read-slot state index)
+              (access out 2 entry (get member field))
+              (project-field state part))))))))))
 
 ; The validator cannot infer definite assignment across a successful pattern branch.
 ; Conditional reference slots allow null until the matching path initializes them.
@@ -839,9 +839,15 @@
       ({head (Builtin) name (:or "Nullable" "funcref")} (load (get state out) index))
       (_ (read-slot state index))))))
 
-(fn/private project [(state State) (part pattern/T)] (result/T unit/T signature/Error)
-  (let type (try/result (layout state (get part type)))
-    (predicate state (save state (conditional type)) part)))
+; A direct binding captures the field before the guard without changing the accumulated test.
+(fn/private project-field [(state State) (part pattern/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (type (try/result (layout state (get part type))))
+    (index (save state (conditional type)))]
+    (match (get part op)
+      ((Bind) (variant _ Ok (vector/push (get state slots) (new Binding (get part form) index))))
+      (_ (do (try/result (predicate state index part))
+        (variant _ Ok (vector/push (get state out) 113)))))))
 
 ; Alternatives may bind the same name to different positions.
 ; Copy the first successful choice's values into shared locals.
@@ -899,17 +905,24 @@
           (do (vector/push out 4)
             (vector/push out 127)
             (constant out 1)
-            (try/result (array/try-fold parts 1
-              (lambda [(i i32/T) (part pattern/T)] (result/T i32/T signature/Error)
-                (do (read-slot state index)
-                  (vector/push out 251)
-                  (vector/push out 22)
-                  (binary/signed out target)
-                  (gc out 2 target)
-                  (binary/unsigned out i)
-                  (try/result (project state part))
-                  (vector/push out 113)
-                  (variant _ Ok (+ i 1))))))
+            ; A malformed external value must still fail its cast even when every field is ignored.
+            (if (array/all parts (lambda [part] (match (get part op) ((Wildcard) true) (_ false))))
+              (do (read-slot state index)
+                (cast out false (variant _ Ref target))
+                (vector/push out 26))
+              (do
+                (try/result (array/try-fold parts 1
+                  (lambda [(i i32/T) (part pattern/T)] (result/T i32/T signature/Error)
+                    (do
+                      (match (get part op)
+                        ((Wildcard) ())
+                        (_ (do (read-slot state index)
+                          (cast out false (variant _ Ref target))
+                          (gc out 2 target)
+                          (binary/unsigned out i)
+                          (try/result (project-field state part)))))
+                      (variant _ Ok (+ i 1))))))
+                ()))
             (vector/push out 5)
             (constant out 0)
             (variant _ Ok (vector/push out 11))))))))
@@ -940,7 +953,7 @@
             (vector/push out 127)
             (load out index)
             (cast out false target)
-            (try/result (project (nested state) child))
+            (try/result (predicate (nested state) (save state (conditional target)) child))
             (vector/push out 5)
             (constant out 0)
             (variant _ Ok (vector/push out 11)))))
@@ -1343,13 +1356,11 @@
           (let field (array/get fields i)
             (match (get field op)
               ((Bind)
-                (let type (try/result (layout state (get field type)))
-                  (do (read-slot state index)
-                    (cast out false (variant _ Ref target))
-                    (gc out 2 target)
-                    (binary/unsigned out (+ i 1))
-                    (vector/push (get state slots) (new Binding (get field form) (save state (conditional type))))
-                    (variant _ Ok ()))))
+                (do (read-slot state index)
+                  (cast out false (variant _ Ref target))
+                  (gc out 2 target)
+                  (binary/unsigned out (+ i 1))
+                  (project-field state field)))
               (_ (variant _ Ok ()))))))))
     (_ (variant _ Ok ()))))
 
