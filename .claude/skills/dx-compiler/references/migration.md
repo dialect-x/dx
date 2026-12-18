@@ -639,6 +639,9 @@ Match record projections by declaration and field index even when initializers o
 Leave a missing slot in a matching case unknown.
 Bind before visiting guards and preserve the separate `option/T` callback handling.
 Run `node verify/effect.mjs --model payloads --mutate` to catch a missing second visit when only the case changes.
+When testing merged `:or` bindings, pass a runtime choice into the match.
+A statically known constructor can select one alternative before the merge runs.
+Use `--model alternatives --mutate` to check the shared binding on both paths.
 Use `--model patterns --mutate` to check nested record selection and `--model mutable --mutate` for aliased writes.
 When a refactor moves a mutation site, update the verifier and replay that mutation to confirm it still produces an executable counterexample.
 

@@ -1,0 +1,16 @@
+; Supplies the second branch's callback.
+(import/fn read "env" "read" [] i32/T)
+
+(struct/private Hooks [(left (-> i32/T)) (right (-> i32/T))])
+(enum/private Job (First Hooks) (Second Hooks))
+
+(fn/private local [] i32/T 42)
+
+(fn/private invoke [(job Job)] i32/T
+  (match job
+    ((:or (First {left f right _}) (Second {left _ right f})) (f))))
+
+; Chooses the callback at runtime so both alternatives contribute to the same binder.
+(fn root [(flag bool/T)] i32/T
+  (let hooks (new Hooks local read)
+    (invoke (if flag (variant Job First hooks) (variant Job Second hooks)))))

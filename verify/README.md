@@ -752,8 +752,10 @@ The generator varies initializer order, function representation, invocation in a
 The model selects by case and field name, then weights the first result twice and counts both visits to the host.
 A callback bound only in the other case must contribute no host access.
 
-Run `node verify/effect.mjs --model alternatives --mutate` for the same 128 programs with the two arms combined into one `:or` pattern.
-The expected result and call count stay the same even though the guard and body now share one binder.
+Run `node verify/effect.mjs --model alternatives --mutate` for those 128 programs with the two arms combined into one `:or` pattern and one [runtime choice](../tests/fixtures/alternative-target.dx).
+The 128 fixed choices retain their expected result and call count even though the guard and body share one binder.
+The runtime choice requires both projections to reach that binder.
+Only the second branch calls the host, so dropping it must produce an executable counterexample.
 
 Run `node verify/effect.mjs --model branches --mutate` for 256 programs that choose a record with `if`.
 The branches initialize the fields in opposite orders and independently choose a local function or a host import for each field.

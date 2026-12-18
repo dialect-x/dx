@@ -796,6 +796,8 @@ function* patterns() {
 }
 
 function* alternatives() {
+  yield {text: boundedFixture('alternative-target'), expected: true, path: ['root', 'invoke', 'read'],
+    runs: [{input: 0, calls: 1, result: 7}, {input: 1, calls: 0, result: 42}]}
   yield* patternCases(true)
 }
 
@@ -6222,7 +6224,7 @@ const models = [
   [arms, 256, '(array/map selected (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get selected 0) body))'],
   [branches, 256, '(union first second)', 'first'],
   [payloads, 130, '(same-case item other)', 'true'],
-  [alternatives, 128, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
+  [alternatives, 129, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
   [patterns, 128, '(same-field (get entry field) (get member field))',
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
@@ -6513,7 +6515,7 @@ async function verify(command, source, count, mutation = null, evidence) {
       }
       assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))
     }
-    assert.ok(!mutation, 'mutation escaped detection')
+    assert.ok(!mutation, `${source.name} ${mutation} mutation escaped detection`)
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
   } finally {
