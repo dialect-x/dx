@@ -29,11 +29,14 @@ The [pattern checker](compiler/pattern.dx) returns the coverage row it tested so
 The [effect checker](compiler/effect.dx) skips a direct call once its checked declaration proves that it only reads a parameter or constructs a record or case from simple values.
 [Pipeline tests](compiler/pipeline.test.dx) keep argument effects, stored callbacks and callback contracts visible.
 
+The [effect checker](compiler/effect.dx) records [local helper uses](compiler/demand.dx) once per checked body when recursive calls require eager traversal.
+Every visit [binds the captures](compiler/program.test.dx) to its own arguments so a changed callback still contributes its effects.
+
 ## Next small milestone
 
-Measure repeated local helper analysis on recursive calls.
-Reuse information that depends only on the checked body while binding captures to each invocation.
-Check callback effects and diagnostics when recursion changes the captured value.
+Derive built-in help from checked dX examples.
+Keep declaration lookup available before installing a compiler and compare it with installed help.
+Measure checkout latency and package size.
 
 ## Bootstrap details
 

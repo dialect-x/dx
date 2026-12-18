@@ -36,7 +36,8 @@
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))])
+  (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
+  (mut eager (option/T demand/Eager))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
@@ -2642,6 +2643,7 @@
 ; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
+  (view (option/T View) :default (variant _ None))
   (returned (option/T body/Expr) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
@@ -2655,11 +2657,19 @@
         (variant _ Some (new demand/Helpers (get scope context)
           (lambda [target slot] (unread-input bindings scope target slot))
           (lambda [token value]
-            (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope)))))))
+            (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope)))))
+          (match view
+            ; An eager traversal neither looks up delayed inputs nor follows forwarders.
+            ((Some item) :when (and nested (! fresh))
+              (match (get item eager)
+                ((Some _) (get item eager))
+                (_ (do (set item eager (variant _ Some (demand/eager (get scope context) expr))) (get item eager)))))
+            (_ (variant _ None)))))
         (variant _ None)))))
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
-  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (helpers bool/T :default false)
+  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false)
+  (helpers (option/T View) :default (variant _ None))
   (returned (option/T body/Expr) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
@@ -2668,7 +2678,8 @@
     (active (if producer (with factory {capture true results (map/create)})
       (invocation-factory factory work false)))
     (scope (environment ctx active parameters (get work callbacks) :project fallback :indices (get work indices)))]
-    (inspect-local index search work bindings scope expr helpers (! producer) :returned returned :fallback fallback)))
+    (inspect-local index search work bindings scope expr (match helpers ((Some _) true) (_ false)) (! producer)
+      :view helpers :returned returned :fallback fallback)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
@@ -3720,7 +3731,7 @@
             (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
-            (new View forwards types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create))))
+            (new View forwards types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create) (variant _ None))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
@@ -3895,7 +3906,8 @@
                       (match (factory-body view) ((Some _) true) (_ false))) (variant _ Some tail))
                   ((:as {op (New _)} tail) :when (match (factory-body view) ((Some _) true) (_ false)) (variant _ Some tail))
                   (_ (variant _ None)))
-                :fallback (fallback-view view) :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
+                :helpers (if (or (get sig helpers) (get sig contracts)) (variant _ Some view) (variant _ None))
+                :fallback (fallback-view view) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)

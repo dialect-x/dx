@@ -763,9 +763,28 @@
               (_ (value-steps live expr ordinary rest)))
             visit nested defer-fields delay fallback refine-match))))))
 
+(fn/private helper-facts [(expr body/Expr)] Facts
+  (new Facts expr (new T (map/create) false false)
+    (new T (map/create) false false) (new T (map/create) false false) false))
+
+; Records local helper uses for the eager inspection of one checked function body.
+(struct/opaque Eager [(uses T) (captures (array/T body/Binding))])
+
+; Collects helpers when neither delayed arguments nor forwarding depend on the caller.
+; Replaying a capture still binds the helper in the current invocation.
+(fn eager [(ctx signature/Context) (expr body/Expr)] Eager
+  (let/* [
+    (uses (new T (map/create) false false))
+    (captures ((vector/create body/Binding)))]
+    (do
+      (helper-uses ctx (helper-facts expr) uses (need expr (list/empty))
+        (lambda [token value] (vector/push captures (new body/Binding token value)))
+        (lambda [_ _] false) (lambda [_ _] false))
+      (new Eager uses (array/of-vector captures)))))
+
 ; Keeps local helper proofs and captured bodies in the same lexical context.
 (struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T bool/T))
-  (capture (-> reader/Form body/Expr unit/T))])
+  (capture (-> reader/Form body/Expr unit/T)) (eager (option/T Eager))])
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
@@ -780,17 +799,23 @@
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
-    (uses (new T (map/create) forwarders false))
     (steps (need expr (list/empty)))
-    (defer (option/value-or delay (lambda [_ _] false)))]
-    (do
-      (match helpers
-        ((Some info) :when (and defer-fields nested)
-          (let facts (new Facts expr (new T (map/create) false false)
-            (new T (map/create) false false) (new T (map/create) false false) false)
-            (helper-uses (get info context) facts uses steps (get info capture) defer (ignored-inputs facts (get info unread)))))
-        (_ ()))
-      (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match))))
+    (defer (option/value-or delay (lambda [_ _] false)))
+    (uses (match helpers
+      ((Some {eager (Some saved) :capture}) :when (and defer-fields nested (! forwarders))
+        (do
+          (array/for-each (get saved captures) (lambda [entry]
+            (apply capture (get entry token) (get entry value))))
+          (get saved uses)))
+      ((Some info) :when (and defer-fields nested)
+        (let/* [
+          (facts (helper-facts expr))
+          (local (new T (map/create) forwarders false))]
+          (do
+            (helper-uses (get info context) facts local steps (get info capture) defer (ignored-inputs facts (get info unread)))
+            local)))
+      (_ (new T (map/create) forwarders false))))]
+    (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match)))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
