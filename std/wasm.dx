@@ -5969,7 +5969,13 @@
           (anonymous (text/= (get shape label) ""))
           (target (if anonymous cb (with cb {shape (with shape {label ""})})))
           (fn-ref (try/result (callback-argument ctx target operand position)))
-          (call (variant Expression Unary (variant Operator Numeric "(cont/new ") fn-ref))
+          ; A dynamic nofunc operand carries no signature for cont/new to infer.
+          (typed (match operand
+            ((Reference (Dynamic {heap (NoFunc)} _))
+              (let annotation (variant Expression CallbackAnnotation (get target type) (get target shape))
+                (variant Expression Binary (variant Operator Numeric "(as ") annotation fn-ref)))
+            (_ fn-ref)))
+          (call (variant Expression Unary (variant Operator Numeric "(cont/new ") typed))
           (value (capture ctx position (if anonymous call (annotate-continuation shape call))))]
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)

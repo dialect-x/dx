@@ -608,11 +608,15 @@ The [Wasm reader](std/wasm.dx) recovers standalone open continuation roots over 
 Equivalent open roots share a declaration, while final continuations with the same parameters and results keep their own identity.
 The [recovery tests](tests/continuation-recovery.mjs) exercise construction, binding across both kinds of roots and transfer to a nullable handler label.
 
+The reader now recovers `cont.new` when its operand is a dynamic null-only function reference.
+It ascribes the nullable callback type from the continuation without duplicating the operand.
+The [trap tests](tests/continuation-recovery.mjs) check that a table bounds failure precedes construction and a callback-producing call runs exactly once.
+
 ## Next small milestone
 
-Recover `cont.new` when the callback is a dynamic null-only function reference.
-Keep parameter reads, table bounds checks and callback-producing calls in their original order before the construction trap.
-Reject erased function references and incompatible typed callbacks.
+Support a declared parent on a named continuation type.
+Require an open continuation parent and a matching or declared subtype of its callback.
+Exercise explicit widening, construction and binding across module boundaries and reject invalid parent chains before emission.
 
 ## Implementation notes
 

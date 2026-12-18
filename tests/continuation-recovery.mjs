@@ -706,6 +706,44 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(nullable.stdout))
   checkTrap('null', /wasm trap: null reference/)
 
+  // Dynamic nofunc operands still evaluate once and trap at cont.new.
+  assemble(`(module
+    (type $f (func (param i32) (result i32 i64)))
+    (type $task (cont $f))
+    (type $open (sub (cont $f)))
+    (table 1 nullfuncref)
+    (global $seen (export "seen") (mut i32) i32.const 0)
+    (func $empty (result nullfuncref)
+      global.get $seen i32.const 1 i32.add global.set $seen ref.null nofunc)
+    (func $make (param nullfuncref) (result (ref $task)) local.get 0 cont.new $task)
+    (func (export "strict") (param (ref nofunc)) (result (ref $open)) local.get 0 cont.new $open)
+    (func (export "parameter") ref.null nofunc call $make drop)
+    (func $from (param i32) local.get 0 table.get 0 cont.new $task drop)
+    (func (export "slot") i32.const 0 call $from)
+    (func (export "past") i32.const 1 call $from)
+    (func (export "once") call $empty cont.new $open drop))`)
+  for (let round = 0; round < 2; round++) {
+    for (const name of ['parameter', 'slot', 'once']) checkTrap(name, /wasm trap: null reference/)
+    checkTrap('past', /wasm trap: .*out of bounds table access/)
+    if (wasmfx) {
+      // Observe the counter on the same instance after the trap.
+      const observe = `
+        const bytes = require('node:fs').readFileSync(process.argv[1])
+        const {once, seen} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+        require('node:assert/strict').throws(once, WebAssembly.RuntimeError)
+        process.stdout.write(String(seen.value))
+      `
+      assert.equal(execFileSync(process.execPath,
+        ['--experimental-wasm-wasmfx', '-e', observe, path], {encoding: 'utf8'}), '1')
+    }
+    if (round === 1) break
+    const result = reverse()
+    assert.equal(result.status, 0, result.stderr)
+    const rebuilt = compile(result.stdout)
+    assert.equal(inspect(rebuilt).match(/\btable\.get\b/g)?.length, 1)
+    assemble(rebuilt)
+  }
+
   // The expected continuation signature specializes the callback before the caller provides any arguments, including through nullable coercion.
   assemble(compile(`(import std/pair)
     (fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))

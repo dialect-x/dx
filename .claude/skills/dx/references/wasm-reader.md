@@ -162,6 +162,10 @@ Wasm pushes arguments before the continuation.
 dX evaluates the continuation first.
 Bind computations in instruction order before emitting the dX call, including a potentially trapping `cont.new` whose result is dropped.
 A typed null callback traps at construction.
+For a dynamic null-only function reference, the reader recovers the signature from the continuation type.
+For example, a parameter `f` of type `(Nullable nofunc/T)` can become `(cont/new (as (Nullable (FnRef [])) f))`.
+The operand still runs once before the trap, so an out-of-bounds table access fails first.
+An erased function reference requires an explicit cast in the original module.
 A typed null continuation traps on binding or resumption.
 The self-hosted reader preserves [`nullcontref`](types.md#null-only-continuation-references) as `(Nullable nocont/T)` in signatures, tables and globals.
 When a continuation instruction consumes a null-only table read, recovery preserves the read and supplies the signature from the instruction.
