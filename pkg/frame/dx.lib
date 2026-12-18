@@ -1,2 +1,2 @@
 (library "frame"
-  (expose rectangle batch))
+  (expose rectangle batch canvas))
