@@ -10548,6 +10548,58 @@
       (reject mutable "run -> read -> env.read")
       (reject setup "run -> make -> read -> env.read"))))
 
+(test "guaranteed propagation skips the success callback and keeps earlier errors and setup"
+  (let/* [
+    (argument "(variant _ Ok (variant _ None))")
+    (code (text/format
+      "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (enum State (Closed) (Open)) "
+      "(fn make [(flag bool/T) (v (r/T (o/T i32/T) State)) (f (-> i32/T))] (r/T (-> i32/T) State) "
+      "  (let/* [(_ (try/option (if flag (variant (o/T i32/T) Some 1) (variant _ None)) :error (variant _ Open))) "
+      "    (saved (try/result v :map-error (lambda [e] e))) (v saved) "
+      "    (_ (try/option v :error (variant _ Closed)))] (variant _ Ok f))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (match (make flag " argument " read) ((Ok f) (f)) (_ 0)))"))
+    (failed (text/replace code argument "(variant _ Err (variant _ Closed))"))
+    (denied (lambda [(source text/T) (path text/T)]
+      (match (check source "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check failed ""))
+      (text/= (report-effects code "run") "(effects)")
+      (denied (text/replace code argument "(variant _ Ok (variant _ Some 2))") "run -> read -> env.read")
+      (denied (text/replace code "(_ 0)" "((Err (Open)) (read)) (_ 0)") "run -> read -> env.read")
+      (denied (text/replace failed "[e] e" "[e] (do (read) e)") "run -> make -> read -> env.read"))))
+
+(test "guaranteed propagation requires an unconditional step and a complete operand"
+  (let/* [
+    (code (text/format
+      "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Input (Missing (o/T i32/T)) (Maybe (o/T i32/T))) "
+      "(fn make [(flag bool/T) (v (o/T i32/T))] (r/T (-> i32/T) i32/T) "
+      "  (do (try/option v :error 0) (variant _ Ok read))) "
+      "(fn run [(flag bool/T) (other (o/T i32/T))] i32/T :effects [] "
+      "  (match (make flag (variant _ None)) ((Ok f) (f)) (_ 0)))"))
+    (step "(try/option v :error 0)")
+    (partial (text/replace code "(make flag (variant _ None))" (text/format
+      "(match (if flag (variant Input Missing (variant _ None)) (variant _ Maybe other)) "
+      "  ((:or (Missing x) (Maybe x)) (make flag x)))")))
+    (denied (lambda [(input text/T)]
+      (match (check input "")
+        ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check (text/replace code step "(try/option (variant (o/T i32/T) None) :error 0)") ""))
+      (denied (text/replace code "(variant _ None)" "other"))
+      (denied partial)
+      (denied (text/replace code "(variant _ None)" "(if flag (variant _ None) (variant _ Some 1))"))
+      (denied (text/replace code step (text/format "(if flag " step " 0)")))
+      (denied (text/replace code step (text/format "(if flag (return (variant _ Ok read)) ()) " step))))))
+
 (test "propagated success keeps known and unresolved targets together"
   (let input (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "

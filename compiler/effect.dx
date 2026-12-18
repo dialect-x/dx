@@ -1474,6 +1474,47 @@
       ((Some item) (payloads bindings scope type item args 0 (list/empty) stack))
       (_ (resume-value bindings scope stack (variant _ None))))))
 
+; Require a constructor or a complete summary with a single possible case.
+(fn/private known-case [(scope Scope) (operand body/Expr) (name text/T)] bool/T
+  (match (get operand op)
+    ((Variant _ tag _) (text/= (get tag name) name))
+    ((Local token)
+      (match (lookup scope token)
+        ((Some {value (Aggregate {partial false content (Choices (Link {tag tag} (Empty)))})})
+          (text/= (get tag name) name))
+        (_ false)))
+    (_ false)))
+
+; Count the bindings or discarded expressions before the final value.
+(fn/private sequence-end [(expr body/Expr)] i32/T
+  (match (get expr op)
+    ((Let entries _) (array/length entries))
+    ((Do steps) (- (array/length steps) 1))
+    (_ (trap))))
+
+(fn/private sequence-step [(parent body/Expr) (i i32/T)] body/Expr
+  (match (get parent op)
+    ((Let entries _) (get (array/get entries i) value))
+    ((Do steps) (array/get steps i))
+    (_ (trap))))
+
+; Every path to the final value passes through each direct step.
+; Propagation inside a branch or a nested lambda may never run.
+(fn/private must-propagate [(scope Scope) (expr body/Expr) (i i32/T)] bool/T
+  (if (< i 0) false
+    (match (get (sequence-step expr i) op)
+      ((TryResult _ operand _) :when (known-case scope operand "Err") true)
+      ((TryOption _ operand _) :when (known-case scope operand "None") true)
+      (_ (must-propagate scope expr (- i 1))))))
+
+; Exclude only the final value and keep every early failure on the factory stack.
+(fn/private sequence-tail [(bindings inference/T) (scope Scope) (expr body/Expr)
+  (tail body/Expr) (stack (list/T Parent))] (option/T Known)
+  (match stack
+    ((Link (Exits _ _) _) :when (must-propagate scope expr (- (sequence-end expr) 1))
+      (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
+    (_ (descend bindings scope tail stack))))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
@@ -1539,9 +1580,9 @@
         (_ arms))
         (branches bindings scope (array/map selected (lambda [arm] (get arm body))) stack)))
     ((Let entries result) :when (aggregate-result bindings value)
-      (do (learn bindings scope entries) (descend bindings scope result stack)))
+      (do (learn bindings scope entries) (sequence-tail bindings scope value result stack)))
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
-      (descend bindings scope (array/get steps (- (array/length steps) 1)) stack))
+      (sequence-tail bindings scope value (array/get steps (- (array/length steps) 1)) stack))
     ((New items) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
     ((Present child) :when (function/option-result (get value type))
       (supplied-option bindings scope value "Some" (array/literal _ child) stack))
@@ -3099,14 +3140,8 @@
 
 (fn/private guarded-result [(parent body/Expr) (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
   (if (< i 0)
-    (match (get parent op)
-      ((Let entries _) :when (= end (array/length entries)) parent)
-      ((Do steps) :when (= end (- (array/length steps) 1)) parent)
-      (_ (sequence-result parent 0 end tail)))
-    (let step (match (get parent op)
-      ((Let entries _) (get (array/get entries i) value))
-      ((Do steps) (array/get steps i))
-      (_ (trap)))
+    (if (= end (sequence-end parent)) parent (sequence-result parent 0 end tail))
+    (let step (sequence-step parent i)
       (match (get step op)
         ((If condition yes no) :when (or (ends-branch yes) (ends-branch no))
           (let/* [
@@ -3125,10 +3160,7 @@
 (fn/private forwarding-sequence [(uses ResultUses) (expr body/Expr) (last body/Expr)
   (parents (list/T ResultFrame))] body/Expr
   (let/* [
-    (end (match (get expr op)
-      ((Let entries _) (array/length entries))
-      ((Do steps) (- (array/length steps) 1))
-      (_ (trap))))
+    (end (sequence-end expr))
     (guarded (guarded-result expr (- end 1) end last))]
     (if (ref/same guarded expr)
       (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents))

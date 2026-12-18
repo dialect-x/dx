@@ -5176,7 +5176,7 @@ function* nestedPropagation() {
 }
 
 // A propagated data error selects a caller arm even when only success carries a callback.
-function* dataFailures() {
+function* dataFailures(partial = false) {
   const task = '(-> i32/T :effects [(row 1)])'
   for (const form of ['result', 'mapped', 'option']) {
     const option = form === 'option'
@@ -5185,28 +5185,40 @@ function* dataFailures() {
       ? '(try/result v :map-error (lambda [n] (+ n 1)))' : '(try/result v)'
     const ok = option ? '(variant _ Some 1)' : '(variant _ Ok 1)'
     const err = option ? '(variant _ None)' : '(variant _ Err 4)'
-    const choices = [[err, [0]], [ok, [1]], [`(if flag ${ok} ${err})`, [0, 1]]]
-    for (const [arg, inputs] of choices) for (const use of ['arm', 'guard', 'discard']) {
-      const discard = use === 'discard'
-      const failure = discard ? '((Err e) e)' : use === 'arm' ? '((Err _) (read))' : '((Err _) :when (= (read) 7) 7) (_ 0)'
+    const choices = partial ? [['v', [0, 1]]] : [[err, [0]], [ok, [1]], [`(if flag ${ok} ${err})`, [0, 1]]]
+    for (const [arg, inputs] of choices) for (const use of ['arm', 'guard', 'discard', 'success', 'callback']) {
+      const callback = use === 'discard' || use === 'callback' ? 'read' : 'local'
+      const call = `(make ${arg} ${callback})`
+      const source = partial ? `(match (if flag (variant Input Other (get (new Box ${ok}) value)) (variant _ Missing ${err}))
+    ((:or (Missing v) (Other v)) ${call}))` : call
+      const success = use === 'discard' ? '0' : use === 'success' ? '(read)' : '(h)'
+      const failure = use === 'arm' ? '((Err _) (read))' : use === 'guard' ? '((Err _) :when (= (read) 7) 7) (_ 0)' : '((Err e) e)'
       const text = `(import std/result) (import std/option)
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 3)
 (fn make [(v ${type}) (f (-> i32/T))] (result/T (-> i32/T) i32/T)
-  (do ${propagate} (variant _ Ok f)))
+  (do ${propagate} (variant _ Ok f)))${partial ? `
+(enum Input (Missing ${type}) (Other ${type}))
+(struct Box [(mut value ${type})])` : ''}
 (fn root [(flag bool/T)] i32/T :effects []
-  (match (make ${arg} ${discard ? 'read' : 'local'}) ((Ok h) ${discard ? '0' : '(h)'}) ${failure}))`
+  (match ${source} ((Ok h) ${success}) ${failure}))`
       const runs = inputs.map(input => {
-        if (input) return {input, calls: 0, result: discard ? 0 : 3}
-        if (!discard) return {input, calls: 1, result: 7}
+        const hit = input ? use === 'success' || use === 'callback' : use === 'arm' || use === 'guard'
+        if (hit) return {input, calls: 1, result: 7}
+        if (input) return {input, calls: 0, result: use === 'discard' ? 0 : 3}
         return {input, calls: 0, result: form === 'result' ? 4 : 5}
       })
       const expected = runs.some(run => run.calls)
       const queries = [['4 5', `(-> ${type} ${task} (result/T ${task} i32/T) :effects [])`]]
-      yield {text, replay: text.replace(' :effects []', ''), queries, runs, expected,
+      yield {text, replay: text.replace(' :effects []', ''), queries, runs, expected, input: runs.find(run => run.calls)?.input,
         path: expected ? ['root', 'read'] : null, reports: {make: '(effects)'}}
     }
   }
+}
+
+// A mutable field can supply a success even when the only known alternative is a failure.
+function* partialFailures() {
+  yield* dataFailures(true)
 }
 
 // Each missing option supplies an error payload that can select a nested caller pattern.
@@ -6665,7 +6677,9 @@ const models = [
   [nativeSplit, 1344, '((:or (Function item types) (Native item types))',
     '((Native _ _) (list/empty)) ((Function item types)'],
   [nestedPropagation, 256, '(get (get call view) propagated)) next)', '(list/take (get (get call view) propagated) 1)) next)'],
-  [dataFailures, 27, '(set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated)))', '()'],
+  [dataFailures, 45, '(set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated)))', '()'],
+  [partialFailures, 15, '(Some {value (Aggregate {partial false content (Choices (Link {tag tag} (Empty)))})})',
+    '(Some {value (Aggregate {content (Choices (Link {tag tag} (Empty)))})})'],
   [dataFallbacks, 32, '(set view propagated (list/prepend (variant _ Absence operand reason) (get view propagated)))', '()'],
   [failureResults, 24, forwardFailure, '()'],
   [genericResults, 60, forwardFailure, '()'],
@@ -7221,7 +7235,7 @@ try {
   if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, dataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])

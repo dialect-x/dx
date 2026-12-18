@@ -475,10 +475,15 @@ Execute the inner failure, outer failure and success paths.
 Check that only the latter two perform the later setup and only the outer failure uses its mapper.
 Keeping just one error exit must allow a forbidden call.
 
-Run `node verify/effect.mjs --model dataFailures --mutate` for 27 programs where only the successful result carries a callback.
+Run `node verify/effect.mjs --model dataFailures --mutate` for 45 programs where only the successful result carries a callback.
 Propagate a data error with `try/result`, `:map-error` or `try/option :error` and inspect the factory row and both effect reports.
-Place the host call in the caller’s error arm, its guard or a discarded success callback and execute known and conditional outcomes.
+Place the host call in the caller’s error arm, its guard or the success arm and execute known and conditional outcomes.
+Compare invoking and discarding a success callback when propagation can prevent the factory from returning it.
 Forgetting the propagated error tag must permit a forbidden call.
+
+Run `node verify/effect.mjs --model partialFailures --mutate` for 15 programs where an alternative pattern binds either a known failure or a value read from a mutable field.
+Execute both alternatives and compare direct host calls with calls through a returned callback.
+Treating an incomplete set of cases as a guaranteed failure must permit a forbidden call on success.
 
 Run `node verify/effect.mjs --model dataFallbacks --mutate` for 32 programs with two possible failures and a callback on success.
 Compare two option fallbacks with a fallback followed by a mapped result.

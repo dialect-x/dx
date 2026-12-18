@@ -492,6 +492,9 @@ The [dataFailures model](verify/README.md) checks the factory and caller separat
 When `try/option :error` supplies an immutable record or enum, the caller can rule out patterns that contradict its known fields and tags.
 The [dataFallbacks model](verify/README.md) covers two possible failures, a successful callback and a discarded call with different arguments.
 Unknown data, mutable fields and host calls made while constructing a fallback still count.
+A direct `let` binding or `do` step that must propagate `Err` or `None` rules out the final callback.
+A matching constructor or a local with one fully known case proves that exit.
+Earlier errors and setup effects still count, and the [partialFailures model](verify/README.md) checks that an unknown alternative keeps success reachable.
 
 The [declaration checker](compiler/name.dx) distinguishes malformed names from names reserved for module declarations, built-in forms, operations or types.
 [Diagnostic tests](compiler/diagnostic.test.dx) locate the written token and identify a conflicting qualified name when needed.
@@ -519,9 +522,9 @@ The [reader tests](tests/reader.test.dx) check child identity across array growt
 
 ## Next small milestone
 
-Account for a guaranteed early failure before a callback factory reaches its final expression.
-Exclude a success callback only when the preceding steps prove it unreachable.
-Preserve effects from setup, error handling and any path whose outcome remains uncertain.
+Follow immutable records and enum values through the success path of nested `try/result` and `try/option`.
+Use their known fields or tags when checking a later pattern.
+Keep an unknown sibling and any mapped failure visible to the caller.
 
 ## Implementation notes
 
