@@ -13,7 +13,7 @@ const cacheDir = join(root, 'dx-tests-v2')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
-function cached(path, entry, compiler, list, block, layout, matchesFilter) {
+function cached(path, entry, compiler, list, block, layout, matchesFilter, imports) {
   try {
     const artifact = readArtifact(path)
     if (!artifact) return
@@ -28,7 +28,11 @@ function cached(path, entry, compiler, list, block, layout, matchesFilter) {
       }
       // A symlink can now point outside the compiler's WASI grants even if the bytes match.
       if (realpathSync(file) !== file) return
-      if (hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
+      const shared = file !== entry && file.endsWith('.dx')
+      if (shared && imports.get(file) === expected) continue
+      const digest = hash(file === entry && block ? block.source : readFileSync(file))
+      if (shared) imports.set(file, digest)
+      if (digest !== expected) return
     }
     // Check inputs first so a filter never hides a new test or a dependency error.
     const skip = list || !suite.tests.some(matchesFilter)
@@ -168,6 +172,9 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
   const compiler = hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
   for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
+    // Share import digests only during synchronous validation of this batch.
+    // Entries can be different documentation blocks in the same file.
+    const imports = new Map()
     const queue = []
     for (const item of batch) {
       if (item.error !== undefined) continue
@@ -177,7 +184,7 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
         const layout = sourceLayout(entry, standalone.workspace)
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
-        item.result = cached(path, entry, compiler, list, block, layout, matchesFilter)
+        item.result = cached(path, entry, compiler, list, block, layout, matchesFilter, imports)
         if (!item.result) {
           const source = block?.source ?? readFile(file)
           const {promise, resolve: finish} = Promise.withResolvers()

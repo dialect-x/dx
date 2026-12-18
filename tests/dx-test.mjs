@@ -1,5 +1,6 @@
 import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
+import {compileTests} from '../tools/test-compiler.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
@@ -367,11 +368,12 @@ try {
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))
+  writeFileSync(join(cwd, 'batch/shared.dx'), '(fn ok [] bool/T true)', {flag: 'wx'})
   const batch = Array.from({length: 35}, (_, i) => 'batch/' + String(i).padStart(2, '0') + '.test.dx')
   try {
     for (const [i, file] of batch.entries()) {
       write(file, i === 1 || i === 32 ? '(test "error" 0)' :
-        `(test "case ${i}" ${i !== 2 && i !== 33})`)
+        `(import shared) (test "case ${i}" ${i !== 2 && i !== 33})`)
     }
     const serial = run(1, '--jobs', '1', 'batch')
     for (const file of batch) rmSync(cache(file), {force: true})
@@ -380,9 +382,32 @@ try {
     assert.equal(parallel.stderr, serial.stderr)
     assert.match(parallel.stdout, /31 passed, 2 failed, 2 file errors/)
     assert.match(parallel.stderr, /01\.test.*02\.test.*32\.test.*33\.test/s)
+    // A matching dependency in one record cannot establish a different digest in another.
+    const stale = cache(batch[2])
+    const prior = readArtifact(stale)
+    const shared = join(cwd, 'batch/shared.dx')
+    const current = prior.metadata.inputs[shared]
+    assert.match(current, /^[a-f0-9]{64}$/)
+    prior.metadata.inputs[shared] = '0'.repeat(64)
+    writeFileSync(stale, encodeArtifact(prior.metadata, prior.bytes))
     const mixed = run(1, '--jobs', '2', 'batch')
+    assert.equal(readArtifact(stale).metadata.inputs[shared], current)
     assert.equal(mixed.stdout, serial.stdout)
     assert.equal(mixed.stderr, serial.stderr)
+    if (process.env.DX_COMPILER) {
+      // Change the shared import while consuming a warm batch with no matching tests.
+      // The next batch must still diagnose the change.
+      const compiler = resolve(process.env.DX_COMPILER)
+      const entries = batch.filter(file => readArtifact(cache(file))).map(file => ({file: join(cwd, file)}))
+      const results = []
+      for await (const {result} of compileTests(entries, false, 2, {compiler}, () => false)) {
+        if (!results.length) write('batch/shared.dx', '(fn ok [] bool/T 1234)')
+        results.push(result)
+      }
+      assert.equal(results.length, 33)
+      assert.equal(results[0].tests[0][0], 'case 0')
+      assert.match(results.at(-1).error, /shared\.dx/)
+    }
   } finally {
     for (const file of batch) rmSync(cache(file), {force: true})
   }

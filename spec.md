@@ -1996,6 +1996,9 @@ The standalone compiler checks each file or example and resolves standard librar
 The runner caches compiled suites and checked listings.
 The compiler hashes each source snapshot before returning the suite.
 The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
+Suites in one synchronous validation batch share hashes of imported dX files.
+Every record still checks the canonical path and its own expected digest.
+Entries, documentation blocks, manifests and lockfiles are checked independently.
 Each Markdown block has its own record keyed by document path and block number.
 Library suites also track the granted workspace, each manifest, the presence and contents of `dx.lock` and every verified Git snapshot file.
 For `--list` it returns test names and source ranges without generating Wasm.

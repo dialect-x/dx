@@ -195,6 +195,8 @@ Compare the emitted bytes and measure a cold run because cached test modules ski
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
 Use the [isolated benchmark](../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
+Keep the import digest map local to one synchronous validation batch.
+The [batch tests](../../../../tests/dx-test.mjs) change a shared import between batches and present conflicting digests within one batch.
 
 For binary codec changes, compare the emitted bytes with an independent reference such as a published vector or DataView.
 A round trip can hide matching reader and writer mistakes.
