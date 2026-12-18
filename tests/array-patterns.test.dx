@@ -49,6 +49,16 @@
       (= (run (variant _ Some (array/literal _ false))) 3)
       (= (run (variant _ Some (array/literal _))) 4))))
 
+(test "a failed guard restores all three choices for a changed array element"
+  (let run (lambda [(n i32/T)]
+    (let xs (array/literal _ 0)
+      (match xs
+        ((:array (:or 1 2 3)) false)
+        ((:as (:array 0) alias) :when (do (array/set alias 0 n) false) false)
+        ((:array (:as (:or 1 2 3) value)) (= value n))
+        (_ false))))
+    (and (run 1) (run 2) (run 3) (! (run 4)))))
+
 (test "a successful guard keeps the original reference binding"
   (let xs (array/literal _ (array/literal _ 42))
     (match xs

@@ -572,8 +572,7 @@
   (let/* [
     (arm (try/result (pattern/arm subject form)))
     (pattern (get arm pattern))
-    (shape (pattern/shape pattern))
-    (_ (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
+    (shape (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
     (local (enter scope (get arm parameters)))
     (guard (try/result (check-guard local (get arm guard))))
     (value (try/result (next-arm local (get arm body) expected guide (get covered prior) false recipient)))

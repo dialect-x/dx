@@ -621,6 +621,20 @@
       (marked "(enum N (A i32/T) (B bool/T)) " "(fn f [(v N)] i32/T (match v ((:or (A x) (B (:as _ |x))) 1)))"
         "pattern binding 'x' has type bool/T, expected i32/T from the first alternative"))))
 
+(test "nested alternatives preserve error locations and pattern validation order"
+  (let prefix "(enum E (A i32/T) (B bool/T) (C i32/T)) (fn f [(e E)] i32/T (match e "
+    (and
+      (marked prefix "((A 1) 0) ((A (:as (:or 2 3 |1) x)) x) (_ 0)))" "unreachable match pattern")
+      (marked prefix "(_ 0) ((:or (A x) (C x) (B |1)) 1)))" "literal pattern expects bool/T, got i32/T")
+      (marked prefix "((:or (A x) (C x) (B |x)) 1)))"
+        "pattern binding 'x' has type bool/T, expected i32/T from the first alternative")
+      (marked "(struct Box [(mut n i32/T)]) "
+        "(fn f [(xs (array/T Box))] i32/T (match xs ((:array {n (:or 1 2 |1)}) 1) (_ 0)))"
+        "unreachable match pattern")
+      (marked "(fn f [(xs (array/T i32/T))] i32/T (match xs ((:array 1) 1) "
+        "(_ :when (do (array/set xs 0 1) false) 0) ((:array (:or 1 2 |1)) 2) (_ 3)))"
+        "unreachable match pattern"))))
+
 (test "a missing case reports the innermost match and its witness in the declaring file"
   (let check (lambda [(expr text/T) (type text/T) (witness text/T)]
     (reports "(import dep)" (text/format "dep.dx:3:6: match on " type " is missing case " witness)

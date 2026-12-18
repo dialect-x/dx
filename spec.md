@@ -22,11 +22,15 @@ A [continuation](.claude/skills/dx/references/wasm-reader.md#recursive-functions
 The reader counts each unreferenced continuation against the signature expansion limit and checks each shared layout once.
 The [execution tests](tests/continuation-recovery.mjs) recover a four-member group twice and exercise both transfers.
 
+The [pattern checker](compiler/pattern.dx) returns the coverage row it tested so later arms can reuse it.
+[Coverage](compiler/coverage.dx) skips matrix construction when every previous alternative tests a different constructor tag.
+[Diagnostic tests](compiler/diagnostic.test.dx) check error order and [array patterns](tests/array-patterns.test.dx) exercise failed guards that change the subject.
+
 ## Next small milestone
 
-Reuse the coverage row that established a pattern’s reachability.
-Skip the coverage matrix when earlier alternatives all have different constructor tags.
-Preserve diagnostic order, payload checks and guard behavior on mutable data.
+Avoid repeated effect visits to checked functions that only return a parameter or construct a value from parameters.
+Preserve argument evaluation, delayed callbacks, expanding type checks and the shortest path to each host call.
+Measure both constructor-heavy inputs and ordinary compiler work.
 
 ## Bootstrap details
 

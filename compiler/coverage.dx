@@ -432,12 +432,22 @@
   (let rows (array/fold previous ((list/empty Pattern)) (lambda [acc item] (retain acc item guard)))
     (array/of-list (list/reverse rows))))
 
+; If all earlier choices have different tags, specialization would leave no rows.
+(fn/private excludes-tag [(rows (array/T Pattern)) (tag i32/T) (i i32/T)] bool/T
+  (or (= i (array/length rows))
+    (and (match (array/get rows i)
+      ((Case _ _ other _) (!= tag other))
+      ((Or choices) (excludes-tag choices tag 0))
+      (_ false))
+      (excludes-tag rows tag (+ i 1)))))
+
 ; Detects unreachable branches.
 ; Checks whether the candidate matches a value left uncovered by earlier patterns.
 (fn useful [(previous (array/T Pattern)) (candidate Pattern)] bool/T
   (or (= (array/length previous) 0)
-    ; A literal at the root has no sibling columns, so any matching row covers it.
     (match candidate
+      ((Case _ _ tag _) :when (excludes-tag previous tag 0) true)
+      ; A literal at the root has no sibling columns, so any matching row covers it.
       ((Text value) (! (array/any previous (lambda [prior] (accepts-text prior value)))))
       ((Interval low high _) :when (i64/= low high)
         (! (array/any previous (lambda [prior] (accepts-point prior low)))))

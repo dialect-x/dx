@@ -502,9 +502,8 @@
     ((Record _ members) (array/map members (lambda [member] (get member pattern))))
     (_ (trap))))
 
-; Checks coverage without local names.
-; Translates a resolved pattern into its coverage representation.
-(fn shape [(pattern T)] coverage/Pattern
+; Translate a resolved pattern into its coverage representation without local names.
+(fn/private shape [(pattern T)] coverage/Pattern
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
@@ -553,24 +552,29 @@
         ((Some extra) (raise (signature/problem source site
           (text/format "alternative introduces extra binding '" (binding-name extra) "'"))))))))
 
+; Only disjunctions require rebuilding enclosing patterns after the initial coverage test.
+(fn/private has-choice [(pattern T)] bool/T
+  (match (get pattern op)
+    ((Or _) true)
+    ((:or (Alias child _) (Present child) (Narrow child)) (has-choice child))
+    ((:or (Case _ _ _ items) (Array items _)) (array/any items has-choice))
+    ((Record _ fields) (array/any fields (lambda [field] (has-choice (get field pattern)))))
+    ((:or (Wildcard) (Bind) (Bool _) (Text _) (Interval _ _ _) (Null)) false)))
+
 ; Replace one choice at a time in its enclosing pattern.
 ; Other fields retain their unions, so a covered combination need not hide a whole choice.
 (fn/private inspect [(source source/Source) (pattern T) (previous (array/T coverage/Pattern))
-  (rebuild (-> coverage/Pattern coverage/Pattern)) (root bool/T)] (result/T unit/T signature/Error)
+  (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T unit/T signature/Error)
   (match (get pattern op)
     ((Or choices)
       (let seen ((vector/create coverage/Pattern))
         (do (array/for-each previous (lambda [p] (vector/push seen p)))
           (array/try-for-each choices
             (lambda [(item Alternative)] (result/T unit/T signature/Error)
-              (let child (get item pattern)
-                (do (try/result (inspect source child (array/of-vector seen) rebuild true))
-                  (try/result (compatible source (array/get choices 0) item))
-                  (vector/push seen (rebuild (shape child)))
-                  (variant _ Ok ()))))))))
-    (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
-      (raise (signature/problem source (get pattern form) "unreachable match pattern")))
-    ((Alias child _) (inspect source child previous rebuild false))
+              (let row (try/result (checked-row source (get item pattern) (array/of-vector seen) rebuild))
+                (do (try/result (compatible source (array/get choices 0) item))
+                  (variant _ Ok (vector/push seen row)))))))))
+    ((Alias child _) (inspect source child previous rebuild))
     ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (let/* [
         (items (children op))
@@ -581,16 +585,28 @@
               (lambda [replacement]
                 (let parts (array/clone fields)
                   (do (array/set parts i replacement)
-                    (rebuild (product pattern parts))))) false))
+                    (rebuild (product pattern parts)))))))
               (variant _ Ok (+ i 1))))))
           (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
-; Detects redundant pattern tests.
-; Checks the candidate and its alternatives against previously covered values.
+; Report redundant choices at their own sites, even when the whole disjunction is covered.
+; Keep the tested row for the next choice or arm.
+(fn/private checked-row [(source source/Source) (pattern T) (previous (array/T coverage/Pattern))
+  (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T coverage/Pattern signature/Error)
+  (let row (rebuild (shape pattern))
+    (do
+      (match (get pattern op)
+        ((Or _) ())
+        (_ (if (coverage/useful previous row) ()
+          (raise (signature/problem source (get pattern form) "unreachable match pattern")))))
+      (if (has-choice pattern) (try/result (inspect source pattern previous rebuild)) ())
+      (variant _ Ok row))))
+
+; Checks reachability and returns the coverage row for the next arm.
 (fn reachable [(source source/Source) (pattern T) (previous (array/T coverage/Pattern))]
-  (result/T unit/T signature/Error)
-  (inspect source pattern previous (lambda [p] p) true))
+  (result/T coverage/Pattern signature/Error)
+  (checked-row source pattern previous (lambda [p] p)))
 
 ; Verifies that every subject value has a branch.
 ; Reports any uncovered case at the supplied match site.

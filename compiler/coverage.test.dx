@@ -46,6 +46,18 @@
       (! (coverage/useful rows (any)))
       (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
 
+(test "a matching tag in any earlier choice still needs payload coverage"
+  (let/* [
+    (partial (pair (bit 1) (any)))
+    (others (either (end) (end)))
+    (open (array/literal coverage/Pattern others))
+    (mixed (array/literal coverage/Pattern (either others (either (end) partial))))]
+    (and
+      (coverage/useful open partial)
+      (! (coverage/useful mixed partial))
+      (coverage/useful mixed (pair (bit 0) (any)))
+      (! (coverage/useful (array/literal coverage/Pattern (either others (any))) partial)))))
+
 (test "coverage follows nested alternatives through defaults and sibling fields"
   (let/* [
     (partial (either (end) (pair (any) (bit 0))))
