@@ -510,12 +510,13 @@
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
-; Resolves a callback bound directly or inside consecutive standard options.
+; Resolves a callback bound beneath standard options and an optional nullable reference.
 (fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
   (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
-      :when (symbol/imports index (signature/owner ctx) kind "std/option" "T")
+      :when (or (and (text/= kind "Nullable") (> (signature/callback-bound child) 0))
+        (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
       (signature/callback-wrapper ctx head kind
         (array/literal signature/Type (try/result (contract-type index ctx child :parameters parameters)))))
     (_ (callback-type index ctx written direct :parameters parameters))))
@@ -629,16 +630,17 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
+; A nullable reference or one result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
-(fn/private result-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
-  (parameters (option/T (array/T Parameter)))] (result/T signature/Type signature/Error)
+(fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
+  (parameters (option/T (array/T Parameter))) (wrapper text/T :default "a standard result")] (result/T signature/Type signature/Error)
   (let type (if (> (signature/callback-bound site) 0)
     (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
     (try/result (outer-alias ctx site holes)))
     (match (get type permissions)
       ((None) :when (! (signature/bounded type)) (variant _ Ok type))
       ((Some {slots (:array)}) (variant _ Ok type))
-      (_ (raise (signature/error ctx site "expected a direct callback contract in a standard result"))))))
+      (_ (raise (signature/error ctx site (text/format "expected a direct callback contract in " wrapper)))))))
 
 ; A checked boundary can enforce each result case beneath consecutive standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
@@ -649,8 +651,8 @@
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
       (let/* [
-        (ok (try/result (result-payload ctx success holes parameters)))
-        (err (try/result (result-payload ctx failure holes parameters)))
+        (ok (try/result (callback-payload ctx success holes parameters)))
+        (err (try/result (callback-payload ctx failure holes parameters)))
         (type (try/result (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err))))]
         (if (and (or (! mixed) (text/= (open-case type) ""))
           (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))
@@ -670,6 +672,9 @@
             ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))
+    ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
+      (let payload (try/result (callback-payload ctx child holes parameters "Nullable"))
+        (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type payload))))
     (_ (outer-alias ctx written holes receiver))))
 
 ; Resolves a field or payload contract at the declaration that checks all writes.
@@ -837,7 +842,7 @@
       ((:array (:as {value (Symbol kind)} head) ok err) :when (! paired)
         (let/* [
           (open (try/result (signature/annotation ctx (array/get updated (+ slot 1)))))
-          (other (try/result (result-payload ctx (if (= slot 0) err ok) (variant _ None) (variant _ None))))]
+          (other (try/result (callback-payload ctx (if (= slot 0) err ok) (variant _ None) (variant _ None))))]
           (try/result (signature/callback-wrapper ctx head kind (if (= slot 0)
             (array/literal signature/Type open other) (array/literal signature/Type other open))))))
       (_ (try/result (signature/annotation ctx plain)))))]

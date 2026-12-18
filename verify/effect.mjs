@@ -2819,6 +2819,20 @@ function* nestedBounds() {
   }
 }
 
+// Keep the alias in the replay when dropping a rejected bound.
+function* wrappedBounds(example, wrapper, arrow, clause) {
+  const {text, expected} = example
+  const alias = `(type/alias (Hook A) (${arrow} A${clause}))`
+  const hook = text.replace(`(${arrow} i32/T${clause})`, '(Hook i32/T)') + '\n' + alias
+  const payload = `(${wrapper} (Hook i32/T))`
+  const whole = hook.replace(payload, '(Maybe i32/T)') + `\n(type/alias (Maybe A) (${wrapper} (Hook A)))`
+  assert.ok(hook.includes(payload) && whole.includes(`${example.slot ?? 'f'} (Maybe i32/T)`))
+  for (const variant of [text, hook, whole]) {
+    const replay = expected ? variant.replace(clause, '') : variant
+    yield {...example, text: variant, unbounded: variant, replay, sameAsPrevious: variant !== text}
+  }
+}
+
 function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
@@ -2839,19 +2853,47 @@ function* optionalBounds() {
         const expected = name !== null && name !== 'local' && !bound.includes(name)
         const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
           result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-        const example = {text, bound, denied: expected ? [name] : [], expected, runs,
-          replay: expected ? text.replace(clause, '') : text}
-        yield example
-        const arrow = raw ? 'FnRef' : '->'
-        const alias = `(type/alias (Hook A) (${arrow} A${clause}))`
-        const hook = text.replace(`(${arrow} i32/T${clause})`, '(Hook i32/T)') + '\n' + alias
-        const whole = hook.replace('(option/T (Hook i32/T))', '(Maybe i32/T)') +
-          '\n(type/alias (Maybe A) (option/T (Hook A)))'
-        assert.ok(hook.includes('(option/T (Hook i32/T))') && whole.includes('(f (Maybe i32/T)'))
-        for (const variant of [hook, whole]) {
-          yield {...example, text: variant, replay: expected ? variant.replace(clause, '') : variant, sameAsPrevious: true}
-        }
+        yield* wrappedBounds({text, bound, denied: expected ? [name] : [], expected, runs},
+          'option/T', raw ? 'FnRef' : '->', clause)
       }
+    }
+  }
+}
+
+function* nullableBounds() {
+  for (const bound of [[], ['read']]) for (const arrow of ['->', 'FnRef']) {
+    const clause = ` :effects [${bound.join(' ')}]`
+    const type = `(Nullable (${arrow} i32/T${clause}))`
+    const absent = `(ref/null (${arrow} i32/T))`
+    const ref = name => `(ref/nullable ${arrow === '->' ? name : `(ref/func ${name})`})`
+    for (const site of ['invoke', 'ignore', 'field', 'write']) for (const name of ['local', 'read', 'tick', null]) {
+      const fallback = name === 'tick' && bound.includes('read') ? 'read' : null
+      const value = name ? `(if flag ${ref(name)} ${fallback ? ref(fallback) : absent})` : absent
+      const used = site !== 'ignore'
+      const field = site === 'field' || site === 'write'
+      const invoke = `(match ${field ? '(get h run)' : 'f'} ((non-null g) (apply g)) (null 0))`
+      const declaration = field ? `(struct Hooks [(${site === 'write' ? 'mut ' : ''}run ${type})])`
+        : `(fn/private helper [(f ${type})] i32/T ${used ? invoke : '0'})`
+      const body = site === 'write' ? `(let h (new Hooks ${absent}) (do (set h run ${value}) ${invoke}))`
+        : field ? `(let h (new Hooks ${value}) ${invoke})` : `(helper ${value})`
+      const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+${declaration}
+(fn root [(flag bool/T)] i32/T ${body})`
+      const expected = name !== null && name !== 'local' && !bound.includes(name)
+      const runs = [fallback, name].map((choice, input) => {
+        const target = used ? choice : null
+        return {input, calls: Number(target === 'read'), ticks: Number(target === 'tick'),
+          result: target === 'read' ? 7 : target === 'tick' ? 11 : target ? 42 : 0}
+      })
+      // A checked field exposes its bound while a call with a known argument can be more precise.
+      const report = field ? resultReport(['root'], [], bound) : resultReport(['root', 'helper'], [], used ? [name] : [])
+      const reports = field ? undefined : {helper: resultReport(['helper'], [], used ? bound : [])}
+      const queries = field || expected ? undefined : [['4 13', `(-> ${type} i32/T)`]]
+      const example = {text, expected, bound, denied: expected ? [name] : [], runs, input: 1,
+        slot: field ? 'run' : 'f', report: expected ? undefined : report, reports, queries}
+      yield* wrappedBounds(example, 'Nullable', arrow, clause)
     }
   }
 }
@@ -6845,6 +6887,7 @@ const models = [
   [fieldBounds, 288, '(field-proof pending (get input field) (get input value))', '()'],
   [resultBounds, 144, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [nestedBounds, 120, '(vector/push pending (argument-proof (get arg value) param))', '()'],
+  [nullableBounds, 192, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [optionalBounds, 576, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
@@ -7129,7 +7172,8 @@ async function verify(command, source, count, mutation = null, evidence, worker)
         accepted++
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
-        const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields || source === resultWrites
+        const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
+          source === resultWrites || (source === nullableBounds && slot === 'run')
         if (source === indexedGrants || ((source === distinctRows || source === returnedCases || source === caseCalls) && !bound)) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === relayRows && slot === 'forwarder') {
@@ -7165,7 +7209,8 @@ async function verify(command, source, count, mutation = null, evidence, worker)
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           assert.ok(diagnostic.endsWith(`callback argument 'task' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> read -> env.read`),
             text + '\n' + diagnostic)
-        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === resultPayloads || source === permissions || source === native || source === optionalBounds || source === nestedBounds || source === resultBounds) {
+        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === resultPayloads ||
+          source === permissions || source === native || source === optionalBounds || source === nullableBounds || source === nestedBounds || source === resultBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
             : source === payloadBounds || source === resultPayloads ? `callback payload 'Run[${slot}]'`
@@ -7310,7 +7355,7 @@ try {
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0

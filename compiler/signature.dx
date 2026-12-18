@@ -1011,7 +1011,7 @@
         (if (>= i 1) (match (get (array/get parts i) value) ((Keyword "effects") i) (_ 0)) 0)))
     (_ 0)))
 
-; Detects callback clauses before name resolution verifies each enclosing option.
+; Detects callback clauses before name resolution verifies the enclosing wrappers.
 ; Storage detection also checks both payloads of a possible standard result.
 (fn written-bound [(part reader/Form) (results bool/T :default false)] bool/T
   (or (> (callback-bound part) 0)
@@ -1029,6 +1029,7 @@
 ; For two fixed result callbacks, check the permissions on each payload separately.
 (fn permissions [(type Type)] (option/T Effects)
   (match type
+    ({head (Builtin) name "Nullable" args (:array item)} (get item permissions))
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (permissions item))
     ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}

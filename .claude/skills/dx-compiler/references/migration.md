@@ -265,14 +265,15 @@ Use `callback-input` in `function.dx` for both named and individual result depen
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
 For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and consecutive standard options.
-Use `signature/written-bound` for direct callback clauses and chains of options.
+Use `signature/written-bound` for direct callback clauses beneath standard options and a possible `Nullable`.
+For `Nullable` inspect only the direct callback’s permissions so an arbitrary nullable container cannot supply a bound.
 Resolve fixed standard result cases at checked boundaries.
 Require `function/row-data` only on an unbounded sibling of a checked callback.
 Use `effect/contracts-of` for proofs and editor rows because `signature/permissions` returns only one representative bound.
 Build a separate scope for each returned case and collect early errors only for `Err`.
 Skip argument substitution only when every case has a fixed bound.
 Preserve both tags in `effect/permitted-value` so an imported bound survives another `try/result`.
-Pass the enclosing parameters to `function/result-payload` only from the function’s declared return type.
+Pass the enclosing parameters to `function/callback-payload` only from the function’s declared return type.
 For dependent payloads, pass the actual callbacks from `effect/arguments` to `effect/permitted-value`.
 For mixed result parameters, use `function/open-case` to identify the named row and `effect/contracts-of` to keep the fixed permission on the opposite case.
 In `signature/accepts-bound`, follow each option layer and compare both result payloads so a different case cannot satisfy the bound.
@@ -299,7 +300,7 @@ Resolve actual field and payload guarantees with `function/storage-type`.
 Unwrap checked aliases without stripping a generic substitution that separates a caller’s bound from a declaration.
 Run the storage models in [the verification guide](../../../../verify/README.md) and check alias-only programs against both casts and host imports.
 A result alias must preserve its fixed permissions through private hole inference and reject positional helper rows.
-Run `optionalBounds`, `producers`, `nativeProducers` and `optionalProducers` to compare alias forms with inline bounds.
+Run `nullableBounds`, `optionalBounds`, `producers`, `nativeProducers` and `optionalProducers` to compare alias forms with inline bounds.
 Check typed local bindings with and without alias contracts so plain arrows keep their original escape diagnostics.
 Compare imported permissions by declaration identity even if the host field and import spelling match.
 

@@ -975,6 +975,15 @@ Check argument setup separately from invoking, delaying or ignoring the callback
 Replay rejected programs through the unchecked helper and compare emitted bytes for equivalent declarations.
 Removing argument checks must allow a forbidden import to run.
 
+Run `node verify/effect.mjs --model nullableBounds --mutate` for 64 groups of three programs and 384 executions.
+Compare inline, callback alias and whole wrapper alias forms of a bounded nullable closure or native function reference.
+Pass null, choose between null and a function or choose between a permitted and a forbidden import.
+Invoke or ignore the argument, construct an immutable field or assign a mutable field.
+Check the exact helper signatures and effect reports of accepted programs.
+A field read retains its declared bound even when a direct call with the same value has fewer effects.
+Replay rejected programs without the bound and compare module bytes within each group.
+Skipping argument checks must allow a forbidden host call.
+
 Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 groups of three programs with a bounded callback in a standard option.
 Compare inline bounds, generic payload aliases and aliases of the whole option.
 For rejected cases remove the permission clause while keeping each alias in place for the runtime comparison.

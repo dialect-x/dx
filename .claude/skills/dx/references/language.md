@@ -311,6 +311,29 @@ For multiple native results, write the result slots before the bound as in `(FnR
 Keep the precise reference type until the checked call.
 A runtime cast can recover a signature but cannot establish a host permission.
 
+For a [nullable callback](#passing-a-nullable-callback), write the bound on the closure or native reference inside `Nullable`.
+The alias can name the callback or the whole nullable type.
+
+```dx
+(type/alias Pure (-> i32/T :effects []))
+
+(fn/private run [(f (Nullable Pure))] i32/T :effects []
+  (match f
+    ((non-null task) (task))
+    (null 0)))
+
+(fn/private answer [] i32/T 42)
+
+(test "a nullable callback with a fixed bound accepts a local function or null"
+  (and (= (run (ref/nullable answer)) 42)
+    (= (run (ref/null (-> i32/T))) 0)))
+```
+
+Use `ref/nullable` to wrap a closure.
+A matching native reference can also pass directly to a nullable `FnRef` parameter.
+A null value contributes no callback effects.
+An argument expression that constructs the value still needs its own permissions.
+
 For a callback that can be absent, put the bound on the callback inside the standard option.
 
 ```dx

@@ -88,11 +88,15 @@ With a packaged or explicitly selected compiler, [`dx check -`](dx) sends piped 
 The [launcher tests](tests/launcher.mjs) check access to the standard library, isolation from nearby files and source locations for broken imports.
 An explicit workspace keeps the ordinary layout and import rules.
 
+A [fixed callback contract](.claude/skills/dx/references/language.md#passing-a-nullable-callback) can constrain a nullable closure or native function reference.
+The [checker tests](compiler/program.test.dx) cover ignored arguments, early returns, writes and inherited fields.
+The [execution comparison](verify/README.md) checks inline annotations and aliases against actual host calls.
+
 ## Next small milestone
 
-Allow a nullable closure or native function reference to promise a fixed set of host effects.
-Check arguments even when the receiving function ignores them.
-Keep the contract visible in type queries and test assignments, null values and rejected calls through the ordinary compiler entry points.
+Reduce the cost of checking a single changed function in a large compiler module.
+Measure valid edits, a type error and a repair through [the resident checker](bench/check-session.mjs).
+Compare each reply with a fresh command and check whether a change in a dependency invalidates the right callers.
 
 ## Bootstrap details
 
@@ -5661,6 +5665,10 @@ A type alias for a callback arrow can carry fixed host imports and local row pos
 Check each alias body with its own type variables and resolve permissions in its declaring namespace.
 A parameter using an alias enforces the expanded contract, including through another alias or a typed local binding.
 Fixed callback contracts also work on function results, record fields and enum payloads.
+Use `(Nullable (-> i32/T :effects []))` for a null reference or a host-independent closure.
+A nullable `FnRef` can likewise restrict the imports a native function may call.
+The checker follows an alias of the callback or its nullable wrapper and checks every supplied value even for an unused argument.
+A nullable callback result can also depend on the enclosing function’s inputs through `(call f)`.
 Each position accepts consecutive standard options around a fixed contract.
 A helper row that depends on input positions still requires a checked parameter.
 The checker rejects contract aliases inside arbitrary generic containers.
