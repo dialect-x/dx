@@ -79,6 +79,28 @@
           (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
       (_ false))))
 
+; The nullable child already proves parent membership on the non-null path.
+(test "a successful record cast branch widens without a nominal downcast"
+  (let bytes (binary (byte-array/literal
+    1 19 3 80 0 95 0 79 1 0 95 1 127 0 96 1 99 1 1 99 0
+    3 2 1 2
+    7 5 1 1 102 0 0
+    10 15 1 13 0 32 0 251 24 1 0 110 0 26 208 0 11))
+    (match (wasm/declaration bytes "f")
+      ((Ok source) (text/contains source "(as R0000000000 (ref/require-non-null p0))"))
+      (_ false))))
+
+; The fallthrough type is anyref despite the narrower parameter.
+(test "a failed cast branch cannot use the original child as its residual type"
+  (let bytes (binary (byte-array/literal
+    1 19 3 80 0 95 0 79 1 0 95 1 127 0 96 1 99 1 1 99 0
+    3 2 1 2
+    7 5 1 1 102 0 0
+    10 13 1 11 0 32 0 251 24 1 0 110 1 212 11))
+    (match (wasm/declaration bytes "f")
+      ((Err (Expression (UnsupportedOperandType 3))) true)
+      (_ false))))
+
 ; A read must see the declared callback type even when the initializer is more specific.
 (test "a callback global preserves its parent when only the caller is selected"
   (let bytes (binary (byte-array/literal

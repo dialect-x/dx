@@ -858,9 +858,9 @@ Test both single-export and whole-module recovery.
 See the [record fixtures](../../../../tests/gc-recovery.mjs) for object identity across modules, null receivers and deep dependencies.
 
 Local functions can take records and arrays of records as parameters and return one such value.
-Function imports, direct multi-result exports and concrete cast or test targets require package identity for records.
+Function imports, direct multi-result exports and dynamic downcasts require package identity for records.
 Standalone recovery cannot supply that identity.
-Reject unsupported signatures and cast targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
+Reject unsupported signatures and dynamic targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
 Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value after a cast.
 Test both directions by linking original and rebuilt providers and consumers.
@@ -1891,6 +1891,15 @@ For runtime `any/T`, `none/T`, `eq/T`, `i31/T`, `structref` and `arrayref`, the 
 Tests produce Wasm’s integer 0 or 1.
 Casts preserve identity and execute at their original instruction even if the result is dropped.
 A recovered `ref.eq` widens the operands to a common equality-reference type before comparing them.
+
+For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete record or array operand can already prove membership in a nominal target.
+Check the canonical parent chain before testing just the abstract heap and widening the original operand.
+Preserve non-null assertions on the successful path.
+An erased reference or a parent cannot establish membership in an unmarked nominal child.
+The failed path of either branch has the declared source heap even when the operand is narrower.
+It excludes null if the target accepts null.
+[Cast tests](../../../../tests/cli-recovery.mjs) check single evaluation, identity, nulls and rejection of unproven downcasts.
+
 The decoded `ArrayLen` instruction recovers as `array/length`, checking a nullable operand for null before reading its length.
 [Executable cases](../../../../tests/gc-recovery.mjs)
 

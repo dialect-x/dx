@@ -404,6 +404,10 @@ The [binary writer](compiler/binary.dx) attaches test locations and source diges
 The [test runner](tools/test-runtime.mjs) can run independent cases from a large import-free suite on spare workers.
 [Runner checks](tests/dx-test.mjs) compare reports, property replay and fresh state across serial and concurrent execution.
 
+Wasm recovery uses the operand’s declared ancestry to reconstruct casts to a known record or array parent.
+On a failed cast branch the value has the instruction’s source type and excludes null if the target accepts it.
+[Recovery checks](tests/cli-recovery.mjs) verify both branch directions, reference identity across modules and single evaluation of the operand.
+
 ## Next small milestone
 
 Move formatting of selected source forms and spans into dX.

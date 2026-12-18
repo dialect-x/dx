@@ -734,6 +734,74 @@ for (const [body, position] of [
     }
   }
 }
+// The child proves its parent membership while the wider source controls the failed path.
+{
+  const wat = `(module
+    (type $base (sub (struct (field i32))))
+    (type $leaf (sub final $base (struct (field i32) (field i64))))
+    (type $items (sub (array (mut i32))))
+    (type $lane (sub final $items (array (mut i32))))
+    (type $words (array (mut i32)))
+    (global $calls (export "calls") (mut i32) (i32.const 0))
+    (func (export "point") (result (ref $leaf)) i32.const 42 i64.const 1 struct.new $leaf)
+    (func (export "lane") (result (ref $lane)) i32.const 41 i32.const 1 array.new $lane)
+    (func (export "words") (result (ref $words)) i32.const 43 i32.const 1 array.new $words)
+    (func $next (param (ref null $leaf)) (result (ref null $leaf))
+      global.get $calls i32.const 1 i32.add global.set $calls local.get 0)
+    (func (export "up") (param (ref null $leaf)) (result (ref null $base))
+      local.get 0 call $next br_on_cast 0 anyref (ref $base)
+      drop ref.null $base)
+    (func (export "present") (param (ref null $leaf)) (result i32)
+      local.get 0 ref.test (ref $base))
+    (func (export "required") (param (ref null $lane)) (result (ref $items))
+      local.get 0 ref.cast (ref $items))
+    (func (export "first") (param (ref null $lane)) (result i32)
+      block (result (ref null $items))
+        local.get 0 br_on_cast_fail 0 (ref null $items) (ref $lane)
+        i32.const 0 array.get $lane return
+      end ref.is_null)
+    (func (export "read") (param arrayref) (result i32)
+      block (result (ref $words))
+        local.get 0 br_on_cast 0 anyref (ref $words)
+        drop i32.const -1 return
+      end i32.const 0 array.get $words)
+    (func (export "other") (param arrayref) (result arrayref)
+      local.get 0 br_on_cast_fail 0 arrayref (ref null $words) drop ref.null array))`
+  const pair = recoveredModules(wat).map(module => new WebAssembly.Instance(module).exports)
+  for (const [make, use] of [pair, pair.toReversed()]) {
+    const point = make.point()
+    const lane = make.lane()
+    const words = make.words()
+    assert.equal(use.up(point), point)
+    assert.equal(use.up(null), null)
+    assert.equal(use.calls.value, 2)
+    assert.equal(use.present(point), 1)
+    assert.equal(use.present(null), 0)
+    assert.equal(use.required(lane), lane)
+    assert.throws(() => use.required(null), WebAssembly.RuntimeError)
+    assert.equal(use.first(lane), 41)
+    assert.equal(use.first(null), 1)
+    assert.equal(use.read(words), 43)
+    assert.equal(use.read(lane), -1)
+    assert.equal(use.read(null), -1)
+    assert.equal(use.other(lane), lane)
+    assert.equal(use.other(words), null)
+    assert.equal(use.other(null), null)
+  }
+}
+// An erased or parent operand cannot establish membership in a standalone nominal child.
+for (const heap of ['(struct)', '(array (mut i32))']) {
+  const input = `(module (type $base (sub ${heap})) (type $leaf (sub final $base ${heap}))
+    (func (export "parent") (param (ref null $base)) (result (ref $leaf))
+      local.get 0 br_on_cast 0 anyref (ref $leaf) unreachable)
+    (func (export "erased") (param anyref) (result anyref)
+      local.get 0 br_on_cast_fail 0 anyref (ref $leaf) unreachable))`
+  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input})
+  assert.ok(WebAssembly.validate(readFileSync(binaryPath)))
+  for (const name of ['parent', 'erased']) {
+    assert.deepEqual(reverse(name), {status: 1, stdout: '', stderr: 'unsupported operand type at instruction 1\n'})
+  }
+}
 {
   const wat = `(module
     (type $box (struct (field anyref)))

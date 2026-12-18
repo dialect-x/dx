@@ -5836,34 +5836,57 @@
     ((:or (Exn) (NoExn)) (match source ((:or (Exn) (NoExn)) true) (_ false)))
     (_ false)))
 
-(fn/private cast-annotation [(ctx Reconstructor) (source RefType) (target RefType) (position i32/T)]
-  (result/T (pair/T RefType Expression) ExpressionError)
+; Both a successful widening and the residual of a failed test keep the same object.
+; A non-null assertion is needed only on the refined path.
+(fn/private refined-reference [(actual RefType) (target RefType) (label text/T) (value Expression)] Expression
+  (if (and (get actual nullable) (! (get target nullable)))
+    (widen-slot (with actual {nullable false}) target label
+      (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value))
+    (widen-slot actual target label value)))
+
+; A proven widening can test the abstract heap while preserving the concrete operand.
+(struct/private CastPlan [(target RefType) (annotation Expression) (cast Expression)])
+
+(fn/private runtime-cast [(target RefType) (annotation Expression) (value Expression)] (result/T CastPlan ExpressionError)
+  (variant _ Ok (new CastPlan target annotation (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))))
+
+(fn/private cast-plan [(ctx Reconstructor) (source RefType) (target RefType) (value Expression) (position i32/T)]
+  (result/T CastPlan ExpressionError)
   (let failure (variant ExpressionError UnsupportedOperandType position)
     (match (try/result (resolve-heap ctx (get source heap) position))
       ((:or (Extern) (NoExtern) (Exn) (NoExn))
         (if (cast-compatible (get source heap) (get target heap))
-          (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target))))
+          (runtime-cast target (variant Expression Fragment (gc-type-name target)) value)
           (variant _ Err failure)))
       ((:or (Any) (Eq) (I31) (Array) (Struct) (None))
         ; Keep the emitted name and stack type on the same canonical index.
         (match (get target heap)
           ((TypeIndex index)
             (let/* [
-              (layout (try/result (aggregate-layout ctx index true failure)))
-              (dest (aggregate-ref layout (get target nullable)))]
+              (heap (try/result (resolve-heap ctx (get target heap) position)))
+              (array (match heap ((Array) true) ((Struct) false) (_ (return (raise failure)))))
+              (layout (try/result (aggregate-layout ctx index array failure)))
+              (dest (aggregate-ref layout (get target nullable)))
+              (label (get layout label))]
               (if (get layout abi-stable)
-                (variant _ Ok (pair/make dest (variant Expression Fragment (gc-annotation dest (get layout label)))))
-                (variant _ Err failure))))
+                (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value)
+                ; A standalone nominal type has no package marker for a dynamic downcast.
+                ; Use its existing type only when the operand already proves membership.
+                (if (and (match (get source heap) ((TypeIndex _) true) (_ false))
+                  (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
+                  (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
+                    (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value))))
+                  (variant _ Err failure)))))
           (_ :when (internal-slot-type target)
-            (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target)))))
+            (runtime-cast target (variant Expression Fragment (gc-type-name target)) value))
           (_ (variant _ Err failure))))
       ((:or (Func) (NoFunc)) :when (match (get target heap) ((NoFunc) true) (_ false))
-        (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target)))))
+        (runtime-cast target (variant Expression Fragment (gc-type-name target)) value))
       ((:or (Func) (NoFunc))
         (let/* [
           (types (try/result (recovery-types ctx failure)))
           (shape (try/result (callback-signature (body-aggregates ctx) types target failure)))]
-          (variant _ Ok (pair/make target (variant Expression CallbackAnnotation target shape)))))
+          (runtime-cast target (variant Expression CallbackAnnotation target shape) value)))
       (_ (variant _ Err failure)))))
 
 (fn/private internal-slot-type [(ref RefType)] bool/T
@@ -6138,6 +6161,27 @@
           (text/append out ")")
           (write-catches ctx rest position))))))
 
+; A cast branch may consume a narrower operand than its written source type.
+; The failed path must expose the written source heap even when the operand is narrower.
+(fn/private cast-residual [(ctx Reconstructor) (actual RefType) (source RefType) (dest RefType) (value Expression) (position i32/T)]
+  (result/T (pair/T RefType Expression) ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedOperandType position))
+    ([declared label] (match (get source heap)
+      ((TypeIndex _)
+        (match (try/result (block-slot ctx (variant ValueType Reference source) (signature-budget) fail))
+          ((Gc ref name) (pair/make ref name))
+          (_ (return (raise fail)))))
+      ((Func) :when (match (get actual heap) ((Func) true) (_ false)) (pair/make source ""))
+      (_ :when (internal-slot-type source) (pair/make source ""))
+      (_ (return (raise fail)))))
+    (residual (new RefType (and (get declared nullable) (! (get dest nullable))) (get declared heap)))]
+    (if (and (or (get declared nullable) (and (! (get actual nullable)) (! (get dest nullable))))
+      (try/result (gc-slot-fits ctx (get actual heap) (get declared heap) position))
+      (try/result (gc-slot-fits ctx (get dest heap) (get declared heap) position)))
+      (variant _ Ok (pair/make residual (refined-reference actual residual label value)))
+      (raise fail))))
+
 (fn/private check-cast-label [(ctx Reconstructor) (label BranchTarget) (depth i32/T) (ref RefType) (prefix (list/T Expression)) (position i32/T)]
   (result/T unit/T ExpressionError)
   (let/* [
@@ -6372,25 +6416,16 @@
                         (finish-expression ctx (variant Expression Transfer label args) (list/empty)))
                       (reconstruct rest ctx (+ position 1) refined)))
                   (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
-              ((Link (Reference (Dynamic actual value)) remaining) :when (and
-                (match (get source heap)
-                  ((Any) (match (get actual heap) ((Any) true) (_ false)))
-                  ((Eq) (match (get actual heap) ((Eq) true) (_ false)))
-                  ((Func) (match (get actual heap) ((Func) true) (_ false)))
-                  (_ false))
-                (or (get source nullable) (and (! (get actual nullable)) (! (get dest nullable)))))
+              ((Link (Reference (Dynamic actual value)) remaining)
                 (let/* [
-                  ([dest annotation] (try/result (cast-annotation ctx actual dest position)))
+                  (plan (try/result (cast-plan ctx actual dest value position)))
+                  (dest (get plan target))
+                  ([residual other] (try/result (cast-residual ctx actual source dest value position)))
                   (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))
-                  (residual (new RefType (and (get source nullable) (! (get dest nullable))) (get source heap)))
                   (_ (try/result (check-cast-label ctx label depth (if on-success dest residual) remaining position)))
-                  (test (variant Expression Binary (variant Operator Numeric "(ref/test ") annotation value))
-                  (cast (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))
-                  (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest cast)) remaining))
-                  (rest-type (new RefType (and (get actual nullable) (get residual nullable)) (get actual heap)))
-                  (other (if (and (get actual nullable) (! (get rest-type nullable)))
-                    (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value))
-                  (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic rest-type other)) remaining))
+                  (test (variant Expression Binary (variant Operator Numeric "(ref/test ") (get plan annotation) value))
+                  (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest (get plan cast))) remaining))
+                  (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic residual other)) remaining))
                   (args (try/result (transfer-arguments ctx label (if on-success matched missed) position)))
                   (condition (if on-success test (variant Expression Unary (variant Operator Numeric "(! ") test)))]
                   (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset) condition
@@ -6666,14 +6701,14 @@
                 (source (match item
                   ((Reference (:or (Dynamic ty _) (Function _ ty))) ty)
                   (_ (return (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
-                ([target annotation] (try/result (cast-annotation ctx source target position)))
                 (value (match item
                   ((Reference (Dynamic _ value)) value)
                   (_ (try/result (function-operand ctx item position)))))
+                (plan (try/result (cast-plan ctx source target value position)))
                 (result (match op
-                  ((RefTest _) (variant Expression Binary (variant Operator Predicate "(ref/test ") annotation value))
-                  (_ (let cast (capture ctx position (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))
-                    (variant Expression Reference (variant ReferenceValue Dynamic target cast))))))]
+                  ((RefTest _) (variant Expression Binary (variant Operator Predicate "(ref/test ") (get plan annotation) value))
+                  (_ (let cast (capture ctx position (get plan cast))
+                    (variant Expression Reference (variant ReferenceValue Dynamic (get plan target) cast))))))]
                 (reconstruct rest ctx (+ position 1) (list/prepend result remaining))))
             ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
         ((RefEq)
