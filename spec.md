@@ -109,6 +109,8 @@ The [overlay tests](tests/check-session.mjs) compare local and standard definiti
 
 The formatter and test runner share the [dX documentation reader](pkg/documentation/README.md) for closed Markdown fences and marked source examples.
 The checkout caches this reader and the distribution includes it in `lib/catalog.wasm`.
+The [compiler inventory](tests/fixtures/function-name.dx) uses `std/comment` to collect top-level function names independently of the checked graph.
+The [signature checks](tests/signatures.mjs) compare those names in source order with the compiler’s own declarations.
 
 The [test runner](tools/test-compiler.mjs) batches cold listings and documentation examples under identical directory grants.
 Repeated paths keep separate source text, locations and input hashes.
@@ -589,7 +591,8 @@ They also compare inferred types, runtime host calls and missing permissions for
 
 Packaged offline help reads standard library sources with [a dX Wasm module](pkg/catalog.dx) built alongside the distribution.
 The module imports no host functions.
-A fresh checkout uses the source reader in JavaScript so help works before the first compiler download.
+Offline help in a fresh checkout loads a [JavaScript reader](tools/checkout-catalog.mjs) only for declaration queries so help works before the first compiler download.
+The distribution omits this fallback.
 The [launcher checks](tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
 

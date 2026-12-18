@@ -1,4 +1,3 @@
-import {declarations, moduleHeader} from '../tools/documentation.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -7,29 +6,6 @@ import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statS
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-
-assert.equal(moduleHeader('; @module\n; Attached.\n(x)'), undefined)
-assert.equal(moduleHeader('; Ordinary.\n\n(x)'), undefined)
-assert.equal(moduleHeader('; @module\r; Title.\r;\r;   More.').markdown, 'Title.\n\n  More.')
-const [documented, detached, trailing, bare] = declarations([
-  '; Parses `input`.',
-  ';',
-  '; @param input Text to parse.',
-  '; @returns the parsed value.',
-  '(fn parse [(input text/T)] text/T',
-  '  (do (ignore ";)") ; internal',
-  '    input)) ; Tail note.',
-  '; Detached paragraph.',
-  '',
-  '(struct Detached [])',
-  '(struct Empty []) ; An empty value.',
-  '(struct Bare [])'
-].join('\n'))
-assert.equal(documented.markdown, 'Parses `input`.\n\n@param input Text to parse.\n@returns the parsed value.')
-assert.equal(documented.tail, 'Tail note.')
-assert.equal(detached.markdown, '')
-assert.equal(trailing.tail, 'An empty value.')
-assert.equal(bare.tail, '')
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
@@ -153,8 +129,9 @@ try {
   assert.match(invalidInput.stderr, /cannot read UTF-8/)
 
   const guides = join(repo, '.claude/skills/dx/references')
-  const docs = run(0, join(repo, 'README.md'),
+  const docs = run(0, join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'),
     ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name)))
+  assert.match(docs.stdout, /comment\.test\.dx · /)
   assert.match(docs.stdout, /README\.md · /)
   assert.match(docs.stdout, /standard-library\.md · /)
 } finally {

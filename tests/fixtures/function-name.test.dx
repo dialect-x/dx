@@ -1,0 +1,12 @@
+(import function-name)
+(import std/text)
+
+(test "the independent inventory keeps private, generic and imported function names in order"
+  (let source (text/format
+    "; (fn comment [] unit/T ())\r\n(struct Ignored [])\n"
+    "(fn/private ( ; ignored )\n keep T) [(x T)] T x) (fn plain [] text/T \"(fn quoted)\")\n"
+    "(import/fn log \"host\" \"log\" [i32/T] unit/T)\n"
+    "(import/values pair \"host\" \"two\" [] (pair/T i32/T i32/T))")
+    (match (function-name/collect source)
+      ((:array "keep" "plain" "log" "pair") true)
+      (_ false))))

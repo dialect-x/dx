@@ -143,6 +143,18 @@ const unsaved = run(['help', '--sexp', '--file', '-'], 0, buffer)
 const locations = [...unsaved.matchAll(/\(location (\d+) (\d+) (\d+)\)/g)].map(m => m.slice(1).map(Number))
 assert.deepEqual(locations, [[2, 8, 12], [2, 26, 50]])
 
+// Both readers skip the shebang and stop at the first unbalanced form.
+const partial = [
+  '#!/usr/bin/env dx (fn hidden [] unit/T ())',
+  '\u0085;   Keeps spacing.  ',
+  '(fn keep [] text/T ";)")',
+  '(struct Empty [])\u3000; Tail.',
+  '(fn broken [] unit/T ()]',
+  '(fn unreachable [] unit/T ())',
+].join('\r\n')
+assert.equal(run(['help', '--file', '-'], 0, partial),
+  '<stdin>\n\n(fn keep [] text/T)\n    Keeps spacing.  \n(struct Empty [])\n  Tail.\n')
+
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
 if (process.argv[2]) checkExamples()

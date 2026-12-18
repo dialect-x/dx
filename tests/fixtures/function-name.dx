@@ -1,0 +1,21 @@
+(import std/array)
+(import std/comment)
+(import std/text)
+(import std/vector)
+
+; Lists the top-level functions and host imports checked by a compiler entry graph.
+(fn collect [(source text/T)] (array/T text/T)
+  (let names ((vector/create text/T))
+    (do
+      (array/for-each (comment/declarations source) (lambda [form]
+        (match (comment/fields source (get form start) :limit 2)
+          ((:array head name)
+            (match (text/slice source (get head start) (get head end))
+              ((:or "fn" "fn/private" "import/fn" "import/values")
+                (let field (match (comment/fields source (get name start) :limit 1)
+                  ((:array first) first)
+                  (_ name))
+                  (vector/push names (text/slice source (get field start) (get field end)))))
+              (_ ())))
+          (_ ()))))
+      (array/of-vector names))))

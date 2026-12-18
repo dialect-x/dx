@@ -120,3 +120,25 @@
     (= (array/length (comment/fields "(a)" -1)) 0)
     (= (array/length (comment/fields "(a)" 1)) 0)
     (= (array/length (comment/fields "(a)" 3)) 0)))
+
+(test "only detached headers retain Markdown and CR line breaks normalize at EOF"
+  (and
+    (match (comment/maybe-header "; @module\n; Attached.\n(x)") ((None) true) (_ false))
+    (match (comment/maybe-header "; Ordinary.\n\n(x)") ((None) true) (_ false))
+    (match (comment/maybe-header "; @module\r; Title.\r;\r;   More.")
+      ((Some {markdown "Title.\n\n  More."}) true)
+      (_ false))))
+
+(test "leading Markdown and same-line notes remain separate around nested forms"
+  (let source (text/format
+    "; Parses `input`.\n;\n; @param input Text to parse.\n; @returns the parsed value.\n"
+    "(fn parse [(input text/T)] text/T\n  (do (ignore \";)\") ; internal\n    input)) ; Tail note.\n"
+    "; Detached paragraph.\n\n(struct Detached [])\n(struct Empty []) ; An empty value.\n(struct Bare [])")
+    (match (comment/declarations source)
+      ((:array
+        {leading (Some {markdown "Parses `input`.\n\n@param input Text to parse.\n@returns the parsed value."})
+          tail (Some {markdown "Tail note."})}
+        {leading (None)}
+        {tail (Some {markdown "An empty value."})}
+        {tail (None)}) true)
+      (_ false))))

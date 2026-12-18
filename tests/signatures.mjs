@@ -7,7 +7,6 @@ import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, write
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {isModuleFile, moduleSnapshot, readFile} from '../tools/check-source.mjs'
-import {declarations} from '../tools/documentation.mjs'
 import {commandResult} from './fixture.mjs'
 import {takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
@@ -512,6 +511,8 @@ function checkSource(pack, read) {
   const file = 'compiler/source.dx'
   const modules = {module: readFile('compiler/module.dx')}
   const fixture = readFile(file) + `
+(import function-name)
+(fn names [(source text/T)] text/T (text/join (function-name/collect source) " "))
 (fn files [] (map/T text/T text/T) (map/create))
 (fn put [(files (map/T text/T text/T)) (path text/T) (data text/T)] unit/T (map/put files path data))
 (fn loader [(files (map/T text/T text/T))] Loader
@@ -549,9 +550,10 @@ function checkSource(pack, read) {
     const root = mkdtempSync(join(work, 'loader-'))
     cpSync('std', join(root, 'std'), {recursive: true})
     writeFileSync(join(root, 'module.dx'), modules.module, {flag: 'wx'})
+    cpSync('tests/fixtures/function-name.dx', join(root, 'function-name.dx'), {errorOnExist: true, force: false})
     writeFileSync(join(root, 'source.dx'), fixture, {flag: 'wx'})
     const bytes = query('', 0, {root, file: 'source.dx', standard: true, kind: 'emit',
-      name: ['files', 'put', 'loader', 'describe', 'failure']})
+      name: ['files', 'put', 'loader', 'describe', 'failure', 'names']})
     host = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   }
   const loaderBytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'load'})
@@ -625,10 +627,13 @@ function checkGeneratedChecker(pack, read, host, sources) {
             ((Ok functions) (text/join (array/map functions describe) "\n"))))))))
 `
   const table = host.files()
+  const inventory = new Map()
   for (const [path, source] of Object.entries(sources)) {
     const file = path.slice('compiler/'.length)
     writeFileSync(join(root, file), file === 'lookup.dx' ? source + adapter : source, {flag: 'wx'})
-    host.put(table, pack(path), pack(source))
+    const text = pack(source)
+    inventory.set(path, read(host.names(text)))
+    host.put(table, pack(path), text)
   }
   for (const file of readdirSync('std').filter(name => name.endsWith('.dx'))) {
     host.put(table, pack('std/' + file), pack(readFile('std/' + file)))
@@ -651,7 +656,7 @@ function checkGeneratedChecker(pack, read, host, sources) {
       checked.set(key, type)
     }
   }
-  checkGraphCoverage(sources, checked)
+  checkGraphCoverage(inventory, checked)
   for (const bad of ['(fn f [] bool/T 1)', '(fn f [] i32/T 0) (fn f [] i32/T 2)', '🙂 (]']) {
     host.put(table, pack('bad.dx'), pack(bad))
     writeFileSync(join(root, 'bad.dx'), bad)
@@ -3959,15 +3964,12 @@ try {
   rmSync(work, {recursive: true, force: true})
 }
 
-function checkGraphCoverage(sources, remaining) {
-  // Read top-level forms independently of the entry graphs, including private functions and imports.
+function checkGraphCoverage(inventory, remaining) {
   const count = remaining.size
-  for (const [file, source] of Object.entries(sources)) {
+  for (const [file, entries] of inventory) {
+    if (!entries) continue
     const owner = file.slice('compiler/'.length, -3)
-    const names = declarations(source, true)
-      .filter(form => ['fn', 'fn/private', 'import/fn', 'import/values'].includes(form.head))
-      .map(form => form.fields[1].replace(/^\(/, '').split(/[ )]/)[0])
-    if (!names.length) continue
+    const names = entries.split(' ')
     const expected = names.map(name => {
       const key = owner + '/' + name
       const type = remaining.get(key)

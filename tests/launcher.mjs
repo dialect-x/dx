@@ -1169,6 +1169,7 @@ async function checkLauncher() {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm'])
+  assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
   for (const file of ['LICENSE', 'AUTHORS.md']) {

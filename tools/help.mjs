@@ -1,7 +1,6 @@
 import {readFileSync, readdirSync} from 'node:fs'
 import {readFile, SourceError} from './check-source.mjs'
 import {builtins} from './builtin-help.mjs'
-import {catalogReader, declarations, moduleHeader} from './documentation.mjs'
 
 const commands = {
   run: 'Run a script, build target or Wasm command.',
@@ -41,26 +40,11 @@ function fail(message) {
   process.exit(2)
 }
 
-// An unbuilt checkout must also answer help queries before the first compiler download.
-function checkoutCatalog(source) {
-  const members = []
-  for (const {head, markdown, tail, fields, row, offset, nameOffset} of declarations(source, true)) {
-    // Match the public declaration kinds in pkg/documentation/declaration.dx.
-    if (fields.length < 2 || !['fn', 'struct', 'enum', 'struct/opaque', 'enum/opaque', 'type/alias',
-      'trait', 'trait/view', 'import/fn', 'import/values', 'memory'].includes(head)) continue
-    if (head === 'fn' && fields.length < 4) continue
-    const symbol = fields[1].match(/^[ (]*([^\s()]+)/)?.[1] ?? ''
-    const limit = head === 'fn' ? fields.length - 1 : head.endsWith('/opaque') ? 2 : fields.length
-    const signature = '(' + fields.slice(0, limit).join(' ') + ')'
-    members.push({symbol, signature, doc: markdown || tail, line: row + 1, offset, nameOffset})
-  }
-  return {header: moduleHeader(source)?.markdown, members}
-}
-
-let readCatalog
-function catalog(source) {
-  readCatalog ??= catalogReader()?.catalog ?? checkoutCatalog
-  return readCatalog(source)
+const [topic, arg, member] = topics
+let catalog
+if (topic === '--file' || topic === '--search' || topic?.startsWith('std/') || (topic === 'std' && (sexp || arg))) {
+  const {catalogReader} = await import('./documentation.mjs')
+  catalog = catalogReader()?.catalog ?? (await import('./checkout-catalog.mjs')).catalog
 }
 
 function library(name) {
@@ -121,7 +105,6 @@ function showModule(name, mod, symbol, heading, topic, locations = false) {
 }
 
 function help() {
-  const [topic, arg, member] = topics
   if (topic === '--file') {
     if (!arg || topics.length > 3 || member === '') fail('Usage: dx help [--sexp] --file FILE [SYMBOL]')
     return showFile(arg, member)
