@@ -26,8 +26,9 @@
 ; Retains the identity of a declaration.
 ; Stores its defining scope, source tokens and visibility.
 (struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
+(struct/private Summary [(checked-storage bool/T) (implementations (array/T reader/Form))])
 (struct/private Scope [(unit source/Unit) (aliases (map/T text/T text/T))
-  (prefixes (map/T text/T text/T)) (definitions (map/T Key Definition))])
+  (prefixes (map/T text/T text/T)) (definitions (map/T Key Definition)) (mut summary (option/T Summary))])
 ; Indexes a trait implementation.
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
@@ -339,7 +340,7 @@
   (let/* [
     (body (get unit body))
     (prefixes ((map/create text/T text/T)))
-    (scope (new Scope unit (map/create) prefixes (map/create)))
+    (scope (new Scope unit (map/create) prefixes (map/create) (variant _ None)))
     (owner (get body owner))]
     (do
       (array/for-each (get body imports) (lambda [binding]
@@ -362,6 +363,46 @@
 (fn/private storage-bound [(written reader/Form)] bool/T
   (signature/written-bound written :results true))
 
+; Aliases can introduce checked storage through another namespace or alias chain.
+(fn/private storage-declaration [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} _ written))
+      (storage-bound written))
+    ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} _
+      {value (Group _ fields)} :rest))
+      (array/any fields (lambda [field]
+        (match (get field value)
+          ((Group 40 (:array {value (Symbol "mut")} _ written :rest)) (storage-bound written))
+          ((Group 40 (:array _ written :rest)) (storage-bound written))
+          (_ false)))))
+    ((Group 40 (:as (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} _ :rest) forms))
+      (array/any forms (lambda [form]
+        (match (get form value)
+          ((Group 40 items) (array/any items storage-bound))
+          (_ false)))))
+    (_ false)))
+
+; A second use justifies retaining facts about this unit's own syntax.
+; A trait imported by an unchanged unit can still be replaced or disappear.
+(fn/private pending [(index T) (previous T) (unit source/Unit)] (array/T reader/Form)
+  (let/* [
+    (body (get unit body))
+    (forms (get body declarations))
+    (scope (match (map/get (get previous scopes) (get body owner))
+      ((Some old) :when (and (text/= (get previous root) (get index root)) (ref/same unit (get old unit))) old)
+      (_ (return forms))))
+    (summary (match (get scope summary)
+      ((Some saved) saved)
+      (_ (let value (new Summary (array/any forms storage-declaration)
+        (array/filter forms (lambda [form]
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol "impl")} :rest)) true)
+            (_ false)))))
+        (do (set scope summary (variant _ Some value)) value)))))]
+    (do
+      (if (get summary checked-storage) (set index checked-storage true) ())
+      (get summary implementations))))
+
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 ; @param previous Supplies declaration identities for units shared by reference under the same entry.
@@ -382,31 +423,18 @@
       (array/for-each (get program units) (lambda [unit]
         (let/* [
           (body (get unit body))
-          (owner (get body owner))]
-          (array/for-each (get body declarations) (lambda [form]
+          (owner (get body owner))
+          (forms (match previous
+            ((Some old) (pending index old unit))
+            (_ (get body declarations))))]
+          (array/for-each forms (lambda [form]
             (match (get form value)
-              ; An alias can be used in storage through another namespace or alias chain.
-              ((Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} _ written))
-                (if (storage-bound written) (set index checked-storage true) ()))
-              ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} _
-                {value (Group _ fields)} :rest))
-                (if (array/any fields (lambda [field]
-                  (match (get field value)
-                    ((Group 40 (:array {value (Symbol "mut")} _ written :rest)) (storage-bound written))
-                    ((Group 40 (:array _ written :rest)) (storage-bound written))
-                    (_ false))))
-                  (set index checked-storage true) ()))
-              ((Group 40 (:as (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} _ :rest) forms))
-                (if (array/any forms (lambda [form]
-                  (match (get form value)
-                    ((Group 40 items) (array/any items storage-bound))
-                    (_ false))))
-                  (set index checked-storage true) ()))
               ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
                 (match (lookup index owner (variant _ Trait) name)
                   ((Ok item) (vector/push (get index instances) (new Implementation (get unit source) owner item receiver form)))
                   (_ ())))
-              (_ ())))))))
+              (_ (if (and (! (get index checked-storage)) (storage-declaration form))
+                (set index checked-storage true) ()))))))))
       (variant _ Ok index))))
 
 ; Resolves a trait for a concrete receiver.

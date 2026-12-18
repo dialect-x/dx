@@ -1,6 +1,7 @@
 (import symbol)
 (import source)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 
@@ -11,6 +12,73 @@
       (match (symbol/collect program)
         ((Ok table) table)
         ((Err _) (trap))))))
+
+(fn/private reload [(cache source/Cache) (entry text/T) (api text/T) (previous (option/T symbol/T) :optional)] symbol/T
+  (let graph (source/load-entry "main.dx" (lambda [path]
+    (match path
+      ("main.dx" (variant _ Ok entry))
+      ("api.dx" (variant _ Ok api))
+      (_ (trap))))
+    false (variant _ None) (variant _ None) :reuse (variant _ Some cache))
+    (match graph
+      ((Ok input) (match (symbol/collect input previous) ((Ok table) table) (_ (trap))))
+      (_ (trap)))))
+
+(test "shared scopes resolve implementations against the current trait in declaration order"
+  (let/* [
+    (cache (source/cache))
+    (entry (text/format "(import api :as x) (fn keep [] i32/T 0) "
+      "(impl x/Read i32/T) (impl x/Read) (impl x/Missing i32/T) (impl x/Read f32/T) "
+      "(namespace z (import api) (impl api/Read i64/T)) "
+      "(namespace a (import api) (impl api/Read bool/T))"))
+    (old (reload cache entry "(trait/private Read (read [Self] i32/T)) (impl Read i31/T)"))
+    (next (reload cache entry "(trait Read (read [Self] i32/T)) (impl Read i31/T)" :previous old))
+    (again (reload cache entry "(trait Read (read [Self] bool/T)) (impl Read i31/T)" :previous next))
+    (removed (reload cache entry "" :previous again))
+    (trait-at (lambda [(table symbol/T)]
+      (match (symbol/lookup table "api" (variant _ Trait) "Read") ((Ok item) item) (_ (trap)))))
+    (receivers (lambda [(table symbol/T) (item symbol/Definition)]
+      (symbol/implementations table item (lambda [impl]
+        (match (get (get impl receiver) value)
+          ((Symbol name) (variant (option/T text/T) Some name))
+          (_ (trap)))))))
+    (visible (lambda [(table symbol/T)]
+      (match (receivers table (trait-at table))
+        ((:array "i32/T" "f32/T" "i64/T" "bool/T" "i31/T") true)
+        (_ false))))
+    (keep (lambda [(table symbol/T)]
+      (match (symbol/lookup table "main" (variant _ Function) "keep") ((Ok item) item) (_ (trap)))))]
+    (and
+      (ref/same (keep old) (keep next))
+      (match (receivers old (trait-at old)) ((:array "i31/T") true) (_ false))
+      (visible next)
+      (visible again)
+      (= 0 (array/length (receivers next (trait-at old))))
+      (= 0 (array/length (receivers again (trait-at next))))
+      (= 0 (array/length (receivers removed (trait-at again)))))))
+
+(test "checked storage survives a shared scope and disappears when its declaration is removed"
+  (array/all (array/literal text/T
+    "(type/alias/private Handler (option/T (result/T i32/T (FnRef i32/T :effects []))))"
+    "(struct Cell [(action (-> i32/T :effects []))])"
+    "(struct/opaque Cell [(mut action (-> i32/T :effects []))])"
+    "(enum/private Action (Run (-> i32/T :effects [])))")
+    (lambda [code]
+      (let/* [
+        (cache (source/cache))
+        (entry "(import api)")
+        (plain "(fn use [(f (-> i32/T :effects []))] i32/T (f))")
+        (before (reload cache entry plain))
+        ; The imported scope needs its own flag even when the entry already requires storage checks.
+        (added (reload cache "(import api) (type/alias Other (-> i32/T :effects []))" code :previous before))
+        (shared (reload cache entry code :previous added))
+        (again (reload cache "(import api :as dep)" code :previous shared))
+        (removed (reload cache "(import api :as dep)" plain :previous again))]
+        (and (! (symbol/has-checked-storage before))
+          (symbol/has-checked-storage added)
+          (symbol/has-checked-storage shared)
+          (symbol/has-checked-storage again)
+          (! (symbol/has-checked-storage removed)))))))
 
 (test "a function, type and mutable global can share a spelling"
   (let table (index "(fn F [] i32/T 1) (struct F []) (global (mut F) i32/T 2)")

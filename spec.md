@@ -572,12 +572,15 @@ The [linking tests](tests/callback-recovery.mjs) also cover recursive result ref
 [Independent clients](tests/callback-recovery.mjs) check that equivalent parent groups share a declaration and a different companion field prevents linking.
 The [command checks](tests/cli-recovery.mjs) keep the open group during whole-module recovery and omit it when selecting an unrelated function.
 
+[Repeated editor checks](compiler/symbol.dx) retain a scope's checked-storage flag and the locations of its implementation declarations on the second use.
+Each pass still resolves the trait names against its current imports.
+The [scope tests](compiler/symbol.test.dx) replace a private trait, change its signature and remove it while reusing the importing file.
+
 ## Next small milestone
 
-Reuse storage declarations and implementation sites from unchanged scopes during editor checks.
-Resolve every implementation against the latest set of imported traits.
-Measure repeated edits, short sessions and ordinary builds.
-Compare resident results with fresh checks.
+Use the expected continuation type to select a compatible result for `cont/bind`.
+Check the remaining parameters contravariantly and the results covariantly.
+Keep bound arguments and result counts exact and verify the emitted destination type with Wasmtime.
 
 ## Implementation notes
 
