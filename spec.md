@@ -140,11 +140,15 @@ The [CLI library](std/cli.dx) lends a `Writer` for standard output through `cli/
 The [copy command](app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
 The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid counts and reuse after a failed write.
 
+The [installed selector](tools/select.dx) lists matches, forms or spans from a single source stream without launching Node.
+It leaves patches and filename filters for the [full command](tools/select.mjs) before reading input.
+The [launcher tests](tests/launcher.mjs) check UTF-16 offsets, parse errors, multi-batch output and a closed pipe.
+
 ## Next small milestone
 
-Run common single-input structural searches in the installed command without starting Node.
-Keep the output, diagnostics and exit status for spans, forms, empty results and early pipe closure.
-Pass unsupported requests to the full selector before consuming input.
+Run the same single-stream searches from a Linux checkout when the tool and compiler inputs can be verified.
+Keep automatic compiler selection, explicit compiler overrides and reads from stdin correct after edits.
+Check both first-use cost and repeated searches.
 
 ## Bootstrap details
 

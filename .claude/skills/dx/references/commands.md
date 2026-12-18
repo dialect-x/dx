@@ -2406,6 +2406,8 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
+The installed launcher can list matches directly from a single source file or stdin, including `--forms` and `--spans`.
+Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
 Use `./dx fix --compiler dx.wasm FILE` for a repair preview.

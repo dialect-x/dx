@@ -45,6 +45,8 @@ try {
   writeFileSync(join(destination, 'lib/catalog.wasm'), catalog, {flag: 'wx'})
   const preview = compileStandalone(compiler, join(root, 'tools/preview.dx'), 'build')
   writeFileSync(join(destination, 'lib/preview.wasm'), preview, {flag: 'wx'})
+  const select = compileStandalone(compiler, join(root, 'tools/select.dx'), 'build')
+  writeFileSync(join(destination, 'lib/select.wasm'), select, {flag: 'wx'})
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})
   throw error

@@ -1252,7 +1252,7 @@ function checkCatalog() {
 }
 
 // Run before Node joins the path so a fallback cannot hide a missing preview.
-function checkSourcePreviews() {
+async function checkSourcePreviews() {
   const auto = {selected: ''}
   const name = 'source 🙂.dx'
   const input = '\ufeff(fn f [] i32/T 1\r\n'
@@ -1278,6 +1278,23 @@ function checkSourcePreviews() {
     assert.match(invoke([mode, '-'], {...invalid, input: Buffer.from([0xc0, 0xaf])}), /not valid for encoding utf-8/)
     assert.match(invoke([mode, '-'], {...invalid, input: '(f [x)'}), /^<stdin>:1:6: expected/)
   }
+  writeFileSync(join(app, name), '; 🙂\r\n(🙂  hi)\n')
+  assert.equal(invoke(['select', '(atom hi)', name], auto), name + ':2:5: hi\n')
+  assert.equal(invoke(['select', '--spans', '(atom hi)', name], auto), '(span "source 🙂.dx" 11 13)\n')
+  assert.equal(invoke(['select', '--forms', '(atom hi)', '-'], {...auto, input: '(hi)'}), 'hi\n')
+  assert.equal(invoke(['select', '(atom absent)', name], invalid), '')
+  const error = {...auto, status: 2}
+  assert.match(invoke(['select', '(atom absent)', '-'], {...error, input: '(x'}), /^-:1:1: unclosed/)
+  assert.match(invoke(['select', '(atom x)', '-'], {...error, input: Buffer.from([0xff])}), /not valid for encoding utf-8/)
+  // Check multiple batches and an early pipe closure before Node is available.
+  const rows = '(f "🙂" 42)\n'.repeat(4096)
+  writeFileSync(join(app, name), rows)
+  const list = ['select', '--forms', '(form f)', name]
+  assert.equal(invoke(list, auto), rows)
+  const listing = spawn(dx, list, {cwd: app, env: {...env, DX_COMPILER: ''}})
+  listing.stdout.destroy()
+  const [status] = await once(listing, 'close')
+  assert.equal(status, 0)
   rmSync(join(app, name))
 }
 
@@ -1286,7 +1303,7 @@ async function checkLauncher() {
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'preview.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'preview.wasm', 'select.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
@@ -1320,7 +1337,7 @@ async function checkLauncher() {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
-  checkSourcePreviews()
+  await checkSourcePreviews()
   symlinkSync(process.execPath, join(bin, 'node'))
   if (focus === '--previews') {
     await checkPreviews()
@@ -1606,7 +1623,12 @@ async function checkCommands() {
   writeFileSync(join(app, 'prices.json'), '["🙂",]')
   assert.equal(invoke(['select', '(form)', 'prices.json'], {...auto, status: 2}),
     'prices.json: invalid JSON at UTF-16 offset 6\n')
+  // A delegated request must still have all of its source available on stdin.
+  const stream = {...auto, input: '(x)'}
+  assert.equal(invoke(['select', '  (replace (atom x) y)', '-'], stream), '-:1:2: x => y\n')
+  assert.equal(invoke(['select', '--forms', '(inside (file "-") (atom x))', '-'], stream), 'x\n')
   const missing = join(work, 'missing.wasm')
+  assert.match(invoke(['select', '--compiler', missing, '(atom x)', '-'], {...stream, status: 2}), /missing\.wasm/)
   invoke(['check', '--compiler', compiler, 'main.dx'], {selected: missing})
   assert.match(invoke(['check', 'main.dx'], {selected: missing, status: 2}), /DX_COMPILER/)
   assert.match(invoke(['check', 'main.dx'], {selected: 'dx.wasm', status: 2}), /absolute path/)

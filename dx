@@ -185,7 +185,31 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   fi
   exec node "$repo/tools/type.mjs" 0 "$mode" "$@"
 fi
-if [[ $mode == select ]]; then exec node "$repo/tools/select.mjs" "$@"; fi
+if [[ $mode == select ]]; then
+  # A bundled listing needs only the requested source stream.
+  if [[ ! -f $repo/tools/bootstrap.mjs && -f $repo/lib/select.wasm ]]; then
+    source=
+    if [[ $# == 2 && $1 != --* ]]; then
+      view=list query=$1 source=$2
+    elif [[ $# == 3 && ( $1 == --forms || $1 == --spans ) && $2 != --* ]]; then
+      view=${1#--} query=$2 source=$3
+    fi
+    # Avoid a redundant launch for common edits and file filters.
+    case ${query-} in
+      '(replace '*|'(remove '*|'(patch '*|'(file '*|'(inside (file '*) source= ;;
+    esac
+    if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
+      listing=("${plain_compiler[@]}" "$repo/lib/select.wasm" "$view" "$query" "$source")
+      status=0
+      if [[ $source == - ]]; then "${listing[@]}" || status=$?
+      else "${listing[@]}" < "$source" || status=$?
+      fi
+      # File filters and patches return before reading stdin.
+      [[ $status == 3 ]] || exit "$status"
+    fi
+  fi
+  exec node "$repo/tools/select.mjs" "$@"
+fi
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
   local proof=$1 actual
