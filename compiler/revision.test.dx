@@ -10,11 +10,11 @@
 (import std/text)
 
 (fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")
-  (read text/T :default "(worker/value)")] source/Program
+  (read text/T :default "(worker/value)") (doc text/T :default "")] source/Program
   (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import bridge) (fn run [] i32/T (bridge/read))"))
-      ("bridge.dx" (variant _ Ok (text/format "(import worker) (fn read [] i32/T " read ") " extra)))
+      ("bridge.dx" (variant _ Ok (text/format "(import worker) " doc "(fn read [] i32/T " read ") " extra)))
       ("worker.dx" (variant _ Ok (text/format
         "(import bridge) (import stable) " helper " (fn value [] i32/T " call ")")))
       ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
@@ -56,19 +56,49 @@
     (and (rechecks-cycle short long) (rechecks-cycle long short)
       (rechecks-cycle long multi) (rechecks-cycle multi short))))
 
-(test "a body edit cannot hide a second change outside an eligible body"
+(test "comments move a definition in a cycle while independent checks survive"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(doc text/T) (tail text/T)]
+      (let input (graph "(fn/private helper [] i32/T 1)" tail :doc doc)
+        (match (pipeline/prepare-edit history input "check" "")
+          ((Ok prepared) prepared)
+          (_ (trap))))))
+    (first (match (pipeline/check (prepare "" "")) ((Ok items) items) (_ (trap))))
+    (changed (prepare "; Reads 🙂.\r\n" "; EOF"))
+    (definition (pipeline/query changed 1 36 true))
+    (items (match (pipeline/check changed) ((Ok checked) checked) (_ (trap))))]
+    (and
+      (match definition ((Ok "bridge.dx:2:5") true) (_ false))
+      (! (ref/same (array/get first 1) (array/get items 1)))
+      (ref/same (array/get first 4) (array/get items 4)))))
+
+(test "a gap can shift a long unchanged declaration with an inferred result"
+  (let/* [
+    (value (text/join (array/init 2048 (lambda [_] "0123456789abcdef0123456789abcdef")) ""))
+    (form (text/format "(fn/private note [] _ \"" value "\")"))
+    (load (lambda [(gap text/T)]
+      (graph "(fn/private helper [] i32/T 1)" form :doc gap)))]
+    (match (revision/plan (load "") (load "; Shift.\n"))
+      ((Some _) true) (_ false))))
+
+(test "body edits allow changed gaps but cannot hide directives or signatures"
   (let/* [
     (program (lambda [(value text/T) (gap text/T) (result text/T) (last text/T)]
       (graph (text/format "(fn/private helper [] i32/T " value ")" gap
         "(fn/private second [] " result " " last ")"))))
     (old (program "9" " ; same\n" "i32/T" "1"))
-    (rejects (lambda [(gap text/T) (result text/T)]
-      (match (revision/plan old (program "900" gap result "2")) ((None) true) (_ false))))]
+    (allows (lambda [(gap text/T) (result text/T)]
+      (match (revision/plan old (program "900" gap result "2")) ((Some _) true) (_ false))))]
     (and
-      (rejects " ; diff\n" "i32/T")
-      (rejects " ; same\n " "i32/T")
-      (rejects " ; same\n" "f32/T")
-      (rejects " ; same\n" "i32/T :effects []")
+      (allows " ; diff\n" "i32/T")
+      (allows " ; same\n " "i32/T")
+      (allows ",\u2003" "i32/T")
+      (match (revision/plan (program "9" "(module/name \"a;b\")" "i32/T" "1")
+        (program "9" "(module/name \"a;c\")" "i32/T" "1")) ((None) true) (_ false))
+      (! (allows " (module/exports explicit) " "i32/T"))
+      (! (allows " ; diff\n" "f32/T"))
+      (! (allows " ; diff\n" "i32/T :effects []"))
       (match (revision/plan (program "9" " " "_" "1") (program "900" " " "_" "2"))
         ((None) true) (_ false)))))
 
@@ -76,12 +106,13 @@
   (rechecks-cycle (edit "1")
     (graph "(fn/private helper [] i32/T (stable/id 123))" :read "(+ 2 (worker/value))")))
 
-(fn/private siblings [(left text/T) (right text/T) (inline text/T) (signature text/T :default "i32/T")] source/Program
+(fn/private siblings [(left text/T) (right text/T) (inline text/T) (signature text/T :default "i32/T")
+  (gap text/T :default "")] source/Program
   (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import left) (import right) (import stable) (fn run [] i32/T (+ (left/a) (right/b)))"))
       ("left.dx" (variant _ Ok (text/format "(fn/private base [] i32/T " left ") "
-        "(namespace local (fn x [] i32/T " inline ")) (fn a [] i32/T (+ (base) (local/x)))")))
+        "(namespace local " gap "(fn x [] i32/T " inline ")) (fn a [] i32/T (+ (base) (local/x)))")))
       ("right.dx" (variant _ Ok (text/format "(fn b [] " signature " " right ")")))
       ("stable.dx" (variant _ Ok "(fn keep [] i32/T 0)"))
       (_ (variant _ Err path)))))
@@ -91,13 +122,13 @@
 (test "sibling edits invalidate both branches and all inline namespaces on a single source"
   (let/* [
     (old (siblings "1" "2" "3"))
-    (next (siblings "(+ 1 2)" "20" "345"))
+    (next (siblings "(+ 1 2)" "20" "345" :gap "; Inline.\n"))
     (before (get old units))
     (after (match (revision/plan old next) ((Some graph) (get graph units)) (_ (trap))))]
     (and
       (match after
-        ((:array _ {source a} {source b} _ _)
-          (and (ref/same a b) (ref/same a (get (array/get (get next units) 1) source))))
+        ((:array _ {source a roots left} {source b roots right} _ _)
+          (and (ref/same a b) (ref/same left right) (ref/same a (get (array/get (get next units) 1) source))))
         (_ false))
       (! (ref/same (array/get before 0) (array/get after 0)))
       (! (ref/same (array/get before 3) (array/get after 3)))
@@ -116,11 +147,16 @@
           (_ (variant _ Err path)))) true)
         ((Ok input) input)
         (_ (trap)))))
+    (expanded (lambda [(doc text/T)]
+      (let input (graph "(fn/private helper [] i32/T 1)"
+        "(trait Label (label [Self] i32/T)) (trait/view V :of Label :pack pack)" :doc doc)
+        (match (pipeline/prepare input "check" "") ((Ok pass) (get pass graph)) (_ (trap))))))
     (item "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")
     (old (graph "(fn/private helper [] i32/T 1)" item))
     (next (graph "(fn/private helper [] i32/T 2)" item :read "(+ 1 (worker/value))"))]
     (and
       (match (revision/plan (apply load "1") (apply load "2")) ((None) true) (_ false))
+      (match (revision/plan (expanded "") (expanded "; Shift.\n")) ((None) true) (_ false))
       (match (revision/plan old next) ((None) true) (_ false)))))
 
 (test "generic body edits retain independent checks through effect and priority clauses"

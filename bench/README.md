@@ -144,7 +144,10 @@ It also asks for the definition and compares all four replies byte for byte with
 | First type query | 1,400 ms | 14 ms |
 | First call report | 1,629 ms | 163 ms |
 
-Add `--files` to edit `revision/common-prefix` in addition to the selected function in `position.dx`.
+Add `--site gap` to change a comment before `position/offset` and move every declaration after it.
+The first edit inserts the comment and the following five replace it.
+
+Add `--files` to edit `revision/common-prefix` in addition to the selected site in `position.dx`.
 The two files share importers in the compiler graph.
 Each check sees both edits together and the benchmark compares every response with a fresh session.
 

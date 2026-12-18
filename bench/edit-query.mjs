@@ -10,6 +10,7 @@ import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
 import {copyForEdits} from '../tests/editable-copy.mjs'
 
 const sites = {
+  gap: '(fn/private offset ',
   offset: '(option/value-or (line-index/maybe-offset (source/lines file) line column) -1',
   'validate-offset': 'UTF-16 offset outside source',
   'spelling-at': 'expected a written symbol at this position',
@@ -76,6 +77,7 @@ try {
   for (const worker of sessions) assert.deepEqual(JSON.parse(await worker.request('check')), {ok: true})
   for (let i = 0; i < 6; i++) {
     let edit = markerText + ' ' + i
+    if (site === 'gap') edit = `; Offset 🙂 ${i}\r\n` + markerText
     if (site === 'offset') edit = markerText.slice(0, -1) + (i + (multiple ? 20 : 2))
     if (site === 'record') edit = `(let cached${i} previous (variant _ Ok cached${i}))`
     const changed = original.replace(markerText, edit)

@@ -28,73 +28,66 @@
           (and (text/= (get a alias) (get b alias)) (text/= (get a target) (get b target)))))))))
 
 ; A checked function ends in its body, after any effect or priority clauses.
-; The prefix comparison below keeps the entire header byte-identical.
+; Compare the entire header and closing syntax around the body.
 (fn/private function-body [(form reader/Form)] (option/T reader/Form)
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} _ _ result _ :rest) parts))
       :when (! (signature/has-hole result))
-      ; Synthetic packers can point back to tokens outside their generated declaration.
       (let body (array/get parts (- (array/length parts) 1))
         (if (and (< (get form start) (get body start)) (< (get body end) (get form end)))
           (variant _ Some body) (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private common-prefix [(a text/T) (i i32/T) (b text/T) (j i32/T) (width i32/T)] i32/T
-  (if (or (= i (text/code-unit-length a)) (= j (text/code-unit-length b))
-    (!= (text/code-unit-at a i) (text/code-unit-at b j))) width
-    (common-prefix a (+ i 1) b (+ j 1) (+ width 1))))
+(fn/private common-prefix [(a text/T) (i i32/T) (b text/T) (j i32/T) (size i32/T) (width i32/T)] bool/T
+  (or (= width size)
+    (and (= (text/code-unit-at a (+ i width)) (text/code-unit-at b (+ j width)))
+      (common-prefix a i b j size (+ width 1)))))
 
-(fn/private next-slot [(forms (array/T reader/Form)) (slot i32/T) (at i32/T)] i32/T
-  (if (or (= slot (array/length forms)) (< at (get (array/get forms slot) end))) slot
-    (next-slot forms (+ slot 1) at)))
+(fn/private same-span [(old text/T) (i i32/T) (end i32/T) (next text/T) (j i32/T) (stop i32/T)] bool/T
+  (and (= (- end i) (- stop j)) (common-prefix old i next j (- end i) 0)))
 
-; Walk both sources once, resuming at the respective body ends after each difference.
-; The next common prefix includes both the gap between declarations and the next header.
-(fn/private same-outside-bodies [(left (array/T reader/Form)) (old text/T) (i i32/T)
-  (right (array/T reader/Form)) (next text/T) (j i32/T) (slot i32/T)] bool/T
-  (let/* [
-    (width (common-prefix old i next j 0))
-    (x (+ i width))
-    (y (+ j width))
-    (_ (if (or (= x (text/code-unit-length old)) (= y (text/code-unit-length next)))
-      (return (and (= x (text/code-unit-length old)) (= y (text/code-unit-length next)))) ()))
-    (k (next-slot left slot x))
-    (_ (if (or (= k (array/length left)) (!= k (next-slot right slot y))) (return false) ()))
-    (a (match (function-body (array/get left k)) ((Some body) body) (_ (return false))))
-    (b (match (function-body (array/get right k)) ((Some body) body) (_ (return false))))]
-    (and
-      (= (- (get a start) i) (- (get b start) j))
-      (<= (get a start) x) (<= x (get a end)) (<= y (get b end))
-      (same-outside-bodies left old (get a end) right next (get b end) (+ k 1)))))
+; Compare written forms because generated packers can refer to sites outside their own declarations.
+; The reader retains imports and module directives while excluding comments and separators between forms.
+; Namespace members have their own gaps and may contain eligible function bodies.
+(fn/private same-form [(a reader/Form) (old text/T) (b reader/Form) (next text/T)] bool/T
+  (or (same-span old (get a start) (get a end) next (get b start) (get b end))
+    (match (get a value)
+      ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) left))
+        (match (get b value)
+          ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) right))
+            (same-forms left old right next))
+          (_ false)))
+      (_ (let/* [
+        (x (match (function-body a) ((Some body) body) (_ (return false))))
+        (y (match (function-body b) ((Some body) body) (_ (return false))))]
+        (and
+          (same-span old (get a start) (get x start) next (get b start) (get y start))
+          (same-span old (get x end) (get a end) next (get y end) (get b end))))))))
+
+(fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)] bool/T
+  (and (= (array/length left) (array/length right))
+    (iter/all (iter/range 0 (array/length left)) (lambda [i]
+      (same-form (array/get left i) old (array/get right i) next)))))
 
 ; The loader registers a file and its inline namespaces consecutively on one source.
 (fn/private file-end [(units (array/T source/Unit)) (file source/Source) (i i32/T)] i32/T
   (if (or (= i (array/length units)) (! (ref/same file (get (array/get units i) source)))) i
     (file-end units file (+ i 1))))
 
-; Merge inline declarations into written order only for files that actually changed.
-(fn/private declarations [(units (array/T source/Unit)) (start i32/T) (end i32/T)] (array/T reader/Form)
-  (if (= end (+ start 1)) (get (get (array/get units start) body) declarations)
-    (let forms (iter/flat-map (iter/range start end) (lambda [i]
-      (iter/of-array (get (get (array/get units i) body) declarations))))
-      (array/sorted-by (array/of-iter forms) (lambda [form] (get form start))))))
-
 (fn/private collect-edits [(left (array/T source/Unit)) (right (array/T source/Unit))
   (i i32/T) (roots (vector/T text/T))] bool/T
   (if (= i (array/length left)) true
     (let/* [
-      (old (get (array/get left i) source))
-      (next (get (array/get right i) source))
+      (a (array/get left i))
+      (b (array/get right i))
+      (old (get a source))
+      (next (get b source))
       (end (file-end left old (+ i 1)))
       (_ (if (!= end (file-end right next (+ i 1))) (return false) ()))
       (_ (if (text/= (get old text) (get next text)) ()
-        (let/* [
-          (a (declarations left i end))
-          (b (declarations right i end))]
-          (if (and (= (array/length a) (array/length b))
-            (same-outside-bodies a (get old text) 0 b (get next text) 0 0))
-            (vector/push roots (get (get (array/get right i) body) owner))
-            (return false)))))]
+        (if (same-forms (get a roots) (get old text) (get b roots) (get next text))
+          (vector/push roots (get (get b body) owner))
+          (return false))))]
       (collect-edits left right end roots))))
 
 ; Keep all namespaces in a file on one source identity for cursor and call reports.
@@ -147,5 +140,5 @@
     (variant _ Some (with after {units (array/init size (lambda [i]
       (let unit (array/get right i)
         (if (set/contains changed (get (get unit body) owner))
-          (new source/Unit (get unit source) (get unit body))
+          (new source/Unit (get unit source) (get unit body) (get unit roots))
           (array/get left i)))))}))))

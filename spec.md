@@ -479,11 +479,16 @@ The [session host](tools/standalone-session.mjs) separates UTF-8 records on LF, 
 Unicode line and paragraph separators inside a string survive a [rename preview](tests/check-session.mjs) without changing the next request.
 The public selector, evaluator and builder use the same framing on pipes.
 
+The [revision planner](compiler/revision.dx) now compares the original forms recorded by the reader.
+An edit between top-level forms or inline namespace members can [reuse independent checks](compiler/revision.test.dx) even when the same revision changes a function body.
+The checker refreshes the edited namespaces and their importers so positions refer to the current text.
+Use the [editor benchmark](bench/README.md#editor-check-latency) with `--site gap` to compare every reply with a fresh session.
+
 ## Next small milestone
 
-Reuse independent checks after edits to comments and whitespace between top-level forms.
-Verify the original reader boundaries before accepting a gap and refresh cursor locations in edited files.
-Compare fresh results across shifted declarations, mixed body edits, inline modules and changed imports.
+Have the dX search scanner batch complete output rows for the command line.
+Preserve exact bytes, file order, oversized lines, invalid UTF-8 handling and list mode.
+Measure ordinary repository searches and dense matches on stdin.
 
 ## Implementation notes
 
@@ -1747,10 +1752,12 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can reuse checked bodies when edits affect only the bodies of `fn` or `fn/private` declarations.
-The complete header must stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
+Editor requests can reuse independent checked bodies when edits affect the bodies of `fn` or `fn/private` declarations or the comments and separators between declarations.
+The loader shares the original top-level forms across namespaces from each file.
+The planner compares them in written order, including every import and module directive.
+For an edited body, the complete header must stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
 The result may be a simple name, a type application or a callback type.
-A written inference hole at any depth in the result requires a full check.
+Editing the body of a function with a written inference hole at any depth in the result requires a full check.
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespaces, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 Otherwise, effect analysis can reuse standard helper bodies checked in the independent baseline.

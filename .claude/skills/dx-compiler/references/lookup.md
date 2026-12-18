@@ -66,15 +66,17 @@ Keep only the last successfully loaded graph’s documents in `source/Cache`.
 Reuse a document by path and exact text before `module/collect` so changed manifests still resolve every import afresh.
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 
-For editor requests after function body edits, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
-The source loader registers inline namespaces consecutively with the same source identity.
-Compare their declarations in written order and reject the entire plan if any changed file fails validation.
+For edits to function bodies or gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
+The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
+Compare the written forms in order, including imports and module directives, before any declaration expansion.
+Reject the entire plan if any changed file fails validation.
 Use `node bench/edit-query.mjs --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
-Compare unchanged spans up to each edited body and resume at the two respective body ends.
-Include comments and whitespace between declarations in the comparison.
+Ignore gaps only between reader forms at file scope or inside a namespace.
+Within an edited function compare every code unit before and after its body.
+Run `node bench/edit-query.mjs --site gap COMMAND.wasm BASELINE.wasm` to compare a saved comment edit with fresh sessions.
 Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.
 When changing a compiler function used as an edit fixture, search `bench/` for the old source fragment and verify each matching workload.
-Use `signature/has-hole` to exclude results with nested inference holes before reusing independent functions.
+Use `signature/has-hole` to veto a changed body whose result includes a nested inference hole.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
 The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
 Check the entire graph for specialization growth after assembling the functions in source order.

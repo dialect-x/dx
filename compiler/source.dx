@@ -20,8 +20,8 @@
 ; Associates the original text with its path.
 (struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T)) (mut digest (option/T text/T))])
 ; Inspects a loaded namespace.
-; Keeps its declarations with the file that supplied them.
-(struct Unit [(source Source) (body module/T)])
+; Shares the reader's top-level forms with every namespace from the same file.
+(struct Unit [(source Source) (body module/T) (roots (array/T reader/Form))])
 ; Passes a resolved import graph between compiler stages.
 ; Keeps the entry syntax alongside resolved units so editor queries see the original written forms.
 ; Retains the library resolver so edit previews use the same namespace and lockfile decisions.
@@ -113,8 +113,8 @@
           (map/put (get revision next) path parsed)
           (variant _ Ok parsed))))))
 
-(fn/private add [(state State) (source Source) (body module/T)] Unit
-  (let item (new Unit source body)
+(fn/private add [(state State) (parsed Parsed) (body module/T)] Unit
+  (let item (new Unit (get parsed source) body (get (get parsed doc) roots))
     (do (map/put (get state by-name) (get body owner) item)
       (vector/push (get state units) item)
       item)))
@@ -130,7 +130,7 @@
     (doc (get parsed doc))
     (file (try/result (module/collect owner doc (option/map (get state resolver) (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
-    (entry (add state source (get file entry)))]
+    (entry (add state parsed (get file entry)))]
     (do
       (try/result (array/try-for-each (get (get file entry) imports)
         (lambda [(binding module/Binding)] (result/T unit/T Error)
@@ -139,7 +139,7 @@
               (raise (variant Error Module source
                 (variant module/Error Duplicate (get (get binding form) start) target)))
               (variant _ Ok ()))))))
-      (array/for-each (get file namespaces) (lambda [body] (do (add state source body) ())))
+      (array/for-each (get file namespaces) (lambda [body] (do (add state parsed body) ())))
       (variant _ Ok (new Registered entry doc)))))
 
 ; Parses an in-memory source and collects its inline namespaces.
