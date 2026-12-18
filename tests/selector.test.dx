@@ -156,6 +156,28 @@
     (! (selector/selects-atoms (parse "(form fn)")))
     (! (selector/selects-atoms (parse "(enclosing (form fn) (atom item))")))))
 
+; Aa and BB share a text hash and can occur as both a head and an argument.
+(test "repeated atom and head queries agree with fresh scans in source order"
+  (let/* [
+    (source (text/format "Aa (Aa Aa (Aa BB) (BB Aa) (Aa (id T) Aa)) [Aa BB] "
+      "(Aa \"\\u0061\") (Aa a) (Aa [id]) (new Box {:field}) (😀 01) (true :x null)"))
+    (parsed (match (reader/read source) ((Ok doc) doc) (_ (trap))))
+    (fresh (lambda [] (selector/of-document "input" source parsed)))
+    (doc (fresh))
+    (agrees (lambda [(expr text/T)] bool/T
+      (let/* [
+        (query (parse expr))
+        (expected (forms-of query (fresh)))
+        (actual (forms-of query doc))]
+        (and (= (array/length expected) (array/length actual))
+          (iter/all (iter/range 0 (array/length actual)) (lambda [i]
+            (ref/same (array/get actual i) (array/get expected i))))))))]
+    (and
+      (= 0 (count doc "(atom missing)"))
+      (array/all (array/literal _ "(atom Aa)" "(atom BB)" "(form Aa)" "(form BB)" "(form Aa id)"
+        "(name (form Aa))" "(form Aa \"a\")" "(form Aa a)" "(atom :field)" "(atom field)"
+        "(atom list)" "(form 😀)" "(form true)" "(atom null)" "(atom 01)" "(atom 1)" "(atom :x)") agrees))))
+
 (test "selectors keep written tokens and exclude synthetic forms"
   (let doc (read "[list 01 :x] {true null} (new X {:field})")
     (and

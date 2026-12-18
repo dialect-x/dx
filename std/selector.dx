@@ -3,6 +3,7 @@
 
 (import std/array)
 (import std/equal)
+(import std/hash)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -300,10 +301,14 @@
             (_ false))))
       (_ false)))))
 
+; Each bucket links written atom positions and ends at the number of forms.
+; A head per eight forms keeps the extra storage close to one integer per form.
+(enum/private Tokens (Fresh) (Scanned) (Indexed (array/T i32/T) (array/T i32/T)))
+
 ; The reader closes children before parents.
 ; Walking backwards visits a parent before every child and siblings from right to left.
 (struct/opaque Document [(label text/T) (source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))
-  (roots (array/T reader/Form))])
+  (roots (array/T reader/Form)) (mut tokens Tokens)])
 
 (fn/private parent-of [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T) (start i32/T)] i32/T
   (if (or (= i (array/length forms)) (< (get (array/get forms i) start) start)) i
@@ -328,7 +333,7 @@
     (parents (array/repeat 0 (array/length forms)))]
     (do
       (index-forms forms parents (- (array/length forms) 1))
-      (new Document label source forms parents (get doc roots)))))
+      (new Document label source forms parents (get doc roots) (variant _ Fresh)))))
 
 ; The first form ending after the offset either covers it or follows a gap.
 ; In a gap only its ancestors can cover the point.
@@ -424,6 +429,53 @@
           (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
           forms)))))
 
+; Prepend from right to left so every bucket visits written atoms in source order.
+(fn/private index-tokens [(doc Document) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
+  (if (< i 0) ()
+    (let word (token (get doc source) (array/get (get doc forms) i))
+      (do
+        (if (text/= word "") ()
+          (let slot (i32/rem-unsigned (hash/of word) (array/length heads))
+            (do
+              (array/set next i (array/get heads slot))
+              (array/set heads slot i))))
+        (index-tokens doc heads next (- i 1))))))
+
+; Only a written first child can supply a parenthesized form head.
+(fn/private candidates [(doc Document) (rule Pattern) (next (array/T i32/T)) (i i32/T)
+  (out (vector/T reader/Form))] (array/T reader/Form)
+  (let forms (get doc forms)
+    (if (= i (array/length forms)) (array/of-vector out)
+      (let form (array/get forms i)
+        (do
+          (match rule
+            ((Atom _) (if (matches (get doc source) form rule) (vector/push out form) ()))
+            (_
+              (let parent (array/get (get doc parents) i)
+                (if (= parent (array/length forms)) ()
+                  (match (array/get forms parent)
+                    ((:as {value (Group 40 (:array first :rest))} group)
+                      :when (and (ref/same first form) (matches (get doc source) group rule)) (vector/push out group))
+                    (_ ()))))))
+          (candidates doc rule next (array/get next i) out))))))
+
+; Keep one-shot queries on the direct scan and index only reused documents.
+(fn/private lookup [(query T) (doc Document) (rule Pattern) (key text/T)] (array/T reader/Form)
+  (match (get doc tokens)
+    ((Fresh) (do (set doc tokens (variant _ Scanned)) (scan query doc)))
+    ((Scanned)
+      (let/* [
+        (n (array/length (get doc forms)))
+        (heads (array/repeat n (+ 1 (i32/>>> n 3))))
+        (next (array/repeat n n))]
+        (do
+          (index-tokens doc heads next (- n 1))
+          (set doc tokens (variant _ Indexed heads next))
+          (lookup query doc rule key))))
+    ((Indexed heads next)
+      (let slot (i32/rem-unsigned (hash/of key) (array/length heads))
+        (candidates doc rule next (array/get heads slot) (vector/create))))))
+
 (fn/private structural [(query T) (doc Document)] (array/T reader/Form)
   (match query
     ({steps (:array {pattern (Path offset)}) scope (None)} (path doc offset))
@@ -431,6 +483,8 @@
       (match (maybe-at doc offset)
         ((Some form) (array/literal reader/Form form))
         (_ (array/literal reader/Form))))
+    ({steps (:array {pattern (:as (:or (Atom key) (Head key) (Named key _) (Quoted key _)) rule)}) scope (None)}
+      (lookup query doc rule key))
     (_ (scan query doc))))
 
 (fn/private fields [(doc Document) (name text/T)] (result/T (map/T text/T i32/T) text/T)
