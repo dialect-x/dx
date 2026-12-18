@@ -156,7 +156,7 @@ export function compileStandalone(compiler, entry, query, {block, source, names 
   }
 }
 
-function cached(compiler, entry, layout, query, names = []) {
+function cached(compiler, entry, layout, query, names = [], checkout) {
   checkGrants(layout.root)
   return cachedCompilation(compiler, entry, {...layout, standard}, query, names, name => definitionPath(name, layout),
     seed => {
@@ -167,7 +167,7 @@ function cached(compiler, entry, layout, query, names = []) {
         if (query !== 'check' || !error.message.startsWith("lookup: invalid kind 'check-inputs', expected one of ")) throw error
         compileStandalone(seed, entry, 'check', {layout})
       }
-    })
+    }, checkout)
 }
 
 /** Returns the compiled bytes and input digests of a command. */
@@ -275,7 +275,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     if (!output) {
       if (!layout.stdin) {
         try {
-          const snapshot = cached(compiler, entry, layout, 'check')
+          const snapshot = cached(compiler, entry, layout, 'check', [], checkout)
           if (format === 'check' && snapshot) save(snapshot)
           return
         } catch (error) {
@@ -287,7 +287,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
       compileStandalone(compiler, entry, 'check', {layout})
       return
     }
-    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build')
+    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build', [], checkout)
     const record = mapped && JSON.parse(compileStandalone(compiler, entry, 'mapped-build', {layout}))
     const bytes = layout.stdin ? compileStandalone(compiler, entry, 'module', {layout})
       : mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes

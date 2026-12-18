@@ -1,12 +1,10 @@
-import {createHash} from 'node:crypto'
 import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cacheDir} from './cache-dir.mjs'
-import {encodeArtifact, publish, readArtifact} from './artifact.mjs'
+import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
 
-const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const bundled = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
 
 function current(inputs, entry, library, locate) {
@@ -19,7 +17,7 @@ function current(inputs, entry, library, locate) {
     // A new symlink could leave the directory the compiler was allowed to read.
     if (digest === null) {
       if (lstatSync(path, {throwIfNoEntry: false})) return false
-    } else if (realpathSync(path) !== path || !lstatSync(path).isFile() || hash(readFileSync(path)) !== digest) {
+    } else if (realpathSync.native(path) !== path || !lstatSync(path).isFile() || hash(readFileSync(path)) !== digest) {
       return false
     }
   }
@@ -42,10 +40,11 @@ function load(path, key, entry, layout, locate) {
 }
 
 /** Reuses only successful checks and builds from the selected compiler and current source snapshots. */
-export function cachedCompilation(compiler, entry, layout, query, names, locate, compile) {
+export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout) {
   entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
-  const binary = readFileSync(compiler)
-  const compilerHash = hash(binary)
+  // Checkout selection already fixed this generation, including the bytes to stage on a miss.
+  const binary = checkout ? checkout.bytes : readFileSync(compiler)
+  const compilerHash = checkout ? checkout.digest : hash(binary)
   const key = hash(JSON.stringify([compilerHash, layout, query, names]))
   // Several tools can request different exports from the same file.
   const base = query === 'build'
@@ -57,7 +56,8 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     : resolve(compiler) === bundled ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
   for (const suffix of slots) {
     const hit = load(base + suffix, key, entry, layout, locate)
-    if (hit) return {...hit, compilerHash}
+    // A self-hosted build can reproduce the seed exactly.
+    if (hit) return {...hit, compilerHash, sameCompiler: binary.equals(hit.bytes)}
   }
 
   // Compile with the bytes that identified this request even if another build replaces the seed.

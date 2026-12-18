@@ -1,14 +1,20 @@
-import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, readFileSync, statSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {hash, publish} from './artifact.mjs'
 import {cacheDir} from './cache-dir.mjs'
 import {commandSnapshot, runStandalone, sourceLayout} from './standalone.mjs'
 
 /** Selects a bundled compiler or rebuilds the checkout from its trusted seed. */
 export function localCompiler() {
+  return localCommand()?.compiler
+}
+
+/** Retains a checkout compiler's verified digest for the current invocation. */
+export function localCommand() {
   try {
-    return selection()?.compiler
+    const selected = selection()
+    if (selected) return {compiler: selected.compiler, digest: selected.checkout?.digest}
   } catch (error) {
     throw Object.assign(new Error(rebuildError(error)), {exitCode: 1})
   }
@@ -25,10 +31,10 @@ function selection() {
   if (!existsSync(join(root, 'tools/bootstrap.mjs'))) return {compiler: seed}
   const entry = join(root, 'compiler/lookup.dx')
   const layout = sourceLayout(entry)
-  const {bytes, inputs, compilerHash} = commandSnapshot(seed, entry, layout)
+  const {bytes, inputs, compilerHash, sameCompiler} = commandSnapshot(seed, entry, layout)
   // Keep a session on one generation even if another command rebuilds after an edit.
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  const checkout = {seed, inputs, compilerHash, digest, library: layout.library}
+  const digest = sameCompiler ? compilerHash : hash(bytes)
+  const checkout = {seed, inputs, compilerHash, digest, bytes, library: layout.library}
   const dir = join(cacheDir, 'dx-compiler-v1')
   const path = join(dir, digest + '.wasm')
   try {
@@ -36,15 +42,7 @@ function selection() {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
-  mkdirSync(dir, {recursive: true})
-  const staging = mkdtempSync(join(dir, 'stage-'))
-  try {
-    const temp = join(staging, 'compiler.wasm')
-    writeFileSync(temp, bytes, {flag: 'wx', mode: 0o600})
-    renameSync(temp, path)
-  } finally {
-    rmSync(staging, {recursive: true, force: true})
-  }
+  publish(path, bytes, {required: true})
   return {compiler: path, checkout}
 }
 

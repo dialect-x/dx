@@ -60,10 +60,13 @@ It still looks up each binding in the current scope, including [locally shadowed
 [Maps](std/map.dx) provide `update-or-insert` to change an existing value or insert an initial one.
 [Group counts](std/fold.dx) and the [file summary](app/file-summary.dx) share one increment function across each traversal.
 
+[Checkout compiler selection](tools/local-compiler.mjs) shares the verified command bytes with the build cache and the digest with the test runner for the current invocation.
+[Launcher tests](tests/local-compiler.mjs) change file contents while preserving length and timestamps and check that a failed compiler cache write is reported.
+
 ## Next small milestone
 
-Reuse the verified compiler selection within one command when running tests or building a module.
-Check changed sources, same-size edits and concurrent cache replacements while preserving explicit compiler selection.
+Reduce allocations when the compiler quotes and decodes JSON strings in editor requests.
+Keep malformed UTF-16 offsets, surrogate pairs and escape spellings stable and compare both tool and library workloads.
 
 ## Bootstrap details
 
@@ -1727,6 +1730,9 @@ An explicit `--compiler` takes precedence and an invalid selection fails without
 Both selections use the supplied binary directly.
 Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](tools/local-compiler.mjs).
 The build cache checks the seed and compiler input graph including standard library imports.
+A cached self-build can reuse the seed digest when its bytes match exactly.
+The [standalone cache](tools/standalone-cache.mjs) uses the selected bytes for a cache miss.
+The [test compiler](tools/test-compiler.mjs) verifies the command file again before publishing newly compiled tests.
 Search, test and source query commands select the checkout compiler in the process that serves the request.
 The [launcher checks](tests/local-compiler.mjs) count host starts and exercise failed rebuilds.
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.

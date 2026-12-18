@@ -1,7 +1,6 @@
 // Cache the compiled suite and source locations together.
 // Never cache results.
-import {encodeArtifact, publish, readArtifact} from './artifact.mjs'
-import {createHash} from 'node:crypto'
+import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
@@ -10,7 +9,6 @@ import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
 const cacheDir = join(root, 'dx-tests-v3')
-const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
 function cached(artifact, entry, compiler, list, block, layout, matchesFilter, imports) {
@@ -196,7 +194,7 @@ async function prepareWorkers(compiler, groups, ready, jobs) {
  * @yields Individual results in input order.
  */
 export async function* compileTests(entries, list, jobs, standalone, matchesFilter) {
-  const compiler = hash(readFileSync(standalone.compiler))
+  const compiler = standalone.digest ?? hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
   const ready = new Set()
   for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {

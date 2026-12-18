@@ -1,8 +1,11 @@
-import {createHash, randomUUID} from 'node:crypto'
+import {createHash, hash as checksum, randomUUID} from 'node:crypto'
 import {closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname} from 'node:path'
 
 const digestSize = 32
+
+/** Returns the SHA-256 identity of a source, compiler or cache key. */
+export const hash = data => checksum('sha256', data)
 
 /** Encodes one JSON line and the raw Wasm payload under a single SHA-256 digest. */
 export function encodeArtifact(metadata, bytes) {
@@ -17,7 +20,7 @@ export function readArtifact(path) {
     const record = readFileSync(path)
     const end = record.indexOf(10, digestSize)
     if (end < 0) return
-    const digest = createHash('sha256').update(record.subarray(digestSize)).digest()
+    const digest = checksum('sha256', record.subarray(digestSize), 'buffer')
     if (!digest.equals(record.subarray(0, digestSize))) return
     return {metadata: JSON.parse(record.toString('utf8', digestSize, end)), bytes: record.subarray(end + 1)}
   } catch {
@@ -25,8 +28,8 @@ export function readArtifact(path) {
   }
 }
 
-/** Publishes a private cache file by atomic rename and allows read-only installations. */
-export function publish(path, contents) {
+/** Publishes a private cache file by atomic rename and surfaces errors for required outputs. */
+export function publish(path, contents, {required = false} = {}) {
   const temp = path + '.' + randomUUID()
   let owned = false
   try {
@@ -35,9 +38,10 @@ export function publish(path, contents) {
     owned = true
     try { writeFileSync(fd, contents) } finally { closeSync(fd) }
     renameSync(temp, path)
-  } catch {
+  } catch (error) {
     if (owned) {
       try { rmSync(temp, {force: true}) } catch {}
     }
+    if (required) throw error
   }
 }

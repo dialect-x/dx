@@ -1,4 +1,4 @@
-import {localCompiler} from './local-compiler.mjs'
+import {localCommand} from './local-compiler.mjs'
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
@@ -116,7 +116,7 @@ function* suites() {
 }
 
 try {
-  standalone.compiler ??= localCompiler()
+  if (!standalone.compiler) Object.assign(standalone, localCommand())
   standalone.lowMemory = jobs > memoryJobs
   for (const path of paths.length ? paths : ['.']) discover(path)
   if (files.size) {

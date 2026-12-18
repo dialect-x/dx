@@ -22,7 +22,10 @@ Run the `local-compiler` command group to verify that `dx fix` can restore an un
 
 For a saved file, `check-inputs` records the hashes of the exact sources seen by a successful check.
 Use a new private `DX_CACHE_DIR` to time a miss and repeat the command in the same cache to time a hit.
-Run `tests/commands.sh --compiler FILE.wasm local-compiler` to check invalidation on same-size edits, changed grants and a newly created lockfile.
+Run `tests/commands.sh --compiler FILE.wasm local-compiler dx-test` to check invalidation on same-size edits, changed grants and a newly created lockfile.
+When measuring checkout startup, compare a seed that reproduces itself with one that builds a different compiler.
+Keep a verified digest with the bytes it describes and check for changes again before publishing results compiled from a file path.
+The [launcher tests](../../../../tests/local-compiler.mjs) restore modification times after changing a compiler and a source file.
 
 For [selector sessions](../../dx/references/commands.md#selector-sessions), measure both interactive requests and a continuous batch from launch to exit.
 Compare complete replies and peak memory as well as per-request time.
