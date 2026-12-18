@@ -374,6 +374,10 @@ async function checkProjections() {
   assert.equal(previous.status, 2)
   assert.equal(previous.stderr, partial.stderr)
   assert.equal(previous.stdout, preview.stdout)
+  const skipped = command('select', '--forms', '(form absent)', name, broken)
+  assert.equal(skipped.status, 2)
+  assert.equal(skipped.stderr, partial.stderr)
+  assert.equal(skipped.stdout, '')
 
   // A long original can sit between an earlier row and its own replacement suffix.
   const long = '(g "' + '🙂'.repeat(17000) + '")'

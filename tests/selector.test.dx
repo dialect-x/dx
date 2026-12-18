@@ -167,10 +167,15 @@
       (let/* [
         (query (parse expr))
         (expected (forms-of query (fresh)))
-        (actual (forms-of query doc))]
+        (actual (forms-of query doc))
+        (once (match (selector/try-select-source query "input" source) ((Ok forms) forms) (_ (trap))))]
         (and (= (array/length expected) (array/length actual))
+          (= (array/length expected) (array/length once))
           (iter/all (iter/range 0 (array/length actual)) (lambda [i]
-            (ref/same (array/get actual i) (array/get expected i))))))))]
+            (let form (array/get expected i)
+              (and (ref/same (array/get actual i) form)
+                (= (get (array/get once i) start) (get form start))
+                (= (get (array/get once i) end) (get form end))))))))))]
     (and (= 0 (count doc "(atom missing)")) (array/all queries agrees))))
 
 ; Aa and BB share a text hash and can occur as both a head and an argument.

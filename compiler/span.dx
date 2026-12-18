@@ -75,18 +75,29 @@
 
 ; Keeps the input path for previews and the view label for structured output.
 ; Builds the line index only for detailed matches.
-(struct/opaque Document [(path text/T) (label text/T) (source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
+(struct/opaque Document [(path text/T) (label text/T) (source text/T)
+  (tree (option/T selector/Document)) (mut lines (option/T line-index/T))])
 
 (fn/private parse [(path text/T) (source text/T) (json bool/T :default false)] (result/T Document text/T)
   (let/* [
     (label (if json (text/format path "#sexp") path))
     (tree (try/result (selector/try-read label source)))]
-    (variant _ Ok (new Document path label source tree (variant _ None)))))
+    (variant _ Ok (new Document path label source (variant _ Some tree) (variant _ None)))))
 
 ; Reads one document for reuse across queries.
 (fn document [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
   (let {:label :source} (try/result (file data name))
     (parse label source)))
+
+; Validates input text and defers parsing until a single read-only selection.
+(fn input [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
+  (let {:label :source} (try/result (file data name))
+    (variant _ Ok (new Document label label source (variant _ None) (variant _ None)))))
+
+(fn/private select-forms [(plan selector/T) (doc Document)] (result/T (array/T reader/Form) text/T)
+  (match (get doc tree)
+    ((Some tree) (selector/try-select-forms plan tree))
+    (_ (selector/try-select-source plan (get doc label) (get doc source)))))
 
 ; Reserve one byte for the final newline printed by the JSON command.
 ; Each UTF-16 unit costs one to three UTF-8 bytes, so most views need no sizing pass.
@@ -144,6 +155,15 @@
 (fn document-error [(value (result/T Document text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
+; Checks a skipped source without retaining its forms.
+(fn validate [(value (result/T Document text/T))] text/T
+  (match value
+    ((Ok {tree (None) :label :source})
+      (match (reader/read-filtered source (lambda [_] false))
+        ((Err error) (reader/format-error label source error))
+        (_ "")))
+    (_ (document-error value))))
+
 ; Retains the original ranges and the quoted file prefix for a span listing.
 (struct/opaque Spans [(prefix text/T) (forms (array/T reader/Form))])
 
@@ -155,7 +175,7 @@
     (match (get request action)
       ((Select plan)
         (let/* [
-          (forms (try/result (selector/try-select-forms plan (get doc tree))))
+          (forms (try/result (select-forms plan doc)))
           (prefix (text/format "(span " (json/quote (get doc label)) " "))]
           (variant _ Ok (new Spans prefix forms))))
       (_ (raise "Expected a read-only selector")))))
@@ -240,8 +260,12 @@
     (doc (try/result d))
     (hits (match (get request action)
       ((Files) (raise "File listings do not select source forms"))
-      ((Select plan) (variant Hits Selected (try/result (selector/try-select-forms plan (get doc tree)))))
-      ((Replace rules) (variant Hits Replaced (try/result (selector/try-replace-many rules (get doc tree)))))))
+      ((Select plan) (variant Hits Selected (try/result (select-forms plan doc))))
+      ((Replace rules)
+        (let tree (match (get doc tree)
+          ((Some tree) tree)
+          (_ (try/result (selector/try-read (get doc label) (get doc source)))))
+          (variant Hits Replaced (try/result (selector/try-replace-many rules tree)))))))
     (count (match hits
       ((Selected forms) (array/length forms))
       ((Replaced patch) (array/length (get patch edits)))))

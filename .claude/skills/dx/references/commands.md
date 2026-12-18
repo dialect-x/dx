@@ -2509,9 +2509,12 @@ Patch previews and `--json` cannot be combined with `--forms`.
 ### Structural queries in dX
 
 Import [`std/selector`](../../../../std/selector.dx) for read-only queries on source text.
-Compile a query once with `selector/try-parse` and index each input once with `selector/try-read`.
-Both return a result with a text diagnostic on failure.
-Use the same document for multiple queries until the source changes.
+Compile a query once with `selector/try-parse`.
+For a single query, use `(selector/try-select-source query label source)` to get matching forms in source order.
+Simple atom and form queries can discard unrelated roots while reading.
+A syntax error anywhere in the source still returns a diagnostic.
+
+For multiple queries, parse the input with `selector/try-read` and reuse the document until the source changes.
 Queries using only `(atom WORD)` and `(form HEAD ...)` patterns can share a token index, including combinations with `any`, `inside`, `child` and `enclosing`.
 The first such query scans the document and the second builds the index.
 For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.
@@ -2526,15 +2529,12 @@ A top-level gap yields an empty path.
 
 (test "extract a call using its original spelling"
   (let source "(fn f [] i32/T (+ 1 2))"
-    (match (selector/try-read "sample.dx" source)
+    (match (selector/try-parse "(form +)")
       ((Err _) false)
-      ((Ok doc)
-        (match (selector/try-parse "(inside (form fn f) (form +))")
-          ((Err _) false)
-          ((Ok query)
-            (match (selector/try-select query doc)
-              ((Ok (:array span)) (text/= (text/slice source (get span start) (get span end)) "(+ 1 2)"))
-              (_ false))))))))
+      ((Ok query)
+        (match (selector/try-select-source query "sample.dx" source)
+          ((Ok (:array form)) (text/= (text/slice-code-units source (get form start) (get form end)) "(+ 1 2)"))
+          (_ false))))))
 ```
 
 `selector/try-select` returns unique spans in source order with half-open UTF-16 offsets.
@@ -2543,12 +2543,15 @@ For a batch of inputs, `selector/required-token` gives a literal substring that 
 An empty token permits every input.
 Check syntax before skipping a file when diagnostics matter.
 The library supports structural selectors and [table queries](#typed-tables).
-Both selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
+All three selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
 File filters remain a command operation.
 Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
 
 For lower-level syntax access, [`reader/read`](../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
 Use the written forms for source tools so bracket sugar introduces no extra tokens.
+Use `(reader/read-filtered source keep)` to retain only the written forms that satisfy a predicate.
+The predicate sees each completed form in closing order, even if a later form fails to parse.
+Treat forms and their nested arrays as read-only.
 Use `reader/read-one` to accept at most one root.
 It returns `None` for comments and separators alone and reports `ExtraForm` at the start of a second root, even if that form is incomplete.
 

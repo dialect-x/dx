@@ -415,11 +415,10 @@
           (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))]
     (collect forms selected 0 out)))
 
-(fn/private source-order [(out (vector/T reader/Form))] (array/T reader/Form)
-  (let forms (array/of-vector out)
-    (do
-      (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
-      forms)))
+(fn/private source-order [(forms (array/T reader/Form))] (array/T reader/Form)
+  (do
+    (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
+    forms))
 
 (fn/private scan [(query T) (doc Document)] (array/T reader/Form)
   (let out ((vector/create reader/Form))
@@ -430,7 +429,7 @@
             (array/for-each (get doc forms) (lambda [form]
               (if (matches (get doc source) form rule) (vector/push out form) ())))))
         (_ (collect-chain query doc out)))
-      (source-order out))))
+      (source-order (array/of-vector out)))))
 
 ; Prepend from right to left so every bucket visits written atoms in source order.
 (fn/private index-tokens [(doc Document) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
@@ -540,7 +539,7 @@
                   (do
                     (array/set seen slot true)
                     (candidates doc rule next (array/get heads slot) out atoms groups))))))
-            (source-order out))))
+            (source-order (array/of-vector out)))))
       (_ (let slot (i32/rem-unsigned (hash/of (indexed-key rule)) (array/length heads))
         (do
           (candidates doc rule next (array/get heads slot) out atoms groups)
@@ -642,21 +641,38 @@
       (get table source) (get (array/get (get table filters) i) value) (list/empty))
       (matches-row doc table cells indices (+ i 1)))))
 
+(fn/private project [(query T) (forms (array/T reader/Form))] (array/T reader/Form)
+  (if (! (get query names)) forms
+    (let out ((vector/create reader/Form))
+      (do
+        (array/for-each forms (lambda [form]
+          (match (maybe-name form)
+            ((Some name) (vector/push out name))
+            (_ ()))))
+        (array/of-vector out)))))
+
 ; Returns matching forms in source order or a diagnostic for an incompatible table.
 ; Treat nested arrays as read-only because they belong to the indexed document.
 (fn try-select-forms [(query T) (doc Document)] (result/T (array/T reader/Form) text/T)
   (match (get query table)
     ((Some table) (select-rows table doc))
-    (_
-      (let forms (structural query doc)
-        (if (! (get query names)) (variant _ Ok forms)
-          (let out ((vector/create reader/Form))
-            (do
-              (array/for-each forms (lambda [form]
-                (match (maybe-name form)
-                  ((Some name) (vector/push out name))
-                  (_ ()))))
-              (variant _ Ok (array/of-vector out)))))))))
+    (_ (variant _ Ok (project query (structural query doc))))))
+
+; Selects forms in source order for a single query and checks the entire input for reader errors.
+; Use `try-read` and `try-select-forms` for repeated queries on the same source.
+(fn try-select-source [(query T) (label text/T) (source text/T)] (result/T (array/T reader/Form) text/T)
+  (match query
+    ; Exact token and form patterns need only the current subtree.
+    ({steps (:array {pattern rule}) scope (None)} :when (indexed-pattern rule)
+      (let keep (if (groups-only rule)
+        (lambda [(form reader/Form)] (match (get form value)
+          ((Group 40 _) (matches source form rule))
+          (_ false)))
+        (lambda [(form reader/Form)] (matches source form rule)))
+        (match (reader/read-filtered source keep)
+          ((Err error) (raise (reader/format-error label source error)))
+          ((Ok forms) (variant _ Ok (project query (source-order forms)))))))
+    (_ (try-select-forms query (try/result (try-read label source))))))
 
 ; Returns unique spans in source order or a diagnostic for an incompatible table.
 (fn try-select [(query T) (doc Document)] (result/T (array/T Span) text/T)

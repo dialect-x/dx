@@ -75,8 +75,11 @@ export function standaloneReader(compiler) {
       check(api['query-error'](plan))
       return {plan, ...JSON.parse(decode(api['query-info'](plan)))}
     },
-    document(label, source) {
-      const doc = api.document(load(source), load(label))
+    validate(doc) {
+      check(api.validate(doc))
+    },
+    document(label, source, deferred = false) {
+      const doc = (deferred ? api.input : api.document)(load(source), load(label))
       check(api['document-error'](doc))
       return doc
     },

@@ -584,10 +584,16 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers `cont.bi
 It writes `as` only when the target differs from the inferred continuation type.
 The [round trips](tests/continuation-recovery.mjs) preserve a dropped bind that traps and a mixed three-result resume.
 
+[One-shot selectors](.claude/skills/dx/references/commands.md#structural-editing) can match exact atoms and forms while the reader parses the source.
+Both `dx select` and the [dX span tool](tools/select-span.dx) use this path.
+The reader still checks skipped files and preserves the context needed by shorthand fields.
+Repeated queries reuse their original documents and token indexes.
+
 ## Next small milestone
 
-Reduce the time and memory needed by one-shot structural queries over large sources.
-Keep repeated queries fast and preserve reader diagnostics on malformed input even when the required token is absent.
+Allow a handler to specify the type of its captured continuation in the final `:on` binder.
+Check that the continuation can accept the written inputs and supply the written results.
+Keep inference for bare binders and test both directions of the variance rules in Wasmtime.
 
 ## Implementation notes
 

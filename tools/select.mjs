@@ -57,12 +57,12 @@ export function* files(paths, file, metadata) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
-function document(session, path, raw) {
+function document(session, path, raw, deferred) {
   if (path.endsWith('.json')) {
     const {source, roots} = session.jsonDocument(path, raw)
     return {raw, label: path + '#sexp', source, roots, units: source.length + raw.length}
   }
-  return {raw, label: path, source: raw, roots: session.document(path, raw), units: raw.length}
+  return {raw, label: path, source: raw, roots: session.document(path, raw, deferred), units: raw.length}
 }
 
 /**
@@ -170,10 +170,14 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
     const raw = sourceText(path === '-' ? 0 : path)
-    const input = cached ? cached(path, raw) : document(session, path, raw)
+    const deferred = !cached && !adapted && replacement === undefined
+    const input = cached ? cached(path, raw) : document(session, path, raw, deferred)
     const {source} = input
-    // Parse even the files we can skip so malformed input always produces a diagnostic.
-    if (required && !source.includes(required)) return 0
+    // One-shot queries normally parse while matching, so skipped files still need validation.
+    if (required && !source.includes(required)) {
+      if (deferred) session.validate(input.roots)
+      return 0
+    }
     if (spans) return session.spans(request, input, batch, emit)
     const {count, nodes, updated, render} = session.matches(request, input, write || check || revised, mode, batch)
     if (!count) return 0

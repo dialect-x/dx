@@ -56,6 +56,30 @@
     ((Ok {written (:array {start 1 end 2} {start 4 end 5} {start 3 end 6} {start 12 end 16} {start 0 end 17})}) true)
     (_ false)))
 
+(test "filtered reads keep written identity and closing order across roots"
+  (match (reader/read-filtered "a b c (f x) [x] x" (lambda [form]
+    (match (get form value) ((:or (Symbol "x") (Group 40 _)) true) (_ false))))
+    ((Ok (:array child {value (Group 40 (:array _ arg))} {start 13} {start 16}))
+      (ref/same child arg))
+    (_ false)))
+
+(test "filtered reads report late errors after visiting only completed forms"
+  (let/* [
+    (seen (text/builder))
+    (result (reader/read-filtered "[x] y (z]" (lambda [form]
+      (do (text/append seen (text/format (get form start))) true))))]
+    (match result
+      ((Err (UnexpectedClose 8 93)) (text/= (text/of-builder seen) "1047"))
+      (_ false))))
+
+(test "filtered reads preserve top-level shorthand context on a miss"
+  (let skip (lambda [source] (reader/read-filtered source (lambda [_] false)))
+    (and
+      (match (skip "new {:true}") ((Err (InvalidKeyword 5)) true) (_ false))
+      (match (skip "with x {:true}") ((Err (InvalidKeyword 8)) true) (_ false))
+      (match (skip "new x y z {:true}") ((Ok (:array)) true) (_ false))
+      (match (skip "|> x y z (with {:true})") ((Err (InvalidKeyword 16)) true) (_ false)))))
+
 (test "completed siblings retain their children through growth and empty groups"
   (match (reader/read "(a) (b c d e f g h i) () z")
     ((Ok {roots (:array

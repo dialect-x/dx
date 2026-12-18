@@ -16,11 +16,8 @@
         (match (cli/read-stdin-text)
           ((Err _) (fail "cannot read UTF-8 input"))
           ((Ok source)
-            (match (selector/try-read "<stdin>" source)
+            (match (selector/try-select-source query "<stdin>" source)
               ((Err message) (fail message))
-              ((Ok doc)
-                (match (selector/try-select query doc)
-                  ((Err message) (fail message))
-                  ((Ok spans)
-                    (array/for-each spans (lambda [span]
-                      (cli/println (text/format (get span start) ":" (get span end)))))))))))))))
+              ((Ok forms)
+                (array/for-each forms (lambda [form]
+                  (cli/println (text/format (get form start) ":" (get form end)))))))))))))

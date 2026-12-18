@@ -283,7 +283,22 @@
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
-(fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (single bool/T)]
+; A filtered read can drop completed roots that contain no selected forms.
+(enum/private Mode (All) (Single) (Filter (-> Form bool/T)))
+
+(fn/private finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
+  (match mode
+    ((All) (vector/push out item))
+    ((Single) ())
+    ((Filter keep)
+      (do
+        ; Field shorthands inspect the first root and distinguish zero, one, two or more preceding roots.
+        (match frame
+          ((Root) :when (> (get items size) 3) (set items size 3))
+          (_ ()))
+        (if (keep item) (vector/push out item) ())))))
+
+(fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
   (result/T Document Error)
   (if (= at (text/code-unit-length s))
     (match frame
@@ -291,21 +306,22 @@
       ((Open _ _ start close _) (raise (variant Error Unclosed start close))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (scan s (comment-end s (+ at 1)) items frame out single))
-        (_ :when (or (= c 32) (separator c)) (scan s (+ at 1) items frame out single))
-        (_ :when (and single (> (get items size) 0) (match frame ((Root) true) (_ false)))
+        (59 (scan s (comment-end s (+ at 1)) items frame out mode))
+        (_ :when (or (= c 32) (separator c)) (scan s (+ at 1) items frame out mode))
+        (_ :when (and (match mode ((Single) true) (_ false)) (> (get items size) 0) (match frame ((Root) true) (_ false)))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
-          (scan s (+ at 1) items (open-group items frame at c) out single))
+          (scan s (+ at 1) items (open-group items frame at c) out mode))
         ((:or 41 93 125)
           (match frame
             ((Open parent first start close _) :when (= c close)
               (let/* [
                 (group (variant Value Group (text/code-unit-at s start) (children items first)))
                 (item (new Form start (+ at 1) group))]
-                (do (if single () (vector/push out item))
+                (do
                   (push items item)
-                  (scan s (+ at 1) items parent out single))))
+                  (finish mode items parent out item)
+                  (scan s (+ at 1) items parent out mode))))
             (_ (raise (variant Error UnexpectedClose at c)))))
         (_
           (let item
@@ -326,23 +342,29 @@
                 ((Keyword name) :when (field-label items frame)
                   (if (symbol-name name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
                 (_ (push items item)))
-              (if single () (vector/push out item))
-              (scan s (get item end) items frame out single))))))))
+              (finish mode items frame out item)
+              (scan s (get item end) items frame out mode))))))))
 
-(fn/private parse [(source text/T) (single bool/T)] (result/T Document Error)
+(fn/private parse [(source text/T) (mode Mode)] (result/T Document Error)
   (scan source (source-start source) (new Pending (array/literal Form) 0) (variant _ Root)
-    ((vector/create Form)) single))
+    ((vector/create Form)) mode))
 
 ; Parses dX source.
 ; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.
 ; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
-  (parse source false))
+  (parse source (variant _ All)))
+
+; Keeps selected written forms in closing order without retaining every root.
+; The predicate sees each completed form, including those before a later reader error.
+; Treat each form and its nested arrays as read-only.
+(fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
+  (variant _ Ok (get (try/result (parse source (variant _ Filter keep))) written)))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.
 (fn read-one [(source text/T)] (result/T (option/T Form) Error)
-  (let doc (try/result (parse source true))
+  (let doc (try/result (parse source (variant _ Single)))
     (variant _ Ok (array/maybe-get (get doc roots) 0))))
 
 ; Written offsets use UTF-16.
