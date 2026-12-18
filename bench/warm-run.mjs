@@ -13,14 +13,20 @@ import {parseArgs} from 'node:util'
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   'runs-only': {type: 'boolean'}, grants: {type: 'boolean'}, streams: {type: 'boolean'}, compiler: {type: 'string'}
 }})
-const [count = '15', baseline] = positionals
+const [count = '15', previous] = positionals
 const samples = Number(count)
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-warm-'))
 const standalone = values.compiler === undefined ? command() : resolve(values.compiler)
-const options = {cwd, encoding: 'utf8', env: {...process.env, DX_CACHE_DIR: join(work, 'cache')}}
-options.env.DX_COMPILER = standalone
+const options = {cwd, encoding: 'utf8', env: {...process.env, DX_COMPILER: standalone}}
 const run = (cmd, ...args) => execFileSync(cmd, args, options)
+// Both launchers read the same entry but their cached proofs name different standard library roots.
+function launcher(path, cache) {
+  const env = {...options.env, DX_CACHE_DIR: join(work, cache)}
+  return (args, input) => execFileSync(path, args, {...options, env, input})
+}
+const current = launcher('./dx', 'current')
+const baseline = previous && launcher(previous, 'baseline')
 const version = cmd => run(cmd, '--version').split('\n')[0]
 const engine = ['run', '-W', 'gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y']
 try {
@@ -37,23 +43,23 @@ try {
   const hash = createHash('sha256').update(readFileSync(artifact)).digest('hex')
   tasks.push(['compiler hash', () => run('sha256sum', '--', artifact).slice(0, 64), hash])
   for (const [name, entry, args, expected] of cases) {
-    tasks.push([name + ' full', () => run('./dx', 'run', entry, ...args), expected])
-    if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', entry, ...args), expected])
+    tasks.push([name + ' full', () => current(['run', entry, ...args]), expected])
+    if (baseline) tasks.push([name + ' baseline', () => baseline(['run', entry, ...args]), expected])
     if (values['runs-only']) continue
     const wasm = join(work, name + '.wasm')
-    run('./dx', 'build', entry, '-o', wasm)
+    current(['build', entry, '-o', wasm])
     tasks.push([name + ' Wasm engine', () => run('wasmtime', ...engine, wasm, ...args), expected])
     // Keep compilation, CLI assembly and WAT formatting in the measurements.
     // Verify the outputs against the same warm command on every iteration.
     for (const format of ['wasm', 'wat']) {
       const output = join(work, name + '-build.' + format)
-      const buildWith = launcher => {
-        run(launcher, 'build', entry, '--format', format, '-o', output)
+      const buildWith = launch => {
+        launch(['build', entry, '--format', format, '-o', output])
         return createHash('sha256').update(readFileSync(output)).digest('hex')
       }
-      const digest = buildWith(baseline ?? './dx')
+      const digest = buildWith(baseline ?? current)
       const label = name + ' build ' + format
-      tasks.push([label, () => buildWith('./dx'), digest])
+      tasks.push([label, () => buildWith(current), digest])
       if (baseline) tasks.push([label + ' baseline', () => buildWith(baseline), digest])
     }
   }
@@ -65,17 +71,17 @@ try {
       const entry = 'app/' + name + '.dx'
       const input = record.repeat(1024)
       const expected = output.repeat(1024)
-      const launch = launcher => execFileSync(launcher, ['run', entry, ...args], {...options, input})
+      const launch = invoke => invoke(['run', entry, ...args], input)
       const start = performance.now()
-      const first = launch('./dx')
+      const first = launch(current)
       const elapsed = performance.now() - start
       assert.equal(first, expected)
       console.log(name, elapsed.toFixed(1), 'ms first run')
-      tasks.push([name + ' full', () => launch('./dx'), expected])
+      tasks.push([name + ' full', () => launch(current), expected])
       if (baseline) tasks.push([name + ' baseline', () => launch(baseline), expected])
       if (values['runs-only']) continue
       const wasm = join(work, name + '.wasm')
-      run('./dx', 'build', entry, '-o', wasm)
+      current(['build', entry, '-o', wasm])
       console.log(name, statSync(wasm).size, 'bytes')
       tasks.push([name + ' Wasm engine', () =>
         execFileSync('wasmtime', [...engine, wasm, ...args], {...options, input}), expected])
@@ -89,8 +95,8 @@ try {
       ['directory', ['--read-dir', dir, 'app/list-directory.dx']],
       ['process', ['--allow-run', '/bin/echo', 'app/capture.dx', '/bin/echo', 'hello']],
     ]) {
-      tasks.push([name + ' full', () => run('./dx', 'run', ...args), 'hello\n'])
-      if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', ...args), 'hello\n'])
+      tasks.push([name + ' full', () => current(['run', ...args]), 'hello\n'])
+      if (baseline) tasks.push([name + ' baseline', () => baseline(['run', ...args]), 'hello\n'])
     }
   }
   const times = Object.fromEntries(tasks.map(([key]) => [key, []]))
