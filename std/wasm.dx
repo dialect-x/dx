@@ -2852,14 +2852,17 @@
                   (_ ()))
                 (text/append out " true (leave :b") (text/append out label) (text/append out " "))
               ())))
-        ()))))
+        ; Destructuring still needs the declared pair type when every arm returns or traps.
+        (if (> (get (get join results) count) 1)
+          (do (text/append out "(as ") (write-result-type out (get join results)) (text/append out " ")) ())))))
 
 (fn/private finish-control [(ctx Reconstructor) (join ControlJoin) (conditional bool/T)] (result/T text/T ExpressionError)
   (do (set (get join parent) globals (get ctx globals))
     (if conditional (text/append (get ctx output) ")") ())
     (if (get (get (get join parent) branches) present)
       (do (if (get join loop-target) (text/append (get ctx output) (if (= (input-count (get join layout)) 0) ")) (trap))" "))) (trap)))")) ())
-        (text/append (get ctx output) ")")) ())
+        (text/append (get ctx output) ")"))
+      (if (> (get (get join results) count) 1) (text/append (get ctx output) ")") ()))
     (text/append (get ctx output) ")")
     (reconstruct (get join rest) (get join parent) (+ (get join position) 1) (get join stack))))
 

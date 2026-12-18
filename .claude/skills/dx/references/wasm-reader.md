@@ -1343,6 +1343,12 @@ Each construct can return multiple supported numeric or reference values.
 The reader checks each result position separately.
 Three or more results use right-nested pairs in declaration order.
 Function signatures use the same ordering.
+
+A labeled block carries its declared result type.
+When the reader removes the label of a multi-result expression, it keeps the type with an explicit `as` around the whole expression.
+For example, `(as (pair/T i32/T i64/T) (return 42))` supplies both types to the surrounding destructuring even though the return leaves the function before it can produce a pair.
+The same rule covers a conditional with an early exit in each arm.
+
 A branch carrying an i64 to the block or function label checks its width, as does normal fallthrough.
 When compiling an expression recovered from a multi-result scope, import `std/pair` even if the enclosing function returns a scalar.
 Standalone declaration recovery adds this import automatically.

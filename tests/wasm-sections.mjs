@@ -7024,6 +7024,29 @@ export function checkFunctionInterface(compile, work) {
     assert.equal(consume(3), 96)
     assert.deepEqual(trace, [3, 5])
   }
+  // A branch-free control expression can exit before producing the pair its caller destructures.
+  const early = assemble(`(module
+    (func $answer (result i32) i32.const 40)
+    (func (export "exit") (result i32)
+      block (result i32 i64) call $answer i32.const 2 i32.add return end drop)
+    (func (export "failed") (result i32)
+      loop (result i32 i64) unreachable end drop)
+    (func (export "null") (result i32)
+      block (result i32 i64) ref.null func ref.as_non_null drop i32.const 7 i64.const 0 end drop)
+    (func (export "both") (param i32) (result i32)
+      local.get 0 if (result i32 i64 f32) i32.const 41 return else return_call $answer end drop drop)
+    (func (export "mixed") (param i32) (result i32)
+      local.get 0 if (result i32 i64) i32.const 42 i64.const 0 else i32.const 40 return end drop))`)
+  for (const bytes of [early, compile(fixture.recoverAll(early))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.exit(), 42)
+    assert.throws(api.failed, WebAssembly.RuntimeError)
+    assert.throws(api.null, WebAssembly.RuntimeError)
+    assert.equal(api.both(1), 41)
+    assert.equal(api.both(0), 40)
+    assert.equal(api.mixed(1), 42)
+    assert.equal(api.mixed(0), 40)
+  }
   const pairTail = assemble(`(module
     (import "host" "bounce" (func $bounce (param i32) (result i32 i32)))
     (func $local (param i32) (result i32 i32) local.get 0 return_call $bounce)

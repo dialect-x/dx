@@ -621,11 +621,15 @@ The [evaluation planner](compiler/preview.dx) uses the public dX enum declaratio
 It shares constructor order, recursive references and the preview budget with other enums.
 The [planner tests](compiler/pipeline.test.dx) exercise recursive aliases and the [launcher checks](tests/launcher.mjs) cover inactive branches and payloads hidden by the slot limit.
 
+The [Wasm reader](std/wasm.dx) retains the declared pair type when it removes a block label from a multi-result expression.
+Destructuring can then recover the result slots even when every arm returns, throws or traps.
+The [execution tests](tests/wasm-sections.mjs) compare both arms of a conditional, a tail call and a null-reference trap.
+
 ## Next small milestone
 
-Recover a multi-result Wasm control expression whose reachable arms leave the function.
-Keep the declared result types for destructuring when an earlier return or tail call leaves no values to infer.
-Check that mixed fallthrough and early returns still preserve evaluation order.
+Reduce the cost of scanning source files for literal matches in `dx search`.
+Preserve partial matches, line endings and full Unicode case folding across scan boundaries.
+Compare full searches and isolated scans on sparse and dense matches.
 
 ## Implementation notes
 
