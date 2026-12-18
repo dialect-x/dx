@@ -33,6 +33,15 @@
           (and (near a (f64/literal 4)) (near b (f64/literal 11.5)) (near c (f64/literal 6.25))))
         (_ false)))))
 
+(test "a large close stops contributing after it leaves the window"
+  (let input (array/literal bar/Bucket
+    (point (i64/from-i32 0) (i64/literal "9007199254740991") 1)
+    (bucket 1 2 1) (bucket 2 2 1) (bucket 3 2 1))
+    (match (series/sma input 1 2)
+      ((Ok (:array (None) (Some _) (Some a) (Some b)))
+        (and (f64/= a (f64/literal 2)) (f64/= b (f64/literal 2))))
+      (_ false))))
+
 (fn/private sparse [] Input
   (array/literal bar/Bucket
     (bucket -10 2 5) (bucket -5 6 5) (bucket 0 4 5) (bucket 5 99 3)

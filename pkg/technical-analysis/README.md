@@ -106,6 +106,8 @@ Earlier slots stay `None`.
 The [paired indicators](#paired-technical-indicators) supply the calculations for each run.
 Moving averages use the original tick unit and RSI uses a scale from 0 to 100.
 Closing prices convert to finite binary64 values, so distinct tick counts beyond 2⁵³ can round to the same value.
+The moving averages use compensated sums for sliding windows and initial means.
+The correction terms and subsequent smoothing still use binary64 arithmetic.
 
 In this example the bucket starting at minute 4 lacks its second observation and the bucket at minute 10 is absent.
 
@@ -161,7 +163,7 @@ The functions do not check for missing values or reset after gaps.
 
 | Function | First result at input index | Definition |
 | --- | ---: | --- |
-| `sma` | period − 1 | Mean of a sliding window using a running sum |
+| `sma` | period − 1 | Mean of a sliding window using a compensated running sum |
 | `ema` | period − 1 | Arithmetic mean of the first window followed by exponential smoothing with weight 2 / (period + 1) |
 | `rsi` | period | Wilder smoothing of gains and losses starting with the first period of differences |
 
