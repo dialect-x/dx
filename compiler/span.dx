@@ -232,9 +232,6 @@
 ; Returns the match count and rendered rows, zero at the end or a negative count with a diagnostic.
 (export/values "rows" rows)
 
-(fn/private bare [(form reader/Form)] bool/T
-  (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
-
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
 (fn/private describe [(doc Document) (form reader/Form) (rule i32/T)] unit/T
   (let/* [
@@ -243,8 +240,8 @@
     (point (line-index/position (lines doc) start))
     (line (get point line))
     (column (get point column))]
-    (match (get form value)
-      ((Group 40 (:array head :rest)) :when (bare head)
+    (match (selector/maybe-head form)
+      ((Some head)
         (match (selector/maybe-name form)
           ((Some name) (hit start end (get head start) (get head end) (get name start) (get name end) rule line column))
           (_ (hit start end (get head start) (get head end) 0 0 rule line column))))

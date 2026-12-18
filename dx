@@ -282,7 +282,7 @@ if [[ $mode == select ]]; then
   source=
   if [[ $# == 2 && $1 != --* ]]; then
     view=list query=$1 source=$2
-  elif [[ $# == 3 && ( $1 == --forms || $1 == --spans ) && $2 != --* ]]; then
+  elif [[ $# == 3 && ( $1 == --forms || $1 == --spans || $1 == --json ) && $2 != --* ]]; then
     view=${1#--} query=$2 source=$3
   fi
   # Avoid a redundant launch for common edits and file filters.

@@ -10,9 +10,32 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
+(fn/private written [(source text/T) (form reader/Form)] text/T
+  (text/slice-code-units source (get form start) (get form end)))
+
+(fn/private fields [(source text/T) (form reader/Form)] text/T
+  (match (selector/maybe-head form)
+    ((Some head)
+      (text/format ",\"head\":" (json/quote (written source head))
+        (match (selector/maybe-name form)
+          ((Some name) (text/format ",\"name\":" (json/quote (written source name))))
+          (_ ""))))
+    (_ "")))
+
+(fn/private json-writer [(path text/T) (source text/T)] (-> reader/Form text/T)
+  (let/* [
+    (prefix (text/format "{\"path\":" (json/quote path) ",\"line\":"))
+    (index (line-index/create source))]
+    (lambda [form]
+      (let at (line-index/position index (get form start))
+        (text/format prefix (get at line) ",\"column\":" (get at column)
+          ",\"start\":" (get form start) ",\"end\":" (get form end)
+          ",\"text\":" (json/quote (written source form)) (fields source form) "}")))))
+
 (fn/private writer [(mode text/T) (path text/T) (source text/T)] (-> reader/Form text/T)
   (match mode
-    ("forms" (lambda [form] (text/slice-code-units source (get form start) (get form end))))
+    ("json" (json-writer path source))
+    ("forms" (lambda [form] (written source form)))
     ("spans"
       (let prefix (text/format "(span " (json/quote path) " ")
         (lambda [form] (text/format prefix (get form start) " " (get form end) ")"))))
@@ -20,7 +43,7 @@
       (lambda [form]
         (let at (line-index/position index (get form start))
           (text/format path ":" (get at line) ":" (get at column) ": "
-            (text/slice-code-units source (get form start) (get form end)))))))))
+            (written source form))))))))
 
 ; Match the listing command when a downstream reader stops early.
 (fn/private flush [(out cli/Writer) (batch text/Builder)] unit/T

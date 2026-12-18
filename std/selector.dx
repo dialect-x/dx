@@ -250,6 +250,13 @@
 (fn/private bare [(form reader/Form)] bool/T
   (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
 
+; Finds the first unquoted atom of a parenthesized form.
+; Excludes nested groups and synthetic bracket or brace heads.
+(fn maybe-head [(form reader/Form)] (option/T reader/Form)
+  (match (get form value)
+    ((Group 40 (:array head :rest)) :when (bare head) (variant _ Some head))
+    (_ (variant _ None))))
+
 ; Finds the written name atom after a form head, including the first atom in a generic name.
 ; Skips synthetic bracket and brace heads, quoted names and missing names.
 (fn maybe-name [(form reader/Form)] (option/T reader/Form)

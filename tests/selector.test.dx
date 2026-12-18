@@ -39,6 +39,18 @@
                 ((None) (= n 0))
                 ((Some form) (and (> n 0) (ref/same form (array/get expected 0)))))))))))))
 
+(test "written heads exclude synthetic and quoted elements"
+  (match (reader/read "(fn (map A) x) (ok) (42 a) [] {} (\"foo\" name) ((bar) a) ()")
+    ((Ok {roots (:array generic simple number bracket brace quoted nested empty)})
+      (and
+        (match (selector/maybe-head generic) ((Some {value (Symbol "fn")}) true) (_ false))
+        (match (selector/maybe-name generic) ((Some {value (Symbol "map")}) true) (_ false))
+        (match (selector/maybe-head simple) ((Some {value (Symbol "ok")}) true) (_ false))
+        (match (selector/maybe-head number) ((Some {value (Number "42" _)}) true) (_ false))
+        (array/all (array/literal _ bracket brace quoted nested empty)
+          (lambda [form] (match (selector/maybe-head form) ((None) true) (_ false))))))
+    (_ false)))
+
 (test "cursor paths and innermost forms agree with a containment scan" [seed]
   (let/* [
     (item (gen/choose (array/literal _ "(f (g x) ; gap\r\n [[{}]])" " ; outside\n"

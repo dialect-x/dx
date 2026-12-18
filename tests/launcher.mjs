@@ -1282,6 +1282,16 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['select', '(atom hi)', name], auto), name + ':2:5: hi\n')
   assert.equal(invoke(['select', '--spans', '(atom hi)', name], auto), '(span "source 🙂.dx" 11 13)\n')
   assert.equal(invoke(['select', '--forms', '(atom hi)', '-'], {...auto, input: '(hi)'}), 'hi\n')
+  assert.equal(invoke(['select', '--json', '(atom hi)', name], auto),
+    JSON.stringify({path: name, line: 2, column: 5, start: 11, end: 13, text: 'hi'}) + '\n')
+  const details = invoke(['select', '--json', '(form)', '-'], {...auto, input: '🙂 (fn (id T) []) (d) ("a\\tb")\r\n'})
+  assert.equal(details, [
+    {path: '-', line: 1, column: 3, start: 3, end: 17, text: '(fn (id T) [])', head: 'fn', name: 'id'},
+    {path: '-', line: 1, column: 7, start: 7, end: 13, text: '(id T)', head: 'id', name: 'T'},
+    {path: '-', line: 1, column: 14, start: 14, end: 16, text: '[]'},
+    {path: '-', line: 1, column: 18, start: 18, end: 21, text: '(d)', head: 'd'},
+    {path: '-', line: 1, column: 22, start: 22, end: 30, text: '("a\\tb")'},
+  ].map(hit => JSON.stringify(hit) + '\n').join(''))
   assert.equal(invoke(['select', '(atom absent)', name], invalid), '')
   const error = {...auto, status: 2}
   assert.match(invoke(['select', '(atom absent)', '-'], {...error, input: '(x'}), /^-:1:1: unclosed/)

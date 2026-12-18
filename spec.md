@@ -148,11 +148,15 @@ On Linux the [checkout launcher](dx) verifies the selected compiler, tool and im
 [Checkout tests](tests/local-compiler.mjs) check that a broken selector leaves stdin available to the reader and a compiler edit invalidates the cached command.
 Repair and formatting still use the checkout seed even when the compiler cannot rebuild.
 
+The [dX selector](tools/select.dx) emits one JSON object per match for a read-only `--json` query over one source stream.
+It uses the same [written head and name](std/selector.dx) as the [reader adapter](compiler/span.dx).
+The [launcher tests](tests/launcher.mjs) check raw spelling, optional fields, scalar columns and UTF-16 offsets.
+
 ## Next small milestone
 
-Emit newline-delimited JSON for read-only single-stream queries directly in the [dX selector](tools/select.dx).
-Share the rules for identifying a form’s written head and generic name with the [reader adapter](compiler/span.dx).
-Compare the exact bytes for escaped strings, Unicode positions and forms with missing names.
+Preview single-stream structural patches in dX, including `--source` and `--json`.
+Retain the original positions, whitespace and error behavior for simultaneous edits.
+Leave file writes, type checks, JSON input views and multi-file requests to the full selector.
 
 ## Bootstrap details
 

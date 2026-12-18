@@ -2406,7 +2406,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
-The installed launcher can list matches directly from a single source file or stdin, including `--forms` and `--spans`.
+The installed launcher can list matches directly from a single source file or stdin, including `--forms`, `--spans` and `--json`.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
 Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
@@ -2541,6 +2541,8 @@ Patch previews and `--json` cannot be combined with `--forms`.
 Import [`std/selector`](../../../../std/selector.dx) for read-only queries on source text.
 Compile a query once with `selector/try-parse`.
 For a single query, use `(selector/try-select-source query label source)` to get matching forms in source order.
+`selector/maybe-head` returns the written atom at the head of a parenthesized form.
+`selector/maybe-name` finds the name after that head, including the first atom of a generic name.
 Simple atom and form queries can discard unrelated roots while reading.
 A syntax error anywhere in the source still returns a diagnostic.
 
