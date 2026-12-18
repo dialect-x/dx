@@ -559,7 +559,10 @@ The checker skips ambiguous matches and leaves an already bound prefix alone.
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 Send `check` followed by a newline after saving.
 To check an unsaved revision, send `check-source`, a space and a JSON string containing the entire entry.
-Escape line breaks inside the string as `\n`.
+Escape LF and CR inside JSON strings as `\n` and `\r`.
+The `--stdio` protocols for `check`, `build`, `eval` and `select` use LF, CRLF or CR to end a request.
+U+2028 and U+2029 inside a string are ordinary data.
+Read replies through LF even when a string contains a Unicode line or paragraph separator.
 The checker resolves imports from the original entry location and validates the current contents of all dependencies.
 It never writes the revision to disk.
 Append a space and a `type`, `definition`, `references`, `rename`, `effects`, `bindings` or `calls` query to inspect that revision.

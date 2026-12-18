@@ -5,7 +5,7 @@ import {once} from 'node:events'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
@@ -27,7 +27,7 @@ const run = () => command(0, 'run', entry)
 mkdirSync(join(app, 'numbers'), {recursive: true})
 const proc = spawn(dx, ['check', ...workspace, '--stdio', entry], {cwd: app, stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
-const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+const lines = protocolLines(proc.stdout)
 async function query(message = 'check') {
   proc.stdin.write(message + '\n')
   return JSON.parse((await lines.next()).value)

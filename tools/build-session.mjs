@@ -1,8 +1,7 @@
 import {once} from 'node:events'
 import {lstatSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
-import {createInterface} from 'node:readline'
-import {standaloneSession} from './standalone-session.mjs'
+import {protocolLines, standaloneSession} from './standalone-session.mjs'
 import {checkoutCompiler, printWat, validateWithWasmtime} from './standalone.mjs'
 
 const [entry, output, format, selected, workspace, seed, mode] = process.argv.slice(2)
@@ -54,7 +53,7 @@ async function build() {
 }
 
 try {
-  for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  for await (const line of protocolLines(process.stdin)) {
     let reply
     try {
       reply = line === 'build' ? await build() : {ok: false, diagnostic: 'expected build'}

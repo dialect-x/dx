@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
 import {createCompiler} from '../tools/in-memory.mjs'
@@ -22,7 +22,7 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const child = spawn(dx, ['check', '--compiler', resolve(command), '--stdio', entry],
   {cwd: root, stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(child, 'close')
-const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+const lines = protocolLines(child.stdout)
 let compared = 0
 let previous, project
 async function request(line = 'check') {

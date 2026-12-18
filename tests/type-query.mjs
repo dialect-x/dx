@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -42,7 +42,7 @@ async function request(path, mode, line, column) {
     await closeChecker()
     const proc = spawn(join(repo, 'dx'), ['check', '--compiler', standalone, '--stdio', path],
       {cwd, stdio: ['pipe', 'pipe', 'inherit']})
-    const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+    const lines = protocolLines(proc.stdout)
     active = {path, proc, lines, closed: once(proc, 'close')}
   }
   active.proc.stdin.write(`${mode} ${line} ${column}\n`)

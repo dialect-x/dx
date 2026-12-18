@@ -5,13 +5,12 @@ import {once} from 'node:events'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
-import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
 import {commandResult} from './fixture.mjs'
 import {sourceDiagnostic, sourceLayout, standard} from '../tools/standalone.mjs'
-import {displaySessionReply} from '../tools/standalone-session.mjs'
+import {displaySessionReply, protocolLines} from '../tools/standalone-session.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 
@@ -29,7 +28,7 @@ const dep = join(dir, 'dep.dx')
 function session(args) {
   const proc = spawn(dx, ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
-  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const lines = protocolLines(proc.stdout)
   async function request(command = 'check') {
     proc.stdin.write(command + '\n')
     const {value, done} = await lines.next()
@@ -78,6 +77,13 @@ async function checkOverlay() {
   const code = '; 🙂 "quoted"\r\n(import dep)\n(fn value [] i32/T (dep/value))'
   const overlay = (text, query = '') => request('check-source ' + JSON.stringify(text) + (query ? ' ' + query : ''))
   const ok = {ok: true}
+  // Both the request source and the returned rename can contain Unicode separators.
+  const marked = '; L\u2028P\u2029🙂\n(fn run [(x i32/T)] i32/T x)'
+  const rename = 'rename --select (inside (form x) (atom x)) amount'
+  const renamed = {ok: true, source: marked.replaceAll('x', 'amount')}
+  writeFileSync(file, marked)
+  assert.deepEqual(freshReplies([rename, 'check', 'check-source ' + JSON.stringify(marked) + ' ' + rename, 'check'],
+    {launcher: true}), [renamed, ok, renamed, ok])
   writeFileSync(file, disk)
   writeFileSync(dep, '(fn value [] i32/T 42)')
   assert.deepEqual(await request(), ok)

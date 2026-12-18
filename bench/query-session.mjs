@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 
 // Measure a cold check, the first visit to each query and ten mixed revisits.
 const unsaved = process.argv[2] === '--unsaved'
@@ -19,7 +19,7 @@ if (unsaved) queries.push(paired, forms,
 const start = performance.now()
 const proc = spawn('./dx', ['check', '--stdio', entry], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
-const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+const replies = protocolLines(proc.stdout)
 const answers = new Map()
 const samples = new Map(queries.map(q => [q, []]))
 try {

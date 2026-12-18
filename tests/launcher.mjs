@@ -1,13 +1,13 @@
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
-import {evaluationSession} from '../tools/standalone-session.mjs'
+import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
+import {PassThrough, Readable} from 'node:stream'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {promisify} from 'node:util'
-import {createInterface} from 'node:readline'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
@@ -742,10 +742,12 @@ function checkEvaluation() {
     cwd: checkout, env: {...env, TERM: 'dumb'}, encoding: 'utf8', input: '(* 3\n  (+ 4\x0342\n',
   })
   assert.match(terminal, /42 : i32\/T\n$/)
-  const strict = invoke(['eval', '--stdio'], {input: '(\n\n42\n'}).trimEnd().split('\n').map(line => JSON.parse(line))
+  const quoted = '"L\u2028P\u2029🙂"'
+  const strict = invoke(['eval', '--stdio'], {input: '(\n\n' + quoted + '\r\n42\n'}).trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(strict, [
     {ok: false, diagnostic: '<eval>:1:1: unclosed delimiter, expected )'},
     {ok: false, diagnostic: 'expected one expression'},
+    {ok: true, type: 'text/T', value: quoted},
     {ok: true, type: 'i32/T', value: '42'},
   ])
   const integers = [
@@ -1107,7 +1109,7 @@ ${generic}`
 async function checkSession() {
   const child = spawn(dx, ['check', '--stdio', 'main.dx'], {cwd: app, env, timeout: 90000})
   const closed = once(child, 'close')
-  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  const lines = protocolLines(child.stdout)
   let errors = ''
   child.stderr.on('data', chunk => { errors += chunk })
   async function request(line = 'check') {
@@ -1268,7 +1270,23 @@ async function checkLauncher() {
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
+async function checkProtocolLines() {
+  const inside = 'λ\u2028🙂\u2029β'
+  const bytes = Buffer.from(inside + '\r\n\rx\n\ny\rz')
+  for (let at = 0; at <= bytes.length; at++) {
+    const input = Readable.from([bytes.subarray(0, at), bytes.subarray(at)], {objectMode: false, highWaterMark: 1})
+    assert.deepEqual(await Array.fromAsync(protocolLines(input)), [inside, '', 'x', '', 'y', 'z'])
+  }
+  const input = new PassThrough()
+  const lines = protocolLines(input)
+  input.write('first\r')
+  assert.deepEqual(await lines.next(), {value: 'first', done: false})
+  input.end('\nlast\r\n')
+  assert.deepEqual(await Array.fromAsync(lines), ['last'])
+}
+
 async function checkSessions() {
+  await checkProtocolLines()
   await checkExecutionLimits()
   checkShebang()
   checkEvaluation()

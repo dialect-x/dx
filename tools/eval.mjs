@@ -1,8 +1,7 @@
 import {once} from 'node:events'
-import {createInterface} from 'node:readline'
 import {Worker} from 'node:worker_threads'
 import {execute} from './eval-runtime.mjs'
-import {evaluationSession, validEvaluationImport} from './standalone-session.mjs'
+import {evaluationSession, protocolLines, validEvaluationImport} from './standalone-session.mjs'
 import {takeCommandCompiler} from './standalone.mjs'
 
 // Terminal input must stay responsive while Wasm is running.
@@ -68,8 +67,8 @@ async function interact(session, lines, terminal) {
     lines.setPrompt(pending ? '... ' : 'dx> ')
     lines.prompt(true)
   }
-  lines.on('line', () => { submitted++ })
   if (terminal) {
+    lines.on('line', () => { submitted++ })
     lines.on('SIGINT', () => {
       // Discard lines already pasted, including a reply still in flight.
       cancelled = submitted
@@ -161,7 +160,9 @@ async function main(args) {
       console.log(format(reply))
       return 0
     }
-    const lines = createInterface({input: process.stdin, output: process.stdout, terminal: !!terminal, prompt: 'dx> ', crlfDelay: Infinity})
+    const lines = terminal
+      ? (await import('node:readline')).createInterface({input: process.stdin, output: process.stdout, terminal: true, prompt: 'dx> ', crlfDelay: Infinity})
+      : protocolLines(process.stdin)
     try {
       if (!machine) return await interact(session, lines, terminal)
       for await (const line of lines) {
@@ -170,7 +171,7 @@ async function main(args) {
         if (!process.stdout.write(JSON.stringify(result) + '\n')) await once(process.stdout, 'drain')
       }
     } finally {
-      lines.close()
+      if (terminal) lines.close()
     }
     return 0
   } finally {

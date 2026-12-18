@@ -7,7 +7,7 @@ import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 
 const rounds = Number(process.argv[2] ?? 7)
@@ -26,7 +26,7 @@ function resident(name, path, flags) {
   const proc = spawn(dx, ['build', '--compiler', path, ...flags, '--stdio', entry, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
-  const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const replies = protocolLines(proc.stdout)
   return {
     output,
     async build() {

@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {moduleSnapshot} from '../tools/check-source.mjs'
@@ -64,7 +64,7 @@ function session() {
     cwd: root, stdio: ['pipe', 'pipe', 'inherit'],
   })
   const closed = once(proc, 'close')
-  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const lines = protocolLines(proc.stdout)
   return {
     async query(position) {
       if (Array.isArray(position)) position = '--offsets ' + position.join(' ')

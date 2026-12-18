@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {parseArgs} from 'node:util'
 import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
 import {copyForEdits} from '../tests/editable-copy.mjs'
@@ -32,7 +32,7 @@ function args(image) {
 function session(image, name) {
   const proc = spawn('wasmtime', args(image), {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
-  const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const replies = protocolLines(proc.stdout)
   const samples = {check: [], type: [], calls: []}
   async function request(query, group) {
     const start = performance.now()

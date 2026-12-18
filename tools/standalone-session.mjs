@@ -1,8 +1,23 @@
 import {spawn} from 'node:child_process'
 import {lstatSync, statSync} from 'node:fs'
 import {dirname, resolve} from 'node:path'
-import {createInterface} from 'node:readline'
 import {compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
+
+/** Reads UTF-8 requests and replies separated only by LF, CRLF or CR. */
+export async function* protocolLines(input) {
+  let tail = '', afterCR = false
+  for await (let chunk of input.setEncoding('utf8')) {
+    if (!chunk.length) continue
+    // A CR ends a request immediately even when its optional LF arrives later.
+    if (afterCR && chunk.startsWith('\n')) chunk = chunk.slice(1)
+    afterCR = chunk.endsWith('\r')
+    const lines = chunk.split(/\r\n?|\n/)
+    lines[0] = tail + lines[0]
+    tail = lines.pop()
+    for (const line of lines) yield line
+  }
+  if (tail) yield tail
+}
 
 /**
  * Runs a standalone compiler session with fixed grants and one JSON reply per request.
@@ -10,7 +25,7 @@ import {compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, source
  */
 export function compilerSession(args) {
   const child = spawn('wasmtime', args)
-  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  const lines = protocolLines(child.stdout)
   let diagnostic = ''
   let failure
   const record = error => { failure ??= error }

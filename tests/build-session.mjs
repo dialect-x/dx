@@ -6,7 +6,7 @@ import {once} from 'node:events'
 import {linkSync, symlinkSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 
 const [, , flag, seed] = process.argv
@@ -118,13 +118,14 @@ try {
   const proc = spawn(dx, ['build', '--stdio', 'main.dx', '-o', 'session.wasm'],
     {cwd, env, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
-  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const lines = protocolLines(proc.stdout)
   async function request(line = 'build') {
     proc.stdin.write(line + '\n')
     return JSON.parse((await lines.next()).value)
   }
   try {
     assert.deepEqual(await request('check'), {ok: false, diagnostic: 'expected build'})
+    assert.deepEqual(await request('build\u2029build'), {ok: false, diagnostic: 'expected build'})
     const block = name => writeFileSync(join(cwd, name), '#!/bin/sh\necho blocked\nexit 1\n',
       {flag: 'wx', mode: 0o755})
     block('wasm-tools')
@@ -210,7 +211,7 @@ try {
   const resident = ['build', '--module', '--stdio', entry]
   const worker = spawn(dx, [...resident, '-o', output], {cwd, stdio: ['pipe', 'pipe', 'inherit']})
   const exit = once(worker, 'close')
-  const results = createInterface({input: worker.stdout})[Symbol.asyncIterator]()
+  const results = protocolLines(worker.stdout)
   async function rebuild() {
     worker.stdin.write('build\n')
     return JSON.parse((await results.next()).value)

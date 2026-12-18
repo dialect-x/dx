@@ -81,7 +81,7 @@
 
 (test "unsaved requests split at the end of the JSON string"
   (let/* [
-    (code "; 🙂 \"type --select\"\r\n(fn value [] i32/T 42)")
+    (code "; 🙂\u2028\"type --select\"\u2029\r\n(fn value [] i32/T 42)")
     (query "type --with-definition --select (inside (form fn value) (atom value))")
     (line (text/format "check-source  " (json/quote code)))]
     (and

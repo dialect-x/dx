@@ -2,7 +2,7 @@ import {standaloneReader} from '../tools/reader.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -435,7 +435,7 @@ async function checkSession() {
   }
   const child = spawn(dx, ['select', ...flags, '--stdio', '.'], {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(child, 'close')
-  const replies = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  const replies = protocolLines(child.stdout)
   async function compare(selector) {
     child.stdin.write(selector + '\n')
     const next = await replies.next()
@@ -493,6 +493,8 @@ async function checkSession() {
     writeFileSync(path, '(field "b" 1)')
     assert.equal((await compare('(text "a")')).matches.length, 0)
     assert.equal((await compare('(text)')).matches[0].text, '"b"')
+    writeFileSync(path, '(field "a\\u2028b\\u2029c" 1)')
+    assert.equal((await compare('(text "a\u2028b\u2029c")')).matches[0].text, '"a\\u2028b\\u2029c"')
     rmSync(extra)
     rmSync(path)
     await compare(query)

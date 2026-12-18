@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 
 const args = process.argv.slice(2)
 const imported = args[0] === '--import' && args[1] === 'std/path'
@@ -25,7 +25,7 @@ const fresh = (performance.now() - start) / samples.length
 const launch = performance.now()
 const child = spawn('./dx', ['eval', ...args, '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(child, 'close')
-const replies = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+const replies = protocolLines(child.stdout)
 try {
   const times = []
   let first

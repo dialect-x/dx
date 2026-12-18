@@ -2,7 +2,7 @@ import {compileStandalone, sourceDiagnostic, takeCompiler, withSourceLayout} fro
 import {localCompiler} from './local-compiler.mjs'
 import {standaloneReader} from './reader.mjs'
 import {once} from 'node:events'
-import {createInterface} from 'node:readline'
+import {protocolLines} from './standalone-session.mjs'
 import {basename, join} from 'node:path'
 import {lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
@@ -203,7 +203,7 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
 async function serve(session, paths) {
   if (!paths.length || paths.some(path => path === '-' || path.startsWith('--'))) throw new Error(usage)
   const select = selectionSession(session, paths)
-  for await (const query of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  for await (const query of protocolLines(process.stdin)) {
     let reply
     try {
       reply = {ok: true, matches: select(query)}

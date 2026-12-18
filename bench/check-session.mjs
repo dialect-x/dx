@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 import {copyForEdits} from '../tests/editable-copy.mjs'
 
@@ -41,7 +41,7 @@ function edit(value) {
 function session(args) {
   const proc = spawn(dx, ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
-  const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  const replies = protocolLines(proc.stdout)
   async function check() {
     proc.stdin.write(unsaved ? 'check-source ' + JSON.stringify(revision) + '\n' : 'check\n')
     const {value, done} = await replies.next()

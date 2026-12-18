@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
@@ -111,7 +111,7 @@ function program(mode, value, host) {
 writeFileSync(entry, program('one', 0, false), {flag: 'wx'})
 const proc = spawn(dx, ['check', '--stdio', entry], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
-const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+const replies = protocolLines(proc.stdout)
 async function check(mode, value, host = false) {
   writeFileSync(entry, program(mode, value, host))
   const start = performance.now()

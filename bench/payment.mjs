@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
+import {protocolLines} from '../tools/standalone-session.mjs'
 
 const median = values => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]
 const payments = Array.from({length: 512}, (_, i) => ({
@@ -54,7 +54,7 @@ async function measure(dir) {
   const child = spawn('./dx', ['build', '--module', '--stdio', entry, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(child, 'close')
-  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  const lines = protocolLines(child.stdout)
   let firstBuild
   try {
     for (let i = 0; i < 9; i++) {

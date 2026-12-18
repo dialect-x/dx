@@ -475,11 +475,15 @@ The [writer](compiler/binary.dx) emits one set of text readers per test module t
 The [runner](tools/test-runtime.mjs) asks Wasm for the matching UTF-16 length, adjusts the offset to a scalar boundary and reads only nearby excerpts.
 Validation failures still include the complete report.
 
+The [session host](tools/standalone-session.mjs) separates UTF-8 records on LF, CRLF or CR across read boundaries.
+Unicode line and paragraph separators inside a string survive a [rename preview](tests/check-session.mjs) without changing the next request.
+The public selector, evaluator and builder use the same framing on pipes.
+
 ## Next small milestone
 
-Keep Unicode line and paragraph separators inside JSON strings in resident editor sessions.
-Use the protocol’s actual line endings on both sides of the compiler process.
-Verify unsaved source, rename results and the following request through the public launcher.
+Reuse independent checks after edits to comments and whitespace between top-level forms.
+Verify the original reader boundaries before accepting a gap and refresh cursor locations in edited files.
+Compare fresh results across shifted declarations, mixed body edits, inline modules and changed imports.
 
 ## Implementation notes
 
