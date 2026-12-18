@@ -99,17 +99,31 @@ try {
   assert.throws(() => compiler.form_ranges(label, prefix + ')'),
     {message: label + ':2:1: unexpected closing delimiter )'})
   const replace = compiler.compileRequest(prefix + '(replace (atom x) "🙂")')
-  const patch = compiler.matches(replace, {source, label, roots}, true, true)
+  const patch = compiler.matches(replace, {source, label, roots}, true, 'details')
   assert.equal(patch.updated, prefix + '(λ "🙂")')
   assert.deepEqual(patch.nodes, [{path: label, line: 2, column: 4, start: offset + 3, end: offset + 4,
     text: 'x', replacement: '"🙂"'}])
 
-  const sourceOnly = compiler.matches(replace, {source, label, roots}, true, false)
+  const preview = compiler.matches(replace, {source, label, roots}, false, 'preview', true)
+  const summary = []
+  assert.equal(preview.render(text => summary.push(text)), 1)
+  assert.deepEqual(summary, [label + ':2:4: x => "🙂"'])
+  const sourceOnly = compiler.matches(replace, {source, label, roots}, true, 'source')
   assert.deepEqual(sourceOnly, {count: 1, nodes: [], updated: patch.updated})
   const rows = []
   const query = compiler.compileRequest('(form λ)')
   assert.equal(compiler.spans(query, {roots}, true, row => rows.push(row)), 1)
   assert.deepEqual(rows, [`(span ${JSON.stringify(label)} ${offset} ${offset + 5})`])
+
+  // Exercise both sides of the slicing threshold inside one overlapping match.
+  const inner = [511, 512, 513].map(size => '(f ' + 'x'.repeat(size - 4) + ')')
+  const original = '(outer ' + inner.join(' ') + ')'
+  const document = {source: original, roots: compiler.document('p', original)}
+  const listing = compiler.matches(compiler.compileRequest('(form)'), document, false, 'preview', true)
+  const chunks = []
+  assert.equal(listing.render(chunk => chunks.push(chunk)), 4)
+  const expected = [original, ...inner].map(form => 'p:1:' + (original.indexOf(form) + 1) + ': ' + form)
+  assert.equal(chunks.join('\n'), expected.join('\n'))
 
   const nested = '; ]\r\n(😀 ["a\\"b" -0])'
   const written = [[6, 8], [10, 16], [17, 19], [9, 20], [5, 21]]

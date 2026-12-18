@@ -40,6 +40,18 @@ export function standaloneReader(compiler) {
     check(api['edit-error'](result))
     return decode(api['edit-source'](result))
   }
+  function rows(read, emit, source, total = Infinity) {
+    let first = 0
+    while (first < total) {
+      const [count, text, start, end, at] = read(first)
+      if (count < 0) throw new Error(decode(text))
+      if (!count) break
+      const chunk = decode(text)
+      emit(end ? chunk.slice(0, at) + source.slice(start, end) + chunk.slice(at) : chunk)
+      first += count
+    }
+    return first
+  }
   return {
     compiler,
     form_ranges(label, source) {
@@ -70,24 +82,22 @@ export function standaloneReader(compiler) {
     },
     spans({plan}, {roots}, batch, emit) {
       const view = api.spans(plan, roots)
-      let first = 0
-      for (;;) {
-        const [count, text] = api.rows(view, first, batch)
-        if (count < 0) throw new Error(decode(text))
-        if (!count) return first
-        emit(decode(text))
-        first += count
-      }
+      return rows(first => api.rows(view, first, batch), emit)
     },
-    matches({plan, replacement}, input, write, details) {
+    matches({plan, replacement}, input, write, mode, batch) {
       hits = []
       file = input
       replacements = replacement
       try {
-        const [count, text] = api['find-matches'](plan, input.roots, details)
+        const [count, text, view] = api['find-matches'](plan, input.roots,
+          mode === 'details', mode === 'forms', mode === 'preview' && batch)
         if (count < 0) throw new Error(decode(text))
-        // A preview needs only the original hits and the requested replacement.
+        // Keep the original ranges available until a checked edit can be printed.
         const updated = write && count ? decode(text) : undefined
+        if (mode === 'preview') {
+          const render = emit => rows(first => api['preview-rows'](view, first), emit, input.source, count)
+          return {count, updated, render}
+        }
         return {nodes: hits, count, updated}
       } finally {
         hits = file = replacements = undefined

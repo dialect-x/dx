@@ -73,12 +73,15 @@
 (fn query [(data transfer/TextInput)] (result/T selector/Request text/T)
   (selector/try-parse-request (try/result (checked data "<selector>"))))
 
-; Keeps a parsed source and builds its line index only for detailed matches.
-(struct/opaque Document [(label text/T) (source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
+; Keeps the input path for previews and the view label for structured output.
+; Builds the line index only for detailed matches.
+(struct/opaque Document [(path text/T) (label text/T) (source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
 
-(fn/private parse [(label text/T) (source text/T)] (result/T Document text/T)
-  (let tree (try/result (selector/try-read label source))
-    (variant _ Ok (new Document label source tree (variant _ None)))))
+(fn/private parse [(path text/T) (source text/T) (json bool/T :default false)] (result/T Document text/T)
+  (let/* [
+    (label (if json (text/format path "#sexp") path))
+    (tree (try/result (selector/try-read label source)))]
+    (variant _ Ok (new Document path label source tree (variant _ None)))))
 
 ; Reads one document for reuse across queries.
 (fn document [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
@@ -101,7 +104,7 @@
     ({:label :source} (try/result (file data name :json true)))
     (view (try/result (sexp/json-view source) :map-error (lambda [message] (text/format label ": " message))))
     (_ (if (fits view limit) () (raise (text/format label ": JSON view exceeds output limit"))))]
-    (parse (text/format label "#sexp") view)))
+    (parse label view :json true)))
 
 ; Shares the exact text used to compute match offsets.
 (fn document-source [(value (result/T Document text/T))] text/T
@@ -224,35 +227,123 @@
           (_ (hit start end (get head start) (get head end) 0 0 rule line column))))
       (_ (hit start end 0 0 0 0 rule line column)))))
 
-; Send original ranges for raw forms and skip per-edit reports for a source-only patch.
-(fn/private matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (details bool/T)]
-  (result/T (pair/T i32/T text/T) text/T)
+(enum/private Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
+
+; Retains validated matches until a checked edit can safely publish its preview.
+(struct/private Matches [(doc Document) (hits Hits) (count i32/T) (buffer u16-array/T)])
+
+; Matches the original document once and prepares the entire edited source when requested.
+(fn/private matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (batch bool/T)]
+  (result/T Matches text/T)
   (let/* [
     (request (try/result q))
-    (doc (try/result d))]
-    (match (get request action)
+    (doc (try/result d))
+    (hits (match (get request action)
       ((Files) (raise "File listings do not select source forms"))
-      ((Select plan)
-        (let forms (try/result (selector/try-select-forms plan (get doc tree)))
-          (do
-            (if details (array/for-each forms (lambda [form] (describe doc form -1)))
-              (report-ranges forms 0 0))
-            (variant _ Ok (pair/make (array/length forms) "")))))
-      ((Replace rules)
-        (let {:edits :source} (try/result (selector/try-replace-many rules (get doc tree)))
-          (do
-            (if details (array/for-each edits (lambda [edit] (describe doc (get edit form) (get edit rule)))) ())
-            (variant _ Ok (pair/make (array/length edits) source))))))))
+      ((Select plan) (variant Hits Selected (try/result (selector/try-select-forms plan (get doc tree)))))
+      ((Replace rules) (variant Hits Replaced (try/result (selector/try-replace-many rules (get doc tree)))))))
+    (count (match hits
+      ((Selected forms) (array/length forms))
+      ((Replaced patch) (array/length (get patch edits)))))
+    ; Keep short listings proportional to their match count and cap the reusable space at one page.
+    (buffer (u16-array/repeat 0 (if (and batch (> count 1))
+      (if (< count 64) (* count 512) 32768) 0)))]
+    (variant _ Ok (new Matches doc hits count buffer))))
 
-(fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (details bool/T)]
-  (pair/T i32/T text/T)
-  (match (matches q d details)
-    ((Err message) (pair/make -1 message))
-    ((Ok answer) answer)))
+; Only structured replies need head and name ranges.
+; Raw forms keep their original offsets and source-only patches skip all per-edit reports.
+(fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T))
+  (details bool/T) (ranges bool/T) (batch bool/T)] (pair/T i32/T (pair/T text/T (result/T Matches text/T)))
+  (let value (matches q d batch)
+    (match value
+      ((Err message) (pair/make -1 (pair/make message value)))
+      ((Ok {:doc :hits :count})
+        (let updated (match hits
+          ((Selected forms)
+            (do
+              (if details (array/for-each forms (lambda [form] (describe doc form -1))) ())
+              (if ranges (report-ranges forms 0 0) ())
+              ""))
+          ((Replaced patch)
+            (do
+              (if details (array/for-each (get patch edits) (lambda [edit] (describe doc (get edit form) (get edit rule)))) ())
+              (get patch source))))
+          (pair/make count (pair/make updated value)))))))
 
-; Reports matches in source order after validating the whole request.
-; Returns the match count and optional edited source or a negative count with a diagnostic.
+; Returns the count, edited source and preview handle or a negative count with a diagnostic.
 (export/values "find-matches" find-matches)
+
+; A batch ends at a complete row or a long source range that the host can slice directly.
+; Repeatedly copying nested forms through the transfer page can dwarf the input.
+(type/alias/private Preview (pair/T i32/T (pair/T text/T (pair/T i32/T (pair/T i32/T i32/T)))))
+
+(fn/private preview [(count i32/T) (out u16-array/T) (size i32/T) (capacity i32/T)
+  (start i32/T) (end i32/T) (at i32/T)] Preview
+  ; An oversized row owns an exact allocation and only the reusable buffer needs a copy.
+  (let text (if (> size capacity) (ref/cast text/T out)
+    (text/slice-code-units (ref/cast text/T out) 0 size))
+    (pair/make count (pair/make text (pair/make start (pair/make end at))))))
+
+(fn/private original [(hits Hits) (i i32/T)] (pair/T reader/Form text/T)
+  (match hits
+    ((Selected forms) (pair/make (array/get forms i) ""))
+    ((Replaced patch)
+      (let {:form :replacement} (array/get (get patch edits) i)
+        (pair/make form (if (text/= replacement "") "<removed>" replacement))))))
+
+(fn/private render-preview [(view Matches) (first i32/T) (i i32/T) (at i32/T)] Preview
+  (let/* [
+    (doc (get view doc))
+    ([form replacement] (original (get view hits) i))
+    (width (text/code-unit-length replacement))
+    (path (get doc path))
+    (start (get form start))
+    (length (- (get form end) start))
+    (point (line-index/position (lines doc) start))
+    (path-start (if (= at 0) 0 (+ at 1)))
+    (path-end (+ path-start (text/code-unit-length path)))
+    (line-end (+ (+ path-end 1) (decimal-width (get point line))))
+    (column-end (+ (+ line-end 1) (decimal-width (get point column))))
+    (body (+ column-end 2))
+    ; Batch short forms and keep longer, potentially overlapping text on the host.
+    (slice (> length 512))
+    (suffix (if slice body (+ body length)))
+    (end (if (= width 0) suffix (+ (+ suffix 4) width)))
+    (buffer (get view buffer))
+    (capacity (u16-array/length buffer))]
+    (if (and (> at 0) (> end capacity))
+      (preview (- i first) buffer at capacity 0 0 0)
+      (let/* [
+        (out (if (> end capacity) (u16-array/repeat 0 end) buffer))
+        (next (+ i 1))
+        (count (- next first))]
+        (do
+          (if (= at 0) () (u16-array/set out at 10))
+          (u16-array/copy out path-start (ref/cast u16-array/T path) 0 (text/code-unit-length path))
+          (u16-array/set out path-end 58)
+          (digits out line-end (get point line))
+          (u16-array/set out line-end 58)
+          (digits out column-end (get point column))
+          (u16-array/set out column-end 58)
+          (u16-array/set out (+ column-end 1) 32)
+          (if (= width 0) ()
+            (do
+              (u16-array/copy out suffix (ref/cast u16-array/T " => ") 0 4)
+              (u16-array/copy out (+ suffix 4) (ref/cast u16-array/T replacement) 0 width)))
+          (if slice (preview count out end capacity start (get form end) body)
+            (do
+              (u16-array/copy out body (ref/cast u16-array/T (get doc source)) start length)
+              (if (or (>= end capacity) (= next (get view count)))
+                (preview count out end capacity 0 0 0)
+                (render-preview view first next end)))))))))
+
+(fn/private preview-rows [(value (result/T Matches text/T)) (first i32/T)] Preview
+  (match value
+    ((Ok view) :when (< first (get view count)) (render-preview view first first 0))
+    (_ (pair/make 0 (pair/make "" (pair/make 0 (pair/make 0 0)))))))
+
+; Returns the count, preview text and an optional source slice with its insertion offset.
+(export/values "preview-rows" preview-rows)
 
 ; Formats the original source and reports errors with its file label.
 (fn format [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)

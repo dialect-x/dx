@@ -452,11 +452,16 @@ The [execution tests](tests/cli-recovery.mjs) cover repeated tags, foreign excep
 The variadic example includes its result type and required import in module help, direct lookup and search.
 [Release checks](tests/help.mjs) compile the built-in examples and [catalog checks](tests/doc-test.mjs) compare the checkout and installed renderers.
 
+The [dX reader](compiler/span.dx) formats default selector rows and patch previews in batches.
+Long overlapping matches use slices of the original source at UTF-16 offsets.
+JSON replies and resident queries retain their structured fields.
+The [selector tests](tests/select.mjs) check output across page boundaries, removals, read failures and closed pipes.
+
 ## Next small milestone
 
-Move default selector rows and patch previews into dX.
-Preserve the original UTF-16 ranges and bound the extra work for deep overlapping matches.
-Compare the ordinary command on compiler sources, large outputs and small files.
+Establish idempotence of lexical path normalization from the current dX definitions.
+Check single-unit path components across the entire UTF-16 range.
+Use the standalone command to replay a counterexample after mutating the implementation in a temporary directory.
 
 ## Implementation notes
 

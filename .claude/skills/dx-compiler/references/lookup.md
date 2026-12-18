@@ -158,6 +158,11 @@ For source queries it retains opaque WasmGC references to a compiled `selector/R
 Use `query-info` for the file scope, required literal and original replacement strings.
 Check a file-scoped patch against both the selector library and the installed command after changing request handling.
 The reader renders complete `--spans` records in batches.
+For plain output and patch previews, call `preview-rows` only after validating the whole request and completing any requested check.
+The count advances by complete rows.
+A batch can end with one long match whose text the host inserts at the returned position from the original source.
+Both the insertion position and the half-open source range count UTF-16 units.
+Pass a callback to `run` to get one complete match per call, even when a match spans several lines.
 For `--forms` and written ranges it packs at most 8,192 pairs of little-endian UTF-16 offsets into the shared page.
 Consume the pairs before returning from the callback.
 Slice original source at those offsets so nested matches share overlapping input.

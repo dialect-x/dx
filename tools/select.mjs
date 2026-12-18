@@ -137,19 +137,14 @@ export function run(args, session, print) {
     if (output.length >= 32768) flush()
   }
   print ??= revised ? text => process.stdout.write(text) : line
-  function emit(hit, path) {
-    if (revised || forms || spans) return print(hit)
-    if (json) return print(JSON.stringify(hit))
-    if (hit.line === undefined) return print(hit.path)
-    const suffix = hit.replacement === undefined ? '' : ' => ' + (hit.replacement || '<removed>')
-    print(`${path}:${hit.line}:${hit.column}: ${hit.text}${suffix}`)
-  }
-  const options = {forms, spans, batch, revised, write, check, workspace}
+  const emit = json ? hit => print(JSON.stringify(hit)) : print
+  const options = {json, forms, spans, batch, revised, write, check, workspace}
   return execute(session, session.compileRequest(query), paths, options, emit, flush)
 }
 
-function execute(session, request, paths, {forms, spans, batch, revised, write, check, workspace, cached}, emit, flush) {
+function execute(session, request, paths, {json, forms, spans, batch, revised, write, check, workspace, cached}, emit, flush) {
   const {replacement, file, metadata, required} = request
+  const mode = revised ? 'source' : forms ? 'forms' : json || cached ? 'details' : 'preview'
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (check && replacement === undefined) throw new Error('--check requires a patch')
@@ -169,7 +164,7 @@ function execute(session, request, paths, {forms, spans, batch, revised, write, 
 
   function scan(path) {
     if (metadata) {
-      emit(forms ? JSON.stringify(path) : {path})
+      emit(forms ? JSON.stringify(path) : json || cached ? {path} : path)
       return 1
     }
     const adapted = path.endsWith('.json')
@@ -180,7 +175,7 @@ function execute(session, request, paths, {forms, spans, batch, revised, write, 
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) return 0
     if (spans) return session.spans(request, input, batch, emit)
-    const {count, nodes, updated} = session.matches(request, input, write || check || revised, !forms && !revised)
+    const {count, nodes, updated, render} = session.matches(request, input, write || check || revised, mode, batch)
     if (!count) return 0
     if (forms) {
       for (const [start, end] of nodes) emit(source.slice(start, end))
@@ -195,10 +190,11 @@ function execute(session, request, paths, {forms, spans, batch, revised, write, 
         }
       })
     }
-    if (revised) emit(updated, path)
+    if (revised) emit(updated)
     else {
       if (write && source !== updated) replaceFile(path, source, updated)
-      for (const hit of nodes) emit(hit, path)
+      if (render) render(emit)
+      else for (const hit of nodes) emit(hit)
     }
     return count
   }
