@@ -5209,10 +5209,15 @@
       (if (and (get target nullable) (! (get ref nullable)))
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
+(fn/private erase-function [(nullable bool/T) (operand Expression)] Expression
+  (variant Expression Unary (variant Operator Numeric (if nullable "(as funcref " "(as non-null-funcref ")) operand))
+
 ; Ascribe the parent when a child reference crosses a declared type boundary.
 (fn/private widen-slot [(ref RefType) (target RefType) (label text/T) (operand Expression)] Expression
   (let widened (widen-gc ref target operand)
     (match (get target heap)
+      ((Func) :when (match (get ref heap) ((Func) false) (_ true))
+        (erase-function (get target nullable) operand))
       ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) (_ false))
         (let name (if (get target nullable) (text/format "(Nullable " label ")") label)
           (variant Expression Unary (variant Operator Numeric (text/format "(as " name " ")) widened)))
@@ -5262,8 +5267,7 @@
         (_ false)))
         (let operand (try/result (function-operand ctx value position))
           ; Fix the declared type even in a let binding or a select with different concrete function types on the two sides.
-          (variant result/T Ok (variant Expression Unary
-            (variant Operator Numeric (if nullable "(as funcref " "(as non-null-funcref ")) operand)))
+          (variant result/T Ok (erase-function nullable operand)))
         (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
     ((Continuation cb)
       (let bad (variant ExpressionError UnsupportedOperandType position)
@@ -6374,6 +6378,14 @@
       (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value))
     (widen-slot actual target label value)))
 
+(fn/private cast-operand [(ctx Reconstructor) (item Expression) (position i32/T)]
+  (result/T (pair/T RefType Expression) ExpressionError)
+  (match item
+    ((Reference (Dynamic source value)) (variant _ Ok (pair/make source value)))
+    ((Reference (Function _ source))
+      (variant _ Ok (pair/make source (try/result (function-operand ctx item position)))))
+    (_ (raise (variant ExpressionError UnsupportedOperandType position)))))
+
 ; A proven widening can test the abstract heap while preserving the concrete operand.
 (struct/private CastPlan [(target RefType) (annotation Expression) (cast Expression)])
 
@@ -6730,7 +6742,7 @@
         (match (try/result (block-slot ctx (variant ValueType Reference source) (signature-budget) fail))
           ((Gc ref name) (pair/make ref name))
           (_ (return (raise fail)))))
-      ((Func) :when (match (get actual heap) ((Func) true) (_ false)) (pair/make source ""))
+      ((Func) (pair/make source ""))
       (_ :when (internal-slot-type source) (pair/make source ""))
       (_ (return (raise fail)))))
     (residual (new RefType (and (get declared nullable) (! (get dest nullable))) (get declared heap)))]
@@ -6974,8 +6986,9 @@
                         (finish-expression ctx (variant Expression Transfer label args) (list/empty)))
                       (reconstruct rest ctx (+ position 1) refined)))
                   (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
-              ((Link (Reference (Dynamic actual value)) remaining)
+              ((Link item remaining)
                 (let/* [
+                  ([actual value] (try/result (cast-operand ctx item position)))
                   (plan (try/result (cast-plan ctx actual dest value position)))
                   (dest (get plan target))
                   ([residual other] (try/result (cast-residual ctx actual source dest value position)))
@@ -6989,8 +7002,7 @@
                   (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset) condition
                     (variant Expression Transfer label args)))
                     (reconstruct rest ctx (+ position 1) (if on-success missed matched)))))
-              ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
-              (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
+              ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
         ((BrOnNull offset depth)
           (let target (try/result (branch-target ctx depth depth))
             (match stack
@@ -7257,12 +7269,7 @@
                   (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))))
             ((Link item remaining)
               (let/* [
-                (source (match item
-                  ((Reference (:or (Dynamic ty _) (Function _ ty))) ty)
-                  (_ (return (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
-                (value (match item
-                  ((Reference (Dynamic _ value)) value)
-                  (_ (try/result (function-operand ctx item position)))))
+                ([source value] (try/result (cast-operand ctx item position)))
                 (plan (try/result (cast-plan ctx source target value position)))
                 (result (match op
                   ((RefTest _) (variant Expression Binary (variant Operator Predicate "(ref/test ") (get plan annotation) value))

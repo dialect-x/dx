@@ -718,11 +718,15 @@ A resolution that reports an answer through an import remains specific to the cu
 The [Wasm reader](std/wasm.dx) preserves nullability when recovering these instructions.
 [Recovery tests](tests/callback-recovery.mjs) check that a cast evaluates its operand once and traps on null before the next host call.
 
+[Function cast branches](.claude/skills/dx/references/wasm-reader.md) can consume a typed callback or a null-only reference when the instruction declares an erased source.
+The reader preserves the declared type and the remaining nullability on a failed cast.
+The [callback checks](tests/callback-recovery.mjs) exercise a literal function and a host call through both branch instructions.
+
 ## Next small milestone
 
-Recover function reference cast branches whose operand is a typed callback or a null-only value and whose declared source is erased.
-Keep the actual and declared source types distinct on both fallthrough and branch paths.
-Check operand evaluation, traps and label types.
+Recover a continuation whose callback is a sibling in the same recursive group even when the callback does not mention that continuation.
+Keep distinct group members separate and bound recursive expansion.
+Check recovered handlers and their exported signatures.
 
 ## Implementation notes
 

@@ -1874,9 +1874,11 @@ A failed cast traps at its original position, even when its result is dropped.
 A test returns zero for an incompatible signature.
 Function and equality references cannot cross heap hierarchies.
 
-For `br_on_cast` or `br_on_cast_fail` with an erased function as the operand and declared source, the reader evaluates the operand once.
+For `br_on_cast` or `br_on_cast_fail` with an erased function as the declared source, the operand can be an erased reference, a typed callback, a null-only function reference or a `ref.func` instruction.
+The reader evaluates it once.
 The matching path receives the checked callback.
-The other path carries a non-null function when the target accepts null.
+The other path uses the declared function type and excludes null when the target accepts null.
+For example, a failed cast from `funcref` to a nullable callback leaves `non-null-funcref` even if the operand had a known signature.
 Separate type indices can describe the same callback, so compare full signatures when checking the branch label.
 
 A dynamic callback can mix i32, i64, f32, f64, v128, eq, i31, struct, array, exception, external reference and erased function parameters and return zero, one or multiple values from those types.

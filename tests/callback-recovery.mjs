@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkErasedCasts(compile, assemble, recoverAll)
+  checkCastBranches(compile, assemble, recoverAll)
   checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
   checkLocalSubtypes(compile, assemble, recover, recoverAll)
   checkContravariantCalls(compile, assemble, recover)
@@ -215,6 +216,31 @@ function checkErasedCasts(compile, assemble, recoverAll) {
       assert.equal(calls, 4)
       assert.equal(marks, Number(value !== null))
     }
+  }
+}
+
+function checkCastBranches(compile, assemble, recoverAll) {
+  const raw = assemble(`(module
+    (type $left (func (result i32)))
+    (type $right (func (param i32)))
+    (import "host" "read" (func $read (result (ref null $left))))
+    (func $answer (export "answer") (type $left) i32.const 42)
+    (func (export "known") (result funcref)
+      (block (result (ref $right))
+        ref.func $answer br_on_cast 0 funcref (ref $right) return)
+      drop ref.null func)
+    (func (export "run") (result funcref)
+      (block (result (ref func))
+        call $read br_on_cast_fail 0 funcref (ref null $right)
+        drop ref.null func return)))`)
+  for (const bytes of [raw, compile(recoverAll(raw))]) {
+    let calls = 0
+    const host = {read: () => ++calls === 1 ? api.answer : null}
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
+    assert.equal(api.known(), api.answer)
+    assert.equal(api.run(), api.answer)
+    assert.equal(api.run(), null)
+    assert.equal(calls, 2)
   }
 }
 

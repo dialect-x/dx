@@ -116,6 +116,21 @@
         ((Err (Expression (UnsupportedOperandType 1))) true)
         (_ false)))))
 
+(test "a failed callback cast keeps the declared funcref even with a typed operand"
+  (let module (lambda [(result i32/T)] byte-array/T
+    (binary (byte-array/literal
+      1 15 3 96 0 0 96 1 127 0 96 1 99 0 1 99 result
+      3 2 1 2
+      7 5 1 1 102 0 0
+      10 20 1 18 0 2 100 1 32 0 251 24 1 0 112 1 15 11 26 208 0 11)))
+    (and
+      (match (wasm/declaration (module 112) "f")
+        ((Ok source) (text/contains source "(return (as funcref p0))"))
+        (_ false))
+      (match (wasm/declaration (module 0) "f")
+        ((Err (Expression (UnsupportedOperandType 3))) true)
+        (_ false)))))
+
 ; The nullable child already proves parent membership on the non-null path.
 (test "a successful record cast branch widens without a nominal downcast"
   (let bytes (binary (byte-array/literal
