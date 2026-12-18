@@ -6197,12 +6197,15 @@
 (fn/private caught-reference [] Expression
   (slot-value (gc-slot (new RefType false (variant HeapType Exn))) (variant Expression Fragment "caught")))
 
-(fn/private write-catches [(ctx Reconstructor) (clauses (list/T CatchClause)) (position i32/T)] (result/T unit/T ExpressionError)
+; Wasm checks every clause even though the first catch-all handles every remaining exception.
+; Discard unreachable source and retain only imports needed by the selected functions.
+(fn/private write-catches [(ctx Reconstructor) (clauses (list/T CatchClause)) (position i32/T)
+  (emit bool/T :default true)] (result/T unit/T ExpressionError)
   (match clauses
     ((Empty) (variant result/T Ok ()))
     ((Link clause rest)
       (let/* [
-        (out (get ctx output))
+        (out (if emit (get ctx output) (text/builder)))
         (failure (variant ExpressionError UnsupportedControl position))
         (depth (match clause ((:or (Catch _ d) (CatchRef _ d) (CatchAll d) (CatchAllRef d)) d)))
         (target (try/result (branch-target ctx depth depth)))
@@ -6210,7 +6213,7 @@
           ((:or (Catch tag _) (CatchRef tag _))
             (let/* [
               (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
-              (sig (try/result (declare-tag bindings tag) :map-error (lambda [_] failure)))
+              (sig (try/result (declare-tag bindings tag :emit emit) :map-error (lambda [_] failure)))
               (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
               (layout (try/result (parameter-layout (get sig parameters) (module-scope (get (get bindings interface) types)) 0 (map/create))))]
               (let capture (match clause ((CatchRef _ _) true) (_ false))
@@ -6221,18 +6224,20 @@
                       (do (text/append out (if (= (get layout count) 0) "caught] " " caught] "))
                         (list/prepend (caught-reference) values))
                       (do (text/append out "] ") values)))))))
-          ((CatchAllRef _) :when (match rest ((Empty) true) (_ false))
+          ((CatchAllRef _)
             (do (if (= (branch-arity target) 1) () (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))
               (text/append out " (catch/all [caught] ")
               (list/prepend (caught-reference) (list/empty))))
-          ((CatchAll _) :when (match rest ((Empty) true) (_ false))
+          ((CatchAll _)
             (do (if (= (branch-arity target) 0) () (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))
-              (text/append out " (catch/all ") ((list/empty Expression))))
-          (_ (return (variant result/T Err failure)))))
+              (text/append out " (catch/all ") ((list/empty Expression))))))
         (values (try/result (transfer-arguments ctx target args position) :map-error (lambda [_] (variant ExpressionError BranchTypeMismatch depth))))]
-        (do (write-expression (list/prepend (variant Expression Transfer target values) (list/empty)) out)
-          (text/append out ")")
-          (write-catches ctx rest position))))))
+        (do (if emit
+          (do (write-expression (list/prepend (variant Expression Transfer target values) (list/empty)) out)
+            (text/append out ")")) ())
+          (write-catches ctx rest position :emit (match clause
+            ((:or (CatchAll _) (CatchAllRef _)) false)
+            (_ emit))))))))
 
 ; A cast branch may consume a narrower operand than its written source type.
 ; The failed path must expose the written source heap even when the operand is narrower.
@@ -8488,7 +8493,7 @@
         (do (vector/push indices (get ty value)) (local-tag-types bytes (get ty end) end (- remaining 1) indices)))
       (variant result/T Err (variant DeclarationError TagSection pos)))))
 
-(fn/private declare-tag [(bindings DeclarationBindings) (index i32/T)] (result/T FunctionType DeclarationError)
+(fn/private declare-tag [(bindings DeclarationBindings) (index i32/T) (emit bool/T :default true)] (result/T FunctionType DeclarationError)
   (match (map/get (get bindings declared-tags) index)
     ((Some sig) (variant result/T Ok sig))
     ((None)
@@ -8504,6 +8509,7 @@
             ((Some ty) ty) (_ (return (variant result/T Err failure)))))))
         (_ (if (final-root-type types type-index) () (return (variant result/T Err failure))))
         (sig (try/result (function-type-at types type-index) :map-error (lambda [_] failure)))
+        (_ (if emit () (return (variant result/T Ok sig))))
         (scope (module-scope types))
         (out (get bindings source))]
         (do (text/append out (match entry ((Some _) "(import/tag ") (_ "(tag ")))

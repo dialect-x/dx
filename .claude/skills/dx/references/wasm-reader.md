@@ -1053,11 +1053,14 @@ An unknown label, out-of-range index, unsupported signature or malformed export 
 The body reader decodes `try_table` with its block type, ordered catch clauses and nested instructions.
 Tag indices and label depths are separate immediates.
 Declaration recovery emits a dX `try` with tagged catches and an optional final `catch/all`.
+Repeated tagged catches retain their original order.
+Clauses after the first `catch_all` or `catch_all_ref` still undergo label, tag and payload checks but generate no handlers.
+A selected export needs no imports used only in those omitted clauses.
 The depth in each catch counts labels enclosing the try table, starting at zero.
 Branch instructions inside the protected body also see the try table’s own label.
 Catches check the payload against the destination label.
 Scalar i32 and i64 payloads are supported within the existing block and function layouts.
-A final `catch_all_ref` emits a `catch/all` with an exception binding and transfers that reference to the enclosing label.
+A reachable `catch_all_ref` emits a `catch/all` with an exception binding and transfers that reference to the enclosing label.
 A Wasm `throw_ref` emits `rethrow`.
 A tagged `catch_ref` emits `catch/ref`, binding the payload first and the original exception last.
 A two-result block can receive different types, for example an i64 payload followed by a nullable exception reference.

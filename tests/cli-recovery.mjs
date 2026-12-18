@@ -1586,6 +1586,10 @@ for (const [tag, body, diagnostic] of [
   ['', 'throw 0', /invalid exception tag for throw at index 0/],
   ['', 'throw_ref', /missing operand/],
   ['', 'ref.null eq throw_ref', /unsupported operand type/],
+  ['', '(try_table (catch_all 0) (catch_all 0) (catch_all 9))', /branch depth exceeds/],
+  ['', '(try_table (catch_all 0) (catch 0 0))', /unsupported control flow/],
+  ['(tag (param i32))', '(try_table (catch_all 0) (catch 0 0))', /branch values do not match/],
+  ['', '(try_table (catch_all 0) (catch_all_ref 0))', /branch values do not match/],
   ['', '(result i32 (ref func)) ref.null func br_on_non_null 0 unreachable', /missing operand/],
   ['', '(result (ref extern)) ref.null func br_on_non_null 0 unreachable', /unsupported operand type/],
   ['(tag $event (param i32))', '(block (result exnref i32) (try_table (catch_ref $event 0) unreachable) unreachable) unreachable', /branch values do not match/],
@@ -1766,6 +1770,47 @@ for (const module of recoveredModules(protectedTails)) {
   assert.throws(() => api.mixed(2), e => e === failure)
   assert.throws(() => api.many(100000), e => e === failure)
   assert.deepEqual(calls, [2, 2, 0, 1, 1, 2, 8, 2, 8, 2, 8, 2, 2])
+}
+const orderedCatches = `(module
+  (import "host" "first" (tag $first))
+  (import "host" "late" (tag $late))
+  (import "host" "act" (func $act))
+  (func (export "order") (result i32)
+    (block $late-handler
+      (block $any
+        (block $early
+          (try_table (catch $first $early) (catch $first $late-handler)
+            (catch_all $any) (catch $late $late-handler) (catch_all $late-handler)
+            call $act)
+          i32.const 0 return)
+        i32.const 1 return)
+      i32.const 2 return)
+    i32.const 3)
+  (func (export "rethrow")
+    (block $ignored (result exnref)
+      (block $raised (result exnref)
+        (try_table (catch_all_ref $raised) (catch_ref $late $ignored) (catch_all_ref $ignored)
+          call $act)
+        return)
+      throw_ref)
+    drop))`
+const [orderedOriginal, orderedFull] = recoveredModules(orderedCatches)
+const [, orderedSelection] = recoveredModules(orderedCatches, ['order', 'rethrow'])
+for (const module of [orderedOriginal, orderedFull, orderedSelection]) {
+  const first = new WebAssembly.Tag({parameters: []}), late = new WebAssembly.Tag({parameters: []})
+  const names = WebAssembly.Module.imports(module).map(item => item.name).sort()
+  assert.deepEqual(names, module === orderedSelection ? ['act', 'first'] : ['act', 'first', 'late'])
+  let thrown
+  const api = new WebAssembly.Instance(module, {host: {first, late, act() {
+    if (thrown) throw thrown
+  }}}).exports
+  assert.equal(api.order(), 0)
+  assert.equal(api.rethrow(), undefined)
+  for (const [event, value] of [[new WebAssembly.Exception(first, []), 1], [new WebAssembly.Exception(late, []), 2], [new Error('host'), 2]]) {
+    thrown = event
+    assert.equal(api.order(), value)
+    assert.throws(api.rethrow, error => error === event)
+  }
 }
 const catchingWat = `(module
   (import "host" "read" (func $read (param i32) (result i32)))

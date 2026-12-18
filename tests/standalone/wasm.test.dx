@@ -122,6 +122,22 @@
       ((Err (Expression (UnsupportedOperandType 3))) true)
       (_ false))))
 
+(test "a catch-all skips later handlers but still checks their labels"
+  (let/* [
+    (module (lambda [(depth i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 4 1 96 0 0
+        3 2 1 0
+        7 5 1 1 102 0 0
+        10 12 1 10 0 31 64 2 2 0 2 depth 11 11))))]
+    (and
+      (match (wasm/declaration (module 0) "f")
+        ((Ok source) (= (array/length (text/split source "(catch/all")) 2))
+        (_ false))
+      (match (wasm/declaration (module 1) "f")
+        ((Err (Expression (UnknownLabel 1))) true)
+        (_ false)))))
+
 ; A direct return_call leaves the try table before invoking the function that throws.
 (test "a protected tail call invokes its target outside the handler"
   (let bytes (binary (byte-array/literal

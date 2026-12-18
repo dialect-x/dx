@@ -444,11 +444,15 @@ On hosts with at least 1 GiB available, one-shot checks and inspection queries i
 This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
 The [launcher tests](tests/local-compiler.mjs) keep ordinary projects and low-memory queries on their existing settings.
 
+[Exception recovery](std/wasm.dx) checks every `try_table` clause and emits handlers through the first catch-all in their original order.
+An export selection omits tag imports used only by the skipped handlers.
+The [execution tests](tests/cli-recovery.mjs) cover repeated tags, foreign exceptions and rethrow identity.
+
 ## Next small milestone
 
-Recover Wasm `try_table` instructions with more clauses after a catch-all.
-Check every original clause and emit handlers only through the first unconditional catch.
-Compare execution order and selected imports for tagged and reference catches.
+Make `text/format` and unsigned comparisons on both integer widths discoverable in module help, direct lookup and search.
+Describe the import and variable argument count for `text/format` in both Markdown and S-expressions.
+Check the examples with the compiler and compare offline checkout help with installed help.
 
 ## Implementation notes
 
