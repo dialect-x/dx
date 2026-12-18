@@ -799,6 +799,12 @@ When a strict operand exits, propagate that exit through enclosing operations be
 The nested `byte-array/length` case in `tests/array-data.mjs` checks this path.
 
 The module imports `search.hit` and exports the scratch memory.
+For `scan` or `scan-folded`, pass a final zero for individual hits or append the UTF-8 path and colon to the input and pass that prefix length in bytes.
+The latter mode needs one additional 64 KiB page after the prefix.
+A positive line number identifies the original byte range of a single hit, including an oversized row.
+Line zero carries complete formatted rows separated by LF.
+Both ranges exclude the final newline and expire when the host returns.
+Use the return value of the scan for the match count since one callback can carry many rows.
 Replace `pattern scan` with `walk add-entry` to check that only the traversal imports remain.
 Run `node tests/bootstrap.mjs lib/dx.wasm` to exercise both modules with the rebuilt compiler.
 Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmtime and test multiple memories.

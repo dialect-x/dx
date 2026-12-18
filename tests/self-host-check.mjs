@@ -80,17 +80,25 @@ assert.deepEqual(WebAssembly.Module.imports(matcher), [{module: 'search', name: 
 const rows = []
 const api = new WebAssembly.Instance(matcher, {search: {
   hit(line, start, end) {
-    rows.push(searchPath + ':' + line + ':' + Buffer.from(api.memory.buffer, start, end - start).toString())
+    const value = Buffer.from(api.memory.buffer, start, end - start).toString()
+    rows.push(line ? searchPath + ':' + line + ':' + value : value)
   },
 }}).exports
 const needle = Buffer.from(term)
 const input = Buffer.from(scanner[searchPath])
+api.memory.grow(1)
 const memory = Buffer.from(api.memory.buffer)
 memory.set(needle)
 const pattern = api.pattern(needle.length)
 memory.set(input, needle.length)
-api.scan(pattern, input.length, false)
+const count = api.scan(pattern, input.length, false, 0)
+assert.equal(count, rows.length)
 assert.equal(rows.join('\n') + '\n', hits)
+rows.length = 0
+const prefix = Buffer.from(searchPath + ':')
+memory.set(prefix, needle.length + input.length)
+assert.equal(api.scan(pattern, input.length, false, prefix.length), count)
+assert.deepEqual(rows, [hits.slice(0, -1)])
 const file = '目录/🙂.dx'
 memory.set(Buffer.from(file, 'utf16le'), 1)
 const value = api['path-text'](1, file.length)

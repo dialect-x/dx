@@ -494,11 +494,16 @@ The [declaration checker](compiler/name.dx) distinguishes malformed names from n
 [Diagnostic tests](compiler/diagnostic.test.dx) locate the written token and identify a conflicting qualified name when needed.
 Fields, parameters and public namespace members can still use `start` and `data`.
 
+The [search scanner](tools/search.dx) batches complete command-line rows in one page of scratch memory per scanner.
+It copies the path prefix and writes the line number alongside the original bytes, then reports the number of matches.
+Oversized rows, path listings and custom printers keep individual callbacks.
+Use the [search benchmark](bench/README.md#cached-repository-search) to compare path listings with dense output.
+
 ## Next small milestone
 
-Have the dX search scanner batch complete output rows for the command line.
-Preserve exact bytes, file order, oversized lines, invalid UTF-8 handling and list mode.
-Measure ordinary repository searches and dense matches on stdin.
+Overlap independent adapter builds with example compilation during the clean bootstrap.
+Keep the three isolated compiler builds, byte comparisons and failure diagnostics intact.
+Verify the serial path and bound parallel work by the requested job count.
 
 ## Implementation notes
 

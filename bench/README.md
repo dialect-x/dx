@@ -582,7 +582,9 @@ The timestamp plays no role in validating dX sources or selecting the compiler.
 ## Cached repository search
 
 Run `node bench/search.mjs --profile` to compare `dx search` with direct invocation of the same search host.
-The single-file and repository workloads use the same fixed compiler and compare every result with a warmup run.
+The `single` and `repository` workloads list paths while `compiler-rows` and `repository-rows` print every matching line.
+All workloads use the same fixed compiler and compare every result with a warmup run.
+The report records output bytes and a digest alongside the path or row count.
 The profile reports startup, matcher loading, instantiation and scanning separately.
 Avoid changing repository contents during measurement.
 

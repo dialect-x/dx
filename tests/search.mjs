@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -62,6 +63,24 @@ try {
   check(['no results'], 1, '')
   check(['missing', 'absent'], 2, '')
   check([''], 2, '')
+
+  // Cross output pages and decimal widths on both sides of a row larger than a page.
+  const name = '目录 🙂.txt'
+  const lines = Array.from({length: 10001}, () => '🙂needle')
+  lines[5000] += 'x'.repeat(65536)
+  const file = join(cwd, name)
+  writeFileSync(file, lines.join('\r\n'), {flag: 'wx'})
+  const rows = path => lines.map((line, i) => `${path}:${i + 1}:${line}`)
+  const output = rows('./' + name).join('\n') + '\n'
+  check(['needle', './' + name], 0, output)
+  check(['-i', 'NEEDLE', './' + name, 'absent'], 2, output)
+  const seen = []
+  assert.equal(search([...flags, 'needle', file], row => seen.push(row)), lines.length)
+  assert.deepEqual(seen, rows(file))
+  const closed = spawn(dx, ['search', ...flags, 'needle', name], {cwd})
+  closed.stdout.destroy()
+  const [status] = await once(closed, 'close')
+  assert.equal(status, 0)
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

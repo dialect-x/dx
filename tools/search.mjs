@@ -8,7 +8,7 @@ import {takeCompiler, toolModule} from './standalone.mjs'
  * Finds a literal term across repository files.
  * @returns The number of matching lines or paths with `-l`.
  */
-export function search(args, print = console.log) {
+export function search(args, print) {
   const compiler = takeCompiler(args) ?? localCompiler()
   let list = false, fold = false
   while (['-l', '-i', '--ignore-case'].includes(args[0])) {
@@ -23,6 +23,9 @@ export function search(args, print = console.log) {
     paths.push('.')
     if (existsSync('.claude/skills')) paths.push('.claude/skills')
   }
+  // Keep one callback per matching line or file when a caller supplies a printer.
+  const batch = !list && !print
+  print ??= console.log
   const profile = process.env.DX_SEARCH_PROFILE === '1'
   const ready = performance.now()
   const [prepare, match] = fold ? ['folded-pattern', 'scan-folded'] : ['pattern', 'scan']
@@ -41,8 +44,9 @@ export function search(args, print = console.log) {
     },
     visit(path) { scan(normalize(fromPath(path))) },
     hit(line, start, end) {
-      count++
-      print(list ? current : `${current}:${line}:${Buffer.from(api.memory.buffer, start, end - start).toString()}`)
+      if (list) return print(current)
+      const text = Buffer.from(api.memory.buffer, start, end - start).toString()
+      print(line ? `${current}:${line}:${text}` : text)
     },
   }}).exports
   function reserve(size) {
@@ -60,9 +64,13 @@ export function search(args, print = console.log) {
     api['write-path'](path, needle.length)
     return Buffer.from(api.memory.buffer, needle.length, size).toString('utf16le')
   }
-  function copy(bytes, offset) {
-    reserve(offset + bytes.length)
+  function copy(bytes, offset, padding = 0) {
+    const size = offset + bytes.length + padding
+    // The optional output batch may be skipped at the signed offset limit.
+    if (padding && size > 0x7fffffff) return 0
+    reserve(size)
     new Uint8Array(api.memory.buffer, offset, bytes.length).set(bytes)
+    return bytes.length
   }
   const instantiated = performance.now()
   const needle = Buffer.from(term)
@@ -73,8 +81,9 @@ export function search(args, print = console.log) {
     current = path
     const bytes = readFileSync(current === '-' ? 0 : current)
     if (bytes.includes(0)) return
+    const width = batch ? copy(Buffer.from(current + ':'), needle.length + bytes.length, 65536) : 0
     copy(bytes, needle.length)
-    scanLines(pattern, bytes.length, list)
+    count += scanLines(pattern, bytes.length, list, width)
   }
   for (root of paths) {
     if (root !== '-' && lstatSync(root).isDirectory()) api.walk(toPath(root))
