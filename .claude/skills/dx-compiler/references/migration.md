@@ -122,7 +122,11 @@ Run `--model inferredFields --mutate` to compare with explicit contracts and cat
 Run `--model caseCalls --mutate` to compare both bounds with equivalent named rows.
 Use `--model resultFieldCases --mutate` to check that widening one grant to the whole field exposes a forbidden call.
 Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.
-Use `default/row-leaf` to find a closure or native reference under consecutive standard options.
+Use `default/row-leaf` to find a closure or native callback under consecutive standard options and a possible `Nullable`.
+Use `default/row-payload` for row inference and keep `default/payload` specific to standard options.
+Keep the tag in `effect/tagged-option` when a present null and an absent option have identical callback targets.
+Test both a known `Some null` and the `None` fallback before changing this representation.
+Run `node verify/effect.mjs --model nullableRows --model nullableCalls --mutate` for shared and concrete targets.
 For a result beneath those options, `function/option-result` recognizes one or both callback cases.
 Use `function/row-callback` on the result leaf to check both signatures and `effect/result-input` to restore the abstract option cases.
 Keep the selected tag through `effect/optional-result-targets` for immediate and delayed substitution.

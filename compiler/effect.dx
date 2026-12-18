@@ -220,21 +220,21 @@
     (_ false)))
 
 (fn/private optional-callback [(type signature/Type)] bool/T
-  (match (default/payload type)
+  (match (default/row-payload type)
     ((Some inner) (callable (default/row-leaf inner)))
     (_ false)))
 
-; A nullable callback has the same possible invocation targets as its non-null payload.
-(fn/private nullable-callback [(type signature/Type)] bool/T
-  (match (signature/underlying type)
-    ({head (Builtin) name "Nullable" args (:array inner)}
+; A present null and an absent option have the same targets but take different match arms.
+(fn/private tagged-option [(type signature/Type)] bool/T
+  (match (default/payload type)
+    ((Some inner)
       (match (signature/underlying inner)
-        ({head (Builtin) name (:or "->" "FnRef")} true)
-        (_ false)))
+        ({head (Builtin) name "Nullable"} (optional-callback inner))
+        (_ (or (propagation/callback-result inner) (tagged-option inner)))))
     (_ false)))
 
 (fn/private tracked [(expr body/Expr)] bool/T
-  (or (callable (get expr type)) (optional-callback (get expr type)) (nullable-callback (get expr type))))
+  (or (callable (get expr type)) (optional-callback (get expr type))))
 
 (fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
@@ -336,7 +336,7 @@
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) source))
     ((Or choices) (project-choices scope choices source))
-    ((Present inner) :when (nullable-callback (get part type)) (project scope inner source))
+    ((Present inner) :when (optional-callback (get part type)) (project scope inner source))
     ((Alias child token)
       (do (bind-pattern scope token source)
         (project scope child source)))
@@ -393,7 +393,7 @@
 (fn/private unpack-value [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))]
   MatchInput
   (match (signature/underlying (get subject type))
-    ((:as _ type) :when (or (match type ({head (Named _)} true) (_ false)) (nullable-callback type))
+    ((:as _ type) :when (or (match type ({head (Named _)} true) (_ false)) (optional-callback type))
       (let/* [
         (known (known-value bindings scope subject))
         (value (option/value-or known (variant _ Direct (single (variant _ Unknown)))))
@@ -709,7 +709,7 @@
         (get dep steps))
         ((Some (Direct actual)) (union items (list/map actual dependency)))
         ((Some (Aggregate shape))
-          :when (or (propagation/is-result (get shape type)) (function/option-result (get shape type)))
+          :when (or (propagation/is-result (get shape type)) (tagged-option (get shape type)))
           (union items (list/map (result-input-targets shape (get (get dep binding) tag)) dependency)))
         (_ (union items (single (variant _ Unknown))))))))))
 
@@ -1552,7 +1552,7 @@
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
-        ((:as _ type) (or (demand/callback-array type) (nullable-callback type))))
+        ((:as _ type) (or (demand/callback-array type) (optional-callback type))))
       (returned bindings scope value target args stack))
     ((Primitive "array/literal" items) :when (demand/callback-array (specialize bindings (get value type)))
       (let elements (array/init (array/length items) (lambda [i]
@@ -1576,7 +1576,8 @@
     ((Get _ _ {checked true type type})
       (resume-value bindings scope stack (variant _ Some (stored-permission scope type))))
     ((TryOption _ operand _)
-      (if (optional-callback (get operand type)) (descend bindings scope operand stack)
+      (if (optional-callback (get operand type))
+        (descend bindings scope operand (ref/nullable (variant Parent Unwrap "Some" stack)))
         (unwrap-data bindings scope value operand "Some" stack)))
     ((TryResult _ operand _)
       (if (callable (get value type))
@@ -1606,11 +1607,11 @@
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
       (sequence-tail bindings scope value (array/get steps (- (array/length steps) 1)) stack))
     ((New items) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
-    ((Present child) :when (function/option-result (get value type))
+    ((Present child) :when (tagged-option (get value type))
       (supplied-option bindings scope value "Some" (array/literal _ child) stack))
-    ((Absent) :when (function/option-result (get value type))
+    ((Absent) :when (tagged-option (get value type))
       (supplied-option bindings scope value "None" (array/literal _) stack))
-    ((Variant _ item args) :when (! (optional-callback (get value type)))
+    ((Variant _ item args) :when (or (! (optional-callback (get value type))) (tagged-option (get value type)))
       (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) stack))
     (_ (resume-value bindings scope stack (match (get value op)
       ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
@@ -1792,7 +1793,7 @@
         (_ (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (eager-lambda bindings scope expr))))))
     ((Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))
       (targets bindings scope value))
-    ((Primitive "ref/null" (:array)) :when (nullable-callback (get expr type)) (list/empty))
+    ((Primitive "ref/null" (:array)) :when (optional-callback (get expr type)) (list/empty))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type)) (targets bindings scope value))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
@@ -2111,7 +2112,7 @@
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
           ((Some {value (Aggregate shape)})
-            :when (or (propagation/is-result (get shape type)) (function/option-result (get shape type)))
+            :when (or (propagation/is-result (get shape type)) (tagged-option (get shape type)))
             (invoke search work (result-input-targets shape tag) (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual :indices indices))
@@ -2759,7 +2760,7 @@
         (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T) (array/literal _))))
     (_ (variant _ None))))
 
-; Consecutive options share the invocation bound of their innermost callback.
+; Optional wrappers share the invocation bound of their innermost callback.
 (fn/private callback-type [(type signature/Type)] signature/Type
   (signature/underlying (default/row-leaf type)))
 
@@ -4096,7 +4097,7 @@
     (type (get shape type))
     (value (variant (option/T Known) Some (variant _ Aggregate shape)))]
     (match tag
-      (_ :when (function/option-result type) (optional-result-targets shape tag))
+      (_ :when (tagged-option type) (optional-result-targets shape tag))
       ("" :when (propagation/callback-pair type) (union (case-targets value "Ok") (case-targets value "Err")))
       ("" (case-targets value (result-callback-case type)))
       (_ (case-targets value tag)))))
@@ -4108,7 +4109,7 @@
 ; A known opposite case contributes no invocation and a missing summary stays unknown.
 (fn/private case-targets [(value (option/T Known)) (name text/T)] Targets
   (match value
-    ((Some (Aggregate shape)) :when (function/option-result (get shape type)) (optional-result-targets shape name))
+    ((Some (Aggregate shape)) :when (tagged-option (get shape type)) (optional-result-targets shape name))
     ((Some (Excluded)) (list/empty))
     ((Some (Direct items)) items)
     ((Some (Aggregate {partial false content (Choices cases)}))
@@ -4147,7 +4148,7 @@
           (_ (ref/nullable (variant Parent Exits (specialize bindings result) failures (ref/null Parent))))))]
         (do
           (array/for-each values (lambda [value]
-            (invoke search work (if (or (propagation/is-result result) (function/option-result result))
+            (invoke search work (if (or (propagation/is-result result) (tagged-option result))
               (case-targets (resume-value bindings scope parents (known-value bindings scope value)) tag)
               (targets bindings scope value)) (list/empty))))
           (finish index cache root search resolve))))

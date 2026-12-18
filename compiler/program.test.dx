@@ -4089,6 +4089,70 @@
       ((Err {message "cannot verify :effects [read]: run -> m -> env.data"}) true)
       (_ false))))
 
+(test "nullable callbacks carry deferred field permissions across imports"
+  (let/* [
+    (dep (text/format
+      "(type/alias Task (Nullable (FnRef i32/T))) (struct Work [(hook Task)]) "
+      "(fn use [(f Task)] i32/T :effects [(call f)] (match f ((non-null g) (apply g)) (null 0))) "
+      "(fn later [(item Work)] (-> i32/T :effects [(call (get item hook))]) :effects [] "
+      "  (lambda [] (use (get item hook))))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn idle [] i32/T :effects [] (apply (dep/later (new dep/Work (ref/null (FnRef i32/T)))))) "
+      "(fn run [] i32/T :effects [read] (apply (dep/later (new dep/Work (ref/nullable (ref/func read))))))"))]
+    (and
+      (result/is-ok (check code dep))
+      (match (check (text/replace code "[read]" "[]") dep)
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))
+      (match (check code (text/replace dep "(hook Task)" "(mut hook Task)"))
+        ((Err {message message}) (text/contains message "mutable callback field hook"))
+        (_ false)))))
+
+(test "nullable callback permissions distinguish inputs and keep fallback effects"
+  (let/* [
+    (run (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn run [(f (Nullable (-> i32/T))) (g (Nullable (-> i32/T)))] i32/T "
+      "  :effects [(call f)] (match f ((non-null h) (h)) (null 3)))"))
+    (reject (lambda [(from text/T) (replacement text/T) (reason text/T)]
+      (match (check (text/replace run from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check run ""))
+      (reject "call f" "call g" "cannot verify :effects [(call g)]")
+      (reject "null 3" "null (read)" "run -> read -> env.read")
+      (reject "call f" "call f Err" "expected a result parameter")
+      (reject "call f" "call f) (call f" "duplicate callback effect f"))))
+
+(test "a present null callback keeps an unreachable fallback out of the effect report"
+  (let/* [
+    (code (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (Nullable (-> i32/T))) "
+      "(fn make [(f Task)] (option/T Task) (variant _ Some f)) "
+      "(fn choose [(x (option/T Task))] Task (match x ((Some h) h) ((None) (ref/nullable read)))) "
+      "(fn use [(f Task)] i32/T :effects [(call f)] (match f ((non-null h) (h)) (null 3))) "
+      "(fn run [] i32/T :effects [] (use (choose (make (ref/null (-> i32/T))))))"))
+    (missing (text/replace code "(variant _ Some f)" "(variant _ None)"))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "run") "(effects)")
+      (match (check missing "")
+        ((Err {message message}) (text/contains message "run -> use -> read -> env.read"))
+        (_ false)))))
+
+(test "a nullable row rejects data, nullable containers and duplicate permissions"
+  (let reject (lambda [(input text/T) (grant text/T) (reason text/T)]
+    (match (check (text/format "(import std/option) (fn run [(f " input ")] i32/T :effects [" grant "] 0)") "")
+      ((Err {message message}) (text/contains message reason))
+      (_ false)))
+    (and
+      (reject "(Nullable text/T)" "(call f)" "f is not a callback parameter")
+      (reject "(Nullable (option/T (-> i32/T)))" "(call f)" "f is not a callback parameter")
+      (reject "(Nullable (-> i32/T :effects [(row E)]))" "(row E) (call f)" "duplicate callback effect f"))))
+
 (test "host effects instantiate named callback rows independently across imports"
   (let/* [
     (dep (text/format

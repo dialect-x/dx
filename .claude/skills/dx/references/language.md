@@ -1293,6 +1293,31 @@ A written contract is an upper bound, so callers must allow the promised case ev
 Setup before the lambda still counts toward construction.
 The checker stops tracking the chain if it loops, performs extra work or receives computed arguments.
 
+#### Passing a nullable callback
+
+A nullable closure or native function reference can supply a callback row.
+Use `(call f)` for the parameter or name the row on the callback inside `Nullable`.
+A match on `non-null` and an assertion with `ref/require-non-null` retain the dependency.
+The assertion can still trap on null.
+
+```dx
+(fn/private run [(f (Nullable (FnRef i32/T :effects [(row E)])))] i32/T
+  :effects [(row E)]
+  (match f
+    ((non-null task) (apply task))
+    (null 0)))
+
+(fn/private answer [] i32/T 42)
+
+(test "a nullable callback runs only when present"
+  (and (= (run (ref/null (FnRef i32/T))) 0)
+    (= (run (ref/nullable (ref/func answer))) 42)))
+```
+
+A standard option can wrap the nullable callback.
+`None` and `Some null` supply no invocation effects but can run different fallback code.
+The checker accounts for the host calls in each reachable fallback.
+
 #### Passing a callback through an option
 
 A helper can receive a closure through one or more layers of the standard `option/T`.

@@ -21,15 +21,25 @@
       (variant _ Some item))
     (_ (variant _ None))))
 
-; Finds the callback candidate beneath consecutive standard options.
+; Finds the next option payload or a directly callable non-null reference.
+; Other nullable types do not expose their fields as callback dependencies.
+(fn row-payload [(type signature/Type)] (option/T signature/Type)
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable" args (:array inner)}
+      (match (signature/underlying inner)
+        ({head (Builtin) name (:or "->" "FnRef")} (variant _ Some inner))
+        (_ (variant _ None))))
+    (_ (payload type))))
+
+; Finds the callback candidate beneath options and an optional nullable reference.
 (fn row-leaf [(type signature/Type)] signature/Type
-  (match (payload type)
+  (match (row-payload type)
     ((Some inner) (row-leaf inner))
     (_ type)))
 
-; Rebuilds each option around the callback carrying its row annotation.
+; Rebuilds the wrappers around the callback carrying its row annotation.
 (fn with-row-leaf [(type signature/Type) (leaf signature/Type)] signature/Type
-  (match (payload type)
+  (match (row-payload type)
     ((Some inner) (with (signature/underlying type) {args (array/literal _ (with-row-leaf inner leaf))}))
     (_ leaf)))
 

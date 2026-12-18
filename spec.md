@@ -80,11 +80,15 @@ The [selector](std/selector.dx) keeps candidate owners and targets as it reads t
 A missing key starts with [`vector/single`](std/vector.dx) and subsequent pushes preserve the vector.
 [Map tests](tests/map.test.dx) cover colliding keys, growth and removal.
 
+A [callback row](.claude/skills/dx/references/language.md#passing-a-nullable-callback) can depend on a nullable closure or native function reference.
+[Type queries](compiler/position.test.dx) keep the wrapper around the callback.
+The [checker](compiler/program.test.dx) distinguishes an absent option from a present null callback when a helper chooses a fallback.
+
 ## Next small milestone
 
-Allow a helper to declare a dependence on a nullable callback parameter.
-Keep the callback inside its wrapper in type queries and follow immutable field paths when computing effects.
-Compare allowed calls and rejected bounds with executed programs, including absent callbacks and mixed targets.
+Reduce startup time for `./dx check -` with an installed command or an explicit compiler.
+Keep standard library imports available and the input isolated from workspace files.
+Check diagnostics, failed setup and repeated small edits against the existing path.
 
 ## Bootstrap details
 
@@ -5590,7 +5594,11 @@ Creating the closure still checks setup effects separately from invoking it.
 Higher-order helper types can select one callback by name or by position and case.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker follows a known `->` or `FnRef` through `ref/nullable`, `ref/require-non-null` and `non-null` patterns.
+A nullable callback can supply a named row or a dependency written as `(call f)`.
+A dependency can also select an immutable field that holds the nullable callback.
+Each enclosing standard option stays visible in the inferred type.
 A null reference contributes no callback target.
+`None` and `Some null` can select different fallback expressions.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An unknown nullable callback keeps an indirect call unresolved even when another branch has a known target.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.

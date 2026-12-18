@@ -178,7 +178,7 @@
   (if (text/= (open-case type) "") (row-callback ctx type accept)
     (array/all (get (default/row-leaf type) args) (lambda [arg] (callback-data (get (signature/underlying arg) args) accept)))))
 
-; Recognizes a closure passed directly or through standard options.
+; Recognizes a closure passed directly, through options or as a nullable reference.
 (fn closure-input [(type signature/Type)] bool/T
   (match (signature/underlying (default/row-leaf type))
     ({head (Builtin) name "->"} true)
@@ -532,6 +532,8 @@
 (fn/private helper-input [(ctx signature/Context) (input reader/Form)] reader/Form
   (let leaf (option-input ctx input)
     (match (get leaf value)
+      ((Group 40 (:array {value (Symbol "Nullable")} child))
+        :when (> (signature/callback-bound child) 0) child)
       ((Group 40 (:array {value (Symbol kind)} success failure))
         :when (and (or (> (signature/callback-bound success) 0) (> (signature/callback-bound failure) 0))
           (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))

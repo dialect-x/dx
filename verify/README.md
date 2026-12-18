@@ -752,6 +752,12 @@ A present callback bypasses the fallback, while an absent option or the other re
 Count setup calls separately when the argument itself calls the host.
 The mutation chooses a mismatching arm and must expose a forbidden fallback call.
 
+Run `node verify/effect.mjs --model nullableRows --mutate` for 84 programs.
+Pair a required closure with a nullable closure or native callback.
+Compare shared rows, explicit dependencies and inferred rows with and without substitution.
+Check immediate calls, returned callbacks and discarded closures.
+The mutation drops a non-null pattern binding and must let an undeclared read execute.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 Compare a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

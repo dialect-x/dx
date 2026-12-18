@@ -1725,6 +1725,30 @@
       (text/= (query 2 5) "(-> i32/T (o/T (o/T (-> i32/T :effects [(row 1)]))) i32/T :effects [(row 1)])")
       (text/= (query 4 5) "(-> (o/T (o/T (FnRef i32/T :effects [(row 0)]))) (-> i32/T :effects [(row 0)]) :effects [])"))))
 
+(test "nullable effect rows stay inside options and project through immutable fields"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o)\n"
+      "(struct Box [(task (Nullable (FnRef i32/T)))])\n"
+      "(fn run [(b Box)] i32/T (match (get b task) ((non-null f) (apply f)) (null 0)))\n"
+      "(fn delay [(x i32/T) (task (o/T (Nullable (-> i32/T :effects [(row E)]))))]\n"
+      "  (-> i32/T :effects [(row E)]) :effects []\n"
+      "  (lambda [] (match task ((Some (non-null f)) (f)) (_ x))))"))
+    (query (wrapper-query code))]
+    (and
+      (text/= (query 3 5) "(-> Box i32/T :effects [(row (get 0 task))])")
+      (text/= (query 4 5) "(-> i32/T (o/T (Nullable (-> i32/T :effects [(row 1)]))) (-> i32/T :effects [(row 1)]) :effects [])"))))
+
+(test "a forwarded option retains its nullable result row"
+  (let query (wrapper-query (text/format
+    "(import std/option :as o) (type/alias Task (Nullable (-> i32/T)))\n"
+    "(fn make [(f Task)] (o/T Task) (variant _ Some f))\n"
+    "(fn pass [(f (o/T Task))] (o/T Task) f)\n"
+    "(fn run [(f Task)] (o/T Task) (pass (make f)))"))
+    (text/= (query 4 5) (text/format
+      "(-> (Nullable (-> i32/T :effects [(row 0)])) "
+      "(o/T (Nullable (-> i32/T :effects [(row 0)]))) :effects [])"))))
+
 (test "optional host rows link the payload to the deferred call"
   (let/* [
     (code (text/format "(import std/option :as o)\n"

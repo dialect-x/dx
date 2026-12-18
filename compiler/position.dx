@@ -172,7 +172,7 @@
 
 (fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
   (let marked (with (signature/underlying (row-type type)) {permissions (variant _ Some row)})
-    (match (default/payload type)
+    (match (default/row-payload type)
       ((Some _) (default/with-row-leaf type (with-row (default/row-leaf type) row)))
       (_ (match (propagation/parts type)
         ((Some {type base success success failure failure})

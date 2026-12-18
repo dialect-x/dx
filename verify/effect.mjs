@@ -2088,13 +2088,25 @@ function* nestedFallbackRows() {
   }
 }
 
-// Compare one shared row with two callback dependencies, including a deferred invocation.
 function* optionalRows() {
-  for (const native of [false, true]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
+  yield* wrappedRows('o/T', ['', ' :optional', ' :default (variant _ None)'])
+}
+
+function* nullableRows() {
+  yield* wrappedRows('Nullable', [''])
+}
+
+// Compare one shared row with two callback dependencies, including a deferred invocation.
+function* wrappedRows(wrapper, modes) {
+  const nullable = wrapper === 'Nullable'
+  const pattern = nullable ? '(non-null g)' : '(Some g)'
+  const fallback = nullable ? 'null' : '(None)'
+  for (const kind of ['->', 'FnRef']) for (const mode of modes) {
     for (const first of targets) for (const hook of [null, ...targets]) {
-      const value = native ? `(ref/func ${hook})` : hook
-      const option = hook ? `(variant o/T Some ${value})` : '(variant o/T None)'
-      const arg = mode && !hook ? '' : ` :hook ${mode === ' :optional' ? value : option}`
+      const value = kind === 'FnRef' ? `(ref/func ${hook})` : hook
+      const present = nullable ? `(ref/nullable ${value})` : `(variant o/T Some ${value})`
+      const absent = nullable ? `(ref/null (${kind} i32/T))` : '(variant o/T None)'
+      const arg = mode && !hook ? '' : ` :hook ${!hook ? absent : mode === ' :optional' ? value : present}`
       const call = `(helper ${first}${arg})`
       for (const action of ['run', 'invoke', 'discard']) for (const named of [false, true]) {
         const deferred = action !== 'run'
@@ -2102,14 +2114,14 @@ function* optionalRows() {
         const permissions = named ? '(row E)' : '(call first) (call hook)'
         const result = deferred ? `(-> i32/T :effects [${permissions}]) :effects []`
           : `i32/T :effects [tick ${permissions}]`
-        const body = `(+ (first) (match hook ((Some g) (apply g)) ((None) ${deferred ? '0' : '(tick)'})))`
+        const body = `(+ (first) (match hook (${pattern} (apply g)) (${fallback} ${deferred ? '0' : '(tick)'})))`
         const bound = deferred ? [] : ['tick']
         const entry = action === 'run' ? call : action === 'invoke' ? `(apply ${call})` : `(do ${call} 0)`
         const replay = `(import std/option :as o)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 0)
-(fn helper [(first (-> i32/T${row})) (hook (o/T (${native ? 'FnRef' : '->'} i32/T${row}))${mode})] ${result}
+(fn helper [(first (-> i32/T${row})) (hook (${wrapper} (${kind} i32/T${row}))${mode})] ${result}
   ${deferred ? `(lambda [] ${body})` : body})
 (fn root [] i32/T ${entry})`
         const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
@@ -2120,7 +2132,7 @@ function* optionalRows() {
         yield {text, replay, unbounded: replay, bound, path, expected: calls > 0, runs, sameAsPrevious: named}
         if (named && !deferred) {
           const infer = code => code.replaceAll(row, '').replace(result, 'i32/T')
-          const marked = `(o/T (${native ? 'FnRef' : '->'} i32/T :effects [(row 1)]))`
+          const marked = `(${wrapper} (${kind} i32/T :effects [(row 1)]))`
           const queries = [['5 5', `(-> (-> i32/T :effects [(row 0)]) ${marked} i32/T :effects [tick (row 0) (row 1)])`]]
           yield {text: infer(text), replay: infer(replay), bound, expected: calls > 0, runs, queries, sameAsPrevious: true}
         }
@@ -6914,6 +6926,8 @@ const models = [
     '(supplied-option bindings scope value "None" (array/literal _) stack)'],
   [nestedOptions, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
+  [nullableRows, 84, '(Present inner) :when (optional-callback (get part type)) (project scope inner source)',
+    '(Present inner) :when (optional-callback (get part type)) (project scope inner (variant _ Direct (list/empty)))'],
   [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -7294,7 +7308,7 @@ try {
   if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
