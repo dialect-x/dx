@@ -174,7 +174,7 @@
 ; A helper can delegate the open case while requiring data-only signatures on both callbacks.
 (fn/private helper-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (if (text/= (open-case type) "") (row-callback ctx type accept)
-    (array/all (get type args) (lambda [arg] (callback-data (get (signature/underlying arg) args) accept)))))
+    (array/all (get (default/row-leaf type) args) (lambda [arg] (callback-data (get (signature/underlying arg) args) accept)))))
 
 ; Recognizes a closure passed directly or through standard options.
 (fn closure-input [(type signature/Type)] bool/T
@@ -316,8 +316,8 @@
 
 ; Identifies the open case when the other callback has a fixed bound.
 (fn open-case [(type signature/Type)] text/T
-  (match (propagation/parts type)
-    ((Some {success success failure failure}) :when (propagation/callback-pair type)
+  (match (propagation/parts (default/row-leaf type))
+    ((Some {type leaf success success failure failure}) :when (propagation/callback-pair leaf)
       (match (get success permissions)
         ((Some _) :when (! (signature/bounded failure)) "Err")
         ((None) :when (signature/bounded failure) "Ok")
@@ -537,7 +537,7 @@
       (_ leaf))))
 
 (fn/private result-input [(ctx signature/Context) (input reader/Form)] bool/T
-  (match (get input value)
+  (match (get (option-input ctx input) value)
     ((Group 40 (:array {value (Symbol kind)} _ _))
       (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
     (_ false)))
@@ -655,10 +655,11 @@
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
       (let payload (if (> (signature/callback-bound child) 0)
         (try/result (callback-type (signature/index ctx) ctx child))
-        (try/result (checked-alias ctx child holes)))
+        (try/result (checked-alias ctx child holes :mixed mixed)))
         (do
           (match (signature/permissions payload)
-            ((Some {slots (:array) calls (:array)}) :when (! (propagation/is-result payload)) ())
+            ((Some {slots (:array) calls (:array)})
+              :when (or (! (propagation/is-result payload)) (and mixed (! (text/= (open-case payload) "")))) ())
             ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))
@@ -805,10 +806,8 @@
     (match (get input value)
       ((Group 40 (:array (:as {value (Symbol kind)} head) child))
         (let [plain payload] (try/result (unbound-wrapper ctx child arrow))
-          (if (signature/bounded payload)
-            (raise (signature/error ctx child "an optional result row cannot include a fixed callback bound"))
-            (let type (try/result (signature/callback-wrapper ctx head kind (array/literal _ payload)))
-              (variant _ Ok (pair/make (with input {value (variant _ Group 40 (array/literal _ head plain))}) type))))))
+          (let type (try/result (signature/callback-wrapper ctx head kind (array/literal _ payload)))
+            (variant _ Ok (pair/make (with input {value (variant _ Group 40 (array/literal _ head plain))}) type)))))
       (_ (unbound-result ctx input arrow)))))
 
 (fn/private unbound-result [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
@@ -853,28 +852,6 @@
 
 (fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
   (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
-  (let inner (option-input ctx written)
-    (if (and (! (ref/same inner written)) (result-input ctx inner)
-      (match (row-binder (helper-input ctx inner)) ((Some _) true) (_ false)))
-      ; Only the outer option can be omitted, so the result itself is always required.
-      (let payload (try/result (plain-input-type index ctx inner label true explicit))
-        (if (signature/bounded payload)
-          (raise (signature/error ctx inner "an optional result row cannot include a fixed callback bound"))
-          (wrap-options ctx written inner payload)))
-      (plain-input-type index ctx written label required explicit))))
-
-; Rebuilds the exact option chain traversed by option-input around the checked result.
-(fn/private wrap-options [(ctx signature/Context) (written reader/Form) (inner reader/Form) (payload signature/Type)]
-  (result/T signature/Type signature/Error)
-  (if (ref/same written inner) (variant _ Ok payload)
-    (match (get written value)
-      ((Group 40 (:array (:as {value (Symbol kind)} head) child))
-        (let item (try/result (wrap-options ctx child inner payload))
-          (signature/callback-wrapper ctx head kind (array/literal _ item))))
-      (_ (trap)))))
-
-(fn/private plain-input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
-  (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
   (let arrow (helper-input ctx written)
     (match (row-binder arrow)
       ((Some name) :when (! (ref/same arrow written))
@@ -882,22 +859,26 @@
           ([_ type] (try/result (unbound-wrapper ctx written arrow)))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
-          (slot (payload-index written arrow))
-          (payload (if (propagation/callback-pair type) (array/get (get type args) slot) (row-input ctx type)))
-          (_ (if (ref/same payload type)
+          (input (option-input ctx written))
+          (leaf (default/row-leaf type))
+          (slot (payload-index input arrow))
+          (paired (propagation/callback-pair leaf))
+          (payload (if paired (array/get (get leaf args) slot) (row-input ctx leaf)))
+          (_ (if (and (propagation/is-result leaf) (ref/same payload leaf))
             (raise (signature/error ctx written
               (if (= slot 1)
                 "a result callback row requires a callback-free success type"
                 "a result callback row requires a callback-free error type"))) ()))
-          (marked (try/result (named-input ctx arrow name label explicit payload)))
-          (args (array/clone (get type args)))]
-          (do
-            (array/set args slot (default/with-row-leaf (array/get args slot) marked))
-            (match (get written value)
-              ((Group 40 (:array _ _ err)) :when (and (propagation/callback-pair type) (! (signature/bounded type)))
-                (array/set args 1 (with (array/get args 1) {token err})))
-              (_ ()))
-            (variant _ Ok (with type {args args})))))
+          (marked (try/result (named-input ctx arrow name label explicit payload)))]
+          (if (! (propagation/is-result leaf)) (variant _ Ok (default/with-row-leaf type marked))
+            (let args (array/clone (get leaf args))
+              (do
+                (array/set args slot marked)
+                (match (get input value)
+                  ((Group 40 (:array _ _ err)) :when (and paired (! (signature/bounded leaf)))
+                    (array/set args 1 (with (array/get args 1) {token err})))
+                  (_ ()))
+                (variant _ Ok (default/with-row-leaf type (with leaf {args args}))))))))
       ((Some name) :when (! (local-rows ctx written))
         (let type (try/result (parameter-type index ctx (unbound-arrow written)))
           (named-input ctx written name label (and explicit required) type)))

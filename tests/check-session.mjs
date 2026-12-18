@@ -2927,9 +2927,10 @@ async function checkAnnotations() {
     assert.deepEqual(await request('type 2 6'), {ok: true, type: `(-> ${taskType('A')} A A)`})
     assert.deepEqual(await request('type 5 19'), {ok: true, type: `(-> ${taskType('i32/T')} i32/T i32/T :effects [(row 0 Ok)])`})
 
+    const optionLayers = depth => (kind, value) => `(${kind} `.repeat(depth) + value + ')'.repeat(depth)
     // Change the helper's permission in an imported alias without touching its consumer.
     for (const depth of [0, 2]) {
-      const wrap = (kind, value) => `(${kind} `.repeat(depth) + value + ')'.repeat(depth)
+      const wrap = optionLayers(depth)
       const input = wrap('option/T', '(result/T (-> i32/T) (-> i32/T))')
       const bound = wrap('option/T', '(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))')
       writeFileSync(file, `(import dep)
@@ -2950,24 +2951,28 @@ async function checkAnnotations() {
     }
 
     // Change only the imported handler and query the call site before rechecking the file.
-    writeFileSync(file, `(import dep)
+    for (const depth of [0, 2]) {
+      const wrap = optionLayers(depth)
+      const arms = `(${wrap('Some', '(Ok f)')} (f)) (${wrap('Some', '(Err g)')} (g))`
+      writeFileSync(file, `(import dep)
 (fn root [] i32/T :effects [dep/tick]
-  (dep/use (lambda [t] (match t ((Ok f) (f)) ((Err g) (g))))))`)
-    for (const [tag, grant] of [['Ok', 'tick'], ['Err', 'tick'], ['Ok', ''], ['Ok', 'tick']]) {
-      const open = '(-> i32/T :effects [(row E)])'
-      const fixed = `(-> i32/T :effects [${grant}])`
-      const pair = tag === 'Ok' ? `${open} ${fixed}` : `${fixed} ${open}`
-      writeFileSync(dep, `(import std/result)
+  (dep/use (lambda [t] (match t ${arms}${depth ? ' (_ 0)' : ''}))))`)
+      for (const [tag, grant] of [['Ok', 'tick'], ['Err', 'tick'], ['Ok', ''], ['Ok', 'tick']]) {
+        const open = '(-> i32/T :effects [(row E)])'
+        const fixed = `(-> i32/T :effects [${grant}])`
+        const pair = tag === 'Ok' ? `${open} ${fixed}` : `${fixed} ${open}`
+        writeFileSync(dep, `(import std/result) (import std/option)
 (import/fn tick "env" "tick" [] i32/T)
-(type/alias Handler (-> (result/T ${pair}) i32/T :effects [tick (row E)]))
-(fn use [(k Handler)] i32/T :effects [tick] (k (variant _ Err tick)))`)
-      const queries = ['type 3 5', 'check']
-      const replies = freshReplies(queries)
-      if (grant) {
-        assert.deepEqual(replies[1], {ok: true})
-        assert.ok(replies[0].type?.includes(`(row 0 ${tag})`), JSON.stringify(replies))
-      } else assert.match(replies[1].diagnostic, /must be host-independent.*tick -> env.tick/)
-      for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+(type/alias Handler (-> ${wrap('option/T', `(result/T ${pair})`)} i32/T :effects [tick (row E)]))
+(fn use [(k Handler)] i32/T :effects [tick] (k ${wrap('variant _ Some', '(variant _ Err tick)')}))`)
+        const queries = ['type 3 5', 'check']
+        const replies = freshReplies(queries)
+        if (grant) {
+          assert.deepEqual(replies[1], {ok: true})
+          assert.ok(replies[0].type?.includes(`(row 0 ${tag})`), JSON.stringify(replies))
+        } else assert.match(replies[1].diagnostic, /must be host-independent.*tick -> env.tick/)
+        for (const [i, query] of queries.entries()) assert.deepEqual(await request(query), replies[i])
+      }
     }
 
     // A changed nested input belongs to the imported declaration but the mismatch belongs to the alias here.

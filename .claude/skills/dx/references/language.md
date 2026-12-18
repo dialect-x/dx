@@ -1518,7 +1518,7 @@ A missing payload contributes no callback effects.
     (= (execute (variant _ None)) 0)))
 ```
 
-When the result is the outermost input type, a helper can also take one fixed callback bound and one named row.
+A helper can also take one fixed callback bound and one named row.
 Here the fallback must be pure and the handler may invoke either callback.
 
 ```dx
@@ -1543,6 +1543,31 @@ Here the fallback must be pure and the handler may invoke either callback.
 The positional spelling of `Handler` is `(-> (result/T (-> i32/T) (-> i32/T :effects [])) i32/T :effects [(row 0 Ok)])`.
 Only the open case can supply a row.
 If the fallback permits a host import, the handler needs its own permission to invoke that fallback.
+
+The same rules apply when standard options wrap the result.
+The caller must satisfy the fixed bound even if the receiver always ignores that case.
+A supplied `:optional` argument adds one outer `Some`.
+In this example the success callback must be host-independent and the error callback can defer its own imports until invocation.
+
+```dx
+(import std/option)
+(import std/result)
+
+(type/alias Pure (-> i32/T :effects []))
+
+(fn/private delay [(task (option/T (result/T Pure (-> i32/T :effects [(row E)]))) :optional)]
+  (-> i32/T :effects [(row E)]) :effects []
+  (match task
+    ((Some (Ok f)) f)
+    ((Some (Err g)) g)
+    ((None) (lambda [] 0))))
+
+(test "a missing result supplies a pure fallback"
+  (and
+    (= (apply (delay)) 0)
+    (= (apply (delay :task (variant _ Ok (lambda [] 7)))) 7)
+    (= (apply (delay :task (variant _ Err (lambda [] 42)))) 42)))
+```
 
 #### Sharing a host row with a result parameter
 

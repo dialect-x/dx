@@ -267,7 +267,8 @@ Preserve both tags in `effect/permitted-value` so an imported bound survives ano
 Pass the enclosing parameters to `function/result-payload` only from the function’s declared return type.
 For dependent payloads, pass the actual callbacks from `effect/arguments` to `effect/permitted-value`.
 For mixed result parameters, use `function/open-case` to identify the named row and `effect/contracts-of` to keep the fixed permission on the opposite case.
-Compare both payloads when checking aliases so a different case cannot satisfy the bound.
+In `signature/accepts-bound`, follow each option layer and compare both result payloads so a different case cannot satisfy the bound.
+Use `effect/case-targets` for the fixed argument proof so absent payloads and the open case contribute no targets.
 Run `--model mixedResultInputs --mutate` to check direct calls, forwarding and ignored arguments.
 
 Run `--model independentResults --mutate` to check both dependency lists, including a fixed success callback with a delegated error.

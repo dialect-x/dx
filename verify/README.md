@@ -204,7 +204,8 @@ Compare closure and native signatures with callbacks in either result payload fo
 Check that the data case skips invocation while setup calls remain visible in every case.
 Discarding the callback target during row substitution must expose a forbidden host call.
 
-Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 256 programs and 512 executions.
+Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 768 programs and 1,536 executions.
+Pass the mixed result directly and beneath one or two standard options.
 Compare the inferred types and emitted Wasm of equivalent named and positional helper contracts.
 Exercise both callback orders, a pure or host-calling fallback, inline and named implementations and aliased signatures.
 Removing the projected call from the checker must expose an unauthorized read at runtime.
@@ -847,7 +848,8 @@ Check the displayed return type and the separate effect reports for construction
 Replay both flag values with the result matched or discarded.
 Skipping the early error proof must let a forbidden call run.
 
-Run `node verify/effect.mjs --model mixedResultInputs --mutate` for 320 programs that mix a named row with a fixed callback bound on a required result parameter.
+Run `node verify/effect.mjs --model mixedResultInputs --mutate` for 960 programs that mix a named row with a fixed callback bound on a result parameter.
+Check the result on its own and beneath one or two standard options.
 Private helpers exercise each case separately, both cases and neither case while the exported entry takes only a boolean.
 Compare the helper and forwarder reports against the selected case and fixed imports, then check the concrete caller’s report against both Wasm executions.
 The mutation skips the fixed argument check and exposes a forbidden host call.

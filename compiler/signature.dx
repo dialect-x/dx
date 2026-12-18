@@ -960,6 +960,10 @@
 ; Checks whether a receiving slot promises every restriction needed by a helper.
 (fn accepts-bound [(required Type) (offered Type)] bool/T
   (match required
+    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array inner)} :when (bounded inner)
+      (match (underlying offered)
+        ({args (:array item)} (accepts-bound inner item))
+        (_ false)))
     ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
       :when (or (bounded ok) (bounded err))
       (match (underlying offered)

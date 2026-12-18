@@ -177,10 +177,14 @@ The [replay tests](compiler/position.test.dx) check repeated offsets within a to
 [Script checks](tests/script.mjs) share the [inference suite](tests/step-inference.test.dx) with ordinary dX test discovery.
 The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.
 
+[Mixed callback permissions](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) survive consecutive standard options on direct and higher-order inputs.
+The checker validates the fixed callback at the call site even if the receiver ignores it.
+Only the other case can supply a row, including when the caller supplies the payload of an optional argument.
+
 ## Next small milestone
 
-Allow a result beneath standard options to pair a fixed callback bound with a separate open row.
-Check that direct functions and higher-order helpers enforce the fixed bound independently of the selected case, including omitted arguments.
+Check word iteration on unpaired UTF-16 surrogates at the end of a string and before a separator.
+Preserve every original unit and the boundaries around valid surrogate pairs.
 
 ## Implementation notes
 
@@ -775,7 +779,7 @@ Construction needs its own permissions and propagation preserves the callback’
 Each case of a standard result can carry its own fixed host bound on a closure or native reference.
 Required parameters, return values, record fields and enum payloads enforce the bound.
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
-A required result parameter can combine a fixed bound in one case with a named row in the other, including inside a higher-order helper signature.
+A result parameter beneath zero or more standard options can combine a fixed bound in one case with a named row in the other, including inside a higher-order helper signature.
 The caller must satisfy the fixed bound even when the callee ignores that case.
 Named [receiver and forwarding types](.claude/skills/dx/references/language.md#receiver-and-forwarding-types) preserve nested callback contracts on parameters and local declaration aliases.
 
@@ -3151,7 +3155,7 @@ The [mixedHelperRows model](verify/README.md#host-access-through-callbacks) comp
 The [compiler tests](compiler/program.test.dx) check indirect calls and preserve the fixed case even when the helper omits the named grant.
 
 The [mixedResultInputs model](verify/README.md#host-access-through-callbacks) checks direct and forwarded result arguments with a named row in one case and a fixed callback bound in the other.
-It checks both case orders, including helpers that discard the argument.
+It checks both case orders under zero, one and two options, including helpers that discard the argument.
 
 The [independentResults model](verify/README.md#host-access-through-callbacks) checks two returned callbacks with different dependencies or a fixed bound on either case.
 The [compiler tests](compiler/program.test.dx) also reject cross-case grants in local aliases and early fallbacks.
@@ -4858,7 +4862,7 @@ The outer option may be required, optional or defaulted to `None`.
 A supplied `:optional` argument gains exactly one `Some` layer and a defaulted parameter accepts the whole option.
 A bare result with a named callback row still requires a supplied argument.
 The checker follows `Some` through every layer before selecting the callback case.
-When the result is the outermost parameter type, the opposite payload can carry data or a callback with a fixed host bound.
+The opposite payload can carry data or a callback with a fixed host bound.
 A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
 Use `(call task Ok)` or `(call task Err)` to select a payload directly in either the immediate or returned bound.
 A shared name or `(call task)` covers both payloads.
@@ -4947,7 +4951,7 @@ A closure or native reference input may appear directly or in either case of one
 Consecutive standard options may wrap the callback or the result.
 The opposite result payload must pass the data check in the declaring namespace or be a second callback.
 In the latter case check both callback signatures and preserve the known case during substitution.
-When one callback has a fixed bound, the result must be the outermost input type and a positional grant must select the other case explicitly.
+When one callback has a fixed bound, a positional grant must select the other case explicitly.
 The helper needs its own permission for any imports it may invoke through the fixed callback.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire wrapper.

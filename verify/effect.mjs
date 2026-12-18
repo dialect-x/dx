@@ -2601,11 +2601,16 @@ function resultReport(path, tags, imports) {
 }
 
 // The fixed case is an argument obligation even when the callee only uses the named row.
+function wrapResult(head, depth, value) {
+  return `(${head} `.repeat(depth) + value + ')'.repeat(depth)
+}
+
 function* mixedResultInputs() {
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
+  for (const depth of [2, 1, 0]) for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
+    const option = (head, value) => wrapResult(head, depth, value)
     const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const wrap = (a, b) => tag === 'Ok' ? `(r/T ${a} ${b})` : `(r/T ${b} ${a})`
+    const wrap = (a, b) => option('option/T', tag === 'Ok' ? `(r/T ${a} ${b})` : `(r/T ${b} ${a})`)
     for (const grant of ['tick', '']) for (const relay of [false, true]) {
       const type = row => wrap(`(${open} i32/T :effects [${row}])`, `(${fixed} i32/T :effects [${grant}])`)
       const row = `(row 0 ${tag})`
@@ -2614,14 +2619,14 @@ function* mixedResultInputs() {
         const fallback = mode === 'both' || mode === 'fixed'
         const effects = [fallback && grant, run && row].filter(Boolean).join(' ')
         const arrow = `(-> ${type(row)} i32/T :effects [${effects}])`
-        const arms = `((${tag} h) ${run ? '(apply h)' : '0'}) ((${other} g) ${fallback ? '(apply g)' : '0'})`
-        const body = mode === 'discard' ? '0' : `(match task ${arms})`
+        const arms = `(${option('Some', `(${tag} h)`)} ${run ? '(apply h)' : '0'}) (${option('Some', `(${other} g)`)} ${fallback ? '(apply g)' : '0'})`
+        const body = mode === 'discard' ? '0' : `(match task ${arms}${depth ? ' (_ 0)' : ''})`
         const name = relay ? 'pass' : 'use'
         const helper = (name, code) => `(fn/private ${name} [(task ${type('(row E)')})] i32/T :effects [(row E) ${grant}] ${code})`
         for (const invalid of [true, false]) {
           const target = invalid ? 'read' : grant || 'local'
-          const value = `(if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, target)}))`
-          const program = `(import std/result :as r)
+          const value = option('variant _ Some', `(if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, target)}))`)
+          const program = `(import std/result :as r)${depth ? ' (import std/option)' : ''}
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 ${helper('use', body)}
@@ -3288,21 +3293,22 @@ function* arrayRows() {
 // Compare the selected case at the helper boundary with the independent row on the caller.
 function* mixedHelperRows() {
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
+  for (const depth of [2, 1, 0]) for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
+    const option = (head, value) => wrapResult(head, depth, value)
     const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const pair = (a, b) => tag === 'Ok' ? `(r/T ${a} ${b})` : `(r/T ${b} ${a})`
+    const pair = (a, b) => option('option/T', tag === 'Ok' ? `(r/T ${a} ${b})` : `(r/T ${b} ${a})`)
     const plain = pair(`(${open} i32/T)`, `(${fixed} i32/T)`)
-    const body = '(match t ((Ok f) (apply f)) ((Err g) (apply g)))'
+    const body = `(match t (${option('Some', '(Ok f)')} (apply f)) (${option('Some', '(Err g)')} (apply g))${depth ? ' (_ 0)' : ''})`
     for (const grant of ['tick', '']) for (const inline of [false, true]) for (const alias of [false, true]) {
       const task = row => pair(`(${open} i32/T${row ? ` :effects [(row ${row})]` : ''})`, `(${fixed} i32/T :effects [${grant}])`)
       const effects = row => [grant, `(row ${row})`].filter(Boolean).join(' ')
       const handler = named => `(-> ${task(named ? 'E' : '')} i32/T :effects [${effects(named ? 'E' : '0 ' + tag)}])`
       const type = `(-> ${handler(false)} ${task('1 ' + tag)} i32/T :effects [${effects('1 ' + tag)}])`
       const target = inline ? `(lambda [t] ${body})` : 'invoke'
-      const call = `(if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, grant || 'local')}))`
+      const call = option('variant _ Some', `(if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, grant || 'local')}))`)
       const runs = [{input: 0, calls: 0, ticks: Number(!!grant), result: grant ? 11 : 42}, {input: 1, calls: 1, ticks: 0, result: 7}]
       for (const expected of [true, false]) for (const named of [true, false]) {
-        const replay = `(import std/result :as r)
+        const replay = `(import std/result :as r)${depth ? ' (import std/option)' : ''}
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 42)
@@ -3322,21 +3328,20 @@ ${alias ? `(type/alias Handler ${handler(named)})` : ''}
 function* caseHelperRows() {
   const kinds = ['->', 'FnRef']
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  const wrap = (head, n, value) => `(${head} `.repeat(n) + value + ')'.repeat(n)
   for (const depth of [2, 1, 0]) for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
-    const option = value => wrap('option/T', depth, value)
+    const option = value => wrapResult('option/T', depth, value)
     const task = option(`(result/T (${yes} i32/T) (${no} i32/T))`)
     const pair = (a, b) => option(`(result/T (${yes} i32/T :effects [(row ${a})]) (${no} i32/T :effects [(row ${b})]))`)
     const tag = ok ? 'Ok' : 'Err'
-    const body = `(match t (${wrap('Some', depth, `(${tag} f)`)} (apply f)) (_ 0))`
+    const body = `(match t (${wrapResult('Some', depth, `(${tag} f)`)} (apply f)) (_ 0))`
     const input = Number(ok)
     const runs = [0, 1].map(flag => ({input: flag, calls: Number(flag === input), result: flag === input ? 7 : 0}))
     const normalized = `(-> ${task} i32/T :effects [(row 0 ${tag})])`
     const type = `(-> ${normalized} ${pair('1 Ok', '1 Err')} i32/T :effects [(row 1 ${tag})])`
     for (let absent = -1; absent < depth; absent++) {
       const branch = (kind, label) => label !== tag && absent >= 0
-        ? wrap('variant _ Some', absent, '(variant _ None)')
-        : wrap('variant _ Some', depth, `(variant _ ${label} ${ref(kind, label === tag ? 'read' : 'tick')})`)
+        ? wrapResult('variant _ Some', absent, '(variant _ None)')
+        : wrapResult('variant _ Some', depth, `(variant _ ${label} ${ref(kind, label === tag ? 'read' : 'tick')})`)
       const call = `(if flag ${branch(yes, 'Ok')} ${branch(no, 'Err')})`
       for (const inline of [false, true]) for (const alias of [false, true]) for (const allow of [true, false]) {
         for (const named of [true, false]) {
@@ -6118,7 +6123,7 @@ const models = [
   [slotRows, 160, '(variant Target RowInput slot (signature/row-case bound slot))', '(variant Target RowInput 0 (signature/row-case bound slot))'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
-  [mixedHelperRows, 256, invokeResult, '()'],
+  [mixedHelperRows, 768, invokeResult, '()'],
   [caseHelperRows, 768, invokeResult, '()'],
   [resultHelperRows, 768, invokeResult, `(if (propagation/error-callback (get shape type)) () ${invokeResult})`],
   [optionalHelperRows, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -6250,7 +6255,7 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
-  [mixedResultInputs, 320, '(vector/push pending (argument-proof (get arg value) param))', '()'],
+  [mixedResultInputs, 960, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [independentResults, 160, '(result-targets grant args)',
     '(if (text/= name "Err") (variant Known Direct (list/empty)) (result-targets grant args))'],
   [delegatedResults, 80, '(result-targets grant args)', '(variant Known Direct (list/empty))'],

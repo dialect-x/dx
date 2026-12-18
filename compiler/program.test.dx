@@ -3886,6 +3886,48 @@
       (result/is-ok (check (text/replace code "(apply (dep/delay (variant _ Ok local)))"
         "(let _ (dep/delay (variant _ Err read)) 1)") dep)))))
 
+(test "a mixed optional result checks the fixed case before returning a delayed callback"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (import std/option :as o) (type/alias Hook (-> i32/T :effects [])) "
+      "(fn delay [(task (o/T (o/T (r/T Hook (-> i32/T :effects [(row E)])))) :optional)] "
+      "(-> i32/T :effects [(row E)]) :effects [] (match task "
+      "((Some (Some (Ok f))) f) ((Some (Some (Err g))) g) (_ (lambda [] 0))))"))
+    (code (lambda [(body text/T)]
+      (text/format
+        "(import dep) (import std/option) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 7) (fn root [] i32/T :effects [] " body ")")))
+    (delay (lambda [(value text/T)] (text/format "(dep/delay :task (variant _ Some (variant _ " value ")))")))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (check (code body) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (defaulted (text/replace dep ":optional" ":default (variant _ None)"))]
+    (and
+      (result/is-ok (check (code "(apply (dep/delay))") dep))
+      (result/is-ok (check (code "(apply (dep/delay))") defaulted))
+      (result/is-ok (check (code "(apply (dep/delay :task (variant _ None)))") dep))
+      (result/is-ok (check (code (text/format "(apply " (delay "Ok local") ")")) dep))
+      (result/is-ok (check (code (text/format "(let _ " (delay "Err read") " 0)")) dep))
+      (reject (text/format "(let _ " (delay "Ok read") " 0)") "callback argument 'task' must be host-independent")
+      (reject (text/format "(apply " (delay "Err read") ")") "root -> read -> env.read"))))
+
+(test "matching a mixed helper compares the position of the fixed callback beneath options"
+  (let/* [
+    (input "(o/T (o/T (r/T Pure (-> i32/T :effects [(row F)]))))")
+    (code (text/format
+      "(import std/option :as o) (import std/result :as r) (type/alias Pure (-> i32/T :effects [])) "
+      "(type/alias Handler (-> (o/T (o/T (r/T Pure (-> i32/T :effects [(row E)])))) i32/T :effects [(row E)])) "
+      "(fn invoke [(t " input ")] i32/T :effects [(row F)] "
+      "(match t ((Some (Some (Ok f))) (f)) ((Some (Some (Err g))) (g)) (_ 0))) "
+      "(fn use [(k Handler)] i32/T (k (variant _ None))) (fn root [] i32/T (use invoke))"))
+    (swapped "(o/T (o/T (r/T (-> i32/T :effects [(row F)]) Pure)))")]
+    (and
+      (result/is-ok (check code ""))
+      (match (check (text/replace code input swapped) "")
+        ((Err {message message}) (text/contains message "matching helper parameter"))
+        (_ false)))))
+
 (test "shared result rows specialize both cases independently across imports"
   (let/* [
     (dep (text/format
@@ -3992,7 +4034,7 @@
         (reject source (text/replace dep "[(row Y)] (k" "[(row X)] (k") "use -> indirect call"))))]
     (and (verify code) (verify inline))))
 
-(test "helper rows under options reject overlapping cases, mixed bounds and lookalike wrappers"
+(test "helper rows under options reject overlapping cases and lookalike wrappers"
   (let/* [
     (code (text/format
       "(import std/option) (import std/result) (enum (Fake A) (None) (Some A)) "
@@ -4008,7 +4050,7 @@
       (reject "[(row R)])) (fn" "[(row R) (row 0)])) (fn" "duplicate callback row position")
       (reject "[(row R)])) (fn" "[(row Missing)])) (fn" "unknown callback row Missing")
       (reject "(row L)" "(row _)" "expected a callback row name")
-      (reject "[(row L)]" "[]" "an optional result row cannot include a fixed callback bound")
+      (result/is-ok (check (text/replace code "[(row L)]" "[]") ""))
       (match (check (text/replace code "option/T" "Fake") "") ((Err _) true) (_ false)))))
 
 (test "case rows reject invalid projections, overlapping permissions and wider aliases"
