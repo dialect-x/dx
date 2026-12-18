@@ -1387,11 +1387,15 @@ The test runner reports the operands of failed primitive numeric and text equali
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to eight available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
-Use `--jobs 1` for serial compilation or `--jobs N` for a positive limit.
+Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
 The runner prepares at most 32 suites at a time.
 Up to four uncached loose files in one directory can share a compiler invocation.
 A serial run compiles each file independently.
-Test execution, output and diagnostics follow discovery order.
+Large selections from a suite without Wasm imports can run independent tests in parallel using spare workers.
+Suites with imports, including WASI, execute in discovery order.
+Each property checks seeds in order and stops at its first failure.
+If a worker exhausts its smaller stack, the main thread retries from the affected seed.
+Output and diagnostics always follow discovery order.
 The cache stores compiled suites and source locations.
 Every selected case runs again, including on a cache hit.
 See the [test runner benchmark](../../../../bench/README.md#test-runner-feedback).

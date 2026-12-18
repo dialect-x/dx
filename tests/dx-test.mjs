@@ -260,10 +260,55 @@ try {
   const bad = run(1, 'a.test.dx', 'nested', '--filter', 'after')
   assert.match(bad.stderr, /a\.test\.dx:1:13: .*expects bool\/T, got i32\/T/)
   assert.match(bad.stdout, /1 passed, 0 failed, 1 file error/)
-  write('a.test.dx', '(import std/cli) (test "args" (= (array/length (cli/args)) 0)) (test "exit" (do (cli/exit 0) true))')
-  const wasi = run(1, 'a.test.dx')
+  // Keep imported suites on the host even when a large selection could use several workers.
+  const fillers = Array.from({length: 256}, (_, i) => `(test "filler ${i}" true)`)
+  write('a.test.dx', `(import std/cli)
+(test "args" (= (array/length (cli/args)) 0))
+${fillers.join('\n')}
+(test "exit" (do (cli/exit 0) true))`)
+  const wasi = run(1, '--jobs', '3', 'a.test.dx')
   assert.match(wasi.stdout, /ok a\.test\.dx · args/)
+  assert.match(wasi.stdout, /257 passed, 1 failed/)
   assert.match(wasi.stderr, /FAIL exit \(exit 0\)/)
+
+  // Check isolation, replay information and failures across three groups of import-free tests.
+  const many = Array.from({length: 390}, (_, i) => `(test "fresh ${i}" (fresh))`)
+  many[130] = '(test "fresh cases" [seed] (fresh))'
+  many[150] = '(test "wrap" [seed] (= seed 2147483647))'
+  // Compare the runner's own stack limit without assuming a platform-specific recursion depth.
+  many[200] = '(test "recursion" [seed] (if (= seed -2147483648) (< (depth 20000) 0) true))'
+  many[260] = '(test "trap 🙂" (trap))'
+  many[300] = '(test "comparison" (text/= "a🙂" "a🚀"))'
+  write('a.test.dx', `(global (mut n) i32/T 0)
+(memory heap 1)
+(fn/private initialize [] unit/T (global/set n 41))
+(start initialize)
+(fn/private depth [(n i32/T)] i32/T
+  (if (= n 0) 0 (+ 1 (depth (- n 1)))))
+(fn/private fresh [] bool/T
+  (let value (memory/load-i32 heap 0)
+    (do (memory/store-i32 heap 0 42)
+      (global/set n (+ 1 (global/get n)))
+      (and (= value 0) (= (global/get n) 42)))))
+${many.join('\n')}`)
+  const cases = ['--cases', '3', '--seed', '2147483647', 'a.test.dx']
+  const sequential = run(1, '--jobs', '1', ...cases)
+  assert.match(sequential.stdout, /fresh cases \(3 cases\).*fresh 389.*386 passed, 4 failed, 0 file errors/s)
+  assert.match(sequential.stderr, /FAIL wrap.*case 2 of 3, replay with --seed -2147483648 --cases 1.*FAIL recursion.*case 2 of 3.*FAIL trap 🙂.*FAIL comparison.*UTF-16 offset 1/s)
+  utimesSync(record, 100, 100)
+  const grouped = run(1, '--jobs', '3', ...cases)
+  assert.equal(grouped.stdout, sequential.stdout)
+  assert.equal(grouped.stderr, sequential.stderr)
+  // A cached suite needs no child processes or permission to create workers.
+  if (process.env.DX_COMPILER) {
+    const tool = fileURLToPath(new URL('../tools/test.mjs', import.meta.url))
+    const restricted = spawnSync(process.execPath, ['--permission', '--allow-fs-read=*', tool,
+      '--compiler', resolve(process.env.DX_COMPILER), '--jobs', '3', ...cases], {cwd, encoding: 'utf8'})
+    assert.equal(restricted.status, sequential.status, restricted.stderr)
+    assert.equal(restricted.stderr, sequential.stderr)
+    assert.equal(restricted.stdout, sequential.stdout)
+  }
+  assert.equal(statSync(record).mtimeMs, 100000)
   write('a.test.dx', `(global (mut seen) i32/T 0)
 (test "isolated" [n] (do (global/set seen (+ (global/get seen) 1)) (= (global/get seen) 1)))
 (test "outside" [seed]

@@ -188,9 +188,10 @@ Save this as `math.test.dx`.
 ./dx test --filter integer tests/argument.test.dx
 ```
 
-By default, `./dx test` compiles uncached suites with up to eight workers based on available CPUs and memory.
-Tests still run in discovery order.
-Use `./dx test --jobs 1` to limit compilation to one thread.
+By default, `./dx test` uses up to eight workers based on available CPUs and memory.
+Spare workers can run independent tests from a large suite with no Wasm imports.
+Each case gets a fresh instance and results appear in discovery order.
+Use `./dx test --jobs 1` for serial compilation and execution.
 
 Add a seed binder to run a property over 100 cases with fresh Wasm state.
 For example, `(test "double negation" [n] (= (- 0 (- 0 n)) n))`.

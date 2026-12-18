@@ -36,7 +36,7 @@ function cached(artifact, entry, compiler, list, block, layout, matchesFilter, i
     // Check inputs first so a filter never hides a new test or a dependency error.
     const skip = list || !suite.tests.some(matchesFilter)
     const module = skip ? null : new WebAssembly.Module(bytes)
-    return {tests: suite.tests, module}
+    return {tests: suite.tests, module, moduleBytes: bytes.length}
   } catch {
     // Missing inputs need a fresh diagnostic.
     // An unreadable record is a miss.
@@ -81,7 +81,7 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}
       publish(path, encodeArtifact({compiler: digest, workspace, inputs, tests}, list ? Buffer.alloc(0) : bytes))
     }
   }
-  return {module, tests}
+  return {module, tests, moduleBytes: bytes.length}
 }
 
 // Each invocation gets only the original entry's workspace and standard library grants.
@@ -215,12 +215,20 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
     }
     const pending = groups(queue, jobs)
     if (jobs > 1) prepareWorkers(standalone.compiler, pending, ready)
+    // A completed compiler worker leaves a slot for executing the next available suite.
+    let idle = jobs
     async function work() {
+      idle--
       while (pending.length) await compileGroup(standalone, pending.shift())
+      idle++
     }
     const active = Array.from({length: Math.min(jobs, pending.length)}, work)
     try {
-      for (const item of batch) yield {file: item.file, error: item.error, result: await item.result}
+      for (const item of batch) {
+        const result = await item.result
+        const workers = standalone.lowMemory ? 1 : Math.max(1, idle)
+        yield {file: item.file, error: item.error, result, workers}
+      }
     } finally {
       await Promise.all(active)
     }

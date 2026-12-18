@@ -401,11 +401,14 @@ The [binary writer](compiler/binary.dx) attaches test locations and source diges
 [Text tests](tests/text.test.dx) check that repeated reads in a test instance share the original value even when a mutable global changes.
 [Compiler checks](compiler/pipeline.test.dx) compare data segments in large test suites and standalone modules.
 
+The [test runner](tools/test-runtime.mjs) can run independent cases from a large import-free suite on spare workers.
+[Runner checks](tests/dx-test.mjs) compare reports, property replay and fresh state across serial and concurrent execution.
+
 ## Next small milestone
 
-Use spare test workers for large suites that have no Wasm imports.
-Preserve fresh instances, property seed order, failure replay, diagnostics and output order.
-Keep imported suites serial and measure the time and memory tradeoff.
+Move formatting of selected source forms and spans into dX.
+Reduce per-match calls to the host while preserving order, literal spelling, original offsets and diagnostics.
+Check dense and sparse queries, stdin and resident sessions.
 
 ## Implementation notes
 
@@ -2287,7 +2290,12 @@ Documentation blocks can share a batch with other blocks, including different ex
 Library suites and large compiler suites keep separate invocations.
 The compiler builds an independent source graph per suite and returns its module, listing or diagnostic before processing the next entry.
 The [command tests](tests/dx-test.mjs) compare the framed bytes with individual compilations across an intervening failure.
-The runner executes the selected cases in discovery order with a fresh instance per case.
+The runner gives each case a fresh instance and reports results in discovery order.
+Imported suites run serially.
+For large suites without Wasm imports, spare workers can execute groups of tests independently.
+All seeds of a property run in order and stop at the first failure.
+If a worker runs out of stack space, the main thread retries the affected case.
+A host that forbids worker threads runs tests serially.
 Use `./dx test --jobs 1` for a serial comparison.
 
 Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](README.md#bootstrap-the-standalone-compiler).
