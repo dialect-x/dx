@@ -97,6 +97,26 @@
     (if (ref/is-null chain) (insert table key code value)
       (set (ref/require-non-null chain) value value))))
 
+; Updates an existing value with `change` or inserts `initial` for a missing key.
+; Calls `change` exactly once on a hit and skips it on a miss.
+; Stores the returned value even if `change` removed or replaced this key.
+; Preserves changes to other keys.
+(fn (update-or-insert (K hash/Hash) V)
+  [(table (T K V)) (key K) (initial V) (change (-> V V))] unit/T
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))
+    (chain (find-entry (array/get buckets (slot buckets code)) key code))]
+    (if (ref/is-null chain) (insert table key code initial)
+      (let/* [
+        (entry (ref/require-non-null chain))
+        (value (change (get entry value)))
+        (current (get table buckets))]
+        ; Removal clears the link, so a successor or a place at the head proves membership.
+        (if (or (! (ref/is-null (get entry next))) (ref/same chain (array/get current (slot current code))))
+          (set entry value value)
+          (put table key value))))))
+
 (fn/private (unlink (K equal/Eq) V) [(table (T K V)) (i i32/T) (key K) (code i32/T) (prev (Chain K V)) (chain (Chain K V))] (Chain K V)
   (if (ref/is-null chain) chain
     (let entry (ref/require-non-null chain)
@@ -104,6 +124,8 @@
         (do (if (ref/is-null prev)
           (array/set (get table buckets) i (get entry next))
           (set (ref/require-non-null prev) next (get entry next)))
+          ; An active update may still hold this entry while its callback removes it.
+          (set entry next (ref/null (Entry K V)))
           (set table size (- (get table size) 1)) chain)
         (unlink table i key code chain (get entry next))))))
 

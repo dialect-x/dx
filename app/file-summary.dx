@@ -9,17 +9,16 @@
 (import std/result)
 (import std/text)
 
-(fn/private count-file [(counts (map/T text/T i64/T)) (entry directory/Visit)] (map/T text/T i64/T)
-  (match (get entry kind)
-    ((File)
-      (let/* [
-        (key (option/value-or (path/extension (get entry name)) ""))
-        (count (option/value-or (map/get counts key) (i64/from-i32 0)))]
-        (do (map/put counts key (i64/+ count (i64/from-i32 1))) counts)))
-    (_ counts)))
-
 (fn/private rows [(root text/T) (read directory/Reader)] (result/T (array/T text/T) directory/WalkError)
-  (let counts (try/result (iter/fold-results (directory/walk root read) ((map/create text/T i64/T)) count-file))
+  (let/* [
+    (increment (lambda [(n i64/T)] (i64/+ n (i64/from-i32 1))))
+    (counts (try/result (iter/fold-results (directory/walk root read) ((map/create text/T i64/T))
+      (lambda [table entry]
+        (match (get entry kind)
+          ((File)
+            (let key (option/value-or (path/extension (get entry name)) "")
+              (do (map/update-or-insert table key (i64/from-i32 1) increment) table)))
+          (_ table))))))]
     (variant _ Ok (array/map (map/entries counts) (lambda [[key count]]
       (csv/write-row (array/literal _ key (text/of count))))))))
 
@@ -34,6 +33,15 @@
           (array/for-each lines (lambda [line] (cli/println line)))))
       ((Err problem)
         (do (cli/eprintln (text/format "Cannot list directory: " (get problem path))) (cli/exit 1))))))
+
+(test "the summary counts repeated extensions and extensionless files"
+  (match (rows "." (lambda [_] (variant _ Ok (array/literal _
+    (new directory/Entry "main.dx" (variant _ File))
+    (new directory/Entry "link.dx" (variant _ Symlink))
+    (new directory/Entry "build.dx" (variant _ File))
+    (new directory/Entry "LICENSE" (variant _ File))))))
+    ((Ok (:array ",1" "dx,2")) true)
+    (_ false)))
 
 (test "an empty directory has no data rows"
   (match (rows "." (lambda [_] (variant _ Ok (array/literal directory/Entry))))

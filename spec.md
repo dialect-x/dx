@@ -57,11 +57,13 @@ The [effect checker](compiler/effect.dx) skips symbolic callback projections for
 The [body checker](compiler/body.dx) remembers when a call with arguments in the same namespace can skip the built-in operation tables.
 It still looks up each binding in the current scope, including [locally shadowed operators](tests/standalone/control.test.dx).
 
+[Maps](std/map.dx) provide `update-or-insert` to change an existing value or insert an initial one.
+[Group counts](std/fold.dx) and the [file summary](app/file-summary.dx) share one increment function across each traversal.
+
 ## Next small milestone
 
-Add a map operation that updates an existing value or inserts an initial one on a miss.
-Let the callback change the same map and preserve its other writes, even when the map grows.
-Use it to count groups and summarize files and check the cost of repeated updates.
+Reuse the verified compiler selection within one command when running tests or building a module.
+Check changed sources, same-size edits and concurrent cache replacements while preserving explicit compiler selection.
 
 ## Bootstrap details
 
@@ -741,7 +743,9 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) can widen a child
 
 [Maps](std/map.dx) store nullable links to entries without extra wrappers.
 A missing key returns `None` and a stored null still returns `Some` from both `map/get` and `map/take`.
-[Map tests](tests/map.test.dx) exercise collisions, growth, replacement and removal.
+Use `(map/update-or-insert table key initial change)` to store `initial` on a miss or call `change` once on the current value.
+The callback can change the same table before returning the final value for that key.
+[Map tests](tests/map.test.dx) exercise collisions, growth, nested updates, replacement and removal.
 The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
 
 A [recursive group](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include several functions and continuations, including callbacks that never mention a continuation.

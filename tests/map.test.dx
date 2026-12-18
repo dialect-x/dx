@@ -50,5 +50,62 @@
         (= (map/size table) 5)
         (match (map/keys table) ((:array 16 48 80 96 112) true) (_ false))))))
 
+(test "an update inserts the initial value on a miss and runs once on a hit"
+  (let/* [
+    (table ((map/create text/T i32/T)))
+    (calls (array/literal _ 0))]
+    (do
+      (map/update-or-insert table "key" 41 (lambda [_] i32/T (trap)))
+      (map/update-or-insert table "key" 99 (lambda [value]
+        (do
+          (array/set calls 0 (+ 1 (array/get calls 0)))
+          (+ value 1))))
+      (and (= (array/get calls 0) 1)
+        (= (map/size table) 1)
+        (match (map/get table "key") ((Some 42) true) (_ false))))))
+
+(test "an update can remove the original entry while growing a colliding chain"
+  (let table ((map/create i32/T i32/T))
+    (do
+      (map/put table 32 9)
+      (map/put table 0 21)
+      (map/update-or-insert table 0 -1 (lambda [old]
+        (do
+          (if (map/remove table 0) () (trap))
+          (iter/for-each (iter/range 2 18) (lambda [i] (map/put table (* i 32) i)))
+          (+ old old))))
+      (and (= (map/size table) 18)
+        (match (map/get table 0) ((Some 42) true) (_ false))
+        (match (map/get table 32) ((Some 9) true) (_ false))
+        (iter/all (iter/range 2 18) (lambda [i]
+          (match (map/get table (* i 32)) ((Some value) (= value i)) (_ false))))))))
+
+(test "a nested insertion at the same key keeps a single final value"
+  (let table ((map/create i32/T i32/T))
+    (do
+      (map/put table 16 12)
+      (map/update-or-insert table 16 -1 (lambda [old]
+        (do
+          (map/put table 0 7)
+          (if (map/remove table 16) () (trap))
+          (map/update-or-insert table 16 5 (lambda [_] i32/T (trap)))
+          (+ 30 old))))
+      (and (= (map/size table) 2)
+        (match (map/take table 16) ((Some 42) true) (_ false))
+        (! (map/contains table 16))
+        (match (map/get table 0) ((Some 7) true) (_ false))))))
+
+(test "a stored null is present for updates"
+  (let/* [
+    (table ((map/create i32/T (Nullable Payload))))
+    (item (new Payload 42))]
+    (do
+      (map/put table 1 (ref/null Payload))
+      (map/update-or-insert table 1 (ref/null Payload) (lambda [old]
+        (if (ref/is-null old) (ref/nullable item) (trap))))
+      (match (map/get table 1)
+        ((Some value) (ref/same (ref/require-non-null value) item))
+        (_ false)))))
+
 (test "an empty map has no ordered entries"
   (= (array/length (map/entries ((map/create i32/T text/T)))) 0))

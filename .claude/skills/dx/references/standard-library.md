@@ -2383,6 +2383,29 @@ The table grows automatically.
 After a change to the map layout, rebuild any Wasm modules that exchange maps or values containing them, including sets.
 [Map library](../../../../std/map.dx)
 
+Use `(map/update-or-insert table key initial change)` to accumulate a value.
+A missing key receives `initial`.
+For an existing key, including one mapped to null, the map calls `change` once with the old value.
+The callback can update the same map.
+Its return value becomes the final mapping even if the callback deleted or replaced the key.
+Other changes made by the callback remain visible.
+As with any ordinary argument, dX evaluates `initial` before the call.
+
+The [group counters](../../../../std/fold.dx) and [file summary](../../../../app/file-summary.dx) create the increment function once before the traversal.
+
+```dx
+(import std/map)
+
+(test "the first visit counts as one"
+  (let/* [
+    (visits ((map/create text/T i32/T)))
+    (increment (lambda [(n i32/T)] (+ n 1)))]
+    (do
+      (map/update-or-insert visits "index" 1 increment)
+      (map/update-or-insert visits "index" 1 increment)
+      (match (map/get visits "index") ((Some 2) true) (_ false)))))
+```
+
 For a record key, base both operations on the same identifying fields.
 This example lets separately constructed user IDs address the same entry.
 
