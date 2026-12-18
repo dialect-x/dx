@@ -1668,6 +1668,35 @@ function checkBindings() {
 }
 
 function checkExceptionHandlers() {
+  // Identical slots in one recursion group still name different signatures.
+  const declarations = `(fn/type First (FnRef i32/T []))
+(fn/type Second (FnRef i32/T []))
+(wasm/rec [First Second])`
+  const group = '(rec (type $a (func (param i32))) (type $b (func (param i32))))'
+  const local = query(`${declarations}
+(tag first :wasm/type First)
+(tag second :wasm/type Second)
+(export "first" (tag first))
+(export "second" (tag second))`, 0, {kind: 'module', name: []})
+  const receiver = query(`${declarations}
+(import/tag received "p" "event" :wasm/type Second)
+(fn send [] unit/T (throw received 42))`, 0, {kind: 'emit', name: ['send']})
+  const foreign = execFileSync('wasm-tools', ['parse', '-'], {input: `(module ${group}
+    (import "p" "event" (tag $event (type $b)))
+    (func (export "send") i32.const 42 throw $event))`})
+  for (const provider of [
+    new WebAssembly.Instance(new WebAssembly.Module(local)).exports,
+    assemble(`(module ${group} (tag (export "first") (type $a)) (tag (export "second") (type $b)))`),
+  ]) {
+    for (const bytes of [receiver, foreign]) {
+      const module = new WebAssembly.Module(bytes)
+      assert.throws(() => new WebAssembly.Instance(module, {p: {event: provider.first}}), WebAssembly.LinkError)
+      const linked = new WebAssembly.Instance(module, {p: {event: provider.second}})
+      assert.throws(() => linked.exports.send(), e => e instanceof WebAssembly.Exception &&
+        e.is(provider.second) && !e.is(provider.first) && e.getArg(provider.second, 0) === 42)
+    }
+  }
+
   const tagged = query(`(tag local [])
 (import/tag received "provider" "event" [i32/T])
 (export "own" (tag local))
@@ -3673,6 +3702,18 @@ function checkContinuations() {
     assert.equal(wat.match(/struct\.new/g)?.length, pairs)
     assert.doesNotMatch(wat, /struct\.get/)
   }
+  const namedReplies = run(`(import std/pair)
+(fn/type Request (FnRef i32/T [i32/T i64/T]))
+(tag ask :wasm/type Request)
+
+(fn/private worker [] i32/T
+  (let [n extra] (cont/suspend ask 40)
+    (+ n (i64/low-bits extra))))
+
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func worker))
+    (:on ask [n rest] (cont/resume rest n (i64/literal "2")))))`)
+  assert.doesNotMatch(print(namedReplies), /struct\.(new|get)/)
   const suspended = run(`(import std/pair)
 (tag ask [i32/T] [i32/T i64/T i32/T])
 (fn/private work [] i32/T (let [first _] (cont/suspend ask 40) first))

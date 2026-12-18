@@ -1772,6 +1772,31 @@ The first matching tag wins, even if different imports share a tag.
 A throw from a handler propagates outward past its siblings.
 Use `raise` for a function returning the standard result type.
 
+### Named tag signatures
+
+A tag can use the signature of a [declared function type](types.md#named-native-callbacks).
+Write `:wasm/type` followed by its name in place of the payload and reply annotations.
+The function parameters become the payload and its results become the replies.
+An exception tag requires an empty result list.
+
+```dx
+(fn/type Read (FnRef i32/T []))
+(fn/type Write (FnRef i32/T []))
+(wasm/rec [Read Write])
+(tag changed :wasm/type Write)
+
+(test "a named exception tag passes the value to its handler"
+  (= (try (throw changed 42) (catch changed [n] n)) 42))
+```
+
+A client with the same group can use `(import/tag changed "provider" "event" :wasm/type Write)`.
+The provider must export the tag with `(export "event" (tag changed))`.
+Using `Read` instead selects the wrong group position even though the payloads match.
+Two local tags declared with `Write` still have distinct identities.
+
+A [suspension](#suspending-at-a-tag) can return multiple native replies from a named signature.
+For example, `(fn/type Request (FnRef i32/T [i32/T i64/T]))` and `(tag ask :wasm/type Request)` declare a request with one payload and two replies.
+
 ### Handler patterns
 
 In the self-hosted compiler, use a record or pair pattern for a payload in `catch`, `catch/ref` or `:on`.

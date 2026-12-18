@@ -3057,6 +3057,25 @@
       (! (result/is-ok (check (text/format header
         "(passive-elements p (FnRef i32/T []) [(ref/func log)])") ""))))))
 
+(test "tags use the payload and replies of their named function type"
+  (and
+    (result/is-ok (check
+      "(import dep) (fn send [] unit/T (throw dep/bell 2))"
+      "(fn/type Event (FnRef i32/T [])) (import/tag bell \"p\" \"bell\" :wasm/type Event)"))
+    (result/is-ok (check
+      "(fn/type Request (FnRef i32/T i64/T)) (tag ask :wasm/type Request) (fn ask-one [] i64/T (cont/suspend ask 1))" ""))
+    (array/all (array/literal text/T
+      "(tag event :wasm/type)"
+      "(tag event :wasm/type i32/T)"
+      "(tag event :wasm/type (FnRef []))"
+      "(fn/type/private E (FnRef [])) (tag event :wasm/type E)"
+      "(fn/type Event (FnRef [])) (tag event :wasm/type Event [])"
+      "(fn/type Event (FnRef bool/T [])) (tag event :wasm/type Event)"
+      "(fn/type Event (FnRef i32/T bool/T)) (tag event :wasm/type Event)"
+      "(fn/type Event (FnRef i32/T [])) (tag event :wasm/type Event) (fn f [] unit/T (throw event))"
+      "(fn/type Event (FnRef i32/T)) (tag event :wasm/type Event) (fn f [] unit/T (throw event))")
+      (lambda [form] (! (result/is-ok (check form "")))))))
+
 (test "tag imports check payloads in their defining namespace"
   (and (result/is-ok (check "(import dep) (fn send [] unit/T (throw dep/problem 2))"
     "(type/alias Code i32/T) (import/tag problem \"p\" \"problem\" [Code])"))

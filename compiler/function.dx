@@ -992,10 +992,7 @@
     ((None) (variant _ Ok sig))
     ((Some token)
       (let/* [
-        (type (signature/underlying (try/result (signature/annotation ctx token))))
-        (_ (match type
-          ({name "FnRef" native-id (Some _)} ())
-          (_ (raise (signature/error ctx token ":wasm/type expects a named fn/type")))))
+        (type (try/result (signature/named-function ctx token)))
         (params (get sig parameters))
         (count (array/length params))
         (parts (get type args))]

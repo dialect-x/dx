@@ -417,13 +417,13 @@
 (fn structural-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
   (type-index (get heap indices) (get heap entries) (function-type params results)))
 
-; Registers a host tag before numbering local exception tags.
-(fn import-tag [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] unit/T
-  (vector/push (get heap tag-imports) (new TagImport owner name (structural-type heap params results))))
+; Registers a host tag with its declared function type before numbering local tags.
+(fn import-tag [(heap Heap) (owner text/T) (name text/T) (type i32/T)] unit/T
+  (vector/push (get heap tag-imports) (new TagImport owner name type)))
 
-; Registers a tag with its own identity even when another tag carries the same types.
-(fn add-tag [(heap Heap) (params (array/T Value)) (results (array/T Value))] unit/T
-  (vector/push (get heap tags) (structural-type heap params results)))
+; Registers a distinct local tag even when another tag uses the same function type.
+(fn add-tag [(heap Heap) (type i32/T)] unit/T
+  (vector/push (get heap tags) type))
 
 ; Encodes the result types of a handler block with no inputs.
 (fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T

@@ -70,6 +70,7 @@ For example, two members of `(wasm/rec [First Second])` have distinct Wasm types
 The checker distinguishes `Read` from an ordinary `(FnRef (Nullable extern/T))` and from another named declaration with the same signature.
 Use `type/alias` when the names should be interchangeable.
 Use `:wasm/type Read` on a concrete function whose parameters and result convention match the declared signature.
+[A local or imported tag](wasm-interop.md#named-tag-signatures) can also use `:wasm/type` to keep a function type’s position in a recursion group.
 Place the annotation after the result and any `:effects` list and before `:priority`.
 The exported function and `(ref/func empty)` both use the named type's position in the group.
 An unannotated function with the same signature retains its own Wasm type.

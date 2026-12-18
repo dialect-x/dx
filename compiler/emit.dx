@@ -2287,6 +2287,19 @@
               (pack-results state (concrete state (get expr type)) (array/length (get (array/get parts (- (array/length parts) 1)) args)))
               (variant _ Ok ()))))))))
 
+; A declared tag signature preserves the type's position within its recursion group.
+(fn/private tag-type-index [(state State) (tag body/Tag)] (result/T i32/T signature/Error)
+  (match (get tag native)
+    ((Some declared)
+      (match (try/result (layout state declared))
+        ((Ref index) (variant _ Ok index))
+        (_ (trap))))
+    ((None)
+      (let/* [
+        (params (try/result (array/try-map (get tag payload) (lambda [type] (layout state type)))))
+        (results (try/result (array/try-map (get tag replies) (lambda [type] (layout state type)))))]
+        (variant _ Ok (binary/structural-type (get (get state plan) heap) params results))))))
+
 (fn/private tag-slot [(state State) (tag body/Tag) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -2295,11 +2308,9 @@
     (match (vector/maybe-get tags i)
       ((Some known) (if (ref/same token known) (variant _ Ok i) (tag-slot state tag (+ i 1))))
       ((None)
-        (let/* [
-          (params (try/result (array/try-map (get tag payload) (lambda [type] (layout state type)))))
-          (results (try/result (array/try-map (get tag replies) (lambda [type] (layout state type)))))]
+        (let index (try/result (tag-type-index state tag))
           (do (vector/push tags token)
-            (binary/add-tag (get plan heap) params results)
+            (binary/add-tag (get plan heap) index)
             (variant _ Ok i)))))))
 
 ; Only ordinary handlers introduce blocks, with the first handler innermost.
@@ -3951,13 +3962,9 @@
       (do (try/result (table-slot (module-state plan (get target item)) target 0))
         (variant _ Ok ())))
     ((Tag owner name target)
-      (let/* [
-        (lower (lambda [(type signature/Type)] (result/T binary/Value signature/Error)
-          (storage/value (get plan types) (signature/underlying type))))
-        (params (try/result (array/try-map (get target payload) lower)))
-        (results (try/result (array/try-map (get target replies) lower)))]
+      (let index (try/result (tag-type-index (module-state plan (get target item)) target))
         (do (vector/push (get plan tags) (get (get target item) token))
-          (variant _ Ok (binary/import-tag (get plan heap) owner name params results)))))))
+          (variant _ Ok (binary/import-tag (get plan heap) owner name index)))))))
 
 (fn/private offset-code [(state State) (expr memory/Offset)] (result/T unit/T signature/Error)
   (let out (get state out)

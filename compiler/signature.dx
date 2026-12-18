@@ -797,6 +797,12 @@
     ((:or (Alias _ value) (Substitution value)) (underlying value))
     (_ type)))
 
+; Resolves the named function type supplied by `:wasm/type`.
+(fn named-function [(ctx Context) (token reader/Form)] (result/T Type Error)
+  (match (underlying (try/result (annotation ctx token)))
+    ((:as {name "FnRef" native-id (Some _)} type) (variant _ Ok type))
+    (_ (raise (error ctx token ":wasm/type expects a named fn/type")))))
+
 ; Restores one layer of a named native signature before inspecting its slots.
 ; A reference carries its declaration alone and a complete FnRef always has a result slot.
 (fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)

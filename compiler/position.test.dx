@@ -1229,6 +1229,13 @@
       (at code 2 30 expected false)
       (at code 2 30 "sample.dx:1:8"))))
 
+(test "a tag and its named signature point to separate definitions"
+  (let code "(fn/type Notify (FnRef i32/T []))\n(tag bell :wasm/type Notify)\n(export \"bell\" (tag bell))"
+    (and (at code 2 6 "(tag :wasm/type Notify)" false)
+      (at code 2 22 "sample.dx:1:10")
+      (at code 3 21 "(tag :wasm/type Notify)" false)
+      (at code 3 21 "sample.dx:2:6"))))
+
 (test "tag signatures distinguish empty payloads and single or multiple replies"
   (let code "(tag stop [])\n(tag ask [i32/T] i64/T)\n(import/tag many \"host\" \"event\" [i64/T i32/T] [i32/T i64/T])\n(export \"many\" (tag many))"
     (and (at code 1 6 "(tag [])" false)

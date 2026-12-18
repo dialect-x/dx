@@ -666,11 +666,15 @@ Longer needles still use the linear-time prefix search.
 [`vector/maybe-get`](.claude/skills/dx/references/standard-library.md) remains available for uncertain indices.
 The [emitter](compiler/emit.dx) searches local slots from the most recent binding and forwards captures from enclosing functions without allocating an option per slot.
 
+A local or imported [Wasm tag](.claude/skills/dx/references/wasm-interop.md#named-tag-signatures) can take its payload and replies from a named function type with `:wasm/type`.
+Two positions in a recursion group keep distinct identities even if their signatures have equal slots.
+The [link tests](tests/signatures.mjs) exchange exceptions between dX and independent Wasm modules and check native suspension replies.
+
 ## Next small milestone
 
-Let a local or imported Wasm tag name a declared function type.
-Derive the payload and replies from that signature and preserve its recursion group position.
-Check that an independent consumer distinguishes two otherwise identical signatures in different slots.
+Recover Wasm tags whose signature occupies a slot in a group of function types.
+Retain that position in declarations and imports and rebuild the selected exports with the same link behavior.
+Reject incompatible group members and cover tags with suspension replies.
 
 ## Implementation notes
 
