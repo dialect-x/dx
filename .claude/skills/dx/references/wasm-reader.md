@@ -141,7 +141,12 @@ The reader preserves handler order and reports `InvalidResumeHandler` at an unkn
 
 Declaration recovery supports `cont.new`, `cont.bind` and `resume` with or without handlers.
 It emits [one-shot continuation operations](wasm-interop.md#one-shot-continuations).
-The continuation and its earlier function type must be final roots in singleton recursion groups.
+The continuation must be a root in a singleton recursion group.
+Its underlying function must be an earlier final root in a singleton group.
+The reader uses `cont/T` for a final continuation and [declares a name](types.md#named-continuations) such as `(cont/type Job (FnRef i32/T i32/T) :wasm/open)` for an open one.
+Equivalent open roots share a name even if their function signatures use different type indices.
+A name used only inside the recovered module gets a private declaration.
+Construction selects an open target explicitly with `(as Job (cont/new worker))`.
 A single callback result uses its bare type.
 For multiple results, recovery writes an ordered list such as `[i32/T i64/T]`, selects named targets with `ref/values` and binds all fields from one resume.
 For zero results, recovery writes `[]` in the result slot, uses `ref/values` for a named function and retains the resume for its effects without pushing a value.
@@ -151,6 +156,7 @@ If the target narrows a remaining input or widens a result, the reader writes th
 For example, `(as (cont/T non-null-funcref) (cont/bind k 42))` erases the signature of a returned callback.
 The reader rejects changes in the opposite direction and mismatched result counts.
 An empty prefix still consumes the source continuation.
+The reader selects the destination explicitly when binding changes the continuation’s identity, even if all parameters and results stay the same.
 
 Wasm pushes arguments before the continuation.
 dX evaluates the continuation first.
@@ -201,7 +207,8 @@ A reachable `suspend` becomes [`cont/suspend`](wasm-interop.md#suspending-at-a-t
 Declaration recovery resolves local and imported tags, checks the payload operands in declaration order and places the replies on the stack in declaration order.
 The payload and replies may themselves contain typed continuations.
 A tag such as `(tag spawn [(cont/T [])] (Nullable (cont/T [])))` sends a non-null job to the handler and accepts a nullable job on resumption.
-The tag signature, continuation and underlying function must each be final roots in singleton recursion groups.
+The tag signature and underlying function must each be final roots in singleton recursion groups.
+A tag may refer to a final or open continuation root in its own singleton group.
 Multiple replies use one nested pair binding so the suspension executes once.
 Execute the suspension even when the tag has no reply or the next instruction drops it.
 A missing tag or unsupported signature reports `UnsupportedSuspend` with the tag index.
@@ -1815,10 +1822,11 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 Direct declarations can introduce records and array aliases in the enclosing module.
 Callbacks at module scope can use standalone function types with or without parents, [groups of function types](#groups-of-function-types) or [callbacks in recursive records](#records-with-recursive-callbacks).
 Ordinary callback slots can refer to earlier singleton functions, continuations and supported groups of records or arrays.
-Only records may be non-final among those dependencies.
+Records and standalone continuation roots may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.
 The function underlying a continuation must precede the continuation itself.
 A continuation and its underlying function occupy one level together.
+Repeated uses of a named open continuation still count against the enclosing signature’s expansion limit.
 At level 16, scalar and supported abstract reference slots still work.
 
 To bound the size of the inline types it emits, the reader allows 4,096 units of expansion per enclosing signature.

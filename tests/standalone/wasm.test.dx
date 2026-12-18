@@ -149,6 +149,32 @@
         ((Err (Expression (UnsupportedOperandType 2))) true)
         (_ false)))))
 
+; Open roots one and three share the same underlying function as final root two.
+(fn/private zero-bind [(target i32/T) (result i32/T)] byte-array/T
+  (binary (byte-array/literal
+    1 21 5 96 0 0 80 0 93 0 93 0 80 0 93 0 96 1 100 1 1 100 result
+    3 2 1 4
+    7 5 1 1 102 0 0
+    10 9 1 7 0 32 0 225 1 target 11)))
+
+(test "a zero-prefix bind keeps an equivalent open root"
+  (match (wasm/declaration (zero-bind 3 1) "f")
+    ((Ok source) (and (text/contains source "(cont/type ") (text/contains source "(FnRef []) :wasm/open)")
+      (text/contains source "(cont/bind p0)") (! (text/contains source "(as "))))
+    (_ false)))
+
+(test "a zero-prefix bind can select a final continuation with the same signature"
+  (match (wasm/declaration (zero-bind 2 2) "f")
+    ((Ok source) (text/contains source "(as (cont/T []) (cont/bind p0))"))
+    (_ false)))
+
+(test "ordinary returns cannot exchange open and final continuations"
+  (array/all (array/literal _ (zero-bind 3 2) (zero-bind 2 1))
+    (lambda [bytes]
+      (match (wasm/declaration bytes "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false)))))
+
 ; The tag takes a non-null continuation and replies with a nullable continuation.
 (test "a suspension checks the continuation payload independently of the reply"
   (let/* [

@@ -2450,7 +2450,7 @@
           (text/append out ")") (write-expression rest out)))
         ((CallbackAnnotation ty shape)
           (do (write-callback-type out ty shape) (write-expression rest out)))
-        ((NullContinuation shape) (do (text/append out "(ref/null ") (write-native-signature out "(cont/T " shape)
+        ((NullContinuation shape) (do (text/append out "(ref/null ") (write-continuation-name out shape)
           (text/append out ")") (write-expression rest out)))
         ((NullCallback shape) (do (text/append out "(ref/null ") (write-callback-name out shape)
           (text/append out ")") (write-expression rest out)))
@@ -2531,7 +2531,7 @@
     ((Gc ref label) (text/append out (gc-annotation ref label)))
     ((Continuation cb)
       (do (if (get (get cb type) nullable) (text/append out "(Nullable ") ())
-        (write-native-signature out "(cont/T " (get cb shape))
+        (write-continuation-name out (get cb shape))
         (if (get (get cb type) nullable) (text/append out ")") ())))
     ((Callback cb) (write-callback-type out (get cb type) (get cb shape)))
     ((Float wide) (text/append out (if wide "f64/T" "f32/T")))
@@ -3085,7 +3085,7 @@
           ((Some (:or (Struct) (Array))) (callback-aggregate types i first))
           ; Earlier functions are resolved through the ordinary callback path with their full group identity.
           ((Some (Func)) true)
-          ((Some (Cont)) (final-root-type types i))
+          ((Some (Cont)) (continuation-root types i))
           (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
@@ -3494,7 +3494,10 @@
             (expose-aggregate bindings (visitor-record types group)))
           ; A named group's external dependencies were already exposed by its signature scope.
           (_ (if (text/= (get shape label) "") (expose-signature bindings shape) ())))))
-    ((:or (Callback {:shape}) (Continuation {:shape})) (expose-signature bindings shape))
+    ((Callback {:shape}) (expose-signature bindings shape))
+    ((Continuation {:shape})
+      (do (expose-continuation bindings shape)
+        (expose-signature bindings shape)))
     (_ ())))
 
 (fn/private expose-fields [(bindings DeclarationBindings) (fields ParameterLayout) (i i32/T)] unit/T
@@ -3705,7 +3708,7 @@
     (if (< remaining 0) false (do (set budget left remaining) true))))
 
 ; Nested callbacks use the same canonical declarations and visibility as their enclosing signature.
-(enum/private AggregateUse (Unavailable) (Body DeclarationBindings) (TableCall DeclarationBindings) (Exposed DeclarationBindings bool/T))
+(enum/private AggregateUse (Unavailable) (Tag DeclarationBindings) (Body DeclarationBindings) (TableCall DeclarationBindings) (Exposed DeclarationBindings bool/T))
 
 (fn/private body-aggregates [(ctx Reconstructor)] AggregateUse
   (match (get ctx bindings)
@@ -3718,9 +3721,9 @@
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
-; Resolve singleton callbacks and continuations without introducing nominal declarations for a tag.
-(fn/private module-scope [(types TypeSection)] SignatureScope
-  (variant SignatureScope Direct types (variant _ Unavailable) (signature-budget)))
+; Tags can name an open continuation while keeping the same restrictions on records and callbacks.
+(fn/private tag-scope [(bindings DeclarationBindings)] SignatureScope
+  (variant SignatureScope Direct (get (get bindings interface) types) (variant _ Tag bindings) (signature-budget)))
 
 (fn/private direct-scope [(bindings DeclarationBindings) (identity bool/T)] SignatureScope
   (variant SignatureScope Direct (get (get bindings interface) types) (variant _ Exposed bindings identity) (signature-budget)))
@@ -4595,7 +4598,7 @@
     (fail (variant ExpressionError UnsupportedSignature))
     (bindings (match use
       ((:or (Body b) (TableCall b) (Exposed b _)) b)
-      ((Unavailable) (return (raise fail)))))
+      ((:or (Unavailable) (Tag _)) (return (raise fail)))))
     (layout (try/result (declare-aggregate bindings index (match kind ((Array) true) (_ false)) fail)))]
     (do
       (match use
@@ -5324,7 +5327,7 @@
     (failure (variant ExpressionError UnsupportedSuspend index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (sig (try/result (declare-tag bindings index) :map-error (lambda [_] failure)))
-    (scope (module-scope (get (get bindings interface) types)))
+    (scope (tag-scope bindings))
     (params (try/result (parameter-layout (get sig parameters) scope 0 (map/create)) :map-error (lambda [_] failure)))
     (reply (try/result (parameter-layout (get sig results) scope 0 (map/create)) :map-error (lambda [_] failure)))
     ([remaining args] (try/result (take-arguments ctx position stack (get params count) (variant option/T Some params) (list/empty))))
@@ -5338,7 +5341,7 @@
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
     (sig (try/result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
-    (layout (try/result (parameter-layout (get sig parameters) (module-scope (get (get bindings interface) types)) 0 (map/create))))]
+    (layout (try/result (parameter-layout (get sig parameters) (tag-scope bindings) 0 (map/create))))]
     (variant _ Ok (pair/make (source-tag bindings index) layout))))
 
 (fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
@@ -5723,13 +5726,61 @@
     (resolve-continuation (variant SignatureScope Module types (signature-budget) (body-aggregates ctx))
       types index failure)))
 
+(fn/private continuation-root [(types TypeSection) (index i32/T)] bool/T
+  (and (singleton-group types index)
+    (match (array/get (get types types) index)
+      ({supertype (None) composite (Continuation target)} (i32/less-unsigned target index))
+      (_ false))))
+
+(fn/private expose-continuation [(bindings DeclarationBindings) (shape CallSignature)] unit/T
+  (if (text/= (get shape label) "") ()
+    (do (set/insert (get (get bindings continuations) exposed) (get shape label)) ())))
+
+; A standalone open root has the same identity wherever its anonymous function signature is repeated.
+; Resolve the full signature at each use to charge its expansion and check any external boundary.
+(fn/private open-continuation [(scope SignatureScope) (index i32/T) (shape CallSignature) (failure ExpressionError)]
+  (result/T CallSignature ExpressionError)
+  (let/* [
+    (use (match scope
+      ((:or (Module _ _ use) (Inside _ _ _ _ use)) use)
+      (_ (return (raise failure)))))
+    (bindings (match use
+      ((:or (Body b) (TableCall b) (Exposed b _) (Tag b)) b)
+      (_ (return (raise failure)))))
+    (roots (get bindings continuations))
+    (out (text/builder))
+    (key (do (write-native-signature out "(FnRef " shape) (text/of-builder out)))
+    (base (match (map/get (get roots canonical) key)
+      ((Some canonical) canonical)
+      (_ (do (map/put (get roots canonical) key index)
+        (map/put (get roots signatures) index key)
+        index))))
+    (named (with shape {label (source-aggregate bindings base)}))]
+    (do (match use
+      ((:or (Exposed _ _) (Tag _)) (expose-continuation bindings named))
+      (_ ()))
+      (variant _ Ok named))))
+
+(fn/private write-continuations [(bindings DeclarationBindings)] unit/T
+  (let roots (get bindings continuations)
+    (array/for-each (map/keys (get roots signatures))
+      (lambda [index]
+        (let/* [
+          (name (source-aggregate bindings index))
+          (signature (match (map/get (get roots signatures) index) ((Some value) value) (_ (trap))))]
+          (text/append (get bindings source)
+            (text/format (if (set/contains (get roots exposed) name) "(cont/type " "(cont/type/private ")
+              name " " signature " :wasm/open)\n")))))))
+
 (fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T CallbackType ExpressionError)
-  (if (! (final-root-type types index)) (raise failure)
-    (match (get (array/get (get types types) index) composite)
-      ((Continuation target) :when (i32/less-unsigned target index)
-        (let ref (new RefType true (variant HeapType TypeIndex target))
-          (variant _ Ok (new CallbackType ref (try/result (resolve-signature scope ref failure))))))
+  (if (! (continuation-root types index)) (raise failure)
+    (match (array/get (get types types) index)
+      ({:final composite (Continuation target)}
+        (let/* [
+          (ref (new RefType true (variant HeapType TypeIndex target)))
+          (shape (try/result (resolve-signature scope ref failure)))]
+          (variant _ Ok (new CallbackType ref (if final shape (try/result (open-continuation scope index shape failure)))))))
       (_ (raise failure)))))
 
 ; Keep the continuation's own index and nullability at the call boundary.
@@ -5772,8 +5823,14 @@
         (variant _ Ok expr))
       (_ (raise bad)))))
 
-; Compare the target against the remaining inputs and all results.
-; Only a different signature needs an annotation to preserve the target of cont.bind.
+(fn/private annotate-continuation [(shape CallSignature) (call Expression)] Expression
+  (let out (text/builder)
+    (do (text/append out "(as ")
+      (write-continuation-name out shape)
+      (text/append out " ")
+      (variant Expression Unary (variant Operator Numeric (text/of-builder out)) call))))
+
+; A zero-prefix bind preserves the source type while binding inputs infers an anonymous continuation.
 (fn/private recover-bind [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
   (target i32/T) (k Expression) (source CallSignature) (inputs (list/T Expression))] (result/T text/T ExpressionError)
   (let/* [
@@ -5784,22 +5841,19 @@
     (suffix (get next parameters))
     (bound (- (get params count) (get suffix count)))
     (_ (if (< bound 0) (raise bad) ()))
-    (exact (and (same-results (get source result) (get next result)) (same-suffix params suffix bound 0)))
+    (exact (and (text/= (get next label) (if (= bound 0) (get source label) ""))
+      (same-results (get source result) (get next result)) (same-suffix params suffix bound 0)))
     (_ (if (or exact (call-fits (body-aggregates ctx) (try/result (recovery-types ctx failure)) source next :bound bound))
       () (raise bad)))
     ([remaining args] (try/result (take-arguments ctx position inputs bound (variant option/T Some params) (list/empty))))
     (call (variant Expression Bulk "(cont/bind" (list/prepend k args)))
-    (typed (if exact call
-      (let out (text/builder)
-        (do (write-native-signature out "(as (cont/T " next)
-          (text/append out " ")
-          (variant Expression Unary (variant Operator Numeric (text/of-builder out)) call)))))
+    (typed (if exact call (annotate-continuation next call)))
     (result (continuation-value target (capture ctx position typed)))]
     (reconstruct rest ctx (+ position 1) (list/prepend result remaining))))
 
 (fn/private handoff-tag [(bindings DeclarationBindings) (tag i32/T) (bad ExpressionError)] (result/T CallSignature ExpressionError)
   (let sig (try/result (declare-tag bindings tag) :map-error (lambda [_] bad))
-    (signature-layout sig (module-scope (get (get bindings interface) types)))))
+    (signature-layout sig (tag-scope bindings))))
 
 ; The label receives the tag payload followed by a fresh continuation.
 ; Its inferred inputs are the tag replies and its outputs are the resumed computation's results.
@@ -5811,7 +5865,7 @@
     (tag (match handler ((:or (OnLabel i _) (OnSwitch i)) i)))
     (sig (try/result (declare-tag bindings tag) :map-error (lambda [_] failure)))
     (types (get (get bindings interface) types))
-    (scope (module-scope types))
+    (scope (tag-scope bindings))
     (name (source-tag bindings tag))]
     (match handler
       ((OnSwitch _)
@@ -5842,7 +5896,7 @@
           (values (try/result (transfer-arguments ctx target (list/prepend k args) position) :map-error (lambda [_] bad)))]
           (do (if (> (get payload count) 0) (text/append out " ") ())
             (if exact (text/append out "caught")
-              (do (write-native-signature out "(caught (cont/T " captured) (text/append out ")")))
+              (do (text/append out "(caught ") (write-continuation-name out captured) (text/append out ")")))
             (text/append out "] ")
             (write-expression (list/prepend (variant Expression Transfer target values) (list/empty)) out)
             (text/append out ")")
@@ -5911,8 +5965,12 @@
       ((Empty) (raise (variant ExpressionError MissingOperand position)))
       ((Link operand inputs) :when (match op ((ContNew _) true) (_ false))
         (let/* [
-          (fn-ref (try/result (callback-argument ctx cb operand position)))
-          (value (capture ctx position (variant Expression Unary (variant Operator Numeric "(cont/new ") fn-ref)))]
+          ; The callback has its own anonymous function type even when the continuation is open.
+          (anonymous (text/= (get shape label) ""))
+          (target (if anonymous cb (with cb {shape (with shape {label ""})})))
+          (fn-ref (try/result (callback-argument ctx target operand position)))
+          (call (variant Expression Unary (variant Operator Numeric "(cont/new ") fn-ref))
+          (value (capture ctx position (if anonymous call (annotate-continuation shape call))))]
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)
         (let/* [
@@ -5922,7 +5980,7 @@
             ((Reference (Dynamic {heap (NoCont)} _))
               (let out (text/builder)
                 (do (text/append out "(as (Nullable ")
-                  (write-native-signature out "(cont/T " shape)
+                  (write-continuation-name out shape)
                   (text/append out ") ")
                   (variant Expression Unary (variant Operator Numeric (text/of-builder out)) value))))
             (_ value)))
@@ -6381,7 +6439,7 @@
               (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
               (sig (try/result (declare-tag bindings tag :emit emit) :map-error (lambda [_] failure)))
               (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
-              (layout (try/result (parameter-layout (get sig parameters) (module-scope (get (get bindings interface) types)) 0 (map/create))))]
+              (layout (try/result (parameter-layout (get sig parameters) (tag-scope bindings) 0 (map/create))))]
               (let capture (match clause ((CatchRef _ _) true) (_ false))
                 (do (if (= (+ (get layout count) (if capture 1 0)) (branch-arity target)) () (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))
                   (text/append out (if capture " (catch/ref " " (catch ")) (text/append out (source-tag bindings tag)) (text/append out " [")
@@ -6793,7 +6851,7 @@
             (sig (try/result (function-type-at types target) :map-error (lambda [_] failure)))
             (scope (match (get ctx bindings)
               ((Some b) (variant SignatureScope Direct types (variant _ TableCall b) (signature-budget)))
-              (_ (module-scope types))))
+              (_ (variant SignatureScope Direct types (variant _ Unavailable) (signature-budget)))))
             ; Apply the usual table boundary checks before resolving a named type.
             (checked (try/result (signature-layout sig scope) :map-error (lambda [_] failure)))
             (shape (if (final-root-type types target) checked
@@ -7786,7 +7844,10 @@
   (info (map/T i32/T FunctionGroupInfo))
   (canonical (map/T text/T i32/T)) (source text/Builder)])
 
-(struct/private DeclarationBindings [(functions FunctionGroups)(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints)
+(struct/private ContinuationRoots [(canonical (map/T text/T i32/T)) (signatures (map/T i32/T text/T)) (exposed (set/T text/T))])
+
+(struct/private DeclarationBindings [(functions FunctionGroups) (continuations ContinuationRoots)
+  (mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints)
   (predictions (map/T i32/T (array/T Prediction))) (retained (map/T i32/T CallSignature)) (mut unresolved bool/T)
   (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
@@ -8342,6 +8403,9 @@
           (text/append out "]")))
       (text/append out ")"))))
 
+(fn/private write-continuation-name [(out text/Builder) (shape CallSignature)] unit/T
+  (if (text/= (get shape label) "") (write-native-signature out "(cont/T " shape) (text/append out (get shape label))))
+
 (fn/private write-callback-name [(out text/Builder) (shape CallSignature)] unit/T
   (if (text/= (get shape label) "") (write-native-signature out "(FnRef " shape) (text/append out (get shape label))))
 
@@ -8677,7 +8741,7 @@
         (_ (if (final-root-type types type-index) () (return (variant result/T Err failure))))
         (sig (try/result (function-type-at types type-index) :map-error (lambda [_] failure)))
         (_ (if emit () (return (variant result/T Ok sig))))
-        (scope (module-scope types))
+        (scope (tag-scope bindings))
         (out (get bindings source))]
         (do (text/append out (match entry ((Some _) "(import/tag ") (_ "(tag ")))
           (text/append out (source-tag bindings index))
@@ -8827,7 +8891,8 @@
           (local-memories (try/result (local-memory-types bytes (get mem-section start) (get mem-section end) (get mem-section count) ((vector/create MemoryType)))))
           (data-section (try/result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try/result (declared-data-count bytes directory (get data-section count))))
-          (bindings (new DeclarationBindings (new FunctionGroups (map/create) (map/create) (map/create) (text/builder)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
+          (bindings (new DeclarationBindings (new FunctionGroups (map/create) (map/create) (map/create) (text/builder))
+            (new ContinuationRoots (map/create) (map/create) (set/create)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
             (new InstructionHints
               (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.branch_hint")
                 (vector/length (get interface imports)) bodies)
@@ -8866,6 +8931,7 @@
               (_ ()))
             (text/append out (text/of-builder (get (get bindings functions) source)))
             (write-aggregates bindings)
+            (write-continuations bindings)
             (write-selected-exports bindings selected)
             (variant result/T Ok (text/of-builder out))))))))
 

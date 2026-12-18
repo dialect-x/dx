@@ -604,11 +604,15 @@ The self-hosted compiler uses direct loops for lexical lookup, heap layout looku
 The [binary writer](compiler/binary.dx) copies callback markers and expands each byte of a record marker directly into four Wasm parameters.
 [Layout tests](compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.
 
+The [Wasm reader](std/wasm.dx) recovers standalone open continuation roots over earlier anonymous function signatures.
+Equivalent open roots share a declaration, while final continuations with the same parameters and results keep their own identity.
+The [recovery tests](tests/continuation-recovery.mjs) exercise construction, binding across both kinds of roots and transfer to a nullable handler label.
+
 ## Next small milestone
 
-Recover open continuation roots that refer to earlier final function signatures.
-Preserve their open status in exported declarations and distinguish ordinary final continuations with the same parameters and results.
-Exercise construction, binding, nullable handler labels and runtime traps with independent clients.
+Recover `cont.new` when the callback is a dynamic null-only function reference.
+Keep parameter reads, table bounds checks and callback-producing calls in their original order before the construction trap.
+Reject erased function references and incompatible typed callbacks.
 
 ## Implementation notes
 

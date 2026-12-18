@@ -472,6 +472,49 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.equal(run('run'), '42')
 
+  // Equivalent open roots share a name even across duplicate function definitions.
+  // The handler creates a fresh, non-null capture for a nullable label.
+  assemble(`(module
+    (type $work (func (param i32) (result i32)))
+    (type $source (sub (cont $work)))
+    (type $same (func (param i32) (result i32)))
+    (type $again (sub (cont $same)))
+    (type $reply (func (result i32)))
+    (type $bound (sub (cont $reply)))
+    (type $final (cont $reply))
+    (tag $ask (param (ref null $source)) (result i32))
+    (func $id (type $same) local.get 0)
+    (func $suspend (type $reply) ref.null $again suspend $ask)
+    (elem declare func $id $suspend)
+    (func (export "run") (result i32)
+      i32.const 42 ref.func $id cont.new $source cont.bind $source $again
+      cont.bind $again $bound cont.bind $bound $final
+      cont.bind $final $bound resume $bound)
+    (func (export "pause") (result i32) (local (ref null $again))
+      block $captured (result (ref null $again) (ref null $again))
+        ref.func $suspend cont.new $bound resume $bound (on $ask $captured) return
+      end
+      local.set 0 drop i32.const 42 local.get 0 resume $again))`)
+  for (let round = 0; round <= 2; round++) {
+    validate()
+    assert.equal(run('run'), '42')
+    assert.equal(run('pause'), '42')
+    if (round === 2) break
+    const result = reverse()
+    assert.equal(result.status, 0, result.stderr)
+    const source = result.stdout
+    assert.equal(source.match(/\(cont\/type\b/g)?.length, 2)
+    const [, input] = source.match(/\(cont\/type (\w+) \(FnRef i32\/T i32\/T\) :wasm\/open\)/) ?? []
+    const [, target] = source.match(/\(cont\/type\/private (\w+) \(FnRef i32\/T\) :wasm\/open\)/) ?? []
+    assert.ok(input && target, source)
+    assert.ok(source.includes(`(ref/null ${input})`), source)
+    assert.ok(source.includes(`(caught ${input})`), source)
+    assert.ok(source.includes(`(as ${input} (cont/new `), source)
+    assert.equal(source.split(`(as ${target} (cont/bind `).length - 1, 2, source)
+    assert.ok(source.includes('(as (cont/T i32/T) (cont/bind '), source)
+    assemble(compile(source))
+  }
+
   // A full bind can widen the result, even when its continuation is dropped.
   // A partial bind also narrows an input after the bound prefix and widens the middle result.
   assemble(`(module
@@ -514,6 +557,9 @@ export function checkContinuations(path, reverse, compile) {
   const cell = '(type $cell (struct (field i32)))'
   for (const [source, target, declarations, needed] of [
     ['(param anyref)', '(param (ref $cell))', cell, /\(struct\/private /],
+    ['(param anyref)', '(param (ref $cell))',
+      '(type $step (func)) (type $task (sub (cont $step))) (type $cell (struct (field (ref $task))))',
+      /\(cont\/type\/private /],
     ['(param (ref $base)) (result (ref $leaf))', '(param (ref $leaf)) (result (ref $base))',
       '(type $base (sub (func))) (type $leaf (sub final $base (func)))', /:wasm\/parent /],
   ]) {
@@ -528,11 +574,16 @@ export function checkContinuations(path, reverse, compile) {
       validate()
     }
   }
-  // An open continuation inside the target's record has no supported declaration.
-  bind('(param anyref)', '(param (ref $cell))',
-    '(type $step (func)) (type $task (sub (cont $step))) (type $cell (struct (field (ref $task))))')
-  validate()
-  assert.deepEqual(reverse('bind'), {status: 1, stdout: '', stderr: 'unsupported control flow at instruction 1\n'})
+  // An open root still requires an anonymous function and its own singleton group.
+  for (const types of [
+    '(type $step (sub (func))) (type $task (sub (cont $step)))',
+    '(type $step (func)) (rec (type $task (sub (cont $step))) (type (func)))',
+    '(type $step (func)) (type $base (sub (cont $step))) (type $task (sub $base (cont $step)))',
+  ]) {
+    bind('(param anyref)', '(param (ref $cell))', types + ' (type $cell (struct (field (ref $task))))')
+    validate()
+    assert.deepEqual(reverse('bind'), {status: 1, stdout: '', stderr: 'unsupported control flow at instruction 1\n'})
+  }
 
   for (const [source, target, declarations] of [
     ['', '(param i32)'],
@@ -540,6 +591,8 @@ export function checkContinuations(path, reverse, compile) {
     ['(result i32 i64)', '(result i32)'],
     ['(param i64 (ref func) i32)', '(param i64 funcref i32)'],
     ['(result i32 funcref i64)', '(result i32 (ref func) i64)'],
+    ['(result (ref $a))', '(result (ref $b))',
+      '(type $step (func)) (type $a (sub (cont $step))) (type $b (cont $step))'],
     // Identical signatures in different slots of one recursion group remain distinct.
     ['(result (ref $a))', '(result (ref $b))', '(rec (type $a (func)) (type $b (func)))'],
   ]) {
