@@ -1016,7 +1016,7 @@ An unsupported body fails the whole request.
 Named export selections can omit an unrelated unsupported body.
 Recovered definitions are private, and multi-value modules declare `(module/exports explicit)` so `std/pair` dependencies do not add host exports.
 All supported imports retain their binary order, including unused functions, globals, tables, tags and memories.
-The full reader also reconstructs unreferenced local globals, memories, Wasm32 function tables and tags.
+The full reader also reconstructs unreferenced local globals, memories, tables and tags.
 It preserves the IEEE bits of local f32 and f64 constants and all 16 bytes of a v128 constant.
 A recovered vector initializer uses `(v128/literal [ ... ])` in Wasm lane order.
 It emits integer cells in dependency order and preserves supported null, i31 and typed function reference initializers.
@@ -1030,7 +1030,7 @@ Their order and bounds traps are observable during instantiation.
 The returned text for an anonymous empty module is empty dX source.
 
 Use `(wasm/declarations bytes (array/literal text/T "increment" "read"))` to recover named exports together.
-Select functions, globals (numeric, vector or supported reference types), linear memories, Wasm32 reference tables and tags.
+Select functions, globals (numeric, vector or supported reference types), linear memories, reference tables and tags.
 Each can be local or imported.
 Tag aliases preserve exception identity and payload order.
 The tag reader accepts an ordinary final function signature in a singleton recursion group, including suspension tags with multiple reply values.
@@ -1420,7 +1420,7 @@ Keep the exception inside Wasm and compare the handler’s result.
 
 ## Equality reference tables
 
-The reader recovers Wasm32 tables over the abstract `any`, `eq`, `struct`, `array` and `none` heaps.
+The reader recovers tables of either index width over the abstract `any`, `eq`, `struct`, `array` and `none` heaps.
 The [null-only type](types.md#null-only-internal-references) preserves `nullref` as `(Nullable none/T)` across tables, globals, signatures and aggregate storage.
 A global of this type accepts `ref.null none` and rejects `ref.null eq` because the initializer’s static heap is wider.
 Use `any/T` for `(ref any)` and `(Nullable any/T)` for `anyref`.
@@ -1443,7 +1443,7 @@ Include a provider with a narrower element type and the same limits to test impo
 
 ## Packed integer tables
 
-The reader maps Wasm32 `i31ref` tables to `(Nullable i31/T)` and `(ref i31)` tables to `i31/T`.
+The reader maps `i31ref` tables to `(Nullable i31/T)` and `(ref i31)` tables to `i31/T`.
 It keeps null distinct from packed zero and preserves the low 31 bits when packing a word.
 An initializer can use `ref.i31` after an i32 constant, an immutable imported global read or constant addition, subtraction and multiplication.
 A segment may also reference immutable local globals.
@@ -1455,11 +1455,11 @@ Check the same passive segment in a table and an array when changing element wid
 
 ## External reference tables
 
-The reader recovers Wasm32 `externref` tables as `(Nullable extern/T)` tables and `(ref extern)` tables as `extern/T` tables.
+The reader recovers `externref` tables as `(Nullable extern/T)` tables and `(ref extern)` tables as `extern/T` tables.
 Selecting an exported table preserves its limits, import binding, initialization and active segments.
 A local non-null external table needs a seed from an immutable imported global.
 Active and passive segments can also read immutable local external globals.
-Active offsets must be i32 constants.
+Active offset expressions must match the table index type.
 
 Recovered reads, writes, growth, fills and copies preserve handle identity.
 A non-null entry may flow into a nullable slot.
@@ -1473,8 +1473,7 @@ Run `tests/run-wasm.sh gc-recovery cli-recovery` for runtime checks and cross-mo
 ## Active segment offsets
 
 The reader recovers offsets for active element and data segments.
-Table slots and Wasm32 byte addresses use i32.
-Memory64 byte addresses use i64.
+Each offset uses the address type of its destination table or memory, either i32 or i64.
 Literals, immutable global reads, addition, subtraction and multiplication must all match that width.
 A folded i32 offset prints as an unsigned address, so a negative bit pattern still traps when out of bounds.
 
@@ -1494,7 +1493,10 @@ Reject a recursion group if the recovered call would lose its type identity.
 Match `(TableSize index)` in a body to read the unsigned table index.
 The byte span limits both the prefixed opcode and the index.
 Declaration recovery resolves indices in the combined space of imported and local tables.
-It emits `import/table` with the original host labels or `table` for a Wasm32 local, preserving limits, signature and nullability.
+It emits `import/table` with the original host labels or `table` for a local, preserving limits, signature and nullability.
+A 64-bit table has `i64/T` before its element type.
+Large bounds use the same exact `i64/literal` bit patterns as memory64.
+The slot index in a read, write or indirect call matches the address type of the selected table.
 Slot types include `funcref`, `non-null-funcref`, `FnRef` and nullable `FnRef`.
 A local non-nullable table needs an initializer.
 The reader accepts `ref.func`, matching `ref.null` and `global.get` of an immutable imported function reference.
@@ -1551,13 +1553,15 @@ Both reads and writes preserve the Wasm bounds trap and its order relative to ot
 Match `(TableCopy destination source)` to read both unsigned table indices.
 The reconstructed `table/copy` takes the destination offset, source offset and count in that order.
 Native Wasm copy semantics preserve reference identity and handle overlap even when two imports bind the same host table.
-Table recovery emits active segments with constant i32 offsets in their original order, including segments on tables used only during initialization.
+Each offset uses its table’s address type and the count uses the narrower width.
+Table recovery emits active segments in their original order, including segments on tables used only during initialization.
 Entries may be compact function indices or single `ref.func` expressions.
 A nullable `funcref` segment can also use `ref.null func` to initialize or clear a slot.
 Unsupported active initializers report `UnsupportedTable`.
 
 Match `(TableInit segment table)` and `(ElemDrop segment)` when reading instructions.
 The recovered dX call uses `(table/init table segment destination source count)`.
+The destination follows the table width, while the segment offset and count are always i32.
 Each referenced passive segment is declared once, and its entries can mix functions and nulls.
 Dropping the segment leaves copied slots intact.
 Active and declarative segments are empty when a function accesses them after instantiation.
@@ -1567,7 +1571,7 @@ Match `(TableGrow index)` or `(TableFill index)` for table mutation.
 Declaration recovery emits `table/grow` or `table/fill` for the same supported tables as `table.size`.
 The initializer can be a null in the function heap hierarchy, a declared function with a recoverable signature or a supported typed callback.
 The table stores the supplied reference, preserving callback identity.
-Growth returns the old size or −1 on failure.
+Growth returns the old size or −1 on failure, with the same width as `table.size`.
 Filling zero entries at the end succeeds.
 A fill extending past the end traps before writing any slots.
 

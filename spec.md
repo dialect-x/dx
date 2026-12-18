@@ -391,11 +391,15 @@ Wide tables use `i64/T` for slots, sizes, growth and active element offsets.
 [Table tests](tests/standalone/table.test.dx) cover mixed-width copies and initialization from 32-bit segment positions.
 [Emission checks](tests/signatures.mjs) validate the full unsigned range and reject width mismatches at link time.
 
+Wasm recovery carries each table’s address type through active segments, indirect calls and bulk operations.
+[Reader tests](tests/standalone/wasm.test.dx) preserve the full unsigned range.
+[Linked modules](tests/cli-recovery.mjs) share updates between original and rebuilt code and trap on out-of-range indices.
+
 ## Next small milestone
 
-Recover Wasm tables with 64-bit indices, including imported tables, active element offsets and indirect calls.
-Preserve each operand width in mixed-table copies and passive segment initialization.
-Compare the rebuilt modules with their originals for linking, shared updates and bounds traps.
+Reduce the cost of appending custom sections to large Wasm modules.
+Check emitted bytes, test names and source locations against the previous compiler.
+Measure both individual suite builds and end-to-end test runs.
 
 ## Implementation notes
 
@@ -2390,7 +2394,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable
 The original and recovered modules can exchange handles through imports and exports.
 
 [External reference tables](.claude/skills/dx/references/wasm-interop.md#external-reference-tables) share opaque handles with hosts.
-Local and imported Wasm32 tables support reads, writes, growth, bulk transfers and element segments.
+Local and imported tables of either index width support reads, writes, growth, bulk transfers and element segments.
 A local non-null table needs an initial handle from an immutable imported global.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports.
@@ -2719,7 +2723,7 @@ A nullable reference and a non-null reference with the same signature keep the s
 Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
 An arm that exits contributes no value to the result.
 
-The compiler accepts Wasm32 table bounds from zero through 4,294,967,295 and compares the bounds as unsigned integers.
+The compiler compares table bounds as unsigned integers from zero through 2³²−1 or 2⁶⁴−1 according to the declared index type.
 The [table tests](tests/command-exports.mjs) inspect the emitted limits without allocating the tables.
 
 The standalone checker follows aliases when checking host imports.

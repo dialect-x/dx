@@ -3850,7 +3850,7 @@
     (fail (variant ExpressionError UnsupportedTable index))
     (tables (get bindings tables))
     (imports (get (get bindings interface) tables))]
-    (if (map/contains (get tables slots) index) (variant result/T Ok ())
+    (if (map/contains (get tables layouts) index) (variant result/T Ok ())
       (let/* [
         (entry (vector/maybe-get imports index))
         (definition (match entry ((Some item) (new TableDefinition (get item descriptor) (variant option/T None)))
@@ -3861,7 +3861,11 @@
         (slot (try/result (storage-slot bindings ref fail)))
         (low (get limits minimum))
         (high (get limits maximum))
-        (bound (i64/literal "4294967295"))
+        (address (get limits address))
+        (bound (match address
+          ((Address32) (i64/literal "4294967295"))
+          ((Address64) (i64/literal "-1"))))
+        (name (source-table bindings index))
         (initializer (match (get definition initializer)
           ((None) :when (and (needs-initializer slot) (match entry ((None) true) (_ false)))
             (return (variant _ Err fail)))
@@ -3873,20 +3877,22 @@
                 (_ (try/result (table-constant bytes bindings ops slot slot false fail))))))))
         (out (get bindings source))]
         (do
-          (if (and (match (get limits address) ((Address32) true) (_ false)) (! (get limits shared))
+          (if (and (! (get limits shared))
             (! (i64/greater-unsigned low bound)) (match high ((None) true)
               ((Some n) (and (! (i64/less-unsigned n low)) (! (i64/greater-unsigned n bound))))))
             () (return (variant result/T Err fail)))
           (text/append out (match entry ((Some _) "(import/table ") (_ "(table ")))
-          (text/append out (source-table bindings index))
+          (text/append out name)
           (match entry
             ((Some item) (do (text/append out " \"") (write-label out (get item module))
               (text/append out "\" \"") (write-label out (get item name)) (text/append out "\"")))
             (_ ()))
-          (text/append out " ") (write-slot-type out slot) (text/append out " ") (text/append out (text/of-i64 low))
-          (match high ((Some n) (do (text/append out " ") (text/append out (text/of-i64 n)))) (_ ()))
+          (text/append out (match address ((Address32) " ") ((Address64) " i64/T ")))
+          (write-slot-type out slot) (text/append out " ") (write-limit out low)
+          (match high ((Some n) (do (text/append out " ") (write-limit out n))) (_ ()))
           (if (text/= initializer "") () (do (text/append out " :init ") (text/append out initializer)))
-          (text/append out ")\n") (map/put (get tables slots) index slot)
+          (text/append out ")\n")
+          (map/put (get tables layouts) index (new TableLayout name address slot))
           (variant result/T Ok ()))))))
 
 (fn/private table-needs-values-entry [(bindings DeclarationBindings) (index i32/T)] (result/T bool/T ExpressionError)
@@ -4140,8 +4146,10 @@
           (variant _ Ok (entry-text (packed-value ref init)))))
       (_ (variant _ Err fail)))))
 
-(fn/private table-slot [(bindings DeclarationBindings) (index i32/T)] SlotType
-  (match (map/get (get (get bindings tables) slots) index)
+(struct/private TableLayout [(name text/T) (address AddressType) (entry SlotType)])
+
+(fn/private table-layout [(bindings DeclarationBindings) (index i32/T)] TableLayout
+  (match (map/get (get (get bindings tables) layouts) index)
     ((Some slot) slot)
     (_ (trap))))
 
@@ -4171,15 +4179,18 @@
           ((Active index offset)
             (let/* [
               (fail (variant ExpressionError UnsupportedTable index))
-              (start (try/result (segment-offset bytes bindings offset false fail)))
+              (_ (try/result (write-table bytes bindings index)))
+              ({:name :address :entry} (table-layout bindings index))
+              (wide (match address ((Address64) true) (_ false)))
+              (start (try/result (segment-offset bytes bindings offset wide fail)))
               (slot (try/result (storage-slot bindings (get segment type) fail)))
               (typed (declared-callback (get (get bindings interface) types) (get segment type)))
               (names ((vector/create text/T)))
               (out (get bindings source))]
-              (do (try/result (write-table bytes bindings index))
-                (if (accepts-transfer bindings (table-slot bindings index) slot) () (return (variant _ Err fail)))
-                (try/result (element-item-names bytes bindings (get segment items) slot (if typed slot (table-slot bindings index)) fail names))
-                (text/append out "(elements ") (text/append out (source-table bindings index))
+              (do
+                (if (accepts-transfer bindings entry slot) () (return (variant _ Err fail)))
+                (try/result (element-item-names bytes bindings (get segment items) slot (if typed slot entry) fail names))
+                (text/append out "(elements ") (text/append out name)
                 (text/append out " ") (text/append out start)
                 (if typed (do (text/append out " ") (write-slot-type out slot)) ())
                 (text/append out " [")
@@ -4198,10 +4209,10 @@
   (do (try/result (write-table bytes bindings index))
     (scan-elements bytes bindings)))
 
-(fn/private use-table [(ctx Reconstructor) (index i32/T)] (result/T (pair/T text/T SlotType) ExpressionError)
+(fn/private use-table [(ctx Reconstructor) (index i32/T)] (result/T TableLayout ExpressionError)
   (match (get ctx bindings)
     ((Some bindings) (do (try/result (declare-table (get ctx bytes) bindings index))
-      (variant result/T Ok (pair/make (source-table bindings index) (table-slot bindings index)))))
+      (variant result/T Ok (table-layout bindings index))))
     ((None) (variant result/T Err (variant ExpressionError UnsupportedTable index)))))
 
 (fn/private declare-element [(ctx Reconstructor) (index i32/T)] (result/T SlotType ExpressionError)
@@ -4227,7 +4238,7 @@
       (text/append out "])\n") (set/insert (get tables named-segments) index)
       (variant _ Ok slot))))
 
-(fn/private write-page-count [(out text/Builder) (count i64/T)] unit/T
+(fn/private write-limit [(out text/Builder) (count i64/T)] unit/T
   (if (i64/greater-unsigned count (i64/literal "9007199254740991"))
     (write-expression (list/prepend (variant Expression WideLiteral count) (list/empty)) out)
     (text/append out (text/of-i64 count))))
@@ -4267,8 +4278,8 @@
                 (text/append out "\" \"") (write-label out (get item name)) (text/append out "\" ")))
               ((None) (do (text/append out "(memory ") (text/append out (source-memory bindings index)) (text/append out " "))))
             (match address ((Address64) (text/append out "i64/T ")) ((Address32) ()))
-            (write-page-count out low)
-            (match (get limits maximum) ((Some high) (do (text/append out " ") (write-page-count out high))) (_ ()))
+            (write-limit out low)
+            (match (get limits maximum) ((Some high) (do (text/append out " ") (write-limit out high))) (_ ()))
             (match page ((Some 0) (text/append out " :page-size 1"))
               ((Some 16) (text/append out " :page-size 65536")) (_ ()))
             (text/append out (if (get limits shared) " :shared)\n" ")\n"))
@@ -4277,21 +4288,26 @@
 
 (struct/private BulkOperation [(head text/T) (destination AddressType) (source AddressType) (count AddressType)])
 
+(fn/private copy-operation [(head text/T) (dest AddressType) (source AddressType)] BulkOperation
+  (new BulkOperation head dest source (match source ((Address64) dest) ((Address32) source))))
+
 (fn/private bulk-operation [(ctx Reconstructor) (op Instruction) (target i32/T)] (result/T BulkOperation ExpressionError)
   (let narrow (variant AddressType Address32)
     (match op
       ((:or (TableInit _ _) (TableCopy _ _))
         (let/* [
-          ([table dest] (try/result (use-table ctx target)))
-          ([head source] (match op
-            ((TableInit elem _) (pair/make (text/format "(table/init " table " " (element-label ctx elem))
-              (try/result (declare-element ctx elem))))
-            ((TableCopy _ src) (let [name slot] (try/result (use-table ctx src))
-              (pair/make (text/format "(table/copy " table " " name) slot)))
-            (_ (trap))))]
-          (if (try/result (transfer-fits ctx dest source (variant ExpressionError UnsupportedTable target)))
-            (variant result/T Ok (new BulkOperation head narrow narrow narrow))
-            (variant _ Err (variant _ UnsupportedTable target)))))
+          (dest (try/result (use-table ctx target)))
+          ; Element segments have 32-bit source offsets and counts.
+          (source (match op
+            ((TableInit elem _) (new TableLayout (element-label ctx elem) narrow (try/result (declare-element ctx elem))))
+            ((TableCopy _ src) (try/result (use-table ctx src)))
+            (_ (trap))))
+          (action (match op ((TableInit _ _) "(table/init ") (_ "(table/copy ")))
+          (head (text/format action (get dest name) " " (get source name)))
+          (failure (variant ExpressionError UnsupportedTable target))]
+          (if (try/result (transfer-fits ctx (get dest entry) (get source entry) failure))
+            (variant _ Ok (copy-operation head (get dest address) (get source address)))
+            (variant _ Err failure))))
       (_ (let/* [
         (bindings (match (get ctx bindings) ((Some b) b)
           (_ (return (variant result/T Err (variant ExpressionError UnsupportedMemory target))))))
@@ -4303,8 +4319,8 @@
           ((MemoryFill _) (new BulkOperation (text/join (array/literal text/T "(memory/fill" mem) " ") destination narrow destination))
           ((MemoryCopy _ src)
             (let source (try/result (declare-memory bindings src))
-              (new BulkOperation (text/join (array/literal text/T "(memory/copy" mem (source-memory bindings src)) " ")
-                destination source (match source ((Address64) destination) ((Address32) narrow)))))
+              (copy-operation (text/join (array/literal text/T "(memory/copy" mem (source-memory bindings src)) " ")
+                destination source)))
           (_ (trap)))))))))
 
 (fn/private atomic-name [(op AtomicOp) (field AtomicField)] text/T
@@ -4439,6 +4455,11 @@
       (I64Load32S _) (I64Load32U _) (I64Store _) (I64Store8 _) (I64Store16 _) (I64Store32 _))
       (variant SlotType Wide))
     (_ (variant SlotType Word))))
+
+(fn/private address-value [(width AddressType) (value Expression)] Expression
+  (match width
+    ((Address32) value)
+    ((Address64) (variant Expression Wide value))))
 
 (fn/private integer-operand [(width AddressType) (value Expression) (position i32/T)] (result/T Expression ExpressionError)
   (match width
@@ -6479,7 +6500,7 @@
             (finish-expression ctx (variant Expression Transfer target args) (list/drop stack count))))
         ((:or (CallIndirect offset target table) (ReturnCallIndirect offset target table))
           (let/* [
-            ([name entry] (try/result (use-table ctx table)))
+            ({:name :entry :address} (try/result (use-table ctx table)))
             (failure (variant ExpressionError UnsupportedCall target))
             (_ (match entry
               ((Gc {heap (NoFunc)} _) ())
@@ -6508,26 +6529,26 @@
             (_ (match (get ctx bindings)
               ((Some bindings) :when (> (get results count) 1) (require-pair bindings)) (_ ())))
             (tail (match op ((ReturnCallIndirect _ _ _) true) (_ false)))
-            (_ (try/result (i32-operands stack 1 position)))]
-            (match stack
-              ((Link slot args)
-                (match entry
-                  ; Wasm permits a different call signature.
-                  ; A parent table may contain a child and a child always satisfies its parent.
-                  ; Only unrelated types guarantee a trap after reading the index.
-                  ((Callback cb) :when (! (or (same-signature shape (get cb shape))
-                    (and (declared-function types target) (declared-callback types (get cb type))
-                      (let/* [
-                        (from (get (get cb type) heap))
-                        (to (variant HeapType TypeIndex target))
-                        (use (body-aggregates ctx))]
-                        (or (callback-accepts-heap use types from to) (callback-accepts-heap use types to from))))))
-                    (do (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
-                      (trapping-call ctx position args shape tail (variant Expression Fragment "(trap)"))))
-                  (_ (reconstruct-call offset (variant CallTarget TableSlot name slot shape) rest ctx position args (get params count)
-                    results tail
-                    (variant option/T Some params)))))
-              (_ (trap)))))
+            (slot (match stack
+              ((Link value _) (try/result (integer-operand address value position)))
+              ((Empty) (raise (variant ExpressionError MissingOperand position)))))
+            (args (list/tail stack))]
+            (match entry
+              ; Wasm permits a different call signature.
+              ; A parent table may contain a child and a child always satisfies its parent.
+              ; Only unrelated types guarantee a trap after reading the index.
+              ((Callback cb) :when (! (or (same-signature shape (get cb shape))
+                (and (declared-function types target) (declared-callback types (get cb type))
+                  (let/* [
+                    (from (get (get cb type) heap))
+                    (to (variant HeapType TypeIndex target))
+                    (use (body-aggregates ctx))]
+                    (or (callback-accepts-heap use types from to) (callback-accepts-heap use types to from))))))
+                (do (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
+                  (trapping-call ctx position args shape tail (variant Expression Fragment "(trap)"))))
+              (_ (reconstruct-call offset (variant CallTarget TableSlot name slot shape) rest ctx position args (get params count)
+                results tail
+                (variant option/T Some params))))))
         ((:or (CallRef offset target) (ReturnCallRef offset target))
           (recover-ref-call offset target (match op ((ReturnCallRef _ _) true) (_ false)) rest ctx position stack))
         ((:or (Call offset index) (ReturnCall offset index))
@@ -6890,44 +6911,48 @@
           (reconstruct rest ctx (+ position 1) stack)))
         ((DataDrop index) (do (capture ctx position (variant Expression DropData (data-label ctx index)))
           (reconstruct rest ctx (+ position 1) stack)))
-        ((:or (TableGrow index) (TableFill index)) (let [name entry] (try/result (use-table ctx index))
-          (match stack
-            ((Link count (Link value tail))
-              (let/* [
-                (_ (try/result (i32-operands stack 1 position)))
-                (init (try/result (slot-operand ctx entry value position)))]
-                (match op
-                  ((TableGrow _)
-                    (let growth (variant Expression Binary (variant Operator GrowTable name) init count)
-                      (reconstruct rest ctx (+ position 1) (list/prepend (capture ctx position growth) tail))))
-                  (_ (match tail
-                    ((Link start remaining)
-                      (let args (list/prepend start (list/prepend init (list/prepend count ((list/empty Expression)))))
-                        (do (try/result (i32-operands tail 1 position))
-                          (capture ctx position (variant Expression Bulk (text/join (array/literal text/T "(table/fill" name) " ") args))
-                          (reconstruct rest ctx (+ position 1) remaining))))
-                    (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))))
-            (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
-        ((TableGet index) (let [name entry] (try/result (use-table ctx index))
+        ((:or (TableGrow index) (TableFill index))
+          (let {:name :address :entry} (try/result (use-table ctx index))
+            (match stack
+              ((Link count (Link value tail))
+                (let/* [
+                  (length (try/result (integer-operand address count position)))
+                  (init (try/result (slot-operand ctx entry value position)))]
+                  (match op
+                    ((TableGrow _)
+                      (let growth (variant Expression Binary (variant Operator GrowTable name) init length)
+                        (reconstruct rest ctx (+ position 1)
+                          (list/prepend (address-value address (capture ctx position growth)) tail))))
+                    (_ (match tail
+                      ((Link start remaining)
+                        (let/* [
+                          (offset (try/result (integer-operand address start position)))
+                          (args (list/prepend offset (list/prepend init (list/prepend length ((list/empty Expression))))))]
+                          (do
+                            (capture ctx position (variant Expression Bulk (text/format "(table/fill " name) args))
+                            (reconstruct rest ctx (+ position 1) remaining))))
+                      (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))))
+              (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
+        ((TableGet index) (let {:name :address :entry} (try/result (use-table ctx index))
           (match stack
             ((Link slot remaining)
               (let/* [
-                (_ (try/result (i32-operands stack 1 position)))
-                (value (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot)))]
+                (offset (try/result (integer-operand address slot position)))
+                (value (capture ctx position (variant Expression Unary (variant Operator ReadTable name) offset)))]
                 (reconstruct rest ctx (+ position 1) (list/prepend (slot-value entry value) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
-        ((TableSet index) (let [name entry] (try/result (use-table ctx index))
+        ((TableSet index) (let {:name :address :entry} (try/result (use-table ctx index))
           (match stack
             ((Link ref (Link slot remaining))
               (let/* [
-                (_ (try/result (i32-operands (list/tail stack) 1 position)))
+                (offset (try/result (integer-operand address slot position)))
                 (value (try/result (slot-operand ctx entry ref position)))]
-                (do (capture ctx position (variant Expression Binary (variant Operator WriteTable name) slot value))
+                (do (capture ctx position (variant Expression Binary (variant Operator WriteTable name) offset value))
                   (reconstruct rest ctx (+ position 1) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
-        ((TableSize index) (let [name _] (try/result (use-table ctx index))
-          (reconstruct rest ctx (+ position 1)
-            (list/prepend (capture ctx position (variant Expression TableLength name)) stack))))
+        ((TableSize index) (let {:name :address} (try/result (use-table ctx index))
+          (let size (capture ctx position (variant Expression TableLength name))
+            (reconstruct rest ctx (+ position 1) (list/prepend (address-value address size) stack)))))
         ((:or (MemorySize mem) (MemoryGrow mem))
           (match (get ctx bindings)
             ((None) (variant result/T Err (variant ExpressionError UnsupportedMemory mem)))
@@ -6942,8 +6967,7 @@
                       (let operand (try/result (integer-operand address delta position))
                         (pair/make (variant Expression Unary (variant Operator GrowMemory (source-memory bindings mem)) operand) tail)))))))
                 (saved (capture ctx position value))]
-                (reconstruct rest ctx (+ position 1) (list/prepend (match address
-                  ((Address32) saved) ((Address64) (variant Expression Wide saved))) remaining))))))
+                (reconstruct rest ctx (+ position 1) (list/prepend (address-value address saved) remaining))))))
         ((:or (TableInit _ target) (MemoryInit _ target) (MemoryCopy target _) (MemoryFill target) (TableCopy target _))
           (let operation (try/result (bulk-operation ctx op target))
             (match stack
@@ -7475,7 +7499,7 @@
       (decode-instruction-hints bytes frequencies imports bodies))))
 
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
-(struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
+(struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (layouts (map/T i32/T TableLayout))])
 
 (struct/private FunctionGroups [(members (map/T i32/T (pair/T i32/T CallSignature)))
   (costs (map/T i32/T (pair/T i32/T i32/T)))

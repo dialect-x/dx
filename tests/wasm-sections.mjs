@@ -5325,6 +5325,14 @@ export function checkFunctionInterface(compile, work) {
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary), env).exports[name](), expected)
     }
   }
+  const wideSizes = assemble(`(module
+    (table i64 1 4 funcref)
+    (func (export "size") (result i64) table.size 0))`)
+  const wideSource = recover(wideSizes, 'size')
+  assert.match(wideSource, /\(table t0 i64\/T funcref 1 4\)/)
+  for (const input of [wideSizes, compile(wideSource)]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(input)).exports.size(), 1n)
+  }
   const emptyRecord = assemble(`(module (type $s (struct)) (table 1 (ref null $s))
     (func (export "size") (result i32) table.size 0))`)
   const recoveredSize = recover(emptyRecord, 'size')
@@ -5334,7 +5342,8 @@ export function checkFunctionInterface(compile, work) {
   }
   for (const [declaration, index] of [
     ['(table 1 funcref)', 1],
-    ['(import "h" "g" (global (mut funcref))) (table 1 funcref (global.get 0))', 0], ['(table i64 1 funcref)', 0],
+    ['(import "h" "g" (global (mut funcref))) (table 1 funcref (global.get 0))', 0],
+    ['(table i64 2 1 funcref)', 0],
   ]) {
     assert.equal(recover(assemble(`(module ${declaration}
       (func (export "bad") (result i32) table.size ${index}))`), 'bad'), 'unsupported table ' + index)
