@@ -69,9 +69,9 @@ try {
   }
   assert.throws(() => compiler.compileRequest('(replace (atom a) "x\udc00")'),
     {name: 'Error', message: '<selector>:1:21: unpaired UTF-16 surrogate'})
-  assert.throws(() => compiler.jsonView('input.json', '"🙂\udfff"'),
+  assert.throws(() => compiler.jsonDocument('input.json', '"🙂\udfff"'),
     {name: 'Error', message: 'input.json: unpaired UTF-16 surrogate at offset 3'})
-  assert.throws(() => compiler.jsonView('\ud800', 'null'),
+  assert.throws(() => compiler.jsonDocument('\ud800', 'null'),
     {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
 
   // Split a valid pair at the edge of a transfer page in both input and output.

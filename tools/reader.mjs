@@ -48,14 +48,10 @@ export function standaloneReader(compiler) {
     repair(label, source) {
       return edit(api.repair, label, source)
     },
-    jsonView(label, source, maxBytes = 64 * 1024 * 1024) {
-      const result = api['json-view'](load(source), load(label))
-      check(api['edit-error'](result))
-      // Include the final newline in the same output budget as the JSON command.
-      const value = api['edit-source'](result)
-      const view = api.units(value) < maxBytes ? decode(value) + '\n' : undefined
-      if (view === undefined || Buffer.byteLength(view) > maxBytes) throw new Error(label + ': JSON view exceeds output limit')
-      return view
+    jsonDocument(label, source, maxBytes = 64 * 1024 * 1024) {
+      const roots = api['json-document'](load(source), load(label), maxBytes)
+      check(api['document-error'](roots))
+      return {roots, source: decode(api['document-source'](roots)) + '\n'}
     },
     compileRequest(source) {
       const plan = api.query(load(source))

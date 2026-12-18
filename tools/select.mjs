@@ -58,10 +58,11 @@ export function* files(paths, file, metadata) {
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
 function document(session, path, raw) {
-  const adapted = path.endsWith('.json')
-  const source = adapted ? session.jsonView(path, raw) : raw
-  const label = adapted ? path + '#sexp' : path
-  return {raw, label, source, roots: session.document(label, source), units: source.length + (adapted ? raw.length : 0)}
+  if (path.endsWith('.json')) {
+    const {source, roots} = session.jsonDocument(path, raw)
+    return {raw, label: path + '#sexp', source, roots, units: source.length + raw.length}
+  }
+  return {raw, label: path, source: raw, roots: session.document(path, raw), units: raw.length}
 }
 
 /**

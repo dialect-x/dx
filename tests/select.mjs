@@ -494,16 +494,26 @@ try {
   const view = command('select', '(form number)', 'value.json')
   assert.equal(view.status, 0, view.stderr)
   assert.match(view.stdout, /9007199254740993/)
-  assert.equal(session.jsonView('value.json', '"🙂"', 7), '"🙂"\n')
-  assert.throws(() => session.jsonView('value.json', '"🙂"', 6), /output limit/)
-  assert.throws(() => session.jsonView('value.json', 'null', 5), /output limit/)
+  for (const [input, rendered] of [['"🙂"', '"🙂"'], ['"⽇"', '"⽇"'], ['"\\u00e9"', '"é"'],
+    ['null', '(nil)'], ['[true,1.00]', '(array (bool "true") (number "1.00"))']]) {
+    const limit = Buffer.byteLength(rendered) + 1
+    assert.equal(session.jsonDocument('value.json', input, limit).source, rendered + '\n')
+    assert.throws(() => session.jsonDocument('value.json', input, limit - 1),
+      {message: 'value.json: JSON view exceeds output limit'})
+  }
+  assert.throws(() => session.jsonDocument('value.json', '["🙂",]', 1),
+    {message: 'value.json: invalid JSON at UTF-16 offset 6'})
   {
     const file = join(dir, 'value.json')
     let conversions = 0
-    const select = selectionSession({...session, jsonView(label, source) {
-      conversions++
-      return session.jsonView(label, source)
-    }}, [file])
+    const select = selectionSession({
+      ...session,
+      document() { assert.fail('The JSON reader already parsed this document') },
+      jsonDocument(label, source) {
+        conversions++
+        return session.jsonDocument(label, source)
+      },
+    }, [file])
     assert.equal(select('(form number)')[0].path, file + '#sexp')
     assert.equal(select('(form field)')[0].text, '(field "x" (number "9007199254740993"))')
     assert.equal(conversions, 1)

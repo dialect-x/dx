@@ -3280,14 +3280,25 @@ See the [consecutive fields example](../../../../tests/leb128.test.dx) and [inde
 ### UTF-8
 
 Import `std/utf8` to convert between UTF-16 text and packed `byte-array/T`.
-`(utf8/encode value)` returns `(result/T byte-array/T i32/T)`.
+`(utf8/encoded-length value)` returns `(result/T i64/T i32/T)` without allocating an output buffer.
+The byte count can exceed the signed i32 length of a single packed array.
+`(utf8/encode value)` returns `(result/T byte-array/T i32/T)` and traps if the byte count exceeds the signed i32 range.
 `(utf8/decode data)` returns `(result/T text/T i32/T)`.
 `(utf8/scalar-count data)` validates the same bytes and returns `(result/T i32/T i32/T)` without building text.
 For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode scalars.
-The error is a zero-based offset.
-For encoding it counts UTF-16 units up to the first unpaired surrogate.
+
+```dx
+(import std/utf8)
+
+(test "UTF-8 byte counts include the full supplementary scalar"
+  (match (utf8/encoded-length "a🙂")
+    ((Ok bytes) (i64/= bytes (i64/from-i32 5)))
+    (_ false)))
+```
+
+Encoding and measuring text report the zero-based UTF-16 offset of the first unpaired surrogate.
 dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text.
-For decoding and counting the offset counts bytes up to the start of the first malformed sequence, including a truncated final sequence.
+Decoding and counting scalars report the zero-based byte offset of the first malformed sequence, including a truncated final sequence.
 The codec preserves a leading U+FEFF and embedded NULs.
 
 ```lisp

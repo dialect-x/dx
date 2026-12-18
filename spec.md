@@ -108,7 +108,10 @@ Requests for forms, spans or revised source use offsets alone.
 Larger scans still read and validate every selected file without displacing earlier entries.
 The [selector checks](tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
 
-The bundled reader uses `sexp/json-view` for read-only selection on JSON documents.
+The [reader](compiler/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
+[`sexp/json-view`](std/sexp.dx) writes a single S-expression directly from validated JSON, preserving duplicate keys, number spellings and the depth limit of the tagged tree.
+The 64 MiB budget includes a final newline.
+Near that boundary [`utf8/encoded-length`](std/utf8.dx) counts the bytes in an i64 without allocating a byte array.
 The [distribution tests](tests/launcher.mjs) check exact number spellings and diagnostic offsets outside the checkout.
 
 The structural reader compiles listings, source selectors and patches once with `selector/try-parse-request`.

@@ -58,17 +58,19 @@
     (do (try/result (emit out value 0))
       (variant result/T Ok (text/of-builder out)))))
 
+; Boolean and number nodes each contain a quoted child one level deeper.
+(fn/private too-deep [(value json/T) (depth i32/T)] bool/T
+  (or (> depth 128)
+    (and (= depth 128) (match value ((:or (Bool _) (Number _)) true) (_ false)))))
+
 (fn/private convert [(value json/T) (depth i32/T)] (result/T T Error)
-  (if (> depth 128) (raise (variant Error TooDeep))
+  (if (too-deep value depth) (raise (variant Error TooDeep))
     (match value
       ((Null) (variant result/T Ok (variant T Node "nil" (array/literal T))))
       ((Bool b)
-        (if (= depth 128) (raise (variant Error TooDeep))
-          (variant result/T Ok (variant T Node "bool" (array/literal T (variant T String (if b "true" "false")))))))
+        (variant result/T Ok (variant T Node "bool" (array/literal T (variant T String (if b "true" "false"))))))
       ((String s) (variant result/T Ok (variant T String s)))
-      ((Number n)
-        (if (= depth 128) (raise (variant Error TooDeep))
-          (variant result/T Ok (variant T Node "number" (array/literal T (variant T String n))))))
+      ((Number n) (variant result/T Ok (variant T Node "number" (array/literal T (variant T String n)))))
       ((Array items)
         (let values (try/result (array/try-map items (lambda [item] (convert item (+ depth 1)))))
           (variant result/T Ok (variant T Node "array" values))))
@@ -84,14 +86,46 @@
 ; Converts objects into ordered field nodes and preserves number spellings.
 (fn of-json [(value json/T)] (result/T T Error) (convert value 0))
 
+; Write the validated JSON directly so selection needs no intermediate tagged tree.
+(fn/private emit-json [(out text/Builder) (value json/T) (depth i32/T)] (result/T unit/T Error)
+  (if (too-deep value depth) (raise (variant Error TooDeep))
+    (match value
+      ((Null) (variant _ Ok (text/append out "(nil)")))
+      ((Bool b) (variant _ Ok (text/append out (if b "(bool \"true\")" "(bool \"false\")"))))
+      ((String s) (variant _ Ok (text/append out (json/quote s))))
+      ; The JSON reader has already validated each number's ASCII spelling.
+      ((Number n)
+        (do
+          (text/append out "(number \"")
+          (text/append out n)
+          (variant _ Ok (text/append out "\")"))))
+      ((Array items)
+        (do
+          (text/append out "(array")
+          (try/result (array/try-for-each items (lambda [item]
+            (do (text/append out " ") (emit-json out item (+ depth 1))))))
+          (variant _ Ok (text/append out ")"))))
+      ((Object members)
+        (do
+          (text/append out "(object")
+          (try/result (array/try-for-each members (lambda [(member json/Member)] (result/T unit/T Error)
+            (do
+              (text/append out " (field ")
+              (text/append out (json/quote (get member key)))
+              (text/append out " ")
+              (try/result (emit-json out (get member value) (+ depth 2)))
+              (variant _ Ok (text/append out ")"))))))
+          (variant _ Ok (text/append out ")")))))))
+
 ; Renders a JSON document as a single S-expression without a trailing newline.
 ; Preserves duplicate keys and number spellings and reports invalid JSON at its UTF-16 offset.
 (fn json-view [(source text/T)] (result/T text/T text/T)
   (let/* [
     (value (try/result (json/read source)
       :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))
-    (tree (try/result (of-json value) :map-error (lambda [_] "tree too deep")))]
-    (result/map-error (write tree) (lambda [_] "cannot encode tree"))))
+    (out (text/builder))
+    (_ (try/result (emit-json out value 0) :map-error (lambda [_] "tree too deep")))]
+    (variant _ Ok (text/of-builder out))))
 
 (fn/private space [(scalar i32/T)] bool/T
   (match scalar ((:or 9 10 13 32) true) (_ false)))

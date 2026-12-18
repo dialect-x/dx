@@ -27,6 +27,8 @@ const client = `(import std/result)
 (fn byte-count [(a byte-array/T)] i32/T (byte-array/length a))
 (fn (error-at T) [(r (result/T T i32/T))] i32/T (match r ((Ok _) -1) ((Err at) at)))
 (fn encode-error [(s text/T)] i32/T (error-at (utf8/encode s)))
+(fn encoded-length [(s text/T)] i64/T
+  (match (utf8/encoded-length s) ((Ok n) n) ((Err at) (i64/from-i32 (- -1 at)))))
 (fn query-error [(s text/T)] i32/T
   (match (url/read-query s) ((Err (InvalidText at)) at) (_ -1)))
 (fn query-value-error [(s text/T)] i32/T
@@ -84,6 +86,7 @@ export function checkUtf8(compileBoth, work) {
       const b = writer.encoded(input)
       const bytes = Uint8Array.from({length: reader['byte-count'](b)}, (_, i) => reader['byte-at'](b, i))
       assert.deepEqual(bytes, encoder.encode(s))
+      assert.equal(reader['encoded-length'](input), BigInt(bytes.length))
       assert.equal(reader['decode-error'](b), -1)
       assert.equal(reader['scalar-count'](b), [...s].length)
       const output = reader.decoded(b)
@@ -123,6 +126,7 @@ export function checkUtf8(compileBoth, work) {
     for (const [s, at] of [['\ud800',0], ['\udfff',0], ['a\udc00',1], ['🙂\ud800x',2],
       ['x\ud800\ud800\udfff',1], ['a\ud800\udfff\udfff',3]]) {
       assert.equal(writer['encode-error'](unchecked(s)), at)
+      assert.equal(reader['encoded-length'](unchecked(s)), BigInt(-1 - at))
       assert.equal(reader['query-error'](unchecked('a=1&x=' + s)), 6 + at)
       assert.equal(writer['query-value-error'](unchecked(s)), at)
     }

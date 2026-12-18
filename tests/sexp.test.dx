@@ -58,6 +58,28 @@
       ((Err "tree too deep") true)
       (_ false))))
 
+(fn/private same-json-view [(source text/T)] bool/T
+  (let/* [
+    (value (match (json/read source) ((Ok parsed) parsed) (_ (trap))))
+    (view (sexp/json-view source))]
+    (match (sexp/of-json value)
+      ((Err (TooDeep)) (match view ((Err "tree too deep") true) (_ false)))
+      ((Ok tree)
+        (match (sexp/write tree)
+          ((Ok expected) (match view ((Ok actual) (text/= expected actual)) (_ false)))
+          (_ false)))
+      (_ false))))
+
+(test "direct JSON views agree with tagged trees through the depth limit"
+  (let nested (lambda [(n i32/T) (value text/T)]
+    (text/format (text/join (array/repeat "[" n) "") value (text/join (array/repeat "]" n) "")))
+    (array/all (array/literal text/T
+      "{\"a\\n\":true,\"a\\n\":[null,false,{},[],\"\\u0000🙂\\\"\",-0.30e+2]}"
+      (nested 127 "false") (nested 127 "42") (nested 128 "false") (nested 128 "42")
+      (nested 128 "null") (nested 128 "\"\"") (nested 128 "{}") (nested 128 "[]")
+      (nested 129 "null") (nested 126 "{\"k\":null}") (nested 127 "{\"k\":null}"))
+      same-json-view)))
+
 (test "JSON string scanner starts at a quote and preserves the following delimiter"
   (and
     (match (json/try-read-string-at "  \"🍋\"," 2) ((Ok ["🍋" 6]) true) (_ false))
