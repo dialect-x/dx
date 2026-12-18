@@ -39,7 +39,7 @@ const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
 // These groups only need the module compiler and never launch the command themselves.
 const available = adapter
-  ? [...Object.keys(moduleGroups), 'wasm-bodies', 'wasm-interface', ...Object.keys(interfaceChecks)]
+  ? Object.keys(groups).filter(name => name !== 'wasm-sections')
   : [...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
@@ -53,7 +53,8 @@ if (names.length === 1 && names[0] === '--list') {
     let compile = adapter ? memoryFixtures(adapter).compile : undefined
     // Share compiled code across recovery fixtures and give each one a fresh instance.
     const fullInterface = names.includes('wasm-interface')
-    const precompile = fullInterface || names.includes('callback-recovery') || names.includes('gc-recovery') ||
+    const precompile = fullInterface || names.some(name => Object.hasOwn(recoveryGroups, name)) ||
+      names.includes('callback-recovery') || names.includes('gc-recovery') ||
       names.includes('wasm-bodies') || names.includes('wasm-sections')
     const included = fullInterface
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))

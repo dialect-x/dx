@@ -22,6 +22,9 @@ assert.match(failure('show', '--', '--version'), /invalid group '--version'/)
 const names = report('list', '--format', 'names').trimEnd().split('\n').sort()
 const groups = execFileSync(process.execPath, ['tests/focused.mjs', '--list'], options)
 assert.deepEqual(names, groups.trimEnd().split('\n').sort())
+const adapter = execFileSync(process.execPath, ['tests/focused.mjs', '--adapter', 'unused.wasm', '--list'], options)
+assert.deepEqual(adapter.trimEnd().split('\n').sort(),
+  names.filter(name => !name.startsWith('cli-') && name !== 'wasm-sections'))
 const query = '(column (where (rows Row) area (variant Area Protocols)) name)'
 const matches = execFileSync('./dx', ['select', '--json', query, 'tools/test-group.dx'], options)
 const protocols = matches.trimEnd().split('\n').map(line => JSON.parse(JSON.parse(line).text))

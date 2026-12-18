@@ -95,12 +95,15 @@ Check both types against an independently assembled consumer with `tests/run-was
 For faster recovery iterations, build a module adapter from the current compiler in a private temporary directory.
 If a clean bootstrap is already planned, add `--keep-adapter "$work/adapter.wasm"` to `node tests/bootstrap.mjs lib/dx.wasm` and reuse its verified output.
 Rebuild the adapter after changing the compiler.
+The continuation, value and float recovery groups compile both the dX reader and its recovered modules with the selected adapter.
+Use `--compiler` for `wasm-sections` and the `cli-` groups.
 Keep the command checks at integration to cover the launcher and file handling.
 
 ```sh
 node tools/bootstrap.mjs --module "$work/adapter.wasm" "$compiler"
 tests/run-wasm.sh --adapter "$work/adapter.wasm" --list
 tests/run-wasm.sh --adapter "$work/adapter.wasm" gc-recovery
+tests/run-wasm.sh --adapter "$work/adapter.wasm" continuation-recovery values-recovery float-recovery
 tests/run-wasm.sh --runtime --adapter "$work/adapter.wasm"
 ```
 

@@ -638,11 +638,15 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#recursive-function
 It preserves their order and open flags and distinguishes a grouped function from a standalone callback with the same slots.
 The [link tests](tests/continuation-recovery.mjs) check construction, switching, table calls, aliases and traps with independent clients.
 
+The [focused Wasm runner](tests/focused.mjs) accepts `--adapter` for `continuation-recovery`, `values-recovery` and `float-recovery`.
+It builds the reader and recovered modules with the same in-memory compiler.
+With `--compiler` these groups reuse the compiled command and give each fixture fresh imports and an isolated instance.
+
 ## Next small milestone
 
-Run focused continuation, value and float recovery checks with the in-memory compiler adapter.
-Build the reader and its recovered modules with the selected compiler.
-Keep the standalone command path and compare both modes on the same fixtures.
+Recover a continuation whose callback refers to a previously declared open or derived function type.
+Preserve its parent, nullability and aliases across construction, binding and re-export.
+Use independent Wasm consumers to check callback identity and the resumed result.
 
 ## Implementation notes
 
