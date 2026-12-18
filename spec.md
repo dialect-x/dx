@@ -154,10 +154,14 @@ A [cyclic import test](compiler/program.test.dx) checks that resolving an alias 
 Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
 The [selector checks](tests/select.mjs) replay mixed edits through the CLI and JSON-RPC.
 
+The [effect checker](compiler/effect.dx) stops inferring a display row once an unresolved call has made it incomplete.
+It still infers independent result rows and follows all reachable calls for permission checks and effect reports.
+The [program tests](compiler/program.test.dx) count body resolutions for both operations.
+
 ## Next small milestone
 
-Stop unnecessary effect inference for editor display after a callback row becomes unknowable.
-Check that type queries return promptly on the compiler and that effect diagnostics and independently inferred results remain complete.
+Remove redundant process startup from checkout evaluation, recovery and resident check and build commands.
+Compare one-shot and resident launch counts, compiler selection, diagnostics and output protection.
 
 ## Implementation notes
 

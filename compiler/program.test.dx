@@ -4241,6 +4241,31 @@
       ((Ok (:array answer)) answer)
       (_ (trap)))))
 
+(test "an incomplete display row stops resolving queued bodies while a report still follows them"
+  (let/* [
+    (input (load-program (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Box [(mut edit (-> i32/T))]) "
+      "(fn later [] i32/T (tick)) "
+      "(fn root [(h Box)] i32/T (do (apply (get h edit)) (later)))") ""))
+    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
+    (owner (get input entry))
+    (root (match (symbol/lookup index owner (variant _ Function) "root") ((Ok item) item) (_ (trap))))
+    (checked (match (program/check-definition index root) ((Ok item) item) (_ (trap))))
+    (items (array/literal _ checked))
+    (resolved (array/literal bool/T false))
+    (resolve (lambda [(table symbol/T) (item symbol/Definition)]
+      (do (array/set resolved 0 true) (program/check-definition table item))))
+    (rows (effect/infer-rows index items owner root resolve (array/literal signature/Type)))]
+    (and
+      (match rows ((Ok {call (None)}) true) (_ false))
+      (! (array/get resolved 0))
+      (match (effect/reports index items owner (array/literal _ root) resolve)
+        ((Ok (:array report)) (and (array/get resolved 0)
+          (text/contains report "(unresolved \"indirect call\"")
+          (text/contains report "(path \"root\" \"later\" \"tick\")")))
+        (_ false)))))
+
 (test "immutable callback arrays distinguish indices across generic safe lookups"
   (let/* [
     (code (text/format

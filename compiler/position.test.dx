@@ -1939,6 +1939,23 @@
         "(if x (lambda [] (apply (get h run))) g))") 2 5
         "(-> Box (-> i32/T :effects [(row 1)]) bool/T (-> i32/T :effects [(row (get 0 run)) (row 1)]) :effects [])" false))))
 
+(test "an unknown construction keeps the returned callback and local alias at every queried position"
+  (let/* [
+    (code (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(struct Box [(mut edit (-> i32/T))])\n"
+      "(fn later [] i32/T (tick))\n"
+      "(fn choose [(h Box) (f (-> i32/T))] (-> i32/T)\n"
+      "  (do (apply (get h edit)) (later) f))\n"
+      "(fn root [(h Box)] i32/T (let pick choose (apply (pick h tick))))"))
+    (sites (array/literal i32/T 239 107 219 224 239))
+    (type "(-> Box (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 1)]))")
+    (local "sample.dx:6:31")
+    (decl "sample.dx:4:5")]
+    (and
+      (compare-positions code sites false (array/repeat type 5))
+      (compare-positions code sites true (array/literal _ local decl local decl local)))))
+
 (test "host rows hide a partial result without losing a known construction row"
   (let/* [
     (prefix "(fn choose [(f (-> i32/T)) (make (-> (-> i32/T))) (flag bool/T)] (-> i32/T) ")

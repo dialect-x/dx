@@ -488,6 +488,8 @@ Test unannotated inputs separately from a shared name and a whole-slot permissio
 Keep the case tags in display rows and leave reusable schemes conservative at the whole-parameter level.
 Check that removing row substitution preserves type replies as well as host-access decisions with `node verify/effect.mjs --model distinctRows --mutate`.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.
+When changing the display traversal, count lazy body resolutions after the first unknown call and check that an effects report still follows later imports.
+Compare construction and result rows independently.
 Test the declaration, initializer, binding and call separately.
 Ordinary aliases survive in the typed body while declaration aliases can disappear during checking.
 Keep the latter’s selected arrow on `symbol/Cursor` and preserve stricter bounds on the alias itself.

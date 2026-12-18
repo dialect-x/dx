@@ -3662,10 +3662,14 @@
     ; Local invocations add no named path segment.
     ; Drain them at the current depth before a longer route can claim the same import.
     (pending (iter/unfold 0 (lambda [i]
-      (match (queue/pop (get search local))
-        ((Some {first job second rest})
-          (do (set search local rest) (variant _ Some (pair/make job i))))
-        (_ (option/map (vector/maybe-get (get search queue) i) (lambda [item] (pair/make item (+ i 1)))))))))]
+      (match mode
+        ; Once a display row is unknown, further calls cannot make it complete.
+        ; Enforcement and reporting still inspect every reachable call.
+        ((Infer {compose true complete false}) (variant _ None))
+        (_ (match (queue/pop (get search local))
+          ((Some {first job second rest})
+            (do (set search local rest) (variant _ Some (pair/make job i))))
+          (_ (option/map (vector/maybe-get (get search queue) i) (lambda [item] (pair/make item (+ i 1)))))))))))]
     (do
       (try/result (iter/try-for-each pending (lambda [job] (result/T unit/T signature/Error)
         (match job
