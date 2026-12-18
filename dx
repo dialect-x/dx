@@ -469,7 +469,8 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
     arm64-apple-*|aarch64-apple-*) ;;
     *) features+=,stack-switching=y ;;
   esac
-  runtime=(wasmtime run -W "$features" ${wasmtime_env[@]+"${wasmtime_env[@]}"})
+  # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
+  runtime=(wasmtime run -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( ${#map_flags[@]} )); then
     # Preserve stdout on fd 4 while forwarding stderr through the reader.
     # Collect the engine status even when the calling shell exported pipefail.

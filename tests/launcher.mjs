@@ -817,6 +817,10 @@ for arg in "$@"; do
     exit 1
   fi
 done
+if [[ -n $GUEST_ARGS ]]; then
+  set -C
+  printf '%s\\0' "$@" > "$GUEST_ARGS" || exit 1
+fi
 exec "$REAL_ENGINE" "$@"
 `
 
@@ -907,7 +911,12 @@ function checkCommandCache() {
   env.DX_CACHE_DIR = join(work, 'cold cache')
   miss()
   delete env.DX_CACHE_DIR
+  // A cache hit must still configure the guest heap independently of the compiler heap.
+  env.GUEST_ARGS = join(work, 'guest arguments')
   assert.equal(invoke(['run', 'main.dx']), '42\n')
+  const args = readFileSync(env.GUEST_ARGS, 'utf8').split('\0')
+  delete env.GUEST_ARGS
+  assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + 8 * 2 ** 20])
   invoke(['build', 'main.dx', '-o', 'warm.wasm'])
   assert.deepEqual(readFileSync(join(app, 'warm.wasm')), bytes)
   rmSync(join(app, 'plain.wasm'))
