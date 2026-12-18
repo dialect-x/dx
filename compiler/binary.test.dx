@@ -363,6 +363,24 @@
     (and (= first 0) (= second 2) (= (get flags base) 5)
       (= (binary/text-type heap) 8))))
 
+(test "marker chunks expand record bytes from high bits first and retain callback parameters"
+  (let/* [
+    (heap (binary/heap))
+    (record (array/init 33 (lambda [i] (if (< i 32) 255 27))))
+    (_ (binary/aggregate-type heap (array/literal _) record))
+    (marker (array/init 132 (lambda [i] (if (< i 128) 127 (+ 124 (- i 128))))))
+    (item (new binary/Member (variant _ Native 0 (array/literal _) false (variant _ None)) marker))
+    (_ (binary/group heap (array/literal _ item)))
+    (bytes (binary/module (array/literal _) (array/literal _) heap))]
+    (match (wasm/type-section bytes)
+      ((Ok {types (:array _ _
+        {composite (Function {parameters (Link (Numeric (I32)) (Link (Numeric (I64))
+          (Link (Numeric (F32)) (Link (Numeric (F64)) (Empty)))))})}
+        _ _
+        {composite (Function {parameters (Link (Numeric (F64)) (Link (Numeric (F32))
+          (Link (Numeric (I64)) (Link (Numeric (I32)) (Empty)))))})})}) true)
+      (_ false))))
+
 (test "array heap indices distinguish boolean and unit markers and reuse equal reference layouts"
   (let/* [
     (heap (binary/heap))

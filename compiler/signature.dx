@@ -871,14 +871,17 @@
     ((Builtin) (hash/of (get type name)))
     (_ 0)))
 
+(fn/private hash-heads [(args (array/T Type)) (i i32/T) (code i32/T)] i32/T
+  (if (= i (array/length args)) code
+    (hash-heads args (+ i 1) (+ (* code 31) (head-code (underlying (array/get args i)))))))
+
 ; Hashes a type and its immediate argument heads after resolving aliases.
 ; Callers use full type equality to resolve collisions.
 (fn type-key [(type Type)] i32/T
   (let base (underlying type)
     (match (get base native-id)
       ((Some item) (get (get item token) start))
-      (_ (array/fold (get base args) (head-code base) (lambda [code arg]
-        (+ (* code 31) (head-code (underlying arg)))))))))
+      (_ (hash-heads (get base args) 0 (head-code base))))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
 

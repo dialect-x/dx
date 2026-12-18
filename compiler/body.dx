@@ -1400,8 +1400,14 @@
           (initializer scope binder init))
         (_ (raise problem))))))
 
+(fn/private find-local [(items (list/T Local)) (name text/T)] (option/T Local)
+  (match items
+    ((Empty) (variant _ None))
+    ((Link item rest)
+      (if (text/= (get item name) name) (variant _ Some item) (find-local rest name)))))
+
 (fn/private local [(scope Scope) (name text/T)] (option/T Local)
-  (list/find (get scope locals) (lambda [item] (text/= (get item name) name))))
+  (find-local (get scope locals) name))
 
 ; Calls depend on the callee's signature, never on recursively checking its body.
 (enum/private Target (DelayedLocal reader/Form Delayed) (Bound Expr) (Declared function/T) (Missing))

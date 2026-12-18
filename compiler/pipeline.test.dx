@@ -847,6 +847,16 @@
           (match (instructions bytes flags) ((:array (LocalGet 0) (ReturnCall _ 4) :rest) true) (_ false))))
       (_ false))))
 
+(test "nested imported layouts distinguish colliding specializations and reuse aliases"
+  (let bytes (output (editor (text/format
+    "(namespace shapes :as m (struct (Box T) [(value T)]))\n"
+    "(type/alias Numbers (m/Box (m/Box i32/T))) (type/alias Words (m/Box (m/Box text/T)))\n"
+    "(fn numbers [(x Numbers)] Numbers x) (fn words [(x Words)] Words x)\n"
+    "(fn again [(x (m/Box (m/Box i32/T)))] (m/Box (m/Box i32/T)) x)")) false)
+    (match (wasm/function-type-indices bytes)
+      ((Ok (:array numbers words again)) (and (= numbers again) (!= numbers words)))
+      (_ false))))
+
 (test "immutable copies and calls reuse callback and argument slots"
   (let check (lambda [(kind text/T)]
     (let/* [

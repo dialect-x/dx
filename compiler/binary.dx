@@ -157,8 +157,19 @@
 ; Pairs its storage type with its write permission.
 (struct Field [(type Value) (mutable bool/T) (width i32/T)])
 
+; Each byte selects four scalar parameters, starting with its two most significant bits.
+(fn/private marker-bytes [(out (vector/T i32/T)) (marker (array/T i32/T)) (i i32/T) (end i32/T)] unit/T
+  (if (= i end) ()
+    (let b (array/get marker i)
+      (do
+        (vector/push out (- 127 (i32/& (i32/>>> b 6) 3)))
+        (vector/push out (- 127 (i32/& (i32/>>> b 4) 3)))
+        (vector/push out (- 127 (i32/& (i32/>>> b 2) 3)))
+        (vector/push out (- 127 (i32/& b 3)))
+        (marker-bytes out marker (+ i 1) end)))))
+
 ; A marker adds sibling function types without changing the fields of a live object.
-; Split the encoded name into groups of 32 bytes with four scalar parameters per byte.
+; Each marker holds up to 128 parameters, with callback markers already encoded as scalar types.
 (fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T) (callback bool/T)] unit/T
   (if (>= start (array/length marker)) ()
     (let/* [
@@ -167,11 +178,8 @@
       (end (if (< limit (array/length marker)) limit (array/length marker)))]
       (do (vector/push out 96)
         (unsigned out (* (if callback 1 4) (- end start)))
-        (iter/for-each (iter/range start end) (lambda [i]
-          (let b (array/get marker i)
-            (if callback (vector/push out b)
-              (array/for-each (array/literal i32/T 6 4 2 0) (lambda [shift]
-                (vector/push out (- 127 (i32/& (i32/>>> b shift) 3)))))))))
+        (if callback (vector/append-range out marker start end)
+          (marker-bytes out marker start end))
         (unsigned out 0)
         (vector/push (get heap entries) (array/of-vector out))
         (write-marker heap marker end callback)))))

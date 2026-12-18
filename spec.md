@@ -600,10 +600,15 @@ The [recovery tests](tests/continuation-recovery.mjs) distinguish fresh captures
 They preserve their own open or final status and can share a `wasm/rec` group with the callback.
 [Execution tests](tests/signatures.mjs) cover recursive jobs, generic binding and several results from a continuation returned by a callback.
 
+The self-hosted compiler uses direct loops for lexical lookup, heap layout lookup and hashing the immediate arguments of a type.
+The [binary writer](compiler/binary.dx) copies callback markers and expands each byte of a record marker directly into four Wasm parameters.
+[Layout tests](compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.
+
 ## Next small milestone
 
-Reduce the cost of rebuilding the compiler after a source edit.
-Measure lexical lookup, type hashing and heap layout on a fixed input and compare complete output bytes before and after each change.
+Recover open continuation roots that refer to earlier final function signatures.
+Preserve their open status in exported declarations and distinguish ordinary final continuations with the same parameters and results.
+Exercise construction, binding, nullable handler labels and runtime traps with independent clients.
 
 ## Implementation notes
 
