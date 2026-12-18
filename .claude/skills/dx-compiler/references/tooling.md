@@ -13,6 +13,9 @@ Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm i
 A fresh checkout needs the trusted seed before this check.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or a single `.dx` file use the [preview command](../../../../tools/preview.dx) without directory grants.
+On Linux with `sha256sum`, a checkout can reuse the preview command after checking its seed and source hashes.
+Keep stdin untouched while building so the live reader can repair a broken preview tool.
+Check warm reuse and dependency edits in the `local-compiler` group.
 Compare file labels, invalid UTF-8, byte order marks and early pipe closure with the live reader in the `launcher` and `select` groups.
 Use the current compiler built from that seed for broader launcher and guide checks because they exercise newer syntax.
 When testing in a temporary archive, place a trusted seed at `lib/dx.wasm` even if the command runner has an explicit compiler.

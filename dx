@@ -159,22 +159,6 @@ large_inspection() {
 }
 wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
-# A bundled preview receives only the source stream and its diagnostic label.
-# Use the live reader for checkout edits, explicit compilers and writes.
-if [[ ( $mode == fix || $mode == fmt ) && ! -f $repo/tools/bootstrap.mjs && -f $repo/lib/preview.wasm ]]; then
-  input=
-  if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
-    preview=$mode
-    input=$1
-  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
-    preview=check
-    input=$2
-  fi
-  if [[ $input == - ]]; then exec "${plain_compiler[@]}" "$repo/lib/preview.wasm" "$preview" '<stdin>'; fi
-  if [[ $input != --* && -f $input && -r $input ]]; then
-    exec "${plain_compiler[@]}" "$repo/lib/preview.wasm" "$preview" "$input" < "$input"
-  fi
-fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # A plain source file with a supplied compiler needs no checkout selection.
   # Keep noncanonical paths, libraries and explicit workspaces in the layout helper.
@@ -201,8 +185,104 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   fi
   exec node "$repo/tools/type.mjs" 0 "$mode" "$@"
 fi
-if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
 if [[ $mode == select ]]; then exec node "$repo/tools/select.mjs" "$@"; fi
+# Verify the same ordered inputs used by saveProof before skipping Node.
+verify_inputs() {
+  local proof=$1 actual
+  shift
+  actual=$(set -o pipefail; sha256sum - "$@" | sha256sum) || return 1
+  [[ ${actual%% *} == "$proof" ]]
+}
+cached_inputs() {
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
+  local selected=$standalone
+  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
+  local -a files=("$selected" "$entry")
+  [[ $cache == /* && -d $cache && ! $dir -ef $repo/std && ! -L $repo/std &&
+     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
+  # An entry edited since the last proof was published can skip this lookup.
+  # Timestamps only reject candidates and never validate one.
+  if [[ $mode == check && $entry -nt $cache ]]; then return 1; fi
+  key=$(printf '%s' "$entry" | sha256sum) || return 1
+  base=$cache/${key%% *}
+  if [[ -n $local_seed ]]; then
+    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
+    base+=.local
+  fi
+  [[ -f $base.inputs && ! -L $base.inputs ]] || return 1
+  if [[ $mode == check ]]; then
+    # A saved check still needs the standard preopen, even without standard imports.
+    [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
+  else
+    [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
+  fi
+  {
+    IFS= read -r proof && [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
+    while IFS= read -r name; do
+      [[ $name =~ ^((std|compiler)/)?[a-zA-Z0-9_-]+(\.dx)?$ ]] || return 1
+      case $name in
+        std/*|compiler/*) file=$repo/$name ;;
+        *) file=$dir/$name ;;
+      esac
+      [[ -f $file && ! -L $file && ( $mode == run || ! $file -nt $base.inputs ) ]] || return 1
+      files+=("$file")
+    done
+  } < "$base.inputs" || return 1
+  if [[ $mode == check ]]; then
+    # Check physical paths only after rejecting missing or newer inputs.
+    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
+      cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
+    verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
+  else
+    # Verify the private copy so a concurrent publication cannot change what executes.
+    cp -- "$base.wasm" "$run_module" || return 1
+    verify_inputs "$proof" "${files[@]}" < "$run_module"
+  fi
+}
+# Preview a single source stream without granting the command access to its directory.
+preview_source() {
+  local mode=run entry=$repo/tools/preview.dx standalone=$repo/lib/dx.wasm
+  local run_module=$repo/lib/preview.wasm
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 0
+    work=$(mktemp -d 2>/dev/null) || return 0
+    trap 'rm -rf -- "$work"' EXIT
+    run_module=$work/preview.wasm
+    if ! cached_inputs 2>/dev/null; then
+      # Require the same input checks on a new build and leave stdin available for repair.
+      if ! node "$repo/tools/standalone.mjs" "$standalone" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 ||
+          ! cached_inputs 2>/dev/null; then
+        rm -rf -- "$work"
+        trap - EXIT
+        return 0
+      fi
+    fi
+  elif [[ -f $run_module ]]; then
+    plain_compiler=(exec "${plain_compiler[@]}")
+  else
+    return 0
+  fi
+  if [[ $2 == - ]]; then
+    "${plain_compiler[@]}" "$run_module" "$1" '<stdin>'
+  else
+    "${plain_compiler[@]}" "$run_module" "$1" "$2" < "$2"
+  fi
+  exit "$?"
+}
+if [[ $mode == fix || $mode == fmt ]]; then
+  input=
+  if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
+    preview=$mode
+    input=$1
+  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
+    preview=check
+    input=$2
+  fi
+  if [[ $input == - || ( $input != --* && -f $input && -r $input ) ]]; then
+    preview_source "$preview" "$input"
+  fi
+fi
+if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
 if [[ $mode == fmt ]]; then
   # Bash 3.2 treats empty arrays as unset under nounset, so guard optional argument lists.
   flags=()
@@ -360,59 +440,6 @@ if [[ $entry == - ]] && { [[ $mode == check ]] || (( ${#module_flags[@]} )); }; 
 else
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
 fi
-# Verify the same ordered inputs used by saveProof before skipping Node.
-verify_inputs() {
-  local proof=$1 actual
-  shift
-  actual=$(set -o pipefail; sha256sum - "$@" | sha256sum) || return 1
-  [[ ${actual%% *} == "$proof" ]]
-}
-cached_inputs() {
-  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
-  local selected=$standalone
-  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
-  local -a files=("$selected" "$entry")
-  [[ $cache == /* && -d $cache && ! $dir -ef $repo/std && ! -L $repo/std &&
-     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
-  # An entry edited since the last proof was published can skip this lookup.
-  # Timestamps only reject candidates and never validate one.
-  if [[ $mode == check && $entry -nt $cache ]]; then return 1; fi
-  key=$(printf '%s' "$entry" | sha256sum) || return 1
-  base=$cache/${key%% *}
-  if [[ -n $local_seed ]]; then
-    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
-    base+=.local
-  fi
-  [[ -f $base.inputs && ! -L $base.inputs ]] || return 1
-  if [[ $mode == check ]]; then
-    # A saved check still needs the standard preopen, even without standard imports.
-    [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
-  else
-    [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
-  fi
-  {
-    IFS= read -r proof && [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
-    while IFS= read -r name; do
-      [[ $name =~ ^((std|compiler)/)?[a-zA-Z0-9_-]+(\.dx)?$ ]] || return 1
-      case $name in
-        std/*|compiler/*) file=$repo/$name ;;
-        *) file=$dir/$name ;;
-      esac
-      [[ -f $file && ! -L $file && ( $mode == run || ! $file -nt $base.inputs ) ]] || return 1
-      files+=("$file")
-    done
-  } < "$base.inputs" || return 1
-  if [[ $mode == check ]]; then
-    # Check physical paths only after rejecting missing or newer inputs.
-    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
-      cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
-    verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
-  else
-    # Verify the private copy so a concurrent publication cannot change what executes.
-    cp -- "$base.wasm" "$run_module" || return 1
-    verify_inputs "$proof" "${files[@]}" < "$run_module"
-  fi
-}
 runner=("$repo/tools/standalone.mjs" "$standalone")
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)

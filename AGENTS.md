@@ -24,7 +24,8 @@ Indent dX source with two spaces per level.
 Start the first binding on the line after `(let/* [`.
 Put each binding and the body on their own lines.
 Put each continued child form one level deeper than its parent’s line.
-Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
+Use `./dx fmt --check FILE.dx` for a single-file check and `./dx fmt FILE...` to format a batch.
+Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check it.
 
 Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone.
 Update that section alongside language changes.

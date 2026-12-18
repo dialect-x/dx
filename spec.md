@@ -124,11 +124,15 @@ During an editor check the [symbol index](compiler/symbol.dx) can reuse local me
 Each written call still records its destination.
 [Program tests](compiler/program.test.dx) cover repeated payload references, direct queries and silent cases.
 
+Linux checkouts with `sha256sum` can reuse the same [preview command](tools/preview.dx) across repairs and formatting checks.
+The [launcher](dx) verifies a private copy against the current seed, command and imported sources.
+If it cannot verify the command, the [source reader](compiler/span.dx) can still repair it from the original input.
+
 ## Next small milestone
 
-Reduce the time to preview repairs and check formatting in a checkout.
-Use the current dX sources, preserve explicit compiler selection and keep the editor usable while its own command is being repaired.
-Compare cold and warm runs and test edits to the tool and its dependencies.
+Let a higher-order helper accept a callback with a fixed host bound beside a callback with its own effect row.
+Check each supplied callback independently, including through aliases and imports.
+Reject ungranted host access and compare effect reports, type queries and actual host calls.
 
 ## Bootstrap details
 

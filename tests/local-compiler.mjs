@@ -83,6 +83,35 @@ function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
   assert.equal(result.stdout, '')
   assert.match(result.stderr, pattern)
 }
+// A warm repair must still follow edits to the tool and recover its own broken source.
+function checkSourcePreviews(launches) {
+  const tool = join(root, 'tools/preview.dx')
+  const dependency = join(root, 'tools/preview-label.dx')
+  const options = {...env, DX_CACHE_DIR: mkdtempSync(join(work, 'preview cache '))}
+  const run = (args, input) => execFileSync(dx, args, {cwd: app, encoding: 'utf8', env: options, input})
+  const input = '(fn answer [] i32/T 42'
+  const fixed = input + ')'
+  assert.equal(run(['fix', '-'], input), fixed)
+  writeFileSync(launches, '')
+  assert.equal(run(['fmt', '-'], fixed), fixed)
+  assert.equal(run(['fmt', '--check', 'app.dx']), '')
+  assert.equal(run(['fix', '-'], input), fixed)
+  assert.equal(readFileSync(launches, 'utf8'), '')
+
+  writeFileSync(dependency, '(fn label [] text/T "one")', {flag: 'wx'})
+  writeFileSync(tool, '(import std/cli) (import preview-label) (fn main [] unit/T (cli/print (preview-label/label)))')
+  assert.equal(run(['fix', '-'], input), 'one')
+  assert.equal(run(['fix', '--compiler', local, '-'], input), fixed)
+  writeFileSync(dependency, '(fn label [] text/T "two")')
+  utimesSync(dependency, 1, 1)
+  assert.equal(run(['fix', '-'], input), 'two')
+
+  // A failed build must leave the input stream intact for the live reader.
+  writeFileSync(tool, input)
+  assert.equal(run(['fix', '-'], input), fixed)
+  assert.equal(run(['fix', tool]), fixed)
+  assert.equal(readFileSync(tool, 'utf8'), input)
+}
 try {
   for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
   // The same project check and build share Wasmtime's code cache on either side of the size threshold.
@@ -105,7 +134,8 @@ try {
   checkHeap(work, 'link.dx', 'inspect', 128, {lowMemory: false})
   renameSync(saved, join(work, '<stdin>'))
   checkHeap(work, '<stdin>', 'check', 128, {lowMemory: false})
-  for (const name of ['dx', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
+  cpSync(join(repo, 'dx'), dx, {errorOnExist: true, force: false})
+  copyForEdits(join(repo, 'tools'), join(root, 'tools'), ['preview.dx'])
   copyForEdits(join(repo, 'std'), join(root, 'std'))
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
@@ -508,6 +538,7 @@ exec "$ENGINE" "$@"`)
     assert.equal(invalid.status, 1)
     assert.match(invalid.stderr, /body\.dx/)
     check(1, /body\.dx/)
+    checkSourcePreviews(launches)
   }
   console.log('Local compiler selection and rebuild checks passed')
 } finally {
