@@ -394,6 +394,47 @@
     ((Err message) (text/contains message reason))
     (_ false)))
 
+(test "nth follows written positions through brackets and braces from either end"
+  (let/* [
+    (source "(row [{x y} z]) (row [{}]) (row []) (row atom) (row [{a b}])")
+    (doc (read source))
+    (query (parse "(nth (form row) 1 0 -1)"))]
+    (and
+      (! (selector/selects-atoms query))
+      (text/= (selector/required-token query) "row")
+      (match (forms-of query doc)
+        ((:array {value (Symbol "y")} {value (Symbol "b")}) true)
+        (_ false))
+      (match (selector/try-replace query doc "new")
+        ((Ok {source edited}) (text/= edited "(row [{x new} z]) (row [{}]) (row []) (row atom) (row [{a new}])"))
+        (_ false))
+      (= (count doc "(nth (form row) -2)") 5)
+      (= (count doc "(nth (form row) 1 0 0)") 2)
+      (= (count doc "(nth (form row) -2147483648)") 0)
+      (= (count doc "(nth (form row) 1 2147483647)") 0))))
+
+(test "nth sorts projected spans before replacing nested matches"
+  (let/* [
+    (source "(f (f first) ; 🙂\r\n last) (f \"\\u0061\")")
+    (query (parse "(nth (form f) -1)"))
+    (doc (read source))]
+    (and
+      (match (selector/try-select-source query "example" source)
+        ((Ok (:array {value (Symbol "first")} {value (Symbol "last")} {value (Text "a")})) true)
+        (_ false))
+      (match (selector/try-replace query doc "x")
+        ((Ok {source edited}) (text/= edited "(f (f x) ; 🙂\r\n x) (f x)"))
+        (_ false))
+      (rejects (read "(f (f x))") "(nth (form f) -1)" "x" "Overlapping")
+      (agrees-with-scans source (array/literal _ "(nth (form f) 0)" "(nth (form f) -1)"
+        "(nth (enclosing (form f) (atom first)) 1)" "(nth (inside (form f) (form f)) 1)")))))
+
+(test "nth requires group selections and signed decimal child indices"
+  (array/all (array/literal _ "(nth)" "(nth (form))" "(nth (atom f) 0)" "(nth (any (form f) (text)) 1)"
+    "(nth (form f) 2147483648)" "(nth (form f) -2147483649)" "(nth (form f) 1 \"2\")"
+    "(nth (form f) 0xff)" "(nth (form f) 1.0)" "(nth (form f) [])")
+    (lambda [expr] (match (selector/try-parse expr) ((Err _) true) (_ false)))))
+
 (test "replacement keeps original offsets, comments and CRLF across different length edits"
   (let/* [
     (doc (read "🙂 x ; x\r\n[x \"x\"]"))

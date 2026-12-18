@@ -702,11 +702,16 @@ The [selector](std/selector.dx) uses it to collect written declaration names.
 The [reader](std/wasm.dx) checks each continuation's callback ancestry before allowing a parent to accept a child result.
 [Tests](tests/continuation-recovery.mjs) link the recovered declarations and exercise the signature limits with shared callbacks.
 
+The [`nth` selector](.claude/skills/dx/references/commands.md#structural-editing) extracts children by written position, counting backward from the end for negative indices.
+For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](std/array.dx).
+[Selector tests](tests/selector.test.dx) check nested groups and edits whose projected children appear in a different order from their parents.
+
 ## Next small milestone
 
-Add a positional projection to the [structural selector](std/selector.dx).
-Use signed child indices to inspect a parameter, a nested argument or the final expression without printing the entire declaration.
-Keep only written children and return the selected spans in source order for direct queries, resident sessions and edits.
+Avoid specializing the type of a local binding when a Wasm load already yields its declared type.
+Walk nonempty generic arguments without allocating a mapper closure.
+Preserve projected nullability and the type identities that distinguish forwarded arguments from fresh ones.
+Compare the resulting Wasm and measure repeated compiler edits.
 
 ## Implementation notes
 

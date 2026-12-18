@@ -90,7 +90,7 @@ function messages(rpc, method, requests) {
 function compareRpcQueries(rpc) {
   const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
   const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)',
-    '(path 15)', '(path 20)', '(path 25)', '(any (form fn f) (atom x) (at 15))']
+    '(path 15)', '(path 20)', '(path 25)', '(nth (form fn) -1)', '(any (form fn f) (atom x) (at 15))']
   const table = '(struct R [(a T)]) (new R 7)'
   const cell = '(column (where (rows R) a 7) a)'
   const [single, batch, missing] = messages(rpc, 'dx/select', [
@@ -115,6 +115,7 @@ function compareRpcQueries(rpc) {
   assert.deepEqual(group.result[2], [[12, 13], [18, 19]])
   assert.deepEqual(group.result.slice(4), [
     [[14, 17]], [], [[6, 20], [14, 17]], [], [[21, 29], [25, 26]],
+    [[18, 19], [27, 28]],
     [[6, 20], [12, 13], [14, 17], [18, 19], [27, 28]],
   ])
   assert.deepEqual(rest.shift().result, [])
@@ -740,6 +741,9 @@ try {
     '',
   ].join('\r\n')
   writeFileSync(path, src)
+  compareSpans('(nth (form fn) 2 0 0)', '(nth (form g) -1)')
+  assert.deepEqual(query('(nth (form fn f) 2 0 0)').map(m => m.text), ['x'])
+  assert.equal(command('select', '--forms', '(nth (form fn/private h) -1)', 'code.dx').stdout, '(g 1)\n')
   compareSpans('(form fn f)', '(inside (child (form fn f) (form do)) (form g))',
     '(child (form fn f) (form do) (form g))', '(child (form fn f) (form g))',
     '(inside (form fn f) (child (form g) (atom x)))', '(enclosing (form fn) (atom g))')

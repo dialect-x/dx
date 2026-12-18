@@ -20,8 +20,10 @@
 (struct/private Filter [(field text/T) (value reader/Form)])
 (struct/private Table [(source text/T) (name text/T) (filters (array/T Filter)) (column (option/T text/T))])
 
+(enum/private Projection (Whole) (Name) (Nth (array/T i32/T)))
+
 ; Holds a compiled query reusable across documents.
-(struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern)) (table (option/T Table)) (names bool/T)])
+(struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern)) (table (option/T Table)) (projection Projection)])
 
 ; Identifies a half-open range in UTF-16 code units.
 (struct Span [(start i32/T) (end i32/T)])
@@ -130,7 +132,7 @@
     ((Group 40 (:array {value (Symbol "where")} :rest)) (raise "Expected (where ROWS FIELD VALUE)"))
     ((Group 40 (:array {value (Symbol "rows")} {value (Symbol name)}))
       (let table (new Table source name (array/of-vector filters) column)
-        (variant _ Ok (new T (array/literal Step) (variant _ None) (variant _ Some table) false))))
+        (variant _ Ok (new T (array/literal Step) (variant _ None) (variant _ Some table) (variant _ Whole)))))
     (_ (raise "Expected (rows STRUCT)"))))
 
 (fn/private compile-inner [(source text/T) (expr reader/Form)] (result/T T text/T)
@@ -146,28 +148,40 @@
           (if (groups-only owner)
             (do
               (try/result (visit source target false steps))
-              (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner) (variant _ None) false)))
+              (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner) (variant _ None) (variant _ Whole))))
             (raise "Expected form patterns for the enclosing scope"))))
       ((Group 40 (:array {value (Symbol "enclosing")} :rest))
         (raise "Expected (enclosing FORM-PATTERN SELECTOR)"))
       (_
         (do
           (try/result (visit source expr false steps))
-          (variant _ Ok (new T (array/of-vector steps) (variant _ None) (variant _ None) false)))))))
+          (variant _ Ok (new T (array/of-vector steps) (variant _ None) (variant _ None) (variant _ Whole))))))))
+
+(fn/private group-query [(source text/T) (inner reader/Form) (op text/T)] (result/T T text/T)
+  (let/* [
+    (query (try/result (compile-inner source inner)))
+    (steps (get query steps))
+    (groups (match (get query scope)
+      ((Some _) true)
+      (_ (and (> (array/length steps) 0)
+        (groups-only (get (array/get steps (- (array/length steps) 1)) pattern))))))]
+    (if groups (variant _ Ok query)
+      (raise (text/format "Expected a selector returning groups for " op)))))
 
 (fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol "name")} inner))
-      (let/* [
-        (query (try/result (compile-inner source inner)))
-        (steps (get query steps))
-        (groups (match (get query scope)
-          ((Some _) true)
-          (_ (and (> (array/length steps) 0)
-            (groups-only (get (array/get steps (- (array/length steps) 1)) pattern))))))]
-        (if groups (variant _ Ok (with query {names true}))
-          (raise "Expected a selector returning groups for name"))))
+      (let query (try/result (group-query source inner "name"))
+        (variant _ Ok (with query {projection (variant _ Name)}))))
     ((Group 40 (:array {value (Symbol "name")} :rest)) (raise "Expected (name SELECTOR)"))
+    ((Group 40 (:as (:array {value (Symbol "nth")} inner _ :rest) items))
+      (let/* [
+        (query (try/result (group-query source inner "nth")))
+        (indices (try/result (array/try-init (- (array/length items) 2) (lambda [i]
+          (result/of-option (text/parse-i32 (token source (array/get items (+ i 2))))
+            "Expected a decimal i32 child index")))))]
+        (variant _ Ok (with query {projection (variant _ Nth indices)}))))
+    ((Group 40 (:array {value (Symbol "nth")} :rest)) (raise "Expected (nth SELECTOR INDEX ...)"))
     (_ (compile-inner source expr))))
 
 ; Compiles a structural query over written forms.
@@ -186,7 +200,7 @@
 ; Checks whether a query returns individual tokens instead of enclosing forms.
 (fn selects-atoms [(query T)] bool/T
   (let steps (get query steps)
-    (or (get query names)
+    (or (match (get query projection) ((Name) true) (_ false))
       (and (> (array/length steps) 0) (match (get query scope) ((None) true) (_ false))
         (atoms-only (get (array/get steps (- (array/length steps) 1)) pattern))))))
 
@@ -629,10 +643,8 @@
             (variant _ Ok (if (matches-row doc table cells indices 0)
               (vector/push out (if (= column 0) row (array/get cells column))) ()))))
         (_ (variant _ Ok ())))))))
-    (hits (array/of-vector out))]
-    (do
-      (array/sort-with hits (lambda [a b] (order/compare (get a start) (get b start))))
-      (variant _ Ok hits))))
+    (hits (source-order (array/of-vector out)))]
+    (variant _ Ok hits)))
 
 (fn/private matches-row [(doc Document) (table Table) (cells (array/T reader/Form))
   (indices (array/T i32/T)) (i i32/T)] bool/T
@@ -641,8 +653,34 @@
       (get table source) (get (array/get (get table filters) i) value) (list/empty))
       (matches-row doc table cells indices (+ i 1)))))
 
+; Counts only written children and treats negative indices as distances from the end.
+(fn/private nth [(form reader/Form) (indices (array/T i32/T)) (i i32/T)] (option/T reader/Form)
+  (if (= i (array/length indices)) (variant _ Some form)
+    (match (get form value)
+      ((Group opener items)
+        (let/* [
+          (skip (if (= opener 40) 0 1))
+          (size (- (array/length items) skip))
+          (index (array/get indices i))
+          (at (if (< index 0) (+ size index) index))]
+          (if (i32/less-unsigned at size)
+            (nth (array/get items (+ skip at)) indices (+ i 1))
+            (variant _ None))))
+      (_ (variant _ None)))))
+
+; Only nested groups can put their projected children out of source order.
+(fn/private ordered [(forms (array/T reader/Form)) (i i32/T)] bool/T
+  (or (>= i (array/length forms))
+    (and (< (get (array/get forms (- i 1)) start) (get (array/get forms i) start))
+      (ordered forms (+ i 1)))))
+
 (fn/private project [(query T) (forms (array/T reader/Form))] (array/T reader/Form)
-  (if (get query names) (array/filter-map forms maybe-name) forms))
+  (match (get query projection)
+    ((Whole) forms)
+    ((Name) (array/filter-map forms maybe-name))
+    ((Nth indices)
+      (let hits (array/filter-map forms (lambda [form] (nth form indices 0)))
+        (if (ordered hits 1) hits (source-order hits))))))
 
 ; Returns matching forms in source order or a diagnostic for an incompatible table.
 ; Treat nested arrays as read-only because they belong to the indexed document.

@@ -2419,6 +2419,8 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
 | `(any (form fn) (form fn/private))` | Public and private function declarations |
 | `(name (form fn))` | Public function name atoms, including generic names |
+| `(nth (form fn) 2)` | Parameter lists of public functions |
+| `(nth (form fn main) -1)` | Last child of each public `main` declaration |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
 | `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
@@ -2472,6 +2474,24 @@ A replacement changes the selected names only and leaves references untouched.
 ```sh
 ./dx type --with-definition std/option.dx --select '(name (form fn))'
 ./dx select --forms '(name (enclosing (form fn) (atom text/format)))' pkg/catalog.dx
+```
+
+Use `(nth SELECTOR INDEX ...)` to extract one written child from each selected group.
+The first child is at index `0`, including the head of a call.
+Negative indices count back from the end, so `-1` selects the last child.
+Each further index descends one level.
+An empty group, an out-of-range index or an intermediate atom gives no match for that path.
+Indices are signed decimal 32-bit integers.
+The input selector must always return groups.
+The result can include groups, atoms and quoted strings, so it is suitable for structural edits and can be piped to another command with `--forms`.
+
+For example, the parameters in a function declaration follow the head and the function name.
+The next command reads the second parameter's name from the bracketed list in `array/filter-map`, yielding `transform`.
+The second command reads the last expression in the same function.
+
+```sh
+./dx select --forms '(nth (form fn filter-map) 2 1 0)' std/array.dx
+./dx select --forms '(nth (form fn filter-map) -1)' std/array.dx
 ```
 
 Chain two or more selectors in `child` or `inside`.
