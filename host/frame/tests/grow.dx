@@ -1,0 +1,8 @@
+; Permits an extra page in the guest to exercise the host's linear memory cap.
+(memory output 1 2)
+; Supplies the canonical list descriptor.
+(export "memory" (memory output))
+
+; Returns the empty list at address zero only if the host denies a second page.
+(fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
+  (if (= (memory/grow output 1) -1) 0 (trap)))

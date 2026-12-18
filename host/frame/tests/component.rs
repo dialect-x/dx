@@ -68,13 +68,41 @@ fn rejects_oversized_input_before_compilation() {
 }
 
 #[test]
+fn keeps_linear_memory_within_one_page_at_load_and_render() {
+  let error = Player::new(&build("host/frame/tests", "large"))
+    .err()
+    .unwrap();
+  assert!(error.to_string().contains("one page"), "{error:#}");
+  let mut player = Player::new(&build("host/frame/tests", "grow")).unwrap();
+  assert!(player.render(1, 1, 1).unwrap().is_empty());
+}
+
+#[test]
 fn lifts_full_and_empty_lists_and_reports_guest_traps() {
   let bytes = build("host/frame/tests", "probe");
   let mut player = Player::new(&bytes).unwrap();
   let frame = player.render(1, 9, 3276).unwrap();
   assert_eq!(frame.len(), 3276);
   assert!(player.render(1, 9, 0).unwrap().is_empty());
-  assert_eq!(words(&frame), vec![(-1, -2, 1, 9, 0xff030201); 3276]);
+  for (i, item) in frame.iter().enumerate() {
+    assert_eq!(item.x, i as i32 - 1);
+    assert_eq!(
+      (item.y, item.width, item.height, item.rgba),
+      (-2, 1, 9, 0xff030201)
+    );
+  }
+  // Across these ticks the guest must reclaim prior batches to stay within its heap.
+  let expected = words(&frame);
+  for _ in 0..32 {
+    assert_eq!(words(&player.render(1, 9, 3276).unwrap()), expected);
+  }
+  let error = player.render(1, 9, 1_048_576).unwrap_err();
+  assert!(
+    error
+      .downcast_ref::<wasmtime::GcHeapOutOfMemory<()>>()
+      .is_some(),
+    "{error:#}"
+  );
 
   // A trapped component instance cannot be reused to test a second failure.
   for (width, length) in [(1, 3277), (256, 1)] {
