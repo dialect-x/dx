@@ -397,6 +397,11 @@ Execute both outcomes and count setup calls separately from callback invocations
 Setup inside a returning branch must run only on that branch.
 Dropping the error target must allow a forbidden host call through `Err`.
 
+Run `node verify/effect.mjs --model optionalSplit --mutate` for 640 factories returning those two closures through one or two standard options.
+The 2,240 executions include an absent branch at each depth.
+Compare both inferred invocation rows and the setup row with actual calls and results.
+Treating a reachable `Some` as absent must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model splitPropagation --mutate` for 192 factories with callbacks in both cases and a propagated failure.
 Compare direct propagation, an identity mapper and an option fallback.
 Count setup calls in the operand, continuation or fallback and check both invocation rows.

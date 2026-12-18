@@ -9362,6 +9362,41 @@
         (_ false))
       (result/is-ok (check (text/replace both "[setup]" "[setup read tick]") "")))))
 
+(test "split result callbacks follow optional layers and keep setup on absent paths"
+  (let/* [
+    (dep (text/format "(import std/option :as o) (import std/result :as r) "
+      "(import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(type/alias (Maybe A) (o/T (o/T A))) "
+      "(fn make [(n i32/T) (x (-> i32/T)) (y (-> i32/T))] (Maybe (r/T (-> i32/T) (-> i32/T))) "
+      "(do (if (= n 0) (do (setup) (return (variant _ Some (variant _ None)))) ()) "
+      "(if (= n 1) (variant _ Some (variant _ Some (variant _ Ok (lambda [] (x))))) "
+      "(variant _ Some (variant _ Some (variant _ Err y))))))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn run [(n i32/T)] i32/T :effects [dep/setup read] "
+      "(let via dep/make (match (via n read tick) ((Some (Some (Ok f))) (f)) (_ 0))))"))
+    (drop (text/replace (text/replace code "(f)" "0") "[dep/setup read]" "[dep/setup]"))
+    (rejects (lambda [(input text/T) (path text/T)] bool/T
+      (match (check input dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check drop dep))
+      (rejects (text/replace code "Ok f" "Err f") "run -> tick -> env.tick")
+      (rejects (text/replace code "via n read tick" "via n tick read") "run -> tick -> env.tick")
+      (rejects (text/replace drop "[dep/setup]" "[]") "dep/setup -> env.setup"))))
+
+(test "split result callbacks keep an incomplete optional branch conservative"
+  (let code (text/format "(import std/option) (import std/result) "
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(flag bool/T)] (option/T (result/T (-> i32/T) (-> i32/T))) "
+    "(variant _ Some (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] 1))))) "
+    "(fn run [(flag bool/T)] i32/T :effects [] (do (make flag) 0))")
+    (match (check code "")
+      ((Err {message message}) (text/contains message "run -> make -> read -> env.read"))
+      (_ false))))
+
 (test "split result callbacks keep setup on early exits and the continuation"
   (let/* [
     (code (text/format

@@ -567,7 +567,7 @@ Invoking the saved closure repeatedly calls `f` each time without repeating setu
 Calling an alias before returning also requires permission in the factory.
 Passing the saved closure to another function or storing it in a record can make the checker require that permission conservatively.
 
-The checker can infer the same dependency inside one standard option.
+The checker can infer the same dependency inside a standard option.
 For example, `(variant _ Some (lambda [] (f)))` can return a callback that uses the row of `f`.
 The row appears inside `option/T` on the callback arrow or native `FnRef`.
 Matching the option does not call its payload.
@@ -583,6 +583,29 @@ The payload can name a function or callback parameter directly or wrap it in a f
 A guarded early return can supply one case while the continuation supplies the other.
 For example, `(do (if flag (do (setup) (return (variant _ Err tick))) ()) (variant _ Ok read))` requires permission for `setup` even when the caller discards the result.
 Only the returning branch executes `setup`.
+
+You can wrap the result in consecutive standard options.
+Each `Some` keeps the two invocation effects separate.
+
+```dx
+(import std/option :as o)
+(import std/result :as r)
+
+(fn/private choose [(n i32/T) (run (-> i32/T)) (recover (-> i32/T))]
+  (o/T (o/T (r/T (-> i32/T) (-> i32/T))))
+  (if (= n 0) (return (variant _ None))
+    (variant _ Some (variant _ Some
+      (if (= n 1) (variant _ Ok run) (variant _ Err (lambda [] (recover))))))))
+
+(fn/private resolve [(n i32/T)] i32/T :effects []
+  (match (choose n (lambda [] 42) (lambda [] 7))
+    ((Some (Some (Ok task))) (task))
+    ((Some (Some (Err fallback))) (fallback))
+    (_ 0)))
+
+(test "an optional result keeps the two inferred callbacks independent"
+  (and (= (resolve 0) 0) (= (resolve 1) 42) (= (resolve 2) 7)))
+```
 
 When both cases carry callbacks, a failure from `try/result` or a fallback from `try/option` contributes to the `Err` invocation row.
 An intermediate success contributes to the final `Ok` row only if the factory returns it.

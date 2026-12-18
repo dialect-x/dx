@@ -1430,6 +1430,19 @@
     (expected (text/format "(-> bool/T " slots " (result/T " slots ") :effects [setup])"))]
     (and (text/= (query 3 5) expected) (text/= (query 5 26) expected))))
 
+(test "split result callbacks keep optional layers and independent rows on declarations and calls"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/option :as o) (import std/result :as r)\n"
+      "(import/fn setup \"env\" \"setup\" [] i32/T)\n"
+      "(fn make [(n i32/T) (x (-> i32/T)) (y (-> i32/T))] (o/T (o/T (r/T (-> i32/T) (-> i32/T))))\n"
+      "  (do (if (= n 0) (do (setup) (return (variant _ None))) ())\n"
+      "    (variant _ Some (variant _ Some (if (= n 1) (variant _ Ok x) (variant _ Err (lambda [] (y))))))))\n"
+      "(fn run [] i32/T (let _ (make 1 setup setup) 0))")))
+    (slots "(-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])")
+    (want (text/format "(-> i32/T " slots " (o/T (o/T (r/T " slots "))) :effects [setup])"))]
+    (and (text/= (query 3 5) want) (text/= (query 6 26) want))))
+
 (test "pipeline propagation keeps deferred callback effects on the right result case"
   (let/* [
     (query (wrapper-query (text/format

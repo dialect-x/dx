@@ -3405,7 +3405,7 @@
 (fn/private forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
-      :when (optional-callback (get expr type))
+      :when (or (optional-callback (get expr type)) (function/option-result (get expr type)))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ((TryOption _ operand _) :when (and (optional-callback (get operand type)) (single-exit operand))
       (forwarding-result uses operand (list/prepend (variant _ Setup expr operand) parents)))
@@ -3434,6 +3434,11 @@
     ((Empty) true)
     ((Link expr rest)
       (match (get expr op)
+        ((:or (Absent) (Variant _ {name "None"} (:array)))
+          :when (function/option-result (get expr type)) (direct-result rest))
+        ((:or (Present value) (Variant _ {name "Some"} (:array value)))
+          :when (function/option-result (get expr type))
+          (direct-result (list/prepend value rest)))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (:or (Function _ _) (Local _))}))
           (direct-result rest))
         ((Variant _ {name (:or "Ok" "Err")} (:array {op (TryResult _ operand _)}))
@@ -3449,7 +3454,7 @@
         (_ false)))))
 
 (fn/private split-candidate [(type signature/Type)] bool/T
-  (match (propagation/parts type)
+  (match (propagation/parts (default/row-leaf type))
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
         (match (signature/underlying type)
@@ -3890,7 +3895,7 @@
           (_ (list/prepend (variant Parent Exits (specialize bindings result) failures) (list/empty)))))]
         (do
           (array/for-each values (lambda [value]
-            (invoke search work (if (propagation/is-result result)
+            (invoke search work (if (or (propagation/is-result result) (function/option-result result))
               (case-targets (resume-value bindings scope parents (known-value bindings scope value)) tag)
               (targets bindings scope value)) (list/empty))))
           (finish index cache root search resolve))))

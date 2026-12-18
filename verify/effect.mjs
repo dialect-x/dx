@@ -4646,14 +4646,23 @@ function* intermediateResults() {
   }
 }
 
-function* splitCases(propagate) {
+function* optionalSplit() {
+  yield* splitCases(false, 2)
+  yield* splitCases(false, 1)
+}
+
+function* splitCases(propagate, depth = 0) {
+  const wrap = (head, value) => wrapResult(head, depth, value)
+  const some = value => wrap('variant _ Some', value)
+  const pattern = tag => wrap('Some', `(${tag} f)`)
+  const param = depth ? '(n i32/T)' : '(flag bool/T)'
   for (const ok of targets) for (const err of targets) {
     for (const forward of [false, true]) for (const setup of [false, true]) {
       for (const use of ['Ok', 'Err', 'both', 'discard']) {
         const params = forward ? ' (x (-> i32/T)) (y (-> i32/T))' : ''
         const args = forward ? ` ${ok} ${err}` : ''
-        const success = `(variant _ Ok (lambda [] (${forward ? 'x' : ok})))`
-        const failure = `(variant _ Err (lambda [] (${forward ? 'y' : err})))`
+        const success = some(`(variant _ Ok (lambda [] (${forward ? 'x' : ok})))`)
+        const failure = some(`(variant _ Err (lambda [] (${forward ? 'y' : err})))`)
         const eager = expr => setup ? `(do (tick) ${expr})` : expr
         const early = tag => eager(`(return ${tag})`)
         const operand = `(if flag (variant (result/T i32/T (-> i32/T)) Ok 1) ${failure})`
@@ -4668,19 +4677,26 @@ function* splitCases(propagate) {
           [`(do (if flag () ${early(failure)}) ${success})`, 0],
           [`(let _ (if flag ${early(success)} ()) ${failure})`, 1],
           [`(do (match flag (true ()) (false ${early(failure)})) ${success})`, 0],
-          [eager(`(if flag (variant _ Ok ${forward ? 'x' : ok}) (variant _ Err ${forward ? 'y' : err}))`), null]
+          [eager(`(if flag ${some(`(variant _ Ok ${forward ? 'x' : ok})`)} ${some(`(variant _ Err ${forward ? 'y' : err})`)})`), null]
         ]
         const called = tag => tag === use || use === 'both'
         const action = tag => called(tag) ? '(f)' : '0'
-        for (const [body, branch] of choices) {
-          const text = `(import std/result)${propagate ? ' (import std/option)' : ''}
+        for (const [choice, branch] of choices) {
+          let body = depth ? `(let flag (= n 1) ${choice})` : choice
+          for (let i = 0; i < depth; i++) {
+            const absent = wrapResult('variant _ Some', i, '(variant _ None)')
+            body = `(if (= n ${i + 2}) ${eager(absent)} ${body})`
+          }
+          const arms = ['Ok', 'Err'].map(tag => `(${pattern(tag)} ${action(tag)})`)
+          if (depth) arms.push('(_ 0)')
+          const text = `(import std/result)${propagate || depth ? ' (import std/option)' : ''}
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 3)
-(fn make [(flag bool/T)${params}] (result/T (-> i32/T) (-> i32/T))
+(fn make [${param}${params}] ${wrap('option/T', '(result/T (-> i32/T) (-> i32/T))')}
   ${body})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (match (make flag${args}) ((Ok f) ${action('Ok')}) ((Err f) ${action('Err')})))`
+(fn root [${param}] i32/T :effects [tick]
+  (match (make ${depth ? 'n' : 'flag'}${args}) ${arms.join(' ')}))`
           const runs = [err, ok].map((target, input) => {
             const used = called(input ? 'Ok' : 'Err')
             const calls = Number(used && target === 'read')
@@ -4688,7 +4704,9 @@ function* splitCases(propagate) {
           })
           const row = (target, slot) => `(-> i32/T :effects [${forward ? `(row ${slot})` : target === 'read' ? 'read' : ''}])`
           const results = `${row(ok, 1)} ${row(err, 2)}`
-          const type = `(-> bool/T${forward ? ' ' + results : ''} (result/T ${results}) :effects [${setup ? 'tick' : ''}])`
+          const result = wrap('option/T', `(result/T ${results})`)
+          const type = `(-> ${depth ? 'i32/T' : 'bool/T'}${forward ? ' ' + results : ''} ${result} :effects [${setup ? 'tick' : ''}])`
+          for (let i = 0; i < depth; i++) runs.push({input: i + 2, calls: 0, ticks: Number(setup), result: 0})
           const witness = runs.find(run => run.calls)
           yield {text, runs, expected: !!witness, input: witness?.input,
             queries: [['5 5', type]], replay: text.replace(' :effects [tick]', '')}
@@ -6094,6 +6112,14 @@ function* pipelineExits() {
 
 const invokeResult = '(invoke search work (result-input-targets shape tag) (list/empty))'
 const resultDependency = '(result-input-targets shape (get (get dep binding) tag))'
+
+// Treating a reachable case as absent must expose a forbidden import.
+function excludePayload(name) {
+  const project = '(project-slots scope expected parts (get entry slots) partial)'
+  return [`((Some entry) ${project})`,
+    `((Some entry) (if (text/= (get expected name) "${name}") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) ${project}))`]
+}
+
 const models = [
   [pipelineExits, 64, '(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))',
     '(need operand rest)', 'compiler/demand.dx'],
@@ -6137,8 +6163,8 @@ const models = [
     '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view errors))'],
   [intermediateResults, 384, '(variant _ Direct (success-targets value))', '(variant _ Direct (list/empty))'],
   [splitPropagation, 192, '(list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next)', 'next'],
-  [splitResults, 320, '((Some entry) (project-slots scope expected parts (get entry slots) partial))',
-    '((Some entry) (if (text/= (get expected name) "Err") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) (project-slots scope expected parts (get entry slots) partial)))'],
+  [splitResults, 320, ...excludePayload('Err')],
+  [optionalSplit, 640, ...excludePayload('Some')],
   [nestedPropagation, 256, '(get (get call view) errors)) next)', '(list/take (get (get call view) errors) 1)) next)'],
   [failureResults, 24, '(set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
@@ -6540,7 +6566,7 @@ async function verify(command, source, count, mutation = null, evidence, worker)
         } else if (source === resultSequences || source === optionalResults || source === optionFallbacks || source === raisedErrors || source === payloadResults || source === propagatedResults) {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
+        } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === optionalSplit || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
           const fixed = source === rowChoices ? ' tick' : ''
@@ -6613,7 +6639,7 @@ try {
   if (build) build(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
