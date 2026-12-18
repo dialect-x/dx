@@ -1,8 +1,9 @@
 ; @module
-; Packs the pinned Unicode Character Database into the private tables used by `std/unicode`.
+; Packs the pinned Unicode Character Database into tables for `std/unicode` and `std/character`.
 
 (import std/array)
 (import std/ascii)
+(import std/bool)
 (import std/hex)
 (import std/iter)
 (import std/map)
@@ -51,6 +52,67 @@
           (array/set out (+ i 5) (digit n 0))
           (+ i 6))))
       (text/format "(fn/private " name " [] text/T\n  \"" (text/from-code-units out 0 (array/length out)) "\")\n"))))
+
+; UnicodeData describes large ranges by consecutive First and Last rows with the same category.
+(fn/private classify [(lines (array/T text/T)) (i i32/T) (classes byte-array/T)] unit/T
+  (if (= i (array/length lines)) ()
+    (let/* [
+      (fields (text/split (array/get lines i) ";"))
+      (start (code (array/get fields 0)))
+      (name (array/get fields 1))
+      (category (array/get fields 2))
+      (suffix ", First>")
+      (kind (match category ((:or "Lu" "Ll" "Lt" "Lm" "Lo") 1) ("Nd" 2) (_ 0)))
+      (next (+ i 1))]
+      (if (text/ends-with name suffix)
+        (let/* [
+          (last (text/split (array/get lines next) ";"))
+          (end (code (array/get last 0)))
+          (prefix (text/slice name 0 (- (text/code-unit-length name) (text/code-unit-length suffix))))]
+          (do
+            (ensure (and (> end start) (text/= category (array/get last 2))
+              (text/= (array/get last 1) (text/format prefix ", Last>"))))
+            (byte-array/fill classes start kind (+ (- end start) 1))
+            (classify lines (+ next 1) classes)))
+        (do
+          (ensure (! (text/ends-with name ", Last>")))
+          (byte-array/set classes start kind)
+          (classify lines next classes))))))
+
+(fn/private block-count [(classes byte-array/T) (kind i32/T) (i i32/T)] i32/T
+  (if (< i 0) 0
+    (if (= kind (byte-array/get classes i)) (+ (i32/>>> i 12) 1)
+      (block-count classes kind (- i 1)))))
+
+; Emit alternating start and exclusive end offsets within each block of 4096 code points.
+(fn/private boundaries [(classes byte-array/T) (kind i32/T) (base i32/T) (i i32/T)
+  (inside bool/T) (out Units)] unit/T
+  (let member (and (< i 4096) (= kind (byte-array/get classes (+ base i))))
+    (do
+      (if (bool/!= member inside) (vector/push out i) ())
+      (if (= i 4096) () (boundaries classes kind base (+ i 1) member out)))))
+
+(fn/private category-table [(name text/T) (classes byte-array/T) (kind i32/T)] text/T
+  (let/* [
+    (count (block-count classes kind (- (byte-array/length classes) 1)))
+    (index ((vector/create i32/T)))
+    (ranges ((vector/create i32/T)))]
+    (do
+      (iter/for-each (iter/range 0 (+ count 1)) (lambda [block]
+        (do
+          (vector/push index (+ (+ count 1) (vector/length ranges)))
+          (if (= block count) () (boundaries classes kind (* block 4096) 0 false ranges)))))
+      (array/for-each (array/of-vector ranges) (lambda [value] (vector/push index value)))
+      (literal name index))))
+
+; Generates separate letter and decimal digit ranges from verified UnicodeData.txt.
+(fn category-tables [(data text/T)] text/T
+  (let classes (byte-array/repeat 0 1114112)
+    (do
+      (classify (text/lines data) 0 classes)
+      ; ASCII uses direct predicates in both entry points.
+      (byte-array/fill classes 0 0 128)
+      (text/format (category-table "letter-ranges" classes 1) "\n" (category-table "digit-ranges" classes 2)))))
 
 (fn/private characters [(data text/T) (upper Mapping) (lower Mapping)
   (canonical Mapping) (compatibility Mapping) (combining Units)] unit/T

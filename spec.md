@@ -125,7 +125,7 @@ The [stream tests](tests/utf8-stream.test.dx) check original error offsets and i
 The [Unicode table generator](tools/unicode-table.dx) now runs in dX.
 The [command](tools/unicode.dx) checks each input digest before decoding.
 Use [the launcher](tools/unicode.sh) with a local UCD directory to work offline.
-It compares the generated file by default and replaces the source atomically only with `--write`.
+It compares the generated files by default and replaces each changed file atomically only with `--write`.
 
 Direct functions can grant either callback case of a standard result beneath consecutive standard options.
 The [effect checker](compiler/effect.dx) keeps `Ok` and `Err` separate through each `Some`, including the layer supplied by an optional argument.
@@ -202,10 +202,14 @@ Later edits keep the same worker and the [launcher tests](tests/local-compiler.m
 The [type-query checks](tests/type-query.mjs) compare batched command output with individual resident answers at the same source locations.
 Raw lookups share compiled code in fresh instances and compare granted and denied reads with the Wasmtime command.
 
+[Character classification](std/character.dx) recognizes Unicode 17.0.0 letters and decimal digits.
+Each predicate links only its own table.
+The [Unicode verifier](verify/unicode.mjs) compares all four character predicates over the full code point range.
+
 ## Next small milestone
 
-Add Unicode letter and decimal digit predicates to the character module.
-Verify every code point, measure standalone sizes and keep the existing scalar and whitespace clients independent of the new tables.
+Provide default extended grapheme cluster boundaries and a lazy cluster iterator.
+Check Unicode 17 conformance, malformed host text, long joining sequences and original UTF-16 positions.
 
 ## Implementation notes
 

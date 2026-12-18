@@ -1,7 +1,8 @@
 (import std/ascii)
+(import std/bool)
+(import std/character)
 (import std/iter)
 (import std/text)
-(import std/character)
 (import std/u16-array :as units)
 
 ; This ordered fixture expands the White_Space rows in Unicode 17.0.0 PropList.txt.
@@ -69,3 +70,39 @@
     (character/is-scalar 1114111)
     (! (character/is-scalar 1114112))
     (! (character/is-scalar 2147483647))))
+
+(fn/private neither [(code i32/T)] bool/T
+  (and (! (character/is-letter code)) (! (character/is-digit code))))
+
+(fn/private exact-run [(test (-> i32/T bool/T)) (first i32/T) (last i32/T)] bool/T
+  (and (! (test (- first 1))) (iter/all (iter/range first (+ last 1)) test) (! (test (+ last 1)))))
+
+(test "Latin-1 letter and digit categories separate ordinal indicators from superscripts"
+  (iter/all (iter/range 0 256) (lambda [code]
+    (let letter (match code
+      ((:or (:range 65 90) (:range 97 122) 170 181 186 (:range 192 214) (:range 216 246) (:range 248 255)) true)
+      (_ false))
+      (and (bool/= (character/is-letter code) letter)
+        (bool/= (character/is-digit code) (ascii/is-digit code)))))))
+
+(test "letters include titlecase and modifier letters but exclude alphabetic marks and Roman numerals"
+  (and (character/is-letter 453) (character/is-letter 688)
+    (neither 837) (neither 8555) (neither 9312)))
+
+(test "ideographic and Hangul letter ranges span complete blocks and include both endpoints"
+  (and (exact-run character/is-letter 13312 19903)
+    (exact-run character/is-letter 44032 55203)
+    (exact-run character/is-letter 131072 173791)
+    (character/is-letter 205744) (character/is-letter 210041) (neither 210042)))
+
+(test "decimal digits include Tolong Siki and contiguous mathematical styles"
+  (and (exact-run character/is-digit 1632 1641)
+    (exact-run character/is-digit 65296 65305)
+    (exact-run character/is-digit 73184 73193)
+    (exact-run character/is-digit 120782 120831)
+    (exact-run character/is-digit 130032 130041)))
+
+(test "letter and digit predicates reject surrogates, noncharacters and out-of-range integers"
+  (and (iter/all (iter/range 55296 57344) neither)
+    (neither -2147483648) (neither -1) (neither 65535)
+    (neither 1114111) (neither 1114112) (neither 2147483647)))

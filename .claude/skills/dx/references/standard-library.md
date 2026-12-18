@@ -2583,7 +2583,6 @@ A snapshot preserves every UTF-16 unit, including an unpaired surrogate at a fra
 Later appends leave previous snapshots unchanged.
 An append that would exceed 2,147,483,647 code units traps before modifying the builder.
 Appending empty text has no effect.
-Snapshots preserve UTF-16 code units in insertion order and remain valid after further appends.
 
 JSON-style string literals have source type `text/T`.
 Text is immutable.
@@ -2745,6 +2744,24 @@ Use [std/character](../../../../std/character.dx) to classify an integer without
 `character/is-scalar` accepts values from 0 through U+10FFFF except surrogates.
 `character/is-whitespace` checks the Unicode 17.0.0 [White_Space property](https://www.unicode.org/Public/17.0.0/ucd/PropList.txt).
 It includes U+0085 and nonbreaking spaces and excludes U+FEFF and U+200B.
+
+`character/is-letter` checks the five Unicode [letter categories](https://www.unicode.org/reports/tr44/tr44-36.html#General_Category_Values).
+`character/is-digit` recognizes decimal digits in any script, including Arabic-Indic and fullwidth digits.
+It excludes superscripts, fractions and letters used as numerals.
+Use `ascii/is-digit` when a format requires ASCII decimal digits.
+All four character predicates return false for unpaired surrogates and integers outside the Unicode range.
+
+```dx
+(import std/ascii)
+(import std/character)
+
+(test "Unicode decimal digits include Arabic-Indic digits and exclude superscripts"
+  (and
+    (character/is-letter (text/code-unit-at "λ" 0))
+    (character/is-digit (text/code-unit-at "٣" 0))
+    (! (ascii/is-digit (text/code-unit-at "٣" 0)))
+    (! (character/is-digit (text/code-unit-at "³" 0)))))
+```
 
 Use `text/trim-start`, `text/trim-end` and `text/trim` for Unicode whitespace at the edges of a string.
 They preserve interior whitespace and unpaired UTF-16 units.

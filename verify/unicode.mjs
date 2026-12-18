@@ -8,7 +8,7 @@ import {compileStandalone} from '../tools/standalone.mjs'
 
 const [compiler, ucd] = process.argv.slice(2)
 assert(compiler && ucd, 'Usage: node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY')
-assert.equal(process.versions.unicode, '17.0', 'Use a Node runtime with Unicode 17.0 for casing and normalization checks')
+assert.equal(process.versions.unicode, '17.0', 'Use a Node runtime with Unicode 17.0 for character, casing and normalization checks')
 const dir = mkdtempSync(join(tmpdir(), 'dx-unicode-'))
 try {
   process.env.DX_CACHE_DIR = join(dir, 'cache')
@@ -28,6 +28,33 @@ try {
   writeFileSync(path, '(import std/unicode)\n' + base)
   assert.deepEqual(compile('value'), original)
   console.log('Identical unused import build in bytes:', original.length)
+  const properties = {
+    'is-letter': /\p{Letter}/u,
+    'is-digit': /\p{Decimal_Number}/u,
+    'is-whitespace': /\p{White_Space}/u,
+    'is-scalar': /\P{Surrogate}/u,
+  }
+  writeFileSync(path, [
+    '(import std/character)',
+    base,
+    ...Object.keys(properties).map(name => `(fn ${name} [(c i32/T)] bool/T (character/${name} c))`),
+  ].join('\n'))
+  assert.deepEqual(compile('value'), original)
+  const categories = new WebAssembly.Instance(new WebAssembly.Module(compile(...Object.keys(properties)))).exports
+  for (const [name, pattern] of Object.entries(properties)) {
+    for (let code = 0; code <= 0x10ffff; code++) {
+      const expected = Number(pattern.test(String.fromCodePoint(code)))
+      if (categories[name](code) !== expected) assert.fail(name + ' at U+' + code.toString(16).toUpperCase())
+    }
+    console.log('Verified', name, 'over every code point')
+  }
+  const basic = compile('is-scalar', 'is-whitespace').length
+  const digits = compile('is-digit').length
+  const letters = compile('is-letter').length
+  const both = compile('is-digit', 'is-letter').length
+  assert(basic < digits && digits < letters && letters < both, 'Character tables should link independently')
+  console.log('Character probe sizes in bytes:', {basic, digits, letters, both})
+
   const forms = ['nfd', 'nfc', 'nfkd', 'nfkc']
   const conversions = ['fold-case', 'uppercase', 'lowercase', ...forms]
   const predicates = forms.map(form => 'is-' + form)

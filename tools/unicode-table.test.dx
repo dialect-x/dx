@@ -21,6 +21,20 @@
 (fn/private has-table [(output text/T) (name text/T) (expected text/T)] bool/T
   (text/contains output (text/format "(fn/private " name " [] text/T\n  \"" expected "\")")))
 
+(test "category ranges merge adjacent letters, split blocks and preserve empty blocks"
+  (let/* [
+    (data (text/format "0030;ZERO;Nd\n0041;A;Lu\n0FFE;B;Lu\n0FFF;<Example, First>;Lo\n"
+      "1002;<Example, Last>;Lo\n1003;C;Lt\n1004;ONE;Nd\n1005;TWO;Nd\n"
+      "1006;THREE;Nl\n2000;FOUR;No\n3000;MODIFIER;Lm\n"))
+    (out (unicode-table/category-tables data))]
+    (and (has-table out "letter-ranges" "\\u0005\\u0007\\u0009\\u0009\\u000b\\u0ffe\\u1000\\u0000\\u0004\\u0000\\u0001")
+      (has-table out "digit-ranges" "\\u0003\\u0003\\u0005\\u0004\\u0006"))))
+
+(test "categories with only ASCII members need no range data"
+  (let out (unicode-table/category-tables "0030;ZERO;Nd\n0041;A;Lu\n")
+    (and (has-table out "letter-ranges" "\\u0001")
+      (has-table out "digit-ranges" "\\u0001"))))
+
 (test "case rows pack alternating deltas, expansions and separate planes"
   (let/* [
     (fold (text/format "00C2; C; 00E2;\n00C0; C; 00E0;\n10400; C; 10428;\n"

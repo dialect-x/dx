@@ -11,7 +11,6 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-file=$repo/std/unicode.dx
 "$repo/dx" build "$repo/tools/unicode.dx" -o "$work/unicode.wasm"
 runner=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 if (( $# )); then
@@ -24,15 +23,23 @@ else
   done < "$work/sources"
 fi
 
-cat "$file" > "$work/original"
-"${runner[@]}" --dir "$directory::." "$work/unicode.wasm" < "$work/original" > "$work/generated"
-if cmp -s "$work/original" "$work/generated"; then exit 0; fi
+changed=()
+for module in unicode character; do
+  cat "$repo/std/$module.dx" > "$work/$module.original"
+  "${runner[@]}" --dir "$directory::." "$work/unicode.wasm" "$module" < "$work/$module.original" > "$work/$module.dx"
+  if ! cmp -s "$work/$module.original" "$work/$module.dx"; then changed+=("$module"); fi
+done
+if (( ${#changed[@]} == 0 )); then exit 0; fi
 if (( !write )); then
   echo 'Regenerate with tools/unicode.sh --write' >&2
   exit 1
 fi
 stage=$(mktemp -d "$repo/std/.unicode.XXXXXXXX")
 trap 'rm -rf -- "$work" "$stage"' EXIT
-cat "$work/generated" > "$stage/unicode.dx"
-cmp "$work/original" "$file"
-mv "$stage/unicode.dx" "$file"
+for module in "${changed[@]}"; do
+  cat "$work/$module.dx" > "$stage/$module.dx"
+  cmp "$work/$module.original" "$repo/std/$module.dx"
+done
+for module in "${changed[@]}"; do
+  mv "$stage/$module.dx" "$repo/std/$module.dx"
+done
