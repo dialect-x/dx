@@ -141,9 +141,8 @@ The reader preserves handler order and reports `InvalidResumeHandler` at an unkn
 
 Declaration recovery supports `cont.new`, `cont.bind` and `resume` with or without handlers.
 It emits [one-shot continuation operations](wasm-interop.md#one-shot-continuations).
-The continuation must be a root in a singleton recursion group.
-Its underlying function must be an earlier final root in a singleton group.
-The reader uses `cont/T` for a final continuation and [declares a name](types.md#named-continuations) such as `(cont/type Job (FnRef i32/T i32/T) :wasm/open)` for an open one.
+A continuation root can name an earlier final function root in a singleton group or [share a recursion group with its callback](#recursive-functions-and-continuations).
+For a singleton continuation the reader uses `cont/T` for a final type and [declares a name](types.md#named-continuations) such as `(cont/type Job (FnRef i32/T i32/T) :wasm/open)` for an open one.
 Equivalent open roots share a name even if their function signatures use different type indices.
 A name used only inside the recovered module gets a private declaration.
 Construction selects an open target explicitly with `(as Job (cont/new worker))`.
@@ -183,7 +182,7 @@ The payload-free tag, peer and outgoing continuation must agree on the entire fi
 The outgoing continuation’s parameters supply the replies when the peer resumes it.
 Bind multiple replies in declaration order as a nested pair pattern.
 A zero-reply switch still executes.
-Resolve the outgoing continuation through earlier singleton types and stop at its underlying signature to bound type expansion.
+Resolve the outgoing continuation through earlier types or through its named callback in the same group.
 
 Recover [exceptional resumption](wasm-interop.md#raising-an-exception-at-the-suspension-point) as `cont/resume-throw` or `cont/resume-throw-ref`.
 The exception replaces the normal reply arguments.
@@ -211,8 +210,8 @@ A reachable `suspend` becomes [`cont/suspend`](wasm-interop.md#suspending-at-a-t
 Declaration recovery resolves local and imported tags, checks the payload operands in declaration order and places the replies on the stack in declaration order.
 The payload and replies may themselves contain typed continuations.
 A tag such as `(tag spawn [(cont/T [])] (Nullable (cont/T [])))` sends a non-null job to the handler and accepts a nullable job on resumption.
-The tag signature and underlying function must each be final roots in singleton recursion groups.
-A tag may refer to a final or open continuation root in its own singleton group.
+The tag signature must be a final root in a singleton recursion group.
+A tag may refer to a continuation in a singleton group or in a [recursive pair](#recursive-functions-and-continuations).
 Multiple replies use one nested pair binding so the suspension executes once.
 Execute the suspension even when the tag has no reply or the next instruction drops it.
 A missing tag or unsupported signature reports `UnsupportedSuspend` with the tag index.
@@ -660,6 +659,35 @@ Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.
 The [callback tests](../../../../tests/callback-recovery.mjs) link exports recovered together and separately, reject swapped providers and invoke the chosen type through both a function reference and a table.
 
+### Recursive functions and continuations
+
+A function and a continuation can form a two-member recursion group when each refers to the other.
+The function must take or return the continuation and the continuation must name the function.
+Neither member can have a parent.
+The [reader](../../../../std/wasm.dx) retains both positions in `wasm/rec` and preserves each member’s `:wasm/open` flag independently.
+For example, a continuation can precede its callback.
+
+```dx
+(cont/type/private Job Step :wasm/open)
+(fn/type/private Step (FnRef (Nullable Job) i32/T))
+(wasm/rec [Job Step])
+
+(fn/private step [(next (Nullable Job))] i32/T :wasm/type Step
+  (match next (null 42) ((non-null job) (cont/resume job (ref/null Job)))))
+
+; Runs the recovered callback through its declared continuation.
+(fn answer [] i32/T
+  (let job (as Job (cont/new (ref/func step)))
+    (cont/resume job (ref/null Job))))
+```
+
+A function implementing the grouped callback uses `:wasm/type Step`.
+An otherwise identical function outside the group has a different Wasm type.
+The [continuation tests](../../../../tests/continuation-recovery.mjs) call both signatures through one table and check that the mismatched call traps.
+Equivalent copies of a complete group reuse the same pair of declarations.
+Each use of the group charges the shared signature once against the expansion limit.
+A reference back to either member ends that branch of the expansion.
+
 ### Records with recursive callbacks
 
 A record and its callback can appear in either order in a two-member Wasm recursion group.
@@ -1083,7 +1111,7 @@ The source compiler may inline unnamed values.
 
 Use `(wasm/all-declarations bytes)` to recover every local function and export.
 The reader schedules definitions in function-index order and writes each body once, including unused helpers.
-A local function can use a final root type in a singleton group, a member of a [group of function types](#groups-of-function-types) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
+A local function can use a final root type in a singleton group, a member of a [group of function types](#groups-of-function-types), a [recursive continuation’s callback](#recursive-functions-and-continuations) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
 An unsupported body fails the whole request.
 Named export selections can omit an unrelated unsupported body.
 Recovered definitions are private, and multi-value modules declare `(module/exports explicit)` so `std/pair` dependencies do not add host exports.
@@ -1830,11 +1858,12 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
-Callbacks at module scope can use standalone function types with or without parents, [groups of function types](#groups-of-function-types) or [callbacks in recursive records](#records-with-recursive-callbacks).
+Callbacks at module scope can use standalone function types with or without parents, [groups of function types](#groups-of-function-types), [recursive function and continuation pairs](#recursive-functions-and-continuations) or [callbacks in recursive records](#records-with-recursive-callbacks).
 Ordinary callback slots can refer to earlier singleton functions, continuations and supported groups of records or arrays.
 Records and standalone continuation roots may be non-final among those dependencies.
 A recursive callback can also refer directly to its own record.
-The function underlying a continuation must precede the continuation itself.
+A function underlying a singleton continuation must precede the continuation.
+Within a recursive pair either member can come first.
 A continuation and its underlying function occupy one level together.
 Repeated uses of a named open continuation still count against the enclosing signature’s expansion limit.
 At level 16, scalar and supported abstract reference slots still work.

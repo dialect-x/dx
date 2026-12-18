@@ -634,11 +634,15 @@ It still evaluates the closure and passes that invocation’s environment.
 An immutable alias may forward the same code address.
 The [closure tests](tests/closure.mjs) cover fresh captures, a later reference to the callee and a loop that replaces the callback.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) recovers a mutually recursive pair of a function and a continuation.
+It preserves their order and open flags and distinguishes a grouped function from a standalone callback with the same slots.
+The [link tests](tests/continuation-recovery.mjs) check construction, switching, table calls, aliases and traps with independent clients.
+
 ## Next small milestone
 
-Recover a function and a continuation that refer to each other in a two-member Wasm recursion group.
-Preserve both member positions, their open flags and the callback identity in construction and binding.
-Check the rebuilt group with independent callers and reject mismatched references.
+Run focused continuation, value and float recovery checks with the in-memory compiler adapter.
+Build the reader and its recovered modules with the selected compiler.
+Keep the standalone command path and compare both modes on the same fixtures.
 
 ## Implementation notes
 

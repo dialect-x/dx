@@ -515,6 +515,69 @@ export function checkContinuations(path, reverse, compile) {
     assemble(compile(source))
   }
 
+  // Equal pairs share their declarations, while an outside function keeps its own table identity.
+  assemble(`(module
+    (rec (type $step (func (param (ref null $k)) (result i32))) (type $k (cont $step)))
+    (rec (type $alias (func (param (ref null $next)) (result i32))) (type $next (cont $alias)))
+    (type $outside (func (param (ref null $next)) (result i32)))
+    (type $ordinary (cont $outside))
+    (tag $swap (result i32))
+    (table 1 funcref)
+    (global $empty (ref null $k) ref.null $next)
+    (func $work (type $alias)
+      local.get 0 ref.is_null
+      if (result i32) i32.const 40
+      else local.get 0 switch $next $swap ref.is_null i32.const 42 i32.add end)
+    (func $plain (type $outside) i32.const 7)
+    (elem (i32.const 0) $work)
+    (elem declare func $plain)
+    (func (export "run") (result i32)
+      ref.func $work cont.new $k ref.func $work cont.new $next resume $k (on $swap switch))
+    (func (export "plain") (result i32)
+      ref.null $k ref.func $plain cont.new $ordinary resume $ordinary)
+    (func (export "inside") (result i32)
+      global.get $empty i32.const 0 call_indirect (type $step))
+    (func (export "outside") (result i32)
+      ref.null $next i32.const 0 call_indirect (type $outside)))`)
+  for (let round = 0; round <= 2; round++) {
+    validate()
+    assert.equal(run('run'), '42')
+    assert.equal(run('plain'), '7')
+    assert.equal(run('inside'), '40')
+    checkTrap('outside', /wasm trap: indirect call type mismatch/)
+    if (round === 2) break
+    const result = reverse()
+    assert.equal(result.status, 0, result.stderr)
+    const source = result.stdout
+    assert.equal(source.match(/\(wasm\/rec /g)?.length, 1)
+    const [, callback, task] = source.match(/\(wasm\/rec \[(\w+) (\w+)\]\)/) ?? []
+    assert.ok(source.includes(`(fn/type ${callback} (FnRef (Nullable ${task}) i32/T))`), source)
+    assert.ok(source.includes(`(cont/type ${task} ${callback})`), source)
+    assert.equal(source.split(`:wasm/type ${callback}`).length - 1, 2, source)
+    assemble(compile(source))
+  }
+
+  // Keep unsupported groups and external identities out of the named pair path.
+  for (const declarations of [
+    '(rec (type $f (func)) (type $k (cont $f)))',
+    '(rec (type $f (func (param (ref null $k)))) (type $k (cont $f)) (type (func)))',
+    '(type $base (sub (func (param (ref null nocont))))) ' +
+      '(rec (type $f (sub final $base (func (param (ref null $k))))) (type $k (cont $f)))',
+  ]) {
+    assemble(`(module ${declarations} (func (export "run") (param (ref $k))))`)
+    validate()
+    assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+      stderr: 'unsupported function signature or mismatched tail call results\n'})
+  }
+
+  // A continuation cached alongside its callback cannot be a parent of a function.
+  assemble(`(module
+    (rec (type $f (func (param (ref null $k)))) (type $k (sub (cont $f))))
+    (type $bad (sub final $k (func (param (ref null $k)))))
+    (func (export "run") (param (ref $bad))))`)
+  assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+    stderr: 'unsupported function signature or mismatched tail call results\n'})
+
   // A full bind can widen the result, even when its continuation is dropped.
   // A partial bind also narrows an input after the bound prefix and widens the middle result.
   assemble(`(module
@@ -1096,6 +1159,35 @@ export function checkContinuations(path, reverse, compile) {
       ref.func $id cont.new $k global.set $slot
       i32.const 42 global.get $slot resume $k))`)
 
+  // The producer and consumer must agree on the reverse order and both open flags.
+  const recursive = `(rec (type $task (sub (cont $step)))
+    (type $step (sub (func (param (ref null $task)) (result i32)))))`
+  crossLink(`(module ${recursive} (func (export "answer") (type $step) i32.const 42))`, 'answer',
+    `(module ${recursive}
+      (import "host" "answer" (func $answer (type $step)))
+      (elem declare func $answer)
+      (func (export "run") (result i32)
+        ref.null $task ref.func $answer cont.new $task resume $task))`)
+
+  // A private record inside the callback still prevents an import through its continuation.
+  assemble(`(module (type $cell (struct (field i32)))
+    (rec (type $work (func (param (ref null $k)) (result (ref $cell)))) (type $k (cont $work)))
+    (import "host" "receive" (func $receive (param (ref $k)))) (export "run" (func $receive)))`)
+  validate()
+  assert.deepEqual(reverse('run'), {status: 1, stdout: '',
+    stderr: 'unsupported function signature or mismatched tail call results\n'})
+
+  // A callback field can mention a continuation whose callback follows it in the binary.
+  assemble(`(module ${recursive}
+    (rec (type $node (struct (field (ref $visit))))
+         (type $visit (func (param (ref $node) (ref $task)))))
+    (func (export "run") (param (ref $node))))`)
+  validate()
+  const nestedTask = reverse('run')
+  assert.equal(nestedTask.status, 0, nestedTask.stderr)
+  assemble(compile(nestedTask.stdout))
+  validate()
+
   // Send a fresh job to the handler and return it to the suspended worker as a nullable reply.
   const jobs = '(type $work (func (result i32))) (type $job (cont $work))'
   const spawnTag = '(param (ref $job)) (result (ref null $job))'
@@ -1271,6 +1363,23 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.deepEqual(mixed(17), {status: 1, stdout: '',
     stderr: 'callback nesting exceeds the recovery limit of 16 signatures\n'})
+
+  // Each member charges the shared signature, including a cached reference through its sibling.
+  for (const extra of ['', '(ref $k)', '(ref $f)']) {
+    assemble(`(module
+      (rec (type $f (func (param ${'i32 '.repeat(510)}(ref null $k)))) (type $k (cont $f)))
+      (func (export "wide") (param ${'(ref $f) (ref $k) '.repeat(4)}${extra})))`)
+    validate()
+    const result = reverse('wide')
+    if (extra) {
+      assert.deepEqual(result, {status: 1, stdout: '',
+        stderr: 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots\n'})
+    } else {
+      assert.equal(result.status, 0, result.stderr)
+      assemble(compile(result.stdout))
+      validate()
+    }
+  }
 
   // Callback and continuation parameters share the same size budget.
   assemble(`(module
