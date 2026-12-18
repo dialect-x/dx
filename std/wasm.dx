@@ -3378,6 +3378,7 @@
   (let types (get (get bindings interface) types)
     (or (accepts-entry types expected actual)
       (match expected
+        ((Continuation _) (signature-slot-fits (variant _ Body bindings) types actual expected))
         ((Callback {type dest}) :when (declared-callback types dest)
           (match actual
             ((Callback {type source})
@@ -3395,11 +3396,13 @@
             (_ false)))
         (_ false)))))
 
-; A read-only field or literal null can widen a continuation without a value-level cast.
-(fn/private accepts-static-transfer [(bindings DeclarationBindings) (target SlotType) (source SlotType)] bool/T
+; Distinct names require the target type on a global read and the source type on an active segment.
+(fn/private distinct-continuations [(target SlotType) (source SlotType)] bool/T
   (match target
-    ((Continuation _) (signature-slot-fits (variant _ Body bindings) (get (get bindings interface) types) source target))
-    (_ (accepts-transfer bindings target source))))
+    ((Continuation {shape {label dest}}) (match source
+      ((Continuation {shape {label src}}) (! (text/= dest src)))
+      (_ false)))
+    (_ false)))
 
 ; Packed fields have the same operand type as full i32 fields but different storage.
 (fn/private inherits-fields [(bindings DeclarationBindings) (base AggregateLayout) (params ParameterLayout)
@@ -3409,7 +3412,7 @@
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (and (or (same-slot (parameter-type fields i) (parameter-type params i))
           (and (! (set/contains writable i))
-            (accepts-static-transfer bindings (parameter-type fields i) (parameter-type params i))))
+            (accepts-transfer bindings (parameter-type fields i) (parameter-type params i))))
           (bool/= (set/contains (get base writable) i) (set/contains writable i))
           (= (option/value-or (map/get (get base widths) i) 0) (option/value-or (map/get widths i) 0))))))))
 
@@ -3993,6 +3996,8 @@
           ((Gc target label) (widen-slot ref target label read))
           ((Callback {type target shape {:label}}) :when (declared-callback types target)
             (widen-slot ref target label read))
+          ((Continuation {type target shape {:label}}) :when (distinct-continuations dest source)
+            (widen-slot ref target label read))
           (_ read)))))
       (variant _ Err fail))))
 
@@ -4274,7 +4279,7 @@
       ((Link (RefNull heap) (Link (End) (Empty)))
         :when (match slot ((:or (Continuation _) (Gc {heap (TypeIndex _)} _)) true) (_ false))
         (let source (try/result (storage-slot bindings (new RefType true heap) fail))
-          (if (accepts-static-transfer bindings slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
+          (if (accepts-transfer bindings slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
         (if (data-table-slot slot)
           (let kind (match heap
@@ -4335,7 +4340,8 @@
               (wide (match address ((Address64) true) (_ false)))
               (start (try/result (segment-offset bytes bindings offset wide fail)))
               (slot (try/result (storage-slot bindings (get segment type) fail)))
-              (typed (declared-callback (get (get bindings interface) types) (get segment type)))
+              (typed (or (declared-callback (get (get bindings interface) types) (get segment type))
+                (distinct-continuations entry slot)))
               (names ((vector/create text/T)))
               (out (get bindings source))]
               (do
@@ -8606,7 +8612,7 @@
     (expr (match init
       ((Null heap)
         (let source (try/result (storage-slot bindings (new RefType true heap) bad))
-          (if (accepts-static-transfer bindings slot source) (local-default slot) (return (raise bad)))))
+          (if (accepts-transfer bindings slot source) (local-default slot) (return (raise bad)))))
       ((Seed source) :when (i32/less-unsigned source i)
         (let ty (match (vector/maybe-get (get reader values) source)
           ((Some (:or (ImportedCallback entry ty) (ImportedGc entry ty))) :when (! (mutable-import entry)) ty)
@@ -8616,6 +8622,8 @@
             (if (accepts-transfer bindings slot from)
               (match slot
                 ((Gc target label) (widen-slot ty target label (global-reference reader source)))
+                ((Continuation {shape {:label}}) :when (distinct-continuations slot from)
+                  (widen-slot ty ref label (global-reference reader source)))
                 (_ (widen-gc ty ref (global-reference reader source))))
               (return (raise bad))))))
       (_ (return (raise bad)))))

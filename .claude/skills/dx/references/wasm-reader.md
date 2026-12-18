@@ -215,6 +215,10 @@ A [typed continuation table](wasm-interop.md#typed-continuation-tables) retains 
 The reader checks compatible signatures and nullability on writes, copies and element transfers.
 A child-typed null can initialize a nullable parent global, a table default or an entry in a segment declared at the parent type.
 The recovered initializer uses the declared storage type.
+A read of an immutable child global can initialize a parent global or a parent entry.
+The reader emits an explicit `as` at the read when the two continuation names differ.
+An active `elements` segment keeps its narrower type when it initializes a parent table.
+The reader checks the source against the segment and the segment against the table independently.
 A read-only record or array field can narrow its continuation type to a declared child.
 A mutable field must keep its original type.
 The [continuation suite](../../../../tests/continuation-recovery.mjs) links original and recovered providers and consumers in both directions.

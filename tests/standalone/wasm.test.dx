@@ -331,6 +331,52 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
+(test "global reads widen a continuation while preserving mutability and nullability checks"
+  (let/* [
+    (module (lambda [(source i32/T) (target i32/T) (mutable i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 17 4 96 0 0 80 0 93 0 79 1 1 93 0 96 0 1 127
+        2 9 1 1 97 1 98 3 source 2 mutable
+        3 2 1 3
+        6 7 1 target 1 1 35 0 11
+        7 5 1 1 102 0 0
+        10 7 1 5 0 35 1 209 11))))]
+    (and
+      (match (wasm/declaration (module 100 99 0) "f")
+        ((Ok source) (text/contains source "(as (Nullable R0000000001) (ref/nullable (global/get g0)))"))
+        (_ false))
+      (match (wasm/declaration (module 99 100 0) "f")
+        ((Err (Expression (Globals (UnsupportedType 1)))) true)
+        (_ false))
+      (match (wasm/declaration (module 100 99 1) "f")
+        ((Err (Expression (Globals (UnsupportedType 1)))) true)
+        (_ false)))))
+
+(test "active continuation segments check both the source and the destination"
+  (let/* [
+    (module (lambda [(source i32/T) (segment i32/T) (target i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 17 4 96 0 0 80 0 93 0 79 1 1 93 0 96 0 1 127
+        2 9 1 1 97 1 98 3 99 source 0
+        3 2 1 3
+        4 5 1 99 target 0 1
+        7 5 1 1 102 0 0
+        9 12 1 6 0 65 0 11 99 segment 1 35 0 11
+        10 9 1 7 0 65 0 37 0 209 11))))]
+    (and
+      (match (wasm/declaration (module 2 2 1) "f")
+        ((Ok source) (text/contains source "(elements t0 0 (Nullable R0000000002) [(global/get g0)])"))
+        (_ false))
+      (match (wasm/declaration (module 2 1 1) "f")
+        ((Ok source) (text/contains source "(elements t0 0 [(as (Nullable R0000000001) (global/get g0))])"))
+        (_ false))
+      (match (wasm/declaration (module 1 2 1) "f")
+        ((Err (Expression (UnsupportedTable 0))) true)
+        (_ false))
+      (match (wasm/declaration (module 2 1 2) "f")
+        ((Err (Expression (UnsupportedTable 0))) true)
+        (_ false)))))
+
 ; The first slot is an open continuation and its callback returns that continuation.
 (test "a recursive continuation can precede the callback that returns it"
   (let bytes (binary (byte-array/literal

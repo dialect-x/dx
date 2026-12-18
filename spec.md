@@ -678,11 +678,15 @@ The [resident selector](tools/select.mjs) compares every file with its last succ
 It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
 [Session tests](tests/select.mjs) cover a split UTF-8 character, invalid input, recovery, truncation and growth.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) can widen a child continuation from an immutable global and keep a narrower element segment when it initializes a parent table.
+[Recovery tests](tests/continuation-recovery.mjs) copy and resume two independent continuations through a table and an array.
+[Declaration tests](tests/standalone/wasm.test.dx) reject narrowing, mutable source globals and incompatible nullability.
+
 ## Next small milestone
 
-Recover continuation transfers from an immutable global to a parent-typed initializer and from a narrower element segment into a parent table.
-Preserve the source segment’s type and widen global reads at the destination.
-Check arrays, tables, mutability and nullable values in both directions.
+Reduce allocation and field reads in [map](std/map.dx) by storing nullable entry links directly in the buckets.
+Keep missing keys distinct from present null values across collisions, replacement, resizing and removal.
+Check compiler bootstrap, module linking, standalone sizes and the effect on compiler edits.
 
 ## Implementation notes
 
