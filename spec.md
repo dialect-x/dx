@@ -489,6 +489,9 @@ Use the [editor benchmark](bench/README.md#editor-check-latency) with `--site ga
 A [callback factory](compiler/effect.dx) can return a plain data error before constructing its success callback.
 The effect checker tracks that exit through `try/result`, `:map-error` and `try/option :error` so the caller pays for host calls in reachable error arms and guards.
 The [dataFailures model](verify/README.md) checks the factory and caller separately and runs both outcomes.
+When `try/option :error` supplies an immutable record or enum, the caller can rule out patterns that contradict its known fields and tags.
+The [dataFallbacks model](verify/README.md) covers two possible failures, a successful callback and a discarded call with different arguments.
+Unknown data, mutable fields and host calls made while constructing a fallback still count.
 
 The [declaration checker](compiler/name.dx) distinguishes malformed names from names reserved for module declarations, built-in forms, operations or types.
 [Diagnostic tests](compiler/diagnostic.test.dx) locate the written token and identify a conflicting qualified name when needed.
@@ -511,9 +514,9 @@ Each compiled reply with a reachable text leaf carries the reader so evaluation 
 
 ## Next small milestone
 
-Preserve known record fields and enum payloads when a callback factory exits through `try/option :error`.
-Use those values to distinguish reachable host calls in the returned callback.
-Keep checks conservative when the captured data can change or a path is unknown.
+Reduce allocations while reading nested groups in the [source reader](std/reader.dx).
+Preserve every source span and diagnostic and keep deeply nested inputs stack safe.
+Measure both reader throughput and the time to rebuild after a compiler edit.
 
 ## Implementation notes
 

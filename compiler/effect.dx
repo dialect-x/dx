@@ -31,7 +31,7 @@
 (enum/private Exit
   (Propagate body/Expr body/Expr (option/T body/Expr))
   (Fallback body/Expr body/Expr)
-  (Absence body/Expr text/T))
+  (Absence body/Expr (option/T body/Expr)))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
@@ -1069,7 +1069,7 @@
   (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
   (Exits signature/Type (list/T Exit))
-  (Missing signature/Type Known text/T)
+  (Missing signature/Type Known (option/T body/Expr))
   (Failure signature/Type (option/T body/Expr) Known)
   (Mapped Scope signature/Type variant/Case Known)
   (Restore inference/T Scope Key Summary)
@@ -1213,6 +1213,13 @@
         (named-result bindings scope item types (array/literal body/Argument) slots stack))
       (_ (resume-value bindings scope stack (variant _ None)))))))
 
+; Carry the fallback's value as the payload of the enclosing Err.
+(fn/private fallback-result [(bindings inference/T) (scope Scope) (type signature/Type) (normal Known)
+  (reason body/Expr) (stack (list/T Parent))] (option/T Known)
+  (match (case-named scope type "Err")
+    ((Some tag) (descend bindings scope reason (list/prepend (variant _ Mapped scope type tag normal) stack)))
+    (_ (resume-value bindings scope stack (variant _ None)))))
+
 ; Retain sibling bindings across both kinds of constructor and cut only the recursive edge.
 (fn/private resume-value [(bindings inference/T) (scope Scope) (stack (list/T Parent)) (value (option/T Known))]
   (option/T Known)
@@ -1235,17 +1242,13 @@
       (match errors
         ((Link (Fallback _ reason) more)
           (match value
-            ((Some normal)
-              (match (case-named scope type "Err")
-                ((Some item)
-                  (descend bindings scope reason
-                    (list/prepend (variant _ Mapped scope type item normal) (list/prepend (variant _ Exits type more) rest))))
-                (_ (resume-value bindings scope rest (variant _ None)))))
+            ((Some normal) (fallback-result bindings scope type normal reason
+              (list/prepend (variant _ Exits type more) rest)))
             (_ (resume-value bindings scope rest value))))
-        ((Link (Absence operand failure) more)
+        ((Link (Absence operand reason) more)
           (match value
             ((Some normal) (descend bindings scope operand
-              (list/prepend (variant _ Missing type normal failure) (list/prepend (variant _ Exits type more) rest))))
+              (list/prepend (variant _ Missing type normal reason) (list/prepend (variant _ Exits type more) rest))))
             (_ (resume-value bindings scope rest value))))
         ((Link (Propagate _ operand mapper) more)
           (match value
@@ -1255,14 +1258,16 @@
         (_ (resume-value bindings scope rest value))))
     ; Only a complete summary of successful operands rules out the caller's failure arm.
     ; The failure tag belongs to the enclosing return type even when the operand has a different type.
-    ((Link (Missing type normal failure) rest)
-      (let succeeds (match value
+    ((Link (Missing type normal reason) rest)
+      (match value
         ((Some (Aggregate {partial false content (Choices cases)}))
-          (list/all cases (lambda [item] (text/= (get (get item tag) name) "Some"))))
-        (_ false))
-        (resume-value bindings scope rest (if succeeds (variant _ Some normal)
-          (option/and-then (case-named scope type failure) (lambda [tag]
-            (merge-exit type normal tag (list/empty))))))))
+          :when (list/all cases (lambda [item] (text/= (get (get item tag) name) "Some")))
+          (resume-value bindings scope rest (variant _ Some normal)))
+        (_ (match reason
+          ((Some target) (fallback-result bindings scope type normal target rest))
+          (_ (resume-value bindings scope rest
+            (option/and-then (case-named scope type "None") (lambda [tag]
+              (merge-exit type normal tag (list/empty))))))))))
     ; The operand's success never reaches the caller through this exit.
     ((Link (Failure type mapper normal) rest)
       (match value
@@ -3731,13 +3736,13 @@
             (match collect
               ((Some view) (set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated))))
               (_ ())))
-          ((TryOption _ operand _) :when allow-error
+          ((TryOption _ operand reason) :when allow-error
             (match collect
-              ((Some view) (set view propagated (list/prepend (variant _ Absence operand "Err") (get view propagated))))
+              ((Some view) (set view propagated (list/prepend (variant _ Absence operand reason) (get view propagated))))
               (_ ())))
           ((TryOption type operand (None)) :when (function/option-result type)
             (match collect
-              ((Some view) (set view propagated (list/prepend (variant _ Absence operand "None") (get view propagated))))
+              ((Some view) (set view propagated (list/prepend (variant _ Absence operand (variant _ None)) (get view propagated))))
               (_ (array/set early 0 true))))
           ((TryOption type _ (Some reason)) :when (propagation/error-callback type)
             (match collect

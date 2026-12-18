@@ -480,6 +480,11 @@ Propagate a data error with `try/result`, `:map-error` or `try/option :error` an
 Place the host call in the caller’s error arm, its guard or a discarded success callback and execute known and conditional outcomes.
 Forgetting the propagated error tag must permit a forbidden call.
 
+Run `node verify/effect.mjs --model dataFallbacks --mutate` for 32 programs with two possible failures and a callback on success.
+Compare two option fallbacks with a fallback followed by a mapped result.
+Run both failure paths and the successful callback after swapping the error arguments of a discarded call.
+Dropping an option fallback must expose a forbidden call in an arm or guard.
+
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
 Execute all three paths while invoking only the success callback, only the error callback or neither.
 The first operand also carries a host callback in its intermediate success case that must never reach the caller.

@@ -10518,6 +10518,36 @@
         ((Err {message reason}) (text/contains reason "run -> read -> env.read"))
         (_ false)))))
 
+(test "an option fallback retains nested data without dropping unknown cases or setup"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(enum Status (Closed) (Open)) (struct Failure [(cause (o/T Status))]) "
+      "(fn make [(v (o/T i32/T)) (cause (o/T Status))] (r/T (-> i32/T) Failure) "
+      "  (do (try/option v :error (new Failure cause)) (variant _ Ok local))) "
+      "(fn run [(v (o/T i32/T)) (other (o/T Status))] i32/T :effects [] "
+      "  (match (make v (variant _ Some (variant _ Closed))) "
+      "    ((Ok f) (f)) ((Err {cause (Some (Open))}) :when (= (read) 7) 7) (_ 0)))"))
+    (open (text/replace code "(variant _ Closed)" "(variant _ Open)"))
+    (unknown (text/replace code "(variant _ Some (variant _ Closed))" "other"))
+    (mutable (text/replace (text/format code " (struct Cell [(mut tag (o/T Status))])")
+      "(new Failure cause)" (text/format
+        "(let cell (new Cell cause) (do (set cell tag (variant _ Some (variant _ Open))) "
+        "  (new Failure (get cell tag))))")))
+    (setup (text/replace code "(new Failure cause)" "(do (read) (new Failure cause))"))
+    (reject (lambda [(source text/T) (path text/T)]
+      (match (check source "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "run") "(effects)")
+      (reject open "run -> read -> env.read")
+      (reject unknown "run -> read -> env.read")
+      (reject mutable "run -> read -> env.read")
+      (reject setup "run -> make -> read -> env.read"))))
+
 (test "propagated success keeps known and unresolved targets together"
   (let input (text/format
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
