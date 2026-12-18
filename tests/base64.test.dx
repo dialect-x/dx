@@ -38,6 +38,18 @@
   (and (match (b64/decode "Zh==") ((Err (NonzeroBits (i64/literal "1"))) true) (_ false))
     (match (b64/decode "Zm9vZm9=") ((Err (NonzeroBits (i64/literal "6"))) true) (_ false))))
 
+(test "encoded text survives input reuse and later writes to a stream"
+  (let/* [
+    (state (b64/encoder))
+    (bytes (byte-array/literal 255 255 255 255))
+    (whole (b64/encode bytes))
+    (first (b64/encode-chunk state bytes))
+    (_ (byte-array/fill bytes 0 0 (byte-array/length bytes)))
+    (next (b64/encode-chunk state bytes))
+    (last (b64/finish-encode state))]
+    (and (text/= whole "/////w==") (text/= first "////")
+      (text/= next "/wAA") (text/= last "AAA="))))
+
 (test "chunk encoding copies the pending bytes and resets after finishing"
   (let/* [
     (e (b64/encoder))

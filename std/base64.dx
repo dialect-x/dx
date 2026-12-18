@@ -9,28 +9,26 @@
   (UnexpectedEnd i64/T)
   (NonzeroBits i64/T))
 
-(fn/private symbol-at [(word i32/T) (shift i32/T)] i32/T
-  (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    (i32/& (i32/>>> word shift) 63)))
-
-(fn/private encode-groups [(data byte-array/T) (at i32/T) (end i32/T) (out (array/T i32/T)) (pos i32/T)] text/T
+; Every output unit is ASCII and the private array becomes immutable when the last group is complete.
+(fn/private encode-groups [(data byte-array/T) (at i32/T) (end i32/T) (out u16-array/T) (pos i32/T)] text/T
   (let remaining (- end at)
-    (if (<= remaining 0) (text/from-code-units out 0 pos)
+    (if (<= remaining 0) (ref/cast text/T out)
       (let/* [
+        (alphabet "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
         (a (byte-array/get data at))
         (b (if (> remaining 1) (byte-array/get data (+ at 1)) 0))
         (c (if (> remaining 2) (byte-array/get data (+ at 2)) 0))
         (word (i32/| (i32/<< a 16) (i32/| (i32/<< b 8) c)))]
         (do
-          (array/set out pos (symbol-at word 18))
-          (array/set out (+ pos 1) (symbol-at word 12))
-          (array/set out (+ pos 2) (if (> remaining 1) (symbol-at word 6) 61))
-          (array/set out (+ pos 3) (if (> remaining 2) (symbol-at word 0) 61))
+          (u16-array/set out pos (text/code-unit-at alphabet (i32/>>> word 18)))
+          (u16-array/set out (+ pos 1) (text/code-unit-at alphabet (i32/& (i32/>>> word 12) 63)))
+          (u16-array/set out (+ pos 2) (if (> remaining 1) (text/code-unit-at alphabet (i32/& (i32/>>> word 6) 63)) 61))
+          (u16-array/set out (+ pos 3) (if (> remaining 2) (text/code-unit-at alphabet (i32/& word 63)) 61))
           (encode-groups data (+ at 3) end out (+ pos 4)))))))
 
 (fn/private encode-prefix [(data byte-array/T) (end i32/T)] text/T
   (let groups (i32/div-unsigned (+ end 2) 3)
-    (encode-groups data 0 end (array/new-default i32/T (* 4 groups)) 0)))
+    (encode-groups data 0 end (u16-array/repeat 0 (* 4 groups)) 0)))
 
 ; Sends bytes through a text channel.
 ; Encodes the buffer with the standard Base64 alphabet and padding.

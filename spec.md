@@ -556,11 +556,14 @@ The publisher can retry a rejected change after a slow reader drains its queue o
 The [handler tests](app/change-feed.test.dx) cover lost replies and rejoining without replay.
 The [listener checks](tests/listener.mjs) drive the same state across independent HTTP connections.
 
+[Base64 encoding](std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.
+The [stream tests](tests/base64.test.dx) check that reusing the input buffer and encoding more chunks leave earlier results intact.
+
 ## Next small milestone
 
-Encode Base64 straight into the packed storage used for text.
-Keep streamed output stable when callers reuse input buffers.
-Check the full alphabet, padding and compiler output bytes and measure ordinary compiler edits.
+Reuse unchanged scope declarations between editor checks.
+Resolve imported implementations against the current dependencies after every change.
+Compare warm replies with fresh checks and measure the effect on body and header edits.
 
 ## Implementation notes
 
