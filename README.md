@@ -1387,6 +1387,6 @@ We accept contributions under the same dedication.
 Please add your name or GitHub handle to [AUTHORS.md](AUTHORS.md) with your first contribution.
 
 Third-party material keeps its own license.
-The classification tables in [std/character](std/character.dx) and the case conversion, folding and normalization tables in [std/unicode](std/unicode.dx) derive from the [Unicode 17.0.0 Character Database](https://www.unicode.org/Public/17.0.0/ucd/) under the [Unicode License v3](unicode-license.txt).
+The tables in [std/character](std/character.dx), [std/grapheme](std/grapheme.dx) and [std/unicode](std/unicode.dx) derive from the [Unicode 17.0.0 Character Database](https://www.unicode.org/Public/17.0.0/ucd/) under the [Unicode License v3](unicode-license.txt).
 
 The [WebAssembly specification test fixtures](tests/fixtures/wasm-spec) are distributed under [Apache 2.0](tests/fixtures/wasm-spec/LICENSE).

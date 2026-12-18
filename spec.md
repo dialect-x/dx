@@ -206,10 +206,14 @@ Raw lookups share compiled code in fresh instances and compare granted and denie
 Each predicate links only its own table.
 The [Unicode verifier](verify/unicode.mjs) compares all four character predicates over the full code point range.
 
+[Extended grapheme clusters](std/grapheme.dx) preserve original text and half-open UTF-16 offsets.
+The [rule generator](tools/grapheme-rule.dx) compiles the Unicode 17 rules into a forward scan with bounded state.
+The verifier checks all 766 boundary vectors and [library tests](tests/grapheme.test.dx) exercise unpaired surrogates and long joining sequences.
+
 ## Next small milestone
 
-Provide default extended grapheme cluster boundaries and a lazy cluster iterator.
-Check Unicode 17 conformance, malformed host text, long joining sequences and original UTF-16 positions.
+Reuse inferred callback rows within a checked editor snapshot.
+Keep distinct declarations, namespaces and generic instantiations independent and compare answers across reordered queries and edits.
 
 ## Implementation notes
 
@@ -3236,7 +3240,7 @@ Use `unicode/fold-case` for comparison keys.
 All three preserve unpaired UTF-16 units and omit normalization and locale tailoring.
 
 Run `tools/unicode.sh --write UCD_DIRECTORY` to regenerate the tables or omit the directory to fetch the pinned data.
-The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt`, `DerivedNormalizationProps.txt` and `CaseFolding.txt`.
+The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt`, `DerivedNormalizationProps.txt`, `CaseFolding.txt`, `GraphemeBreakProperty.txt` and `emoji-data.txt`.
 Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` with a Unicode 17.0 Node runtime to check reproducibility, every scalar, sigma contexts, idempotence and tree shaking.
 The verification bridge passes raw UTF-16 units so malformed input reaches the implementation.
 
@@ -3250,9 +3254,15 @@ Use `unicode/is-nfd`, `unicode/is-nfc`, `unicode/is-nfkd` and `unicode/is-nfkc` 
 The predicates check combining order and the corresponding Unicode Quick_Check property.
 Only ambiguous composition checks compare against normalized text.
 Standalone NFD and NFKD predicates occupy 8,811 and 10,140 bytes respectively.
-Put `NormalizationTest.txt` in the same directory for the verifier to check every normalization vector.
+Include `NormalizationTest.txt` and `GraphemeBreakTest.txt` in the same [verification directory](verify/README.md#unicode-data-and-conformance) to check every normalization and grapheme boundary vector.
 The unused-import build remains byte-identical and the case folding probe still occupies 3,971 bytes.
 The [search tests](tests/search.mjs) exercise full folding across line endings and paths.
+
+Use `grapheme/boundaries` for UTF-16 offsets at [default extended grapheme boundaries](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules).
+An empty input yields only zero.
+For a nonempty input the first offset is zero and the last is the input length in UTF-16 units.
+Use `grapheme/clusters` for the text between successive offsets and its original range.
+Each unpaired surrogate occupies a separate cluster.
 
 [Structural queries](.claude/skills/dx/references/commands.md#structural-editing) accept `any` at one step, including the scope of an enclosing query.
 Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.

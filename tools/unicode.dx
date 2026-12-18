@@ -1,5 +1,5 @@
 ; @module
-; Verifies the Unicode Character Database and refreshes the Unicode and character tables.
+; Verifies the Unicode Character Database and refreshes the Unicode, character and grapheme tables.
 
 (import std/array)
 (import std/byte-array)
@@ -13,10 +13,12 @@
 (fn/private fail [(message text/T)] text/T
   (do (cli/eprintln message) (cli/exit 1) (trap)))
 
-(struct/private Input [(name text/T) (hash text/T)])
+(struct/private Input [(path text/T) (hash text/T)])
 
 (fn/private read [(file Input)] text/T
-  (let {name name hash hash} file
+  (let/* [
+    ({path path hash hash} file)
+    (name (match (text/split-once path "/") ((Some [_ local]) local) (_ path)))]
     (let parts ((vector/create byte-array/T))
       (match (cli/fold-file name () (lambda [_ part]
         (do (vector/push parts part) (variant _ Ok ()))))
@@ -29,12 +31,20 @@
 (fn/private unicode-data [] Input
   (new Input "UnicodeData.txt" "2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c"))
 
+(fn/private core-properties [] Input
+  (new Input "DerivedCoreProperties.txt" "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08"))
+
+(fn/private grapheme-inputs [] (array/T Input)
+  (array/literal Input
+    (new Input "auxiliary/GraphemeBreakProperty.txt" "d6b51d1d2ae5c33b451b7ed994b48f1f4dc62b2272a5831e7fd418514a6bae89")
+    (new Input "emoji/emoji-data.txt" "2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b")))
+
 (fn/private inputs [] (array/T Input)
   (array/literal Input
     (new Input "CaseFolding.txt" "ff8d8fefbf123574205085d6714c36149eb946d717a0c585c27f0f4ef58c4183")
     (unicode-data)
     (new Input "SpecialCasing.txt" "efc25faf19de21b92c1194c111c932e03d2a5eaf18194e33f1156e96de4c9588")
-    (new Input "DerivedCoreProperties.txt" "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08")
+    (core-properties)
     (new Input "DerivedNormalizationProps.txt" "71fd6a206a2c0cdd41feb6b7f656aa31091db45e9cedc926985d718397f9e488")))
 
 (fn/private generate [] text/T
@@ -43,7 +53,16 @@
       (unicode-table/generate folding data special core normalization))
     (_ (trap))))
 
+(fn/private graphemes [] text/T
+  (match (array/map (grapheme-inputs) read)
+    ((:array properties emoji) (unicode-table/grapheme-tables properties emoji (read (core-properties))))
+    (_ (trap))))
+
 (fn/private url [] text/T "https://www.unicode.org/Public/17.0.0/ucd/")
+
+(fn/private sources [(files (array/T Input))] unit/T
+  (array/for-each files (lambda [file]
+    (cli/println (text/format (url) (get file path))))))
 
 (fn/private refresh [(name text/T) (tables text/T)] unit/T
   (let/* [
@@ -60,6 +79,6 @@
   (match (cli/args)
     ((:array "unicode") (refresh "unicode" (generate)))
     ((:array "character") (refresh "character" (unicode-table/category-tables (read (unicode-data)))))
-    ((:array "--sources") (array/for-each (inputs) (lambda [file]
-      (cli/println (text/format (url) (get file name))))))
-    (_ (do (cli/eprintln "Usage: unicode unicode|character|--sources") (cli/exit 2)))))
+    ((:array "grapheme") (refresh "grapheme" (graphemes)))
+    ((:array "--sources") (do (sources (inputs)) (sources (grapheme-inputs))))
+    (_ (do (cli/eprintln "Usage: unicode unicode|character|grapheme|--sources") (cli/exit 2)))))

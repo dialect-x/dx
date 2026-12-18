@@ -1,6 +1,7 @@
 ; @module
-; Packs the pinned Unicode Character Database into tables for `std/unicode` and `std/character`.
+; Packs the pinned Unicode Character Database into tables for `std/unicode`, `std/character` and `std/grapheme`.
 
+(import grapheme-rule)
 (import std/array)
 (import std/ascii)
 (import std/bool)
@@ -92,18 +93,21 @@
       (if (bool/!= member inside) (vector/push out i) ())
       (if (= i 4096) () (boundaries classes kind base (+ i 1) member out)))))
 
-(fn/private category-table [(name text/T) (classes byte-array/T) (kind i32/T)] text/T
+(fn/private blocks [(name text/T) (count i32/T) (emit (-> i32/T Units unit/T))] text/T
   (let/* [
-    (count (block-count classes kind (- (byte-array/length classes) 1)))
     (index ((vector/create i32/T)))
     (ranges ((vector/create i32/T)))]
     (do
       (iter/for-each (iter/range 0 (+ count 1)) (lambda [block]
         (do
           (vector/push index (+ (+ count 1) (vector/length ranges)))
-          (if (= block count) () (boundaries classes kind (* block 4096) 0 false ranges)))))
+          (if (= block count) () (emit (* block 4096) ranges)))))
       (array/for-each (array/of-vector ranges) (lambda [value] (vector/push index value)))
       (literal name index))))
+
+(fn/private category-table [(name text/T) (classes byte-array/T) (kind i32/T)] text/T
+  (blocks name (block-count classes kind (- (byte-array/length classes) 1))
+    (lambda [base ranges] (boundaries classes kind base 0 false ranges))))
 
 ; Generates separate letter and decimal digit ranges from verified UnicodeData.txt.
 (fn category-tables [(data text/T)] text/T
@@ -113,6 +117,66 @@
       ; ASCII uses direct predicates in both entry points.
       (byte-array/fill classes 0 0 128)
       (text/format (category-table "letter-ranges" classes 1) "\n" (category-table "digit-ranges" classes 2)))))
+
+(fn/private kind-index [(kinds (array/T text/T)) (name text/T)] i32/T
+  (match (array/find-index kinds (lambda [kind] (text/= kind name)))
+    ((Some i) i)
+    (_ (trap))))
+
+; Keep distinct properties where GB9c and GB11 must carry different context through an Extend.
+(fn/private merge-kind [(classes byte-array/T) (kinds (array/T text/T)) (span text/T) (extra text/T)] unit/T
+  (let [first last] (range span)
+    (iter/for-each (iter/range first (+ last 1)) (lambda [i]
+      (let/* [
+        (base (array/get kinds (byte-array/get classes i)))
+        (combined (match (pair/make base extra)
+          (["Other" (:or "Consonant" "Extended_Pictographic")] extra)
+          (["Extend" "Linker"] "Linker")
+          (["Extend" "Extend"] "IndicExtend")
+          (["ZWJ" "Extend"] "ZWJ")
+          (_ (trap))))]
+        (byte-array/set classes i (kind-index kinds combined)))))))
+
+(fn/private grapheme-classes [(properties text/T) (emoji text/T) (core text/T)] byte-array/T
+  (let/* [
+    (classes (byte-array/repeat 0 1114112))
+    (kinds (grapheme-rule/kinds))]
+    (do
+      (ensure (= (array/length kinds) 18))
+      (rows properties (lambda [fields]
+        (let [first last] (range (array/get fields 0))
+          (byte-array/fill classes first (kind-index kinds (array/get fields 1)) (+ (- last first) 1)))))
+      (rows emoji (lambda [fields]
+        (if (text/= (array/get fields 1) "Extended_Pictographic")
+          (merge-kind classes kinds (array/get fields 0) "Extended_Pictographic") ())))
+      (rows core (lambda [fields]
+        (if (text/= (array/get fields 1) "InCB")
+          (merge-kind classes kinds (array/get fields 0) (array/get fields 2)) ())))
+      ; Check both direct classifications before omitting their rows.
+      (iter/for-each (iter/range 0 128) (lambda [c]
+        (ensure (= (byte-array/get classes c)
+          (match c ((:or 10 13) c) ((:or (:range 0 31) 127) 1) (_ 0))))))
+      (iter/for-each (iter/range 44032 55204) (lambda [c]
+        (ensure (= (byte-array/get classes c) (if (= (i32/% (- c 44032) 28) 0) 16 17)))))
+      (byte-array/fill classes 0 0 128)
+      (byte-array/fill classes 44032 0 11172)
+      classes)))
+
+; The high four bits hold the column and the low twelve hold the offset within a block.
+(fn/private grapheme-changes [(classes byte-array/T) (base i32/T) (i i32/T) (last i32/T) (out Units)] unit/T
+  (if (= i 4096) ()
+    (let kind (byte-array/get classes (+ base i))
+      (do
+        (if (= kind last) () (vector/push out (+ (* kind 4096) i)))
+        (grapheme-changes classes base (+ i 1) kind out)))))
+
+; Generates the Unicode grapheme properties and extended boundary rules.
+(fn grapheme-tables [(properties text/T) (emoji text/T) (core text/T)] text/T
+  (let classes (grapheme-classes properties emoji core)
+    (text/format
+      (blocks "properties" (i32/>>> (byte-array/length classes) 12)
+        (lambda [base out] (grapheme-changes classes base 0 0 out)))
+      "\n" (literal "transitions" (vector/of-iter (iter/of-array (grapheme-rule/transitions)))))))
 
 (fn/private characters [(data text/T) (upper Mapping) (lower Mapping)
   (canonical Mapping) (compatibility Mapping) (combining Units)] unit/T

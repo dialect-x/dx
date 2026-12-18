@@ -25,7 +25,7 @@ try {
   const base = '(fn value [] i32/T 42)\n'
   writeFileSync(path, base, {flag: 'wx'})
   const original = compile('value')
-  writeFileSync(path, '(import std/unicode)\n' + base)
+  writeFileSync(path, '(import std/unicode)\n(import std/grapheme)\n' + base)
   assert.deepEqual(compile('value'), original)
   console.log('Identical unused import build in bytes:', original.length)
   const properties = {
@@ -58,9 +58,11 @@ try {
   const forms = ['nfd', 'nfc', 'nfkd', 'nfkc']
   const conversions = ['fold-case', 'uppercase', 'lowercase', ...forms]
   const predicates = forms.map(form => 'is-' + form)
-  const names = [...conversions, ...predicates]
+  const names = [...conversions, ...predicates, 'boundaries']
   writeFileSync(path, [
     '(import std/unicode)',
+    '(import std/grapheme)',
+    '(import std/iter)',
     '(memory scratch 1)',
     '(export "memory" (memory scratch))',
     '(fn/private send [(s text/T) (i i32/T)] i32/T',
@@ -74,6 +76,10 @@ try {
     '    (do',
     '      (u16-array/set data i (memory/load-u16 scratch (* i 2)))',
     '      (receive data (+ i 1)))))',
+    '(fn boundaries [(n i32/T)] i32/T',
+    '  (let s (receive (u16-array/repeat 0 n) 0)',
+    '    (iter/fold (grapheme/boundaries s) 0 (lambda [i offset]',
+    '      (do (memory/store-i32 scratch (* i 4) offset) (+ i 1))))))',
     ...conversions.flatMap(name => [
       `(fn ${name} [(n i32/T)] i32/T`,
       `  (send (unicode/${name} (receive (u16-array/repeat 0 n) 0)) 0))`,
@@ -141,6 +147,25 @@ try {
     assert.equal(convert('lowercase', contexts), contexts.toLowerCase(), 'Sigma contexts at block ' + start)
   }
   console.log('Verified all Unicode scalars, idempotence and sigma contexts')
+  const breaks = readFileSync(join(ucd, 'GraphemeBreakTest.txt'))
+  assert.equal(createHash('sha256').update(breaks).digest('hex'),
+    'e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec')
+  let cases = 0
+  for (const line of breaks.toString().split('\n')) {
+    const data = line.split('#', 1)[0].trim()
+    if (!data) continue
+    const expected = []
+    let input = ''
+    for (const item of data.split(/\s+/)) {
+      if (item === '÷') expected.push(input.length)
+      else if (item !== '×') input += String.fromCodePoint(parseInt(item, 16))
+    }
+    const length = call('boundaries', input)
+    assert.deepEqual(Array.from({length}, (_, i) => memory.readInt32LE(i * 4)), expected, data)
+    cases++
+  }
+  assert.equal(cases, 766)
+  console.log('Verified grapheme break vectors:', cases)
   const vectors = readFileSync(join(ucd, 'NormalizationTest.txt'))
   assert.equal(createHash('sha256').update(vectors).digest('hex'),
     '5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db')

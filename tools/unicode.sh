@@ -24,7 +24,7 @@ else
 fi
 
 changed=()
-for module in unicode character; do
+for module in unicode character grapheme; do
   cat "$repo/std/$module.dx" > "$work/$module.original"
   "${runner[@]}" --dir "$directory::." "$work/unicode.wasm" "$module" < "$work/$module.original" > "$work/$module.dx"
   if ! cmp -s "$work/$module.original" "$work/$module.dx"; then changed+=("$module"); fi

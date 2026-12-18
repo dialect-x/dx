@@ -1,0 +1,78 @@
+(import std/array)
+(import std/equal)
+(import std/grapheme)
+(import std/iter)
+(import std/text)
+(import std/u16-array :as units)
+
+(fn/private offsets [(s text/T) (expected (array/T i32/T))] bool/T
+  (equal/same (array/of-iter (grapheme/boundaries s)) expected))
+
+(fn/private parts [(s text/T) (expected (array/T text/T))] bool/T
+  (equal/same (array/of-iter (iter/map (grapheme/clusters s) (lambda [c] (get c value)))) expected))
+
+(test "empty input has a single boundary and no clusters"
+  (and (offsets "" (array/literal _ 0)) (parts "" (array/literal text/T))))
+
+(test "cluster offsets count UTF-16 units and repeated pulls stay exhausted"
+  (let stream (grapheme/clusters "🙂a\u0301")
+    (and
+      (match (iter/next stream) ((Some {value "🙂" start 0 end 2}) true) (_ false))
+      (match (iter/next stream) ((Some {value "a\u0301" start 2 end 4}) true) (_ false))
+      (match (iter/next stream) ((None) true) (_ false))
+      (match (iter/next stream) ((None) true) (_ false)))))
+
+(test "line endings and controls take precedence over extending and spacing marks"
+  (and
+    (parts "\u0600x\u0903\r\n\u0301\u0000\u0308"
+      (array/literal _ "\u0600x\u0903" "\r\n" "\u0301" "\u0000" "\u0308"))
+    (parts "\u0600\n\u0903" (array/literal _ "\u0600" "\n" "\u0903"))
+    (parts "a\u06dd\u0601美b" (array/literal _ "a" "\u06dd\u0601美" "b"))))
+
+(test "Hangul jamo and precomposed syllables join without changing their spelling"
+  (parts "\u1100\u1161\u11a8가\u11a8각\u11a8\u1161"
+    (array/literal _ "\u1100\u1161\u11a8" "가\u11a8" "각\u11a8" "\u1161")))
+
+(test "Indic linkers survive intervening marks and joiners but a non-joiner ends the chain"
+  (and
+    (offsets "क\u093c\u094d\u200dष\u094dण" (array/literal _ 0 7))
+    (parts "क\u094d\u200cष" (array/literal _ "क\u094d\u200c" "ष"))
+    (parts "क\u093cष" (array/literal _ "क\u093c" "ष"))
+    (parts "\u094d\u093cष" (array/literal _ "\u094d\u093c" "ष"))))
+
+(test "emoji joins require a pictograph before the extensions and immediately after the joiner"
+  (and
+    (offsets "👩🏽\u200d🛰\ufe0f\u200d🔬" (array/literal _ 0 11))
+    (parts "🧑\u200d\u0301🔬" (array/literal _ "🧑\u200d\u0301" "🔬"))
+    (parts "a\u200d🌱" (array/literal _ "a\u200d" "🌱"))))
+
+(test "regional indicators pair from the start of a run and restart after a mark"
+  (and
+    (offsets "\u0600🇯🇵🇩🇪🇦🇧🇨" (array/literal _ 0 5 9 13 15))
+    (parts "🇯🇵🇨\u0301🇦🇧" (array/literal _ "🇯🇵" "🇨\u0301" "🇦🇧"))))
+
+(test "supplementary variation selectors extend a base while reserved tag controls break"
+  (and
+    (offsets "字\udb40\udd00\udb40\udfff\u0301" (array/literal _ 0 3 5 6))
+    (offsets "\udbff\udfff\u0301" (array/literal _ 0 3))))
+
+(test "every unpaired surrogate is preserved as a separate cluster"
+  (iter/all (iter/range 55296 57344) (lambda [unit]
+    (let/* [
+      (s (ref/cast text/T (units/literal 1536 unit 769 55357 56898)))
+      (isolated (ref/cast text/T (units/literal unit)))]
+      (and
+        (offsets s (array/literal _ 0 1 2 3 5))
+        (parts s (array/literal _ "\u0600" isolated "\u0301" "🙂")))))))
+
+(test "a valid pair stays together between an isolated high and an isolated low surrogate"
+  (let s (ref/cast text/T (units/literal 55296 55357 56898 57343))
+    (and (offsets s (array/literal _ 0 1 3 4))
+      (parts s (array/literal _ (ref/cast text/T (units/literal 55296)) "🙂" (ref/cast text/T (units/literal 57343)))))))
+
+(test "long extending runs stay in one cluster until the next base"
+  (let data (units/repeat 769 100000)
+    (do
+      (units/set data 0 65)
+      (units/set data 99999 66)
+      (offsets (ref/cast text/T data) (array/literal _ 0 99999 100000)))))

@@ -1,0 +1,61 @@
+; @module
+; Compiles the default extended grapheme rules in [UAX #29](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules).
+
+(import std/array)
+(import std/pair)
+(import std/text)
+
+; Lists the property combinations in column order.
+; Hangul syllables use the last two columns and never enter the four-bit property table.
+; CR and LF use their ASCII codes, so no non-ASCII transition has a high nibble of 13.
+(fn kinds [] (array/T text/T)
+  (array/literal text/T "Other" "Control" "L" "V" "T" "Prepend" "Extend" "IndicExtend" "Linker"
+    "ZWJ" "LF" "SpacingMark" "Consonant" "CR" "Extended_Pictographic" "Regional_Indicator" "LV" "LVT"))
+
+(fn/private initial [(kind text/T)] text/T
+  (match kind
+    ("LF" "Control")
+    ("LV" "V")
+    ("LVT" "T")
+    ((:or "Extend" "IndicExtend" "Linker" "ZWJ" "SpacingMark") "Other")
+    (_ kind)))
+
+; Each state describes only the suffix that can affect a subsequent boundary.
+; Start means break before this input and process it using the initial row.
+(fn/private step [(left text/T) (right text/T)] text/T
+  (match (pair/make left right)
+    (["Start" _] (initial right))
+    ; GB3 through GB5 give line endings and controls priority over all joining rules.
+    (["CR" "LF"] "Control")
+    ([(:or "Control" "CR") _] "Start")
+    ([_ (:or "Control" "CR" "LF")] "Start")
+    ; GB6 through GB8 combine Hangul jamo and syllables.
+    (["L" (:or "L" "V" "LV" "LVT")] (initial right))
+    (["V" (:or "V" "T")] right)
+    (["T" "T"] "T")
+    ; GB9 retains just enough context for GB9c and GB11.
+    ([(:or "Consonant" "Linked") "Linker"] "Linked")
+    ([(:or "Consonant" "Linked") (:or "IndicExtend" "ZWJ")] left)
+    (["Extended_Pictographic" (:or "Extend" "IndicExtend" "Linker")] left)
+    (["Extended_Pictographic" "ZWJ"] "EmojiJoin")
+    ([_ (:or "Extend" "IndicExtend" "Linker" "ZWJ" "SpacingMark")] "Other")
+    ; GB9b, GB9c and GB11 consume the new base.
+    (["Prepend" _] (initial right))
+    (["Linked" "Consonant"] "Consonant")
+    (["EmojiJoin" "Extended_Pictographic"] "Extended_Pictographic")
+    ; GB12 and GB13 pair regional indicators from the start of their run.
+    (["Regional_Indicator" "Regional_Indicator"] "Other")
+    (_ "Start")))
+
+; Returns a row of next-state indices for every suffix, starting with the initial row.
+(fn transitions [] (array/T i32/T)
+  (let/* [
+    (states (array/literal text/T "Start" "Other" "Control" "CR" "L" "V" "T" "Prepend"
+      "Consonant" "Linked" "Extended_Pictographic" "EmojiJoin" "Regional_Indicator"))
+    (columns (kinds))
+    (width (array/length columns))]
+    (array/init (* (array/length states) width) (lambda [i]
+      (let target (step (array/get states (i32// i width)) (array/get columns (i32/% i width)))
+        (match (array/find-index states (lambda [state] (text/= state target)))
+          ((Some n) n)
+          (_ (trap))))))))

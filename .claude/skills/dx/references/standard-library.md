@@ -2763,6 +2763,28 @@ All four character predicates return false for unpaired surrogates and integers 
     (! (character/is-digit (text/code-unit-at "³" 0)))))
 ```
 
+Use [std/grapheme](../../../../std/grapheme.dx) to iterate [default extended grapheme clusters](https://www.unicode.org/reports/tr29/tr29-47.html#Grapheme_Cluster_Boundary_Rules).
+`grapheme/boundaries` yields UTF-16 offsets including zero and the end of the text.
+Empty text has one boundary and no clusters.
+`grapheme/clusters` yields each original spelling in `value` and its half-open UTF-16 range in `start` and `end`.
+It preserves decomposed spellings and gives each unpaired surrogate a cluster of its own.
+
+```dx
+(import std/array)
+(import std/grapheme)
+(import std/iter)
+
+(test "Grapheme boundaries count UTF-16 units in the original text"
+  (let s "e\u0301🇨🇿👩\u200d💻"
+    (and
+      (match (array/of-iter (grapheme/boundaries s))
+        ((:array 0 2 6 11) true)
+        (_ false))
+      (match (iter/next (grapheme/clusters s))
+        ((Some {value "e\u0301" start 0 end 2}) true)
+        (_ false)))))
+```
+
 Use `text/trim-start`, `text/trim-end` and `text/trim` for Unicode whitespace at the edges of a string.
 They preserve interior whitespace and unpaired UTF-16 units.
 Use the corresponding `ascii` functions when a protocol specifies ASCII whitespace.
