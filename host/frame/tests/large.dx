@@ -1,0 +1,7 @@
+; Requires more than the frame player's single output page.
+(memory output 2 2)
+; Supplies the canonical list descriptor.
+(export "memory" (memory output))
+
+; Returns an empty list if the host allowed an oversized allocation.
+(fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T 0)

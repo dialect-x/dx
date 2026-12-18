@@ -9,7 +9,8 @@ The dX compiler and its normal test commands do not require Cargo.
 
 The [frame player](frame/src/lib.rs) generates its bindings from the [scene world](../wit/frame/0.1.0/scene.wit).
 It accepts a trusted component of at most 1 MiB and links no imports.
-The player limits linear memory to one 64 KiB page and resets a five-million-unit fuel budget on each render.
+The player limits linear memory to one 64 KiB result page and gives WasmGC objects a separate 4 MiB heap budget.
+The host resets a five-million-unit fuel budget on each render.
 These limits do not bound compilation, total host memory or wall time.
 Discard a player after a guest trap.
 
@@ -24,7 +25,8 @@ cargo test --workspace --locked
 ./dx test --workspace . pkg/frame app/dusk/harbor.dx
 ```
 
-The [tests](frame/tests/component.rs) keep a frame alive across later calls, fill the result page to its limit and reject an extra rectangle.
+The [tests](frame/tests/component.rs) keep a frame alive across later calls, fill the result page with 3,276 distinct records and reject an extra rectangle.
+They check the heap budget, initial memory size and denied memory growth separately.
 They also reject a component that requires a viewport import.
 See the [frame contract](../wit/README.md#frame) to build the guest separately.
 
