@@ -487,6 +487,8 @@ A binding can also return early, as in `(let h (if flag (return f) g) (lambda []
 Only the continuing arm binds `h` and runs the remaining initializers of a `let/*`.
 For `(let h (match n (0 (return f)) (1 g) (_ k)) (lambda [] (h)))`, the possible values of `h` are `g` and `k`.
 The returned callback can invoke any of the three targets.
+When a later arm must return if reached, the checker still includes earlier arms that can continue.
+It excludes subsequent arms from both the possible returns and the values bound to `h`.
 Evaluating the subject and testing guards still contribute to construction effects.
 An unresolved early exit prevents the checker from inferring a complete result row.
 

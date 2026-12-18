@@ -102,10 +102,12 @@
 ; Omitted arguments carry forms from the declaration, which can be in another file.
 (struct Argument [(slot i32/T) (omitted bool/T) (label (option/T reader/Form)) (value Expr)
   (contract (option/T function/Parameter))])
+; Distinguishes source branches from calls in a sequence and projections of an ordered match.
+; A projected arm stores its source index, with one past the end for the shared continuation.
+(enum ArmOrder (Source) (Sequence) (Projected (array/T Arm) i32/T))
 ; Lowers a checked match branch.
 ; Pairs the resolved pattern with its optional guard and typed body.
-; In the effect view a moved return or one call in a sequence cannot rule out the remaining branches.
-(struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr) (nonexclusive bool/T)])
+(struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr) (order ArmOrder)])
 ; Preserves record initialization order.
 ; Associates each expression with its destination field and optional label.
 (struct Initializer [(field record/Field) (label (option/T reader/Form)) (value Expr)])
@@ -579,7 +581,7 @@
       :site (if (signature/exits subject) (variant _ None) (variant _ Some form)))))]
     (array/try-map drafts (lambda [(arm Draft)] (result/T Arm signature/Error)
       (let body (try/result (resolve-branch (get arm body) hint true recipient))
-        (variant _ Ok (new Arm (get arm pattern) (get arm guard) body false)))))))
+        (variant _ Ok (new Arm (get arm pattern) (get arm guard) body (variant _ Source))))))))
 
 ; Check each arm in its own scope.
 ; Coverage errors precede branch type disagreements, but a diagnostic inside an arm still gets its exact site.
@@ -635,7 +637,7 @@
 
 ; A single irrefutable arm evaluates the initializer once before exposing its projections.
 (fn/private projected [(form reader/Form) (value Expr) (binding pattern/Alternative) (result Expr)] Expr
-  (let arm (new Arm (get binding pattern) (variant _ None) result false)
+  (let arm (new Arm (get binding pattern) (variant _ None) result (variant _ Source))
     (new Expr form (get result type) (variant Op Match value (array/literal Arm arm)))))
 
 ; An annotation supplies a type for checking unreachable uses without making the value reachable.
@@ -4981,7 +4983,7 @@
     (token (with head {end (get head start)}))
     (stop (new Expr token (exit-type scope token) (variant Op Break form)))
     (wildcard (new pattern/T token (get subject type) (variant _ Wildcard)))
-    (arms (array/literal Arm (new Arm (get arm pattern) guard value false) (new Arm wildcard (variant _ None) stop false)))
+    (arms (array/literal Arm (new Arm (get arm pattern) guard value (variant _ Source)) (new Arm wildcard (variant _ None) stop (variant _ Source))))
     (step (new Expr token unit (variant Op Match subject arms)))
     (always (literal scope token "bool/T" (variant Op Bool true)))]
     (variant _ Ok (new Expr form unit (variant Op While always step)))))

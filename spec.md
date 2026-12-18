@@ -337,13 +337,17 @@ The [orderedAlternatives model](verify/README.md) checks unknown guards, shadowe
 The [effect checker](compiler/effect.dx) retains possible arms in order through the first arm that must run if reached.
 An unknown pattern or guard leaves the following arms eligible and a known mismatch excludes the guard as well as the body.
 The [armPrefixes model](verify/README.md) counts setup and guard effects and checks the selected callback after a match.
-In the effect view, a moved return or a call within a sequence cannot exclude later paths.
+A sequence of callback invocations retains every call.
+
+When a match can return early, [both groups of arms](compiler/effect.dx) use the original order to decide which patterns and guards are reachable.
+The continuing arms share one copy of the suffix and only their values flow into its local binding.
+The [splitArms model](verify/README.md) counts guard and continuation calls before invoking or discarding the chosen callback.
 
 ## Next small milestone
 
-Preserve the original arm order when a match returns early after an earlier arm that continues.
-Use the known subject to rule out an unreachable fallback before joining continuing callback bindings.
-Keep the continuation shared and verify both return paths against emitted Wasm.
+Exclude a fallback when separate earlier arms cover every known case of an enum.
+An undecided guard or nested pattern must keep its case available to later arms.
+Compare construction effects, guard calls and the selected callback with emitted Wasm.
 
 ## Implementation notes
 

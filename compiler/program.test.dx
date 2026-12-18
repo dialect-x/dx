@@ -5256,6 +5256,30 @@
       (bad "()" guarded "read")
       (bad "()" maybe ":when flag local"))))
 
+(test "a later return prunes the fallback without hiding an earlier continuing callback"
+  (let/* [
+    (run (lambda [(first text/T) (second text/T) (guard text/T) (fallback text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(enum State (On) (Off)) (enum Pair (Both State State (-> i32/T) (-> i32/T))) "
+        "(fn pick [(x State) (flag bool/T)] (-> i32/T) "
+        "  (let f (match (variant Pair Both x (variant _ On) " first " " second ") "
+        "    ((Both (On) _ h _) h) ((Both _ (On) _ k) " guard " (return k)) "
+        "    (_ " fallback ")) (lambda [] (f)))) "
+        "(fn root [(x State) (flag bool/T)] i32/T :effects [] (apply (pick x flag)))") "")))
+    (denied (lambda [(first text/T) (second text/T) (guard text/T)]
+      (match (run first second guard "read")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "local" "local" "" "read"))
+      (result/is-ok (run "local" "local" ":when true" "(do (read) read)"))
+      (result/is-ok (run "local" "local" "" "(return read)"))
+      (denied "read" "local" "")
+      (denied "local" "read" "")
+      (denied "local" "local" ":when flag")
+      (denied "local" "local" ":when (do (read) true)"))))
+
 (test "a guaranteed alternative covers the arm without hiding earlier callbacks"
   (let/* [
     (run (lambda [(first text/T) (second text/T) (third text/T) (guard text/T) (fallback text/T)]
