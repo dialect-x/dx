@@ -1,0 +1,56 @@
+; @module
+; Bundles a trusted scene, the shared shader and a browser host into an offline page.
+
+(import std/base64)
+(import std/cli)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+(fn/private has-memory [(item wasm/Export)] bool/T
+  (match item
+    ({name "memory" kind (Memory)} true)
+    (_ false)))
+
+(fn/private scene [(bytes byte-array/T)] bool/T
+  (and
+    (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false))
+    (match (wasm/exports bytes) ((Ok items) (list/any items has-memory)) (_ false))
+    (match (wasm/function-interface bytes)
+      ((Ok interface)
+        (match (wasm/exported-function interface "render")
+          ((Ok {parameters (Link (Numeric (I32)) (Link (Numeric (I32)) (Link (Numeric (I32)) (Empty))))
+            results (Link (Numeric (I32)) (Empty))}) true)
+          (_ false)))
+      (_ false))))
+
+(fn/private asset [(path text/T)] (result/T text/T text/T)
+  (let bytes (try/result (cli/with-open-read path cli/read-file)
+    :map-error (lambda [_] (text/format "Cannot read " path)))
+    (variant _ Ok (base64/encode bytes))))
+
+(fn/private page [(ticks i32/T) (rate i32/T)] (result/T text/T text/T)
+  (let bytes (try/result (cli/read-stdin-bytes 1048576)
+    :map-error (lambda [_] "Expected up to 1 MiB of core Wasm on stdin"))
+    (if (! (scene bytes)) (variant _ Err "Expected an import-free scene module with memory and render")
+      (let/* [
+        (html (try/result (cli/read-file-text "web/view.html")
+          :map-error (lambda [_] "Cannot read web/view.html")))
+        (host (try/result (asset "web/frame.mjs")))
+        (shader (try/result (asset "rectangle.wgsl")))
+        (limit (text/replace html "@LAST_TICK@" (text/format (- ticks 1))))
+        (template (text/replace limit "@RATE@" (text/format rate)))
+        (view (text/replace template "@FRAME_HOST@" host))
+        (code (text/replace view "@FRAME_SHADER@" shader))]
+        (variant _ Ok (text/replace code "@FRAME_WASM@" (base64/encode bytes)))))))
+
+; Reads a scene module from stdin and writes a standalone HTML document.
+(fn main [] unit/T
+  (match (cli/parse-as "frame-page" "Bundle a trusted dX scene module from stdin as an offline HTML page."
+    (cli/combine
+      (cli/integer-or "ticks" 1440 :min 1 :help "Number of ticks before the scene loops.")
+      (cli/integer-or "rate" 60 :min 1 :max 240 :help "Number of logical ticks per second.")
+      page))
+    ((Ok html) (cli/println html))
+    ((Err message) (do (cli/eprintln message) (cli/exit 1)))))

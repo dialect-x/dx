@@ -67,7 +67,7 @@ async function verify() {
         file.endsWith('.md') || hostChecks.has(file) ||
         (path === 'tools' && (file.endsWith('.mjs') || basename(file) === 'check-docs.sh')) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
-        (includeNative && path === 'host' && (/\.(rs|wgsl)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
+        (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
