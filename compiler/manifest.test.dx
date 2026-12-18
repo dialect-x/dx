@@ -80,8 +80,28 @@
 
 (test "component targets normalize package paths and preserve exact versions"
   (match (manifest/target (component "dx:motion/step@1.2.3-rc.1" "../wit/./motion") "step")
-    ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" directory "../wit/motion"})}) true)
+    ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" directory "../wit/motion" dependencies (:array)})}) true)
     (_ false)))
+
+(fn/private with-packages [(fields text/T)] text/T
+  (text/format "(library \"demo\" (target step (component \"step.dx\")"
+    " (world \"dx:motion/step@1.0.0\" (path \"../motion\") " fields ")))"))
+
+(test "local WIT dependencies keep declaration order and use normalized paths"
+  (match (manifest/target (with-packages "(depend (path \"../time/lib/../\")) (depend (path \"../position data\"))") "step")
+    ((Ok {world (Some {directory "../motion" dependencies (:array "../time" "../position data")})}) true)
+    (_ false)))
+
+(test "local WIT paths must be distinct from one another and the selected package"
+  (and (rejects (with-packages "(depend (path \".././motion\"))") "duplicate WIT directory")
+    (rejects (with-packages "(depend (path \"../time\")) (depend (path \"../time/\"))") "duplicate WIT directory")))
+
+(test "local WIT dependencies require one relative directory per declaration"
+  (and (array/all (array/literal text/T "" "/wit" "x:y" "x\\ny" "x\\ry" "x\\\\y" "x\\u0000y")
+    (lambda [dir] (rejects (with-packages (text/format "(depend (path \"" dir "\"))")) "relative WIT directory")))
+    (rejects (with-packages "(depend (git \"repo\"))") "local WIT (path")
+    (rejects (with-packages "(depend name (path \"../a\"))") "expected (depend")
+    (rejects (with-packages "(path \"../b\")") "expected (depend")))
 
 (test "component declarations reject ambiguous interfaces and invalid paths"
   (and (array/all (array/literal text/T "step" "dx:motion/step" "dx:motion/step@latest"

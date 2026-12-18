@@ -153,6 +153,85 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
   writeFileSync(contract, definition)
   run(0, 'build', ...flags, '-o', 'repaired.wasm')
   assert.deepEqual(readFileSync(join(app, 'repaired.wasm')), good)
+
+  // Resolve a transitive include using only the directories listed by this target.
+  const view = join(root, 'view')
+  const middle = join(root, 'middle')
+  mkdirSync(view)
+  mkdirSync(middle)
+  const put = (dir, text) => writeFileSync(join(dir, 'api.wit'), text, {flag: 'wx'})
+  put(view, 'package dx:view@0.1.0;\nworld preview { include dx:step/move@1.0.0; }\n')
+  put(middle, 'package dx:step@1.0.0;\nworld move { include dx:motion/simulation@0.1.0; }\n')
+  const target = 'dx:view/preview@0.1.0'
+  const declared = `(library "motion"
+    (target motion (component "motion.dx")
+      (world "dx:view/preview@0.1.0" (path "../view")
+        (depend (path "../middle"))
+        (depend (path "../local wit")))))`
+  writeFileSync(manifest, declared)
+  const graph = JSON.parse(run(0, 'deps', '--workspace', '..', '--json'))
+  assert.deepEqual(graph.libraries[0].targets, [{
+    name: 'motion', component: 'motion.dx', world: target, path: '../view', witDependencies: ['../middle', '../local wit'],
+  }])
+  assert.ok(run(0, 'deps', '--workspace', '..').includes(
+    '(world "' + target + '" (path "../view") (depend (path "../middle")) (depend (path "../local wit")))'))
+  run(0, 'check', ...flags)
+  hit(0, 'build', ...flags)
+  const composed = readFileSync(output)
+  assert.deepEqual(composed, good)
+  const call = ['run', '--invoke', 'position(3, -5, 3, 10)', output]
+  assert.equal(execFileSync('wasmtime', call, {encoding: 'utf8'}).trim(), '8')
+
+  // Revalidate every WIT input on a core cache hit and preserve the working component.
+  writeFileSync(contract, definition.replace('ticks: s32', 'ticks: s64'))
+  for (const mode of ['check', 'build']) assert.match(hit(1, mode, ...flags), /type mismatch.*position/)
+  writeFileSync(contract, definition.replace('dx:motion@0.1.0', 'dx:motion@0.1.1'))
+  const missing = /dx:motion(?:\/simulation)?@0\.1\.0/
+  assert.match(hit(1, 'check', ...flags), missing)
+  writeFileSync(contract, 'invalid')
+  const error = hit(1, 'check', ...flags)
+  assert.ok(error.includes(contract), error)
+  assert.doesNotMatch(error, /dx-wit-/)
+  assert.ok(!error.includes(join(view, 'deps')), error)
+  // A missing package header can yield only a directory diagnostic.
+  writeFileSync(contract, 'world simulation {}')
+  const noHeader = hit(1, 'check', ...flags)
+  assert.ok(noHeader.includes(api), noHeader)
+  assert.ok(!noHeader.includes(join(view, 'deps')), noHeader)
+  rmSync(contract)
+  symlinkSync(join(middle, 'api.wit'), contract)
+  assert.match(hit(1, 'check', ...flags), /regular WIT file/)
+  rmSync(contract)
+  writeFileSync(contract, definition, {flag: 'wx'})
+  const alias = join(app, 'linked.wasm')
+  linkSync(contract, alias)
+  assert.match(hit(1, 'build', ...flags, '-o', alias), /Invalid output path/)
+  mkdirSync(join(api, 'deps'))
+  assert.match(hit(1, 'check', ...flags), /Declare WIT dependencies in dx.lib/)
+  rmSync(join(api, 'deps'), {recursive: true})
+  symlinkSync(api, join(root, 'link'))
+  const copy = join(root, 'copy')
+  mkdirSync(copy)
+  put(copy, definition)
+  for (const [config, pattern] of [
+    [declared.replace('../middle', '../copy'), /defined in two different locations|duplicate package/],
+    [declared.replace('../local wit', '../link'), /without symlinks/],
+    [declared.replace('../local wit', '../..'), /outside the granted workspace/],
+    [declared.replace(target, world), /Expected WIT package dx:motion@0\.1\.0/],
+    [declared.replace('(depend (path "../local wit"))', ''), missing],
+  ]) {
+    writeFileSync(manifest, config)
+    assert.match(run(1, 'build', ...flags), pattern)
+  }
+  assert.deepEqual(readFileSync(output), composed)
+  const aliasPaths = declared.replace('../middle', 'api').replace('../local wit', '../app/api')
+  writeFileSync(manifest, aliasPaths)
+  assert.match(run(1, 'deps'), /^dx\.lib:\d+:\d+: duplicate WIT directory/)
+  assert.match(run(1, 'deps', '--workspace', '..', '--json'), /^app\/dx\.lib:\d+:\d+: duplicate WIT directory/)
+  assert.match(run(1, 'check', ...flags), /duplicate WIT directory/)
+  writeFileSync(manifest, declared)
+  run(0, 'build', ...flags)
+  assert.deepEqual(readFileSync(output), composed)
 }
 
 try {

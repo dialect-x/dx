@@ -82,7 +82,8 @@
 ; Library resolution can inspect files that never become imported namespaces.
 (struct/private InputFile [(path text/T) (content (option/T source/Source))])
 
-(fn/private libraries [(dir text/T) (files (option/T (vector/T InputFile)))] (result/T library/Graph text/T)
+(fn/private libraries [(dir text/T) (files (option/T (vector/T InputFile))) (workspace text/T :default ".")]
+  (result/T library/Graph text/T)
   (let/* [
     (record (lambda [(file text/T) (content (option/T text/T))]
       (match files
@@ -101,7 +102,7 @@
     (_ (record file input))]
     (library/resolve dir (lambda [(path text/T)] (result/T text/T text/T)
       (let data (try/result (read false path))
-        (do (record path (variant _ Some data)) (variant _ Ok data)))) input)))
+        (do (record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T)])
 
@@ -217,7 +218,8 @@
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
   (reuse (option/T source/Cache) :optional)
   (example (option/T text/T) :default (variant _ None))
-  (locate (option/T (-> text/T text/T)) :optional)]
+  (locate (option/T (-> text/T text/T)) :optional)
+  (manifest-root text/T :default ".")]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
@@ -234,11 +236,18 @@
           (_ (if (and (= (array/length names) 1) (match owner ((None) true) (_ false))) ()
             (raise "target expects one name")))
           (data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why))))
-          (target (try/result (manifest/target data (array/get names 0))))
+          (target (try/result (manifest/target data (array/get names 0) manifest-root)))
           (entry (get target entry))
           (lines (match (get target world)
             ((None) (array/literal text/T entry))
-            ((Some world) (array/literal text/T entry (get world id) (get world directory)))))]
+            ((Some world)
+              (let deps (get world dependencies)
+                (array/init (+ 3 (array/length deps)) (lambda [i]
+                  (match i
+                    (0 entry)
+                    (1 (get world id))
+                    (2 (get world directory))
+                    (_ (array/get deps (- i 3))))))))))]
           (return (variant _ Ok (variant _ Lines lines)))))
       ((:or (FetchPlan) (CheckLock))
         (let/* [
@@ -248,8 +257,8 @@
             ((FetchPlan)
               (let/* [
                 (file (path/resolve dir "dx.lib"))
-                (data (try/result (manifest/read (try/result (read false file)) input)
-                  :map-error (lambda [why] (text/format file ": " why))))]
+                (data (try/result (manifest/read (try/result (read false file)) input :directory dir)
+                  :map-error (lambda [why] (manifest/diagnostic file why))))]
                 (array/literal text/T (manifest/fetch-plan data))))
             (_ (do (try/result (library/resolve dir (lambda [file] (read false file)) (variant _ Some input)))
               (array/literal text/T)))))]
@@ -276,7 +285,7 @@
       ((:or (Deps) (DepsJson))
         (let/* [
           (dir (option/value-or (get request entry) "."))
-          (libraries (try/result (libraries dir (variant _ None))))
+          (libraries (try/result (libraries dir (variant _ None) manifest-root)))
           (report (library/report libraries (match query ((DepsJson) true) (_ false))))]
           (return (variant _ Ok (variant _ Lines (array/literal text/T report))))))
       (_ ())))
@@ -730,6 +739,10 @@
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
+    ; The launcher supplies a physical root for WIT path comparison only.
+    ((:array "--manifest-root" root :rest arguments)
+      :when (match query ((:or (Target) (Deps) (DepsJson)) true) (_ false))
+      (batch entry owner query arguments :manifest-root root))
     ((:array "--locations" root standard :rest arguments)
       :when (match query ((:or (TypeAt) (DefinitionAt) (References)) true) (_ false))
       (batch entry owner query arguments

@@ -39,7 +39,8 @@
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
 ; Verifies the entire inventory before interpreting any provider declarations.
-(fn verify [(dir text/T) (entry Entry) (load source/Loader)] (result/T Snapshot text/T)
+(fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
+  (result/T Snapshot text/T)
   (let/* [
     (sources ((map/create text/T text/T)))
     (lines ((vector/create text/T)))
@@ -57,12 +58,14 @@
     (input (match (map/get sources file)
       ((Some text) :when (text/= digest (get entry digest)) text)
       (_ (raise (text/format dir ": Git dependency content differs from dx.lock")))))
-    (data (try/result (manifest/read input (get entry repository)) :map-error (lambda [why] (text/format file ": " why))))]
+    (data (try/result (manifest/read input (get entry repository) :directory (path/join workspace dir))
+      :map-error (lambda [why] (manifest/diagnostic file why))))]
     (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
       (raise (text/format file ": pinned libraries cannot declare editable paths or grant repository access"))
       (variant _ Ok (new Snapshot entry data sources)))))
 
-(struct/private State [(file text/T) (cache text/T) (load source/Loader) (entries (map/T text/T Entry))
+(struct/private State [(file text/T) (cache text/T) (load source/Loader) (workspace text/T)
+  (entries (map/T text/T Entry))
   (allowed (set/T text/T)) (repositories (set/T text/T)) (seen (set/T text/T))
   (snapshots (map/T text/T Snapshot))])
 
@@ -120,7 +123,7 @@
         (dir (get item dir))
         (file (path/join dir "dx.lib"))
         (entry (get item entry))
-        (snapshot (try/result (verify dir entry (get state load))))
+        (snapshot (try/result (verify dir entry (get state load) (get state workspace))))
         (data (get snapshot manifest))
         (_ (if (text/= (get data name) (get item name)) ()
           (raise (text/format file ": library name differs from dx.lock"))))
@@ -130,7 +133,8 @@
 
 ; Checks every reachable Git edge against the root grants and the version 2 lockfile.
 ; @returns verified snapshots keyed by their workspace directories.
-(fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)] (result/T Plan text/T)
+(fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)
+  (workspace text/T :default ".")] (result/T Plan text/T)
   (let/* [
     (file (path/resolve dir "dx.lock"))
     (pins (get root git))
@@ -146,7 +150,7 @@
     (allowed ((set/create text/T)))
     (_ (array/for-each (get root allowed) (lambda [repo] (do (set/insert allowed repo) ()))))
     (_ (array/for-each pins (lambda [pin] (do (set/insert allowed (get pin repository)) ()))))
-    (state (new State file (path/resolve dir "_build/dx-deps") load
+    (state (new State file (path/resolve dir "_build/dx-deps") load workspace
       (get doc libraries) allowed (set/create) (set/create) snapshots))
     (bound (try/result (bind state (path/join dir "dx.lib") root (get doc roots) true (list/empty))))
     (_ (try/result (visit state (get bound pending))))]

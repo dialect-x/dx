@@ -711,14 +711,17 @@ The WIT path is relative to the manifest and may refer to a sibling directory wi
 
 Use lowercase identifiers with hyphen-separated words and an exact semantic version.
 Each word starts with a letter and may contain digits.
-Keep the package in regular `.wit` files in one directory.
-Symlinks and a `deps` directory are rejected.
+Keep each package in regular `.wit` files in its own directory.
+For a world that includes another package, list every additional package directory inside `world` with `(depend (path "..."))`.
+Include transitive packages in the same list.
+See the [shared world example](../../../../wit/README.md#shared-worlds).
+Symlinks, duplicate directories and implicit `deps` directories are rejected.
 Commands and components share the same target names within a library.
 
 `dx check --target NAME` validates the component in memory and leaves no output.
 `dx build --target NAME` publishes `ENTRY.component.wasm` beside the source or writes to `-o FILE`.
 The two commands share the adapted core module while the compiler, workspace and dX inputs match.
-Each invocation reads the current WIT package, embeds the selected world and validates the result before publication.
+Each invocation reads all declared WIT packages, embeds the selected world and validates the result before publication.
 A failed build preserves an existing output.
 Use a component host to invoke the result.
 Component targets support one-shot Wasm output without source maps.
@@ -780,6 +783,7 @@ Paths are relative to the requested directory.
 Libraries, exposed namespaces, command targets and nicknames are sorted lexically.
 With the self-hosted compiler, each library lists its own declared commands as `(target "outline" (command "main.dx"))`.
 Component entries include the selected world and WIT path.
+Additional WIT paths retain declaration order inside `world` or in the optional `witDependencies` array in JSON.
 Entry and WIT paths are relative to the requested directory even when the provider declares a separate source root.
 Discovery works before the command file exists.
 Use `dx check --target NAME` from the declaring directory to verify the command.
