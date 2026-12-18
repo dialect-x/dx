@@ -2479,8 +2479,8 @@ Import [`std/selector`](../../../../std/selector.dx) for read-only queries on so
 Compile a query once with `selector/try-parse` and index each input once with `selector/try-read`.
 Both return a result with a text diagnostic on failure.
 Use the same document for multiple queries until the source changes.
-The first simple `(atom WORD)` or `(form HEAD ...)` query scans the document.
-The second builds a token index that later queries of these kinds share.
+Queries using only `(atom WORD)` and `(form HEAD ...)` patterns can share a token index, including combinations with `inside`, `child` and `enclosing`.
+The first such query scans the document and the second builds the index.
 For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.
 It searches the sorted end offsets and walks parent links when the cursor falls in a gap.
 Use `(selector/path doc offset)` to collect all written ancestors and the innermost form in a fresh array, outermost first.

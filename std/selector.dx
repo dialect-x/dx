@@ -459,8 +459,71 @@
                     (_ ()))))))
           (candidates doc rule next (array/get next i) out))))))
 
+; Each parent advances through its immediate children once, even when many candidates are grandchildren.
+(fn/private direct-child [(positions (array/T i32/T)) (owner i32/T) (group reader/Form) (item reader/Form)] bool/T
+  (match (get group value)
+    ((Group _ children)
+      (let i (array/get positions owner)
+        (and (< i (array/length children))
+          (let child (array/get children i)
+            (if (< (get child start) (get item start))
+              (do (array/set positions owner (+ i 1)) (direct-child positions owner group item))
+              (ref/same child item))))))
+    (_ false)))
+
+; Both inputs follow source order and overlapping written forms are always nested.
+; Each potential owner enters and leaves the stack at most once.
+; Only direct child steps supply a cursor for each owner.
+(fn/private sweep [(positions (array/T i32/T)) (groups (array/T reader/Form)) (items (array/T reader/Form))
+  (enclosing bool/T) (selected (array/T bool/T)) (i i32/T) (j i32/T) (stack (list/T i32/T))] unit/T
+  (if (= j (array/length items)) ()
+    (let at (get (array/get items j) start)
+      (match stack
+        ((Link top rest) :when (<= (get (array/get groups top) end) at)
+          (sweep positions groups items enclosing selected i j rest))
+        (_ :when (and (< i (array/length groups)) (< (get (array/get groups i) start) at))
+          (sweep positions groups items enclosing selected (+ i 1) j (list/prepend i stack)))
+        (_
+          (do
+            (match stack
+              ((Link top _) :when (or (= 0 (array/length positions))
+                (direct-child positions top (array/get groups top) (array/get items j)))
+                (array/set selected (if enclosing top j) true))
+              (_ ()))
+            (sweep positions groups items enclosing selected i (+ j 1) stack)))))))
+
+; Mark owners before emitting them so a nearer group can match before its parent.
+(fn/private related [(direct bool/T) (groups (array/T reader/Form)) (items (array/T reader/Form))
+  (enclosing bool/T)] (array/T reader/Form)
+  (let/* [
+    (forms (if enclosing groups items))
+    (positions (array/repeat 0 (if direct (array/length groups) 0)))
+    (selected (array/repeat false (array/length forms)))
+    (out ((vector/create reader/Form)))]
+    (do
+      (sweep positions groups items enclosing selected 0 0 (list/empty))
+      (collect forms selected 0 out)
+      (array/of-vector out))))
+
+(fn/private indexed-key [(rule Pattern)] text/T
+  (match rule
+    ((:or (Atom key) (Head key) (Named key _) (Quoted key _)) key)
+    (_ "")))
+
+(fn/private indexed-query [(query T)] bool/T
+  (and
+    (match (get query scope) ((Some owner) (! (text/= (indexed-key owner) ""))) (_ true))
+    (array/all (get query steps) (lambda [step]
+      (! (text/= (indexed-key (get step pattern)) ""))))))
+
+(fn/private descendants [(steps (array/T Step)) (find (-> Pattern (array/T reader/Form)))
+  (i i32/T) (hits (array/T reader/Form))] (array/T reader/Form)
+  (if (or (= i (array/length steps)) (= (array/length hits) 0)) hits
+    (let step (array/get steps i)
+      (descendants steps find (+ i 1) (related (get step direct) hits (apply find (get step pattern)) false)))))
+
 ; Keep one-shot queries on the direct scan and index only reused documents.
-(fn/private lookup [(query T) (doc Document) (rule Pattern) (key text/T)] (array/T reader/Form)
+(fn/private lookup [(query T) (doc Document)] (array/T reader/Form)
   (match (get doc tokens)
     ((Fresh) (do (set doc tokens (variant _ Scanned)) (scan query doc)))
     ((Scanned)
@@ -471,10 +534,17 @@
         (do
           (index-tokens doc heads next (- n 1))
           (set doc tokens (variant _ Indexed heads next))
-          (lookup query doc rule key))))
+          (lookup query doc))))
     ((Indexed heads next)
-      (let slot (i32/rem-unsigned (hash/of key) (array/length heads))
-        (candidates doc rule next (array/get heads slot) (vector/create))))))
+      (let/* [
+        (find (lambda [(rule Pattern)]
+          (let slot (i32/rem-unsigned (hash/of (indexed-key rule)) (array/length heads))
+            (candidates doc rule next (array/get heads slot) (vector/create)))))
+        (steps (get query steps))
+        (hits (descendants steps find 1 (find (get (array/get steps 0) pattern))))]
+        (match (get query scope)
+          ((Some scope) (related false (find scope) hits true))
+          (_ hits))))))
 
 (fn/private structural [(query T) (doc Document)] (array/T reader/Form)
   (match query
@@ -483,8 +553,7 @@
       (match (maybe-at doc offset)
         ((Some form) (array/literal reader/Form form))
         (_ (array/literal reader/Form))))
-    ({steps (:array {pattern (:as (:or (Atom key) (Head key) (Named key _) (Quoted key _)) rule)}) scope (None)}
-      (lookup query doc rule key))
+    (_ :when (indexed-query query) (lookup query doc))
     (_ (scan query doc))))
 
 (fn/private fields [(doc Document) (name text/T)] (result/T (map/T text/T i32/T) text/T)

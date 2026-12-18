@@ -103,7 +103,8 @@ The [pipeline checks](compiler/pipeline.test.dx) verify breadth-first path order
 
 Resident structural queries reuse unchanged trees up to the [session limits](.claude/skills/dx/references/commands.md#selector-sessions).
 The [reader](compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
-The [selector](std/selector.dx) indexes written atoms on the second simple atom or form query against a document.
+The [selector](std/selector.dx) indexes written atoms on the second query that uses only exact atom or form patterns against a document.
+For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
 Indexed queries verify each spelling and preserve source order even when unrelated tokens share a hash.
 Requests for forms, spans or revised source use offsets alone.
 Larger scans still read and validate every selected file without displacing earlier entries.

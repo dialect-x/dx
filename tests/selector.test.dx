@@ -156,11 +156,8 @@
     (! (selector/selects-atoms (parse "(form fn)")))
     (! (selector/selects-atoms (parse "(enclosing (form fn) (atom item))")))))
 
-; Aa and BB share a text hash and can occur as both a head and an argument.
-(test "repeated atom and head queries agree with fresh scans in source order"
+(fn/private agrees-with-scans [(source text/T) (queries (array/T text/T))] bool/T
   (let/* [
-    (source (text/format "Aa (Aa Aa (Aa BB) (BB Aa) (Aa (id T) Aa)) [Aa BB] "
-      "(Aa \"\\u0061\") (Aa a) (Aa [id]) (new Box {:field}) (😀 01) (true :x null)"))
     (parsed (match (reader/read source) ((Ok doc) doc) (_ (trap))))
     (fresh (lambda [] (selector/of-document "input" source parsed)))
     (doc (fresh))
@@ -172,11 +169,51 @@
         (and (= (array/length expected) (array/length actual))
           (iter/all (iter/range 0 (array/length actual)) (lambda [i]
             (ref/same (array/get actual i) (array/get expected i))))))))]
+    (and (= 0 (count doc "(atom missing)")) (array/all queries agrees))))
+
+; Aa and BB share a text hash and can occur as both a head and an argument.
+(test "repeated atom and head queries agree with fresh scans in source order"
+  (let source (text/format "Aa (Aa Aa (Aa BB) (BB Aa) (Aa (id T) Aa)) [Aa BB] "
+    "(Aa \"\\u0061\") (Aa a) (Aa [id]) (new Box {:field}) (😀 01) (true :x null)")
+    (agrees-with-scans source (array/literal _ "(atom Aa)" "(atom BB)" "(form Aa)" "(form BB)" "(form Aa id)"
+      "(name (form Aa))" "(form Aa \"a\")" "(form Aa a)" "(atom :field)" "(atom field)"
+      "(atom list)" "(form 😀)" "(form true)" "(atom null)" "(atom 01)" "(atom 1)" "(atom :x)"))))
+
+(test "indexed chains keep strict ancestors and nearest owners in source order" [seed]
+  (let/* [
+    (items (gen/choose (array/literal _ "(Aa (BB x))" "(BB x x)" "(Aa [Aa x])"
+      "(Aa (id A) (Aa x))" "(Aa \"a\" x)" "(Aa x (Aa (Aa x)))" "x" "; gap\r\n")))
+    (source (text/format "(Aa outer (Aa inner x x) x) (Aa (Aa x)) "
+      (text/join (gen/sample (gen/array items 12) seed) " ")))]
+    (agrees-with-scans source (array/literal _
+      "(inside (form Aa) (atom Aa))" "(inside (form Aa) (form Aa))"
+      "(inside (form Aa) (form Aa) (atom x))" "(inside (form Aa id) (form Aa))"
+      "(inside (form Aa \"a\") (atom x))" "(inside (form Aa) (atom x) (atom x))"
+      "(enclosing (form Aa) (form Aa))" "(enclosing (form Aa) (atom x))"
+      "(name (enclosing (form Aa) (atom x)))" "(enclosing (form Aa) (inside (form BB) (atom x)))"
+      "(child (form Aa) (form Aa) (atom x))" "(child (form Aa) (atom Aa))"
+      "(enclosing (form Aa) (child (form BB) (atom x)))" "(inside (form Aa) (child (form BB) (atom x)))"))))
+
+(test "deeply nested indexed queries visit every strict owner once"
+  (let/* [
+    (source (text/format (text/join (array/repeat "(f " 4096) "") (text/join (array/repeat "x) " 4096) "")))
+    (doc (read source))]
     (and
       (= 0 (count doc "(atom missing)"))
-      (array/all (array/literal _ "(atom Aa)" "(atom BB)" "(form Aa)" "(form BB)" "(form Aa id)"
-        "(name (form Aa))" "(form Aa \"a\")" "(form Aa a)" "(atom :field)" "(atom field)"
-        "(atom list)" "(form 😀)" "(form true)" "(atom null)" "(atom 01)" "(atom 1)" "(atom :x)") agrees))))
+      (= 4096 (count doc "(enclosing (form f) (atom x))"))
+      (= 4096 (count doc "(child (form f) (atom x))"))
+      (= 4095 (count doc "(inside (form f) (form f))"))
+      (= 4095 (count doc "(enclosing (form f) (form f))")))))
+
+(test "indexed child queries skip intervening siblings and grandchildren"
+  (let/* [
+    (source (text/format "(f " (text/join (array/repeat "a " 16384) "")
+      (text/join (array/repeat "(g x) x " 2048) "") ")"))
+    (doc (read source))]
+    (and
+      (= 0 (count doc "(atom missing)"))
+      (= 2048 (count doc "(child (form f) (atom x))"))
+      (= 2048 (count doc "(child (form f) (form g) (atom x))")))))
 
 (test "selectors keep written tokens and exclude synthetic forms"
   (let doc (read "[list 01 :x] {true null} (new X {:field})")
