@@ -427,6 +427,45 @@
         ((Err message) (text/contains message "cannot verify :effects [alpha beta]: run -> indirect call"))
         (_ false)))))
 
+(test "nullable callback factories preserve the original dependency through a non-null pattern"
+  (let/* [
+    (prepared (editor (text/format
+      "(type/alias Task (-> i32/T)) (type/alias Maybe (Nullable Task)) "
+      "(fn pack [(item Task)] Maybe (ref/nullable item)) "
+      "(fn use [(item Maybe)] i32/T (match item ((non-null f) (apply f)) (null 0))) "
+      "(fn run [(f Task)] i32/T :effects [(call f)] (use (pack f))) "
+      "(fn empty [] i32/T :effects [] (use (ref/null Task)))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok "(effects\n  (callback \"f\" (path \"run\" \"use\")))") true)
+        (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "empty"))
+        ((Ok "(effects)") true)
+        (_ false)))))
+
+(test "nullable callback alternatives retain mutable reads alongside a known native target"
+  (let/* [
+    (program (lambda [(bound text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (type/alias Task (FnRef i32/T)) "
+      "(struct Box [(mut item (Nullable Task))]) "
+      "(fn run [(b Box) (flag bool/T)] i32/T " bound " "
+      "  (let f (if flag (get b item) (ref/nullable (ref/func read))) "
+      "    (apply (ref/require-non-null f))))"))))
+    (prepared (program ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok report)
+          (text/= report (text/format "(effects"
+            "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+            "\n  (unresolved \"indirect call\" (path \"run\")))")))
+        (_ false))
+      (match (pipeline/check (program ":effects [read]"))
+        ((Err message) (text/contains message "cannot verify :effects [read]: run -> indirect call"))
+        (_ false)))))
+
 (test "nested initializers preserve effects through callback factories"
   (let/* [
     (prefix (text/join (array/repeat "(let (x i32/T) (do (let/* [(y 1)] " 128) ""))

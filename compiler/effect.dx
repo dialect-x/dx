@@ -224,8 +224,17 @@
     ((Some inner) (callable (default/row-leaf inner)))
     (_ false)))
 
+; A nullable callback has the same possible invocation targets as its non-null payload.
+(fn/private nullable-callback [(type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable" args (:array inner)}
+      (match (signature/underlying inner)
+        ({head (Builtin) name (:or "->" "FnRef")} true)
+        (_ false)))
+    (_ false)))
+
 (fn/private tracked [(expr body/Expr)] bool/T
-  (or (callable (get expr type)) (optional-callback (get expr type))))
+  (or (callable (get expr type)) (optional-callback (get expr type)) (nullable-callback (get expr type))))
 
 (fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
@@ -327,6 +336,7 @@
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) source))
     ((Or choices) (project-choices scope choices source))
+    ((Present inner) :when (nullable-callback (get part type)) (project scope inner source))
     ((Alias child token)
       (do (bind-pattern scope token source)
         (project scope child source)))
@@ -382,8 +392,8 @@
 ; Use one subject summary for both payload projection and arm selection.
 (fn/private unpack-value [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))]
   MatchInput
-  (match (get (signature/underlying (get subject type)) head)
-    ((Named _)
+  (match (signature/underlying (get subject type))
+    ((:as _ type) :when (or (match type ({head (Named _)} true) (_ false)) (nullable-callback type))
       (let/* [
         (known (known-value bindings scope subject))
         (value (option/value-or known (variant _ Direct (single (variant _ Unknown)))))
@@ -1542,7 +1552,7 @@
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
-        ((:as _ type) (demand/callback-array type)))
+        ((:as _ type) (or (demand/callback-array type) (nullable-callback type))))
       (returned bindings scope value target args stack))
     ((Primitive "array/literal" items) :when (demand/callback-array (specialize bindings (get value type)))
       (let elements (array/init (array/length items) (lambda [i]
@@ -1780,6 +1790,9 @@
         ((Some {value (Direct (:as (Link (Captured saved _ _) _) delayed))}) :when (ref/same saved expr)
           delayed)
         (_ (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (eager-lambda bindings scope expr))))))
+    ((Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))
+      (targets bindings scope value))
+    ((Primitive "ref/null" (:array)) :when (nullable-callback (get expr type)) (list/empty))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type)) (targets bindings scope value))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
@@ -3771,6 +3784,7 @@
   (match (get (body/result-tail expr) op)
     ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (body/result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
+    ((Primitive (:or "ref/null" "ref/nullable" "ref/require-non-null") _) (tracked (body/result-tail expr)))
     ((TryOption _ _ (None)) (function/option-result (get (body/result-tail expr) type)))
     ; A scalar operation can consume a traversal without exposing its step.
     ((Primitive _ _) :when (signature/row-value (get (body/result-tail expr) type)) true)

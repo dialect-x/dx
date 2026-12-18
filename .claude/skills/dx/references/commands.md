@@ -1012,6 +1012,9 @@ The children of `effects` are sorted by their printed form.
   A fixed bound contributes its permitted imports when invoked and a pure fallback adds no host calls.
   For a callback reached through immutable record fields, each field name follows the parameter in selection order.
   A result field appends its case after the last field name, as in `(callback "request" "task" "action" (case "Err") (path "run"))`.
+  Known closures and native callbacks keep their targets through `ref/nullable`, `ref/require-non-null` and `non-null` patterns.
+  A null reference adds no callback target.
+  If one branch supplies an unknown callback, the report retains the unresolved call alongside any known targets.
   Without a declared bound, a mutable or hidden field leaves the indirect call unresolved.
   For example, `(callback "box" "inner" "run" (path "invoke"))` means `invoke` calls `(get (get box inner) run)`.
   For example, `./dx effects std/iter.dx fold` reports `(callback "items" "pull" (path "fold" "next"))` and `(callback "step" (path "fold"))`.

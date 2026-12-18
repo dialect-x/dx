@@ -299,6 +299,11 @@ Query the specialized arrow at each call, including calls through a helper with 
 Compare the first code unit or packed element and count host reads during argument setup and invocation.
 Dropping a substituted callback row must admit an executable forbidden read.
 
+Run `node verify/effect.mjs --model nullableCalls --mutate` for 104 programs and 208 executions.
+Compare closures and native references after non-null assertions, matches, immutable field reads and calls to nullable factories.
+Count argument setup even when the helper ignores the callback.
+The mutation drops a wrapped target and must permit a reachable host read.
+
 Run `node verify/effect.mjs --model unusedOptions --mutate` for 96 programs and 192 executions.
 Compare optional arguments, explicit options, conditional presence and defaults with named functions, inline lambdas and saved closures.
 The mutation loses the target inside a present option and accepts a call that executes a forbidden import.

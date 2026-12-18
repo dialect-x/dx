@@ -6805,10 +6805,10 @@
       (bad "FnRef A :effects [read]" "FnRef A :effects []" "must be called directly")
       (bad "(pass use)" "(use (ref/func tick))" "run -> tick -> env.tick"))))
 
-(test "host effects reject erased and nullable arguments to bounded native callbacks"
+(test "bounded native callbacks require a non-null argument with a known effect"
   (let/* [
     (prefix (text/format
-      "(fn local [] i32/T 42) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
       "(fn/private use [(f (FnRef i32/T :effects []))] i32/T (apply f)) "
       "(fn run [] i32/T (use "))
     (bad (lambda [(value text/T) (reason text/T)] bool/T
@@ -6820,7 +6820,9 @@
       (bad "(let (g funcref) (ref/func local) g)" "got funcref")
       (bad "(as (Nullable (FnRef i32/T)) (ref/func local))" "got (Nullable (FnRef i32/T))")
       (bad "(ref/null (FnRef i32/T))" "got (Nullable (FnRef i32/T))")
-      (bad "(ref/require-non-null (ref/nullable (ref/func local)))" "indirect call")
+      (result/is-ok (check (text/format prefix "(ref/require-non-null (ref/nullable (ref/func local)))))") ""))
+      (bad "(ref/require-non-null (ref/nullable (ref/func read)))" "run -> read -> env.read")
+      (bad "(ref/cast (FnRef i32/T) (as funcref (ref/func local)))" "run -> indirect call")
       (bad "(ref/func use)" "must be called directly"))))
 
 (test "host effects retain multiple native results before the permission list"
@@ -6851,7 +6853,8 @@
       (bad "(as funcref (ref/func local))" "got funcref")
       (bad "(ref/nullable (ref/func local))" "got (Nullable (FnRef i32/T))")
       (bad "(ref/cast (FnRef i32/T) (as funcref (ref/func read)))" "make -> indirect call")
-      (bad "(ref/require-non-null (ref/nullable (ref/func read)))" "make -> indirect call"))))
+      (result/is-ok (check (text/format prefix "(ref/require-non-null (ref/nullable (ref/func local)))))") ""))
+      (bad "(ref/require-non-null (ref/nullable (ref/func read)))" "make -> read -> env.read"))))
 
 (test "host effects preserve native result permissions across imports and type hints"
   (let/* [

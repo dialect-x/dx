@@ -69,11 +69,14 @@ It still looks up each binding in the current scope, including [locally shadowed
 The [body checker](compiler/body.dx) and [effect checker](compiler/effect.dx) link pending work directly through nullable predecessors.
 [Pipeline tests](compiler/pipeline.test.dx) check callback factories inside nested initializers and [generated programs](verify/effect.mjs) compare inferred effects with executed host calls.
 
+The [effect checker](compiler/effect.dx) follows known closures and native function references through nullable wrappers, non-null patterns and assertions.
+[Pipeline tests](compiler/pipeline.test.dx) cover delegated callbacks and unknown alternatives.
+The [nullable callback model](verify/README.md#host-access-through-callbacks) checks setup, selection and invocation against executed Wasm.
+
 ## Next small milestone
 
-Follow known callback targets through nullable references in host effect reports.
-Keep unresolved alternatives visible and test both allowed and forbidden calls against executed programs.
-Check that effect queries on the compiler itself stay practical.
+Speed up scoped source searches with [`dx select`](.claude/skills/dx/references/commands.md#structural-editing).
+Compare one-shot and resident queries on large files and preserve match order, patch ranges and diagnostics for invalid input.
 
 ## Bootstrap details
 
@@ -5578,7 +5581,10 @@ A mutable step or an unresolved alternative prevents the checker from reporting 
 Creating the closure still checks setup effects separately from invoking it.
 Higher-order helper types can select one callback by name or by position and case.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
+The checker follows a known `->` or `FnRef` through `ref/nullable`, `ref/require-non-null` and `non-null` patterns.
+A null reference contributes no callback target.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
+An unknown nullable callback keeps an indirect call unresolved even when another branch has a known target.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
 Multiple binders contribute their union and each call substitutes its own arguments.
 The name is local to the function and occupies a separate namespace from types and values.

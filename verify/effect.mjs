@@ -3876,6 +3876,44 @@ function* unusedOptions() {
   }
 }
 
+// The two callback representations share the same presence and invocation rules.
+function* nullableCalls() {
+  for (const kind of ['->', 'FnRef']) {
+    const wrap = name => `(ref/nullable ${kind === '->' ? name : `(ref/func ${name})`})`
+    const absent = '(ref/null Item)'
+    for (const site of ['require', 'match', 'factory', 'field', 'ignore']) {
+      for (const target of ['read', 'local', null]) {
+        if (!target && (site === 'require' || site === 'ignore')) continue
+        const value = target ? wrap(target) : absent
+        const chosen = site === 'factory' ? '(make)' : value
+        const input = site === 'require' ? `(select ${chosen} ${wrap('local')} flag)` : `(if flag ${chosen} ${absent})`
+        const invoke = site === 'require' ? '(apply (ref/require-non-null f))'
+          : site === 'ignore' ? '3'
+          : site === 'field' ? '(match (new Box f) ({item (non-null g)} (apply g)) ({item null} 3))'
+          : '(match f ((non-null g) (apply g)) (null 3))'
+        for (const setup of [false, true]) for (const allow of [false, true]) {
+          const bound = allow ? ' :effects [read]' : ' :effects []'
+          const text = `(import/fn read "env" "read" [] i32/T)
+(type/alias Item (${kind} i32/T))
+(struct Box [(item (Nullable Item))])
+(fn/private local [] i32/T 5)
+(fn/private make [] (Nullable Item) ${value})
+(fn/private use [(f (Nullable Item))] i32/T ${invoke})
+(fn root [(flag bool/T)] i32/T${bound} (use ${setup ? `(do (read) ${input})` : input}))`
+          const runs = [0, 1].map(input => {
+            const called = site === 'ignore' ? null : input ? target : site === 'require' ? 'local' : null
+            return {input, calls: Number(setup) + Number(called === 'read'), result: called === 'read' ? 7 : called ? 5 : 3}
+          })
+          const path = setup ? ['root', 'read'] : runs[1].calls ? ['root', 'use', 'read'] : null
+          const expected = !!path && !allow
+          const unbounded = text.replace(bound, '')
+          yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
+        }
+      }
+    }
+  }
+}
+
 // Only the selected helper can invoke the callback, but constructing it always runs setup.
 function* unusedData() {
   const point = '(data/Point i32/T)'
@@ -6752,6 +6790,8 @@ const models = [
   [arrayRows, 96, '(join out extra)', '()'],
   [numericRows, 64, '(join out extra)', '()'],
   [packedRows, 160, '(join out extra)', '()'],
+  [nullableCalls, 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (targets bindings scope value)',
+    '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value)) (list/empty)'],
   [unusedOptions, 96, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [unusedData, 128, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
@@ -7255,7 +7295,7 @@ try {
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
