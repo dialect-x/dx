@@ -2928,19 +2928,25 @@ async function checkAnnotations() {
     assert.deepEqual(await request('type 5 19'), {ok: true, type: `(-> ${taskType('i32/T')} i32/T i32/T :effects [(row 0 Ok)])`})
 
     // Change the helper's permission in an imported alias without touching its consumer.
-    writeFileSync(file, `(import dep)
+    for (const depth of [0, 2]) {
+      const wrap = (kind, value) => `(${kind} `.repeat(depth) + value + ')'.repeat(depth)
+      const input = wrap('option/T', '(result/T (-> i32/T) (-> i32/T))')
+      const bound = wrap('option/T', '(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))')
+      writeFileSync(file, `(import dep)
+(import std/option)
 (import std/result)
 (import/fn read "env" "read" [] i32/T)
 (fn root [] i32/T :effects []
-  (dep/use (lambda [t] (match t ((Ok f) (f)) ((Err _) 0))) (variant _ Err read)))`)
-    for (const row of ['E', 'F', 'E']) {
-      writeFileSync(dep, `(import std/result)
-(type/alias Handler (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))
-  i32/T :effects [(row ${row})]))
-(fn use [(k Handler) (t (result/T (-> i32/T) (-> i32/T)))] i32/T :effects [(call t)] (k t))`)
-      const reply = await request()
-      if (row === 'F') assert.match(reply.diagnostic, /callback argument 'k' exceeds .*\(row 0 Err\).*indirect call/)
-      else assert.deepEqual(reply, {ok: true})
+  (dep/use (lambda [t] (match t (${wrap('Some', '(Ok f)')} (f)) (_ 0))) ${wrap('variant _ Some', '(variant _ Err read)')}))`)
+      for (const row of ['E', 'F', 'E']) {
+        writeFileSync(dep, `(import std/option)
+(import std/result)
+(type/alias Handler (-> ${bound} i32/T :effects [(row ${row})]))
+(fn use [(k Handler) (t ${input})] i32/T :effects [(call t)] (k t))`)
+        const reply = await request()
+        if (row === 'F') assert.match(reply.diagnostic, /callback argument 'k' exceeds .*\(row 0 Err\).*indirect call/)
+        else assert.deepEqual(reply, {ok: true})
+      }
     }
 
     // Change only the imported handler and query the call site before rechecking the file.

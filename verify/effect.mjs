@@ -3322,31 +3322,38 @@ ${alias ? `(type/alias Handler ${handler(named)})` : ''}
 function* caseHelperRows() {
   const kinds = ['->', 'FnRef']
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
-    const task = `(result/T (${yes} i32/T) (${no} i32/T))`
-    const pair = (a, b) => `(result/T (${yes} i32/T :effects [(row ${a})]) (${no} i32/T :effects [(row ${b})]))`
+  const wrap = (head, n, value) => `(${head} `.repeat(n) + value + ')'.repeat(n)
+  for (const depth of [2, 1, 0]) for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
+    const option = value => wrap('option/T', depth, value)
+    const task = option(`(result/T (${yes} i32/T) (${no} i32/T))`)
+    const pair = (a, b) => option(`(result/T (${yes} i32/T :effects [(row ${a})]) (${no} i32/T :effects [(row ${b})]))`)
     const tag = ok ? 'Ok' : 'Err'
-    const body = ok ? '(match t ((Ok f) (apply f)) ((Err _) 0))' : '(match t ((Ok _) 0) ((Err g) (apply g)))'
-    const call = `(if flag (variant _ Ok ${ref(yes, ok ? 'read' : 'tick')}) (variant _ Err ${ref(no, ok ? 'tick' : 'read')}))`
+    const body = `(match t (${wrap('Some', depth, `(${tag} f)`)} (apply f)) (_ 0))`
     const input = Number(ok)
     const runs = [0, 1].map(flag => ({input: flag, calls: Number(flag === input), result: flag === input ? 7 : 0}))
     const normalized = `(-> ${task} i32/T :effects [(row 0 ${tag})])`
     const type = `(-> ${normalized} ${pair('1 Ok', '1 Err')} i32/T :effects [(row 1 ${tag})])`
-    for (const inline of [false, true]) for (const alias of [false, true]) for (const allow of [true, false]) {
-      for (const named of [true, false]) {
-        const contract = named ? `(-> ${pair('E', 'F')} i32/T :effects [(row ${ok ? 'E' : 'F'})])` : normalized
-        const target = inline ? `(lambda [t] ${body})` : 'invoke'
-        const argument = named ? pair('X', 'Y') : task
-        const bound = named ? ` :effects [(row ${ok ? 'X' : 'Y'})]` : ''
-        const replay = `(import std/result)
+    for (let absent = -1; absent < depth; absent++) {
+      const branch = (kind, label) => label !== tag && absent >= 0
+        ? wrap('variant _ Some', absent, '(variant _ None)')
+        : wrap('variant _ Some', depth, `(variant _ ${label} ${ref(kind, label === tag ? 'read' : 'tick')})`)
+      const call = `(if flag ${branch(yes, 'Ok')} ${branch(no, 'Err')})`
+      for (const inline of [false, true]) for (const alias of [false, true]) for (const allow of [true, false]) {
+        for (const named of [true, false]) {
+          const contract = named ? `(-> ${pair('E', 'F')} i32/T :effects [(row ${ok ? 'E' : 'F'})])` : normalized
+          const target = inline ? `(lambda [t] ${body})` : 'invoke'
+          const argument = named ? pair('X', 'Y') : task
+          const bound = named ? ` :effects [(row ${ok ? 'X' : 'Y'})]` : ''
+          const replay = `(import std/result)${depth ? ' (import std/option)' : ''}
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 ${alias ? `(type/alias Handler ${contract})` : ''}
 (fn/private invoke [(t ${task})] i32/T ${body})
 (fn/private use [(k ${alias ? 'Handler' : contract}) (t ${argument})] i32/T${bound} (k t))
 (fn root [(flag bool/T)] i32/T (use ${target} ${call}))`
-        const text = replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${allow ? 'read' : ''}]`)
-        yield {text, replay, runs, input, expected: !allow, queries: [['6 13', type], ['7 33', type]], sameAsPrevious: !named}
+          const text = replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${allow ? 'read' : ''}]`)
+          yield {text, replay, runs, input, expected: !allow, queries: [['6 13', type], ['7 33', type]], sameAsPrevious: !named}
+        }
       }
     }
   }
@@ -6112,7 +6119,7 @@ const models = [
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
   [mixedHelperRows, 256, invokeResult, '()'],
-  [caseHelperRows, 128, invokeResult, '()'],
+  [caseHelperRows, 768, invokeResult, '()'],
   [resultHelperRows, 768, invokeResult, `(if (propagation/error-callback (get shape type)) () ${invokeResult})`],
   [optionalHelperRows, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],

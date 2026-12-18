@@ -294,7 +294,8 @@ For a helper parameter with nested row binders, `function.dx` resolves each name
 Keep the normalized token on the checked helper so a shadowed name cannot become an enclosing function’s permission.
 Run the `helperRows` and `genericHelperRows` models to compare named and numeric contracts.
 For paired callbacks, preserve the projected case in `signature/accepts-bound`, the abstract argument in `effect/prove` and each `RowInput` target during invocation.
-Use `caseHelperRows` to compare named and positional permissions and test an imported alias edit with `tests/check-session.mjs`.
+Resolve the case at the standard result beneath any consecutive standard options and preserve the wrappers when removing a local row binder.
+Use `caseHelperRows` to compare named and positional permissions and test an imported alias edit with `node tests/check-session.mjs --annotations`.
 For mixed result inputs, keep the resolved payload types when normalizing local names in `function/helper-contract`.
 In `effect/proof-inputs`, preserve the fixed callback even when the helper omits the named row from its grants.
 Use `mixedHelperRows` to check that both spellings produce identical Wasm and the same projected row.

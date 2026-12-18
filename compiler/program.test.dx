@@ -3964,6 +3964,53 @@
         (reject source (text/replace dep "[(row X)] (k" "[(row Y)] (k") "use -> indirect call"))))]
     (and (verify code) (verify inline))))
 
+(test "a helper row follows only its permitted case through imported option layers"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (import std/option :as o) "
+      "(type/alias Handler (-> (o/T (o/T (r/T (-> i32/T :effects [(row A)]) (FnRef i32/T :effects [(row B)])))) "
+      "i32/T :effects [(row B)])) "
+      "(fn use [(k Handler) (task (o/T (o/T (r/T (-> i32/T :effects [(row X)]) (FnRef i32/T :effects [(row Y)])))))] "
+      "i32/T :effects [(row Y)] (k task))"))
+    (call "(variant _ Some (variant _ Some (variant _ Ok read)))")
+    (body "(match t ((Some (Some (Err f))) (apply f)) (_ 0))")
+    (code (text/format
+      "(import dep) (import std/result) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn invoke [(t (option/T (option/T (result/T (-> i32/T) (FnRef i32/T)))))] i32/T " body ") "
+      "(fn root [] i32/T :effects [] (dep/use invoke " call "))"))
+    (inline (text/replace code "dep/use invoke" (text/format "dep/use (lambda [t] " body ")")))
+    (reject (lambda [(source text/T) (library text/T) (reason text/T)] bool/T
+      (match (check source library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (verify (lambda [(source text/T)] bool/T
+      (and
+        (result/is-ok (check source dep))
+        (result/is-ok (check (text/replace source call "(variant _ Some (variant _ None))") dep))
+        (reject (text/replace source "Ok read" "Err (ref/func read)") dep "read -> env.read")
+        (reject (text/replace source "(Err f)" "(Ok f)") dep "cannot verify :effects [(row 0 Err)]")
+        (reject source (text/replace dep "[(row Y)] (k" "[(row X)] (k") "use -> indirect call"))))]
+    (and (verify code) (verify inline))))
+
+(test "helper rows under options reject overlapping cases, mixed bounds and lookalike wrappers"
+  (let/* [
+    (code (text/format
+      "(import std/option) (import std/result) (enum (Fake A) (None) (Some A)) "
+      "(type/alias Handler (-> (option/T (result/T (-> i32/T :effects [(row L)]) (-> i32/T :effects [(row R)]))) "
+      "i32/T :effects [(row R)])) (fn use [(k Handler)] i32/T 0)"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)] bool/T
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check (text/replace code "(row L)" "(row R)") ""))
+      (reject "[(row R)])) (fn" "[(row R) (row 0)])) (fn" "duplicate callback row position")
+      (reject "[(row R)])) (fn" "[(row Missing)])) (fn" "unknown callback row Missing")
+      (reject "(row L)" "(row _)" "expected a callback row name")
+      (reject "[(row L)]" "[]" "an optional result row cannot include a fixed callback bound")
+      (match (check (text/replace code "option/T" "Fake") "") ((Err _) true) (_ false)))))
+
 (test "case rows reject invalid projections, overlapping permissions and wider aliases"
   (let/* [
     (code (text/format

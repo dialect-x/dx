@@ -1351,7 +1351,7 @@ If computing its value calls a host function, the caller still needs permission 
 `dx type` displays `(row 0)` on the error callback and the enclosing function.
 Aliases of the standard result work and a different enum with the same case names cannot supply this row.
 
-A result can also carry a callback in both cases, including when a direct function receives the result inside standard options.
+A result can also carry a callback in both cases, including when a function or a helper receives the result inside standard options.
 Bind the same row name on both arrows to grant both cases together.
 The helper can call whichever callback it receives.
 
@@ -1380,7 +1380,7 @@ For positional permissions, omit both names and use `(call task)` on the functio
 
 Use `(call task Ok)` or `(call task Err)` to permit just one callback in a function body or a returned callback.
 The caller pays for the selected callback when the returned closure runs.
-A case permission follows every `Some` layer of a direct function parameter.
+A case permission follows every `Some` layer of a function parameter or helper input.
 In this example construction has no host effects and only a present `Ok` can invoke its callback.
 
 ```dx
@@ -1491,7 +1491,34 @@ Case tags require a standard result with two callbacks.
 The checker verifies the handler even if the caller always supplies a known case.
 A handler that invokes the error callback fails the check even when that callback is pure.
 
-A helper can also take a result with one fixed callback bound and one named row.
+If the input wraps the result in standard options, the case still belongs to the same input position.
+A missing payload contributes no callback effects.
+
+```dx
+(import std/option)
+(import std/result)
+
+(type/alias Task (option/T (result/T (-> i32/T) (-> i32/T))))
+(type/alias OnSuccess (-> Task i32/T :effects [(row 0 Ok)]))
+
+(fn/private run [(handler OnSuccess) (task Task)] i32/T :effects [(call task Ok)]
+  (handler task))
+
+(fn/private execute [(task Task)] i32/T :effects [(call task Ok)]
+  (run (lambda [t]
+    (match t
+      ((Some (Ok f)) (f))
+      (_ 0)))
+    task))
+
+(test "a helper calls only a present success callback"
+  (and
+    (= (execute (variant _ Some (variant _ Ok (lambda [] 42)))) 42)
+    (= (execute (variant _ Some (variant _ Err (lambda [] (trap))))) 0)
+    (= (execute (variant _ None)) 0)))
+```
+
+When the result is the outermost input type, a helper can also take one fixed callback bound and one named row.
 Here the fallback must be pure and the handler may invoke either callback.
 
 ```dx

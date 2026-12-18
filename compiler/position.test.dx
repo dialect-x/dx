@@ -1331,6 +1331,20 @@
       (matches "((Err g) (apply g)) ((Ok f) (f))" "(row 0 Ok) (row 0 Err)")
       (matches "((Ok _) 1) ((Err _) 0)" ""))))
 
+(test "wrapped helper cases distinguish the helper slot from the enclosing parameter"
+  (let/* [
+    (inner "(o/T (o/T (r/T (-> i32/T) (FnRef i32/T))))")
+    (bound "(o/T (o/T (r/T (-> i32/T :effects [(row A)]) (FnRef i32/T :effects [(row B)]))))")
+    (shown "(o/T (o/T (r/T (-> i32/T :effects [(row 0 Ok)]) (FnRef i32/T :effects [(row 0 Err)]))))")
+    (query (wrapper-query (text/format
+      "(import std/result :as r) (import std/option :as o)\n"
+      "(fn use [(t " inner ") (k (-> i32/T " bound " i32/T :effects [(row B)]))] i32/T (k 1 t))\n"
+      "(fn run [] i32/T (use (variant _ None) "
+      "(lambda [n t] (match t ((Some (Some (Err f))) (apply f)) (_ n)))))")))
+    (expected (text/format "(-> " shown " (-> i32/T " inner " i32/T :effects [(row 1 Err)]) "
+      "i32/T :effects [(row 0 Err)])"))]
+    (and (text/= (query 2 5) expected) (text/= (query 3 19) expected))))
+
 (test "distinct result row queries retain cases across calls and aliases"
   (let/* [
     (task "(r/T (-> i32/T :effects [(row E)]) (FnRef i32/T :effects [(row F)]))")

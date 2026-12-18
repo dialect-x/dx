@@ -209,8 +209,9 @@ Compare the inferred types and emitted Wasm of equivalent named and positional h
 Exercise both callback orders, a pure or host-calling fallback, inline and named implementations and aliased signatures.
 Removing the projected call from the checker must expose an unauthorized read at runtime.
 
-Run `node verify/effect.mjs --model caseHelperRows --mutate` for 128 programs and 256 executions.
+Run `node verify/effect.mjs --model caseHelperRows --mutate` for 768 programs and 1,536 executions.
 Compare named and positional permissions on a helper whose input carries two callbacks.
+Wrap the result in zero, one or two standard options and check a missing payload at every depth.
 Check that omitting the receiver’s own row annotations still infers the selected case at both the declaration and the call.
 Exercise inline and named helpers, type aliases and all combinations of closures and native references.
 Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.

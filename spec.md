@@ -166,10 +166,14 @@ The launcher uses [the dX import reader](tools/host-import.dx) after fallback va
 It decodes the full import section before reporting any functions, including those after memory64 limits and custom page sizes.
 The reader, source mapper and recovery tool share [one transfer page per instance](tools/transfer.dx).
 
+[Higher-order helpers](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) can name the callback cases of a standard result beneath consecutive standard options.
+Named and positional permissions select the same case, including through imported aliases.
+The [resident checker tests](tests/check-session.mjs) change the selected case in a dependency without editing the caller.
+
 ## Next small milestone
 
-Let higher-order helpers name the callback cases of a standard result beneath consecutive standard options.
-Check numeric and named rows, omitted payloads, imported aliases and independent permissions for `Ok` and `Err`.
+Reduce the work needed to answer batched position queries over large source files.
+Compare declaration and call-site locations, callback inference and repeated offsets with the individual requests.
 
 ## Implementation notes
 
@@ -3254,7 +3258,7 @@ The verifier checks 96 additional pairs with local copies and a runtime choice o
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares the inferred and written forms at declarations and uses.
 
 [Higher-order helper contracts](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) support independent permissions for result callbacks.
-The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) compares named and positional contracts across 128 programs.
+The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) compares named and positional contracts across 768 programs.
 
 [Returned callback contracts](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
 The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
@@ -4841,7 +4845,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
-A direct function parameter can also wrap a standard result in consecutive standard options.
+Both direct functions and higher-order helpers can receive that result in consecutive standard options.
 One case can carry data and the other a callback, or both cases can carry callbacks with shared or independent rows.
 The outer option may be required, optional or defaulted to `None`.
 A supplied `:optional` argument gains exactly one `Some` layer and a defaulted parameter accepts the whole option.
@@ -4932,10 +4936,11 @@ A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` t
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closures, native function references and value inputs.
-A closure or native reference input may be wrapped in consecutive standard options or in either case of one standard result.
+A closure or native reference input may appear directly or in either case of one standard result.
+Consecutive standard options may wrap the callback or the result.
 The opposite result payload must pass the data check in the declaring namespace or be a second callback.
 In the latter case check both callback signatures and preserve the known case during substitution.
-When one callback has a fixed bound, a positional grant must select the other case explicitly.
+When one callback has a fixed bound, the result must be the outermost input type and a positional grant must select the other case explicitly.
 The helper needs its own permission for any imports it may invoke through the fixed callback.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire wrapper.

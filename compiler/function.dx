@@ -259,7 +259,7 @@
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
             (if (helper-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
-            (if (or (text/= tag "") (propagation/callback-pair (array/get args slot))) ()
+            (if (or (text/= tag "") (propagation/callback-pair (default/row-leaf (array/get args slot)))) ()
               (raise (signature/error ctx entry "a case row requires callbacks in both result cases")))
             (let open (open-case (array/get args slot))
               (if (or (text/= open "") (text/= open tag)) ()
@@ -308,7 +308,7 @@
 ; A fixed sibling never contributes to a named grant.
 (fn/private helper-binding [(ctx signature/Context) (input reader/Form) (type signature/Type) (name text/T)] (option/T text/T)
   (let arrow (helper-input ctx input)
-    (match (get input value)
+    (match (get (option-input ctx input) value)
       ((Group 40 (:array _ success failure))
         :when (and (ref/same arrow success) (match (row-binder failure) ((Some _) true) (_ false)))
         (pair-tag success failure name))
@@ -516,7 +516,7 @@
         (array/literal signature/Type (try/result (contract-type index ctx child :parameters parameters)))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
-; A chain of standard options can bind one callback row at its innermost arrow.
+; Only standard options preserve the row positions of a wrapped callback or result.
 (fn/private option-input [(ctx signature/Context) (input reader/Form)] reader/Form
   (match (get input value)
     ((Group 40 (:array {value (Symbol kind)} child))
@@ -526,15 +526,15 @@
 
 ; Resolve row names on a helper input without stripping its wrapper from the signature.
 (fn/private helper-input [(ctx signature/Context) (input reader/Form)] reader/Form
-  (match (get input value)
-    ((Group 40 (:array _ _)) (option-input ctx input))
-    ((Group 40 (:array {value (Symbol kind)} success failure))
-      :when (and (or (> (signature/callback-bound success) 0) (> (signature/callback-bound failure) 0))
-        (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
-      (match (row-binder success)
-        ((Some _) success)
-        (_ (if (> (signature/callback-bound failure) 0) failure success))))
-    (_ input)))
+  (let leaf (option-input ctx input)
+    (match (get leaf value)
+      ((Group 40 (:array {value (Symbol kind)} success failure))
+        :when (and (or (> (signature/callback-bound success) 0) (> (signature/callback-bound failure) 0))
+          (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
+        (match (row-binder success)
+          ((Some _) success)
+          (_ (if (> (signature/callback-bound failure) 0) failure success))))
+      (_ leaf))))
 
 (fn/private result-input [(ctx signature/Context) (input reader/Form)] bool/T
   (match (get input value)
@@ -578,8 +578,6 @@
         (if (= i (- end 1)) (signature/annotation ctx input)
           (match (row-binder arrow)
             ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
-            ((Some _) :when (ref/same input arrow)
-              (do (array/set plain i (unbound-arrow arrow)) (signature/annotation ctx (array/get plain i))))
             ((Some _)
               (let [stripped type] (try/result (unbound-wrapper ctx input arrow))
                 (do (array/set plain i stripped) (variant _ Ok type))))
@@ -798,22 +796,28 @@
     ((Group 40 (:array _ _ err)) :when (ref/same err arrow) 1)
     (_ 0)))
 
-; Only the option chain selected by helper-input can lie between a payload and its binder.
-(fn/private strip-row [(input reader/Form) (arrow reader/Form)] reader/Form
-  (if (ref/same input arrow) (unbound-arrow arrow)
-    (match (get input value)
-      ((Group 40 (:array head child))
-        (with input {value (variant _ Group 40 (array/literal _ head (strip-row child arrow)))}))
-      (_ (trap)))))
-
-; Resolve a named wrapper once and retain the plain form for higher-order contracts.
+; Resolve only the standard wrappers traversed by helper-input and retain the plain form.
 (fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
+  (result/T (pair/T reader/Form signature/Type) signature/Error)
+  (if (ref/same input arrow)
+    (let plain (unbound-arrow arrow)
+      (variant _ Ok (pair/make plain (try/result (signature/annotation ctx plain)))))
+    (match (get input value)
+      ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+        (let [plain payload] (try/result (unbound-wrapper ctx child arrow))
+          (if (signature/bounded payload)
+            (raise (signature/error ctx child "an optional result row cannot include a fixed callback bound"))
+            (let type (try/result (signature/callback-wrapper ctx head kind (array/literal _ payload)))
+              (variant _ Ok (pair/make (with input {value (variant _ Group 40 (array/literal _ head plain))}) type))))))
+      (_ (unbound-result ctx input arrow)))))
+
+(fn/private unbound-result [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
   (let/* [
     (children (match (get input value) ((Group 40 children) children) (_ (trap))))
     (slot (payload-index input arrow))
     (updated (array/clone children))
-    (_ (array/set updated (+ slot 1) (strip-row (array/get children (+ slot 1)) arrow)))
+    (_ (array/set updated (+ slot 1) (unbound-arrow arrow)))
     ; The success binder is selected first when both cases bind a row.
     (paired (match children
       ((:array _ _ err) :when (= slot 0)
