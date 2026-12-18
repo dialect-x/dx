@@ -22,18 +22,16 @@
     1955562222 2024104815 -2067236844 -1933114872
     -1866530822 -1538233109 -1090935817 -965641998))
 
-(fn/private mix [(x i32/T) (y i32/T) (z i32/T)] i32/T
-  (i32/^ x (i32/^ y z)))
-
+; Each complete 64-byte block contains all sixteen input words.
 (fn/private schedule [(data byte-array/T) (start i32/T) (words (array/T i32/T)) (i i32/T)] unit/T
   (if (= i 64) ()
     (let word (if (< i 16)
-      (match (byte-array/read-i32-be data (+ start (* i 4))) ((Some value) value) (_ (trap)))
+      (byte-array/get-i32-be data (+ start (* i 4)))
       (let/* [
         (x (array/get words (- i 15)))
         (y (array/get words (- i 2)))
-        (s0 (mix (i32/rotate-right x 7) (i32/rotate-right x 18) (i32/>>> x 3)))
-        (s1 (mix (i32/rotate-right y 17) (i32/rotate-right y 19) (i32/>>> y 10)))]
+        (s0 (i32/^ (i32/rotate-right x 7) (i32/^ (i32/rotate-right x 18) (i32/>>> x 3))))
+        (s1 (i32/^ (i32/rotate-right y 17) (i32/^ (i32/rotate-right y 19) (i32/>>> y 10))))]
         (+ (+ (array/get words (- i 16)) s0) (+ (array/get words (- i 7)) s1))))
       (do (array/set words i word) (schedule data start words (+ i 1))))))
 
@@ -46,10 +44,10 @@
     (do (add state 0 a) (add state 1 b) (add state 2 c) (add state 3 d)
       (add state 4 e) (add state 5 f) (add state 6 g) (add state 7 h))
     (let/* [
-      (s1 (mix (i32/rotate-right e 6) (i32/rotate-right e 11) (i32/rotate-right e 25)))
+      (s1 (i32/^ (i32/rotate-right e 6) (i32/^ (i32/rotate-right e 11) (i32/rotate-right e 25))))
       (choose (i32/^ g (i32/& e (i32/^ f g))))
       (t1 (+ (+ h s1) (+ choose (+ (array/get k i) (array/get words i)))))
-      (s0 (mix (i32/rotate-right a 2) (i32/rotate-right a 13) (i32/rotate-right a 22)))
+      (s0 (i32/^ (i32/rotate-right a 2) (i32/^ (i32/rotate-right a 13) (i32/rotate-right a 22))))
       (majority (i32/^ (i32/& a b) (i32/& c (i32/^ a b))))
       (t2 (+ s0 majority))]
       (rounds state words k (+ i 1) (+ t1 t2) a b c (+ d t1) e f g))))

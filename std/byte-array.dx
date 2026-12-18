@@ -56,14 +56,15 @@
     (variant option/T Some (i32/sign-extend-16 (u16-le data offset)))
     (variant option/T None)))
 
-(fn/private i32-le [(data byte-array/T) (offset i32/T)] i32/T
+; Loads a signed 32-bit little-endian field at a byte offset and traps if four bytes do not fit.
+(fn get-i32-le [(data byte-array/T) (offset i32/T)] i32/T
   (i32/| (u16-le data offset) (i32/<< (u16-le data (+ offset 2)) 16)))
 
 ; Inspects a little-endian signed 32-bit field.
 ; Reads 4 bytes at the offset or returns None if the field does not fit.
 (fn read-i32-le [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 4)
-    (variant option/T Some (i32-le data offset))
+    (variant option/T Some (get-i32-le data offset))
     (variant option/T None)))
 
 (fn/private put-u16-le [(data byte-array/T) (offset i32/T) (value i32/T)] unit/T
@@ -92,7 +93,7 @@
 ; Reads 8 bytes at the offset or returns None if the field does not fit.
 (fn read-i64-le [(data byte-array/T) (offset i32/T)] (option/T i64/T)
   (if (fits data offset 8)
-    (variant option/T Some (i64/from-bits (i32-le data (+ offset 4)) (i32-le data offset)))
+    (variant option/T Some (i64/from-bits (get-i32-le data (+ offset 4)) (get-i32-le data offset)))
     (variant option/T None)))
 
 ; Updates a little-endian signed 64-bit field.
@@ -121,14 +122,15 @@
     (variant option/T Some (i32/sign-extend-16 (u16-be data offset)))
     (variant option/T None)))
 
-(fn/private i32-be [(data byte-array/T) (offset i32/T)] i32/T
+; Loads a signed 32-bit big-endian field at a byte offset and traps if four bytes do not fit.
+(fn get-i32-be [(data byte-array/T) (offset i32/T)] i32/T
   (i32/| (u16-be data (+ offset 2)) (i32/<< (u16-be data offset) 16)))
 
 ; Inspects a big-endian signed 32-bit field.
 ; Reads 4 bytes at the offset or returns None if the field does not fit.
 (fn read-i32-be [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 4)
-    (variant option/T Some (i32-be data offset))
+    (variant option/T Some (get-i32-be data offset))
     (variant option/T None)))
 
 (fn/private put-u16-be [(data byte-array/T) (offset i32/T) (value i32/T)] unit/T
@@ -157,7 +159,7 @@
 ; Reads 8 bytes at the offset or returns None if the field does not fit.
 (fn read-i64-be [(data byte-array/T) (offset i32/T)] (option/T i64/T)
   (if (fits data offset 8)
-    (variant option/T Some (i64/from-bits (i32-be data offset) (i32-be data (+ offset 4))))
+    (variant option/T Some (i64/from-bits (get-i32-be data offset) (get-i32-be data (+ offset 4))))
     (variant option/T None)))
 
 ; Updates a big-endian signed 64-bit field.

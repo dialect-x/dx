@@ -78,6 +78,8 @@ A successful `dx check FILE` records the source hashes reported by `check-inputs
 The launcher checks the selected compiler, directory grants and every source digest before reusing that result.
 Unused imports, library manifests and the absence of a lockfile participate in invalidation.
 Failed checks, source streams and editor requests never publish a successful file check.
+The [SHA-256 implementation](std/sha256.dx) reads complete blocks with [signed word getters](std/byte-array.dx) to avoid allocating an option per word.
+Use `read-i32-be` or `read-i32-le` when four bytes might be missing.
 
 Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants.
 The compiler starts a fresh session for each model and its replay, including when they use the same path.

@@ -58,12 +58,10 @@
 (fn/private trailer [(data byte-array/T) (at i32/T) (out byte-array/T)] (result/T i32/T Error)
   (do
     (if (< (- (byte-array/length data) at) 8) (raise (variant Error Incomplete)) ())
-    (match (byte-array/read-i32-le data at)
-      ((Some crc) (if (!= crc (crc32/checksum out)) (raise (variant Error ChecksumMismatch)) ()))
-      ((None) (raise (variant Error Incomplete))))
-    (match (byte-array/read-i32-le data (+ at 4))
-      ((Some size) (if (!= size (byte-array/length out)) (raise (variant Error LengthMismatch)) ()))
-      ((None) (raise (variant Error Incomplete))))
+    (if (!= (byte-array/get-i32-le data at) (crc32/checksum out))
+      (raise (variant Error ChecksumMismatch)) ())
+    (if (!= (byte-array/get-i32-le data (+ at 4)) (byte-array/length out))
+      (raise (variant Error LengthMismatch)) ())
     (variant _ Ok (+ at 8))))
 
 (fn/private members [(data byte-array/T) (at i32/T) (room i32/T) (parts (vector/T byte-array/T))]

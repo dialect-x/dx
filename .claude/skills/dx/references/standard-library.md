@@ -3004,6 +3004,8 @@ For a GC-backed `byte-array/T` buffer, import `std/byte-array` and call `byte-ar
 Each returns `(option/T i32/T)`.
 Offsets can be unaligned.
 A negative offset or an incomplete field returns `None`.
+After checking a complete block, use `byte-array/get-i32-le` or `byte-array/get-i32-be` to read a signed 32-bit word without allocating an option.
+These getters accept unaligned offsets and trap if any of the four bytes is out of bounds.
 Write a field with `(byte-array/write-i16-le data offset value)` or `(byte-array/write-i32-le data offset value)`.
 Both take an i32 value and return a bool.
 The 16-bit write stores the low 16 bits, which either 16-bit reader can interpret.

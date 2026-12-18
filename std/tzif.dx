@@ -16,10 +16,6 @@
 (struct/private Block [(times i32/T) (count i32/T) (types i32/T) (size i32/T)
   (names i32/T) (standard i32/T) (universal i32/T) (end i32/T)])
 
-; Callers check the complete header or data block before reading fields.
-(fn/private word [(data byte-array/T) (at i32/T)] i32/T
-  (match (byte-array/read-i32-be data at) ((Some n) n) ((None) (trap))))
-
 ; Bounds the count by division before multiplying to avoid wrapping the byte length.
 (fn/private advance [(end i32/T) (at i32/T) (count i32/T) (width i32/T)] (result/T i32/T Error)
   (do
@@ -32,14 +28,14 @@
     (end (byte-array/length data))
     (times (try/result (advance end at 1 44)))
     (version (byte-array/get data (+ at 4)))
-    (ut (word data (+ at 20)))
-    (std (word data (+ at 24)))
-    (leaps (word data (+ at 28)))
-    (count (word data (+ at 32)))
-    (size (word data (+ at 36)))
-    (chars (word data (+ at 40)))]
+    (ut (byte-array/get-i32-be data (+ at 20)))
+    (std (byte-array/get-i32-be data (+ at 24)))
+    (leaps (byte-array/get-i32-be data (+ at 28)))
+    (count (byte-array/get-i32-be data (+ at 32)))
+    (size (byte-array/get-i32-be data (+ at 36)))
+    (chars (byte-array/get-i32-be data (+ at 40)))]
     (do
-      (if (!= (word data at) 1415211366) (raise (variant Error InvalidHeader)) ())
+      (if (!= (byte-array/get-i32-be data at) 1415211366) (raise (variant Error InvalidHeader)) ())
       (if (or (< version 50) (> version 52)) (raise (variant Error UnsupportedVersion)) ())
       (if (!= version (byte-array/get data 4)) (raise (variant Error InvalidHeader)) ())
       (if (!= leaps 0) (raise (variant Error LeapSeconds)) ())
@@ -59,7 +55,7 @@
 (fn/private read-type [(data byte-array/T) (b Block) (i i32/T)] (result/T i32/T Error)
   (let/* [
     (at (+ (get b types) (* i 6)))
-    (offset (word data at))
+    (offset (byte-array/get-i32-be data at))
     (dst (byte-array/get data (+ at 4)))
     (name (byte-array/get data (+ at 5)))
     (std (indicator data (get b standard) (get b universal) i))
@@ -75,7 +71,7 @@
     (let/* [
       (at (+ (get b times) (* i 8)))
       (index (byte-array/get data (+ (- (get b types) (get b count)) i)))
-      (t (i64/from-bits (word data at) (word data (+ at 4))))]
+      (t (i64/from-bits (byte-array/get-i32-be data at) (byte-array/get-i32-be data (+ at 4))))]
       (do
         (if (or (>= index (get b size)) (and (> i 0) (i64/<= t (array/get times (- i 1)))))
           (raise (variant Error InvalidTransition)) ())

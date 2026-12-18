@@ -79,6 +79,7 @@ function checkOrder(compile, endian) {
       (match v ((Some n) (i64/from-i32 n)) ((None) (i64/literal "4294967296"))))
     (fn u16 [(b byte-array/T) (i i32/T)] i64/T (result (byte-array/read-u16-${endian} b i)))
     (fn i16 [(b byte-array/T) (i i32/T)] i64/T (result (byte-array/read-i16-${endian} b i)))
+    (fn get32 [(b byte-array/T) (i i32/T)] i32/T (byte-array/get-i32-${endian} b i))
     (fn read32 [(b byte-array/T) (i i32/T)] i64/T (result (byte-array/read-i32-${endian} b i)))`))).exports
   const pattern = Uint8Array.of(0, 0xff, 0x80, 0, 0xff, 0xff, 0xff, 0xff)
   const view = new DataView(pattern.buffer)
@@ -86,9 +87,13 @@ function checkOrder(compile, endian) {
     const b = api.make(length)
     for (let i = 0; i < length; i++) api.put(b, i, pattern[i])
     for (const [read, width, method] of [[api.u16, 2, 'getUint16'], [api.i16, 2, 'getInt16'], [api.read32, 4, 'getInt32']]) {
-      for (const i of [-2147483648, -1, ...pattern.keys(), length, 2147483647]) {
-        const expected = i >= 0 && i + width <= length ? BigInt(view[method](i, little)) : 4294967296n
-        assert.equal(read(b, i), expected)
+      for (const i of [-2147483648, -3, -2, -1, ...pattern.keys(), length, 2147483646, 2147483647]) {
+        const fits = i >= 0 && i + width <= length
+        assert.equal(read(b, i), fits ? BigInt(view[method](i, little)) : 4294967296n)
+        if (width === 4) {
+          if (fits) assert.equal(api.get32(b, i), view.getInt32(i, little))
+          else assert.throws(() => api.get32(b, i), WebAssembly.RuntimeError)
+        }
       }
     }
     for (const [write, width, method] of [[api.write16, 2, 'setInt16'], [api.write32, 4, 'setInt32']]) {

@@ -28,6 +28,17 @@
       (and (= (byte-array/length data) 3) (= (byte-array/get data 0) 255) (= (byte-array/get data 2) 1)
         (= (array/get items 1) 256) (= (byte-array/length (byte-array/of-array (array/literal _))) 0)))))
 
+(test "byte words support signed unaligned loads in both byte orders"
+  (let data (byte-array/literal 7 128 0 0 0 128)
+    (and
+      (= (byte-array/get-i32-be data 1) -2147483648)
+      (= (byte-array/get-i32-le data 1) 128)
+      (= (byte-array/get-i32-le data 2) -2147483648)
+      (= (byte-array/get-i32-be data 2) 128)
+      (match (byte-array/read-i32-le data -1) ((None) true) (_ false))
+      (match (byte-array/read-i32-be data 3) ((None) true) (_ false))
+      (match (byte-array/read-i32-be data 2147483647) ((None) true) (_ false)))))
+
 (fn/private classify [(data byte-array/T)] i32/T
   (match data
     ((:bytes) -1)
