@@ -1,0 +1,56 @@
+(import std/array)
+(import std/byte-array)
+(import std/hex)
+(import std/text)
+(import unicode-table)
+
+(fn/private ascii [(n i32/T)] text/T
+  (hex/encode (byte-array/of-array (array/literal i32/T 0 n))))
+
+; The runtime assumes the complete ASCII range at the start of each case table.
+(fn/private fixture [(folding text/T) (data text/T) (special text/T) (core text/T) (normalization text/T)] text/T
+  (let/* [
+    (fold (array/init 26 (lambda [i]
+      (text/format (ascii (+ 65 i)) "; C; " (ascii (+ 97 i)) ";\n"))))
+    (letters (array/init 26 (lambda [i]
+      (text/format (ascii (+ 65 i)) ";A;Lu;0;L;;;;;N;;;;" (ascii (+ 97 i)) ";\n"
+        (ascii (+ 97 i)) ";a;Ll;0;L;;;;;N;;;" (ascii (+ 65 i)) ";;\n"))))]
+    (unicode-table/generate (text/format (text/join fold "") folding)
+      (text/format (text/join letters "") data) special core normalization)))
+
+(fn/private has-table [(output text/T) (name text/T) (expected text/T)] bool/T
+  (text/contains output (text/format "(fn/private " name " [] text/T\n  \"" expected "\")")))
+
+(test "case rows pack alternating deltas, expansions and separate planes"
+  (let/* [
+    (fold (text/format "00C2; C; 00E2;\n00C0; C; 00E0;\n10400; C; 10428;\n"
+      "00DF; F; 0073 0073; # expansion\n00DF; S; 0053;\n0049; T; 0131;\n"))
+    (special (text/format "00DF; 00DF; 0053 0073; 0053 0053; # sharp s\n"
+      "03A3; 03C2; 03A3; 03A3; Final_Sigma;\n0049; 0131; 0049; 0049; tr Not_Before_Dot;\n"))
+    (out (fixture fold "" special "" ""))]
+    (and (has-table out "fold-basic" "\\u0041\\u0034\\u0061\\u00c0\\u0007\\u00e0\\u00df\\u0000\\u0000")
+      (has-table out "fold-expansions" "\\u0002\\u0073\\u0073")
+      (has-table out "fold-supplementary" "\\u0400\\u0002\\u0428")
+      (has-table out "upper-expansions" "\\u0002\\u0053\\u0053")
+      (has-table out "lower-basic" "\\u0041\\u0034\\u0061"))))
+
+(test "class transitions preserve ignorable precedence and quick-check boundaries"
+  (let out (fixture "" "" "" "1000 ; Case_Ignorable\n0FFF..1001 ; Cased # overlap\n"
+    "00C5 ; NFD_QC; N\n030A ; NFC_QC; M\n00A0..00A1 ; NFKD_QC; N\n")
+    (and (has-table out "case-classes" "\\u0000\\u0000\\u0000\\u3ffd\\u0001\\u0002\\u0001\\u0005\\u0001\\u0008")
+      (has-table out "nfd-quick" "\\u0000\\u0000\\u0000\\u0315\\u0000\\u0318")
+      (has-table out "nfc-quick" "\\u0000\\u0000\\u0000\\u0c2a\\u0000\\u0c2c")
+      (has-table out "nfkd-quick" "\\u0000\\u0000\\u0000\\u0281\\u0000\\u0288")
+      (has-table out "nfkc-quick" "\\u0000\\u0000"))))
+
+(test "decomposition pools share recursive expansions and exclude singletons from composition"
+  (let/* [
+    (data (text/format "212B;ANGSTROM;Lu;0;L;00C5;;;;N;;;;;\n"
+      "00C5;RING;Lu;0;L;0041 030A;;;;N;;;;;\n030A;RING;Mn;230;NSM;;;;;N;;;;;\n"
+      "00A0;SPACE;Zs;0;CS;<noBreak> 0020;;;;N;;;;;\n1D400;BOLD;Lu;0;L;<font> 0041;;;;N;;;;;\n"))
+    (out (fixture "" data "" "" "212B ; Full_Composition_Exclusion\n"))]
+    (and (has-table out "combining-classes" "\\u0000\\u030a\\u00e6")
+      (has-table out "canonical-index" "\\u0000\\u00c5\\u0000\\u0002\\u012b\\u0000")
+      (has-table out "canonical-pool" "\\u0002\\u0000\\u0041\\u0000\\u030a")
+      (has-table out "compatibility-index" "\\u0000\\u00a0\\u0000\\u0000\\u00c5\\u0003\\u0002\\u012b\\u0003\\u001d\\u0400\\u0008")
+      (has-table out "compositions" "\\u0000\\u0041\\u0000\\u030a\\u0000\\u00c5"))))

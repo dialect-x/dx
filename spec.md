@@ -121,10 +121,15 @@ The [UTF-8 codec](std/utf8.dx) handles ASCII directly and validates surrogate pa
 Decoding fills a fresh packed UTF-16 buffer after validating the byte range.
 The [stream tests](tests/utf8-stream.test.dx) check original error offsets and independence from the input bytes.
 
+The [Unicode table generator](tools/unicode-table.dx) now runs in dX.
+The [command](tools/unicode.dx) checks each input digest before decoding.
+Use [the launcher](tools/unicode.sh) with a local UCD directory to work offline.
+It compares the generated file by default and replaces the source atomically only with `--write`.
+
 ## Next small milestone
 
-Move the Unicode data generator to dX and check that the pinned files regenerate identical tables.
-Keep malformed or mismatched inputs from replacing the checked-in data.
+Keep the effects of two callback payloads distinct when a standard result is nested inside standard options.
+Check inferred and declared rows, omitted arguments and delayed invocation.
 
 ## Implementation notes
 
@@ -3147,7 +3152,7 @@ Use `unicode/uppercase` and `unicode/lowercase` for default full case conversion
 Use `unicode/fold-case` for comparison keys.
 All three preserve unpaired UTF-16 units and omit normalization and locale tailoring.
 
-Run `node tools/unicode.mjs --write UCD_DIRECTORY` to regenerate the tables or omit the directory to fetch the pinned data.
+Run `tools/unicode.sh --write UCD_DIRECTORY` to regenerate the tables or omit the directory to fetch the pinned data.
 The generator checks the hashes of `UnicodeData.txt`, `SpecialCasing.txt`, `DerivedCoreProperties.txt`, `DerivedNormalizationProps.txt` and `CaseFolding.txt`.
 Run `node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY` with a Unicode 17.0 Node runtime to check reproducibility, every scalar, sigma contexts, idempotence and tree shaking.
 The verification bridge passes raw UTF-16 units so malformed input reaches the implementation.

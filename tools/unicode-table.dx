@@ -1,0 +1,268 @@
+; @module
+; Packs the pinned Unicode Character Database into the private tables used by `std/unicode`.
+
+(import std/array)
+(import std/ascii)
+(import std/hex)
+(import std/iter)
+(import std/map)
+(import std/order)
+(import std/pair)
+(import std/text)
+(import std/vector)
+
+(type/alias/private Units (vector/T i32/T))
+(type/alias/private Mapping (map/T i32/T (array/T i32/T)))
+(type/alias/private Row (pair/T i32/T (array/T i32/T)))
+
+(fn/private ensure [(condition bool/T)] unit/T (if condition () (trap)))
+
+(fn/private skip [(s text/T) (at i32/T) (step i32/T)] i32/T
+  (if (and (i32/less-unsigned at (text/code-unit-length s)) (ascii/is-whitespace (text/code-unit-at s at)))
+    (skip s (+ at step) step) at))
+
+(fn/private trim [(s text/T)] text/T
+  (let start (skip s 0 1)
+    (if (= start (text/code-unit-length s)) ""
+      (text/slice s start (+ (skip s (- (text/code-unit-length s) 1) -1) 1)))))
+
+(fn/private rows [(source text/T) (visit (-> (array/T text/T) unit/T))] unit/T
+  (array/for-each (text/lines source) (lambda [line]
+    (let body (match (text/split-once line "#") ((Some [data _]) data) (_ line))
+      (if (text/= (trim body) "") () (visit (array/map (text/split body ";") trim)))))))
+
+(fn/private code [(s text/T)] i32/T
+  (do (ensure (! (text/= s "")))
+    (iter/fold (iter/of-text s) 0 (lambda [n c]
+      (+ (* n 16) (match (hex/maybe-digit c) ((Some digit) digit) (_ (trap))))))))
+
+(fn/private sequence [(s text/T)] (array/T i32/T)
+  (array/map (text/split s " ") code))
+
+; Splits scalars below the surrogate range to keep the generated UTF-16 well formed.
+(fn/private scalar [(out Units) (c i32/T)] unit/T
+  (do (vector/push out (i32/>>> c 12)) (vector/push out (i32/& c 4095))))
+
+(fn/private digit [(n i32/T) (shift i32/T)] i32/T
+  (text/code-unit-at "0123456789abcdef" (i32/& (i32/>>> n shift) 15)))
+
+(fn/private literal [(name text/T) (units Units)] text/T
+  (let out (array/new-default i32/T (* (vector/length units) 6))
+    (do
+      (vector/fold units 0 (lambda [i n]
+        (do
+          (ensure (and (i32/less-unsigned n 65536) (or (< n 55296) (> n 57343))))
+          (array/set out i 92)
+          (array/set out (+ i 1) 117)
+          (array/set out (+ i 2) (digit n 12))
+          (array/set out (+ i 3) (digit n 8))
+          (array/set out (+ i 4) (digit n 4))
+          (array/set out (+ i 5) (digit n 0))
+          (+ i 6))))
+      (text/format "(fn/private " name " [] text/T\n  \"" (text/from-code-units out 0 (array/length out)) "\")\n"))))
+
+(fn/private characters [(data text/T) (upper Mapping) (lower Mapping)
+  (canonical Mapping) (compatibility Mapping) (combining Units)] unit/T
+  (array/for-each (text/lines data) (lambda [line]
+    (let/* [
+      (fields (text/split line ";"))
+      (c (code (array/get fields 0)))
+      (class (match (text/parse-i32 (array/get fields 3)) ((Some n) n) (_ (trap))))
+      (mapping (array/get fields 5))
+      (capital (array/get fields 12))
+      (small (array/get fields 13))]
+      (do
+        (if (= class 0) () (do (scalar combining c) (vector/push combining class)))
+        (if (text/= mapping "") ()
+          (let [tagged values] (match (text/split-once mapping "> ")
+            ((Some [_ rest]) (pair/make true (sequence rest)))
+            (_ (pair/make false (sequence mapping))))
+            (do (map/put compatibility c values)
+              (if tagged () (map/put canonical c values)))))
+        (if (text/= capital "") () (map/put upper c (sequence capital)))
+        (if (text/= small "") () (map/put lower c (sequence small))))))))
+
+(fn/private casing [(folding text/T) (special text/T) (fold Mapping) (upper Mapping) (lower Mapping)] unit/T
+  (do
+    (rows folding (lambda [fields]
+      (match (array/get fields 1)
+        ((:or "C" "F") (map/put fold (code (array/get fields 0)) (sequence (array/get fields 2))))
+        (_ ()))))
+    (rows special (lambda [fields]
+      (let/* [
+        (c (code (array/get fields 0)))
+        (small (array/get fields 1))
+        (condition (array/get fields 4))]
+        (match condition
+          ("" (do (map/put lower c (sequence small)) (map/put upper c (sequence (array/get fields 3)))))
+          ("Final_Sigma" (ensure (and (= c 931) (text/= small "03C2"))))
+          (_ (ensure (match (array/get (text/split condition " ") 0) ((:or "lt" "tr" "az") true) (_ false))))))))))
+
+; Folds adjacent mappings with a common delta into a step-one or step-two range.
+(fn/private run-end [(items (array/T Row)) (at i32/T) (end i32/T) (step i32/T) (delta i32/T)] i32/T
+  (if (or (= at (array/length items)) (and (!= step 1) (!= step 2))) at
+    (let [c targets] (array/get items at)
+      (if (and (= c (+ end step)) (= (array/length targets) 1) (= (array/get targets 0) (+ c delta)))
+        (run-end items (+ at 1) c step delta) at))))
+
+(fn/private pack [(items (array/T Row)) (at i32/T) (table Units) (expansions Units)] unit/T
+  (if (= at (array/length items)) ()
+    (let [start targets] (array/get items at)
+      (do
+        (vector/push table (i32/& start 65535))
+        (if (> (array/length targets) 1)
+          (do
+            (vector/push table 0)
+            (vector/push table (vector/length expansions))
+            (vector/push expansions (array/length targets))
+            (array/for-each targets (lambda [value] (vector/push expansions value)))
+            (pack items (+ at 1) table expansions))
+          (let/* [
+            (value (array/get targets 0))
+            (step (match (array/maybe-get items (+ at 1)) ((Some [next _]) (- next start)) (_ 0)))
+            (next (run-end items (+ at 1) start step (- value start)))
+            (end (get (array/get items (- next 1)) first))
+            (flag (if (and (> end start) (= step 2)) 1 0))]
+            (do (vector/push table (+ (* 2 (+ (- end start) 1)) flag))
+              (vector/push table (i32/& value 65535))
+              (pack items next table expansions))))))))
+
+(fn/private tables [(name text/T) (mapping Mapping)] text/T
+  (let/* [
+    (rows (array/filter (map/entries mapping) (lambda [[c targets]]
+      (or (!= (array/length targets) 1) (!= c (array/get targets 0))))))
+    (basic ((vector/create i32/T)))
+    (supplementary ((vector/create i32/T)))
+    (expansions ((vector/create i32/T)))
+    (first (if (text/= name "upper") 97 65))]
+    (do
+      (array/for-each rows (lambda [[c targets]]
+        (let plane (i32/>>> c 16)
+          (ensure (and (<= plane 1) (or (= plane 0) (= (array/length targets) 1))
+            (array/all targets (lambda [v] (= plane (i32/>>> v 16)))))))))
+      (pack (array/filter rows (lambda [[c _]] (< c 65536))) 0 basic expansions)
+      (pack (array/filter rows (lambda [[c _]] (>= c 65536))) 0 supplementary expansions)
+      ; The ASCII fast path relies on exactly this first range.
+      (match (array/of-vector basic)
+        ((:array start 52 target :rest) (ensure (and (= start first) (= target (i32/^ first 32)))))
+        (_ (trap)))
+      (text/format (literal (text/format name "-basic") basic) "\n"
+        (literal (text/format name "-supplementary") supplementary) "\n"
+        (literal (text/format name "-expansions") expansions)))))
+
+(fn/private range [(s text/T)] (pair/T i32/T i32/T)
+  (match (text/split-once s "..")
+    ((Some [start end]) (pair/make (code start) (code end)))
+    (_ (let c (code s) (pair/make c c)))))
+
+(fn/private changes [(classes byte-array/T) (i i32/T) (last i32/T) (out Units)] Units
+  (if (= i (byte-array/length classes)) out
+    (let value (byte-array/get classes i)
+      (do
+        (if (= value last) ()
+          (do (vector/push out (i32/>>> i 12)) (vector/push out (+ (* (i32/& i 4095) 4) value))))
+        (changes classes (+ i 1) value out)))))
+
+(fn/private transitions [(name text/T) (classes byte-array/T)] text/T
+  (literal name (changes classes 0 -1 ((vector/create i32/T)))))
+
+(fn/private case-classes [(source text/T)] text/T
+  (let classes (byte-array/repeat 0 1114112)
+    (do
+      (rows source (lambda [fields]
+        (let value (match (array/get fields 1) ("Cased" 1) ("Case_Ignorable" 2) (_ 0))
+          (if (= value 0) ()
+            (let [start end] (range (array/get fields 0))
+              ; Case-ignorable characters take precedence even when they are also cased.
+              (iter/for-each (iter/range start (+ end 1)) (lambda [i]
+                (byte-array/set classes i (order/max value (byte-array/get classes i))))))))))
+      (transitions "case-classes" classes))))
+
+(fn/private quick-check [(source text/T) (excluded byte-array/T)] text/T
+  (let/* [
+    (names (array/literal text/T "NFD_QC" "NFC_QC" "NFKD_QC" "NFKC_QC"))
+    (quick ((map/create text/T byte-array/T)))]
+    (do
+      (array/for-each names (lambda [name] (map/put quick name (byte-array/repeat 0 1114112))))
+      (rows source (lambda [fields]
+        (let property (array/get fields 1)
+          (if (text/= property "Full_Composition_Exclusion")
+            (let [start end] (range (array/get fields 0)) (byte-array/fill excluded start 1 (+ (- end start) 1)))
+            (match (map/get quick property)
+              ((None) ())
+              ((Some classes)
+                (let/* [
+                  ([start end] (range (array/get fields 0)))
+                  (value (array/get fields 2))]
+                  (do
+                    (ensure (and (>= start 128) (or (text/= value "N")
+                      (and (text/= value "M") (text/ends-with property "C_QC")))))
+                    (byte-array/fill classes start (if (text/= value "N") 1 2) (+ (- end start) 1))))))))))
+      (text/join (array/map names (lambda [name]
+        (let form (ascii/lowercase (text/slice name 0 (- (text/code-unit-length name) 3)))
+          (transitions (text/format form "-quick") (match (map/get quick name) ((Some v) v) (_ (trap))))))) "\n"))))
+
+(fn/private expand [(mapping Mapping) (c i32/T) (out Units)] unit/T
+  (match (map/get mapping c)
+    ((None) (scalar out c))
+    ((Some values) (array/for-each values (lambda [value] (expand mapping value out))))))
+
+; Interns the fully expanded sequences in ascending source order.
+(fn/private decompositions [(name text/T) (mapping Mapping)] text/T
+  (let/* [
+    (index ((vector/create i32/T)))
+    (pool ((vector/create i32/T)))
+    (offsets ((map/create text/T i32/T)))]
+    (do
+      (array/for-each (map/keys mapping) (lambda [c]
+        (let/* [
+          (_ (ensure (>= c 160)))
+          (units ((vector/create i32/T)))
+          (_ (expand mapping c units))
+          (values (array/of-vector units))
+          (key (text/from-code-units values 0 (array/length values)))
+          (offset (match (map/get offsets key)
+            ((Some at) at)
+            (_ (let at (vector/length pool)
+              (do (map/put offsets key at)
+                (vector/push pool (i32/>>> (array/length values) 1))
+                (array/for-each values (lambda [v] (vector/push pool v)))
+                at)))))]
+          (do (scalar index c) (vector/push index offset)))))
+      (text/format (literal (text/format name "-index") index) "\n"
+        (literal (text/format name "-pool") pool)))))
+
+(fn/private compositions [(canonical Mapping) (excluded byte-array/T)] text/T
+  (let/* [
+    (pairs ((map/create (pair/T i32/T i32/T) i32/T)))
+    (units ((vector/create i32/T)))]
+    (do
+      (array/for-each (map/entries-unsorted canonical) (lambda [[c direct]]
+        (if (= (byte-array/get excluded c) 1) ()
+          (match direct
+            ((:array a b) (map/put pairs (pair/make a b) c))
+            (_ (trap))))))
+      (array/for-each (map/entries pairs) (lambda [[[a b] c]]
+        (do (scalar units a) (scalar units b) (scalar units c))))
+      (literal "compositions" units))))
+
+; Generates case and normalization tables from verified Unicode inputs.
+(fn generate [(folding text/T) (data text/T) (special text/T) (core text/T) (normalization text/T)] text/T
+  (let/* [
+    (fold ((map/create i32/T (array/T i32/T))))
+    (upper ((map/create i32/T (array/T i32/T))))
+    (lower ((map/create i32/T (array/T i32/T))))
+    (canonical ((map/create i32/T (array/T i32/T))))
+    (compatibility ((map/create i32/T (array/T i32/T))))
+    (combining ((vector/create i32/T)))
+    (excluded (byte-array/repeat 0 1114112))
+    (quick (quick-check normalization excluded))]
+    (do
+      (characters data upper lower canonical compatibility combining)
+      (casing folding special fold upper lower)
+      (text/join (array/literal text/T
+        (tables "fold" fold) (tables "upper" upper) (tables "lower" lower)
+        (case-classes core) quick
+        (literal "combining-classes" combining)
+        (decompositions "canonical" canonical) (decompositions "compatibility" compatibility)
+        (compositions canonical excluded)) "\n"))))

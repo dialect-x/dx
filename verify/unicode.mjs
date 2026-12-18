@@ -9,17 +9,17 @@ import {compileStandalone} from '../tools/standalone.mjs'
 const [compiler, ucd] = process.argv.slice(2)
 assert(compiler && ucd, 'Usage: node verify/unicode.mjs COMPILER.wasm UCD_DIRECTORY')
 assert.equal(process.versions.unicode, '17.0', 'Use a Node runtime with Unicode 17.0 for casing and normalization checks')
-execFileSync(process.execPath, ['tools/unicode.mjs', ucd])
-const file = join(ucd, 'CaseFolding.txt')
-const expected = new Map()
-for (const [, key, sequence] of readFileSync(file, 'utf8').matchAll(/^([A-F0-9]+); [CF]; ([A-F0-9 ]+);/gm)) {
-  expected.set(parseInt(key, 16), String.fromCodePoint(...sequence.split(' ').map(s => parseInt(s, 16))))
-}
-assert.equal(expected.size, 1585)
-
 const dir = mkdtempSync(join(tmpdir(), 'dx-unicode-'))
 try {
   process.env.DX_CACHE_DIR = join(dir, 'cache')
+  execFileSync('tools/unicode.sh', [resolve(ucd)], {env: {...process.env, DX_COMPILER: resolve(compiler)}})
+  const file = join(ucd, 'CaseFolding.txt')
+  const expected = new Map()
+  for (const [, key, sequence] of readFileSync(file, 'utf8').matchAll(/^([A-F0-9]+); [CF]; ([A-F0-9 ]+);/gm)) {
+    expected.set(parseInt(key, 16), String.fromCodePoint(...sequence.split(' ').map(s => parseInt(s, 16))))
+  }
+  assert.equal(expected.size, 1585)
+
   const path = join(dir, 'probe.dx')
   const compile = (...names) => compileStandalone(resolve(compiler), path, 'emit', {names})
   const base = '(fn value [] i32/T 42)\n'
