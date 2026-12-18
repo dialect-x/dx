@@ -2525,9 +2525,12 @@
     ((F32) (variant SlotType Float false))
     ((F64) (variant SlotType Float true))))
 
+(fn/private erased-type [(nullable bool/T)] text/T
+  (if nullable "funcref" "non-null-funcref"))
+
 (fn/private write-slot-type [(out text/Builder) (ty SlotType)] unit/T
   (match ty
-    ((Erased nullable) (text/append out (if nullable "funcref" "non-null-funcref")))
+    ((Erased nullable) (text/append out (erased-type nullable)))
     ((Gc ref label) (text/append out (gc-annotation ref label)))
     ((Continuation cb)
       (do (if (get (get cb type) nullable) (text/append out "(Nullable ") ())
@@ -6417,6 +6420,7 @@
             ((Some bindings) (variant AggregateUse Exposed bindings true))
             (_ (variant _ Unavailable))))]
           (match (try/result (function-slot use types target failure))
+            ((Erased nullable) (runtime-cast target (variant Expression Fragment (erased-type nullable)) value))
             ((Callback {:shape}) (runtime-cast target (variant Expression CallbackAnnotation target shape) value))
             (_ (raise failure)))))
       (_ (variant _ Err failure)))))

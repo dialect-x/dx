@@ -33,6 +33,17 @@
     (= (run (ref/func flip)) -1)
     (= (run (ref/null-func)) 0)))
 
+(test "abstract function casts preserve null and the callback behind an erased signature"
+  (let/* [
+    (missing (ref/null nofunc/T))
+    (callback (ref/func inc))
+    (erased (ref/cast funcref callback))]
+    (and (ref/test funcref missing)
+      (! (ref/test non-null-funcref missing))
+      (ref/is-null (ref/cast funcref missing))
+      (ref/test non-null-funcref callback)
+      (= (apply (ref/cast (FnRef i32/T i32/T) (ref/cast non-null-funcref erased)) 41) 42))))
+
 (test "native casts use the signature of the called function"
   (let f (ref/func inc)
     (and (ref/test (FnRef i32/T i32/T) f)

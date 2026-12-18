@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkErasedCasts(compile, assemble, recoverAll)
   checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
   checkLocalSubtypes(compile, assemble, recover, recoverAll)
   checkContravariantCalls(compile, assemble, recover)
@@ -169,6 +170,52 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
     (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
   assert.ok(WebAssembly.validate(mixed))
   assert.equal(recover(mixed, 'run'), 'signature')
+}
+
+function checkErasedCasts(compile, assemble, recoverAll) {
+  const original = assemble(`(module
+    (import "host" "next" (func $next (result funcref)))
+    (import "host" "mark" (func $mark))
+    (func (export "accept") (result i32) call $next ref.test (ref null func))
+    (func (export "present") (result i32) call $next ref.test (ref func))
+    (func (export "maybe") (result funcref) call $next ref.cast (ref null func))
+    (func (export "require") call $next ref.cast (ref func) drop call $mark)
+    (func $answer (export "answer") (result i32) i32.const 42)
+    (func (export "known") (result (ref func)) ref.func $answer ref.cast (ref func))
+    (func (export "absent") (param nullfuncref) (result i32) local.get 0 ref.test (ref func)))`)
+  const direct = compile(`
+(import/fn next "host" "next" [] funcref)
+(import/fn mark "host" "mark" [] unit/T)
+(fn accept [] bool/T (ref/test funcref (next)))
+(fn present [] bool/T (ref/test non-null-funcref (next)))
+(fn maybe [] funcref (ref/cast funcref (next)))
+(fn require [] unit/T (do (ref/cast non-null-funcref (next)) (mark)))
+(fn answer [] i32/T 42)
+(fn known [] non-null-funcref (ref/cast non-null-funcref (ref/func answer)))
+(fn absent [(x (Nullable nofunc/T))] bool/T (ref/test non-null-funcref x))`)
+  // Even a discarded non-null cast must trap before mark and call next exactly once.
+  for (const bytes of [original, direct, compile(recoverAll(original)), compile(recoverAll(direct))]) {
+    let value = null
+    let calls = 0
+    let marks = 0
+    const host = {next() { calls++; return value }, mark() { marks++ }}
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
+    assert.equal(api.known(), api.answer)
+    assert.equal(api.absent(null), 0)
+    for (value of [null, api.answer]) {
+      calls = 0
+      assert.equal(api.accept(), 1)
+      assert.equal(calls, 1)
+      assert.equal(api.present(), Number(value !== null))
+      assert.equal(calls, 2)
+      assert.equal(api.maybe(), value)
+      assert.equal(calls, 3)
+      if (value) api.require()
+      else assert.throws(api.require, WebAssembly.RuntimeError)
+      assert.equal(calls, 4)
+      assert.equal(marks, Number(value !== null))
+    }
+  }
 }
 
 function checkFunctionCycles(compile, assemble, recover, recoverAll) {

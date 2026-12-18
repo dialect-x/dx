@@ -2765,7 +2765,7 @@
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
     (_ (match heap
-      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "exception" "structref" "arrayref" "i31/T")} ())
+      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "non-null-funcref" "nofunc/T" "noexn/T" "exception" "structref" "arrayref" "i31/T")} ())
       (_ (if (reference/concrete (get scope context) heap) ()
         (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
     (site (array/get items 2))

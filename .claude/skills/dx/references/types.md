@@ -1590,6 +1590,11 @@ The name has type `arrayref`.
 Its length counts Wasm elements, so `"A🙂"` has length three and a two-byte `byte-array/T` buffer has length two.
 Use `(array _)` to check the heap kind alone.
 
+Use `(ref/test non-null-funcref value)` to check whether a function reference is present without checking its signature.
+`(ref/cast non-null-funcref value)` returns the same reference or traps on null.
+The target `funcref` also accepts null.
+Neither target accepts a reference from another heap hierarchy.
+
 A function reference can be tested with `(ref/test (FnRef bool/T bool/T) value)` or narrowed with `ref/cast`.
 The input can be erased or typed, including nullable function references.
 The target accepts scalar parameter and result types (i32, i64, f32, f64, v128, bool and unit), abstract references (`any/T`, `none/T`, `eq/T`, `i31/T`, `arrayref`, `structref`, `exception`), erased function references and nested `FnRef` types.

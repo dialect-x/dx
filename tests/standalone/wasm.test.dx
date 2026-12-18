@@ -100,6 +100,22 @@
       ((Err (Expression (UnsupportedOperandType 2))) true)
       (_ false))))
 
+(test "an abstract function cast keeps its nullability and rejects other heaps"
+  (let module (lambda [(input i32/T)] byte-array/T
+    (binary (byte-array/literal
+      1 6 1 96 1 input 1 127
+      3 2 1 0
+      7 5 1 1 102 0 0
+      10 12 1 10 0 32 0 251 22 112 251 21 112 11)))
+    (and
+      (match (wasm/declaration (module 112) "f")
+        ((Ok source) (and (text/contains source "(ref/cast non-null-funcref p0)")
+          (text/contains source "(ref/test funcref ")))
+        (_ false))
+      (match (wasm/declaration (module 111) "f")
+        ((Err (Expression (UnsupportedOperandType 1))) true)
+        (_ false)))))
+
 ; The nullable child already proves parent membership on the non-null path.
 (test "a successful record cast branch widens without a nominal downcast"
   (let bytes (binary (byte-array/literal

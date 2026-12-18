@@ -3056,6 +3056,8 @@
     (and
       (marked prefix "(ref/test (FnRef i32/T) |(ref/null eq/T)) ()))" "expected a function reference")
       (marked prefix "(ref/cast (FnRef i32/T) |42) ()))" "expected a function reference")
+      (marked prefix "(ref/test funcref |(ref/null extern/T)) ()))" "expected a function reference")
+      (marked prefix "(ref/cast non-null-funcref |(ref/null eq/T)) ()))" "expected a function reference")
       (marked prefix "(ref/cast (-> i32/T i32/T) |(ref/null-func)) ()))" "expected a GC reference, got funcref"))))
 
 (test "i31 conversion distinguishes integer widths and nullable references"

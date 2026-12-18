@@ -714,11 +714,15 @@ A [binding read](compiler/emit.dx) now specializes its type only for a local wit
 A resolution that reports an answer through an import remains specific to the cursor.
 [Program tests](compiler/program.test.dx) cover that distinction for a circular import and a local type alias.
 
+[Function reference tests and casts](.claude/skills/dx/references/types.md) accept `funcref` and `non-null-funcref` targets without requiring a signature.
+The [Wasm reader](std/wasm.dx) preserves nullability when recovering these instructions.
+[Recovery tests](tests/callback-recovery.mjs) check that a cast evaluates its operand once and traps on null before the next host call.
+
 ## Next small milestone
 
-Allow `ref/test` and `ref/cast` to target erased function references.
-Check null-only and typed sources, keep null traps in their original order and reject unrelated reference hierarchies.
-Exercise the same casts through Wasm recovery.
+Recover function reference cast branches whose operand is a typed callback or a null-only value and whose declared source is erased.
+Keep the actual and declared source types distinct on both fallthrough and branch paths.
+Check operand evaluation, traps and label types.
 
 ## Implementation notes
 
