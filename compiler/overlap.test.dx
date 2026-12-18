@@ -118,6 +118,20 @@
     (nested "(FnRef A B)" "(-> X X)" false)
     (nested "(cont/T A B [])" "(FnRef X X [])" false)))
 
+(test "native declarations overlap their aliases and stay separate from equal signatures"
+  (let/* [
+    (types (text/format "(fn/type Task (FnRef i32/T)) (fn/type Other (FnRef i32/T)) "
+      "(cont/type Job Task) (cont/type Second Task) (type/alias Alias Task) (type/alias Same Job) "))
+    (check-pair (lambda [(left text/T) (right text/T) (conflict bool/T)]
+      (both (text/format "(impl Read " left " (type Item i32/T))")
+        (text/format "(impl Read " right " (type Item bool/T))") conflict types)))]
+    (and (check-pair "Task" "Alias" true)
+      (check-pair "Job" "Same" true)
+      (check-pair "Task" "Other" false)
+      (check-pair "Job" "Second" false)
+      (check-pair "Task" "(FnRef i32/T)" false)
+      (check-pair "Job" "(cont/T i32/T)" false))))
+
 (test "native callback inputs and result vectors have separate arities"
   (and
     (nested "(Split A B)" "(FnRef X [X X])" true)

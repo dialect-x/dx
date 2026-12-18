@@ -4437,6 +4437,12 @@ The compiler rejects the overlap in either declaration order.
 Native and continuation methods can project individual results from a signature such as `(FnRef A [A B])`.
 See the [ordinary](../../../../tests/callback-impl.test.dx) and [native](../../../../tests/native-impl.test.dx) callback tests.
 
+A [named callback](#named-native-callbacks) or continuation can have its own implementation.
+For example, given `(fn/type Step (FnRef i32/T i32/T))`, an implementation for `Step` can coexist with one for `(FnRef I O)`.
+Only values of the declared type or an alias of it select the `Step` implementation.
+If `(cont/type Job Step)` names a continuation, use `Job` as its receiver.
+A continuation inferred from `(cont/new f)` without a `Job` result type has a separate identity.
+
 ### Nullable reference patterns
 
 In `(array/T (Nullable (array/T A)))`, a row can be null and `A` is the element type inside a present row.

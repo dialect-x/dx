@@ -1956,6 +1956,36 @@
     (and (accept "Root") (accept "Step") (accept "(Nullable Root)")
       (! (accept "Other")) (! (accept "(FnRef i32/T)")))))
 
+(test "named native receivers exclude matching slots and anonymous continuations"
+  (let/* [
+    (header (text/format
+      "(fn/type Task (FnRef i32/T)) (fn/type Other (FnRef i32/T)) "
+      "(cont/type Job Task) (cont/type Another Task) "
+      "(trait Read (type Item)) (impl Read Task (type Item i32/T)) (impl Read Job (type Item i32/T)) "
+      "(fn (use (A Read)) [(x A)] unit/T ()) "))
+    (reject (lambda [(type text/T) (value text/T) (label text/T)]
+      (match (check (text/format header "(fn test-one [(x " type ")] unit/T (use " value "))") "")
+        ((Err {message reason}) (text/= reason (text/format "'use' requires " label " to implement Read")))
+        (_ false))))]
+    (and
+      (reject "Other" "x" "Other")
+      (reject "Another" "x" "Another")
+      (reject "(FnRef i32/T)" "x" "(FnRef i32/T)")
+      (reject "Task" "(cont/new x)" "continuation of Task")
+      (result/is-ok (check (text/format "(import dep) (type/alias Alias dep/Task) "
+        "(fn run [(f Alias) (k dep/Job)] unit/T (do (dep/use f) (dep/use k)))") header)))))
+
+(test "private native declarations can hide associated types but private aliases cannot"
+  (let check-item (lambda [(declarations text/T)]
+    (check (text/format declarations " (struct/private Hidden []) (trait Source (type Item)) "
+      "(impl Source Key (type Item Hidden))") ""))
+    (and
+      (result/is-ok (check-item "(fn/type/private Key (FnRef i32/T))"))
+      (result/is-ok (check-item "(cont/type/private Key (FnRef i32/T))"))
+      (match (check-item "(fn/type Public (FnRef i32/T)) (type/alias/private Key Public)")
+        ((Err {message "private type in public signature: Hidden"}) true)
+        (_ false)))))
+
 (test "binding a generic function uses named remaining inputs and packed results"
   (let accept (lambda [item]
     (result/is-ok (check (text/format

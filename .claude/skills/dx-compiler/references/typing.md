@@ -73,6 +73,10 @@ When testing a cycle, connect the parameters explicitly through matching positio
 An unused implementation with only associated types can trigger layout creation even without a generic function.
 Compare emitted WAT with and without that declaration in command and library modes.
 
+When changing native receiver lookup, compare a direct implementation with one written through a type alias.
+A named callback and an anonymous continuation created from it can carry the same declaration in `native-id`.
+Check their kinds as well as declaration identity with the [receiver tests](../../../../compiler/program.test.dx) and run `tests/commands.sh continuations-emission`.
+
 For negative trait tests, define a local type that implements only the prerequisites.
 Check the missing trait and receiver in the diagnostic.
 This keeps the test valid when a primitive gains a standard implementation.

@@ -68,6 +68,21 @@
       (through native 41)
       (! (method callbacks/Invoke run native 0)))))
 
+(fn/type/private Step (FnRef i32/T i32/T))
+
+(fn/private increment [(x i32/T)] i32/T :wasm/type Step (+ x 1))
+(fn/private twice [(f Step) (x i32/T)] i32/T (apply f (apply f x)))
+
+(impl callbacks/Invoke Step
+  (type Input i32/T)
+  (type Output i32/T)
+  (run twice))
+
+(test "a named callback selects its own implementation beside the generic FnRef receiver"
+  (let step (ref/func increment)
+    (and (= (through step 40) 42)
+      (= (method callbacks/Invoke run step 0) 2))))
+
 (fn/private (arity0 R) [(_ (-> R))] i32/T 0)
 (fn/private (arity1 A R) [(_ (-> A R))] i32/T 1)
 (fn/private (arity2 A R) [(_ (-> A A R))] i32/T 2)

@@ -89,8 +89,10 @@
           ((Builtin) :when (text/= name (get type name))
             (variant _ Some (new Candidate impl (get type args))))
           (_ (match (symbol/lookup index (get impl owner) (variant _ Type) name)
-            ; A closed alias represents one concrete receiver, even when it expands to a generic type.
-            ((Ok {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} :rest))}})
+            ; A closed alias selects one concrete receiver.
+            ; A named callback or continuation fixes its own slots and declaration identity.
+            ((Ok {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"
+              "fn/type" "fn/type/private" "cont/type" "cont/type/private"))} :rest))}})
               (structured index impl type))
             ((Ok target)
               (match (get type head)
@@ -921,8 +923,8 @@
 ; A private alias for a public type still allows callers to use that public type.
 (fn/private private-receiver [(receiver signature/Type)] bool/T
   (let type (signature/underlying receiver)
-    (match (get type head)
-      ((Named item) :when (get item private) true)
+    (match type
+      ((:or {head (Named {private true})} {native-id (Some {private true})}) true)
       (_ (array/any (get type args) private-receiver)))))
 
 (fn/private public-implementation [(impl symbol/Implementation) (receiver signature/Type)] bool/T

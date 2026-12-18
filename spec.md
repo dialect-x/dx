@@ -104,11 +104,15 @@ The [specialization checker](compiler/instance.dx) resolves a direct call or nat
 Method dispatch still uses the receiver and the current graph.
 [Collision tests](compiler/program.test.dx) distinguish declarations with the same name and offset in different modules.
 
+[Trait lookup](compiler/trait.dx) matches a named native callback or continuation by its kind and declaration, including through a type alias.
+The [callback tests](tests/callback-impl.test.dx) select a named implementation beside a generic `FnRef` implementation.
+[Overlap checks](compiler/overlap.test.dx) cover both declaration orders and [visibility checks](compiler/program.test.dx) keep private associated types out of public implementations.
+
 ## Next small milestone
 
-Resolve trait implementations on named native callbacks and continuations as consistently as implementations on their aliases.
-Keep nominally distinct declarations separate even when the Wasm slots match.
-Check bound satisfaction, method dispatch and diagnostics through the ordinary command.
+Reduce one-shot check, inspection and build times for large projects outside the compiler checkout.
+Measure the effect on resident memory, small projects and the Wasmtime cache shared by checks and builds.
+Keep the existing limits on low-memory hosts.
 
 ## Bootstrap details
 

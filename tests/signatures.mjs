@@ -3817,6 +3817,17 @@ function checkContinuations() {
 (fn f [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on event [value _] (return value))))`)
+  run(`(fn/type Task (FnRef i32/T))
+(cont/type Job Task)
+(trait Read (value [Self] i32/T))
+(fn/private work [] i32/T :wasm/type Task 21)
+(fn/private job [] Job (cont/new (ref/func work)))
+(fn/private invoke [(t Task)] i32/T (apply t))
+(fn/private finish [(k Job)] i32/T (cont/resume k))
+(impl Read Task (value invoke))
+(impl Read Job (value finish))
+(fn/private (read (T Read)) [(x T)] i32/T (method Read value x))
+(fn f [] i32/T (+ (read (ref/func work)) (read (job))))`)
   // A named continuation can be final even when its callback is open.
   const finalJob = run(`(fn/type/private Step (FnRef i32/T) :wasm/open)
 (cont/type/private Job Step)
