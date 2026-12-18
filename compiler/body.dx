@@ -129,6 +129,23 @@
 ; Holds a leave operand while the target block infers its result.
 (struct/opaque ExitValue [(mut value (option/T Expr))])
 
+; Follows the final value of a sequence or binding when execution reaches its end.
+; Earlier steps can still have effects or exit the surrounding function.
+(fn result-tail [(expr Expr)] Expr
+  (match (get expr op)
+    ((Let _ value) (result-tail value))
+    ((Do steps) :when (> (array/length steps) 0) (result-tail (array/get steps (- (array/length steps) 1))))
+    (_ expr)))
+
+; Retains the pattern and guard of an arm that cannot supply a result.
+; A trap needs an exit type so emission marks the branch unreachable even for multiple results.
+(fn reject-arm [(arm Arm)] Arm
+  (let/* [
+    (value (get arm body))
+    (type (get value type))
+    (exit (if (signature/exits type) type (with type {head (variant _ Exit type)})))]
+    (with arm {body (new Expr (get value form) exit (variant _ Trap))})))
+
 ; Reads a checked leave operand after its enclosing block has resolved all exits.
 (fn leave-value [(operand ExitValue)] Expr
   (match (get operand value) ((Some value) value) (_ (trap))))

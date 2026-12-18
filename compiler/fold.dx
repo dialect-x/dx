@@ -163,28 +163,49 @@
         (array/init (+ i 1) (lambda [index] (array/get args index)))
         (prefix args (+ i 1) both)))))
 
-(fn/private literal-guard [(arm body/Arm)] bool/T
-  (match (get arm guard) ((Some {op (Bool _)}) true) (_ false)))
+(fn/private known-guard [(arm body/Arm)] bool/T
+  (match (get arm guard)
+    ((Some check) (match (get (body/result-tail check) op) ((Bool _) true) (_ false)))
+    (_ false)))
+
+; Setup inside a successful pattern must run before the body, even if it exits early.
+; A rejected guard still executes, but its body contributes no imports or captures.
+(fn/private simplify-arm [(arm body/Arm)] (option/T body/Arm)
+  (match (get arm guard)
+    ((None) (variant _ Some arm))
+    ((Some check)
+      (let/* [
+        (tail (body/result-tail check))
+        (value (get arm body))]
+        (match (get tail op)
+          ((Bool false)
+            (if (ref/same tail check) (variant _ None)
+              (variant _ Some (body/reject-arm arm))))
+          ((Bool true)
+            (let body (if (ref/same tail check) value
+              (with value {op (variant _ Do (array/literal body/Expr check value))}))
+              (variant _ Some (with arm {guard (variant _ None) body body}))))
+          (_ (variant _ Some arm)))))))
 
 ; The checker has already validated every arm, including any that cannot run.
 (fn/private guarded [(arms (array/T body/Arm)) (i i32/T) (out (vector/T body/Arm))] (array/T body/Arm)
   (if (= i (array/length arms)) (array/of-vector out)
-    (let arm (array/get arms i)
-      (do
-        (match (get arm guard)
-          ((Some {op (Bool false)}) ())
-          ((Some {op (Bool true)})
-            (do
-              (vector/push out (with arm {guard (variant _ None)}))
-              (if (pattern/accepts-all (get arm pattern)) (return (array/of-vector out)) ())))
-          (_ (vector/push out arm)))
-        (guarded arms (+ i 1) out)))))
+    (do
+      (match (simplify-arm (array/get arms i))
+        ((Some arm)
+          (do
+            (vector/push out arm)
+            (match arm
+              ({guard (None) pattern part} :when (pattern/accepts-all part) (return (array/of-vector out)))
+              (_ ()))))
+        (_ ()))
+      (guarded arms (+ i 1) out))))
 
 ; Keep the subject even when only a wildcard survives.
 (fn/private simplify-match [(op body/Op)] body/Op
   (match op
     ((Match subject arms)
-      (match (array/find-index arms literal-guard)
+      (match (array/find-index arms known-guard)
         ((Some i)
           (let/* [
             (out ((vector/create body/Arm)))

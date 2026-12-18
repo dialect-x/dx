@@ -1344,8 +1344,8 @@
       (next (list/prepend (variant Parent CaseSlot type item args i slots) stack))]
       (match stack
         ((Link (Restore _ _ _ {expr expr}) _)
-          :when (and (stored-payload (result-tail expr) item i value)
-            (match (get (result-tail expr) op) ((Variant _ _ saved) (ref/same saved args)) (_ false)))
+          :when (and (stored-payload (body/result-tail expr) item i value)
+            (match (get (body/result-tail expr) op) ((Variant _ _ saved) (ref/same saved args)) (_ false)))
           (resume-value bindings scope next (stored-target scope bindings value)))
         (_ (descend bindings scope value next))))))
 
@@ -1356,13 +1356,6 @@
 (fn/private stored-payload [(expr body/Expr) (item variant/Case) (i i32/T) (value body/Expr)] bool/T
   (and (ordinary-case expr) (! (variant/bounded item i))
     (match (get value op) ((Lambda _ _) true) (_ false))))
-
-; Only the final constructor can transfer its lambda bodies to the caller.
-(fn/private result-tail [(expr body/Expr)] body/Expr
-  (match (get expr op)
-    ((Let _ value) (result-tail value))
-    ((Do steps) :when (> (array/length steps) 0) (result-tail (array/get steps (- (array/length steps) 1))))
-    (_ expr)))
 
 ; Widen on recursive paths before a new capture can enclose the previous one.
 (fn/private stored-lambda [(scope Scope) (bindings inference/T) (expr body/Expr)] Targets
@@ -1401,7 +1394,7 @@
             ((Link (Restore _ _ _ {expr expr}) _)
               :when (and (! (get (get item field) checked))
                 (match (get (get item value) op) ((Lambda _ _) true) (_ false))
-                (match (get (result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
+                (match (get (body/result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
               (resume-value bindings scope next (stored-target scope bindings (get item value))))
             (_ (descend bindings scope (get item value) next))))))))
 
@@ -1424,7 +1417,7 @@
 
 ; An early return in a binding or sequence can bypass the final literal.
 (fn/private constant-boolean [(body body/Expr)] (option/T bool/T)
-  (let tail (result-tail body)
+  (let tail (body/result-tail body)
     (match (get tail op)
       ((Bool value) :when (or (ref/same tail body) (no-early-exit body)) (variant _ Some value))
       (_ (variant _ None)))))
@@ -2151,7 +2144,7 @@
           :when (= reads (+ calls (+ count (list/length edges))))
           (variant _ Forwarded edges (> calls 0)))
         ({:reads copies count} :when (> reads count)
-          (nested-use (result-tail expr) (- reads count) ours))
+          (nested-use (body/result-tail expr) (- reads count) ours))
         (_ (variant _ OtherUse))))))
 
 (fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse
@@ -2180,7 +2173,7 @@
     ((:or (CapturedBy edge _) (Forwarded (Link edge (Empty)) _))
       (let checked (get view checked)
         (match (get checked body)
-          ((Some expr) :when (and (ref/same (get edge call) (result-tail expr))
+          ((Some expr) :when (and (ref/same (get edge call) (body/result-tail expr))
             (! (list/any seen (lambda [prior] (ref/same prior (get edge item))))))
             (let/* [
               (item (get edge item))
@@ -2525,8 +2518,7 @@
         ((Some condition) :when (! (option/value-or (constant-boolean condition) true))
           (let/* [
             (copy (if (ref/same source arms) (array/clone arms) arms))
-            (dead (with (get arm body) {op (variant _ Trap)}))
-            (_ (array/set copy i (with arm {body dead})))]
+            (_ (array/set copy i (body/reject-arm arm)))]
             (guard-bodies source copy (+ i 1))))
         (_ (guard-bodies source arms (+ i 1)))))))
 
@@ -3036,7 +3028,7 @@
 
 ; Neither a return nor a trap can reach the remaining steps of a sequence.
 (fn/private ends-branch [(expr body/Expr)] bool/T
-  (match (get (result-tail expr) op)
+  (match (get (body/result-tail expr) op)
     ((:or (Return _) (Trap)) true)
     (_ false)))
 
@@ -3308,7 +3300,7 @@
 ; Receiver calls were collected by row-calls and must stay on invocation.
 ; Rebuild only the field path rooted in a capture, following local copies by binder identity.
 (fn/private row-field [(aliases RowAliases) (expr body/Expr)] (option/T body/Expr)
-  (let tail (result-tail expr)
+  (let tail (body/result-tail expr)
     (match (get tail op)
       ((Local token)
         (match (row-alias aliases token)
@@ -3676,12 +3668,12 @@
     (variant _ Ok (body-view entry types index cache resolve))))
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
-  (match (get (result-tail expr) op)
-    ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (result-tail expr) type)))
+  (match (get (body/result-tail expr) op)
+    ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (body/result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
-    ((TryOption _ _ (None)) (function/option-result (get (result-tail expr) type)))
+    ((TryOption _ _ (None)) (function/option-result (get (body/result-tail expr) type)))
     ; A scalar operation can consume a traversal without exposing its step.
-    ((Primitive _ _) :when (signature/row-value (get (result-tail expr) type)) true)
+    ((Primitive _ _) :when (signature/row-value (get (body/result-tail expr) type)) true)
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
@@ -3813,7 +3805,7 @@
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
-                :returned (match (result-tail expr)
+                :returned (match (body/result-tail expr)
                   ((:as {op (Variant _ _ _)} tail)
                     :when (and (ordinary-case tail) (! (reentered (get work origin) item))
                       (match (factory-body view) ((Some _) true) (_ false))) (variant _ Some tail))

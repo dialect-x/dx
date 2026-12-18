@@ -110,6 +110,8 @@ Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closure
 Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches` after changing `fold/control`.
 Pass the rewritten operation into `locals` for ordinary and multiple results.
 Scheduling the original match after lowering it to a sequence can reenter the same rewrite indefinitely.
+Use `body/reject-arm` to keep setup while discarding an impossible result.
+A synthetic trap must have an exit type for the emitter to supply Wasm `unreachable`.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
 Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.

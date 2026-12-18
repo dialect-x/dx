@@ -2489,6 +2489,7 @@ For example, `(match flag (true 1) (_ :when true 3) (_ (read)))` needs no permis
 A command drops the unused `read` import if this is its only reference.
 A guard can run setup before returning a known boolean.
 For example, `(match flag (_ :when (do (tick) false) (read)) (_ 3))` needs permission for `tick` alone.
+The command still calls `tick` and omits `read` if it has no other use.
 A guard with an unresolved result or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
 The checker keeps earlier uncertain arms and stops at the first arm that must run if reached.

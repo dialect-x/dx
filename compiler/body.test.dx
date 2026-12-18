@@ -1252,6 +1252,25 @@
             (demand/reads library later))))
       (_ false))))
 
+(test "command guard pruning keeps setup reads inside possible patterns"
+  (let index (index-of (text/format
+    "(fn f [(flag bool/T) (mark (-> i32/T i32/T))] i32/T "
+    "  (let/* [(early 1) (late 2) (skipped 3) (kept 4) (fallback 5)] "
+    "    (match flag "
+    "      (true :when (do (mark early) false) skipped) "
+    "      (_ :when (let x (mark late) (do (mark x) true)) kept) "
+    "      (_ fallback))))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token early} {token late} {token skipped} {token kept} {token fallback}) _)} expr))
+        (let live (demand/analyze expr (lambda [_] false) true)
+          (and
+            (demand/reads live early)
+            (demand/reads live late)
+            (! (demand/reads live skipped))
+            (demand/reads live kept)
+            (! (demand/reads live fallback)))))
+      (_ false))))
+
 (test "discarded branches read only locals needed to select or perform an effect"
   (let/* [
     (check (lambda [arms needed]

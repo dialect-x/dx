@@ -371,11 +371,15 @@ Command builds [discard impossible match arms](compiler/fold.dx) after checking 
 A literal false guard excludes its arm and a literal true guard on a catch-all excludes the following arms.
 [Emission checks](tests/known-branch.mjs) verify that the subject runs once and the command omits unused imports.
 
+A guard ending in a boolean literal after `do` or `let` keeps its setup within the pattern that matched.
+Command builds exclude a rejected body or omit the fallback after an unconditional success.
+[Demand tests](compiler/body.test.dx) check that setup still reads its locals while dead paths supply no captures.
+
 ## Next small milestone
 
-Apply the same command pruning when a guard runs setup before returning a known boolean.
-Keep setup inside the matching pattern and preserve binding scope, call order and early exits.
-Compare emitted imports and executable results for both scalar and multiple results.
+Lower direct self tail calls within the same function specialization to a Wasm loop when the frame can be reused.
+Preserve argument evaluation order, captured values, source positions and call annotations.
+Measure compiler iteration time, loop execution and standalone binary size.
 
 ## Implementation notes
 
