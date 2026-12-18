@@ -24,7 +24,7 @@ const tools = [
   'reader.mjs', 'search.mjs', 'select.mjs', 'source-map.mjs', 'standalone-cache.mjs',
   'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test.mjs',
   'trace-stderr.mjs', 'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
-  'host-import.dx', 'locate.dx', 'repository.dx', 'search.dx', 'source-map.dx', 'transfer.dx', 'wasm-to-dx.dx',
+  'host-import.dx', 'locate.dx', 'repository.dx', 'search.dx', 'source-map.dx', 'wasm-to-dx.dx',
   'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
 ]

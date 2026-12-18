@@ -4,15 +4,15 @@
 (import std/text)
 (import std/utf8)
 (import std/wasm :as w)
-(import transfer)
+(import std/transfer)
 
-(export "memory" (memory transfer/scratch)) ; Shares the transfer page.
-(export "buffer" transfer/buffer) ; Allocates the input.
-(export "copy-input" transfer/copy-input) ; Loads one page of input.
-(export "units" transfer/units) ; Counts the output code units.
-(export "copy-text" transfer/copy-text) ; Copies a page of UTF-16 units.
-(export "size" transfer/size) ; Counts the encoded section bytes.
-(export "copy-bytes" transfer/copy-bytes) ; Copies a page of binary output.
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "buffer" transfer/byte-buffer) ; Allocates the input.
+(export "copy-input" transfer/read-bytes) ; Loads one page of input.
+(export "units" transfer/unit-count) ; Counts the output code units.
+(export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
+(export "size" transfer/byte-count) ; Counts the encoded section bytes.
+(export "copy-bytes" transfer/write-bytes) ; Copies a page of binary output.
 
 (fn/private decode [(data byte-array/T)] text/T
   (match (utf8/decode data) ((Ok value) value) (_ (trap))))

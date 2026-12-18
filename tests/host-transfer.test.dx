@@ -1,0 +1,19 @@
+(import std/equal)
+(import std/transfer)
+
+(test "byte transfers honor each offset and preserve untouched bytes"
+  (let out (byte-array/literal 4 5 6 7 8)
+    (do
+      (transfer/write-bytes (byte-array/literal 3 255 0 1) 1 2)
+      (transfer/write-bytes (byte-array/literal) 0 0)
+      (transfer/read-bytes out 2 2)
+      (equal/same out (byte-array/literal 4 5 255 0 8)))))
+
+(test "text transfers can split a surrogate pair across pages"
+  (let out (transfer/byte-buffer 4)
+    (do
+      (transfer/write-text "A🙂" 1 1)
+      (transfer/read-bytes out 0 2)
+      (transfer/write-text "A🙂" 2 1)
+      (transfer/read-bytes out 2 2)
+      (equal/same out (byte-array/literal 61 216 66 222)))))

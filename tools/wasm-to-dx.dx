@@ -3,13 +3,13 @@
 (import std/text)
 (import std/utf8)
 (import std/wasm)
-(import transfer)
+(import std/transfer)
 
-(export "memory" (memory transfer/scratch)) ; Shares the transfer page.
-(export "buffer" transfer/buffer) ; Allocates the input.
-(export "copy-input" transfer/copy-input) ; Loads one page of input.
-(export "units" transfer/units) ; Counts the output code units.
-(export "copy-text" transfer/copy-text) ; Copies a page of UTF-16 units.
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "buffer" transfer/byte-buffer) ; Allocates the input.
+(export "copy-input" transfer/read-bytes) ; Loads one page of input.
+(export "units" transfer/unit-count) ; Counts the output code units.
+(export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
 
 ; Prepares a selection of Wasm exports.
 ; Allocates the requested number of empty name slots.

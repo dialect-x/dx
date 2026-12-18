@@ -174,7 +174,7 @@ The shell rejects invalid session input and output paths before rebuilding.
 
 The launcher uses [the dX import reader](tools/host-import.dx) after fallback validation for modules the host engine cannot inspect directly.
 It decodes the full import section before reporting any functions, including those after memory64 limits and custom page sizes.
-The reader, source mapper and recovery tool share [one transfer page per instance](tools/transfer.dx).
+The adapter, host import reader, source mapper and recovery tool use [one fixed transfer page per instance](std/transfer.dx).
 
 [Higher-order helpers](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) can name the callback cases of a standard result beneath consecutive standard options.
 Named and positional permissions select the same case, including through imported aliases.

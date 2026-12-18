@@ -1636,6 +1636,18 @@ For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is 
 All three searches use O(log n) comparisons.
 A clone has independent element slots and retains the original element references.
 
+### Host transfers
+
+Import `std/transfer` and write `(export "memory" (memory transfer/page))` to share one fixed 64 KiB page with the host.
+Transfers start at byte zero in the page.
+The offset and count refer to elements of the dX buffer.
+Copy the data out before reusing the page.
+
+Use `transfer/byte-buffer` and `transfer/read-bytes` to receive up to 65,536 bytes per page.
+Use `transfer/word-buffer` and `transfer/read-words` for up to 16,384 signed 32-bit words in little-endian order.
+For output, pair `transfer/byte-count` with `transfer/write-bytes` or `transfer/unit-count` with `transfer/write-text`.
+Text uses little-endian UTF-16 and a page holds up to 32,768 code units, including a possible trailing high surrogate.
+
 ### Packed 16-bit arrays
 
 Use `u16-array/T` for mutable 16-bit slots in the self-hosted compiler.

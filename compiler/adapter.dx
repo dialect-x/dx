@@ -7,6 +7,7 @@
 (import std/map)
 (import std/text)
 (import std/text-change)
+(import std/transfer)
 (import std/vector)
 (import std/result)
 
@@ -191,40 +192,15 @@
 (fn bytes [(r (result/T byte-array/T text/T))] byte-array/T
   (match r ((Ok data) data) (_ (trap))))
 
-; Shares a fixed page with the host for source text, offsets and compiler replies.
-(memory scratch 1 1)
-; Exposes the transfer page.
-(export "memory" (memory scratch))
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
 
-; Reserves space for UTF-16 code units or signed offsets.
-(fn units [(count i32/T)] (array/T i32/T) (array/new-default i32/T count))
-
-; Copies signed words from the page into an input buffer.
-(fn copy-input [(items (array/T i32/T)) (offset i32/T) (count i32/T)] unit/T
-  (if (= count 0) ()
-    (let i (- count 1)
-      (do (array/set items (+ offset i) (memory/load-i32 scratch (* i 4)))
-        (copy-input items offset i)))))
+(export "units" transfer/word-buffer) ; Reserves space for UTF-16 code units or signed offsets.
+(export "copy-input" transfer/read-words) ; Loads one page of signed words.
 
 ; Validates and packs a complete string after receiving all pages.
 (fn pack [(items (array/T i32/T))] text/T (text/from-code-units items 0 (array/length items)))
 
-; Counts UTF-16 code units in a reply.
-(fn length [(value text/T)] i32/T (text/code-unit-length value))
-
-; Writes UTF-16 code units starting at `offset` to the page.
-(fn copy-text [(value text/T) (offset i32/T) (count i32/T)] unit/T
-  (if (= count 0) ()
-    (let i (- count 1)
-      (do (memory/store-i16 scratch (* i 2) (text/code-unit-at value (+ offset i)))
-        (copy-text value offset i)))))
-
-; Counts bytes in the compiled module.
-(fn size [(data byte-array/T)] i32/T (byte-array/length data))
-
-; Writes compiled module bytes starting at `offset` to the page.
-(fn copy-bytes [(data byte-array/T) (offset i32/T) (count i32/T)] unit/T
-  (if (= count 0) ()
-    (let i (- count 1)
-      (do (memory/store-byte scratch i (byte-array/get data (+ offset i)))
-        (copy-bytes data offset i)))))
+(export "length" transfer/unit-count) ; Counts UTF-16 code units in a reply.
+(export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
+(export "size" transfer/byte-count) ; Counts bytes in the compiled module.
+(export "copy-bytes" transfer/write-bytes) ; Copies a page of compiled bytes.

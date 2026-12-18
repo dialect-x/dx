@@ -72,8 +72,6 @@ let current, baseline
 try {
   if (large) {
     cpSync(new URL('../compiler/', import.meta.url), join(work, 'compiler'), {recursive: true})
-  } else if (mode === '--wasm') {
-    cpSync(new URL('../tools/transfer.dx', import.meta.url), join(work, 'transfer.dx'), {errorOnExist: true, force: false})
   } else if (!workload) {
     writeFileSync(file, '(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))')
     for (let i = 1; i < 64; i++) {
