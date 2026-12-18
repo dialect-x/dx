@@ -5071,6 +5071,69 @@
       (bad "(match flag (_ :when flag (read)) (_ :when false 0) (_ 3))" "env.read")
       (bad "(match flag (_ :when false 0) (_ (read)))" "env.read"))))
 
+(test "nested matches reject disjoint cases even when earlier arms and guards are undecided"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(enum Task (Run (-> i32/T)) (Stop)) (enum Mail (Pack Task) (Empty)) "
+      "(fn local [] i32/T 3) "))
+    (run (lambda [(right text/T) (arms text/T)]
+      (check (text/format prefix
+        "(fn make [(flag bool/T) (other Task)] Mail "
+        "  (do (tick) (if flag (variant _ Pack (variant _ Run local)) " right "))) "
+        "(fn root [(flag bool/T) (other Task)] i32/T :effects [tick] "
+        "  (match (make flag other) " arms "))") "")))
+    (missing (lambda [(right text/T) (arms text/T)]
+      (match (run right arms)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))
+    (empty "(variant _ Empty)")
+    (stop "(variant _ Pack (variant _ Stop))")
+    (unknown "(variant _ Pack other)")
+    (first "((Pack (Run f)) :when flag (f)) ")
+    (outer (text/format first "((Empty) :when (do (read) true) 2) ((Empty) (read)) (_ 0)"))
+    (inner (text/format first "((Pack (Stop)) (read)) (_ 0)"))]
+    (and
+      (result/is-ok (run stop outer))
+      (result/is-ok (run empty inner))
+      (missing empty outer)
+      (missing stop inner)
+      (missing unknown inner)
+      (missing empty (text/format first "(_ (read))")))))
+
+(test "nested matches keep unreported cases reachable through a pattern alternative"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(enum Task (Run) (Stop)) (enum Mail (Left Task) (Right Task)) "
+    "(fn choose [(mail Mail)] i32/T "
+    "  (match mail ((:or (Left t) (Right t)) (match t ((Run) 1) ((Stop) (read)))))) "
+    "(fn root [(flag bool/T) (other Task)] i32/T :effects [] "
+    "  (choose (if flag (variant _ Left (variant _ Run)) (variant _ Right other))))")
+    (and
+      (match (check code "")
+        ((Err {message message}) (text/contains message "root -> choose -> read -> env.read"))
+        (_ false))
+      (result/is-ok (check (text/replace code "Right other" "Right (variant _ Run)") "")))))
+
+(test "nested matches distinguish an early absence from a missing inner value"
+  (let/* [
+    (input (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(type/alias A (-> i32/T)) (type/alias M (o/T (r/T A A))) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn raw [(n i32/T)] M (if (= n 0) (variant _ None) (variant _ Some (variant _ Ok local)))) "
+      "(fn make [(n i32/T)] (o/T M) (variant _ Some (variant _ Some (try/option (raw n))))) "
+      "(fn root [(n i32/T)] i32/T :effects [] "
+      "  (match (make n) ((Some (None)) (read)) (_ 0)))"))
+    (denied (lambda [(case text/T)] bool/T
+      (match (check (text/replace input "(Some (None))" case) "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (denied "(None)")
+      (denied "(Some (Some (Ok _)))"))))
+
 (test "nested match guards distinguish literal booleans from calls and dynamic inputs"
   (let/* [
     (run (lambda [(guard text/T) (fallback text/T)]

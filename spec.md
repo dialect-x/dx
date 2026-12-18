@@ -311,10 +311,14 @@ The [program tests](compiler/program.test.dx) keep setup effects on absent paths
 The [checker](compiler/effect.dx) includes an early `None` in the caller’s choices unless the operand is known to be present.
 The [forwardedOptions model](verify/README.md) counts setup before and after each unwrap and exercises host calls in the caller’s absent arm.
 
+The [effect checker](compiler/effect.dx) excludes impossible nested cases even when an earlier pattern or guard is undecided.
+For example, a factory returning `None` or `Some (Some x)` never enters a `Some None` arm.
+The [nestedCases model](verify/README.md) compares guard calls, setup, early returns and callback invocations against emitted Wasm.
+
 ## Next small milestone
 
-Exclude impossible match arms when a factory returns a known outer case with more than one possible inner case.
-Check guarded and reordered arms, incomplete targets and callback effects in the remaining alternatives.
+Exclude a nested match arm when a later immutable field or payload position rules it out despite an unknown earlier position.
+Verify that unknown and mutable fields alone cannot exclude an arm.
 
 ## Implementation notes
 
@@ -2944,7 +2948,9 @@ A whole record or enum retains its known fields and payloads for later use in gu
 An excluded alternative imposes no constraint on the other alternatives.
 An alternative whose callback source is unknown still contributes an unresolved call.
 A matching case with an unknown payload still leaves an unresolved call.
-The checker continues to inspect every initializer, guard and arm body.
+The checker inspects every initializer and the guard and body of each reachable arm.
+A complete set of possible cases can exclude a tag or a nested payload pattern independently of the other arms.
+An unknown alternative keeps every case reachable until more information is available.
 A named factory can return a callback, record or enum through local bindings, the final expression of a `do` or a call to another named factory.
 Calling a returned function or native reference follows the target at the point of invocation.
 A generic identity function preserves the caller’s callback dependency, including when the caller passes the result to another helper.

@@ -2405,9 +2405,14 @@
           (_ (variant _ None))))
       ((Case _ expected _ parts)
         (match value
-          ((Aggregate {partial false content (Choices (Link {tag actual slots slots} (Empty)))})
-            (if (! (same-case actual expected)) (variant _ Some false)
-              (nested-parts parts slots 0)))
+          ((Aggregate {partial false content (Choices cases)})
+            (match (find-case cases expected)
+              ((None) (variant _ Some false))
+              ((Some {slots slots})
+                ; The payload can rule out this pattern even if the outer tag is undecided.
+                (match (nested-parts parts slots 0)
+                  ((Some true) (match cases ((Link _ (Empty)) (variant _ Some true)) (_ (variant _ None))))
+                  ((:as _ outcome) outcome)))))
           (_ (variant _ None))))
       (_ (variant _ None)))))
 
@@ -2435,17 +2440,20 @@
       (array/init (+ i 1) (lambda [slot] (array/get arms slot))))
     (_ arms)))
 
-; A false guard rules out its own body even if other patterns or guards remain undecided.
+; A false guard or a disjoint pattern rules out its own arm even after an undecided arm.
 ; Keep the subject in place and share unchanged matches with the ordinary walk.
-(fn/private possible-match [(expr body/Expr) (subject body/Expr) (arms (array/T body/Arm))] body/Expr
+(fn/private possible-match [(expr body/Expr) (subject body/Expr) (arms (array/T body/Arm))
+  (value (option/T Known) :optional)] body/Expr
   (let possible (lambda [(arm body/Arm)]
     (match (get arm guard)
       ((Some {op (Bool false)}) false)
-      (_ true)))
+      (_ (match value
+        ((Some known) (match (nested-case known (get arm pattern)) ((Some false) false) (_ true)))
+        (_ true)))))
     (let/* [
       (prefix (reachable-prefix arms))
       (kept (if (array/all prefix possible) prefix (array/filter prefix possible)))]
-      (if (ref/same kept arms) expr
+      (if (or (ref/same kept arms) (= (array/length kept) 0)) expr
         (with expr {op (variant _ Match subject kept)})))))
 
 ; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
@@ -2466,7 +2474,7 @@
         ((Some value)
           (match (nested-arm value arms 0)
             ((Some arm) (with expr {op (variant _ Match subject (array/literal body/Arm arm))}))
-            (_ (possible-match expr subject arms))))
+            (_ (possible-match expr subject arms :value value))))
         (_ (possible-match expr subject arms))))
     (_ expr)))
 
