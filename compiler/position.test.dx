@@ -333,11 +333,15 @@
       (compare-positions code offsets true (array/literal text/T "sample.dx:3:28" "sample.dx:1:6" ""
         "sample.dx:1:6" "sample.dx:2:14" "sample.dx:1:6" "sample.dx:1:6" "sample.dx:1:6" "sample.dx:1:20")))))
 
-(test "batched positions capture multiple hits inside a symbol before lowering"
-  (let code "(memory heap 1)\n(fn size [] i32/T (memory/size heap))"
-    (compare-positions code (array/literal i32/T 49 8 47 48 8 0) false
-      (array/literal text/T "(memory i32/T 1)" "(memory i32/T 1)" "(memory i32/T 1)"
-        "(memory i32/T 1)" "(memory i32/T 1)" ""))))
+(test "batched positions include repeated hits inside a symbol and exclude its end"
+  (let/* [
+    (code "(memory heap 1)\n(fn size [] i32/T (memory/size heap))")
+    (offsets (array/literal i32/T 49 8 47 48 8 0 50 51 47 51 46 12))
+    (type "(memory i32/T 1)")
+    (site "sample.dx:1:9")]
+    (and
+      (compare-positions code offsets false (array/literal _ type type type type type "" type "" type "" "" ""))
+      (compare-positions code offsets true (array/literal _ site site site site site "" site "" site "" "" "")))))
 
 (test "references distinguish captures and the initializer of a shadowing local"
   (let/* [

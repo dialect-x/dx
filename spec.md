@@ -170,10 +170,14 @@ The reader, source mapper and recovery tool share [one transfer page per instanc
 Named and positional permissions select the same case, including through imported aliases.
 The [resident checker tests](tests/check-session.mjs) change the selected case in a dependency without editing the caller.
 
+[Position queries](compiler/position.dx) scan functions from the requested source when a batch refers to one file.
+Callback inference still sees every checked body.
+The [replay tests](compiler/position.test.dx) check repeated offsets within a token and exclude its end.
+
 ## Next small milestone
 
-Reduce the work needed to answer batched position queries over large source files.
-Compare declaration and call-site locations, callback inference and repeated offsets with the individual requests.
+Reduce script test startup by moving pure inference examples into a named dX suite and grouping position checks.
+Keep launcher coverage for guest execution, exit status and source mapping.
 
 ## Implementation notes
 

@@ -586,10 +586,11 @@
 ; Returns local binder offsets from checked bodies or -1 where no editable local was found.
 (fn local-binders [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (tests (array/T body/Function)) (requests (array/T symbol/Cursor))] (result/T (array/T i32/T) signature/Error)
-  (array/try-map requests (lambda [cursor]
-    (let hit (try/result (resolve input (symbol/focus index cursor) items tests cursor))
-      ; A specialized function can share an emitted binding with a different source alias.
-      (variant _ Ok (if (< (get cursor binder) 0) (get hit binder) (get cursor binder)))))))
+  (let local (source-functions items requests)
+    (array/try-map requests (lambda [cursor]
+      (let hit (try/result (resolve input (symbol/focus index cursor) items local tests cursor))
+        ; A specialized function can share an emitted binding with a different source alias.
+        (variant _ Ok (if (< (get cursor binder) 0) (get hit binder) (get cursor binder))))))))
 
 ; Retains the original inference results alongside the bodies checked with them.
 (struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))])
@@ -637,13 +638,31 @@
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
   (let/* [
     (requests (cursors file offsets definition))
-    (pass (try/result (checked input index requests cache)))]
+    (pass (try/result (checked input index requests cache)))
+    (items (get pass functions))
+    (local (source-functions items requests))]
     (array/try-map requests (lambda [cursor]
-      (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) (get pass functions) (get pass tests) cursor))
+      (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor))
         (variant _ Ok (get hit answer)))))))
 
+; Keep the declaration order and avoid allocating a result for every miss.
+(fn/private declarations [(q Query) (owner text/T) (forms (array/T reader/Form)) (i i32/T)] (result/T unit/T signature/Error)
+  (if (= i (array/length forms)) (variant _ Ok ())
+    (let form (array/get forms i)
+      (do
+        (if (contains q form)
+          (do (set q owner owner) (try/result (declaration q form))) ())
+        (declarations q owner forms (+ i 1))))))
+
+; Narrow repeated source scans while keeping the whole graph available for callback rows.
+(fn/private source-functions [(items (array/T body/Function)) (requests (array/T symbol/Cursor))] (array/T body/Function)
+  (match requests
+    ((:array first _ :rest) :when (array/all requests (lambda [cursor] (ref/same (get cursor source) (get first source))))
+      (array/filter items (lambda [item] (ref/same (get (get (get item signature) definition) source) (get first source)))))
+    (_ items)))
+
 (fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
-  (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T Resolution signature/Error)
+  (local (array/T body/Function)) (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T Resolution signature/Error)
   (let/* [
     (file (get cursor source))
     (at (get cursor at))
@@ -652,10 +671,7 @@
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (if (ref/same file (get unit source))
-          (array/try-for-each (get (get unit body) declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
-            (if (contains q form)
-              (do (set q owner (get (get unit body) owner)) (declaration q form))
-              (variant _ Ok ()))))
+          (declarations q (get (get unit body) owner) (get (get unit body) declarations) 0)
           (variant _ Ok ())))))
       ; A test has a source body and optional seed but no callable name at the test keyword.
       (array/for-each tests (lambda [test]
@@ -664,7 +680,7 @@
             (do
               (if definition () (parameters q (get sig parameters)))
               (match (get test body) ((Some expr) (visit q expr)) (_ ()))) ()))))
-      (array/for-each items (lambda [item]
+      (array/for-each local (lambda [item]
         (let/* [
           (sig (get item signature))
           (decl (get sig definition))

@@ -188,6 +188,15 @@
           (variant _ Some (array/literal Cursor cursor)))))
     (_ (matching (get index cursors) file use definition))))
 
+; Replay visits every recorded token.
+; Search offsets directly so each comparison avoids a callback and a boxed ordering.
+(fn/private first-at [(items (array/T Cursor)) (at i32/T) (low i32/T) (high i32/T)] i32/T
+  (if (= low high) low
+    (let mid (+ low (i32/>>> (- high low) 1))
+      (if (< (get (array/get items mid) at) at)
+        (first-at items at (+ mid 1) high)
+        (first-at items at low mid)))))
+
 (fn/private matching [(cursors (array/T Cursor)) (file source/Source) (use reader/Form) (definition bool/T)]
   (option/T (array/T Cursor))
   (match cursors
@@ -196,10 +205,10 @@
       (if (= (array/length cursors) 1)
         (if (and (<= (get use start) (get first at)) (< (get first at) (get use end)))
           (variant _ Some cursors) (variant _ None))
-        (let start (array/lower-bound-by cursors (get use start) (lambda [item] (get item at)))
+        (let start (first-at cursors (get use start) 0 (array/length cursors))
           (if (or (= start (array/length cursors)) (>= (get (array/get cursors start) at) (get use end)))
             (variant _ None)
-            (array/slice cursors start (array/lower-bound-by cursors (get use end) (lambda [item] (get item at))))))))
+            (array/slice cursors start (first-at cursors (get use end) (+ start 1) (array/length cursors)))))))
     (_ (variant _ None))))
 
 ; Records the resolved answer for every cursor on a symbol.
