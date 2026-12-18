@@ -1,0 +1,7 @@
+(import frame/batch)
+(import frame/rectangle)
+
+; Uses the tick as a list length and the width as an eight-bit color channel.
+(fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
+  (let pixel (new rectangle/T -1 -2 width height (rectangle/rgba width 2 3 255))
+    (batch/encode (array/repeat pixel tick))))

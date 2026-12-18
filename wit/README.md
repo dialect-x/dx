@@ -4,6 +4,33 @@ Keep each WIT package under `wit/<name>/<version>/`.
 The package declaration carries the same name and version.
 Use a fully qualified world such as `dx:motion/simulation@0.1.0` when selecting the component interface.
 
+## Frame
+
+The [scene world](frame/0.1.0/scene.wit) exports `render(width, height, tick)` with no imports.
+Each call returns an ordered list of rectangles for a viewport between 1 and 16,384 pixels on each axis.
+The host chooses the tick and retains control of display, time and input.
+The [Dusk example](../app/dusk/harbor.dx) repeats after 1,440 ticks.
+
+Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
+The final invocation prints the first frame as records.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/dusk && ../../dx build --workspace ../.. --target dusk -o "$work/dusk.wasm")
+  wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'render(320, 200, 0)' "$work/dusk.wasm"
+)
+```
+
+The [encoder](../pkg/frame/batch.dx) reserves one page for the canonical ABI result.
+An eight-byte descriptor at address zero gives the address and length of the list.
+Each 20-byte record stores two signed coordinates, two unsigned extents and a packed color.
+The four color bytes in memory are red, green, blue and alpha.
+A core module consumer must read or copy the list before the next call reuses the page.
+The [Rust host](../host/README.md#rust-workspace) lifts an owned list from each component call.
+
 ## Motion
 
 The [simulation world](motion/0.1.0/simulation.wit) describes one function with four signed 32-bit parameters and a signed 32-bit result.

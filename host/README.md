@@ -1,5 +1,33 @@
 # Component hosts
 
+## Rust workspace
+
+Use the optional Cargo workspace at the repository root for native hosts.
+Keep models, input validation and frame construction in dX.
+Use Rust to instantiate components, apply resource limits and communicate with native devices.
+The dX compiler and its normal test commands do not require Cargo.
+
+The [frame player](frame/src/lib.rs) generates its bindings from the [scene world](../wit/frame/0.1.0/scene.wit).
+It accepts a trusted component of at most 1 MiB and links no imports.
+The player limits linear memory to one 64 KiB page and resets a five-million-unit fuel budget on each render.
+These limits do not bound compilation, total host memory or wall time.
+Discard a player after a guest trap.
+
+Run these checks from a checkout with the [dX seed](../README.md#bootstrap-the-standalone-compiler), wasm-tools, Wasmtime and Rust 1.95 or newer.
+The integration tests build their own dX components in temporary directories.
+Use a current compiler in `DX_COMPILER` to reuse it across builds.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+./dx test --workspace . pkg/frame app/dusk
+```
+
+The [tests](frame/tests/component.rs) keep a frame alive across later calls, fill the result page to its limit and reject an extra rectangle.
+They also reject a component that requires a viewport import.
+See the [frame contract](../wit/README.md#frame) to build the guest separately.
+
 ## Viewport
 
 The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.

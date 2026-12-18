@@ -1,0 +1,12 @@
+; @module
+; Describes flat color fills in pixel coordinates with the origin at the top left.
+
+; Stores a half-open box with nonnegative extents and straight RGBA color.
+(struct T [(x i32/T) (y i32/T) (width i32/T) (height i32/T) (rgba i32/T)])
+
+; Packs four bytes with red in the least significant byte.
+; Traps when a channel is outside 0 through 255.
+(fn rgba [(red i32/T) (green i32/T) (blue i32/T) (alpha i32/T)] i32/T
+  (if (i32/less-equal-unsigned (i32/| (i32/| red green) (i32/| blue alpha)) 255)
+    (i32/| (i32/| red (i32/<< green 8)) (i32/| (i32/<< blue 16) (i32/<< alpha 24)))
+    (trap)))

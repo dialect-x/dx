@@ -1,0 +1,6 @@
+(import frame/batch)
+(import harbor)
+
+; Renders one ordered batch of rectangles for the requested tick.
+(fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
+  (batch/encode (harbor/draw width height tick)))
