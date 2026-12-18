@@ -2283,6 +2283,8 @@ A nonempty chunk can be short.
 An error carries the WASI errno.
 Each successful read returns its own byte buffer.
 `(cli/write-bytes chunk)` writes the bytes to stdout and retries partial writes.
+Use `(cli/write-chunk (cli/stdout) chunk)` to handle a write error instead of exiting.
+The borrowed writer remains available across writes and never closes stdout.
 A UTF-8 sequence can straddle reads.
 
 Create a `utf8/Decoder` with `(utf8/decoder)`.

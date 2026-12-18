@@ -252,12 +252,16 @@
       (read-pages (get file fd) 4096 (i64/from-i32 0) (vector/create)))
     (variant/fn directory/Error Io)))
 
-; Supplies a scoped destination for byte chunks.
-; Keeps the output file handle available to the writing callback.
+; Supplies a destination for writing byte chunks to a scoped file or standard output.
 (struct/opaque Writer [(file File)])
 
+; Borrows standard output for fallible chunk writes.
+; The caller can reuse the writer without closing the descriptor.
+(fn stdout [] Writer (new Writer (new File 1)))
+
 ; Streams bytes to an open writer.
-; Writes the entire chunk or returns an I/O error.
+; Retries short writes until the chunk is complete or an error occurs.
+; A prefix may already have been written when an error is returned.
 (fn write-chunk [(writer Writer) (bytes byte-array/T)] (result/T unit/T i32/T)
   (let fd (get (get writer file) fd)
     (if (= fd -1) (variant result/T Err 8) (chunks fd bytes 0))))

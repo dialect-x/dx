@@ -136,11 +136,15 @@ The [effect model](verify/README.md#host-access-through-callbacks) checks both i
 The [reader](std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.
 [Command tests](tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
 
+The [CLI library](std/cli.dx) lends a `Writer` for standard output through `cli/stdout`.
+The [copy command](app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
+The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid counts and reuse after a failed write.
+
 ## Next small milestone
 
-Let a command handle standard output errors through the same writer it uses for files.
-Exercise partial writes, closed pipes, retries and file grants.
-Use the writer in the [copy command](app/copy.dx) and compare its standalone Wasm size.
+Run common single-input structural searches in the installed command without starting Node.
+Keep the output, diagnostics and exit status for spans, forms, empty results and early pipe closure.
+Pass unsupported requests to the full selector before consuming input.
 
 ## Bootstrap details
 

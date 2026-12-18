@@ -1,7 +1,7 @@
 (import std/cli)
 (import std/result)
 
-(fn/private copy-to-file [(writer cli/Writer)] (result/T unit/T i32/T)
+(fn/private copy-to [(writer cli/Writer)] (result/T unit/T i32/T)
   (cli/fold-stdin () (lambda [_ chunk] (cli/write-chunk writer chunk))))
 
 ; Saves a byte stream from stdin.
@@ -10,8 +10,7 @@
   (let/* [
     (args (cli/args))
     (copied (match args
-      ((:array) (cli/fold-stdin () (lambda [acc chunk]
-        (do (cli/write-bytes chunk) (variant result/T Ok acc)))))
-      ((:array path) (cli/with-open-write path copy-to-file))
+      ((:array) (copy-to (cli/stdout)))
+      ((:array path) (cli/with-open-write path copy-to))
       (_ (variant result/T Err 2))))]
     (match copied ((Ok _) ()) ((Err e) (cli/exit e)))))

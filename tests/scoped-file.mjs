@@ -41,6 +41,9 @@ export function checkScopedFile(compile) {
     ((Err (Rename e)) (+ 300 e))
     ((Err (Cleanup (Rename e) code)) (+ (* e 100) code))
     (_ (trap))))
+(fn stdout [] cli/Writer (cli/stdout))
+(fn send [(w cli/Writer)] i32/T
+  (match (cli/write-chunk w (byte-array/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
 (fn writer-alias [] cli/Writer
   (match (cli/with-open-write "file" (lambda [(w cli/Writer)] (result/T cli/Writer i32/T)
     (variant result/T Ok w))) ((Ok w) w) ((Err _) (trap))))
@@ -106,7 +109,7 @@ export function checkScopedFile(compile) {
       return 0
     },
     fd_write(fd, iov, count, out) {
-      assert.equal(fd, 4)
+      assert.equal(fd, mode === 'stdout' ? 1 : 4)
       assert.equal(count, 1)
       events.push('write')
       const view = new DataView(api.memory.buffer)
@@ -202,6 +205,19 @@ export function checkScopedFile(compile) {
   reads.push(1)
   assert.equal(api.fold(), -17n)
   occurred('open', 'read', 'callback', 'close')
+  // A borrowed writer survives a failed write and never opens or closes a file.
+  mode = 'stdout'
+  const stdout = api.stdout()
+  assert.equal(api['empty-write'](stdout), 0)
+  occurred()
+  for (const [counts, expected] of [
+    [[42, -51], 51], [[0], 29], [[4097], 29], [[100, 3996, 904], 0],
+  ]) {
+    written = 0
+    writes.push(...counts)
+    assert.equal(api.send(stdout), expected)
+    occurred(...counts.map(() => 'write'))
+  }
   mode = 'write'
   for (const [counts, close, expected] of [
     [[100, 3996, 904], 0, 0], [[4096, 904], 5, 5], [[42, -51], 5, 51],

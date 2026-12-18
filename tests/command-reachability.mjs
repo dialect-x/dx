@@ -271,6 +271,14 @@ try {
     .filter(item => item.module === 'wasi_snapshot_preview1').map(item => item.name)
   for (const name of ['path_open', 'fd_read', 'fd_close']) assert.ok(imports.includes(name), name)
   for (const name of ['path_rename', 'path_unlink_file']) assert.ok(!imports.includes(name), name)
+  const output = build(`(import std/cli)
+(fn main [] unit/T
+  (match (cli/write-chunk (cli/stdout) (byte-array/literal 65))
+    ((Ok _) ())
+    ((Err _) (trap))))`)
+  assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(output)), [
+    {module: 'wasi_snapshot_preview1', name: 'fd_write', kind: 'function'},
+  ])
   const names = readdirSync(new URL('../std/', import.meta.url))
     .filter(file => file.endsWith('.dx') && !file.endsWith('.test.dx')).sort().map(file => file.slice(0, -3))
   const hosts = new Set(['cli', 'clock', 'process', 'tcp'])
