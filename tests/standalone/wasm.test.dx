@@ -299,6 +299,16 @@
       (match (wasm/component-sections core) ((Err (UnsupportedVersion 4)) true) (_ false))
       (match (wasm/sections core) ((Err (SectionOutOfOrder 11)) true) (_ false)))))
 
+(test "component version and layer must both match even when only inspecting section framing"
+  (and
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 0 0))
+      ((Err (UnsupportedVersion 4)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 1 0 1 0))
+      ((Err (UnsupportedVersion 4)) true) (_ false))
+    (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 12 1 0 12 1 0))
+      ((Ok (Link {id 12 payload-offset 10} (Link {id 12 payload-offset 13} (Empty)))) true)
+      (_ false))))
+
 (test "component errors identify the failing header, size or payload before yielding any results"
   (and
     (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1))

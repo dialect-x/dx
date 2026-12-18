@@ -118,14 +118,15 @@
 
 (fn/private directory [(bytes byte-array/T) (component bool/T)] (result/T (list/T Section) ReadError)
   (match bytes
-    ((:bytes 0 97 115 109 1 0 0 0 :rest) :when (! component)
-      (read-sections bytes false 8 0 ((list/empty Section))))
-    ((:bytes 0 97 115 109 13 0 1 0 :rest) :when component
-      (read-sections bytes true 8 0 ((list/empty Section))))
-    ((:bytes 0 97 115 109 _ _ _ _ :rest) (variant _ Err (variant _ UnsupportedVersion 4)))
-    ((:bytes 0 97 115 109 :rest) (variant _ Err (variant _ UnexpectedEnd 4)))
-    ((:bytes _ _ _ _ :rest) (variant _ Err (variant _ InvalidMagic 0)))
-    (_ (variant _ Err (variant _ UnexpectedEnd 0)))))
+    ((:bytes 0 97 115 109 :rest)
+      (match bytes
+        ((:bytes _ _ _ _ version 0 layer 0 :rest)
+          :when (and (= version (if component 13 1)) (= layer (if component 1 0)))
+          (read-sections bytes component 8 0 ((list/empty Section))))
+        (_ :when (< (byte-array/length bytes) 8) (raise (variant ReadError UnexpectedEnd 4)))
+        (_ (raise (variant ReadError UnsupportedVersion 4)))))
+    ((:bytes _ _ _ _ :rest) (raise (variant ReadError InvalidMagic 0)))
+    (_ (raise (variant ReadError UnexpectedEnd 0)))))
 
 ; Checks the header, section ordering and bounds of a core module without decoding payloads.
 (fn sections [(bytes byte-array/T)] (result/T (list/T Section) ReadError)

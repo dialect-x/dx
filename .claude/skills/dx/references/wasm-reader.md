@@ -28,7 +28,8 @@ The reader recognizes IDs 0 through 12, including gated sections, and checks onl
 It leaves embedded modules, nested components and other payloads opaque.
 
 Section 1 holds one core module with its own header.
-Use `(byte-array/slice bytes start (+ start length))` with the section's `payload-offset` and `length`, then inspect that buffer with `wasm/sections`.
+Use the section’s `payload-offset` as `start` in `(byte-array/slice bytes start (+ start length))`.
+Match `(Some module)` and inspect the buffer with `(wasm/sections module)`.
 Section 4 contains another component and can be inspected with `wasm/component-sections`.
 Offsets in the new result are relative to the sliced buffer.
 Selecting a module by its position alone does not establish its role, resolve its imports or check its interface.
