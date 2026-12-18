@@ -21,27 +21,30 @@ try {
   const file = join(work, 'input.wasm')
   execFileSync('wasm-tools', ['parse', '-', '-o', file], {input: '(module ' + functions.join('\n') + ')'})
   const wasm = readFileSync(file)
-  const api = new WebAssembly.Instance(buildReader(command())).exports
-  const input = api.buffer(wasm.length)
-  wasm.forEach((byte, index) => api.put(input, index, byte))
-  const names = api.labels(0)
-  const samples = []
-  let result
+  const reader = buildReader(command())
+  const samples = [], transfers = []
+  let source
   for (let i = -40; i < 45; i++) {
+    const before = performance.now()
+    const input = reader.input(wasm)
+    const names = reader.labels([])
     const start = performance.now()
-    const [error, source] = api.recover(input, names)
+    const [error, result] = reader.recover(input, names)
     const elapsed = performance.now() - start
+    source = reader.readText(result)
+    const total = performance.now() - before
     assert.equal(error, 0)
-    if (i >= 0) samples.push(elapsed)
-    result = source
+    assert.equal(source, expected)
+    if (i >= 0) {
+      samples.push(elapsed)
+      transfers.push(total)
+    }
   }
-  const source = Array.from({length: api.units(result)}, (_, i) =>
-    String.fromCharCode(api['unit-at'](result, i))).join('')
-  assert.equal(source, expected)
   console.log(JSON.stringify({
     functions: count, wasm_bytes: wasm.length, source_bytes: Buffer.byteLength(source),
     sha256: createHash('sha256').update(source).digest('hex'),
     median_ms: samples.toSorted((a, b) => a - b)[22], samples_ms: samples,
+    with_transfers_ms: transfers.toSorted((a, b) => a - b)[22],
   }))
 } finally {
   rmSync(work, {recursive: true, force: true})

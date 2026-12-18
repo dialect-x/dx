@@ -3,31 +3,44 @@ import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {toolModule, takeCompiler} from './standalone.mjs'
 
-/**
- * Builds a reusable Wasm reader.
- */
+/** Builds a reusable reader with a single transfer page for input, labels and output. */
 export function buildReader(compiler) {
   const source = fileURLToPath(new URL('./wasm-to-dx.dx', import.meta.url))
-  return toolModule(compiler, source)
-}
+  const api = new WebAssembly.Instance(toolModule(compiler, source)).exports
+  const page = Buffer.from(api.memory.buffer)
 
-function recover(module, binary, names) {
-  const api = new WebAssembly.Instance(module).exports
-  function readText(value) {
-    const length = api.units(value)
-    const chars = Array.from({length}, (_, i) => String.fromCharCode(api['unit-at'](value, i)))
-    return chars.join('')
-  }
-  function buffer(bytes) {
+  function input(bytes) {
     const target = api.buffer(bytes.length)
-    bytes.forEach((byte, i) => api.put(target, i, byte))
+    for (let offset = 0; offset < bytes.length; offset += page.length) {
+      api['copy-input'](target, offset, bytes.copy(page, 0, offset))
+    }
     return target
   }
-  const labels = api.labels(names.length)
-  const encoder = new TextEncoder()
-  names.forEach((name, index) => api['set-label'](labels, index, buffer(encoder.encode(name))))
-  const [failed, value] = api.recover(buffer(binary), labels)
-  const message = readText(value)
+
+  function labels(names) {
+    const selection = api.labels(names.length)
+    names.forEach((name, i) => api['set-label'](selection, i, input(Buffer.from(name))))
+    return selection
+  }
+
+  function readText(value) {
+    const length = api.units(value)
+    const capacity = page.length / 2
+    let result = ''
+    for (let offset = 0; offset < length; offset += capacity) {
+      const count = Math.min(length - offset, capacity)
+      api['copy-text'](value, offset, count)
+      result += page.toString('utf16le', 0, count * 2)
+    }
+    return result
+  }
+
+  return {input, labels, recover: api.recover, readText}
+}
+
+function recover(reader, binary, names) {
+  const [failed, value] = reader.recover(reader.input(binary), reader.labels(names))
+  const message = reader.readText(value)
   if (failed) throw new Error(message)
   return message
 }

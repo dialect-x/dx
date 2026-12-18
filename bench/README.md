@@ -107,8 +107,9 @@ Every measured pair must produce identical Wasm.
 ## Wasm source recovery
 
 Run `node bench/recover.mjs` to recover 600 exported functions with one reader instance.
-Each sample includes binary decoding, source emission and taking the final text snapshot.
-Assembly, reader compilation and copying the result back into JavaScript take place outside the timer.
+The `median_ms` field covers binary decoding, source emission and taking the final text snapshot.
+The `with_transfers_ms` median also covers copying the binary into the reader and reading the text back in the host.
+Assembly and reader compilation take place outside both timers.
 The benchmark checks the complete generated source and reports its digest and byte count alongside 45 samples after 40 warmups.
 
 ## Editor check latency

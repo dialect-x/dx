@@ -120,8 +120,20 @@ const binaryPath = join(root, 'out.wasm')
 }
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 {
+  // A UTF-8 sequence in the label and a surrogate pair in the source cross transfer pages.
+  const label = 'λx' + '🙂'.repeat(16384)
+  const input = `(module (func (export "") (export "${label}") (result i32) i32.const 42))`
+  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input})
+  assert.deepEqual(reverse(label, ''), {
+    status: 0, stderr: '',
+    stdout: `(fn/private f0 [] i32/T\n  42)\n(export "${label}" f0)\n(export "" f0)\n`,
+  })
+  assert.deepEqual(reverse('', label + '!'), {status: 1, stdout: '', stderr: `unknown export ${label}!\n`})
+}
+{
   const header = [0, 97, 115, 109, 1, 0, 0, 0]
   for (const [bytes, message] of [
+    [[], 'unexpected end of Wasm input at byte 0'],
     [[0], 'unexpected end of Wasm input at byte 0'],
     [[1, 2, 3, 4], 'invalid Wasm magic at byte 0'],
     [header.slice(0, 6), 'unexpected end of Wasm input at byte 4'],

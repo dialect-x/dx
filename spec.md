@@ -143,6 +143,9 @@ The [dX source mapper](tools/source-map.dx) resolves instruction markers, fallba
 Mapped builds transfer module bytes and encoded segments through linear memory in the same process that requested the build.
 Mapped runs defer this work until a trap.
 
+[Wasm recovery](tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
+The [recovery benchmark](bench/README.md#wasm-source-recovery) measures dX processing and the complete transfer separately.
+
 ## Next small milestone
 
 Reduce repeated signature and member resolution during editor queries.
