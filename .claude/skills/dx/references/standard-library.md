@@ -3300,8 +3300,18 @@ For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode
 
 Encoding and measuring text report the zero-based UTF-16 offset of the first unpaired surrogate.
 dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text.
-Decoding and counting scalars report the zero-based byte offset of the first malformed sequence, including a truncated final sequence.
-The codec preserves a leading U+FEFF and embedded NULs.
+Strict decoding and counting scalars report the zero-based byte offset of the first malformed sequence, including a truncated final sequence.
+Use `utf8/decode-lossy` when replacement characters are acceptable.
+It replaces each maximal subpart of a malformed sequence with one U+FFFD and resumes at the next byte.
+Both decoders preserve a leading U+FEFF and embedded NULs.
+
+```dx
+(import std/text)
+(import std/utf8)
+
+(test "lossy decoding keeps the character after a truncated prefix"
+  (text/= (utf8/decode-lossy (byte-array/literal 226 130 65)) "�A"))
+```
 
 ```lisp
 (import std/utf8)

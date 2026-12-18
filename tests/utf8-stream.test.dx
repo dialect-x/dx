@@ -70,3 +70,15 @@
     (and
       (match (iter/next parts) ((Some (Err (Io e))) (text/= e "offline")) (_ false))
       (match (iter/next parts) ((None) true) (_ false)))))
+
+(test "lossy UTF-8 keeps valid text, including an initial byte order mark"
+  (and
+    (text/= (utf8/decode-lossy (byte-array/repeat 0 0)) "")
+    (text/= (utf8/decode-lossy (byte-array/literal 239 187 191 65 194 162 226 130 172 240 159 153 130)) "\ufeffA¢€🙂")))
+
+(test "lossy UTF-8 replaces a valid prefix once and resumes at the first disallowed byte"
+  (and
+    (text/= (utf8/decode-lossy (byte-array/literal 97 226 130 65 194 162 240 144 128)) "a�A¢�")
+    (text/= (utf8/decode-lossy (byte-array/literal 224 159 128 237 160 128)) "������")
+    (text/= (utf8/decode-lossy (byte-array/literal 240 143 191 191 244 144 128 128)) "��������")
+    (text/= (utf8/decode-lossy (byte-array/literal 255 240 144 240 159 153 130 194)) "��🙂�")))

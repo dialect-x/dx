@@ -155,6 +155,7 @@ export function checkStreamingUtf8(compile) {
   const binary = compile(client + `
 (import std/pair)
 (fn make [] utf8/Decoder (utf8/decoder))
+(fn lossy [(b byte-array/T)] text/T (utf8/decode-lossy b))
 (fn/private feed [(d utf8/Decoder) (b byte-array/T)] (pair/T i64/T text/T)
   (match (utf8/decode-chunk d b)
     ((Ok s) (pair/make (i64/from-i32 -1) s))
@@ -167,18 +168,22 @@ export function checkStreamingUtf8(compile) {
   const feed = (d, bytes) => api.feed(d, toBytes(api, bytes))
   const text = s => Array.from({length: api['length-of'](s)}, (_, i) =>
     String.fromCharCode(api['unit-at'](s, i))).join('')
+  const lossy = new TextDecoder('utf-8', {ignoreBOM: true})
   // Compare the earliest rejection with a strict streaming decoder before signaling EOF.
   function checkPrefix(bytes) {
     const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
+    const raw = Uint8Array.from(bytes)
     let expected
     try {
-      expected = decoder.decode(Uint8Array.from(bytes), {stream: true})
+      expected = decoder.decode(raw, {stream: true})
     } catch (error) {
       if (error.code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw error
     }
     const state = api.make()
-    const [status, part] = feed(state, bytes)
+    const packed = toBytes(api, bytes)
+    const [status, part] = api.feed(state, packed)
     const label = bytes.map(b => b.toString(16)).join(' ')
+    assert.equal(text(api.lossy(packed)), lossy.decode(raw), label)
     assert.equal(status, expected === undefined ? 0n : -1n, label)
     assert.equal(text(part), expected ?? '', label)
     assert.equal(api.finish(state), expected ? -1n : 0n, label)
@@ -187,6 +192,13 @@ export function checkStreamingUtf8(compile) {
     checkPrefix([lead])
     if (lead >= 0xc2 && lead <= 0xf4) {
       for (let second = 0; second <= 255; second++) checkPrefix([lead, second])
+    }
+  }
+  // Every possible third and fourth byte must leave the next valid character intact.
+  for (const prefix of [[0xe0, 0xa0], [0xed, 0x9f], [0xf0, 0x90], [0xf4, 0x8f], [0xf0, 0x90, 0x80], [0xf4, 0x8f, 0xbf]]) {
+    for (let byte = 0; byte <= 255; byte++) {
+      const raw = Uint8Array.of(...prefix, byte, 65)
+      assert.equal(text(api.lossy(toBytes(api, raw))), lossy.decode(raw), raw.join(' '))
     }
   }
   // Try every partition of each character, including one-byte chunks.

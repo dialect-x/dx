@@ -148,7 +148,9 @@ The [position tests](compiler/position.test.dx) keep the underlying answers rela
 The resident checker retains successful inspections as UTF-8 bytes and revalidates every input before returning a cached reply.
 
 The [UTF-8 codec](std/utf8.dx) handles ASCII directly and validates surrogate pairs while computing the encoded length.
-Decoding fills a fresh packed UTF-16 buffer after validating the byte range.
+Strict decoding fills a fresh packed UTF-16 buffer after validating the byte range.
+`utf8/decode-lossy` emits one U+FFFD for each maximal subpart of an ill-formed sequence as described in [Unicode §3.9.6](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).
+Both decoders preserve a leading byte order mark and embedded NULs.
 The [stream tests](tests/utf8-stream.test.dx) check original error offsets and independence from the input bytes.
 
 The [Unicode table generator](tools/unicode-table.dx) now runs in dX.

@@ -134,6 +134,40 @@
 (fn decode [(data byte-array/T)] (result/T text/T i32/T)
   (decode-range data 0 (byte-array/length data)))
 
+; Skip only the part that could have started a valid scalar.
+; A malformed two-byte sequence always consumes just its lead byte.
+(fn/private after-error [(data byte-array/T) (at i32/T) (end i32/T)] i32/T
+  (let lead (byte-array/get data at)
+    (if (and (>= lead 224) (<= lead 244) (< (+ at 1) end) (partial-prefix data at (+ at 2) lead))
+      (if (and (>= lead 240) (< (+ at 2) end) (partial-prefix data at (+ at 3) lead)) (+ at 3) (+ at 2))
+      (+ at 1))))
+
+(fn/private replace-errors [(data byte-array/T) (at i32/T) (end i32/T) (out units/T) (i i32/T)] i32/T
+  (if (= at end) i
+    (let/* [
+      (lead (byte-array/get data at))
+      (scalar (if (< lead 128) lead (multibyte data at end lead)))]
+      (if (< scalar 65536)
+        (let next (if (< scalar 0) (after-error data at end) (+ at (width scalar)))
+          (do (units/set out i (if (< scalar 0) 65533 scalar))
+            (replace-errors data next end out (+ i 1))))
+        (let payload (- scalar 65536)
+          (do (units/set out i (+ 55296 (i32/>>> payload 10)))
+            (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
+            (replace-errors data (+ at 4) end out (+ i 2))))))))
+
+; Decodes UTF-8 and replaces each maximal subpart of an ill-formed sequence with one U+FFFD.
+; Preserves a leading byte order mark and never consumes a valid following scalar as part of an error.
+(fn decode-lossy [(data byte-array/T)] text/T
+  (let/* [
+    (size (byte-array/length data))
+    (out (units/repeat 0 size))
+    (length (replace-errors data 0 size out 0))]
+    (if (= size length) (ref/cast text/T out)
+      (let trimmed (units/repeat 0 length)
+        (do (units/copy trimmed 0 out 0 length)
+          (ref/cast text/T trimmed))))))
+
 ; Base locates the pending prefix, the next chunk, or the first error.
 
 ; Retains UTF-8 parsing state across calls.
