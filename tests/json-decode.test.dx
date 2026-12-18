@@ -256,6 +256,19 @@
           (and (text/= name expected) (text/= value expected)))
         (_ false)))))
 
+(test "JSON scans complete raw runs between escapes and preserves source offsets"
+  (let/* [
+    (run "0123456789abcdef🙂0123456789abcdef")
+    (encoded (text/format "\"\\n" run "\\t" run "\""))
+    (decoded (text/format "\n" run "\t" run))]
+    (and
+      (match (json/try-read-string-at (text/format "x" encoded ",") 1)
+        ((Ok [actual end]) (and (text/= actual decoded) (= end (+ 1 (text/code-unit-length encoded)))))
+        (_ false))
+      (match (json/read-string (text/format "\"\\n" run "\\uD800" run "\""))
+        ((Err n) (= n (+ 3 (text/code-unit-length run))))
+        (_ false)))))
+
 (test "a pending high surrogate takes priority over later escape failures"
   (and
     (match (json/read "{\"0123456789abcdef🙂\\uD800\\q\":0}") ((Err 20) true) (_ false))

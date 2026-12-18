@@ -29,6 +29,14 @@
     (renders () "null")
     (renders "a\n\"🙂" "\"a\\n\\\"🙂\"")))
 
+(test "JSON quoting separates unpaired surrogates from raw pairs and adjacent escapes"
+  (let/* [
+    (raw (ref/cast text/T (u16-array/literal 65 55296 55357 56898 56320 0 8 9 10 12 13 31 34 92 90)))
+    (encoded "\"A\\ud800🙂\\udc00\\u0000\\b\\t\\n\\f\\r\\u001f\\\"\\\\Z\"")]
+    (and (text/= (j/quote raw) encoded)
+      (renders raw encoded)
+      (renders (array/literal text/T "" "plain" raw) (text/format "[\"\",\"plain\"," encoded "]")))))
+
 (test "a generic collection uses the encoder of its opaque element"
   (let values (array/literal (option/T user/T)
     (variant option/T Some (user/create "Jo"))

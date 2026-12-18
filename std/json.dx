@@ -15,50 +15,76 @@
 (fn/private hex-digit [(n i32/T)] i32/T
   (text/code-unit-at "0123456789abcdef" (i32/& n 15)))
 
-(fn/private unicode-escape [(unit i32/T)] text/T
-  (text/from-code-units
-    (array/literal i32/T 92 117
-      (hex-digit (i32/>>> unit 12)) (hex-digit (i32/>>> unit 8))
-      (hex-digit (i32/>>> unit 4)) (hex-digit unit))
-    0 6))
+; Locates the next quote, backslash, control or unmatched surrogate.
+; A raw surrogate pair can be copied intact in either direction.
+(fn/private plain-end [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (let c (text/code-unit-at s at)
+      (if (or (< c 32) (= c 34) (= c 92)) at
+        (if (i32/less-unsigned (- c 55296) 2048)
+          (if (and (< c 56320) (i32/less-unsigned (- (peek-unit s (+ at 1)) 56320) 1024))
+            (plain-end s (+ at 2)) at)
+          (plain-end s (+ at 1)))))))
 
-(fn/private escaped-unit [(unit i32/T)] text/T
+; Returns the short escape letter or zero for a four-digit Unicode escape.
+(fn/private short-escape [(unit i32/T)] i32/T
   (match unit
-    (34 "\\\"") (92 "\\\\") (8 "\\b") (9 "\\t") (10 "\\n") (12 "\\f") (13 "\\r")
-    (_ (unicode-escape unit))))
+    ((:or 34 92) unit)
+    (8 98) (9 116) (10 110) (12 102) (13 114)
+    (_ 0)))
 
-; Keep ordinary runs together.
-; Only a matched surrogate pair can occur in a raw run.
-(fn/private append-run [(out text/Builder) (value text/T) (start i32/T) (end i32/T)] unit/T
-  (if (= start end) ()
-    (text/append out (if (and (= start 0) (= end (text/code-unit-length value)))
-      value (text/slice value start end)))))
+; Counts only the extra units for each escape beyond the input and the two quotes.
+; Each step adds at most five units so a negative size detects overflow immediately.
+(fn/private quote-size [(value text/T) (at i32/T) (size i32/T)] i32/T
+  (if (< size 0) (trap)
+    (if (= at (text/code-unit-length value)) size
+      (let extra (if (= (short-escape (text/code-unit-at value at)) 0) 5 1)
+        (quote-size value (plain-end value (+ at 1)) (+ size extra))))))
 
-(fn/private write-string [(out text/Builder) (value text/T) (start i32/T) (at i32/T)] unit/T
-  (if (= at (text/code-unit-length value))
-    (append-run out value start at)
-    (let unit (text/code-unit-at value at)
-      (if (and (>= unit 55296) (<= unit 56319) (< (+ at 1) (text/code-unit-length value))
-        (match (text/code-unit-at value (+ at 1)) ((:range 56320 57343) true) (_ false)))
-        (write-string out value start (+ at 2))
-        (if (or (< unit 32) (= unit 34) (= unit 92) (and (>= unit 55296) (<= unit 57343)))
-          (do
-            (append-run out value start at)
-            (text/append out (escaped-unit unit))
-            (write-string out value (+ at 1) (+ at 1)))
-          (write-string out value start (+ at 1)))))))
+(fn/private write-escape [(out u16-array/T) (at i32/T) (unit i32/T)] i32/T
+  (let short (short-escape unit)
+    (do (u16-array/set out at 92)
+      (if (= short 0)
+        (do
+          (u16-array/set out (+ at 1) 117)
+          (u16-array/set out (+ at 2) (hex-digit (i32/>>> unit 12)))
+          (u16-array/set out (+ at 3) (hex-digit (i32/>>> unit 8)))
+          (u16-array/set out (+ at 4) (hex-digit (i32/>>> unit 4)))
+          (u16-array/set out (+ at 5) (hex-digit unit))
+          (+ at 6))
+        (do (u16-array/set out (+ at 1) short) (+ at 2))))))
 
-(fn/private append-quoted [(out text/Builder) (value text/T)] unit/T
-  (do
-    (text/append out "\"")
-    (write-string out value 0 0)
-    (text/append out "\"")))
+(fn/private write-string [(out u16-array/T) (dest i32/T) (value text/T) (start i32/T) (end i32/T)] unit/T
+  (let n (- end start)
+    (do
+      (if (= n 0) () (u16-array/copy out dest (ref/cast u16-array/T value) start n))
+      (if (= end (text/code-unit-length value))
+        (u16-array/set out (+ dest n) 34)
+        (let/* [
+          (next (write-escape out (+ dest n) (text/code-unit-at value end)))
+          (from (+ end 1))]
+          (write-string out next value from (plain-end value from)))))))
+
+(fn/private quoted [(value text/T) (first i32/T)] text/T
+  (let/* [
+    (size (quote-size value first (+ (text/code-unit-length value) 2)))
+    (out (u16-array/repeat 0 size))]
+    (do
+      (u16-array/set out 0 34)
+      (write-string out 1 value 0 first)
+      (ref/cast text/T out))))
 
 ; Embeds arbitrary text in a JSON document.
 ; Escapes special characters and surrounds the result with double quotes.
 (fn quote [(value text/T)] text/T
-  (let out (text/builder)
-    (do (append-quoted out value) (text/of-builder out))))
+  (quoted value (plain-end value 0)))
+
+; A document builder can reuse an entire plain string without copying it.
+(fn/private append-quoted [(out text/Builder) (value text/T)] unit/T
+  (let first (plain-end value 0)
+    (if (= first (text/code-unit-length value))
+      (do (text/append out "\"") (text/append out value) (text/append out "\""))
+      (text/append out (quoted value first)))))
 
 (fn/private skip-space [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
@@ -109,50 +135,56 @@
 
 (fn/private read-body [(s text/T) (at i32/T) (units u16-array/T) (size i32/T) (pending-high i32/T)]
   (result/T (pair/T text/T i32/T) i32/T)
-  (if (= at (text/code-unit-length s)) (raise (error-offset pending-high at))
-    (let c (text/code-unit-at s at)
-      (match c
-        (34
-          (if (>= pending-high 0) (raise pending-high)
-            (let out (if (= size (u16-array/length units)) units (copy-units units 0 size size))
-              (variant _ Ok (pair/make (ref/cast text/T out) (+ at 1))))))
-        ((:range 0 31) (raise (error-offset pending-high at)))
-        (_
+  (let c (peek-unit s at)
+    (match c
+      (34
+        (if (>= pending-high 0) (raise pending-high)
+          (let out (if (= size (u16-array/length units)) units (copy-units units 0 size size))
+            (variant _ Ok (pair/make (ref/cast text/T out) (+ at 1))))))
+      ((:range -1 31) (raise (error-offset pending-high at)))
+      ((:or 92 (:range 55296 57343))
+        (let/* [
+          (escaped (= c 92))
+          (unit (if escaped (read-escape s (+ at 1)) c))
+          (_ (if (< unit 0) (raise (error-offset pending-high (- 0 unit))) ()))
+          (low (i32/less-unsigned (- unit 56320) 1024))
+          (_ (if (bool/!= (>= pending-high 0) low) (raise (error-offset pending-high at)) ()))
+          (next (if escaped (+ at (if (= (text/code-unit-at s (+ at 1)) 117) 6 2)) (+ at 1)))
+          (out (if (= size (u16-array/length units)) (copy-units units 0 size (next-capacity s size)) units))]
+          (do
+            (u16-array/set out size unit)
+            (read-body s next out (+ size 1) (if (i32/less-unsigned (- unit 55296) 1024) at -1)))))
+      (_
+        ; A pending high surrogate needs a low surrogate before a plain run can begin.
+        (if (>= pending-high 0) (raise pending-high)
           (let/* [
-            (escaped (= c 92))
-            (unit (if escaped (read-escape s (+ at 1)) c))
-            (_ (if (< unit 0) (raise (error-offset pending-high (- 0 unit))) ()))
-            (low (match unit ((:range 56320 57343) true) (_ false)))
-            (_ (if (bool/!= (>= pending-high 0) low) (raise (error-offset pending-high at)) ()))
-            (next (if escaped (+ at (if (= (text/code-unit-at s (+ at 1)) 117) 6 2)) (+ at 1)))
-            (out (if (= size (u16-array/length units)) (copy-units units 0 size (next-capacity s size)) units))]
-            (do
-              (u16-array/set out size unit)
-              (read-body s next out (+ size 1) (match unit ((:range 55296 56319) at) (_ -1))))))))))
+            (end (plain-end s (+ at 1)))
+            (n (- end at))
+            (count (+ size n))
+            (out (if (> count (u16-array/length units))
+              (copy-units units 0 size (if (= (peek-unit s end) 34) count (next-capacity s count))) units))]
+            (do (u16-array/copy out size (ref/cast u16-array/T s) at n)
+              (read-body s end out count -1))))))))
 
 ; Copy the plain prefix once up to the first escape or unmatched surrogate.
 ; An escaped high surrogate and a raw low surrogate can form a pair and vice versa.
-(fn/private string-prefix [(s text/T) (start i32/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
-  (if (= at (text/code-unit-length s)) (raise at)
-    (match (text/code-unit-at s at)
+(fn/private string-prefix [(s text/T) (start i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+  (let/* [
+    (at (plain-end s start))
+    (size (- at start))]
+    (match (peek-unit s at)
       (34
-        (let/* [
-          (size (- at start))
-          (value (copy-units (ref/cast u16-array/T s) start size size))]
+        (let value (copy-units (ref/cast u16-array/T s) start size size)
           (variant _ Ok (pair/make (ref/cast text/T value) (+ at 1)))))
-      ((:range 0 31) (raise at))
-      ((:range 55296 56319) :when (i32/less-unsigned (- (peek-unit s (+ at 1)) 56320) 1024)
-        (string-prefix s start (+ at 2)))
       ((:or 92 (:range 55296 57343))
-        (let size (- at start)
-          (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1)))
-      (_ (string-prefix s start (+ at 1))))))
+        (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1))
+      (_ (raise at)))))
 
 ; Reads a JSON string starting at the opening quote and returns its value and next UTF-16 offset.
 ; Reports the failing offset without skipping whitespace or consuming following tokens.
 (fn try-read-string-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (if (or (< at 0) (>= at (text/code-unit-length s)) (!= (text/code-unit-at s at) 34)) (raise at)
-    (string-prefix s (+ at 1) (+ at 1))))
+    (string-prefix s (+ at 1))))
 
 ; Parses a complete JSON string literal.
 ; Decodes escapes and reports the UTF-16 offset of a syntax error.

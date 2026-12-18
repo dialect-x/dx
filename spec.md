@@ -63,10 +63,14 @@ It still looks up each binding in the current scope, including [locally shadowed
 [Checkout compiler selection](tools/local-compiler.mjs) shares the verified command bytes with the build cache and the digest with the test runner for the current invocation.
 [Launcher tests](tests/local-compiler.mjs) change file contents while preserving length and timestamps and check that a failed compiler cache write is reported.
 
+[JSON string operations](std/json.dx) scan ordinary UTF-16 runs together and size quoted strings before allocating the output.
+[Decoder tests](tests/json-decode.test.dx) check offsets across escapes and [encoder tests](tests/json-encode.test.dx) cover pairs next to unpaired surrogates.
+
 ## Next small milestone
 
-Reduce allocations when the compiler quotes and decodes JSON strings in editor requests.
-Keep malformed UTF-16 offsets, surrogate pairs and escape spellings stable and compare both tool and library workloads.
+Reduce the time and memory needed to inspect host effects on the compiler itself.
+Simplify the stacks for nested bindings and pending calls while keeping callback targets and unresolved calls visible.
+Verify the resulting compiler on deep inputs and generated effect checks.
 
 ## Bootstrap details
 
