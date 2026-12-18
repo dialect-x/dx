@@ -1,0 +1,45 @@
+; @module
+; Builds a frame on a logical grid and scales its edges to a pixel viewport.
+
+(import rectangle)
+(import std/array)
+(import std/vector)
+
+; Accumulates visible rectangles in paint order for one viewport.
+(struct/opaque T [(columns i32/T) (rows i32/T) (width i32/T) (height i32/T)
+  (items (vector/T rectangle/T))])
+
+(fn/private valid [(extent i32/T)] bool/T
+  (and (> extent 0) (<= extent 16384)))
+
+; Maps a grid of columns and rows onto a viewport of width by height pixels.
+; Traps unless all four extents are between 1 and 16384 inclusive.
+(fn create [(columns i32/T) (rows i32/T) (width i32/T) (height i32/T)] T
+  (if (and (valid columns) (valid rows) (valid width) (valid height))
+    (new T columns rows width height ((vector/create rectangle/T)))
+    (trap)))
+
+; Compare against the distance to the far edge before adding a possibly large span.
+(fn/private edge [(position i32/T) (span i32/T) (limit i32/T) (pixels i32/T)] i32/T
+  (if (>= position (- limit span)) pixels
+    (let coordinate (+ position span)
+      (if (<= coordinate 0) 0 (i32// (* coordinate pixels) limit)))))
+
+; Fills a half-open grid rectangle with a packed straight RGBA color.
+; Clips before scaling, rounds both pixel edges down and skips empty results.
+; Traps on a negative width or height.
+(fn fill [(c T) (x i32/T) (y i32/T) (width i32/T) (height i32/T) (rgba i32/T)] unit/T
+  (if (or (< width 0) (< height 0)) (trap)
+    (let/* [
+      (left (edge x 0 (get c columns) (get c width)))
+      (right (edge x width (get c columns) (get c width)))
+      (top (edge y 0 (get c rows) (get c height)))
+      (bottom (edge y height (get c rows) (get c height)))]
+      (if (and (< left right) (< top bottom))
+        (vector/push (get c items) (new rectangle/T left top (- right left) (- bottom top) rgba))
+        ()))))
+
+; Returns an independent snapshot of the current pixel rectangles in paint order.
+; The scene ABI accepts up to 3276 visible rectangles per batch.
+(fn rectangles [(c T)] (array/T rectangle/T)
+  (array/of-vector (get c items)))

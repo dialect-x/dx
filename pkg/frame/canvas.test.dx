@@ -1,0 +1,51 @@
+(import canvas)
+(import std/array)
+
+(test "adjacent cells share rounded edges across an odd viewport"
+  (let c (canvas/create 3 2 8 5)
+    (do
+      (canvas/fill c 0 0 1 2 0)
+      (canvas/fill c 1 1 1 1 7)
+      (canvas/fill c 2 0 1 1 -1)
+      (match (canvas/rectangles c)
+        ((:array {x 0 y 0 width 2 height 5 rgba 0}
+          {x 2 y 2 width 3 height 3 rgba 7}
+          {x 5 y 0 width 3 height 2 rgba -1}) true)
+        (_ false)))))
+
+(test "clipping handles extreme signed positions and overflowing far edges"
+  (let c (canvas/create 4 2 16 6)
+    (do
+      (canvas/fill c -2147483648 0 2147483647 1 9)
+      (canvas/fill c 2147483647 1 2147483647 1 9)
+      (canvas/fill c -1 -1 2 2 2)
+      (canvas/fill c 1 1 2147483647 2147483647 3)
+      (match (canvas/rectangles c)
+        ((:array {x 0 y 0 width 4 height 3 rgba 2}
+          {x 4 y 3 width 12 height 3 rgba 3}) true)
+        (_ false)))))
+
+(test "empty fills consume no slots and earlier snapshots remain independent"
+  (let/* [
+    (c (canvas/create 16384 16384 1 1))
+    (before (do
+      (canvas/fill c 0 0 0 16384 1)
+      (canvas/fill c 0 0 16384 0 1)
+      (canvas/fill c 0 0 16383 16383 1)
+      (canvas/rectangles c)))
+    (first (do
+      (canvas/fill c 16383 16383 1 1 2)
+      (canvas/rectangles c)))]
+    (do
+      (canvas/fill c 0 0 16384 16384 3)
+      (and (= (array/length before) 0)
+        (match first ((:array {width 1 height 1 rgba 2}) true) (_ false))
+        (match (canvas/rectangles c) ((:array {rgba 2} {rgba 3}) true) (_ false))))))
+
+(test "the largest grid preserves its last pixel"
+  (let c (canvas/create 16384 16384 16384 16384)
+    (do
+      (canvas/fill c 16383 16383 1 1 15)
+      (match (canvas/rectangles c)
+        ((:array {x 16383 y 16383 width 1 height 1 rgba 15}) true)
+        (_ false)))))
