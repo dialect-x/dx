@@ -427,6 +427,26 @@
         ((Err message) (text/contains message "cannot verify :effects [alpha beta]: run -> indirect call"))
         (_ false)))))
 
+(test "nested initializers preserve effects through callback factories"
+  (let/* [
+    (prefix (text/join (array/repeat "(let (x i32/T) (do (let/* [(y 1)] " 128) ""))
+    (suffix (text/join (array/repeat ")) x)" 128) ""))
+    (program (lambda [(bound text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(f (-> i32/T))]) "
+      "(fn pack [(f (-> i32/T))] Box (new Box f)) "
+      "(fn forward [(f (-> i32/T))] (-> i32/T) (get (pack f) f)) "
+      "(fn run [] i32/T " bound " " prefix "(apply (forward read))" suffix ")"))))
+    (prepared (program ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))") true)
+        (_ false))
+      (match (pipeline/check (program ":effects []"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false)))))
+
 (test "recursive visits distinguish callbacks at the same case depth"
   (let/* [
     (program (lambda [(bound text/T)] (editor (text/format

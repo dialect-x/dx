@@ -66,11 +66,14 @@ It still looks up each binding in the current scope, including [locally shadowed
 [JSON string operations](std/json.dx) scan ordinary UTF-16 runs together and size quoted strings before allocating the output.
 [Decoder tests](tests/json-decode.test.dx) check offsets across escapes and [encoder tests](tests/json-encode.test.dx) cover pairs next to unpaired surrogates.
 
+The [body checker](compiler/body.dx) and [effect checker](compiler/effect.dx) link pending work directly through nullable predecessors.
+[Pipeline tests](compiler/pipeline.test.dx) check callback factories inside nested initializers and [generated programs](verify/effect.mjs) compare inferred effects with executed host calls.
+
 ## Next small milestone
 
-Reduce the time and memory needed to inspect host effects on the compiler itself.
-Simplify the stacks for nested bindings and pending calls while keeping callback targets and unresolved calls visible.
-Verify the resulting compiler on deep inputs and generated effect checks.
+Follow known callback targets through nullable references in host effect reports.
+Keep unresolved alternatives visible and test both allowed and forbidden calls against executed programs.
+Check that effect queries on the compiler itself stay practical.
 
 ## Bootstrap details
 
