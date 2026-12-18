@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {test} from 'node:test'
 import {runInNewContext} from 'node:vm'
 import {fileURLToPath} from 'node:url'
-import {frame, software} from './frame.mjs'
+import {frame, renderer, software} from './frame.mjs'
 
 test('borrows only the live records and forwards the viewport and tick', () => {
   const memory = new WebAssembly.Memory({initial: 1})
@@ -59,6 +59,107 @@ test('the fallback clips in integers before handing coordinates to the browser',
   assert.deepEqual(calls, [['rgba(1,2,3,1)', 0, 0, 1, 1]])
 })
 
+function invalidBatches() {
+  const memory = new WebAssembly.Memory({initial: 1})
+  const borrowed = new Uint8Array(memory.buffer, 0, 20)
+  memory.grow(0)
+  const buffer = new ArrayBuffer(20, {maxByteLength: 20})
+  const resized = new Uint8Array(buffer, 0, 20)
+  buffer.resize(0)
+  return [borrowed, resized]
+}
+
+test('clears the whole target and clips in local pixels before placing a frame', () => {
+  const calls = []
+  const context = {
+    clearRect(...box) { calls.push(['clear', ...box]) },
+    fillRect(...box) { calls.push([this.fillStyle, ...box]) },
+  }
+  const draw = software({width: 960, height: 600, getContext: () => context})
+  const bytes = new Uint8Array(64).subarray(4)
+  const view = new DataView(bytes.buffer, bytes.byteOffset)
+  const words = [
+    -2147483648, -2147483648, 0xffffffff, 0xffffffff, 0xff032211,
+    -1, 0, 2, 1, 0xff0044bb,
+    801, 492, 1, 1, 0xffffffff,
+  ]
+  words.forEach((word, i) => view.setUint32(i * 4, word, true))
+  const bounds = {x: 37, y: 89, width: 801, height: 493}
+  draw(bytes, bounds)
+  assert.deepEqual(calls, [
+    ['clear', 0, 0, 960, 600],
+    ['rgba(17,34,3,1)', 37, 89, 801, 493],
+    ['rgba(187,68,0,1)', 37, 89, 1, 1],
+  ])
+  calls.length = 0
+  for (const invalid of [{x: -1}, {x: 160}, {y: 108}, {x: 1.5}, {y: NaN}, {height: 0}, {width: 16385}]) {
+    assert.throws(() => draw(bytes, {...bounds, ...invalid}), RangeError)
+  }
+  for (const invalid of [view, bytes.subarray(1), new Uint8Array(3277 * 20), ...invalidBatches()]) {
+    assert.throws(() => draw(invalid, bounds), /rectangle batch/)
+  }
+  assert.deepEqual(calls, [])
+  draw(new Uint8Array(), {...bounds, x: 159, y: 107})
+  assert.deepEqual(calls, [['clear', 0, 0, 960, 600]])
+})
+
+test('sends local dimensions to the shader and the offset to the render pass', async t => {
+  for (const [name, flags] of Object.entries({
+    GPUBufferUsage: {COPY_DST: 8, VERTEX: 32, UNIFORM: 64},
+    GPUTextureUsage: {RENDER_ATTACHMENT: 16},
+  })) {
+    if (name in globalThis) continue
+    globalThis[name] = flags
+    t.after(() => { delete globalThis[name] })
+  }
+  const calls = []
+  const pass = {
+    setViewport(...args) { calls.push(['viewport', ...args]) },
+    setPipeline() {}, setBindGroup() {}, setVertexBuffer() {},
+    draw(...args) { calls.push(['draw', ...args]) },
+    end() {},
+  }
+  const device = {
+    createShaderModule() {}, createBuffer() {}, createBindGroup() {},
+    createRenderPipelineAsync: async () => ({getBindGroupLayout() {}}),
+    createCommandEncoder: () => ({beginRenderPass: () => pass, finish() {}}),
+    queue: {
+      writeBuffer(_, offset, bytes) { calls.push(['write', offset, ...bytes]) },
+      submit() { calls.push(['submit']) },
+    },
+  }
+  const texture = {
+    width: 960, height: 600, format: 'rgba8unorm', dimension: '2d', sampleCount: 1,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    createView(options) { calls.push(['view', options]) },
+  }
+  const draw = await renderer(device, texture.format, '')
+  const empty = new Uint8Array()
+  for (const invalid of [{dimension: '3d'}, {format: 'bgra8unorm'}, {sampleCount: 4}, {usage: 0}]) {
+    assert.throws(() => draw({...texture, ...invalid}, empty), /render target/)
+  }
+  assert.throws(() => draw(texture, empty, {x: 0, y: 1, width: 960, height: 600}), RangeError)
+  for (const bytes of [new Uint8Array(19), ...invalidBatches()]) {
+    assert.throws(() => draw(texture, bytes), /rectangle batch/)
+  }
+  assert.deepEqual(calls, [])
+  const view = ['view', {dimension: '2d', mipLevelCount: 1, arrayLayerCount: 1}]
+  const bounds = {x: 37, y: 89, width: 801, height: 493}
+  draw(texture, empty, bounds)
+  assert.deepEqual(calls, [view, ['submit']])
+  calls.length = 0
+  const batch = new Uint8Array(40)
+  draw(texture, batch, bounds)
+  assert.deepEqual(calls, [
+    view,
+    ['write', 0, 801, 493],
+    ['write', 0, ...batch],
+    ['viewport', 37, 89, 801, 493, 0, 1],
+    ['draw', 4, 2],
+    ['submit'],
+  ])
+})
+
 // Run the bundled controls with a deterministic clock and no browser or GPU.
 async function checkControls(page) {
   const [, script] = page.match(/<script type="module">\s*import .*\n([\s\S]*?)<\/script>/)
@@ -82,7 +183,7 @@ async function checkControls(page) {
       calls.push(tick)
       return frame(scene, width, height, tick)
     },
-    renderer: async () => (_, w, h, bytes) => { last = bytes },
+    renderer: async () => (_, bytes) => { last = bytes },
     software: () => bytes => { redrawn = bytes },
   })
   assert.equal(backend.textContent, 'WebGPU')

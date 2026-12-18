@@ -9,6 +9,24 @@ function checkSize(width, height) {
   }
 }
 
+function region(target, bytes, bounds = {x: 0, y: 0, width: target.width, height: target.height}) {
+  const {x, y, width, height} = bounds
+  checkSize(width, height)
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||
+      x > target.width - width || y > target.height - height) {
+    throw new RangeError('Viewport exceeds the render target')
+  }
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength % stride || bytes.byteLength > limit * stride) {
+    throw new RangeError('Invalid dX rectangle batch')
+  }
+  // Detached and out-of-bounds views also report zero bytes.
+  // Creating an iterator checks the view without copying a frame.
+  if (bytes.byteLength === 0) {
+    try { bytes.values() } catch { throw new RangeError('Invalid dX rectangle batch') }
+  }
+  return {x, y, width, height}
+}
+
 /** Reads an ordered frame from a trusted dX core module until its next render call. */
 export function frame({memory, render}, width, height, tick) {
   checkSize(width, height)
@@ -59,21 +77,29 @@ export async function renderer(device, format, code) {
     layout: pipeline.getBindGroupLayout(0),
     entries: [{binding: 0, resource: {buffer: viewport}}],
   })
-  return (view, width, height, bytes) => {
-    checkSize(width, height)
-    if (bytes.byteLength % stride || bytes.byteLength > limit * stride) {
-      throw new RangeError('Invalid dX rectangle batch')
+  return (texture, bytes, bounds) => {
+    const {x, y, width, height} = region(texture, bytes, bounds)
+    if (texture.format !== format || texture.dimension !== '2d' || texture.sampleCount !== 1 ||
+        !(texture.usage & GPUTextureUsage.RENDER_ATTACHMENT)) {
+      throw new RangeError('Incompatible dX render target')
     }
-    device.queue.writeBuffer(viewport, 0, new Uint32Array([width, height]))
-    if (bytes.byteLength) device.queue.writeBuffer(instances, 0, bytes)
+    const view = texture.createView({dimension: '2d', mipLevelCount: 1, arrayLayerCount: 1})
+    if (bytes.byteLength) {
+      device.queue.writeBuffer(viewport, 0, new Uint32Array([width, height]))
+      device.queue.writeBuffer(instances, 0, bytes)
+    }
     const commands = device.createCommandEncoder()
     const pass = commands.beginRenderPass({
       colorAttachments: [{view, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store'}],
     })
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(0, bindings)
-    pass.setVertexBuffer(0, instances)
-    pass.draw(4, bytes.byteLength / stride)
+    // An empty frame only needs the clear.
+    if (bytes.byteLength) {
+      pass.setViewport(x, y, width, height, 0, 1)
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, bindings)
+      pass.setVertexBuffer(0, instances)
+      pass.draw(4, bytes.byteLength / stride)
+    }
     pass.end()
     device.queue.submit([commands.finish()])
   }
@@ -82,7 +108,8 @@ export async function renderer(device, format, code) {
 /** Draws the same ordered batch on a 2D canvas when WebGPU is unavailable. */
 export function software(canvas) {
   const context = canvas.getContext('2d')
-  return bytes => {
+  return (bytes, bounds) => {
+    const box = region(canvas, bytes, bounds)
     const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     context.clearRect(0, 0, canvas.width, canvas.height)
     for (let i = 0; i < bytes.length; i += stride) {
@@ -90,9 +117,11 @@ export function software(canvas) {
       context.fillStyle = `rgba(${r},${g},${b},${a})`
       const x = data.getInt32(i, true), y = data.getInt32(i + 4, true)
       const left = Math.max(x, 0), top = Math.max(y, 0)
-      const right = Math.min(canvas.width, x + data.getUint32(i + 8, true))
-      const bottom = Math.min(canvas.height, y + data.getUint32(i + 12, true))
-      if (left < right && top < bottom) context.fillRect(left, top, right - left, bottom - top)
+      const right = Math.min(box.width, x + data.getUint32(i + 8, true))
+      const bottom = Math.min(box.height, y + data.getUint32(i + 12, true))
+      if (left < right && top < bottom) {
+        context.fillRect(box.x + left, box.y + top, right - left, bottom - top)
+      }
     }
   }
 }

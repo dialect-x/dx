@@ -14,6 +14,16 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn pixels(rectangles: &[Rectangle]) -> Result<Vec<u8>> {
+  capture(1, 1, |renderer, texture| {
+    Ok(renderer.draw(texture, rectangles)?)
+  })
+}
+
+fn capture(
+  layers: u32,
+  mip_level_count: u32,
+  draw: impl FnOnce(&mut Renderer, &wgpu::Texture) -> Result<()>,
+) -> Result<Vec<u8>> {
   let instance = wgpu::Instance::default();
   let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
   let info = adapter.get_info();
@@ -27,8 +37,11 @@ fn pixels(rectangles: &[Rectangle]) -> Result<Vec<u8>> {
   };
   let texture = device.create_texture(&wgpu::TextureDescriptor {
     label: Some("dX snapshot"),
-    size,
-    mip_level_count: 1,
+    size: wgpu::Extent3d {
+      depth_or_array_layers: layers,
+      ..size
+    },
+    mip_level_count,
     sample_count: 1,
     dimension: wgpu::TextureDimension::D2,
     texture_binding_view_dimension: None,
@@ -36,8 +49,7 @@ fn pixels(rectangles: &[Rectangle]) -> Result<Vec<u8>> {
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
   });
-  let target = texture.create_view(&Default::default());
-  renderer.draw(&target, [WIDTH, HEIGHT], rectangles)?;
+  draw(&mut renderer, &texture)?;
   // A 960-pixel row occupies exactly fifteen 256-byte copy blocks.
   let readback = device.create_buffer(&wgpu::BufferDescriptor {
     label: Some("dX snapshot readback"),
@@ -119,6 +131,52 @@ mod tests {
     let mut bytes = [25, 50, 128, 128, 255, 1, 0, 255, 0, 0, 0, 0];
     straighten(&mut bytes);
     assert_eq!(bytes, [50, 100, 255, 128, 255, 1, 0, 255, 0, 0, 0, 0]);
+  }
+
+  #[test]
+  #[ignore = "requires a WebGPU adapter"]
+  fn places_clipped_rectangles_inside_an_offset_viewport() -> Result<()> {
+    let background = Rectangle {
+      x: i32::MIN,
+      y: i32::MIN,
+      width: u32::MAX,
+      height: u32::MAX,
+      rgba: 0xff032211,
+    };
+    let dot = Rectangle {
+      x: -1,
+      y: 0,
+      width: 2,
+      height: 1,
+      rgba: 0xff0044bb,
+    };
+    // A default view of this texture would select multiple layers and mip levels.
+    let output = capture(2, 2, |renderer, texture| {
+      renderer.draw(texture, &[background])?;
+      renderer.draw_at(texture, [37, 89], [801, 493], &[background, dot])?;
+      // A refused draw must leave both the image and the upload buffers alone.
+      assert!(
+        renderer
+          .draw_at(texture, [37, 108], [801, 493], &[])
+          .is_err()
+      );
+      assert!(
+        renderer
+          .draw_at(texture, [u32::MAX, 0], [1, 1], &[])
+          .is_err()
+      );
+      Ok(())
+    })?;
+    for (index, pixel) in output.as_chunks::<4>().0.iter().enumerate() {
+      let (x, y) = (index as u32 % WIDTH, index as u32 / WIDTH);
+      let expected = match (x, y) {
+        (37, 89) => [187, 68, 0, 255],
+        (37..838, 89..582) => [17, 34, 3, 255],
+        _ => [0; 4],
+      };
+      assert_eq!(pixel, &expected, "at ({x}, {y})");
+    }
+    Ok(())
   }
 
   #[test]

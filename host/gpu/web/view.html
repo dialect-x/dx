@@ -64,7 +64,7 @@
     context.configure({device, format, alphaMode: 'premultiplied'})
     return {
       lost: device.lost,
-      draw: bytes => paint(context.getCurrentTexture().createView(), width, height, bytes),
+      draw: bytes => paint(context.getCurrentTexture(), bytes),
     }
   }
 
