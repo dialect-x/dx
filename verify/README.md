@@ -879,6 +879,11 @@ Vary closure and native reference types independently and use individual depende
 Check the types of both producers and the host trace for invoking just one case or discarding the result.
 Removing the error dependency must allow a forbidden host call through `try/result`.
 
+Run `node verify/effect.mjs --model optionalDelegation --mutate` for 320 programs returning the two callbacks beneath one or two standard options.
+Check explicit returns and forwarding through consecutive `try/option` expressions.
+The 1,120 executions cover both result cases and a missing value at each option layer.
+Removing the input dependency from a wrapped result must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model delegatedResults --mutate` for 80 programs returning a callback with an input dependency in either result case.
 Compare `(call f)` with a named row on closures and native references.
 Match or discard the result directly and through a second producer using `try/result`.

@@ -2703,6 +2703,17 @@ ${helper('pass', '(use task)')}
 
 // Each branch has a different host target, even when one permission is fixed.
 function* independentResults() {
+  yield* resultDelegation(0)
+}
+
+function* optionalDelegation() {
+  yield* resultDelegation(2)
+  yield* resultDelegation(1)
+}
+
+function* resultDelegation(depth) {
+  const wrap = (head, body) => wrapResult(head, depth, body)
+  const flag = depth ? 'i32/T' : 'bool/T'
   const arrow = (kind, grant) => `(${kind} i32/T${grant ? ` :effects [${grant}]` : ''})`
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
   for (const left of ['->', 'FnRef']) for (const right of ['->', 'FnRef']) {
@@ -2714,23 +2725,36 @@ function* independentResults() {
       const err = arrow(right, fixedErr ? 'tick' : mode === 'row' ? '(row B)' : '(call g)')
       const markedF = arrow(left, fixedOk ? '' : '(row 0)')
       const markedG = arrow(right, fixedErr ? '' : '(row 1)')
-      const result = `(r/T ${fixedOk ? ok : markedF} ${fixedErr ? err : markedG})`
-      const signature = `(-> ${markedF} ${markedG} bool/T ${result} :effects [])`
-      const params = `[(f ${f}) (g ${g}) (flag bool/T)] (r/T ${ok} ${err}) :effects []`
+      const result = wrap('o/T', `(r/T ${fixedOk ? ok : markedF} ${fixedErr ? err : markedG})`)
+      const signature = `(-> ${markedF} ${markedG} ${flag} ${result} :effects [])`
+      const params = `[(f ${f}) (g ${g}) (flag ${flag})] ${wrap('o/T', `(r/T ${ok} ${err})`)} :effects []`
       const success = fixedOk ? ref(left, 'read') : 'f'
       const failure = fixedErr ? ref(right, 'tick') : 'g'
-      const program = `(import std/result :as r)
+      const yes = wrap('variant _ Some', `(variant _ Ok ${success})`)
+      const no = wrap('variant _ Some', `(variant _ Err ${failure})`)
+      let make = `(if ${depth ? '(= flag 1)' : 'flag'} (return ${yes}) ${no})`
+      for (let i = 0; i < depth; i++) {
+        make = `(if (= flag ${i + 2}) ${wrapResult('variant _ Some', i, '(variant _ None)')} ${make})`
+      }
+      const pass = depth === 0 ? '(variant _ Ok (try/result (make f g flag)))'
+        : depth === 1 ? '(return (make f g flag))' : wrap('variant _ Some', wrap('try/option', '(make f g flag)'))
+      const program = `(import std/result :as r)${depth ? ' (import std/option :as o)' : ''}
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn make ${params} (if flag (return (variant _ Ok ${success})) (variant _ Err ${failure})))
-(fn pass ${params} (variant _ Ok (try/result (make f g flag))))`
+(fn make ${params} ${make})
+(fn pass ${params} ${pass})`
       for (const name of ['pass', 'make']) for (const use of ['err', 'ok', 'drop']) {
         const call = `(${name} ${ref(left, fixedOk ? 'tick' : 'read')} ${ref(right, fixedErr ? 'read' : 'tick')} flag)`
-        const arms = use === 'ok' ? '((Ok h) (apply h)) ((Err _) 0)' : '((Ok _) 0) ((Err h) (apply h))'
-        const body = use === 'drop' ? `(do ${call} 0)` : `(match ${call} ${arms})`
+        const arms = ['Ok', 'Err'].map(tag => {
+          const invoke = use === tag.toLowerCase()
+          const pattern = wrap('Some', `(${tag} ${invoke ? 'h' : '_'})`)
+          return `(${pattern} ${invoke ? '(apply h)' : '0'})`
+        })
+        if (depth) arms.push('(_ 0)')
+        const body = use === 'drop' ? `(do ${call} 0)` : `(match ${call} ${arms.join(' ')})`
         const replay = `${program}
-(fn root [(flag bool/T)] i32/T ${body})`
-        const runs = [0, 1].map(input => {
+(fn root [(flag ${flag})] i32/T ${body})`
+        const runs = Array.from({length: 2 + depth}, (_, input) => {
           const calls = Number(use === 'ok' && input === 1)
           const ticks = Number(use === 'err' && input === 0)
           return {input, calls, ticks, result: calls * 7 + ticks * 11}
@@ -2739,7 +2763,7 @@ function* independentResults() {
         const report = use === 'drop' ? '(effects)' : `(effects\n  (import/fn "env" "${target}" (path "root" "${target}")))`
         for (const expected of use === 'drop' ? [false] : [true, false]) {
           const bound = use === 'drop' ? [] : [expected ? (target === 'read' ? 'tick' : 'read') : target]
-          const text = replay.replace('bool/T)] i32/T ', `bool/T)] i32/T :effects [${bound.join(' ')}] `)
+          const text = replay.replace(`(flag ${flag})] i32/T `, `(flag ${flag})] i32/T :effects [${bound.join(' ')}] `)
           yield {text, replay, expected, runs, input: Number(use === 'ok'), bound, denied: [target], via: '',
             unbounded: replay, report, queries: [['4 5', signature], ['5 5', signature]]}
         }
@@ -6298,6 +6322,8 @@ const models = [
   [mixedResultInputs, 960, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [independentResults, 160, '(result-targets grant args)',
     '(if (text/= name "Err") (variant Known Direct (list/empty)) (result-targets grant args))'],
+  [optionalDelegation, 320, '(result-targets grant args)',
+    '(if (function/option-result type) (variant Known Direct (list/empty)) (result-targets grant args))'],
   [delegatedResults, 80, '(result-targets grant args)', '(variant Known Direct (list/empty))'],
   [caseCalls, 672, '(text/= name tag) allowed', 'true allowed'],
   [returnedCases, 56, resultDependency, '(list/empty)'],
@@ -6587,7 +6613,7 @@ try {
   if (build) build(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])

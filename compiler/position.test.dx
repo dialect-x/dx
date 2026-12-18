@@ -1323,6 +1323,19 @@
       "(fn pass [(task Task)] Task :effects [] task)")))]
     (text/= (query 4 5) (text/format "(-> " type " " type " :effects [])"))))
 
+(test "returned optional result rows preserve the original parameter positions"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result :as r) (import std/option :as o)\n"
+      "(fn choose [(ok bool/T) (g (FnRef i32/T)) (f (-> i32/T))] "
+      "(o/T (o/T (r/T (-> i32/T :effects [(call f)]) (FnRef i32/T :effects [(call g)])))) "
+      ":effects [] (if ok (variant _ Some (variant _ Some (variant _ Ok f))) "
+      "(return (variant _ Some (variant _ Some (variant _ Err g))))))")))
+    (success "(-> i32/T :effects [(row 2)])")
+    (failure "(FnRef i32/T :effects [(row 1)])")]
+    (text/= (query 2 5) (text/format "(-> bool/T " failure " " success
+      " (o/T (o/T (r/T " success " " failure "))) :effects [])"))))
+
 (test "an explicit shared result row keeps one slot on both callbacks and the call"
   (let query (wrapper-query (text/format
     "(import std/result :as r)\n"

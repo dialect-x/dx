@@ -178,6 +178,29 @@
         (_ false))
       (result/is-ok (check "read")))))
 
+(test "an imported optional result can change its delegated input without stale grants"
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (_ (adapter/put library "std/option.dx" "(enum (T A) (None) (Some A))"))
+    (_ (adapter/put library "std/result.dx" "(enum (T A B) (Ok A) (Err B))"))
+    (_ (adapter/put files "app.dx" (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (match (dep/make (lambda [] 1) read) ((Some (Ok f)) (f)) (_ 0)))")))
+    (check (lambda [(name text/T)]
+      (let revision (adapter/copy-files files)
+        (do
+          (adapter/put revision "dep.dx" (text/format "(import std/option) (import std/result) "
+            "(fn make [(f (-> i32/T)) (g (-> i32/T))] "
+            "(option/T (result/T (-> i32/T :effects [(call " name ")]) i32/T)) "
+            ":effects [] (variant _ Some (variant _ Ok " name ")))"))
+          (adapter/check (adapter/open "app.dx" (adapter/loader revision library) true))))))]
+    (and
+      (result/is-ok (check "f"))
+      (match (check "g")
+        ((Err message) (text/contains message "root -> read -> env.read"))
+        (_ false))
+      (result/is-ok (check "f")))))
+
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
     (input (adapter/open "sample.dx"

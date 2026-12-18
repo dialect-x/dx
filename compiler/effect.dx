@@ -636,19 +636,25 @@
     ((Dependency _) target)
     (_ (variant _ Dependency target))))
 
-; A missing Some in a complete option summary proves absence.
-; A present case without a payload summary leaves the invocation unresolved.
-(fn/private optional-result-targets [(shape Shape) (tag text/T)] Targets
+; Only a complete summary without Some proves that the payload is unreachable.
+; An unknown payload must keep the invocation unresolved.
+(fn/private optional-payload [(shape Shape)] (option/T Known)
   (match shape
-    ({partial false content (Choices cases)}
+    ({:partial content (Choices cases)}
       (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Some")))
-        ((None) (list/empty))
-        ((Some {slots (Link {slot 0 value (Direct items)} _)}) items)
-        ((Some {slots (Link {slot 0 value (Aggregate inner)} _)})
-          (if (propagation/is-result (get inner type))
-            (result-input-targets inner tag)
-            (optional-result-targets inner tag)))
-        (_ (single (variant _ Unknown)))))
+        ((None) :when (! partial) (variant _ Some (variant _ Excluded)))
+        ((Some {slots (Link {slot 0 :value} _)}) (variant _ Some (with-unknown value partial)))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private optional-result-targets [(shape Shape) (tag text/T)] Targets
+  (match (optional-payload shape)
+    ((Some (Excluded)) (list/empty))
+    ((Some (Direct items)) items)
+    ((Some (Aggregate inner))
+      (if (propagation/is-result (get inner type))
+        (result-input-targets inner tag)
+        (optional-result-targets inner tag)))
     (_ (single (variant _ Unknown)))))
 
 ; Resolve a returned callback’s upper bound at this call, even if the body ignores an input.
@@ -1024,6 +1030,7 @@
   (Argument Invocation i32/T Callbacks)
   (Remember body/Expr)
   (Success)
+  (Present)
   (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
   (Exits signature/Type (list/T Exit))
@@ -1170,6 +1177,10 @@
   (option/T Known)
   (match stack
     ((Empty) value)
+    ((Link (Present) rest)
+      (resume-value bindings scope rest (match value
+        ((Some (Aggregate shape)) (optional-payload shape))
+        (_ value))))
     ((Link (Success) rest)
       (resume-value bindings scope rest (variant _ Some (variant _ Direct (success-targets value)))))
     ((Link (Argument call i args) rest)
@@ -1442,11 +1453,14 @@
           (variant _ None)))))
     ((Get _ _ {checked true type type})
       (resume-value bindings scope stack (variant _ Some (stored-permission scope type))))
-    ; A standard option already represents its payload as direct targets.
+    ; Direct callbacks need no projection.
+    ; Results keep their two cases and lose only the outermost option at each step.
     ((TryOption _ operand _)
-      (if (optional-callback (get operand type))
-        (descend bindings scope operand stack)
-        (resume-value bindings scope stack (variant _ None))))
+      (match (get operand type)
+        ((:as _ type) :when (optional-callback type) (descend bindings scope operand stack))
+        ((:as _ type) :when (function/option-result type)
+          (descend bindings scope operand (list/prepend (variant _ Present) stack)))
+        (_ (resume-value bindings scope stack (variant _ None)))))
     ((TryResult _ operand _)
       (if (callable (get value type))
         ; Learn the same success target that the construction walk sees after simplifying Err.

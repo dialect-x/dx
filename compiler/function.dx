@@ -655,10 +655,12 @@
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
       (let payload (if (> (signature/callback-bound child) 0)
         (try/result (callback-type (signature/index ctx) ctx child))
-        (try/result (checked-alias ctx child holes :mixed mixed)))
+        ; Only a return supplies the enclosing inputs to the result cases.
+        (try/result (checked-alias ctx child holes parameters :mixed mixed)))
         (do
           (match (signature/permissions payload)
-            ((Some {slots (:array) calls (:array)}) ())
+            ((Some {slots (:array) :calls})
+              :when (or (= (array/length calls) 0) (match parameters ((Some _) true) (_ false))) ())
             ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))

@@ -6446,7 +6446,10 @@
       (accepts "(fn ignore [(x (o/T Task))] i32/T 0)")
       (accepts "(fn make [] (o/T (o/T Task)) (variant _ Some (variant _ None)))")
       (! (accepts "(enum (Box A) (Some A) (None)) (fn ignore [(x (Box Task))] i32/T 0)"))
-      (! (accepts "(fn bad [(f (-> i32/T))] (o/T (r/T (-> i32/T :effects [(call f)]) i32/T)) (variant _ None))"))
+      (accepts "(fn make [(f (-> i32/T))] (o/T (r/T (-> i32/T :effects [(call f)]) i32/T)) (variant _ None))")
+      (! (accepts "(fn bad [(f (-> i32/T)) (x (o/T (r/T (-> i32/T :effects [(call f)]) i32/T)))] i32/T 0)"))
+      (! (accepts "(type/alias Bad (o/T (r/T (-> i32/T :effects [(call f)]) i32/T))) (fn bad [(f (-> i32/T))] Bad (variant _ None))"))
+      (! (accepts "(fn bad [(f (-> i32/T))] (o/T (r/T (-> i32/T :effects []) (-> i32/T :effects [(call g)]))) (variant _ None))"))
       (accepts "(struct Box [(x Task)]) (fn ignore [(b Box)] i32/T 0)"))))
 
 (test "optional result arguments enforce both imported grants even when unused"
@@ -6518,6 +6521,36 @@
       (rejects "Ok read" "Ok tick" "make -> tick -> env.tick")
       (rejects "ref/func tick" "ref/func read" "make -> read -> env.read")
       (rejects "(Err g))) 0" "(Err g))) (apply g)" "tick -> env.tick"))))
+
+(test "returned optional results preserve independent grants through imports and propagation"
+  (let/* [
+    (dep (text/format "(import std/result) (import std/option) "
+      "(fn make [(f (-> i32/T)) (g (-> i32/T)) (flag bool/T)] "
+      "(option/T (option/T (result/T (-> i32/T :effects [(call f)]) (-> i32/T :effects [(call g)])))) "
+      ":effects [] (if flag (return (variant _ Some (variant _ Some (variant _ Ok (lambda [] (f)))))) "
+      "(variant _ Some (variant _ Some (variant _ Err g)))))"))
+    (code (text/format "(import dep) (import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn pass [(a (-> i32/T :effects [(row A)])) (b (-> i32/T :effects [(row B)])) (flag bool/T)] "
+      "(o/T (o/T (r/T (-> i32/T :effects [(row A)]) (-> i32/T :effects [(row B)])))) "
+      ":effects [] (let task (dep/make a b flag) "
+      "(variant _ Some (variant _ Some (try/option (try/option task)))))) "
+      "(fn root [(flag bool/T)] i32/T :effects [tick] (match (pass read tick flag) "
+      "((Some (Some (Err h))) (h)) (_ 0)))"))
+    (drop "(import dep) (fn root [] i32/T :effects [] (do (dep/make (lambda [] 1) (lambda [] 2) true) 0))")
+    (bad (lambda [(input text/T) (library text/T) (why text/T)] bool/T
+      (match (check input library)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check drop dep))
+      (bad (text/replace code "Err h" "Ok h") dep "root -> read -> env.read")
+      (bad (text/replace code "a b flag" "b a flag") dep "cannot verify :effects [(row A)]")
+      (bad (text/replace code "pass read" "pass (do (read) read)") dep "root -> read -> env.read")
+      (bad drop (text/replace dep "(lambda [] (f))" "(do (f) f)") "cannot verify :effects []")
+      (bad drop (text/replace dep "(lambda [] (f))" "(lambda [] (g))") "cannot verify :effects [(call f)]")
+      (bad drop (text/replace dep "Err g" "Err f") "cannot verify :effects [(call g)]"))))
 
 (test "a returned result delegates invocation across imports without granting setup"
   (let/* [

@@ -272,6 +272,8 @@ Use `effect/case-targets` for the fixed argument proof so absent payloads and th
 Run `--model mixedResultInputs --mutate` to check direct calls, forwarding and ignored arguments.
 
 Run `--model independentResults --mutate` to check both dependency lists, including a fixed success callback with a delegated error.
+For returned results under standard options, compare direct forwarding with one `try/option` per layer using `--model optionalDelegation --mutate`.
+Each propagation projects one payload and only a complete summary without `Some` proves absence.
 Run `--model delegatedResults --mutate` to test that removing the selected targets exposes a host call through propagation.
 Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
 Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.

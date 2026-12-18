@@ -266,10 +266,15 @@ An unfinished string still takes precedence over invalid escapes until its closi
 The [reader tests](tests/reader.test.dx) preserve the original UTF-16 spans around decoded strings.
 The [pipeline tests](compiler/pipeline.test.dx) check that an escaped surrogate paired with a raw unit in foreign text leaves later error locations intact.
 
+A function returning a standard result under consecutive standard options can delegate each callback’s permissions to its inputs.
+The [checker](compiler/effect.dx) removes one option at each `try/option` while preserving the result cases through forwarding and explicit returns.
+The [effect verifier](verify/README.md) compares the declared bounds and inferred types with execution for both cases and each absent option.
+
 ## Next small milestone
 
-Allow a returned standard result beneath consecutive standard options to delegate each callback’s permissions to the producing function’s inputs.
-Keep setup separate from invocation and retain independent grants for the two cases through forwarding and explicit returns.
+Infer separate invocation effects for two unbounded closures returned in a standard result beneath consecutive standard options.
+Start with direct constructors, absent options and explicit returns.
+Preserve construction effects and keep incomplete summaries conservative.
 
 ## Implementation notes
 
@@ -860,7 +865,7 @@ The `std/wasm` declaration functions keep their compact output.
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.
 
-A returned standard result can delegate a callback’s host effects to enclosing parameters with `(call f)` or `(row E)`.
+A returned standard result can delegate a callback’s host effects to enclosing parameters with `(call f)` or `(row E)`, including beneath consecutive standard options.
 Each of `Ok` and `Err` can delegate independently, including when the other case has a fixed bound.
 The checker verifies each returned callback in a separate scope and checks propagated errors with the error case’s grants.
 Construction needs its own permissions and propagation preserves the callback’s dependency.

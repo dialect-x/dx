@@ -757,6 +757,32 @@ The checker verifies each case separately, including errors returned early by `t
   (and (= (resolve true) 42) (= (resolve false) 7)))
 ```
 
+You can enclose that result in consecutive standard options.
+Each `try/option` unwraps one layer, leaving the two dependencies separate.
+If an option is absent, there is no callback to invoke.
+Setup still requires permission even when the caller discards the result.
+
+```dx
+(import std/option :as o)
+(import std/result :as r)
+
+(fn/private prepare [(ready bool/T) (run (-> i32/T)) (recover (-> i32/T))]
+  (o/T (r/T (-> i32/T :effects [(call run)]) (-> i32/T :effects [(call recover)])))
+  :effects []
+  (if ready (return (variant _ Some (variant _ Ok run)))
+    (variant _ Some (variant _ Err recover))))
+
+(fn/private forward [(run (-> i32/T :effects [(row A)])) (recover (-> i32/T :effects [(row B)]))]
+  (o/T (r/T (-> i32/T :effects [(row A)]) (-> i32/T :effects [(row B)])))
+  :effects []
+  (variant _ Some (try/option (prepare false run recover))))
+
+(test "the error callback keeps its own permission through optional forwarding"
+  (match (forward (lambda [] 42) (lambda [] 7))
+    ((Some (Err fallback)) (= (fallback) 7))
+    (_ false)))
+```
+
 A function can return a callback with fixed permissions in either or both cases of a standard result.
 A fixed bound on one case can accompany an input dependency on the other.
 For example, `(r/T (-> i32/T :effects [read]) (-> i32/T :effects [retry]))` allows only `read` through the success callback and only `retry` through the error callback.
