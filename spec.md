@@ -408,11 +408,16 @@ Wasm recovery uses the operand’s declared ancestry to reconstruct casts to a k
 On a failed cast branch the value has the instruction’s source type and excludes null if the target accepts it.
 [Recovery checks](tests/cli-recovery.mjs) verify both branch directions, reference identity across modules and single evaluation of the operand.
 
+The [structural reader](compiler/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
+The host slices the original source at those offsets so overlapping forms retain their exact spelling.
+Source-only edits return the count and revised text without reporting individual ranges.
+[Projection tests](tests/select.mjs) check quoted file names, ordered output, partial failures and closed pipes.
+
 ## Next small milestone
 
-Move formatting of selected source forms and spans into dX.
-Reduce per-match calls to the host while preserving order, literal spelling, original offsets and diagnostics.
-Check dense and sparse queries, stdin and resident sessions.
+Shorten the first test run after editing the compiler.
+Avoid unnecessary documentation parsing and redundant engine startup.
+Check discovery order, example locations, cache invalidation and constrained worker settings.
 
 ## Implementation notes
 

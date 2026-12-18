@@ -13,7 +13,11 @@ export function standaloneReader(compiler) {
   let hits, file, replacements
   const api = new WebAssembly.Instance(module, {
     reader: {
-      range(start, end) { hits.push([start, end]) },
+      ranges(count) {
+        for (let i = 0; i < count * 8; i += 8) {
+          hits.push([page.getInt32(i, true), page.getInt32(i + 4, true)])
+        }
+      },
       hit(start, end, h, he, n, ne, rule, line, column) {
         const {label: path, source} = file
         const node = {path, line, column, start, end, text: source.slice(start, end)}
@@ -26,6 +30,7 @@ export function standaloneReader(compiler) {
       },
     },
   }).exports
+  const page = new DataView(api.memory.buffer)
   const {inputText: load, readText: decode} = transfer(api)
   function check(message) {
     if (api.units(message)) throw new Error(decode(message))
@@ -63,16 +68,27 @@ export function standaloneReader(compiler) {
       check(api['document-error'](doc))
       return doc
     },
+    spans({plan}, {roots}, batch, emit) {
+      const view = api.spans(plan, roots)
+      let first = 0
+      for (;;) {
+        const [count, text] = api.rows(view, first, batch)
+        if (count < 0) throw new Error(decode(text))
+        if (!count) return first
+        emit(decode(text))
+        first += count
+      }
+    },
     matches({plan, replacement}, input, write, details) {
       hits = []
       file = input
       replacements = replacement
       try {
-        const patch = api['find-matches'](plan, input.roots, details)
-        check(api['edit-error'](patch))
+        const [count, text] = api['find-matches'](plan, input.roots, details)
+        if (count < 0) throw new Error(decode(text))
         // A preview needs only the original hits and the requested replacement.
-        const updated = write && hits.length ? decode(api['edit-source'](patch)) : undefined
-        return {nodes: hits, updated}
+        const updated = write && count ? decode(text) : undefined
+        return {nodes: hits, count, updated}
       } finally {
         hits = file = replacements = undefined
       }

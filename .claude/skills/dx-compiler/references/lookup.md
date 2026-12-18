@@ -157,8 +157,14 @@ The adapter returns written forms in closing order for syntax inspection.
 For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
 Use `query-info` for the file scope, required literal and original replacement strings.
 Check a file-scoped patch against both the selector library and the installed command after changing request handling.
-Only matches cross the host callback in source order, with optional head and name ranges.
-The patch adapter reports matches after validation and copies edited text to shared memory only for writes.
+The reader renders complete `--spans` records in batches.
+For `--forms` and written ranges it packs at most 8,192 pairs of little-endian UTF-16 offsets into the shared page.
+Consume the pairs before returning from the callback.
+Slice original source at those offsets so nested matches share overlapping input.
+The host flushes buffered rows before reading the next input.
+Detailed matches carry optional head and name ranges in source order.
+The patch adapter reports matches after validation and copies edited text only for writes, checks or `--source`.
+A source-only request returns the edit count without sending each original range.
 Copy at most 32,768 UTF-16 units per page and finish reading each result before reusing the page.
 The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
 Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.

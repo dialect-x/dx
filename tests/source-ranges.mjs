@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {toolModule} from '../tools/standalone.mjs'
 import {rangesOf, standaloneReader} from '../tools/reader.mjs'
+import {transfer} from '../tools/transfer.mjs'
 
 const seed = process.env.DX_COMPILER || localCompiler()
 const compiler = standaloneReader(seed)
@@ -41,7 +42,8 @@ try {
   // Retaining a document must prevent further writes through either input handle.
   {
     const reader = toolModule(seed, resolve('compiler/span.dx'))
-    const api = new WebAssembly.Instance(reader, {reader: {range() {}, hit() {}}}).exports
+    const batches = []
+    const api = new WebAssembly.Instance(reader, {reader: {ranges(count) { batches.push(count) }, hit() {}}}).exports
     const input = api['text-buffer'](1)
     const name = api['text-buffer'](1)
     const page = new DataView(api.memory.buffer)
@@ -55,6 +57,17 @@ try {
     }
     assert.equal(api.memory.buffer.byteLength, 65536)
     assert.throws(() => api.memory.grow(1), RangeError)
+
+    // A complete page must be delivered exactly once even at the end of the file.
+    const {inputText} = transfer(api)
+    for (const [count, expected] of [[0, []], [8192, [8192]], [8193, [8192, 1]]]) {
+      const source = 'λ '.repeat(count)
+      const result = api.ranges(inputText(source), inputText('input.dx'))
+      assert.equal(api.units(api['edit-error'](result)), 0)
+      assert.deepEqual(batches.splice(0), expected)
+      assert.deepEqual(compiler.form_ranges('input.dx', source),
+        Array.from({length: count}, (_, i) => [2 * i, 2 * i + 1]))
+    }
   }
 
   // The host can supply units that no UTF-8 source file can contain.
@@ -90,6 +103,13 @@ try {
   assert.equal(patch.updated, prefix + '(λ "🙂")')
   assert.deepEqual(patch.nodes, [{path: label, line: 2, column: 4, start: offset + 3, end: offset + 4,
     text: 'x', replacement: '"🙂"'}])
+
+  const sourceOnly = compiler.matches(replace, {source, label, roots}, true, false)
+  assert.deepEqual(sourceOnly, {count: 1, nodes: [], updated: patch.updated})
+  const rows = []
+  const query = compiler.compileRequest('(form λ)')
+  assert.equal(compiler.spans(query, {roots}, true, row => rows.push(row)), 1)
+  assert.deepEqual(rows, [`(span ${JSON.stringify(label)} ${offset} ${offset + 5})`])
 
   const nested = '; ]\r\n(😀 ["a\\"b" -0])'
   const written = [[6, 8], [10, 16], [17, 19], [9, 20], [5, 21]]

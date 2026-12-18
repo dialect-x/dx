@@ -4,6 +4,7 @@
 (import std/json)
 (import std/line-index)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/selector)
 (import std/sexp)
@@ -12,8 +13,8 @@
 (import std/utf16)
 (import std/utf8)
 
-; Receives a written form range without source coordinates.
-(import/fn report "reader" "range" [i32/T i32/T] unit/T)
+; Consumes a page of little-endian start and end offsets before the next transfer.
+(import/fn report "reader" "ranges" [i32/T] unit/T)
 
 ; Reports the matched range, optional head and name ranges, rule index and one-based source position.
 (import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
@@ -42,13 +43,29 @@
     (source (try/result (checked data label json)))]
     (variant _ Ok (new File label source))))
 
+; Each range occupies eight bytes of the shared 64 KiB page.
+; Nested forms can overlap, so transfer each pair of offsets and keep the original source.
+(fn/private report-ranges [(forms (array/T reader/Form)) (index i32/T) (used i32/T)] unit/T
+  (if (= index (array/length forms))
+    (if (= used 0) () (report used))
+    (let/* [
+      (form (array/get forms index))
+      (offset (* used 8))
+      (count (+ used 1))]
+      (do
+        (memory/store-i32 transfer/page offset (get form start))
+        (memory/store-i32 transfer/page (+ offset 4) (get form end))
+        (if (= count 8192)
+          (do (report count) (report-ranges forms (+ index 1) 0))
+          (report-ranges forms (+ index 1) count))))))
+
 ; Reports written forms after the entire source parses successfully.
 (fn ranges [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
   (let {:label :source} (try/result (file data name))
     (match (reader/read source)
       ((Ok doc)
         (do
-          (array/for-each (get doc written) (lambda [form] (report (get form start) (get form end))))
+          (report-ranges (get doc written) 0 0)
           (variant _ Ok "")))
       ((Err error) (raise (reader/format-error label source error))))))
 
@@ -57,11 +74,11 @@
   (selector/try-parse-request (try/result (checked data "<selector>"))))
 
 ; Keeps a parsed source and builds its line index only for detailed matches.
-(struct/opaque Document [(source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
+(struct/opaque Document [(label text/T) (source text/T) (tree selector/Document) (mut lines (option/T line-index/T))])
 
 (fn/private parse [(label text/T) (source text/T)] (result/T Document text/T)
   (let tree (try/result (selector/try-read label source))
-    (variant _ Ok (new Document source tree (variant _ None)))))
+    (variant _ Ok (new Document label source tree (variant _ None)))))
 
 ; Reads one document for reuse across queries.
 (fn document [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
@@ -124,15 +141,79 @@
 (fn document-error [(value (result/T Document text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
+; Retains the original ranges and the quoted file prefix for a span listing.
+(struct/opaque Spans [(prefix text/T) (forms (array/T reader/Form))])
+
+; Validates a read-only query before returning any output.
+(fn spans [(q (result/T selector/Request text/T)) (d (result/T Document text/T))] (result/T Spans text/T)
+  (let/* [
+    (request (try/result q))
+    (doc (try/result d))]
+    (match (get request action)
+      ((Select plan)
+        (let/* [
+          (forms (try/result (selector/try-select-forms plan (get doc tree))))
+          (prefix (text/format "(span " (json/quote (get doc label)) " "))]
+          (variant _ Ok (new Spans prefix forms))))
+      (_ (raise "Expected a read-only selector")))))
+
+(fn/private decimal-width [(n i32/T)] i32/T
+  (if (< n 10) 1 (+ 1 (decimal-width (i32// n 10)))))
+
+; Measure complete rows up to one transfer page and allow a single longer row.
+(fn/private measure [(view Spans) (at i32/T) (size i32/T) (batch bool/T)] (pair/T i32/T i32/T)
+  (if (= at (array/length (get view forms))) (pair/make at size)
+    (let/* [
+      (form (array/get (get view forms) at))
+      (offsets (+ (decimal-width (get form start)) (decimal-width (get form end))))
+      ; Count a space and a closing parenthesis on every row and a newline between rows.
+      (row (+ (+ (text/code-unit-length (get view prefix)) offsets) (if (= size 0) 2 3)))]
+      (if (and (> size 0) (> row (- 32768 size))) (pair/make at size)
+        (if batch (measure view (+ at 1) (+ size row) batch) (pair/make (+ at 1) row))))))
+
+; Fills one nonnegative decimal offset backwards and returns its first digit.
+(fn/private digits [(out u16-array/T) (end i32/T) (value i32/T)] i32/T
+  (let at (- end 1)
+    (do
+      (u16-array/set out at (+ 48 (i32/% value 10)))
+      (if (< value 10) at (digits out at (i32// value 10))))))
+
+; Write one packed batch from the end so neither a row nor an offset needs a temporary string.
+(fn/private render [(view Spans) (out u16-array/T) (first i32/T) (i i32/T) (end i32/T)] text/T
+  (let/* [
+    (form (array/get (get view forms) i))
+    (prefix (get view prefix))
+    (width (text/code-unit-length prefix))
+    (space (- (digits out (- end 1) (get form end)) 1))
+    (start (- (digits out space (get form start)) width))]
+    (do
+      (u16-array/set out (- end 1) 41)
+      (u16-array/set out space 32)
+      (u16-array/copy out start (ref/cast u16-array/T prefix) 0 width)
+      (if (= i first) (ref/cast text/T out)
+        (do
+          (u16-array/set out (- start 1) 10)
+          (render view out first (- i 1) (- start 1)))))))
+
+(fn/private rows [(value (result/T Spans text/T)) (first i32/T) (batch bool/T)] (pair/T i32/T text/T)
+  (match value
+    ((Err message) (pair/make -1 message))
+    ((Ok view)
+      (let [next size] (measure view first 0 batch)
+        (if (= next first) (pair/make 0 "")
+          (pair/make (- next first) (render view (u16-array/repeat 0 size) first (- next 1) size)))))))
+
+; Returns the match count and rendered rows, zero at the end or a negative count with a diagnostic.
+(export/values "rows" rows)
+
 (fn/private bare [(form reader/Form)] bool/T
   (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
 
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
-(fn/private describe [(doc Document) (form reader/Form) (rule i32/T) (details bool/T)] unit/T
+(fn/private describe [(doc Document) (form reader/Form) (rule i32/T)] unit/T
   (let/* [
     (start (get form start))
     (end (get form end))
-    (_ (if details () (return (report start end))))
     (point (line-index/position (lines doc) start))
     (line (get point line))
     (column (get point column))]
@@ -143,11 +224,9 @@
           (_ (hit start end (get head start) (get head end) 0 0 rule line column))))
       (_ (hit start end 0 0 0 0 rule line column)))))
 
-; Reports original matches in source order after validating the whole request.
-; Sends ranges alone unless the caller requests matched names and source positions.
-; Returns the edited source for a patch or empty text for a read-only query.
-(fn find-matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (details bool/T)]
-  (result/T text/T text/T)
+; Send original ranges for raw forms and skip per-edit reports for a source-only patch.
+(fn/private matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (details bool/T)]
+  (result/T (pair/T i32/T text/T) text/T)
   (let/* [
     (request (try/result q))
     (doc (try/result d))]
@@ -156,13 +235,24 @@
       ((Select plan)
         (let forms (try/result (selector/try-select-forms plan (get doc tree)))
           (do
-            (array/for-each forms (lambda [form] (describe doc form -1 details)))
-            (variant _ Ok ""))))
+            (if details (array/for-each forms (lambda [form] (describe doc form -1)))
+              (report-ranges forms 0 0))
+            (variant _ Ok (pair/make (array/length forms) "")))))
       ((Replace rules)
-        (let patch (try/result (selector/try-replace-many rules (get doc tree)))
+        (let {:edits :source} (try/result (selector/try-replace-many rules (get doc tree)))
           (do
-            (array/for-each (get patch edits) (lambda [edit] (describe doc (get edit form) (get edit rule) details)))
-            (variant _ Ok (get patch source))))))))
+            (if details (array/for-each edits (lambda [edit] (describe doc (get edit form) (get edit rule)))) ())
+            (variant _ Ok (pair/make (array/length edits) source))))))))
+
+(fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (details bool/T)]
+  (pair/T i32/T text/T)
+  (match (matches q d details)
+    ((Err message) (pair/make -1 message))
+    ((Ok answer) answer)))
+
+; Reports matches in source order after validating the whole request.
+; Returns the match count and optional edited source or a negative count with a diagnostic.
+(export/values "find-matches" find-matches)
 
 ; Formats the original source and reports errors with its file label.
 (fn format [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)

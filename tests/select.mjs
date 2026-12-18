@@ -310,6 +310,55 @@ function checkSourceOutput() {
   assert.equal(readFileSync(file, 'utf8'), input)
 }
 
+async function checkProjections() {
+  const name = 'odd "\\ 🙂\t\n.dx'
+  const file = join(dir, name)
+  const form = '(f ; 🙂\r\n  x)'
+  const count = 8193
+  const source = (form + '\n').repeat(count)
+  const rows = Array.from({length: count}, (_, i) => {
+    const start = (form.length + 1) * i
+    return `(span ${JSON.stringify(name)} ${start} ${start + form.length})`
+  })
+  writeFileSync(file, source, {flag: 'wx'})
+  const spans = command('select', '--spans', '(form f)', name)
+  assert.equal(spans.status, 0, spans.stderr)
+  assert.equal(spans.stdout, rows.join('\n') + '\n')
+  const forms = command('select', '--forms', '(form f)', name)
+  assert.equal(forms.status, 0, forms.stderr)
+  assert.equal(forms.stdout, source)
+  const seen = []
+  assert.equal(run(['--forms', '(form f)', file], session, row => seen.push(row)), rows.length)
+  assert.equal(seen.length, rows.length)
+  assert.ok(seen.every(row => row === form))
+
+  const chunks = []
+  const input = {roots: session.document(name, source)}
+  const request = session.compileRequest('(form f)')
+  assert.equal(session.spans(request, input, true, chunk => chunks.push(chunk)), rows.length)
+  assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.length <= 32768))
+  assert.equal(chunks.join('\n') + '\n', spans.stdout)
+
+  const closed = spawn(dx, ['select', ...flags, '--spans', '(form f)', name], {cwd: dir})
+  closed.stdout.destroy()
+  const [status] = await once(closed, 'close')
+  assert.equal(status, 0)
+
+  // Complete output from earlier inputs survives a parse error in the next one.
+  const broken = join(dir, 'broken.sexp')
+  writeFileSync(broken, '(f)', {flag: 'wx'})
+  const both = command('select', '--spans', '(form f)', name, broken)
+  assert.equal(both.status, 0, both.stderr)
+  assert.equal(both.stdout, spans.stdout + `(span ${JSON.stringify(broken)} 0 3)\n`)
+  writeFileSync(broken, '(f) (')
+  const partial = command('select', '--spans', '(form f)', name, broken)
+  assert.equal(partial.status, 2)
+  assert.match(partial.stderr, /unclosed delimiter/)
+  assert.equal(partial.stdout, spans.stdout)
+  rmSync(broken)
+  rmSync(file)
+}
+
 function checkCache(limits) {
   const root = mkdtempSync(join(dir, 'scan-'))
   const files = ['a.dx', 'b.dx', 'c.dx'].map(name => join(root, name))
@@ -427,6 +476,7 @@ try {
   checkCache({maxFiles: 2})
   checkCache({maxUnits: 6})
   await checkSession()
+  await checkProjections()
   {
     writeFileSync(path, `(import std/selector)
 (import std/result)
@@ -491,6 +541,9 @@ try {
     assert.deepEqual(result, ['g'])
   }
   writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
+  const projection = command('select', '--spans', '(form number)', 'value.json')
+  assert.equal(projection.status, 0, projection.stderr)
+  assert.equal(projection.stdout, '(span "value.json#sexp" 19 46)\n')
   const view = command('select', '(form number)', 'value.json')
   assert.equal(view.status, 0, view.stderr)
   assert.match(view.stdout, /9007199254740993/)

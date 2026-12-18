@@ -124,17 +124,31 @@ export function run(args, session, print) {
   if (revised && (forms || spans || json || write)) throw new Error(usage)
   if (spans && (forms || json || write)) throw new Error(usage)
   if (forms && json) throw new Error('--forms requires a read-only query without --json')
-  print ??= revised ? text => process.stdout.write(text) : console.log
-  return execute(session, session.compileRequest(query), paths, {forms, spans, revised, write, check, workspace}, (hit, path) => {
+  // A supplied callback receives one match at a time, including multiline forms.
+  const batch = !print
+  let output
+  function flush() {
+    // Preserve console.log's handling of consumers that close the pipe early.
+    if (output !== undefined) console.log(output)
+    output = undefined
+  }
+  function line(text) {
+    output = output === undefined ? text : output + '\n' + text
+    if (output.length >= 32768) flush()
+  }
+  print ??= revised ? text => process.stdout.write(text) : line
+  function emit(hit, path) {
     if (revised || forms || spans) return print(hit)
     if (json) return print(JSON.stringify(hit))
     if (hit.line === undefined) return print(hit.path)
     const suffix = hit.replacement === undefined ? '' : ' => ' + (hit.replacement || '<removed>')
     print(`${path}:${hit.line}:${hit.column}: ${hit.text}${suffix}`)
-  })
+  }
+  const options = {forms, spans, batch, revised, write, check, workspace}
+  return execute(session, session.compileRequest(query), paths, options, emit, flush)
 }
 
-function execute(session, request, paths, {forms, spans, revised, write, check, workspace, cached}, emit) {
+function execute(session, request, paths, {forms, spans, batch, revised, write, check, workspace, cached}, emit, flush) {
   const {replacement, file, metadata, required} = request
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
@@ -147,27 +161,31 @@ function execute(session, request, paths, {forms, spans, revised, write, check, 
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   for (const path of files(paths, file, metadata)) {
+    count += scan(path)
+    // Publish this file before the next input can block or fail.
+    flush?.()
+  }
+  return count
+
+  function scan(path) {
     if (metadata) {
       emit(forms ? JSON.stringify(path) : {path})
-      count++
-      continue
+      return 1
     }
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
     const raw = sourceText(path === '-' ? 0 : path)
     const input = cached ? cached(path, raw) : document(session, path, raw)
-    const {label, source} = input
+    const {source} = input
     // Parse even the files we can skip so malformed input always produces a diagnostic.
-    if (required && !source.includes(required)) continue
-    const {nodes, updated} = session.matches(request, input, write || check || revised, !forms && !spans && !revised)
-    if (forms || spans) {
-      const file = spans ? JSON.stringify(label) : null
-      for (const [start, end] of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
-      count += nodes.length
-      continue
+    if (required && !source.includes(required)) return 0
+    if (spans) return session.spans(request, input, batch, emit)
+    const {count, nodes, updated} = session.matches(request, input, write || check || revised, !forms && !revised)
+    if (!count) return 0
+    if (forms) {
+      for (const [start, end] of nodes) emit(source.slice(start, end))
+      return count
     }
-    if (!nodes.length) continue
-    count += nodes.length
     if (check) {
       withSourceLayout(path, workspace, layout => {
         try {
@@ -177,14 +195,13 @@ function execute(session, request, paths, {forms, spans, revised, write, check, 
         }
       })
     }
-    if (revised) {
-      emit(updated, path)
-      continue
+    if (revised) emit(updated, path)
+    else {
+      if (write && source !== updated) replaceFile(path, source, updated)
+      for (const hit of nodes) emit(hit, path)
     }
-    if (write && source !== updated) replaceFile(path, source, updated)
-    for (const hit of nodes) emit(hit, path)
+    return count
   }
-  return count
 }
 
 async function serve(session, paths) {
