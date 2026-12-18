@@ -531,8 +531,9 @@ A nested conditional with no observable effects shrank from 94 bytes to the same
 
 Run `node bench/warm-run.mjs 15` to time cached execution, compiler hashing, running the Wasm directly and writing Wasm and WAT.
 Use `--runs-only` to omit the build and engine comparisons.
-The benchmark selects one compiler before warmup and isolates the command cache.
+The benchmark selects one compiler before warmup and gives each launcher its own temporary command cache.
 Pass a second launcher after the sample count to alternate measurements on the same workload.
+This keeps each checkout's standard library path from invalidating the other launcher's warm entries.
 Every invocation must reproduce the expected output.
 Treat stage times as independent observations because some of the work overlaps.
 
