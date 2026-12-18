@@ -5802,7 +5802,7 @@
     (signature-layout sig (module-scope (get (get bindings interface) types)))))
 
 ; The label receives the tag payload followed by a fresh continuation.
-; Its inputs are the tag replies and its result is the resumed result.
+; Its inferred inputs are the tag replies and its outputs are the resumed computation's results.
 (fn/private resume-clause [(ctx Reconstructor) (handler ResumeHandler) (results ResultLayout) (position i32/T)]
   (result/T Expression ExpressionError)
   (let/* [
@@ -5810,7 +5810,8 @@
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (tag (match handler ((:or (OnLabel i _) (OnSwitch i)) i)))
     (sig (try/result (declare-tag bindings tag) :map-error (lambda [_] failure)))
-    (scope (module-scope (get (get bindings interface) types)))
+    (types (get (get bindings interface) types))
+    (scope (module-scope types))
     (name (source-tag bindings tag))]
     (match handler
       ((OnSwitch _)
@@ -5829,18 +5830,20 @@
           (_ (if (= arity (+ (get payload count) 1)) () (return (raise bad))))
           (cb (match (branch-slot target arity) ((Continuation cb) cb) (_ (return (raise bad)))))
           (captured (get cb shape))
-          (inputs (get captured parameters))
-          (_ (if (and (same-results results (get captured result))
-            (= (get inputs count) (get reply count))
-            (same-suffix inputs reply 0 0))
-            () (return (raise bad))))
+          ; Only the fresh continuation can vary structurally across the transfer.
+          (natural (new CallSignature reply results ""))
+          (exact (same-signature natural captured))
+          (_ (if (or exact (call-fits (variant _ Body bindings) types natural captured)) () (return (raise bad))))
           (out (text/builder))
           (args (do (text/append out "(:on ") (text/append out name) (text/append out " [")
             (write-catch-bindings out payload 0 (list/empty))))
           (ref (new RefType false (get (get cb type) heap)))
           (k (variant Expression Reference (variant ReferenceValue Dynamic ref (variant Expression Fragment "caught"))))
           (values (try/result (transfer-arguments ctx target (list/prepend k args) position) :map-error (lambda [_] bad)))]
-          (do (text/append out (if (= (get payload count) 0) "caught] " " caught] "))
+          (do (if (> (get payload count) 0) (text/append out " ") ())
+            (if exact (text/append out "caught")
+              (do (write-native-signature out "(caught (cont/T " captured) (text/append out ")")))
+            (text/append out "] ")
             (write-expression (list/prepend (variant Expression Transfer target values) (list/empty)) out)
             (text/append out ")")
             (variant _ Ok (variant Expression Fragment (text/of-builder out)))))))))

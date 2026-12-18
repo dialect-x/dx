@@ -593,10 +593,14 @@ A [suspension handler](.claude/skills/dx/references/wasm-interop.md#typing-a-cap
 The compiler checks the reply inputs and native results before using that type for the Wasm handler label.
 A bare name or `_` still infers the original type.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) writes a typed suspension binder when a label changes the captured continuation's signature.
+The [recovery tests](tests/continuation-recovery.mjs) distinguish fresh captures from ordinary payload values and exercise nullable destinations.
+
 ## Next small milestone
 
-Recover resume handlers that branch to a compatible continuation type.
-Keep payload types independent of the captured continuation and preserve the existing output for exact signatures.
+Declare named continuation roots with `cont/type` and `cont/type/private`.
+Preserve a root's open or final status and its underlying callback across construction, binding, suspension and module boundaries.
+Check Wasm type identity by exchanging continuations with independently assembled modules.
 
 ## Implementation notes
 

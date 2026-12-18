@@ -183,7 +183,10 @@ Both forms use the continuation’s final result type and preserve the ordered h
 An uncaught exception propagates to the caller.
 
 A label handler becomes an `:on` clause that transfers the tag payload followed by the captured continuation to the specified label.
-Its continuation takes each reply in declaration order and returns the resumed result.
+By default the continuation takes each reply in declaration order and returns the resumed result.
+When the label narrows a reply type or widens a result type, the reader writes a [typed continuation binder](wasm-interop.md#typing-a-captured-continuation) such as `(caught (cont/T (FnRef []) []))`.
+Only the fresh capture can change signature this way.
+The reader checks the other payload values separately and wraps the capture in `(ref/nullable caught)` for a nullable destination.
 A bad depth reports `UnknownLabel`.
 An incompatible label signature reports `BranchTypeMismatch`.
 Handler order matters when a tag appears more than once.

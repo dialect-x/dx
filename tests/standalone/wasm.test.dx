@@ -170,6 +170,32 @@
         ((Err (Expression (UnsupportedOperandType 1))) true)
         (_ false)))))
 
+; The tag returns a reference from heap 112 (func) or zero (a nullary function type).
+; The label receives a continuation with its own input heap and nullability.
+(fn/private handler-module [(reply i32/T) (input i32/T) (label i32/T)] byte-array/T
+  (binary (byte-array/literal
+    1 23 6 96 0 0 93 0 96 1 100 input 0 93 2 96 0 1 100 reply 96 1 100 1 0
+    3 2 1 5
+    13 3 1 0 4
+    7 5 1 1 102 0 0
+    10 18 1 16 0 2 label 3 32 0 227 1 1 0 0 0 15 11 26 11)))
+
+(test "a handler narrows a continuation input before transfer to a nullable label"
+  (match (wasm/declaration (handler-module 112 0 99) "f")
+    ((Ok source)
+      (text/contains source "(:on tag0 [(caught (cont/T (FnRef []) []))] (leave :b0 (ref/nullable caught)))"))
+    (_ false)))
+
+(test "a handler with matching replies keeps its plain binder"
+  (match (wasm/declaration (handler-module 112 112 100) "f")
+    ((Ok source) (text/contains source "(:on tag0 [caught] (leave :b0 caught))"))
+    (_ false)))
+
+(test "a handler cannot accept a broader input than the tag reply"
+  (match (wasm/declaration (handler-module 0 112 100) "f")
+    ((Err (Expression (BranchTypeMismatch 0))) true)
+    (_ false)))
+
 (test "a catch-all skips later handlers but still checks their labels"
   (let/* [
     (module (lambda [(depth i32/T)] byte-array/T
