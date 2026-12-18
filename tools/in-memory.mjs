@@ -11,21 +11,23 @@
 export function createCompiler(module, standardLibrary) {
   const host = new WebAssembly.Instance(module).exports
 
-  if (!host.memory) throw new TypeError('Rebuild compiler/adapter.dx with --module for the in-memory transfer page')
+  if (!host.memory || !host.offsets) throw new TypeError('Rebuild compiler/adapter.dx with --module for the in-memory transfer page')
   const page = new Uint8Array(host.memory.buffer)
   const view = new DataView(page.buffer)
 
   function inputBuffer(items) {
-    const buffer = host.units(items.length)
-    const capacity = page.length / 4
+    const text = typeof items === 'string'
+    const buffer = (text ? host.units : host.offsets)(items.length)
+    const copy = text ? host['copy-units'] : host['copy-offsets']
+    const capacity = page.length / (text ? 2 : 4)
     for (let offset = 0; offset < items.length; offset += capacity) {
       const count = Math.min(items.length - offset, capacity)
-      if (typeof items === 'string') {
-        for (let i = 0; i < count; i++) view.setInt32(4 * i, items.charCodeAt(offset + i), true)
+      if (text) {
+        for (let i = 0; i < count; i++) view.setUint16(2 * i, items.charCodeAt(offset + i), true)
       } else {
         for (let i = 0; i < count; i++) view.setInt32(4 * i, items[offset + i], true)
       }
-      host['copy-input'](buffer, offset, count)
+      copy(buffer, offset, count)
     }
     return buffer
   }

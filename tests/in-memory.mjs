@@ -5,7 +5,8 @@ import {createCompiler} from '../tools/in-memory.mjs'
 
 const module = new WebAssembly.Module(readFileSync(process.argv[2]))
 assert.deepEqual(WebAssembly.Module.imports(module), [])
-const {memory} = new WebAssembly.Instance(module).exports
+const adapter = new WebAssembly.Instance(module).exports
+const {memory} = adapter
 assert.equal(memory.buffer.byteLength, 65536)
 assert.throws(() => memory.grow(1), RangeError)
 const compiler = createCompiler(module)
@@ -241,7 +242,7 @@ const raw = instantiate(compiler.compile({[entry]: `(fn raw [(n i32/T)] text/T
     (do (u16-array/set units (- n 1) 55296)
       (ref/cast text/T units))))`}, entry)).raw
 const words = memory.buffer.byteLength / 4
-for (const end of [8192, words, 2 * words]) {
+for (const end of [8192, words, 2 * words, 4 * words]) {
   assert.equal(compiler.unpack(raw(end)), 'A'.repeat(end - 1) + '\uD800')
   const prefix = '\uFEFF'.padEnd(end - 1, 'λ')
   for (const invalid of ['\uD800', '\uDC00', '\uD800A', '\uD800\uD800']) {
@@ -249,6 +250,25 @@ for (const end of [8192, words, 2 * words]) {
   }
   const text = prefix + '🙂\0\uFEFF'
   assert.equal(compiler.unpack(compiler.pack(text)), text)
+}
+
+// A host cannot overwrite a packed source through its former input handle or the text reference.
+{
+  const source = '(fn value [] i32/T 42)'
+  const input = adapter.units(source.length)
+  const page = new DataView(memory.buffer)
+  for (let i = 0; i < source.length; i++) page.setUint16(i * 2, source.charCodeAt(i), true)
+  adapter['copy-units'](input, 0, source.length)
+  const packed = adapter.pack(input)
+  const path = compiler.pack(entry)
+  const files = adapter.files()
+  adapter.put(files, path, packed)
+  page.setUint16(0, 0, true)
+  assert.throws(() => adapter['copy-units'](input, 0, 1), WebAssembly.RuntimeError)
+  assert.throws(() => adapter['copy-units'](packed, 0, 1), TypeError)
+  assert.equal(compiler.unpack(packed), source)
+  const checked = adapter.check(adapter.open(path, adapter.loader(files, adapter.files()), 0))
+  assert.equal(compiler.unpack(adapter.diagnostic(checked)), '')
 }
 
 // Retain offsets wider than 16 bits and a signed invalid coordinate on the next page.

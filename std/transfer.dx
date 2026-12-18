@@ -37,6 +37,20 @@
       (do (array/set items (+ offset i) (memory/load-i32 page (* i 4)))
         (read-words items offset i)))))
 
+; Copies the first `count` little-endian UTF-16 units of the page into `items` at `offset`.
+(fn read-units [(items u16-array/T) (offset i32/T) (count i32/T)] unit/T
+  (match count
+    (0 ())
+    (1 (u16-array/set items offset (memory/load-u16 page 0)))
+    ; A 32-bit load supplies two consecutive units and each packed store keeps its low 16 bits.
+    (_ (let/* [
+      (i (- count 2))
+      (pair (memory/load-i32 page (* i 2)))
+      (at (+ offset i))]
+      (do (u16-array/set items at pair)
+        (u16-array/set items (+ at 1) (i32/>>> pair 16))
+        (read-units items offset i))))))
+
 ; Counts the UTF-16 code units in a text result.
 (fn unit-count [(s text/T)] i32/T (text/code-unit-length s))
 

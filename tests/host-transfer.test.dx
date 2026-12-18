@@ -17,3 +17,19 @@
       (transfer/write-text "A🙂" 2 1)
       (transfer/read-bytes out 2 2)
       (equal/same out (byte-array/literal 61 216 66 222)))))
+
+(test "words keep all 32 bits at a nonzero destination offset"
+  (let words (transfer/word-buffer 3)
+    (do
+      (transfer/write-bytes (byte-array/literal 0 1 0 1 0 255 255 255 255) 1 8)
+      (transfer/read-words words 1 2)
+      (equal/same words (array/literal i32/T 0 65537 -1)))))
+
+(test "an odd page of UTF-16 units preserves the first slot and both halves of each word"
+  (let units (u16-array/repeat 10 5)
+    (do
+      (transfer/write-text "λ🙂" 0 3)
+      (transfer/read-units units 1 3)
+      (and (= (u16-array/get units 0) 10) (= (u16-array/get units 1) 955)
+        (= (u16-array/get units 2) 55357) (= (u16-array/get units 3) 56898)
+        (= (u16-array/get units 4) 10)))))

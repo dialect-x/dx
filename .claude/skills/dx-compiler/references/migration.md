@@ -1166,6 +1166,8 @@ Use the rebuilt command to emit the in-memory seed so that a successful rebuild 
 Build the [host interface](../../../../compiler/adapter.dx) with `./dx build --module compiler/adapter.dx -o FILE.wasm`.
 Its public functions and fixed transfer page define the Wasm interface used by [the JavaScript binding](../../../../tools/in-memory.mjs).
 After changing the transfer interface, use the command seed to rebuild the adapter before using it as an in-memory seed.
+Keep signed offsets at 32 bits when packing UTF-16 input.
+Test an odd final page, a surrogate pair across pages and attempted writes through both the input handle and the returned text.
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
 Use `compiler.snapshot(files)` for repeated builds from fixed sources.
 The snapshot exposes `compile(entry, names)` for selected exports, `compile(entry)` for plain modules and `buildCommand(entry)` for WASI commands.

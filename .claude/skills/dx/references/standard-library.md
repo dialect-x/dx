@@ -1645,6 +1645,7 @@ Copy the data out before reusing the page.
 
 Use `transfer/byte-buffer` and `transfer/read-bytes` to receive up to 65,536 bytes per page.
 Use `transfer/word-buffer` and `transfer/read-words` for up to 16,384 signed 32-bit words in little-endian order.
+Use `transfer/read-units` to receive up to 32,768 little-endian UTF-16 units into a `u16-array/T`.
 For output, pair `transfer/byte-count` with `transfer/write-bytes` or `transfer/unit-count` with `transfer/write-text`.
 Text uses little-endian UTF-16 and a page holds up to 32,768 code units, including a possible trailing high surrogate.
 
