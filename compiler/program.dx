@@ -98,15 +98,21 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new body/Function sig body))))
 
-; Retains checked dependencies for effect analysis while their entire library graph stays fixed.
-(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)])
+; Retains checked standard bodies for effect analysis and optional editor specialization roots.
+(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
+  (roots (option/T instance/Cache))])
+
+(fn/private roots [(cache (option/T Dependencies))] (option/T instance/Cache)
+  (match cache ((Some stored) (get stored roots)) (_ (variant _ None))))
 
 ; Starts a fresh body cache or reads from an independent editor baseline.
 ; A new body holds its revision's symbol index, so never publish it into the baseline.
-(fn dependency-cache [(baseline (option/T Dependencies) :default (variant _ None))] Dependencies
-  (match baseline
-    ((Some prior) (new Dependencies (get prior items) false))
-    ((None) (new Dependencies (map/create) true))))
+; Only the editor reuses checked local functions across requests.
+(fn dependency-cache [(baseline (option/T Dependencies) :default (variant _ None)) (editor bool/T :default false)] Dependencies
+  (let reuse (if editor (variant (option/T instance/Cache) Some (instance/cache (roots baseline))) (variant _ None))
+    (match baseline
+      ((Some prior) (new Dependencies (get prior items) false reuse))
+      ((None) (new Dependencies (map/create) true reuse)))))
 
 ; Callers still prove each bound against the current expression and its callback arguments.
 (fn/private dependency [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
@@ -335,7 +341,7 @@
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
-        (_ (try/result (instance/check index items)))
+        (_ (try/result (instance/check index items (roots dependencies))))
         (_ (try/result (effect/check index items previous (match dependencies
           ((None) check-definition)
           ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))))]

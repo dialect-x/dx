@@ -169,6 +169,28 @@
       (ref/same (array/get first 1) (array/get second 1))
       (! (ref/same (array/get first 1) (array/get changed 1))))))
 
+(test "a changed argument selects a growing default method in a reused dependency"
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (_ (adapter/put files "dep.dx" (text/format
+      "(trait Measure (read [Self] i32/T :default fallback))\n"
+      "(struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T)\n"
+      "(impl Measure bool/T (read bit)) (fn/private bit [(n bool/T)] i32/T 0)\n"
+      "(fn/private (fallback (T Measure)) [(x T)] i32/T\n  (method Measure read (new Box x)))\n"
+      "(fn (run (T Measure)) [(x T)] i32/T (method Measure read x))")))
+    (check (lambda [(arg text/T)]
+      (let revision (adapter/copy-files files)
+        (do
+          (adapter/put revision "app.dx" (text/format "(import dep) (fn read [] i32/T (dep/run " arg "))"))
+          (adapter/check (adapter/open "app.dx" (adapter/loader revision library) false))))))]
+    (and
+      (result/is-ok (check "true"))
+      (match (check "42")
+        ((Err "dep.dx:5:3: expanding generic method is unsupported") true)
+        (_ false))
+      (result/is-ok (check "false")))))
+
 (test "an edit to one optional result case invalidates its callers and recovers"
   (let/* [
     (files (adapter/files))

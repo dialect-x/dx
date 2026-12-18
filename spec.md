@@ -461,11 +461,15 @@ The [lexical path argument](verify/README.md#lexical-paths) establishes idempote
 The [path tests](tests/path.test.dx) cover 15,624 generated paths and all 65,536 single-unit components.
 Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of the implementation.
 
+The [specialization checker](compiler/instance.dx) reuses the generic references of unchanged checked functions from one independent editor pass.
+Each edit still resolves method calls and checks for growing types in the current program.
+The [editor tests](compiler/pipeline.test.dx) change a caller to select an expanding default method in an unchanged dependency.
+
 ## Next small milestone
 
-Reduce repeated specialization work during editor checks.
-Reuse references only when the earlier checked body is still valid and rerun dispatch and growth checks against the current program.
-Compare diagnostics and generated code across changing callers and dependencies.
+Reduce the time to diagnose a bad edit in a large entry module.
+Follow dependencies in diagnostic order while reusing only checked functions that still have the same resolved declaration.
+Compare errors and repairs with a fresh checker, including cyclic imports and a dependency with its own error.
 
 ## Implementation notes
 
@@ -1739,7 +1743,8 @@ Otherwise, effect analysis can reuse standard helper bodies checked in the indep
 The [effect checker](compiler/effect.dx) reuses a completed proof only when every function with an explicit `:effects` bound retains its checked body.
 A change to any such function restarts the full proof in declaration order.
 The checker still validates callback arguments and results in [edited functions](compiler/revision.test.dx).
-It also revalidates specialization growth, exports and tests.
+It can reuse a list of generic references and method calls only for the identical checked function in its original slot.
+Every pass rebuilds the specialization graph and revalidates growth, exports and tests.
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
 Builds still check bodies afresh.

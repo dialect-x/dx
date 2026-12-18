@@ -78,6 +78,9 @@ Use `signature/has-hole` to exclude results with nested inference holes before r
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
 The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
 Check the entire graph for specialization growth after assembling the functions in source order.
+The [specialization cache](../../../../compiler/instance.dx) retains only references collected before following specialized edges.
+Require checked function identity at the same slot before reusing them.
+Change a caller’s type while reusing its dependency and compare method selection and growth diagnostics with a fresh session.
 For [effect checking](../../../../compiler/effect.dx), compare each function with an explicit bound by identity with the function in its slot in the previous successful check.
 If one changed, revisit all bounded functions in declaration order because proofs with the same permitted imports share visits.
 Recheck the entry and keep every namespace from one file on the same source object so recorded positions and call reports agree.
