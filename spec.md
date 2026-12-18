@@ -516,6 +516,8 @@ Keep the compiler and standard library buildable with the pinned seed before usi
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](README.md#compile-dx-in-memory).
 The pure [text change API](std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.
+Each ranged edit copies the retained prefix, replacement and suffix directly into one packed buffer.
+An isolated surrogate from foreign text occupies one column and an edit may join two isolated units into a pair.
 Whole replacements reset the document and invalid ranges fail the batch without affecting the previous snapshot.
 A snapshot and its descendants share one syntax cache for the last successfully loaded source graph.
 Checks and builds reuse parsed documents only when both the path and text agree.

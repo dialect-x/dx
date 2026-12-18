@@ -18,6 +18,24 @@
     ((Ok value) (text/= value "ab\nc"))
     (_ false)))
 
+(test "edits preserve isolated host units and can join them into a pair"
+  (let/* [
+    (input (ref/cast text/T (u16-array/literal 65 55357 45 56898 66)))
+    (left (edit 0 0 0 1 "x"))
+    (right (edit 0 4 0 5 "y"))
+    (join (edit 0 2 0 3 ""))
+    (split (edit 0 2 0 2 "!"))]
+    (and
+      (match (text-change/try-apply input (array/literal _ left right))
+        ((Ok value) (text/= value (ref/cast text/T (u16-array/literal 120 55357 45 56898 121))))
+        (_ false))
+      (match (text-change/try-apply input (array/literal _ left right join))
+        ((Ok "x🙂y") true)
+        (_ false))
+      (match (text-change/try-apply input (array/literal _ join split))
+        ((Err 1) true)
+        (_ false)))))
+
 (test "an invalid intermediate range fails even before a full replacement"
   (array/all (array/literal text-change/T
     (edit 0 1 0 2 "") (edit 0 0 0 1 "") (edit 0 3 1 0 "") (edit 1 0 0 2 "")

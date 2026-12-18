@@ -1,10 +1,27 @@
 (import std/array)
 (import std/line-index)
 (import std/result)
-(import std/text)
 
 ; Replaces the whole document or a half-open range of zero-based UTF-16 positions.
 (enum T (Replace text/T) (Edit line-index/Position line-index/Position text/T))
+
+; Copy retained units into the new document without validating unrelated host text.
+; The line index has already ruled out a split inside a surrogate pair or CRLF.
+(fn/private splice [(input text/T) (start i32/T) (end i32/T) (value text/T)] text/T
+  (let/* [
+    (tail (- (text/code-unit-length input) end))
+    (size (text/code-unit-length value))
+    (_ (if (and (= start 0) (= tail 0)) (return value) ()))
+    (_ (if (and (= start end) (= size 0)) (return input) ()))
+    (kept (+ start tail))
+    (_ (if (> size (- 2147483647 kept)) (trap) ()))
+    (out (u16-array/repeat 0 (+ kept size)))
+    (source (ref/cast u16-array/T input))]
+    (do
+      (u16-array/copy out 0 source 0 start)
+      (u16-array/copy out start (ref/cast u16-array/T value) 0 size)
+      (u16-array/copy out (+ start size) source end tail)
+      (ref/cast text/T out))))
 
 (fn/private apply-from [(input text/T) (changes (array/T T)) (i i32/T)] (result/T text/T i32/T)
   (if (= i (array/length changes)) (variant _ Ok input)
@@ -16,10 +33,11 @@
           (a (try/result (result/of-option (line-index/maybe-utf16-offset index start) i)))
           (b (try/result (result/of-option (line-index/maybe-utf16-offset index end) i)))
           (_ (if (> a b) (raise i) ()))]
-          (text/format (text/slice input 0 a) value (text/slice input b (text/code-unit-length input))))))
+          (splice input a b value))))
       (apply-from next changes (+ i 1)))))
 
 ; Applies changes in order with each range measured against the preceding result.
+; Preserves unpaired units outside the edited range and rejects splitting an existing pair.
 ; @returns The final text or the zero-based index of the first invalid change.
 (fn try-apply [(input text/T) (changes (array/T T))] (result/T text/T i32/T)
   (apply-from input changes 0))
