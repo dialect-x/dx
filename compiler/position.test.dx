@@ -220,11 +220,30 @@
       ((Ok graph) graph) (_ (trap))))
     (prepared (match (pipeline/prepare input "function" "") ((Ok value) value) (_ (trap))))
     (locate (lambda [(path text/T)] (text/format "a\"b/" path)))]
-    (match (pipeline/selector-forms prepared "(any (atom fn) (atom id))" :locate locate)
+    (match (pipeline/selector-forms (with prepared {locate locate}) "(any (atom fn) (atom id))" :definitions true)
       ((Ok answer) (text/= answer (text/format
         "(type \"fn\" (span 1 3) :type () :definition ())\n"
         "(type \"id\" (span 4 6) :type (-> i32/T i32/T) :result i32/T :definition \"a\\\"b/sample.dx:1:5\")")))
       (_ false))))
+
+(test "display paths leave cached positions relative and preserve independent type and definition misses"
+  (let/* [
+    (code "(fn f [(x i32/T)] i32/T x)")
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (raw (match (pipeline/prepare input "function" "" :editor true) ((Ok value) value) (_ (trap))))
+    (shown (with raw {locate (lambda [path] (text/format "ws 🪶/" path))}))
+    (target "ws 🪶/sample.dx:1:9")
+    (matches (text/format "[{\"start\":8,\"end\":9,\"definition\":\"" target "\"},"
+      "{\"start\":24,\"end\":25,\"definition\":\"" target "\"}]"))]
+    (and
+      (match (pipeline/query shown 1 25 true) ((Ok value) (text/= value target)) (_ false))
+      (match (pipeline/query-offset shown 0 true) ((Ok "") true) (_ false))
+      (match (pipeline/query-offset shown 24 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/query-offsets shown (array/literal i32/T 24 0) true)
+        ((Ok rows) (text/= rows (text/format "[\"" target "\",null]"))) (_ false))
+      (match (pipeline/query-selector shown "(atom x)" true) ((Ok rows) (text/= rows matches)) (_ false))
+      (match (pipeline/references shown (variant _ Offset 24)) ((Ok rows) (text/= rows matches)) (_ false))
+      (match (pipeline/query-offset raw 24 true) ((Ok "sample.dx:1:9") true) (_ false)))))
 
 (test "combined queries preserve misses and repeated positions in one checked snapshot"
   (let/* [

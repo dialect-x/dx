@@ -84,6 +84,12 @@ try {
   assert.equal(pipe(unsaved, 'type', '--sexp', '--with-definition', '-', '--select', '(any (atom fn) (atom value))'),
     '(type "fn" (span 7 9) :type () :definition ())\n' +
     '(type "value" (span 10 15) :type (-> i32/T) :result i32/T :definition "<stdin>:2:5")\n')
+  assert.deepEqual(JSON.parse(pipe(unsaved, 'type', '--with-definition', '-', '--offsets', '7', '10')), [
+    {type: null, definition: null}, {type: '(-> i32/T)', definition: '<stdin>:2:5'},
+  ])
+  assert.equal(pipe(unsaved, 'definition', '-', '2', '5'), '<stdin>:2:5\n')
+  assert.deepEqual(JSON.parse(pipe(unsaved, 'references', '-', '--select', '(atom value)')),
+    [{start: 10, end: 15, definition: '<stdin>:2:5'}])
   const standard = JSON.parse(run(0, 'definition', file, '--select', '(atom p/make)').stdout)
   const forms = run(0, 'type', '--sexp', '--with-definition', file, '--select', '(atom p/make)').stdout.trimEnd().split('\n')
   for (const mode of ['type --sexp --with-definition', 'type --with-definition --sexp']) {

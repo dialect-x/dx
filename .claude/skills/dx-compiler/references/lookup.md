@@ -42,7 +42,9 @@ The public build session accepts only `build` and sends the internal `module` re
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 Use `session check` for the public checker so `compiler/session-request.dx` validates coordinates and rejects build and evaluation requests.
 Preserve spaces in selector text and quoted overlays when normalizing argument separators.
-The launcher maps definition paths through the same grants as one-shot queries.
+The launcher supplies the same display roots as one-shot queries.
+The compiler caches successful inspection replies as UTF-8 bytes after resolving any definition paths.
+Compare a large repeated reply with a fresh query using `node bench/query-session.mjs compiler/body.dx` and rerun `tests/commands.sh check-edits project-edits` for dependency changes.
 Exercise malformed requests followed by valid ones with `node tests/check-session.mjs --compiler FILE.wasm --overlay`.
 For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
 Use `source/create` for new text and `source/lines` for repeated conversions in a checked snapshot.
@@ -249,9 +251,10 @@ Return the same [S-expression](../../dx/references/commands.md#querying-host-acc
 Exercise dependency edits with `node tests/check-session.mjs --compiler FILE.wasm --annotations`.
 
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
-The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
+The launcher passes `-- --locations ROOT STANDARD` before position arguments for definition, reference and paired queries.
+For the resident checker it supplies both roots after `session check` at startup.
+Apply the display function only to nonempty definitions in `pipeline/Prepared` so raw positions remain reusable with relative paths.
 For `dx type --sexp`, the compiler renders each form in `pipeline/selector-forms`.
-With `--with-definition`, the launcher passes both display roots after `--` in the query arguments or after `session check` at startup.
 For saved and unsaved queries, compare the session's `forms` string with the one-shot output after removing the final newline.
 Keep these labels independent of WASI directory grants and compare their rendered locations with the JSON responses for stdin, workspace files and standard modules.
 

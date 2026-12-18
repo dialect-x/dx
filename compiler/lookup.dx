@@ -203,16 +203,20 @@
     (option/value-or (text/parse-i32 (array/get parts (+ start i))) -1))))
 
 ; These roots affect printed locations only and never select a directory grant.
+; The launcher supplies canonical roots and the loader normalizes all paths except the local ./std/ prefix.
 (fn/private locations [(root text/T) (standard text/T) (stdin bool/T)] (-> text/T text/T)
   (lambda [answer]
     (if (and stdin (text/starts-with answer "<stdin>:")) answer
-      (path/resolve (if (text/starts-with answer "std/") standard root) answer))))
+      (let base (if (text/starts-with answer "std/") standard root)
+        (if (and (text/starts-with base "/") (! (text/starts-with answer ".")))
+          (path/join base answer) (path/resolve base answer))))))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
   (reuse (option/T source/Cache) :optional)
-  (example (option/T text/T) :default (variant _ None))]
+  (example (option/T text/T) :default (variant _ None))
+  (locate (option/T (-> text/T text/T)) :optional)]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
@@ -285,7 +289,8 @@
     (original (try/result (program request (match query
       ((:or (Tests) (TestList) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs)) (variant _ Some files))
       (_ (variant _ None))) :reuse reuse :overlay overlay :example example)))
-    (prepared (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0)))))
+    (base (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0)))))
+    (prepared (match locate ((Some show) (with base {locate show})) (_ base)))
     (input (get prepared graph))
     (index (get prepared index))
     (start (option/value-or owner (get input entry)))]
@@ -302,11 +307,9 @@
             :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
             (let rows (try/result (pipeline/selector-forms prepared expression))
               (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
-          ((:array "--sexp" "--with-definition" root standard "--select" expression)
+          ((:array "--sexp" "--with-definition" "--select" expression)
             :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
-            (let/* [
-              (locate (locations root standard (match (get request entry) ((None) true) (_ false))))
-              (rows (try/result (pipeline/selector-forms prepared expression :locate locate)))]
+            (let rows (try/result (pipeline/selector-forms prepared expression :definitions true))
               (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
           ((:array "--with-definition" "--select" expression)
             :when (and (match query ((TypeAt) true) (_ false)) (match owner ((None) true) (_ false)))
@@ -394,7 +397,7 @@
       (new Watched 3 path bytes))))
 
 (struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
-  (mut answers (map/T text/T text/T))])
+  (mut answers (map/T text/T byte-array/T))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
@@ -457,7 +460,8 @@
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
       :reuse (variant _ Some (get cache documents)) :overlay overlay)))
     (_ (set cache sources (get edit sources)))
-    (prepared (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
+    (base (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
+    (prepared (with base {locate (get cache locate)}))
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
         (option/map (get file content) (lambda [source] (get source text))))))))
@@ -476,15 +480,16 @@
       ((Some file) (variant _ Ok (get file content)))
       (_ (do (set reads covered false) (read (get entry separate) path))))))
 
+; Save the bytes sent over the line protocol so a repeated reply needs no UTF-8 conversion.
 (fn/private inspect [(cache SessionCache) (entry Input) (overlay (option/T text/T)) (line text/T)
   (kind Query) (name text/T) (run (-> pipeline/Prepared (result/T text/T text/T)))
-  (reads (option/T PreviewReads) :optional)] (result/T text/T text/T)
+  (reads (option/T PreviewReads) :optional)] (result/T byte-array/T text/T)
   (let/* [
     (state (try/result (snapshot cache entry kind name :overlay overlay)))
     (_ (match (map/get (get state answers) line)
       ((Some answer) (return (variant _ Ok answer)))
       (_ ())))
-    (answer (try/result (apply run (get state prepared))))]
+    (answer (encoded (try/result (apply run (get state prepared)))))]
     (do
       (match reads
         ((Some {covered false}) (return (variant _ Ok answer)))
@@ -531,7 +536,7 @@
             (map/put current path item)
             (variant _ Ok (get item content))))))))
 
-(fn/private reply [(cache SessionCache) (entry Input) (input text/T) (checker bool/T)] (result/T text/T text/T)
+(fn/private reply [(cache SessionCache) (entry Input) (input text/T) (checker bool/T)] (result/T byte-array/T text/T)
   (let line (if checker (try/result (session-request/try-checker input)) input)
     (if (text/starts-with line "check-source ")
       (let request (try/result (session-request/try-parse line))
@@ -539,7 +544,7 @@
       (query-reply cache entry line (variant _ None)))))
 
 (fn/private query-reply [(cache SessionCache) (entry Input) (line text/T) (overlay (option/T text/T))]
-  (result/T text/T text/T)
+  (result/T byte-array/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
       (type-only (text/starts-with line "eval --type "))
@@ -560,14 +565,14 @@
       (expression (try/result (json/read-string (match selection ((Some fields) (get fields second)) (_ payload)))
         :map-error (lambda [_] "expected a JSON string containing one expression")))
       (value (try/result (pipeline/evaluate expression :type-only type-only :imports imports)))]
-      (variant _ Ok (match value
+      (variant _ Ok (encoded (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
         ((Typed type) (text/format "{\"ok\":true,\"type\":" (json/quote type) "}"))
         ((Compiled type shape bytes)
           (text/format "{\"ok\":true,\"type\":" (json/quote type)
             ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
-            ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
+            ",\"wasm\":\"" (base64/encode bytes) "\"}"))))))
     (match (text/split line " ")
       ((:array "patch" _ :rest)
         (let reads (new PreviewReads true)
@@ -604,9 +609,7 @@
           (expression (get fields second))]
           (inspect cache entry overlay line (variant _ TypeAt) "--sexp"
             (lambda [prepared]
-              (let forms (try/result (if combined
-                (pipeline/selector-forms prepared expression :locate (get cache locate))
-                (pipeline/selector-forms prepared expression)))
+              (let forms (try/result (pipeline/selector-forms prepared expression :definitions combined))
                 (variant _ Ok (text/format "{\"ok\":true,\"forms\":" (json/quote forms) "}")))))))
       ((:as (:array "type" "--with-definition" (:or "--select" "--offsets") _ :rest) parts)
         (inspect cache entry overlay line (variant _ TypeAt) "--with-definition"
@@ -630,8 +633,8 @@
             (lambda [prepared]
               (let answers (try/result (pipeline/query-offsets prepared (offsets parts 2) definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
-      ((:array "build") (build-reply cache entry false))
-      ((:array "module") (build-reply cache entry true))
+      ((:array "build") (result/map (build-reply cache entry false) encoded))
+      ((:array "module") (result/map (build-reply cache entry true) encoded))
       ((:array "check")
         (inspect cache entry overlay line (variant _ Check) ""
           (lambda [prepared]
@@ -678,9 +681,9 @@
       (map/create) (map/create) locate))]
     (match (cli/fold-stdin-lines ()
       (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
-        (variant _ Ok (cli/println (match (reply cache entry line checker)
-          ((Ok answer) answer)
-          ((Err message) (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))
+        (variant _ Ok (match (reply cache entry line checker)
+          ((Ok bytes) (do (cli/write-bytes bytes) (cli/print "\n")))
+          ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
@@ -708,6 +711,15 @@
           (_ (trap)))
         (test-batch entry query names blocks (+ at 1) documents)))))
 
+(fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
+  (result/T Output text/T)
+  (match names
+    ((:array "--locations" root standard :rest arguments)
+      :when (match query ((:or (TypeAt) (DefinitionAt) (References)) true) (_ false))
+      (batch entry owner query arguments
+        :locate (locations root standard (match (get entry entry) ((None) true) (_ false)))))
+    (_ (batch entry owner query names))))
+
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     ((:or (Tests) (TestList)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
@@ -722,7 +734,7 @@
         (match names ((:or (:array) (:array "check") (:array "check" _ _)) true) (_ false)))
         (session entry names)
         (do (cli/eprintln "session [check [ROOT STANDARD]] requires --entry without --from or --test-block") (cli/exit 1))))
-    (_ (match (batch entry owner query names)
+    (_ (match (one-shot entry owner query names)
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Module data)) (cli/write-bytes data))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))

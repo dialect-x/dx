@@ -112,10 +112,14 @@ The [batch checks](tests/dx-test.mjs) compare each module, listing and diagnosti
 The checker reuses completed call signatures by caller namespace and spelling after resolving lexical bindings.
 Body checks own their callback flags and [editor passes](compiler/program.test.dx) retain individual source reports.
 
+The dX checker renders JSON and S-expression definition paths against the launcher's display roots.
+The [position tests](compiler/position.test.dx) keep the underlying answers relative and preserve misses.
+The resident checker retains successful inspections as UTF-8 bytes and revalidates every input before returning a cached reply.
+
 ## Next small milestone
 
-Render JSON definition paths in dX for one-shot and resident checker queries.
-Keep raw adapter paths relative, preserve missing answers and compare responses for standard imports, unsaved text and stdin.
+Reduce compilation time for executable test suites while keeping concurrent workers within the memory budget.
+Compare cold and warm runs, test listings and the contents of each cache record.
 
 ## Implementation notes
 

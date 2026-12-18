@@ -35,8 +35,12 @@
     ((Private _) (text/format "private " label " " name))))
 
 ; Pairs an expanded source graph with its resolved symbols.
+; The display function maps successful definition answers without changing cached source paths.
 (struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))
-  (positions (option/T position/Cache)) (mut validation (option/T (result/T position/Checked text/T)))])
+  (positions (option/T position/Cache)) (mut validation (option/T (result/T position/Checked text/T)))
+  (locate (-> text/T text/T))])
+
+(fn/private relative [(answer text/T)] text/T answer)
 
 (fn/private expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
   (if (! (view/needs-expansion input)) (variant _ Ok input)
@@ -47,7 +51,7 @@
 (fn/private resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)] (result/T Prepared text/T)
   (let index (try/result (symbol/collect input) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index (variant _ None)
-      (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None)))))
+      (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None) relative))))
 
 ; Resolves the program after expanding packed traits when present.
 (fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
@@ -412,7 +416,7 @@
     (input (try/option (revision/plan (get old graph) expanded)))
     (index (try/option (option/of-result (symbol/collect input (variant _ Some (get pass index))))))]
     (variant _ Some (new Prepared input index (variant _ None)
-      (variant _ Some (position/cache input index (get pass functions))) (variant _ None)))))
+      (variant _ Some (position/cache input index (get pass functions))) (variant _ None) relative))))
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
 ; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.
@@ -473,15 +477,21 @@
           (text/replace (array/get reports i) "\n" "\n  ") ")")))
         (variant _ Ok (text/format "(reports\n" (text/join entries "\n") ")")))))))
 
+(fn/private display [(prepared Prepared) (answer text/T) (definition bool/T)] text/T
+  (if (and definition (! (text/= answer ""))) (apply (get prepared locate) answer) answer))
+
 ; Looks up a type or definition using one-based Unicode scalar coordinates.
 (fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
   (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
-    (result/map-error (position/query (get prepared graph) (get prepared index) line column definition :cache (get prepared positions))
-      signature/format-error)))
+    (let answer (try/result (position/query (get prepared graph) (get prepared index) line column definition
+      :cache (get prepared positions)) :map-error signature/format-error)
+      (variant _ Ok (display prepared answer definition)))))
 
 ; Looks up a type or definition at an original selector offset.
 (fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
-  (position/query-offset (get prepared graph) (get prepared index) at definition :cache (get prepared positions)))
+  (let answer (try/result (position/query-offset (get prepared graph) (get prepared index) at definition
+    :cache (get prepared positions)))
+    (variant _ Ok (display prepared answer definition))))
 
 (fn/private encode-answer [(answer text/T)] text/T
   (if (text/= answer "") "null" (json/quote answer)))
@@ -490,7 +500,7 @@
 (fn query-offsets [(prepared Prepared) (offsets (array/T i32/T)) (definition bool/T)] (result/T text/T text/T)
   (let/* [
     (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition :cache (get prepared positions))))
-    (values (array/map answers encode-answer))]
+    (values (array/map answers (lambda [answer] (encode-answer (display prepared answer definition)))))]
     (variant _ Ok (text/format "[" (text/join values ",") "]"))))
 
 ; Build the parent index only on demand and discard it with the prepared graph.
@@ -540,7 +550,7 @@
     (field (if definition "definition" "type"))
     (rows (array/init (array/length spans) (lambda [i]
       (let span (array/get spans i)
-        (match-json (get span start) (get span end) field (encode-answer (array/get answers i)))))))]
+        (match-json (get span start) (get span end) field (encode-answer (display prepared (array/get answers i) definition)))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Extracts the outer arrow result without confusing nested callbacks or trailing effects.
@@ -580,7 +590,7 @@
             (text/format "\"start\":" (get span start) ",\"end\":" (get span end) ",")))
         (_ ""))
         (text/format "{" prefix "\"type\":" (encode-answer (array/get (get hits types) i))
-          ",\"definition\":" (encode-answer (array/get (get hits definitions) i)) "}")))))]
+          ",\"definition\":" (encode-answer (display prepared (array/get (get hits definitions) i) true)) "}")))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Resolves types and definitions against one recording of the checked bodies.
@@ -593,13 +603,13 @@
     (details prepared (array/map spans (lambda [span] (get span start))) :spans spans)))
 
 ; Renders selected atoms as S-expressions with unquoted types and outer arrow results.
-; @param locate Resolves definition paths for display when supplied.
-(fn selector-forms [(prepared Prepared) (expression text/T) (locate (option/T (-> text/T text/T)) :optional)]
+; @param definitions Includes resolved locations and uses an empty form for misses.
+(fn selector-forms [(prepared Prepared) (expression text/T) (definitions bool/T :default false)]
   (result/T text/T text/T)
   (let/* [
     (spans (try/result (atoms prepared expression)))
     (offsets (array/map spans (lambda [span] (get span start))))
-    (hits (try/result (answers prepared offsets (match locate ((Some _) true) (_ false)))))
+    (hits (try/result (answers prepared offsets definitions)))
     (code (get (get (array/get (get (get prepared graph) units) 0) source) text))
     (rows (array/init (array/length spans) (lambda [i]
       (let/* [
@@ -608,11 +618,9 @@
         (end (get span end))
         (type (array/get (get hits types) i))
         (result (arrow-result type))
-        (location (match locate
-          ((Some resolve)
-            (let path (array/get (get hits definitions) i)
-              (text/format " :definition " (if (text/= path "") "()" (json/quote (resolve path))))))
-          (_ "")))]
+        (location (if definitions
+          (let path (display prepared (array/get (get hits definitions) i) true)
+            (text/format " :definition " (if (text/= path "") "()" (json/quote path)))) ""))]
         (text/format "(type " (json/quote (text/slice code start end)) " (span " start " " end ") :type "
           (if (text/= type "") "()" type) (if (text/= result "") "" (text/format " :result " result)) location ")")))))]
     (variant _ Ok (text/join rows "\n"))))
@@ -635,7 +643,7 @@
   (let/* [
     (at (try/result (anchor-offset prepared anchor)))
     (hits (try/result (position/references-at (get prepared graph) (get prepared index) at :cache (get prepared positions))))
-    (target (json/quote (get hits definition)))
+    (target (json/quote (display prepared (get hits definition) true)))
     (rows (array/map (get hits forms) (lambda [form]
       (match-json (get form start) (get form end) "definition" target))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))

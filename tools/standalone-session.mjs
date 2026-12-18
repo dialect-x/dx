@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process'
 import {statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {createInterface} from 'node:readline'
-import {compilerFeatures, compilerArgs, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
+import {compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
 
 /**
  * Runs a standalone compiler session with fixed grants and one JSON reply per request.
@@ -19,8 +19,19 @@ export function compilerSession(args) {
   child.stdin.on('error', record)
   const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({code, signal})))
   const close = () => child.stdin.end()
+  async function exchange(line) {
+    if (/[\r\n]/.test(line)) throw new Error('Expected a single request line')
+    child.stdin.write(line + '\n')
+    const {value, done} = await lines.next()
+    if (done) {
+      await closed
+      throw new Error(diagnostic.trimEnd() || failure?.message || 'Standalone compiler exited before replying')
+    }
+    return value
+  }
   return {
     close,
+    exchange,
     async finish() {
       close()
       const {code, signal} = await closed
@@ -28,28 +39,19 @@ export function compilerSession(args) {
       if (code !== 0) throw new Error(diagnostic.trimEnd() || 'Standalone compiler exited with ' + (signal ?? code))
     },
     async request(line, observe) {
-      if (/[\r\n]/.test(line)) throw new Error('Expected a single request line')
-      child.stdin.write(line + '\n')
-      const {value, done} = await lines.next()
-      if (done) {
-        await closed
-        throw new Error(diagnostic.trimEnd() || failure?.message || 'Standalone compiler exited before replying')
-      }
+      const value = await exchange(line)
       observe?.(value)
       return JSON.parse(value)
     },
   }
 }
 
-/** Resolves source locations in a compiler reply using the original directory grants. */
+/** Resolves diagnostic and build paths using the original directory grants. */
 export function displaySessionReply(line, reply, layout) {
   if ((line === 'build' || line === 'module') && reply.ok) {
     reply.sources = reply.sources.map(file => definitionPath(file, layout))
   }
   if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
-  if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
-  if (reply.definitions) reply.definitions = reply.definitions.map(path => path && definitionPath(path, layout))
-  if (reply.matches) reply.matches = definitionMatches(reply.matches, layout)
   return reply
 }
 
@@ -63,11 +65,13 @@ export function standaloneSession(compiler, entry, workspace, {checker = false} 
   return {
     close,
     request,
+    requestLine(line) { return request(line, true) },
     check() { return request('check') },
     build(module) { return request(module ? 'module' : 'build') },
   }
 
-  async function request(line) {
+  async function request(line, encoded = false) {
+    let reply
     try {
       const layout = sourceLayout(entry, workspace)
       const args = compilerArgs(compiler, layout, 'session', checker ? ['check', layout.root, dirname(standard)] : [])
@@ -81,12 +85,15 @@ export function standaloneSession(compiler, entry, workspace, {checker = false} 
         close()
         worker = {key, ...compilerSession(args)}
       }
-      const reply = await worker.request(line)
-      return displaySessionReply(line, reply, layout)
+      const value = await worker.exchange(line)
+      // Successful check replies already contain display paths and can pass through unchanged.
+      if (checker && encoded && value.startsWith('{"ok":true')) return value
+      reply = displaySessionReply(line, JSON.parse(value), layout)
     } catch (error) {
       close()
-      return {ok: false, diagnostic: error.message}
+      reply = {ok: false, diagnostic: error.message}
     }
+    return encoded ? JSON.stringify(reply) : reply
   }
 }
 

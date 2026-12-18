@@ -1,7 +1,7 @@
 import {dirname} from 'node:path'
 import {localCompiler} from './local-compiler.mjs'
 import {coordinate} from './coordinate.mjs'
-import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, standard, takeCompiler, withSourceLayout} from './standalone.mjs'
+import {compileStandalone, sourceDiagnostic, standard, takeCompiler, withSourceLayout} from './standalone.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const snapshot = mode === 'bindings' || mode === 'calls'
@@ -88,17 +88,13 @@ function query(layout) {
   try {
     if (snapshot) return compileStandalone(standalone, file, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
     if (effects) return compileStandalone(standalone, file, mode, {names: ['--', ...args.slice(1)], layout}).toString().trimEnd()
-    const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
-    if (combined) names.splice(1, 0, '--with-definition', ...(sexp ? [layout.root, dirname(standard)] : []))
-    if (sexp) names.splice(1, 0, '--sexp')
-    const answer = compileStandalone(standalone, file, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
-    if (sexp) return answer
-    if (rename) return JSON.parse(answer)
-    if (references || combined) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
-    if (!definition || !answer) return answer
-    if (select) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
-    if (batch) return JSON.stringify(JSON.parse(answer).map(path => path && definitionPath(path, layout)))
-    return definitionPath(answer, layout)
+    const names = args.slice(1)
+    if (combined) names.unshift('--with-definition')
+    if (sexp) names.unshift('--sexp')
+    if (definition || combined || mode === 'references') names.unshift('--locations', layout.root, dirname(standard))
+    const kind = references ? mode : mode + '-at'
+    const answer = compileStandalone(standalone, file, kind, {names: ['--', ...names], layout}).toString().trimEnd()
+    return rename ? JSON.parse(answer) : answer
   } catch (error) {
     throw new Error(sourceDiagnostic(error.message, layout))
   }
