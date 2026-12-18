@@ -266,12 +266,11 @@ stream_tool() {
   local tool=$1 input=$2 status=0 work= run_module
   shift 2
   if prepare_stream_tool "$tool"; then
-    if [[ -z $work && $tool != select ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+    if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
     if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
     else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
     fi
-    # The selector returns 3 for requests it delegates before reading stdin.
-    if [[ $tool != select || $status != 3 ]]; then exit "$status"; fi
+    exit "$status"
   fi
   if [[ -n $work ]]; then
     rm -rf -- "$work"
@@ -282,12 +281,9 @@ if [[ $mode == select ]]; then
   source=
   if [[ $# == 2 && $1 != --* ]]; then
     view=list query=$1 source=$2
-  elif [[ $# == 3 && ( $1 == --forms || $1 == --spans || $1 == --json ) && $2 != --* ]]; then
+  elif [[ $# == 3 && ( $1 == --forms || $1 == --spans || $1 == --json || $1 == --source ) && $2 != --* ]]; then
     view=${1#--} query=$2 source=$3
   fi
-  # Avoid a redundant launch for common edits and file filters.
-  delegated='^[[:space:]]*[(][[:space:]]*(replace|remove|patch|file|inside[[:space:]]+[(][[:space:]]*file)[[:space:]]'
-  if [[ ${query-} =~ $delegated ]]; then source=; fi
   if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
     stream_tool select "$source" "$view" "$query" "$source"
   fi

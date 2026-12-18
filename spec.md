@@ -140,23 +140,18 @@ The [CLI library](std/cli.dx) lends a `Writer` for standard output through `cli/
 The [copy command](app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
 The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid counts and reuse after a failed write.
 
-The [installed selector](tools/select.dx) lists matches, forms or spans from a single source stream without launching Node.
-It leaves patches and filename filters for the [full command](tools/select.mjs) before reading input.
-The [launcher tests](tests/launcher.mjs) check UTF-16 offsets, parse errors, multi-batch output and a closed pipe.
-
-On Linux the [checkout launcher](dx) verifies the selected compiler, tool and imported sources before reusing a single-stream selector.
-[Checkout tests](tests/local-compiler.mjs) check that a broken selector leaves stdin available to the reader and a compiler edit invalidates the cached command.
-Repair and formatting still use the checkout seed even when the compiler cannot rebuild.
-
-The [dX selector](tools/select.dx) emits one JSON object per match for a read-only `--json` query over one source stream.
-It uses the same [written head and name](std/selector.dx) as the [reader adapter](compiler/span.dx).
-The [launcher tests](tests/launcher.mjs) check raw spelling, optional fields, scalar columns and UTF-16 offsets.
+The [dX selector](tools/select.dx) lists matches and previews simultaneous edits for one input stream.
+It supports filename filters, JSON output and `--source`.
+The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
+The [full command](tools/select.mjs) handles explicit compiler selection, directories, multiple inputs, JSON views, file writes and type checks.
+Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
+The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 
 ## Next small milestone
 
-Preview single-stream structural patches in dX, including `--source` and `--json`.
-Retain the original positions, whitespace and error behavior for simultaneous edits.
-Leave file writes, type checks, JSON input views and multi-file requests to the full selector.
+Use the existing XML tokenizer to select elements by namespace and a root-anchored path.
+Read feed titles without losing mixed text, ordered attributes or original source spans.
+Reject malformed input after a match and compare the cost for callers that only tokenize.
 
 ## Bootstrap details
 

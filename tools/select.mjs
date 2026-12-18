@@ -1,6 +1,6 @@
 import {compileStandalone, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
-import {standaloneReader} from './reader.mjs'
+import {standaloneReader, writePreview} from './reader.mjs'
 import {once} from 'node:events'
 import {protocolLines} from './standalone-session.mjs'
 import {basename, join} from 'node:path'
@@ -164,7 +164,7 @@ export function run(args, session, print) {
     output = output === undefined ? text : output + '\n' + text
     if (output.length >= 32768) flush()
   }
-  print ??= revised ? text => process.stdout.write(text) : line
+  print ??= revised ? writePreview : line
   const emit = json ? hit => print(JSON.stringify(hit)) : print
   const options = {json, forms, spans, batch, revised, write, check, workspace}
   return execute(session, session.compileRequest(query), paths, options, emit, flush)

@@ -2,6 +2,8 @@
 (import std/cli)
 (import std/json)
 (import std/line-index)
+(import std/option)
+(import std/path)
 (import std/reader)
 (import std/selector)
 (import std/text)
@@ -22,63 +24,118 @@
           (_ ""))))
     (_ "")))
 
-(fn/private json-writer [(path text/T) (source text/T)] (-> reader/Form text/T)
+(type/alias/private Row (-> reader/Form (option/T text/T) text/T))
+
+(fn/private json-writer [(label text/T) (source text/T)] Row
   (let/* [
-    (prefix (text/format "{\"path\":" (json/quote path) ",\"line\":"))
+    (prefix (text/format "{\"path\":" (json/quote label) ",\"line\":"))
     (index (line-index/create source))]
-    (lambda [form]
+    (lambda [form replacement]
       (let at (line-index/position index (get form start))
         (text/format prefix (get at line) ",\"column\":" (get at column)
           ",\"start\":" (get form start) ",\"end\":" (get form end)
-          ",\"text\":" (json/quote (written source form)) (fields source form) "}")))))
+          ",\"text\":" (json/quote (written source form)) (fields source form)
+          (match replacement
+            ((Some value) (text/format ",\"replacement\":" (json/quote value)))
+            (_ "")) "}")))))
 
-(fn/private writer [(mode text/T) (path text/T) (source text/T)] (-> reader/Form text/T)
+(fn/private writer [(mode text/T) (label text/T) (source text/T)] Row
   (match mode
-    ("json" (json-writer path source))
-    ("forms" (lambda [form] (written source form)))
+    ("json" (json-writer label source))
+    ("forms" (lambda [form _] (written source form)))
     ("spans"
-      (let prefix (text/format "(span " (json/quote path) " ")
-        (lambda [form] (text/format prefix (get form start) " " (get form end) ")"))))
+      (let prefix (text/format "(span " (json/quote label) " ")
+        (lambda [form _] (text/format prefix (get form start) " " (get form end) ")"))))
     (_ (let index (line-index/create source)
-      (lambda [form]
+      (lambda [form replacement]
         (let at (line-index/position index (get form start))
-          (text/format path ":" (get at line) ":" (get at column) ": "
-            (written source form))))))))
+          (text/format label ":" (get at line) ":" (get at column) ": "
+            (written source form)
+            (match replacement
+              ((Some "") " => <removed>")
+              ((Some value) (text/format " => " value))
+              (_ "")))))))))
 
-; Match the listing command when a downstream reader stops early.
-(fn/private flush [(out cli/Writer) (batch text/Builder)] unit/T
-  (match (utf8/encode (text/of-builder batch))
+; A listing may stop when the consumer closes the pipe.
+; A complete source preview uses cli/print so a failed write exits with an error.
+(fn/private flush [(out cli/Writer) (text text/T)] unit/T
+  (match (utf8/encode text)
     ((Err _) (fail "Invalid UTF-16 output"))
     ((Ok bytes)
       (match (cli/write-chunk out bytes)
         ((Err _) (cli/exit 0))
         ((Ok _) ())))))
 
-(fn/private print-rows [(out cli/Writer) (row (-> reader/Form text/T)) (forms (array/T reader/Form))
-  (i i32/T) (batch text/Builder)] unit/T
-  (if (= i (array/length forms)) (flush out batch)
-    (do
-      (text/append batch (row (array/get forms i)))
-      (text/append batch "\n")
-      (print-rows out row forms (+ i 1)
-        (if (< (text/builder-length batch) 32768) batch (do (flush out batch) (text/builder)))))))
+(fn/private (print-rows Item) [(items (array/T Item)) (row (-> Item text/T))] unit/T
+  (let/* [
+    (out (cli/stdout))
+    (last (array/fold items (text/builder) (lambda [batch item]
+      (do
+        (text/append batch (row item))
+        (text/append batch "\n")
+        (if (< (text/builder-length batch) 32768) batch
+          (do (flush out (text/of-builder batch)) (text/builder)))))))]
+    (flush out (text/of-builder last))))
 
-(fn/private list-matches [(mode text/T) (query selector/T) (path text/T)] unit/T
+(fn/private preview [(mode text/T) (label text/T) (source text/T) (rules (array/T selector/Rule))] unit/T
+  (match (selector/try-read label source)
+    ((Err message) (fail message))
+    ((Ok doc)
+      (match (selector/try-replace-many rules doc)
+        ((Err message) (fail message))
+        ((Ok {edits (:array)}) (cli/exit 1))
+        ((Ok batch) :when (text/= mode "source") (cli/print (get batch source)))
+        ((Ok {:edits})
+          (let render (writer mode label source)
+            (print-rows edits (lambda [edit]
+              (render (get edit form) (variant _ Some (get edit replacement)))))))))))
+
+(fn/private list-matches [(mode text/T) (label text/T) (source text/T) (query selector/T)] unit/T
+  (match (selector/try-select-source query label source)
+    ((Err message) (fail message))
+    ((Ok (:array)) (cli/exit 1))
+    ((Ok forms)
+      (let render (writer mode label source)
+        (print-rows forms (lambda [form] (render form (variant _ None))))))))
+
+(fn/private included [(label text/T) (filter (option/T text/T))] bool/T
+  (match filter
+    ((None) true)
+    ((Some expected)
+      (match (path/file-name label)
+        ((Some actual) (text/= actual expected))
+        (_ false)))))
+
+(fn/private list-file [(mode text/T) (label text/T)] unit/T
+  (let row (match mode
+    ("forms" (json/quote label))
+    ("json" (text/format "{\"path\":" (json/quote label) "}"))
+    (_ label))
+    (flush (cli/stdout) (text/format row "\n"))))
+
+(fn/private with-source [(use (-> text/T unit/T))] unit/T
   (match (cli/read-stdin-text)
     ((Err (InvalidUtf8 _)) (fail "The encoded data was not valid for encoding utf-8"))
     ((Err _) (fail "cannot read source"))
-    ((Ok source)
-      (match (selector/try-select-source query path source)
-        ((Err message) (fail message))
-        ((Ok (:array)) (cli/exit 1))
-        ((Ok forms) (print-rows (cli/stdout) (writer mode path source) forms 0 (text/builder)))))))
+    ((Ok source) (use source))))
 
-; Lists a single source stream and returns status 3 before reading input for other requests.
+; Resolve the mode and basename before reading a source stream.
+(fn/private run [(mode text/T) (label text/T) (request selector/Request)] unit/T
+  (match (get request action)
+    ((:or (Files) (Replace _)) :when (text/= mode "spans")
+      (fail "--spans requires a read-only query over source forms"))
+    ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
+    ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
+    (_ :when (bool/! (included label (get request file))) (cli/exit 1))
+    ((Files) (list-file mode label))
+    ((Select plan) (with-source (lambda [source] (list-matches mode label source plan))))
+    ((Replace rules) (with-source (lambda [source] (preview mode label source rules))))))
+
+; Lists matches or previews a structural edit over one input stream.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array mode expr path)
+    ((:array mode expr label)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))
-        ((Ok {file (None) action (Select plan)}) (list-matches mode plan path))
-        (_ (cli/exit 3))))
-    (_ (cli/exit 3))))
+        ((Ok request) (run mode label request))))
+    (_ (fail "Expected a mode, query and source label"))))

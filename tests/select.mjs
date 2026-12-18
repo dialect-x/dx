@@ -360,6 +360,15 @@ async function checkProjections() {
     assert.equal(status, 0)
   }
 
+  // A partial document is unusable, so a closed source pipe must fail quietly.
+  const edited = spawn(dx, ['select', ...flags, '--source', '(replace (atom x) y)', name], {cwd: dir})
+  edited.stdout.destroy()
+  let errors = ''
+  edited.stderr.on('data', data => { errors += data })
+  const [status] = await once(edited, 'close')
+  assert.equal(status, 1, errors)
+  assert.equal(errors, '')
+
   // Complete output from earlier inputs survives a parse error in the next one.
   const broken = join(dir, 'broken.sexp')
   writeFileSync(broken, '(f)', {flag: 'wx'})

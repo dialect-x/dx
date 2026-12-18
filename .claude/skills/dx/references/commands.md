@@ -2406,7 +2406,10 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
-The installed launcher can list matches directly from a single source file or stdin, including `--forms`, `--spans` and `--json`.
+The installed launcher can list matches and preview patches directly from a single source file or stdin.
+This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
+A downstream reader can stop a listing early.
+If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
 Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
