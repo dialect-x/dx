@@ -100,11 +100,15 @@ The [emitter](compiler/emit.dx) writes the UTF-16 code units of shared test lite
 The [binary writer](compiler/binary.dx) writes ordinary literals directly into passive data segments.
 [Raw byte checks](compiler/binary.test.dx) and [command tests](tests/dx-test.mjs) cover empty text, non-ASCII values and surrogate pairs.
 
+The [specialization checker](compiler/instance.dx) resolves a direct call or native reference to a local definition before substituting type arguments.
+Method dispatch still uses the receiver and the current graph.
+[Collision tests](compiler/program.test.dx) distinguish declarations with the same name and offset in different modules.
+
 ## Next small milestone
 
-Avoid substituting type arguments for generic references that have no local body in the specialization graph.
-Keep the same expansion checks for direct calls, native references and methods, including collisions between declaration offsets.
-Measure compiler edit cycles and compare fresh diagnostics for growing recursive calls.
+Resolve trait implementations on named native callbacks and continuations as consistently as implementations on their aliases.
+Keep nominally distinct declarations separate even when the Wasm slots match.
+Check bound satisfaction, method dispatch and diagnostics through the ordinary command.
 
 ## Bootstrap details
 

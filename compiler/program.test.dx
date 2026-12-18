@@ -1301,6 +1301,23 @@
     (result/is-ok (check "(fn (f A) [(x A)] i32/T (f (array/literal i32/T 42))) (fn run [] i32/T (f 0))" ""))
     (result/is-ok (check "(fn (swap A B) [(a A) (b B)] i32/T (swap b a)) (fn run [] i32/T (swap true 42))" ""))))
 
+(test "generic calls and native references distinguish definitions at identical offsets"
+  (let/* [
+    (header "(fn (g A) [(x A)] i32/T ")
+    ; Both prefixes put the name of g at the same offset.
+    (pair (lambda [(local text/T) (dependency text/T)]
+      (check (text/format "(import dep)\n\n" header local ")")
+        (text/format "(struct S [])\n" header dependency ")"))))]
+    (and
+      (match (pair "(g (array/literal A x))" "(g x)")
+        ((Err {source {path "app.dx"} token {start 38} message "expanding generic call is unsupported"}) true)
+        (_ false))
+      (match (pair "(g x)" "(apply (ref/func g) (array/literal A x))")
+        ((Err {source {path "dep.dx"} token {start 55} message "expanding generic call is unsupported"}) true)
+        (_ false))
+      (result/is-ok (pair "(dep/g (array/literal A x))" "(g x)"))
+      (result/is-ok (pair "(apply (ref/func dep/g) (array/literal A x))" "(g x)")))))
+
 (test "two recursive calls can reset a type to a fixed value and its array"
   (let stable (lambda [(value text/T)]
     (result/is-ok (check (text/format

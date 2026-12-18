@@ -35,16 +35,14 @@
     (+ (* code 31) (signature/type-key type)))))
 
 ; Resolve collisions by declaration identity, including names at equal offsets in different files.
-(fn/private follow [(graph Graph) (origin T) (site reader/Form) (target symbol/Definition)
+(fn/private local [(graph Graph) (target symbol/Definition)] (option/T Pending)
+  (let bucket (try/option (map/get (get graph nodes) (offset target)))
+    (list/find bucket (lambda [item] (ref/same target (get (get item origin) target))))))
+
+(fn/private follow [(graph Graph) (origin T) (site reader/Form) (node Pending)
   (args (array/T signature/Type)) (message text/T)] (result/T unit/T signature/Error)
   (let/* [
-    (bucket (match (map/get (get graph nodes) (offset target))
-      ((Some items) items)
-      (_ (return (variant _ Ok ())))))
-    (node (match (list/find bucket (lambda [item]
-      (ref/same target (get (get item origin) target))))
-      ((Some found) found)
-      (_ (return (variant _ Ok ())))))
+    (target (get (get node origin) target))
     ; Check this path for growth even if another path already reached the same types.
     (_ (if (expanding origin target args)
       (raise (signature/problem (get (get origin target) source) site message)) ()))
@@ -66,31 +64,39 @@
       ((:or (Variable _ _) (Projection _ _ _)) false)
       (_ (array/all (get base args) closed)))))
 
-(fn/private edge [(graph Graph) (origin T) (bindings inference/T) (expr body/Expr)] (result/T unit/T signature/Error)
-  (let apply-type (lambda [(type signature/Type)] (signature/underlying (inference/substitute bindings type)))
-    (match (get expr op)
-      ((:or (Function target types) (Native target types))
-        (follow graph origin (get expr form) target (array/map types apply-type) "expanding generic call is unsupported"))
-      ((Method decl name receiver extra params _)
-        (let/* [
-          (type (apply-type receiver))
-          (_ (if (closed type) () (return (variant _ Ok ()))))
-          (dispatch (try/result (trait/resolve-method (get graph index) decl name type
-            (array/map params apply-type) (apply-type (get expr type)) (array/map extra apply-type))))]
-          (match dispatch
-            ((Direct target args) (follow graph origin (get expr form) target args "expanding generic method is unsupported"))
-            (_ (variant _ Ok ())))))
-      (_ (variant _ Ok ())))))
+(fn/private edge [(graph Graph) (origin T) (apply-type (-> signature/Type signature/Type)) (expr body/Expr)]
+  (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((:or (Function target types) (Native target types))
+      (match (local graph target)
+        ((Some node)
+          (follow graph origin (get expr form) node (array/map types apply-type) "expanding generic call is unsupported"))
+        (_ (variant _ Ok ()))))
+    ((Method decl name receiver extra params _)
+      (let/* [
+        (type (apply-type receiver))
+        (_ (if (closed type) () (return (variant _ Ok ()))))
+        (dispatch (try/result (trait/resolve-method (get graph index) decl name type
+          (array/map params apply-type) (apply-type (get expr type)) (array/map extra apply-type))))]
+        (match dispatch
+          ((Direct target args)
+            (match (local graph target)
+              ((Some node) (follow graph origin (get expr form) node args "expanding generic method is unsupported"))
+              (_ (variant _ Ok ()))))
+          (_ (variant _ Ok ())))))
+    (_ (variant _ Ok ()))))
 
 (fn/private visit [(graph Graph) (i i32/T)] (result/T unit/T signature/Error)
   (match (vector/maybe-get (get graph queue) i)
     ((None) (variant _ Ok ()))
+    ((Some {edges (Empty)}) (visit graph (+ i 1)))
     ((Some {item {signature sig} edges edges origin origin})
       (let/* [
         (args (get origin types))
         (bindings (if (= (array/length args) 0) (inference/create sig)
           (inference/of-arguments (get sig variables) args)))
-        (_ (try/result (list/try-for-each edges (lambda [expr] (edge graph origin bindings expr)))))]
+        (apply-type (lambda [(type signature/Type)] (signature/underlying (inference/substitute bindings type))))
+        (_ (try/result (list/try-for-each edges (lambda [expr] (edge graph origin apply-type expr)))))]
         (visit graph (+ i 1))))))
 
 ; Retains specialization roots from one independent editor pass.
