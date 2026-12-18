@@ -1,0 +1,114 @@
+(import bar)
+(import std/array)
+(import std/equal)
+
+(fn/private row [(minute i32/T) (open i32/T) (high i32/T) (low i32/T) (close i32/T) (volume i32/T)] bar/T
+  (new bar/T (i64/from-i32 minute) (i64/from-i32 open) (i64/from-i32 high)
+    (i64/from-i32 low) (i64/from-i32 close) (i64/from-i32 volume)))
+
+(fn/private bucket [(start i32/T) (open i32/T) (high i32/T) (low i32/T)
+  (close i32/T) (volume i32/T) (samples i32/T)] bar/Bucket
+  (new bar/Bucket (i64/from-i32 start) (i64/from-i32 open) (i64/from-i32 high)
+    (i64/from-i32 low) (i64/from-i32 close) (i64/from-i32 volume) samples))
+
+(fn/private flat [(i i32/T)] bar/T (row i i i i i 1))
+
+(fn/private rejects [(input (array/T bar/T)) (width i32/T) (expected bar/Error)] bool/T
+  (match (bar/resample input width)
+    ((Err error) (equal/same error expected))
+    (_ false)))
+
+(test "the first open, last close and interior extremes survive gaps without padding"
+  (let input (array/literal bar/T
+    (row 1 10 14 8 9 3) (row 3 9 15 6 13 0) (row 4 12 13 7 11 8)
+    (row 5 10 11 10 11 2) (row 17 7 7 6 6 4))
+    (match (bar/resample input 5)
+      ((Ok (:array a b c))
+        (and (equal/same a (bucket 0 10 15 6 11 11 3))
+          (equal/same b (bucket 5 10 11 10 11 2 1))
+          (equal/same c (bucket 15 7 7 6 6 4 1))))
+      (_ false))))
+
+(test "negative minutes round down and exact boundaries start new buckets"
+  (let input (array/literal bar/T (flat -6) (flat -5) (flat -1) (flat 0))
+    (match (bar/resample input 5)
+      ((Ok (:array a b c))
+        (and (equal/same a (bucket -10 -6 -6 -6 -6 1 1))
+          (equal/same b (bucket -5 -5 -1 -5 -1 2 2))
+          (equal/same c (bucket 0 0 0 0 0 1 1))))
+      (_ false))))
+
+(test "one-minute output retains exact ticks and volumes above binary64 integer precision"
+  (let/* [
+    (tick (i64/literal "9007199254740993"))
+    (next (i64/+ tick (i64/from-i32 1)))
+    (input (array/literal bar/T
+      (new bar/T tick tick next tick next tick)
+      (new bar/T next next next tick tick next)))]
+    (match (bar/resample input 1)
+      ((Ok (:array a b))
+        (and (equal/same a (new bar/Bucket tick tick next tick next tick 1))
+          (equal/same b (new bar/Bucket next next next tick tick next 1))))
+      (_ false))))
+
+(test "empty input returns no buckets and still requires a positive width"
+  (let input (array/literal bar/T)
+    (and (match (bar/resample input 1) ((Ok (:array)) true) (_ false))
+      (rejects input 0 (variant _ InvalidWidth))
+      (rejects input -2147483648 (variant _ InvalidWidth)))))
+
+(test "duplicate and late minutes report their first input index across bucket boundaries"
+  (and
+    (rejects (array/literal bar/T (flat 2) (flat 2)) 5 (variant _ NonIncreasingMinute 1))
+    (rejects (array/literal bar/T (flat 2) (flat 8) (flat 4) (flat 1)) 5 (variant _ NonIncreasingMinute 2))))
+
+(test "the range must contain both endpoints and volume cannot be negative"
+  (and
+    (rejects (array/literal bar/T (row 1 2 1 0 1 0)) 1 (variant _ InvalidPrices 0))
+    (rejects (array/literal bar/T (row 1 0 2 1 1 0)) 1 (variant _ InvalidPrices 0))
+    (rejects (array/literal bar/T (row 1 1 1 0 2 0)) 1 (variant _ InvalidPrices 0))
+    (rejects (array/literal bar/T (row 1 1 2 1 0 0)) 1 (variant _ InvalidPrices 0))
+    (rejects (array/literal bar/T (flat 0) (row 1 1 2 0 2 -1)) 1 (variant _ NegativeVolume 1))))
+
+(test "volume can reach the signed maximum and only overflows within one bucket"
+  (let/* [
+    (limit (i64/literal "9223372036854775807"))
+    (first (with (flat 0) {volume (i64/- limit (i64/from-i32 1))}))
+    (input (array/literal bar/T first (flat 1) (flat 2)))]
+    (and
+      (rejects input 3 (variant _ VolumeOverflow 2))
+      (ref/same first (array/get input 0))
+      (match (bar/resample input 2)
+        ((Ok (:array a b))
+          (and (i64/= (get a volume) limit) (equal/same b (bucket 2 2 2 2 2 1 1))))
+        (_ false)))))
+
+(test "the widest interval preserves both signed price limits without subtracting them"
+  (let/* [
+    (lo (i64/literal "-9223372036854775808"))
+    (hi (i64/literal "9223372036854775807"))
+    (zero (i64/from-i32 0))
+    (last (i64/from-i32 2147483646))
+    (input (array/literal bar/T (new bar/T zero hi hi hi hi zero) (new bar/T last lo lo lo lo zero)))]
+    (match (bar/resample input 2147483647)
+      ((Ok (:array a)) (equal/same a (new bar/Bucket zero hi hi lo lo zero 2)))
+      (_ false))))
+
+(test "only the aligned start needs to fit at either signed minute limit"
+  (let/* [
+    (lo (i64/literal "-9223372036854775808"))
+    (hi (i64/literal "9223372036854775807"))
+    (input (array/literal bar/T (with (flat 0) {minute lo}) (with (flat 1) {minute hi})))]
+    (and
+      (rejects input 3 (variant _ StartUnderflow 0))
+      (match (bar/resample input 2)
+        ((Ok (:array a b))
+          (and (i64/= (get a start) lo) (i64/= (get b start) (i64/- hi (i64/from-i32 1)))))
+        (_ false)))))
+
+(test "a width that does not divide a day stays aligned across midnight"
+  (match (bar/resample (array/init 1441 flat) 17)
+    ((Ok buckets)
+      (and (= (array/length buckets) 85)
+        (equal/same (array/get buckets 84) (bucket 1428 1428 1440 1428 1440 13 13))))
+    (_ false)))

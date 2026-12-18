@@ -1,0 +1,71 @@
+; @module
+; Groups ordered one-minute OHLCV bars into fixed intervals aligned to the Unix epoch.
+; Prices use signed integer ticks in a single unit chosen by the caller.
+
+(import std/array)
+(import std/equal)
+(import std/result)
+(import std/vector)
+
+; Records the opening minute since the Unix epoch, prices in ticks and volume in whole units.
+(struct T [(minute i64/T) (open i64/T) (high i64/T) (low i64/T) (close i64/T) (volume i64/T)])
+
+; Summarizes a nonempty interval starting at `start` and counts the observed minutes.
+(struct Bucket [(start i64/T) (open i64/T) (high i64/T) (low i64/T) (close i64/T)
+  (volume i64/T) (samples i32/T)] :derive [equal/Eq])
+
+; Identifies a nonpositive width or the zero-based index of the first rejected bar.
+(enum Error (InvalidWidth) (NonIncreasingMinute i32/T) (InvalidPrices i32/T)
+  (NegativeVolume i32/T) (StartUnderflow i32/T) (VolumeOverflow i32/T) :derive [equal/Eq])
+
+(fn/private offset [(minute i64/T) (width i64/T)] i64/T
+  (let remainder (i64/% minute width)
+    (if (i64/< remainder (i64/from-i32 0)) (i64/+ remainder width) remainder)))
+
+(fn/private append [(out (vector/T Bucket)) (input (array/T T)) (first i32/T) (end i32/T)
+  (start i64/T) (high i64/T) (low i64/T) (volume i64/T)] unit/T
+  (if (= first end) ()
+    (vector/push out (new Bucket start (get (array/get input first) open) high low
+      (get (array/get input (- end 1)) close) volume (- end first)))))
+
+; The pending bucket covers input indices from first up to but excluding i.
+; Read its opening and closing prices only when it is appended.
+(fn/private collect [(input (array/T T)) (width i64/T) (out (vector/T Bucket))
+  (i i32/T) (first i32/T) (start i64/T) (peak i64/T) (floor i64/T) (total i64/T)]
+  (result/T (array/T Bucket) Error)
+  (if (= i (array/length input))
+    (do
+      (append out input first i start peak floor total)
+      (variant _ Ok (array/of-vector out)))
+    (let/* [
+      ({:minute :open :high :low :close :volume} (array/get input i))
+      (_ (if (and (> i 0) (i64/<= minute (get (array/get input (- i 1)) minute)))
+        (return (variant _ Err (variant _ NonIncreasingMinute i))) ()))
+      (_ (if (and (i64/<= low open) (i64/<= open high) (i64/<= low close) (i64/<= close high))
+        () (return (variant _ Err (variant _ InvalidPrices i)))))
+      (_ (if (i64/< volume (i64/from-i32 0)) (return (variant _ Err (variant _ NegativeVolume i))) ()))
+      (delta (offset minute width))
+      (_ (if (i64/< minute (i64/+ (i64/literal "-9223372036854775808") delta))
+        (return (variant _ Err (variant _ StartUnderflow i))) ()))
+      (aligned (i64/- minute delta))]
+      (if (or (= i 0) (i64/!= start aligned))
+        (do
+          (append out input first i start peak floor total)
+          (collect input width out (+ i 1) i aligned high low volume))
+        (if (i64/> volume (i64/- (i64/literal "9223372036854775807") total))
+          (variant _ Err (variant _ VolumeOverflow i))
+          (collect input width out (+ i 1) first start
+            (if (i64/> high peak) high peak)
+            (if (i64/< low floor) low floor)
+            (i64/+ total volume)))))))
+
+; Combines strictly increasing bars into nonempty intervals of `width` minutes in a single pass.
+; The start is the greatest multiple of `width` at or before the first observed minute in an interval.
+; Gaps contribute no samples and both leading and trailing partial intervals are kept.
+; @param input One series with each open and close inside its low-to-high range and nonnegative volume.
+; @param width Positive number of minutes in each interval.
+; @returns A fresh array or the first error without modifying the input.
+(fn resample [(input (array/T T)) (width i32/T)] (result/T (array/T Bucket) Error)
+  (if (<= width 0) (variant _ Err (variant _ InvalidWidth))
+    (let zero (i64/from-i32 0)
+      (collect input (i64/from-i32 width) ((vector/create Bucket)) 0 0 zero zero zero zero))))

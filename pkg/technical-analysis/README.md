@@ -1,11 +1,67 @@
-# Paired technical indicators
+# Technical analysis
+
+Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar` or `ta/indicator`.
+
+## One-minute bars
+
+The [bar module](bar.dx) combines one-minute observations for a single series into larger intervals.
+Each `bar/T` contains the start minute since the Unix epoch, open, high, low, close and volume in that order.
+All six fields use signed 64-bit integers.
+Choose a consistent tick size for prices and a consistent unit for volume before constructing the series.
+
+`(bar/resample input 5)` groups an array of observations into five-minute intervals.
+Any positive `i32/T` width is valid, including one.
+Each interval includes its start and excludes the next boundary.
+Starts are multiples of the width measured from the Unix epoch.
+For a five-minute interval, minute −1 belongs to the bucket starting at −5.
+Alignment continues across midnight without regard to trading sessions or time zones.
+
+For example, input minutes 1, 3, 4, 5 and 17 produce these buckets at width five.
+
+| Start | Included minutes | Samples |
+| ---: | --- | ---: |
+| 0 | 1, 3 and 4 | 3 |
+| 5 | 5 | 1 |
+| 15 | 17 | 1 |
+
+The result is `Ok` with a fresh array of `bar/Bucket` records ordered by `start`.
+Each bucket keeps the first open, highest high, lowest low, last close and sum of volumes.
+Its `samples` field counts observed minutes, so `samples < width` indicates a partial interval.
+Empty intervals are skipped and empty input gives an empty array.
+
+This example runs inside the package with `./dx test pkg/technical-analysis/README.md` from the checkout root.
+Use `(import ta/bar)` in a caller with the dependency above.
+
+```dx
+(import bar)
+(import std/array)
+
+(test "two observations form a partial five-minute bucket"
+  (let/* [
+    (price (i64/from-i32 275))
+    (units (i64/from-i32 3))
+    (input (array/init 2 (lambda [i]
+      (new bar/T (i64/from-i32 (+ i 6)) price price price price units))))]
+    (match (bar/resample input 5)
+      ((Ok (:array {:start :volume samples 2}))
+        (and (i64/= start (i64/from-i32 5)) (i64/= volume (i64/from-i32 6))))
+      (_ false))))
+```
+
+An invalid width returns `(Err (InvalidWidth))` even with empty input.
+Other errors report the zero-based index of the first rejected row and discard the entire result.
+Minutes must increase strictly and volume must be nonnegative.
+Both open and close must lie between low and high inclusive.
+The aligned start and total volume must each fit a signed 64-bit integer.
+The input stays unchanged.
+
+## Paired technical indicators
 
 The [indicator module](indicator.dx) processes two independent series of closing prices with standard Wasm SIMD.
 Each row contains two binary64 prices at the same time, ordered from oldest to newest.
 One lane can hold a second copy of the first series if only one is available.
 Keeping time on the array axis preserves the order of each recurrence.
 
-Import `ta/indicator` after declaring the [local library dependency](../../bench/indicator/dx.lib).
 Use `f64x2/pack` to combine values at one timestamp and `f64x2/lane` to read an output.
 
 ```dx
@@ -37,7 +93,7 @@ Output row zero corresponds to the first complete observation shown above.
 The unused suffix stays unchanged, including for in-place calls.
 Use separate output arrays when several indicators need the original prices.
 
-## Calling from a Wasm host
+### Calling from a Wasm host
 
 Run `./dx build --module pkg/technical-analysis/kernel.dx -o kernel.wasm` from the repository root.
 The [adapter](kernel.dx) exports `memory`, `sma`, `ema` and `rsi` with no host imports.
