@@ -54,7 +54,7 @@
   (and (= (byte-array/get bytes at) 80) (= (byte-array/get bytes (+ at 1)) 75)
     (= (byte-array/get bytes (+ at 2)) a) (= (byte-array/get bytes (+ at 3)) b)))
 
-(struct/private Directory [(offset i32/T) (end i32/T) (count i32/T)])
+(struct/private Directory [(offset i32/T) (count i32/T)])
 (struct/private Cursor [(mut at i32/T) (mut remaining i32/T) (seen (set/T text/T))])
 (struct/private Member [(name text/T) (name-at i32/T) (name-size i32/T) (offset i32/T)
   (flags i32/T) (method i32/T) (checksum i32/T) (packed i32/T) (size i32/T) (mut payload i32/T)])
@@ -73,12 +73,11 @@
           at (find-end bytes (- at 1) (+ comment 1) at)))
       (find-end bytes (- at 1) (+ comment 1) fallback))))
 
-(fn/private directory [(bytes byte-array/T) (maximum i32/T)] (result/T Directory Error)
+(fn/private directory [(bytes byte-array/T) (end i32/T) (maximum i32/T)] (result/T Directory Error)
   (let/* [
-    (n (byte-array/length bytes))
-    (_ (if (< n 22) (raise (variant Error Incomplete)) ()))
-    (end (find-end bytes (- n 22) 0 -1))
-    (_ (if (< end 0) (raise (variant Error InvalidArchive)) ()))
+    (comment (- (- (byte-array/length bytes) 22) end))
+    (_ (if (and (>= end 0) (>= comment 0) (signature bytes end 5 6)
+      (= comment (short bytes (+ end 20)))) () (raise (variant Error InvalidArchive))))
     (count (short bytes (+ end 10)))
     (length (byte-array/get-i32-le bytes (+ end 12)))
     (at (byte-array/get-i32-le bytes (+ end 16)))]
@@ -90,7 +89,7 @@
       (if (or (!= length (- end at)) (< length (* count 46)) (< at (* count 30))
         (and (= count 0) (!= at 0)))
         (raise (variant Error InvalidArchive)) ())
-      (variant _ Ok (new Directory at end count)))))
+      (variant _ Ok (new Directory at count)))))
 
 ; Checks the size of each metadata field while leaving its payload uninterpreted.
 (fn/private extras [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T unit/T Error)
@@ -106,7 +105,8 @@
   (do
     (if (and (!= method 0) (!= method 8)) (raise (variant Error UnsupportedMethod method)) ())
     ; Permit UTF-8 names, a trailing descriptor and the DEFLATE compression level bits.
-    (if (!= flags (i32/& flags (if (= method 8) 2062 2056)))
+    ; Info-ZIP retains the requested level when it falls back to storing the file.
+    (if (!= flags (i32/& flags 2062))
       (raise (variant Error UnsupportedFlags flags)) ())
     (variant _ Ok ())))
 
@@ -238,10 +238,18 @@
   (result/T (array/T Entry) Error)
   (let/* [
     (_ (if (or (< limit 0) (< max-entries 0)) (raise (variant Error InvalidLimit)) ()))
-    (info (try/result (directory bytes max-entries)))
+    (n (byte-array/length bytes))
+    (_ (if (< n 22) (raise (variant Error Incomplete)) ()))
+    (end (find-end bytes (- n 22) 0 -1))
+    (info (try/result (directory bytes end max-entries)))
     (cursor (new Cursor (get info offset) limit (set/create)))
-    (records (try/result (array/try-init (get info count) (lambda [index] (member bytes cursor (get info end) index)))))
-    (_ (if (!= (get cursor at) (get info end)) (raise (variant Error InvalidArchive)) ()))
+    (records (try/result (array/try-init (get info count) (lambda [index] (member bytes cursor end index)))))
+    ; A footer inside the comment can point to these same records and overstate their span.
+    ; Require a matching footer immediately after the records without retrying any member.
+    (_ (if (= (get cursor at) end) ()
+      (let actual (try/result (directory bytes (get cursor at) max-entries))
+        (if (and (= (get actual offset) (get info offset)) (= (get actual count) (get info count))) ()
+          (raise (variant Error InvalidArchive))))))
     (ordered (array/sorted-by records (lambda [record] (get record offset))))
     (_ (try/result (layout bytes ordered (get info offset) 0)))]
     (array/try-map records (lambda [record] (extract bytes record)))))

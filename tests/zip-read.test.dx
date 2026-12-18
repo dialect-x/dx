@@ -59,12 +59,33 @@
           (do (byte-array/set body 0 0) (valid data)))
         (_ false)))))
 
+(test "stored files can keep compression level bits when DEFLATE would expand the data"
+  (array/all (array/literal _ 2 4 6)
+    (lambda [flags]
+      (let data (stored)
+        (do
+          (byte-array/write-i16-le data 41 flags)
+          (and (match (zip/decode data 2) ((Err (InvalidHeader "a")) true) (_ false))
+            (do (byte-array/write-i16-le data 6 flags) (valid data))))))))
+
 (test "the footer search skips a complete signature and plausible comment length inside a comment"
   (let/* [
     (archive (stored))
     (note (bytes "504b05060000000000000000000000000000000002004142"))
     (_ (byte-array/write-i16-le archive 100 (byte-array/length note)))]
     (valid (join (array/literal _ archive note)))))
+
+(test "a second footer in the comment cannot extend the central directory"
+  (let/* [
+    (archive (stored))
+    (note (part archive 80 102))
+    (_ (byte-array/write-i16-le archive 100 22))
+    ; The copy points to the real directory but includes the original footer in its size.
+    (_ (byte-array/write-i32-le note 12 69))
+    (data (join (array/literal _ archive note)))]
+    (and (valid data)
+      (corrupt data 80) (corrupt data 84) (corrupt data 90)
+      (corrupt data 92) (corrupt data 96) (corrupt data 100))))
 
 (test "a maximum-length comment still allows an empty directory at offset zero"
   (let data (byte-array/create 65557)
