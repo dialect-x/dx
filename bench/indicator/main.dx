@@ -4,6 +4,7 @@
 (import std/clock)
 (import std/duration)
 (import std/f64x2)
+(import std/pair)
 (import std/text)
 
 (type/alias/private Series (array/T f64/T))
@@ -19,19 +20,35 @@
         (array/set prices i (f64// (f64/from-i32 value) (f64/literal 100)))
         (walk prices (+ i 1) value next)))))
 
-(fn/private sum [(input Series) (i i32/T) (stop i32/T) (total f64/T)] f64/T
-  (if (= i stop) total
-    (sum input (+ i 1) stop (f64/+ total (array/get input i)))))
+; Use the same compensated arithmetic in the scalar and SIMD timings.
+(fn/private sum [(input Series) (i i32/T) (stop i32/T) (total f64/T) (carry f64/T)] (pair/T f64/T f64/T)
+  (if (= i stop) (pair/make total carry)
+    (let/* [
+      (value (array/get input i))
+      (next (f64/+ total value))
+      (added (f64/- next total))
+      (delta (f64/+ (f64/- total (f64/- next added)) (f64/- value added)))]
+      (sum input (+ i 1) stop next (f64/+ carry delta)))))
 
-(fn/private roll [(input Series) (out Series) (i i32/T) (j i32/T) (total f64/T) (n f64/T)] unit/T
+(fn/private roll [(input Series) (out Series) (i i32/T) (j i32/T) (total f64/T) (carry f64/T) (n f64/T)] unit/T
   (if (= i (array/length input)) ()
-    (let current (f64/+ total (array/get input i))
+    (let/* [
+      (incoming (array/get input i))
+      (outgoing (array/get input j))
+      (full (f64/+ total incoming))
+      (added (f64/- full total))
+      (delta (f64/+ (f64/- total (f64/- full added)) (f64/- incoming added)))
+      (correction (f64/+ carry delta))
+      (rest (f64/- full outgoing))
+      (removed (f64/- full rest))
+      (loss (f64/+ (f64/- full (f64/+ rest removed)) (f64/- removed outgoing)))]
       (do
-        (array/set out j (f64// current n))
-        (roll input out (+ i 1) (+ j 1) (f64/- current (array/get input j)) n)))))
+        (array/set out j (f64// (f64/+ full correction) n))
+        (roll input out (+ i 1) (+ j 1) rest (f64/+ correction loss) n)))))
 
 (fn/private sma [(input Series) (period i32/T) (out Series)] unit/T
-  (roll input out (- period 1) 0 (sum input 0 (- period 1) (f64/literal 0)) (f64/from-i32 period)))
+  (let [total carry] (sum input 0 (- period 1) (f64/literal 0) (f64/literal 0))
+    (roll input out (- period 1) 0 total carry (f64/from-i32 period))))
 
 (fn/private smooth [(input Series) (out Series) (i i32/T) (j i32/T) (mean f64/T) (alpha f64/T)] unit/T
   (do
@@ -41,9 +58,10 @@
         (f64/+ mean (f64/* (f64/- (array/get input i) mean) alpha)) alpha))))
 
 (fn/private ema [(input Series) (period i32/T) (out Series)] unit/T
-  (smooth input out period 0
-    (f64// (sum input 0 period (f64/literal 0)) (f64/from-i32 period))
-    (f64// (f64/literal 2) (f64/from-i32 (+ period 1)))))
+  (let [total carry] (sum input 0 period (f64/literal 0) (f64/literal 0))
+    (smooth input out period 0
+      (f64// (f64/+ total carry) (f64/from-i32 period))
+      (f64// (f64/literal 2) (f64/from-i32 (+ period 1))))))
 
 (fn/private strength [(input Series) (out Series) (i i32/T) (j i32/T)
   (gain f64/T) (loss f64/T) (weight f64/T) (scale f64/T)] unit/T

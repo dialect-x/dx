@@ -16,6 +16,22 @@
       (same (array/get prices 2) (row 10 4))
       (same (array/get prices 3) (row 8 2)))))
 
+; The first lane loses a tick on addition and the second on subtraction without compensation.
+(test "moving averages keep low ticks through cancellation in both SIMD lanes"
+  (let/* [
+    (large (f64/literal 9007199254740992))
+    (one (f64/literal 1))
+    (prices (array/literal f64x2/T
+      (f64x2/pack large one) (f64x2/pack one (f64/neg large)) (f64x2/pack (f64/neg large) (f64/neg one))
+      (row 3 0) (row 3 0) (row 3 0)))
+    (seed (f64x2// (f64x2/pack one (f64/neg large)) (row 3 3)))
+    (ema (array/new-default v128/T 4))]
+    (and (= (indicator/ema prices 3 ema) 4)
+      (same (array/get ema 0) seed)
+      (= (indicator/sma prices 3 prices) 4)
+      (same (array/get prices 0) seed)
+      (same (array/get prices 3) (row 3 0)))))
+
 (test "EMA starts at the first complete mean and only updates the output prefix"
   (let/* [
     (prices (array/literal f64x2/T (row 2 8) (row 4 8) (row 12 8) (row 8 2)))

@@ -1,6 +1,6 @@
 # Technical analysis
 
-Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar`, `ta/tape` or `ta/indicator`.
+Declare a [local dependency](../../bench/indicator/dx.lib) named `ta` to import `ta/bar`, `ta/tape`, `ta/series` or `ta/indicator`.
 
 ## One-minute bars
 
@@ -92,6 +92,50 @@ The first gives the actual width and the second names the column.
 For a fallible source such as `(cli/stdin-chunks)`, `tape/try-read` distinguishes `Input` failures from `Data` errors.
 `tape/write` emits the header and plain decimal records terminated by LF.
 
+## Indicators aligned to buckets
+
+The [series module](series.dx) computes an indicator for one resampled series of closing prices.
+Pass the ordered output of `bar/resample`, its original width in minutes and a period of at least two buckets.
+The result contains one optional number for each input bucket.
+Partial buckets yield `None` and clear the history.
+Missing intervals also clear the history without adding any output slots.
+
+Within each uninterrupted run of complete buckets, `series/sma` and `series/ema` first return `Some` at the end of the initial period.
+`series/rsi` needs one more bucket to observe a full period of price changes.
+Earlier slots stay `None`.
+The [paired indicators](#paired-technical-indicators) supply the calculations for each run.
+Moving averages use the original tick unit and RSI uses a scale from 0 to 100.
+Closing prices convert to finite binary64 values, so distinct tick counts beyond 2⁵³ can round to the same value.
+The moving averages use compensated sums for sliding windows and initial means.
+The correction terms and subsequent smoothing still use binary64 arithmetic.
+
+In this example the bucket starting at minute 4 lacks its second observation and the bucket at minute 10 is absent.
+
+```dx
+(import bar)
+(import series)
+(import std/array)
+
+(test "a two-bucket average restarts after partial and missing intervals"
+  (let input (array/map (array/literal i32/T 0 1 2 3 4 6 7 8 9 12 13 14 15)
+    (lambda [minute]
+      (let price (i64/from-i32 (+ 10 minute))
+        (new bar/T (i64/from-i32 minute) price price price price (i64/from-i32 1)))))
+    (match (bar/resample input 2)
+      ((Ok buckets)
+        (match (series/sma buckets 2 2)
+          ((Ok (:array (None) (Some a) (None) (None) (Some b) (None) (Some c)))
+            (and (f64/= a (f64/literal 12)) (f64/= b (f64/literal 18)) (f64/= c (f64/literal 24))))
+          (_ false)))
+      (_ false))))
+```
+
+The functions reject nonpositive widths and periods below two even when the input is empty.
+Starts must increase strictly and be multiples of the width.
+Each sample count must be between one and the width inclusive.
+Bucket errors carry the zero-based index of the first invalid entry.
+Temporary price storage scales with the longest complete run and never with the duration of a gap or an oversized period.
+
 ## Paired technical indicators
 
 The [indicator module](indicator.dx) processes two independent series of closing prices with standard Wasm SIMD.
@@ -119,7 +163,7 @@ The functions do not check for missing values or reset after gaps.
 
 | Function | First result at input index | Definition |
 | --- | ---: | --- |
-| `sma` | period − 1 | Mean of a sliding window using a running sum |
+| `sma` | period − 1 | Mean of a sliding window using a compensated running sum |
 | `ema` | period − 1 | Arithmetic mean of the first window followed by exponential smoothing with weight 2 / (period + 1) |
 | `rsi` | period | Wilder smoothing of gains and losses starting with the first period of differences |
 

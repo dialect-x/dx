@@ -774,22 +774,23 @@ The [benchmark](indicator/main.dx) computes a period of 20 over two deterministi
 It compares two scalar binary64 passes with one SIMD pass over the same prices.
 The arrays are resident before timing and each sample repeats the calculation 16 times.
 After each pair it checks both output lanes against the scalar baseline with an absolute tolerance of 1e-12.
+Both versions use compensated sums for the sliding mean and the initial exponential mean.
 The benchmark alternates order and takes medians of nine samples after two warmup pairs.
 
-On an Intel Core i9-9980HK running Linux x86-64 with Wasmtime 48.0.11 and `taskset -c 4`, the measured times for 16 repetitions were as follows.
+On an AMD Ryzen 9 7950X3D running Linux x86-64 with Wasmtime 48.0.11 and `taskset -c 4`, the measured times for 16 repetitions were as follows.
 
 | Indicator | Scalar ms | SIMD ms | Speedup |
 | --- | ---: | ---: | ---: |
-| Simple moving average | 12.33 | 5.44 | 2.27× |
-| Exponential moving average | 9.52 | 4.72 | 2.02× |
-| Relative strength index | 25.44 | 6.94 | 3.66× |
+| Simple moving average | 5.16 | 2.68 | 1.93× |
+| Exponential moving average | 3.94 | 1.98 | 1.99× |
+| Relative strength index | 15.81 | 2.81 | 5.63× |
 
-Building `indicator.dx` with `./dx build --module` produced an 847-byte module.
-The [host adapter](../pkg/technical-analysis/kernel.dx) including all three algorithms and exported linear memory occupied 1,126 bytes.
-A consumer exposing only the [twenty-observation SMA example](../pkg/technical-analysis/README.md) produced a 347-byte module.
+Building `indicator.dx` with `./dx build --module` produced a 1,092-byte module.
+The [host adapter](../pkg/technical-analysis/kernel.dx) including all three algorithms and exported linear memory occupied 1,375 bytes.
+A consumer exposing only the [twenty-observation SMA example](../pkg/technical-analysis/README.md) produced a 553-byte module.
 These sizes are uncompressed and exclude the runtime.
 
 For the adapter, run the [Python verification](../verify/README.md#paired-indicators) with `--timings`.
-The median of 19 calls after four warmups was 0.752 ms for SMA, 0.724 ms for EMA and 0.851 ms for RSI on the same CPU with the Wasmtime 51 Python bindings.
+The median of 19 calls after four warmups was 0.319 ms for SMA, 0.275 ms for EMA and 0.328 ms for RSI on the same CPU with the Wasmtime 51 Python bindings.
 Each call processes 65,536 pairs once and includes the host call, GC allocation and transfers between Wasm linear memory and the GC array.
 Preparing the input in Python, copying it into linear memory and reading the results from Python are outside that timer.
