@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
@@ -116,14 +116,22 @@ test('bundles a core module and replays every tick of Dusk through its exported 
   const path = join(work, 'dusk.wasm')
   execFileSync('./dx', ['build', '--workspace', '.', '--module', 'app/dusk/scene.dx', '-o', path], options)
   const bytes = readFileSync(path)
-  const args = ['run', '--read-dir', 'host/gpu', 'host/gpu/web/page.dx']
+  // Exercise both binary assets beyond the first 4 KiB read.
+  const root = join(work, 'assets')
+  mkdirSync(join(root, 'web'), {recursive: true})
+  for (const asset of ['web/view.html', 'rectangle.wgsl', 'web/frame.mjs']) {
+    const source = readFileSync(join(cwd, 'host/gpu', asset))
+    const suffix = asset.endsWith('.html') ? '' : '\n// ' + asset + ' '.repeat(4096) + 'end\n'
+    writeFileSync(join(root, asset), Buffer.concat([source, Buffer.from(suffix)]), {flag: 'wx'})
+  }
+  const args = ['run', '--read-dir', root, 'host/gpu/web/page.dx']
   const page = execFileSync('./dx', [...args, '--ticks', '1440', '--rate', '30'], {...options, input: bytes}).toString()
   assert.match(page, /max="1439"/)
   assert.match(page, /const rate = 30\b/)
   assert.doesNotMatch(page, /@[A-Z_]+@/)
   assert.ok(page.includes(bytes.toString('base64')))
   for (const asset of ['rectangle.wgsl', 'web/frame.mjs']) {
-    assert.ok(page.includes(readFileSync(join(cwd, 'host/gpu', asset)).toString('base64')))
+    assert.ok(page.includes(readFileSync(join(root, asset)).toString('base64')), asset)
   }
   await t.test('pauses, resumes, redraws on device loss and reports seek failures', () => checkControls(page))
   const {instance} = await WebAssembly.instantiate(bytes)
@@ -138,4 +146,10 @@ test('bundles a core module and replays every tick of Dusk through its exported 
   assert.equal(rejected.status, 1)
   assert.match(rejected.stderr.toString(), /Expected an import-free scene module/)
   assert.equal(rejected.stdout.length, 0)
+
+  writeFileSync(join(root, 'rectangle.wgsl'), Buffer.alloc(1048577))
+  const oversized = spawnSync('./dx', args, {...options, input: bytes})
+  assert.equal(oversized.status, 1)
+  assert.match(oversized.stderr.toString(), /rectangle\.wgsl exceeds 1 MiB/)
+  assert.equal(oversized.stdout.length, 0)
 })
